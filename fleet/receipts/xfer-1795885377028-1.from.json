@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795885377028-1",
  "account": "knightrider",
  "partner": "billionaire",
@@ -10,15 +10,37 @@
  "item": "Hammer",
  "requested": 1,
  "claim": "c28812db-52e0-44e4-8758-3050b66381a4",
- "count": 0,
- "ok": false,
- "at": 1795885472600,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1795885562578,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Iron bar",
    "requested": 3,
-   "count": 0
+   "count": 3,
+   "inventory": {
+    "before": 3,
+    "after": 0
+   },
+   "bank": {
+    "count": 3,
+    "at": 1795885479831
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795885478643
+ },
+ "logout": {
+  "attemptId": "1795885472609-0000023212-0000000001",
+  "at": 1795885562569,
+  "sha256": "4a02d35f7670e8845c9f830a6e736ec5e95d8805a6030b86fa92f1a8461a4b93"
+ },
+ "screen": true
 }

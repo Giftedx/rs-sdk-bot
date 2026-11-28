@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795885471274-1",
+ "account": "ballspinner",
+ "partner": "shaftsinker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 58,
+ "claim": "c1f2115d-fc2c-4ca1-b5ba-592f74c65943",
+ "count": 0,
+ "ok": false,
+ "at": 1795885635902,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Dragon bones",
+   "requested": 6,
+   "count": 0
+  }
+ ]
+}

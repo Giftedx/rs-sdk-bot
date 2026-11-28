@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795885447821-1",
+ "account": "masterbaiter",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "94ad768f-b6f2-445d-a49f-311e89fe15e4",
+ "count": 0,
+ "ok": false,
+ "at": 1795885599346,
+ "detail": "trade claimed"
+}
