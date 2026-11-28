@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795885187288-2",
+ "account": "knightrider",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron bar",
+ "requested": 3,
+ "claim": "6be4df1c-f8fa-4b0f-b8a7-ebe38064f1e9",
+ "count": 0,
+ "ok": false,
+ "at": 1795885325547,
+ "detail": "trade claimed"
+}

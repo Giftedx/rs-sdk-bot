@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795885215066,
+ "at": 1795885357323,
  "jobs": [
   {
    "account": "Balls",
@@ -63,21 +63,19 @@
    "role": "auto"
   },
   {
-   "account": "tacklebox",
-   "script": "scripts/aio-skiller.ts",
+   "account": "masterbaiter",
+   "script": "scripts/chain.ts",
    "args": [
-    "crafting",
-    "tanning"
+    "scripts/aio-quester.ts -- sweep priestperil",
+    "scripts/aio-fighter.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=638 -- shade"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "200",
-    "STALL_TICKS": "200"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "helper"
+   "role": "army"
   }
  ],
  "army": [

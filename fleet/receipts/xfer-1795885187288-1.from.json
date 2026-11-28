@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795885187288-1",
+ "account": "sporranbulge",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 475,
+ "claim": "4a27de1c-c738-4fe7-a266-9b98483510c7",
+ "count": 0,
+ "ok": false,
+ "at": 1795885306130,
+ "detail": "trade claimed"
+}

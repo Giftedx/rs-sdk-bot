@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795885205378-1",
+ "account": "masterbaiter",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 184,
+ "claim": "568db241-0975-4041-9119-e0b728c22e3d",
+ "count": 184,
+ "ok": true,
+ "at": 1795885306588,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 184
+ },
+ "bank": {
+  "count": 184,
+  "at": 1795885305867
+ },
+ "logout": {
+  "attemptId": "1795885295266-0000009440-0000000001",
+  "at": 1795885306581,
+  "sha256": "fa01c78d5c40d61048e741b86943bc8aa206ff2ed1435a7ef4248305a01cb3b8"
+ },
+ "screen": true
+}
