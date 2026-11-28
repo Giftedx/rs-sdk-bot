@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795884801827-3",
  "account": "tacklebox",
  "partner": "knightrider",
@@ -10,8 +10,22 @@
  "item": "Flax",
  "requested": 702,
  "claim": "47ebef9e-75e9-4ad0-ac76-f67e3b89d9dd",
- "count": 0,
- "ok": false,
- "at": 1795884924937,
- "detail": "trade claimed"
+ "count": 702,
+ "ok": true,
+ "at": 1795885179790,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 702,
+  "after": 0
+ },
+ "bank": {
+  "count": 702,
+  "at": 1795885140267
+ },
+ "logout": {
+  "attemptId": "1795884924945-0000025712-0000000001",
+  "at": 1795885179780,
+  "sha256": "214169ddf04bf957f3d1f0105f89047a55a2e66849e921a7b9a962304d62c153"
+ },
+ "screen": true
 }

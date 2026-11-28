@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795884801827-3",
+ "account": "knightrider",
+ "partner": "tacklebox",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Flax",
+ "requested": 702,
+ "claim": "03234a1e-2ab1-4696-88af-cad33078917b",
+ "count": 702,
+ "ok": true,
+ "at": 1795885181383,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 702
+ },
+ "bank": {
+  "count": 702,
+  "at": 1795885180649
+ },
+ "logout": {
+  "attemptId": "1795885147440-0000010956-0000000001",
+  "at": 1795885181374,
+  "sha256": "dfcba08f9f1be6c3b1e7c58805f89331a7e8d0421f56f75b43ad8114165f951f"
+ },
+ "screen": true
+}
