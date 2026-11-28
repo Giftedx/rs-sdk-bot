@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795884825383,
+ "at": 1795884967104,
  "jobs": [
   {
    "account": "Balls",
@@ -55,14 +55,14 @@
    "env": {
     "ITEM_ID": "892",
     "ITEMS": "Rune arrow",
-    "MAX_ITEMS": "2",
+    "MAX_ITEMS": "1",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "5",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:892",
-    "BATCH_UNITS": "2"
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,

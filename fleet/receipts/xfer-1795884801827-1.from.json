@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795884801827-1",
+ "account": "sporranbulge",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Pestle and mortar",
+ "requested": 1,
+ "claim": "5c756497-0f41-4aad-a26f-f82c47bf28b5",
+ "count": 1,
+ "ok": true,
+ "at": 1795884963804,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795884954655
+ },
+ "logout": {
+  "attemptId": "1795884944555-0000011656-0000000001",
+  "at": 1795884963796,
+  "sha256": "ac77d7d9cc7aa3ab53d5f5df303f608d7ef45261aee16d7687e79869a272b363"
+ },
+ "screen": true
+}

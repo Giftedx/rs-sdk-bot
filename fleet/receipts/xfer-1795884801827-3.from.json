@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795884801827-3",
+ "account": "tacklebox",
+ "partner": "knightrider",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Flax",
+ "requested": 702,
+ "claim": "47ebef9e-75e9-4ad0-ac76-f67e3b89d9dd",
+ "count": 0,
+ "ok": false,
+ "at": 1795884924937,
+ "detail": "trade claimed"
+}
