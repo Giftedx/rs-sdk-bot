@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795886904971,
+ "at": 1795886998293,
  "jobs": [
   {
    "account": "Balls",
@@ -45,28 +45,28 @@
    "role": "pvp"
   },
   {
-   "account": "knightstick",
+   "account": "mmsmk1232",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "adventurershop",
+    "archeryshop2",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "1759",
-    "ITEMS": "Ball of wool",
-    "MAX_ITEMS": "69",
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "360",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "goal:supply_chain:1759",
-    "BATCH_UNITS": "69"
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "360"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:1759",
+   "goal": "campaign:haggis:item:43",
    "role": "army"
   },
   {
@@ -86,53 +86,6 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
-  },
-  {
-   "account": "shaftsinker",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "ore"
-   ],
-   "env": {
-    "ORE_PROFILE": "gold",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:supply_chain:444",
-    "BATCH_UNITS": "27",
-    "MAX_ORE": "27"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:444",
-   "role": "auto",
-   "resources": [
-    "rimmington-gold"
-   ]
-  },
-  {
-   "account": "mmsmk1232",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "archeryshop2",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "94",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20800",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "94"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "army"
   }
  ],
  "army": [
