@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795893028440,
+ "at": 1795893094304,
  "jobs": [
   {
    "account": "Balls",
@@ -45,24 +45,6 @@
    "role": "pvp"
   },
   {
-   "account": "dropmyload",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "runecraft",
-    "bank-craft"
-   ],
-   "env": {
-    "RUNE_ALTAR": "air",
-    "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "27",
-    "ESSENCE_TARGET": "27"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:556",
-   "role": "helper"
-  },
-  {
    "account": "meatntwoveg",
    "script": "scripts/aio-logistics.ts",
    "args": [
@@ -79,6 +61,27 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
+  },
+  {
+   "account": "trousersnake",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "magic",
+    "items",
+    "enchant:emerald_ring",
+    "-",
+    "1",
+    "1200"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:2552",
+    "BATCH_UNITS": "1",
+    "STALL_TICKS": "224"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2552",
+   "role": "army"
   }
  ],
  "army": [
