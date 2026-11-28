@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795883989604,
+ "at": 1795884060670,
  "jobs": [
   {
    "account": "Balls",
@@ -70,31 +70,6 @@
    "role": "army"
   },
   {
-   "account": "pickpockdick",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "gemshop2",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "1605",
-    "ITEMS": "Emerald",
-    "MAX_ITEMS": "1",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "goal:supply_chain:1605",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1605",
-   "role": "army"
-  },
-  {
    "account": "bigpackage",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -120,11 +95,36 @@
    "role": "army"
   },
   {
+   "account": "pickpockdick",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "gemshop2",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1605",
+    "ITEMS": "Emerald",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "goal:supply_chain:1605",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1605",
+   "role": "army"
+  },
+  {
    "account": "bigchopper",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magicshop",
+    "runeshop",
     "3000"
    ],
    "env": {
