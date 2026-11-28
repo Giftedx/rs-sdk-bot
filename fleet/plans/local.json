@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795879487578,
+ "at": 1795879630162,
  "jobs": [
   {
    "account": "Balls",
@@ -63,6 +63,22 @@
    "role": "auto"
   },
   {
+   "account": "pocketrocket",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts TRAIN_SKILL=Crafting TARGET_LEVEL=43 TARGET_COUNT=45 CAP=1000 STALL_TICKS=312 -- crafting bowstrings",
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=72 PRODUCT_TARGET=72 BANK_PACK=1 -- giant",
+    "scripts/aio-skiller.ts MAX_MAKE=72 CAP=1000 DEMAND_ID=goal:supply_chain:1601 BATCH_UNITS=72 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-diamond"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1601",
+   "role": "army"
+  },
+  {
    "account": "fingerblastr",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -117,7 +133,6 @@
   "pickpockdick",
   "pocketpool",
   "pocketpython",
-  "pocketrocket",
   "quickhandjob",
   "sausagefest",
   "sporrandip",

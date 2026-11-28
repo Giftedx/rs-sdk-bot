@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795879281050-1",
  "account": "sporranbulge",
  "partner": "pickpockdick",
@@ -10,8 +10,18 @@
  "item": "Herb",
  "requested": 1,
  "claim": "573d6534-0ad3-4f9c-b04e-7248550e4cba",
- "count": 0,
- "ok": false,
- "at": 1795879413968,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795879621220,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1795879414327-0000005144-0000000001",
+  "at": 1795879621209,
+  "sha256": "506d124bd434ac0ca6567812c01ac31586637a0bfddde8df4ff3647ce3ecf373"
+ },
+ "screen": true
 }

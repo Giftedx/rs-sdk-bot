@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795879608377-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "shaftsinker",
+  "item": "Lobster",
+  "count": 5,
+  "itemId": 379,
+  "start": 1795879608377,
+  "end": 1795880508377,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
