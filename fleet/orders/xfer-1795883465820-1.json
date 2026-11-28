@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795883465820-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sporranbulge",
+  "to": "masterbaiter",
+  "item": "Cowhide",
+  "count": 165,
+  "itemId": 1739,
+  "start": 1795883465820,
+  "end": 1795884365820,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
