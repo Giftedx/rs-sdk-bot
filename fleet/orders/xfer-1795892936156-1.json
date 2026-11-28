@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795892936156-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "woodenstaff",
+  "item": "Unicorn horn dust",
+  "count": 1,
+  "itemId": 235,
+  "start": 1795892936156,
+  "end": 1795893836156,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

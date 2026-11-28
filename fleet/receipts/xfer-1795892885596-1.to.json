@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892885596-1",
+ "account": "trousersnake",
+ "partner": "billionaire",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "0b5ba369-0fe3-45b4-a291-79779dc0a6aa",
+ "count": 0,
+ "ok": false,
+ "at": 1795893025442,
+ "detail": "trade claimed"
+}

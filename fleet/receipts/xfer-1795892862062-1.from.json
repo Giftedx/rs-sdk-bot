@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795892862062-1",
+ "account": "wandwaver",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 81,
+ "claim": "de7c5f6e-1840-40a1-9e15-e67e37307fd2",
+ "count": 81,
+ "ok": true,
+ "at": 1795893025177,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 81,
+  "after": 0
+ },
+ "bank": {
+  "count": 81,
+  "at": 1795893015104
+ },
+ "logout": {
+  "attemptId": "1795893006456-0000001160-0000000001",
+  "at": 1795893025051,
+  "sha256": "5d9e923105d016f5d69675bc1f64117f5d858cd806a22128d7911ec7cc78e694"
+ },
+ "screen": true
+}
