@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795878917932-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "mightyrod",
+  "item": "Shark",
+  "count": 12,
+  "itemId": 385,
+  "start": 1795878917932,
+  "end": 1795879817932,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
