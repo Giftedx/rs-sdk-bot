@@ -70,6 +70,7 @@ test('swarm host pool env overrides pool-hostile JSC settings, caps POOL_MAX_BOT
         BUN_JSC_forceRAMSize: '268435456',
         BUN_JSC_useConcurrentGC: '0',
         BUN_JSC_useDFGJIT: '0',
+        BUN_JSC_forceMiniVMMode: '1',
         BUN_JSC_jitMemoryReservationSize: '8388608',
         UV_THREADPOOL_SIZE: '2',
         DEMO_OK: '1',
@@ -77,6 +78,7 @@ test('swarm host pool env overrides pool-hostile JSC settings, caps POOL_MAX_BOT
     expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
     expect(env.BUN_JSC_useConcurrentGC).toBe('1');
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
+    expect(env.BUN_JSC_forceMiniVMMode).toBe('0');
     expect(env.BUN_JSC_jitMemoryReservationSize).toBe('16777216');
     expect(env.UV_THREADPOOL_SIZE).toBe('4');
     expect(env.DEMO_OK).toBe('1');

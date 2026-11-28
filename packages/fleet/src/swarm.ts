@@ -458,6 +458,7 @@ export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T
     const out: Record<string, string | undefined> = { ...leanBunEnv(env) };
     out.BUN_JSC_useConcurrentGC = '1';
     out.BUN_JSC_useDFGJIT = '1';
+    out.BUN_JSC_forceMiniVMMode = '0';
     out.BUN_JSC_jitMemoryReservationSize = '16777216';
     out.UV_THREADPOOL_SIZE = '4';
     delete out.BUN_JSC_forceRAMSize;
