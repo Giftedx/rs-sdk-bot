@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795876505304-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "oreelse",
+  "to": "pocketpool",
+  "item": "Chisel",
+  "count": 1,
+  "itemId": 1755,
+  "start": 1795876505304,
+  "end": 1795877405304,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
