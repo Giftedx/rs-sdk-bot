@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795879608377-1",
  "account": "masterbaiter",
  "partner": "shaftsinker",
@@ -12,6 +12,16 @@
  "claim": "725627a2-9c3a-4132-8b31-1ce67e47fd1a",
  "count": 0,
  "ok": false,
- "at": 1795879691265,
- "detail": "trade claimed"
+ "at": 1795879871296,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 5,
+  "at": 1795879855319
+ },
+ "logout": {
+  "attemptId": "1795879691301-0000019948-0000000001",
+  "at": 1795879871208,
+  "sha256": "0155efa4553d0492f7b3a586a835dc780fe542756e6d44487a4f658edf7a3350"
+ },
+ "screen": false
 }
