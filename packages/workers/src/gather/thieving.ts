@@ -8,6 +8,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { objIdByDebugName, questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -890,18 +891,39 @@ export function withStallSightBlockers<T>(
 
 export type StallSight = (x: number, z: number, toX: number, toZ: number, level: number) => boolean;
 
+export function geometricStallSight(
+    x: number,
+    z: number,
+    toX: number,
+    toZ: number,
+    blockers: readonly { x: number; z: number; width: number; length: number }[],
+): boolean {
+    if (!blockers.length) return true;
+    const dx = toX - x;
+    const dz = toZ - z;
+    const steps = Math.max(Math.abs(dx), Math.abs(dz)) * 4;
+    if (steps <= 0) return true;
+    for (let i = 1; i < steps; i++) {
+        const px = Math.floor(x + 0.5 + (dx * i) / steps);
+        const pz = Math.floor(z + 0.5 + (dz * i) / steps);
+        if ((px === x && pz === z) || (px === toX && pz === toZ)) continue;
+        for (let bi = 0; bi < blockers.length; bi++) {
+            const b = blockers[bi]!;
+            if (px >= b.x && px < b.x + b.width && pz >= b.z && pz < b.z + b.length) return false;
+        }
+    }
+    return true;
+}
+
 export async function stallSight(s: Session, r: StallRecipe): Promise<StallSight | undefined> {
     if (!s.client) return undefined;
-    const { loadPathfinding } = await import('../../../core/src/pathcache');
-    await loadPathfinding();
-    const pf = await import('../../../../vendor/rs-sdk/sdk/pathfinding');
-    const grid = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const type = (s.client as { locTypeOf(id: number): { width: number; length: number; blockrange: boolean } }).locTypeOf(r.loc);
     return (x, z, toX, toZ, level) => {
-        for (const a of [x, toX]) for (const b of [z, toZ]) pf.isTileWalkable(level, a, b);
-        const type = (s.client as { locTypeOf(id: number): { width: number; length: number; blockrange: boolean } }).locTypeOf(r.loc);
-        const query = () => grid.hasLineOfSight(level, x, z, toX, toZ, 1, 1, 1, 1, 0);
-        const stalls = type.blockrange ? (s.sdk.getState()?.nearbyLocs ?? []).filter(l => l.id === r.loc).map(l => ({ ...l, width: type.width, length: type.length })) : [];
-        return withStallSightBlockers(grid, stalls, query);
+        if (!type.blockrange) return true;
+        const stalls = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => l.id === r.loc && l.level === level)
+            .map(l => ({ x: l.x, z: l.z, width: type.width, length: type.length }));
+        return geometricStallSight(x, z, toX, toZ, stalls);
     };
 }
 
@@ -1585,6 +1607,14 @@ export async function runBloodChestSession(
 // ---------------------------------------------------------------------------
 export type Tile = { x: number; z: number };
 export const KNIGHT_SPOT: Tile = { x: 2653, z: 3302 };
+export const KNIGHT_PATROL_WAYPOINTS: readonly Tile[] = [
+    KNIGHT_SPOT,
+    { x: 2662, z: 3305 },
+    { x: 2662, z: 3294 },
+    { x: 2652, z: 3292 },
+    { x: 2647, z: 3306 },
+];
+export const KNIGHT_PATROL_IDLE_TICKS = 6;
 export const BANK_SPOT: Tile = { x: 2654, z: 3283 };
 export const KNIGHT = /^knight of ardougne$/i;
 export const COINS_RE = /^coins$/i;
@@ -2058,6 +2088,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let knightPasses = 0;
     let knightsSeen = 0;
     let spot = knightSpot;
+    let patrolIdx = 0;
+    let idleNoneStreak = 0;
     let refugeAt = -1;
     const refugeWindow = { ticks: 0, none: 0 };
     let shopTrips = 0;
@@ -2087,9 +2119,22 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         ended = e.reason || 'ended';
     });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
+    // Hold the session prayer guard during non-combat pickpocketing so fail-stun damage does not trigger pointless
+    // Protect-from-Melee flicks and `holdsBy.interactNpc` stalls; release immediately if a real combat NPC attacks.
+    let prayerHold: { release(): void } | null = s.sdk.getState()?.player?.combat?.inCombat ? null : holdSessionPrayer(s.sdk);
+    const syncThievingPrayerHold = () => {
+        const inCombat = !!s.sdk.getState()?.player?.combat?.inCombat;
+        if (inCombat && prayerHold) {
+            prayerHold.release();
+            prayerHold = null;
+        } else if (!inCombat && !prayerHold) {
+            prayerHold = holdSessionPrayer(s.sdk);
+        }
+    };
     const off = s.onTick(() => {
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
+        syncThievingPrayerHold();
     });
 
     let lastTradeOk = true;
@@ -2132,16 +2177,23 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
 
     const walk = async (t: Tile, tol: number) => {
         const w0 = s.tick();
-        for (let i = 0; i < 3 && !died; i++) {
+        for (let i = 0; i < 3 && !died && !ended && !stop(); i++) {
+            if (randomEventsOf(s)?.busy()) break;
             const p = pos();
             if (p && p.level === 0 && cheb(t, p) <= tol + 1) break;
             if (p && p.level !== 0) {
                 const routeRes = await defaultWalkTargetPersist(s, { x: t.x, z: t.z, level: 0 }, 4, cfg.deps);
-                if (!routeRes.ok) lastFail = `walkRoute:${routeRes.reason ?? ''} ${routeRes.detail ?? ''}`.trim();
+                if (!routeRes.ok) {
+                    lastFail = `walkRoute:${routeRes.reason ?? ''} ${routeRes.detail ?? ''}`.trim();
+                    if (routeRes.reason === 'random_event' || /random[_ ]event/i.test(routeRes.detail ?? '')) break;
+                }
                 continue;
             }
             const r = await s.bot.walkTo(t.x, t.z, tol);
-            if (!r.success) lastFail = `walk:${r.message}`;
+            if (!r.success) {
+                lastFail = `walk:${r.message}`;
+                if ((r as { reason?: string }).reason === 'random_event' || /random event/i.test(r.message ?? '')) break;
+            }
         }
         walkTicks += s.tick() - w0;
     };
@@ -2262,11 +2314,24 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 const why = noKnightReason(knights.map(view));
                 idleTicks++;
                 idleWhy[why]++;
-                if (range === RANGE && why === 'none') refugeWindow.none++;
+                if (range === RANGE && why === 'none') {
+                    refugeWindow.none++;
+                    idleNoneStreak++;
+                    if (idleNoneStreak >= KNIGHT_PATROL_IDLE_TICKS && !died && !ended && !stop()) {
+                        idleNoneStreak = 0;
+                        patrolIdx = (patrolIdx + 1) % KNIGHT_PATROL_WAYPOINTS.length;
+                        spot = KNIGHT_PATROL_WAYPOINTS[patrolIdx]!;
+                        await walk(spot, 3);
+                        return;
+                    }
+                } else {
+                    idleNoneStreak = 0;
+                }
                 await waitTicks(s, 1);
             }
             return;
         }
+        idleNoneStreak = 0;
         const op = npc.optionsWithIndex.find((o: any) => /pickpocket/i.test(o.text))?.opIndex;
         if (op === undefined) {
             idleTicks++;
@@ -2603,6 +2668,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         throw e;
     } finally {
+        prayerHold?.release();
+        prayerHold = null;
         off();
     }
 }

@@ -870,18 +870,37 @@ export async function chopProcessingTree(
             const value = Reflect.get(target, key, receiver);
             if (key === 'waitForCondition') {
                 return function (predicate: (state: any) => boolean, timeout: number) {
+                    let idleTicks = 0;
+                    let lastTick = original.sdk.getState()?.tick ?? tick;
+                    let lastX = original.sdk.getState()?.player?.worldX;
+                    let lastZ = original.sdk.getState()?.player?.worldZ;
                     return value.call(
                         receiver,
                         (state: any) => {
                             if (!safe()) throw Error('native tree original context ended');
                             const message = state.gameMessages?.find(
-                                (m: any) => m.type === 0 && ((m.observationId ?? 0) > revision || m.tick > tick) && /I can't reach that!/i.test(m.text),
+                                (m: any) =>
+                                    m.type === 0 &&
+                                    ((m.observationId ?? 0) > revision || m.tick > tick) &&
+                                    /I can't reach that!|You need a Woodcutting level of \d+|You do not have an axe which you have the Woodcutting level to use/i.test(m.text),
                             );
                             if (message) {
                                 refusal = message.text;
                                 throw Error(refusal);
                             }
-                            return predicate(state);
+                            if (predicate(state)) return true;
+                            if (state.dialog?.isOpen || state.modalOpen) return true;
+                            const curTick = state.tick ?? lastTick;
+                            if (curTick > lastTick) {
+                                lastTick = curTick;
+                                const cur = state.player;
+                                const moved = cur && (cur.worldX !== lastX || cur.worldZ !== lastZ);
+                                lastX = cur?.worldX;
+                                lastZ = cur?.worldZ;
+                                if ((cur?.animId ?? -1) !== -1 || moved) idleTicks = 0;
+                                else if (++idleTicks >= 6) return true;
+                            }
+                            return false;
                         },
                         timeout,
                     );
@@ -992,6 +1011,17 @@ async function walkViaRoute(
 }
 
 export const woodStallTicks = (tree: string) => (tree.toLowerCase() === 'magic' ? 700 : 220);
+
+export function woodRequiredLevel(tree: string): number {
+    switch (tree.toLowerCase()) {
+        case 'oak': return 15;
+        case 'willow': return 30;
+        case 'maple': return 45;
+        case 'yew': return 60;
+        case 'magic': return 75;
+        default: return 1;
+    }
+}
 
 export async function reconcileWoodcuttingAxeAtBank(
     s: Session,
@@ -1375,6 +1405,20 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const logRe = draynor && !explicitTree ? /^(logs|oak logs)$/i : treeKind === 'normal' ? /^logs$/i : new RegExp(`^${treeKind} logs$`, 'i');
     let treeRe = treeKind === 'normal' ? /^tree$/i : new RegExp(`^${treeKind}`, 'i');
     if (draynor && treeKind === 'oak') oakGrove(oakGroveArg);
+    const reqWcLevel = woodRequiredLevel(treeKind);
+    const wcSkill = s.sdk.getSkill('Woodcutting');
+    const currentWcLevel = wcSkill?.level ?? wcSkill?.baseLevel;
+    if (reqWcLevel > 1 && typeof currentWcLevel === 'number' && currentWcLevel > 0 && currentWcLevel < reqWcLevel) {
+        const detail = `no wood progress: ${treeKind} requires Woodcutting ${reqWcLevel} (have ${currentWcLevel})`;
+        return {
+            ok: false,
+            kind: 'refused',
+            detail,
+            delta: { elapsedTicks: 0 },
+            recoverable: false,
+            resultLine: detail,
+        };
+    }
     if (grove?.name === 'north' && (s.sdk.getState()?.player?.combatLevel ?? 0) < 13) {
         return {
             ok: false,

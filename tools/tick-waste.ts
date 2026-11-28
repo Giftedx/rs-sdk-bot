@@ -213,6 +213,7 @@ function scanLogs(dir: string, opts: TickWasteOptions = {}) {
   for (const { f, at: fileAt } of files) {
     const fileBot = f.replace(/^host-/, '').replace(/\.log(\.\d+)?$/, '');
     const lines = readFileSync(`${dir}/${f}`, 'latin1').split(/\r?\n/);
+    const fileHasTimestamps = minMtime > 0 && lines.some(l => extractLineTimestamp(l) !== null);
     let release = 'unknown';
     let releaseScript: string | null = null;
     let hostScript: string | null = null;
@@ -273,9 +274,17 @@ function scanLogs(dir: string, opts: TickWasteOptions = {}) {
         if (key !== '?' && (lineTs !== null || runAt !== null || postTs !== null)) break;
       }
       if (key === '?' && hostScript) key = scriptFamilyOf(hostScript);
-      const effectiveAt = lineTs ?? runAt ?? postTs ?? fileAt;
+      const runTs = lineTs ?? runAt ?? postTs;
       runAt = null;
-      if (minMtime > 0 && effectiveAt < minMtime) continue;
+      if (minMtime > 0) {
+        if (runTs !== null) {
+          if (runTs < minMtime) continue;
+        } else if (fileHasTimestamps || fileAt < minMtime) {
+          // Rolling log carries per-run timestamps on newer entries; skip historical un-timestamped runs
+          // rather than attributing them to the file's newest append mtime.
+          continue;
+        }
+      }
       const add = (e: Waste) => {
         e.runs++;
         e.ticks += +m[1]!;

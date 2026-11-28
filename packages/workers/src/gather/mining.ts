@@ -7,6 +7,7 @@ import { validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { type LootPolicy } from '../../../core/src/loot-policy';
 import { componentId } from '../../../core/src/logout';
 import { RosterFeed } from '../../../core/src/roster-feed';
@@ -1720,13 +1721,26 @@ export async function runEssenceGatherer(
         const p = pos();
         return !!p && p.worldX >= 2880 && p.worldX <= 2945 && p.worldZ >= 4800 && p.worldZ <= 4865;
     };
+    const failedRouteKeys = new Set<string>();
     const walk = async (x: number, z: number, tol = 1): Promise<boolean> => {
         const p = pos();
         if (p && dist({ x, z }, p) <= tol) return true;
         if (p && !isInMine() && (p.level !== 0 || dist({ x, z }, p) > 60)) {
-            const routed = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { legTimeoutTicks: 120 });
+            const routeKey = `${p.worldX},${p.worldZ},${p.level}->${x},${z}`;
+            if (failedRouteKeys.has(routeKey)) return false;
+            const prevPhase = ledgerPhaseOf(s);
+            setLedgerPhase(s, 'route-plan');
+            let routed: { ok: boolean; detail?: string };
+            try {
+                routed = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { legTimeoutTicks: 120 });
+            } finally {
+                setLedgerPhase(s, prevPhase);
+            }
             if (routed.ok) return true;
-            if (/walk danger|no route|no path/i.test(routed.detail ?? '')) return false;
+            if (/walk danger|no route|no path/i.test(routed.detail ?? '')) {
+                failedRouteKeys.add(routeKey);
+                return false;
+            }
         }
         const walker = await sessionWalker(s);
         const r = await walkPath(walker, [{ x, z, tol }], { stop: over, maxTicks: 120 });

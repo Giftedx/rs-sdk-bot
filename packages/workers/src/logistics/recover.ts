@@ -1,6 +1,6 @@
 // Prayer altar restoration, antipoison cure, amulet of glory recharge, and trapped account recovery.
-import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { accountOf, getWorld, sessionDied } from '../../../core/src/bot';
 import { readLabels, type Labels } from '../../../core/src/components';
@@ -270,16 +270,67 @@ const LUMBER_YARD_CRATES = [
 
 const mainRootCache = new Map<string, string>();
 const cachedLabelsByFile = new Map<string, { mtimeMs: number; size: number; key: string; header: string | null; context: { labels?: Labels; hubAreas?: ReadonlySet<number> } }>();
+const MAIN_ROOT_GIT_TIMEOUT_MS = 5_000;
+
+export function resolveMainRootFromGitFile(fromDir: string): string | null {
+    const dotGit = join(fromDir, '.git');
+    try {
+        const st = statSync(dotGit);
+        if (st.isDirectory()) return fromDir;
+        if (!st.isFile()) return null;
+        const text = readFileSync(dotGit, 'utf8');
+        const gitDirRaw = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim();
+        if (!gitDirRaw) return null;
+        const gitDir = resolve(fromDir, gitDirRaw);
+        const m = /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/i.exec(gitDir);
+        if (m?.[1] && existsSync(join(m[1], '.practice'))) return m[1];
+    } catch { /* ignore unreadable .git */ }
+    return null;
+}
 
 function resolveMainRoot(fromDir: string): string {
     const cached = mainRootCache.get(fromDir);
     if (cached !== undefined) return cached;
+    const resolved = resolveMainRootFromGitFile(fromDir) ?? fromDir;
+    mainRootCache.set(fromDir, resolved);
+    return resolved;
+}
+
+export async function resolveMainRootAsync(fromDir: string): Promise<string> {
+    const cached = mainRootCache.get(fromDir);
+    if (cached !== undefined) return cached;
+    const fast = resolveMainRootFromGitFile(fromDir);
+    if (fast !== null) {
+        mainRootCache.set(fromDir, fast);
+        return fast;
+    }
     let resolved = fromDir;
+    let proc: ReturnType<typeof Bun.spawn> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        const list = Bun.spawnSync(['git', '-C', fromDir, 'worktree', 'list', '--porcelain'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true }).stdout.toString();
-        const main = /^worktree (.+)$/m.exec(list)?.[1];
-        if (main && existsSync(join(main, '.practice'))) resolved = main;
+        proc = Bun.spawn(['git', '-C', fromDir, 'worktree', 'list', '--porcelain'], {
+            stdout: 'pipe',
+            stderr: 'ignore',
+            windowsHide: true,
+        });
+        const stdout = proc.stdout;
+        const out = await Promise.race([
+            stdout && typeof stdout !== 'number' ? new Response(stdout).text() : Promise.resolve(''),
+            new Promise<null>(res => {
+                timer = setTimeout(() => {
+                    try { proc?.kill(); } catch { /* already exited */ }
+                    res(null);
+                }, MAIN_ROOT_GIT_TIMEOUT_MS);
+            }),
+        ]);
+        if (out) {
+            const main = /^worktree (.+)$/m.exec(out)?.[1]?.trim();
+            if (main && existsSync(join(main, '.practice'))) resolved = main;
+        }
     } catch { /* fall back to fromDir */ }
+    finally {
+        if (timer) clearTimeout(timer);
+    }
     mainRootCache.set(fromDir, resolved);
     return resolved;
 }
@@ -505,7 +556,7 @@ export async function recoverSessionToHub(
     const stop = () => !!options.stop?.() || s.tick() - t0 >= cap || (!!p0 && sessionDied(p0, s.sdk.getState()?.player));
     const classOpts = options.labels !== undefined || options.hubAreas !== undefined
         ? { labels: options.labels, hubAreas: options.hubAreas }
-        : loadRecoveryLocationContext(options.rootDir);
+        : loadRecoveryLocationContext(options.rootDir ?? await resolveMainRootAsync(REPO_ROOT));
 
     const cur = () => {
         const p = s.sdk.getState()?.player;

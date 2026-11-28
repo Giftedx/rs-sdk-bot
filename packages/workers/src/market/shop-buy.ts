@@ -19,7 +19,7 @@ import {
     SWORD_PROFILES,
 } from './preflight';
 import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopPurchaseTarget, ShopRule, ShopStock } from './types';
-import { walkTargetPersist } from './walk';
+import { ferryWalk, walkTargetPersist } from './walk';
 
 export {
     inZanarisRealm,
@@ -236,6 +236,43 @@ export function planShortOf(from: { x: number; z: number }, goal: { x: number; z
     return gap > tol ? `plan ends short: ${end.x},${end.z} is ${gap} tiles from ${goal.x},${goal.z}` : undefined;
 }
 
+// Wraps both sync `deps.plan` and async `deps.planAsync` so short static plans (e.g. a closed guild door) throw and
+// fall back to `goTo` rather than issuing repeated rejected walk clicks.
+export function wrapPlanShortCheck<T extends {
+    plan: (level: number, from: { x: number; z: number }, to: { x: number; z: number }, avoid?: readonly { x: number; z: number }[]) => { x: number; z: number }[];
+    planAsync?: (level: number, from: { x: number; z: number }, to: { x: number; z: number }, avoid?: readonly { x: number; z: number }[]) => Promise<{ x: number; z: number }[]>;
+}>(deps: T, tol: number): { short: () => string | undefined; restore: () => void } {
+    const plan = deps.plan;
+    const planAsync = deps.planAsync;
+    let short: string | undefined;
+    deps.plan = (lv, from, goal, avoid) => {
+        const corners = avoid ? plan(lv, from, goal, avoid) : plan(lv, from, goal);
+        short = planShortOf(from, goal, corners, tol);
+        if (short) throw Error(short);
+        return corners;
+    };
+    if (planAsync) {
+        deps.planAsync = async (lv, from, goal, avoid) => {
+            const corners = avoid ? await planAsync(lv, from, goal, avoid) : await planAsync(lv, from, goal);
+            short = planShortOf(from, goal, corners, tol);
+            if (short) throw Error(short);
+            return corners;
+        };
+    }
+    return {
+        short: () => short,
+        restore: () => {
+            deps.plan = plan;
+            deps.planAsync = planAsync;
+        },
+    };
+}
+
+export function isRandomEventBlocked(r: { reason?: string; detail?: string; message?: string } | null | undefined): boolean {
+    if (!r) return false;
+    return r.reason === 'random_event' || /random[_ ]event|random event in progress/i.test(`${r.detail ?? ''} ${r.message ?? ''}`);
+}
+
 export function approachLegs(via: { x: number; z: number }[] | undefined, from: { x: number; z: number }, to: { x: number; z: number }, far = 60) {
     const d = (a: { x: number; z: number }) => Math.max(Math.abs(a.x - to.x), Math.abs(a.z - to.z));
     let left = d(from);
@@ -418,7 +455,8 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     let closing = false;
     let ended = false;
     void s.ended.then(() => { ended = true; });
-    const over = () => !closing && (used() >= CAP || stop());
+    const halted = () => ended || stop();
+    const over = () => halted() || (!closing && used() >= CAP);
 
     if (conf.need) {
         const skill = conf.need.skill;
@@ -494,37 +532,59 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     // goTo routes through the door instead, so such a walk goes to it at once.
     const walkPlanned = async (x: number, z: number, tol: number) => {
         const deps = await sessionWalker(s);
-        const plan = deps.plan;
-        let short: string | undefined;
-        deps.plan = (lv, from, goal, avoid) => {
-            const corners = avoid ? plan(lv, from, goal, avoid) : plan(lv, from, goal);
-            short = planShortOf(from, goal, corners, tol);
-            if (short) throw Error(short);
-            return corners;
-        };
+        const wrapped = wrapPlanShortCheck(deps, tol);
         try {
             return await walkPath(deps, [{ x, z, tol }], { stop: over });
         } catch (error) {
+            const short = wrapped.short();
             if (!short) throw error;
             return { ok: false, detail: short, ticks: 0 };
         } finally {
-            deps.plan = plan;
+            wrapped.restore();
+        }
+    };
+    const runGoTo = async (tile: { x: number; z: number; level: number }, planBudgetMs?: number) => {
+        if (over()) return { ok: false as const, reason: 'aborted' as const, detail: 'stopped', ticks: 0 };
+        const ac = new AbortController();
+        const off = s.onTick(() => { if (over()) ac.abort('stop requested'); });
+        try {
+            return await goTo(s, await getWorld(), tile, accountOf(s), {
+                legTimeoutTicks: 100,
+                signal: ac.signal,
+                ...(planBudgetMs !== undefined ? { planBudgetMs } : {}),
+            });
+        } finally {
+            off();
         }
     };
     const walk = async (x: number, z: number, tol = 2, level = 0): Promise<boolean> => {
+        if (over()) return false;
         const c0 = coins();
         const off = (p: ReturnType<typeof pos>) => (!p ? Infinity : p.level !== level ? Infinity : Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)));
         const p0 = pos();
         for (const w of p0 && !over() ? approachLegs(conf.via, { x: p0.worldX, z: p0.worldZ }, { x, z }) : []) {
-            const r = await goTo(s, await getWorld(), { ...w, level: 0 }, accountOf(s), { legTimeoutTicks: 100 });
-            if (!r.ok) console.log(`WALK via ${w.x},${w.z} fail ${r.reason} ${r.detail}`);
+            if (over()) break;
+            const r = await runGoTo({ ...w, level: 0 });
+            if (!r.ok) {
+                console.log(`WALK via ${w.x},${w.z} fail ${r.reason} ${r.detail}`);
+                if (isRandomEventBlocked(r) || r.reason === 'aborted' || over()) break;
+            }
         }
-        if (p0 && off(pos()) > 60) {
-            const r = await walkTargetPersist(s, { x, z, level });
+        if (p0 && !over() && off(pos()) > 60) {
+            const r = await walkTargetPersist(
+                s,
+                { x, z, level },
+                4,
+                dest => ferryWalk(s, dest, (tile, budgetMs) => runGoTo(tile, budgetMs), over),
+            );
             if (!r.ok) {
                 console.log(`WALK route fail ${r.reason} ${r.detail}`);
                 const noRoute = shopNoRouteError(r, pos());
                 if (noRoute) throw noRoute;
+                if (isRandomEventBlocked(r) || r.reason === 'aborted' || over()) {
+                    fareTotal += Math.max(0, c0 - coins());
+                    return off(pos()) <= tol;
+                }
             }
         }
         for (let i = 0; i < 3 && !over(); i++) {
@@ -534,15 +594,17 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                 await leaveDeck(s as unknown as Walker, over);
             }
             const cur = pos();
-            if (off(cur) <= tol) break;
+            if (off(cur) <= tol || over()) break;
             const r = cur?.level === level ? await walkPlanned(x, z, tol) : { ok: false, detail: `on level ${cur?.level}`, ticks: 0 };
             if (!r.ok) {
                 console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
-                const g = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 100 });
+                if (isRandomEventBlocked(r) || over()) break;
+                const g = await runGoTo({ x, z, level });
                 if (!g.ok) {
                     console.log(`WALK route fail ${g.reason} ${g.detail}`);
                     const noRoute = shopNoRouteError(g, pos());
                     if (noRoute) throw noRoute;
+                    if (isRandomEventBlocked(g) || g.reason === 'aborted' || over()) break;
                     await waitTicks(s, 1);
                 }
             }
@@ -570,15 +632,22 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     };
 
     const bank = async (loadFloat = true) => {
+        if (over()) return;
         await blindSettle();
+        if (over()) return;
         if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeInterface();
         await passDoor(false);
+        if (over()) return;
         const spot = conf.realm && !conf.realm.inside(pos() ?? { worldX: 0, worldZ: 0 }) ? conf.realm.outBank : conf.bankSpot;
-        await walk(spot.x, spot.z, 2);
+        const arrived = await walk(spot.x, spot.z, 2);
+        if (over()) return;
+        const pBank = pos();
+        const nearBank = arrived || (!!pBank && pBank.level === 0 && Math.max(Math.abs(pBank.worldX - spot.x), Math.abs(pBank.worldZ - spot.z)) <= 6);
+        if (!nearBank) return;
         const b = await s.bot.openBank();
         if (!b.success) {
             console.log(`WARN openBank: ${b.message}`);
-            await waitTicks(s, 1);
+            if (!over() && !isRandomEventBlocked(b)) await waitTicks(s, 1);
             return;
         }
         const desiredFloat = Math.min(FLOAT, COIN_RESERVE + MAX_SPEND - spentTotal);
@@ -709,6 +778,7 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     }
     await bank();
 
+    let approachFails = 0;
     while (!over() && !ended) {
         if (STOP_AT_TARGET && shopTargetsMet(conf.items, s.sdk.getInventory(), stock, stockTarget)) {
             stopReason = 'stock-target';
@@ -729,16 +799,17 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         }
         if (coins() <= COIN_RESERVE || (!guarded && coins() < 50)) {
             await bank();
+            if (over() || ended) break;
             if (coins() <= COIN_RESERVE || (!guarded && coins() < 50)) {
-                if (NO_BUY_TICKS > 0) {
+                if (NO_BUY_TICKS > 0 && courierWaiting(s.name)) {
                     const since = s.tick();
-                    await waitTicks(s, NO_BUY_TICKS);
+                    await waitUntil(s, () => over() || ended || !courierWaiting(s.name) || coins() > COIN_RESERVE, {
+                        timeoutTicks: NO_BUY_TICKS,
+                    });
                     noBuyTicks = s.tick() - since;
-                    // This wait is for coins, not shelf stock: a planned order names the coin shortfall.
-                    stopReason = FILL_ORDER ? 'coin-reserve' : 'stock-wait';
-                } else {
-                    stopReason = 'coin-reserve';
+                    if (coins() > COIN_RESERVE && (guarded || coins() >= 50)) continue;
                 }
+                stopReason = 'coin-reserve';
                 break;
             }
         }
@@ -758,7 +829,19 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         const p = pos();
         if (!p || p.level !== (conf.npcSpot.level ?? 0) || Math.max(Math.abs(p.worldX - conf.npcSpot.x), Math.abs(p.worldZ - conf.npcSpot.z)) > 3) {
             await passDoor(true);
-            await approachShop(conf, pos(), walk, payToll, over);
+            const approached = await approachShop(conf, pos(), walk, payToll, over);
+            if (over() || ended) break;
+            const pAfter = pos();
+            const nearShop = approached || (!!pAfter && pAfter.level === (conf.npcSpot.level ?? 0) && Math.max(Math.abs(pAfter.worldX - conf.npcSpot.x), Math.abs(pAfter.worldZ - conf.npcSpot.z)) <= 6);
+            if (!nearShop) {
+                if (++approachFails >= 3) {
+                    stopReason = 'walk-blocked';
+                    break;
+                }
+                await waitTicks(s, 1);
+                continue;
+            }
+            approachFails = 0;
         }
 
         if (over() || ended) break;
@@ -957,7 +1040,7 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                     { timeoutTicks: waiting.waitTicks },
                 );
             } else {
-                await waitTicks(s, waiting.waitTicks);
+                await waitUntil(s, () => over() || ended || courierWaiting(s.name), { timeoutTicks: waiting.waitTicks });
             }
         } else {
             noBuySince = undefined;
@@ -966,12 +1049,12 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     }
 
     closing = true;
-    if (!ended) await blindSettle();
-    if (!ended) await leaveRealm();
-    if (!ended) await bank(false);
-    if (!ended && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && pickDisembarkPlank(s as unknown as BoatSession)) {
-        await leaveDeck(s as unknown as Walker, () => ended);
-        if (!ended && pos()?.level === 0) await bank(false);
+    if (!halted()) await blindSettle();
+    if (!halted()) await leaveRealm();
+    if (!halted()) await bank(false);
+    if (!halted() && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && pickDisembarkPlank(s as unknown as BoatSession)) {
+        await leaveDeck(s as unknown as Walker, halted);
+        if (!halted() && pos()?.level === 0) await bank(false);
     }
     const strandedOnDeck = !ended && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && !!pickDisembarkPlank(s as unknown as BoatSession);
     const targetMet = shopTargetsMet(conf.items, s.sdk.getInventory(), stock, stockTarget);

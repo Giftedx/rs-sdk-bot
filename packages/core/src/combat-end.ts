@@ -72,8 +72,8 @@ export function crossesWildernessCeiling(from: { x: number; z: number }, to: { x
 }
 
 // Tiles outside every square, the nearest ring first: 16 directions on each ring around `at`, out to `maxRing` tiles.
-export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = 96): Tile[] {
-    if (outside(at, squares)) return [at];
+export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = 96, skipSelf = false): Tile[] {
+    if (!skipSelf && outside(at, squares)) return [at];
     const out: Tile[] = [], seen = new Set<number>();
     for (let r = 2; r <= maxRing; r += 2) {
         for (let i = 0; i < 16; i++) {
@@ -90,8 +90,9 @@ export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = 9
 
 // The safe tile with the shortest walk among the first `tries` candidates that a walk reaches, or null.
 export function nearestSafeTile(at: Tile, squares: readonly Square[], length: (from: Tile, to: Tile) => number | null, tries = 24): Tile | null {
+    const skipSelf = length(at, at) === null;
     let best: Tile | null = null, bestLength = Infinity, checked = 0;
-    for (const t of safeCandidates(at, squares)) {
+    for (const t of safeCandidates(at, squares, 96, skipSelf)) {
         if (best && cheb(t, at) > bestLength) break; // no later ring can give a shorter walk
         if (checked++ >= tries && best) break;
         const n = t.x === at.x && t.z === at.z ? 0 : length(at, t);
@@ -199,6 +200,12 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
                 // The eater of the step runs on each tick, so the wait has nothing more to do between two ticks.
                 const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, retreat: async () => {}, between: async () => {}, timeoutTicks: deps.quietTicks ?? 60 });
                 if (waited.quiet) break;
+                // Mark the tile that failed to quiet as tried so the next move picks a different tile instead of
+                // repeating another quiet window in place.
+                failed.push(to);
+                const nowAt = me();
+                if (nowAt && (nowAt.x !== to.x || nowAt.z !== to.z)) failed.push(nowAt);
+                detail = 'safe tile did not quiet before logout';
             }
         } finally { if (!deps.keepEater) eater.stop(); if (retaliated !== undefined) await retaliate(retaliated).catch(() => {}); }
         return { underAttack: true, left, quiet: quiet(), ticks: s.tick() - start, from, ...(to ? { to } : {}), moves, tiles: cheb(from, me() ?? from), eats: eater.eats(), ...(detail ? { detail } : {}) };

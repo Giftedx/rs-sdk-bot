@@ -84,7 +84,7 @@ test('legacy furnace smelting advances through crafting and banks the observed r
     expect(f.bank.get(1607)).toBe(0);
     expect(f.pack).toEqual([{ id: 1592, name: 'Ring mould', count: 1, slot: 0 }]);
     expect(f.crafts).toBe(14);
-    expect(f.tick).toBeGreaterThanOrEqual(400);
+    expect(f.tick).toBeLessThan(100);
 });
 
 test('a successful craft acknowledgement with no product cannot count as crafted output', async () => {

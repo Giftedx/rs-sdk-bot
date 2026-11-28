@@ -1785,6 +1785,32 @@ export async function runGiants(
     };
 }
 
+export const LOOT_FAIL_COOLDOWN_TICKS = 30;
+const LOOT_MAX_MELEE_DIST = 18;
+
+export function lootItemKey(item: { x: number; z: number; id: number }): string {
+    return `${item.x},${item.z},${item.id}`;
+}
+
+export function selectCombatLootCandidate<T extends { id: number; name: string; x: number; z: number; distance: number; reachable?: boolean }>(
+    groundItems: readonly T[] | undefined,
+    drops: RegExp,
+    cooldowns: ReadonlyMap<string, number>,
+    tick: number,
+    telegrab = false,
+): T | undefined {
+    if (!groundItems?.length) return undefined;
+    let best: T | undefined;
+    for (let i = 0; i < groundItems.length; i++) {
+        const item = groundItems[i]!;
+        if (!drops.test(item.name)) continue;
+        if (!telegrab && (item.reachable === false || item.distance > LOOT_MAX_MELEE_DIST)) continue;
+        if ((cooldowns.get(lootItemKey(item)) ?? 0) > tick) continue;
+        if (!best || item.distance < best.distance) best = item;
+    }
+    return best;
+}
+
 export const TAVERLEY_ROUTE = {
     SURFACE_BANK: { x: 2946, z: 3368 },
     LADDER_DOWN: { x: 2884, z: 3397, id: 1759 },
@@ -2279,6 +2305,7 @@ export async function runGenericCombatSession(
             if ((await bank()) && had) untilDeposited = true;
         };
         let stuckWalks = 0;
+        const failedLootUntil = new Map<string, number>();
         while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
             if (potions) await potions.poll();
@@ -2325,7 +2352,7 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = s.sdk.getState()?.groundItems.filter(i => conf.drops.test(i.name)).sort((a, b) => a.distance - b.distance)[0];
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab));
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -2336,6 +2363,12 @@ export async function runGenericCombatSession(
                     }
                     if (untilInPack()) break;
                     continue;
+                } else if (candidate) {
+                    const nowTick = s.tick();
+                    failedLootUntil.set(lootItemKey(candidate), nowTick + LOOT_FAIL_COOLDOWN_TICKS);
+                    if (failedLootUntil.size > 32) {
+                        for (const [k, until] of failedLootUntil) if (until <= nowTick) failedLootUntil.delete(k);
+                    }
                 }
             }
             if (targetConf.gatherOnly) {
@@ -2787,6 +2820,7 @@ export async function runMeleeGatherCli(
         };
 
         let stuckWalks = 0;
+        const failedLootUntil = new Map<string, number>();
         while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
             if (potions) await potions.poll();
@@ -2833,7 +2867,7 @@ export async function runMeleeGatherCli(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = s.sdk.getState()?.groundItems.filter(i => conf.drops.test(i.name)).sort((a, b) => a.distance - b.distance)[0];
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab));
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -2844,6 +2878,12 @@ export async function runMeleeGatherCli(
                     }
                     if (untilInPack()) break;
                     continue;
+                } else if (candidate) {
+                    const nowTick = s.tick();
+                    failedLootUntil.set(lootItemKey(candidate), nowTick + LOOT_FAIL_COOLDOWN_TICKS);
+                    if (failedLootUntil.size > 32) {
+                        for (const [k, until] of failedLootUntil) if (until <= nowTick) failedLootUntil.delete(k);
+                    }
                 }
             }
             if (targetConf.gatherOnly) {
