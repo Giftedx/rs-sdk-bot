@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795883465820-1",
+ "account": "sporranbulge",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cowhide",
+ "requested": 165,
+ "claim": "66ee5db2-e468-4246-9c9b-ee6837c209f1",
+ "count": 0,
+ "ok": false,
+ "at": 1795883915163,
+ "detail": "trade claimed"
+}
