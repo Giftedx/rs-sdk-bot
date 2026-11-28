@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795893551597-1",
+ "account": "billionaire",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 150,
+ "claim": "22ebf66a-4069-4a7f-955a-83c80aab33b6",
+ "count": 0,
+ "ok": false,
+ "at": 1795893727657,
+ "detail": "trade claimed"
+}
