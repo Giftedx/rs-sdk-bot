@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795885874278-1",
+ "account": "wandwaver",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "77321250-839e-4efe-a3e6-ce99a7acb86b",
+ "count": 1,
+ "ok": true,
+ "at": 1795886121344,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795886120598
+ },
+ "logout": {
+  "attemptId": "1795886109135-0000013368-0000000001",
+  "at": 1795886121336,
+  "sha256": "5aca629f8b07fce3f1853dedd97d476f7f2d869df28c23db36f6e6708347e189"
+ },
+ "screen": true
+}
