@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795876946188,
+ "at": 1795876963798,
  "jobs": [
   {
    "account": "Balls",
@@ -45,6 +45,31 @@
    "role": "pvp"
   },
   {
+   "account": "sporrandip",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "892",
+    "ITEMS": "Rune arrow",
+    "MAX_ITEMS": "2",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:892",
+    "BATCH_UNITS": "2"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:892",
+   "role": "army"
+  },
+  {
    "account": "shaftmaker",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -84,6 +109,21 @@
    "role": "auto"
   },
   {
+   "account": "pocketpool",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=60 PRODUCT_TARGET=60 BANK_PACK=1 -- giant",
+    "scripts/aio-skiller.ts MAX_MAKE=60 CAP=1000 DEMAND_ID=goal:supply_chain:1601 BATCH_UNITS=60 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-diamond"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1601",
+   "role": "army"
+  },
+  {
    "account": "fingersmith",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -102,6 +142,31 @@
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:560",
     "BATCH_UNITS": "80"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:560",
+   "role": "army"
+  },
+  {
+   "account": "oreelse",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "runeshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "34",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "34"
    },
    "enabled": true,
    "repeat": false,
@@ -134,14 +199,11 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
-  "oreelse",
   "pickpockdick",
-  "pocketpool",
   "pocketpython",
   "pocketrocket",
   "quickhandjob",
   "sausagefest",
-  "sporrandip",
   "woodpecker",
   "yewfirst"
  ],
