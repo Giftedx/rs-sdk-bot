@@ -231,7 +231,8 @@ export function cachedReleaseForAsync(
         return record.value;
     })();
     inFlightAsync.set(key, task);
-    void task.finally(() => { if (inFlightAsync.get(key) === task) inFlightAsync.delete(key); });
+    const clear = () => { if (inFlightAsync.get(key) === task) inFlightAsync.delete(key); };
+    task.then(clear, clear);
     return task;
 }
 export function cachedLaunchRevision(base = root): string { return cachedReleaseFor([], base); }
