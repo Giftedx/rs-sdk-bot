@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795876687631,
+ "at": 1795876817949,
  "jobs": [
   {
    "account": "Balls",
@@ -55,14 +55,14 @@
    "env": {
     "ITEM_ID": "43",
     "ITEMS": "Adamant arrowtips",
-    "MAX_ITEMS": "193",
+    "MAX_ITEMS": "7",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:43",
-    "BATCH_UNITS": "193"
+    "BATCH_UNITS": "7"
    },
    "enabled": true,
    "repeat": false,
@@ -111,6 +111,27 @@
    "repeat": false,
    "goal": "campaign:haggis:item:560",
    "role": "army"
+  },
+  {
+   "account": "shaftmaker",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "harpoon",
+    "harpoon"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto",
+   "resources": [
+    "catherby-harpoon"
+   ]
   }
  ],
  "army": [
