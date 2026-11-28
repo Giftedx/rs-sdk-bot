@@ -187,8 +187,9 @@ test('flee guard: after FLEE_GUARD safe fires onSafe, hold releases after grace 
     await f.step(2);
     expect(f.safe.length).toBe(1);
     expect(f.safe[0]).toMatch(/^flee_guard id=13 at=3190,3462 ticks=\d+$/);
-    // After the brief safe grace window elapses with no re-engagement, the action gate releases cleanly.
-    await f.step(5);
+    // Holds briefly right after safe so immediate finish() can settle, then releases cleanly so onStop wind-down never deadlocks.
+    expect(f.w.busy()).toBe(true);
+    await f.step(12);
     expect(f.w.busy()).toBe(false);
     const res = await f.s.direct({ type: 'walkTo', x: 3188, z: 3462 });
     expect(res.success).toBe(true);

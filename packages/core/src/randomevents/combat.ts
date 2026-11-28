@@ -21,7 +21,7 @@ const RING_REFUSALS = 3;
 // Bound synchronous findLongPath checks per flee tick so a flee repick never floods the event loop.
 const MAX_FLEE_PATH_CHECKS = 8;
 // Short grace ticks after FLEE_GUARD safe invokes onSafe before releasing hold so onStop wind-down never deadlocks.
-export const SAFE_HOLD_TICKS = 3;
+export const SAFE_HOLD_TICKS = 10;
 
 /**
  * Pick the nearest safe tile outside `range` from `spawn`, avoiding hunting NPCs and the tiles in `skip` (tiles the
