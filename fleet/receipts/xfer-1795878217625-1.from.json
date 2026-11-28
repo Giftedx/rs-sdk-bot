@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795878217625-1",
+ "account": "moneyshot",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "63449a9a-310f-449c-8b82-dcb7e9243fd4",
+ "count": 0,
+ "ok": false,
+ "at": 1795878741034,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 24,
+   "count": 0
+  }
+ ]
+}
