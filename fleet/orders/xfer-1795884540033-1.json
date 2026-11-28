@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795884540033-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "tacklebox",
+  "to": "shaftsinker",
+  "item": "Shortbow",
+  "count": 1,
+  "itemId": 841,
+  "start": 1795884540033,
+  "end": 1795885440033,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
