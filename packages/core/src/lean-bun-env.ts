@@ -6,6 +6,7 @@
 // (route-service overrides `BUN_JSC_useDFGJIT=1` for A*). A value the environment sets already is kept.
 export const LEAN_BUN_ENV: Readonly<Record<string, string>> = {
     UV_THREADPOOL_SIZE: '1',
+    MIMALLOC_PURGE_DELAY: '0',
     BUN_JSC_numberOfWasmCompilerThreads: '1',
     BUN_JSC_numberOfGCMarkers: '1',
     BUN_JSC_numberOfBaselineCompilerThreads: '1',
@@ -17,7 +18,7 @@ export const LEAN_BUN_ENV: Readonly<Record<string, string>> = {
     BUN_JSC_useFTLJIT: '0',
     BUN_JSC_forceMiniVMMode: '1',
     BUN_JSC_useConcurrentGC: '0',
-    BUN_JSC_jitMemoryReservationSize: '8388608',
+    BUN_JSC_jitMemoryReservationSize: '2097152',
     BUN_JSC_maxPerThreadStackUsage: '524288',
     BUN_JSC_forceRAMSize: '268435456',
 };

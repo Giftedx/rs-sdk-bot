@@ -12,6 +12,7 @@ import {
     slimLruCacheSource,
     slimModelSource,
     slimPix3dSource,
+    slimReachSource,
     slimSeqTypeSource,
     slimSpotTypeSource,
     slimZoneSource,
@@ -32,6 +33,7 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/config/SpotType.ts', slimSpotTypeSource],
         ['server/webclient/src/lite/interfaces.ts', slimInterfacesSource],
         ['server/webclient/src/lite/LiteClient.ts', slimLiteClientSource],
+        ['server/webclient/src/bot/reach.ts', slimReachSource],
         ['server/webclient/src/lite/protocol/zone.ts', slimZoneSource],
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
         ['server/webclient/src/lite/world/CollisionBuilder.ts', slimCollisionBuilderSource],
@@ -108,10 +110,29 @@ test('slimmed CollisionBuilder shares static base maps and copy-on-writes when o
     expect(mapsA[0]).toBe(mapsB[0]);
     expect(mapsA[0].flags[5 * 104 + 5]).not.toBe(0);
 
-    // Non-empty overlay allocates a private map without mutating the shared static cache.
+    // Non-empty level-0 overlay allocates a private map only for level 0 while sharing levels 1..3.
     const overlay = new Map<number, number>([[((2) * 0x40000000) + ((0) * 0x10000000) + ((3206) * 0x4000) + 3206, -1]]);
     buildCollision(fakeIndex, 3200, 3200, mapsB, overlay);
     expect(mapsB[0]).not.toBe(mapsA[0]);
+    expect(mapsB[1]).toBe(mapsA[1]);
+    expect(mapsB[2]).toBe(mapsA[2]);
+    expect(mapsB[3]).toBe(mapsA[3]);
+
+    // A level-1 overlay on a LinkBelow bridge tile marks level 0 dirty too.
+    const bridgeIndex = {
+        size: 0,
+        lookup: () => 0,
+        mapFlags: (l: number, x: number, z: number) => (l === 1 && x === 3207 && z === 3207 ? 2 : 0),
+    };
+    const bridgeA: any[] = [null, null, null, null];
+    const bridgeB: any[] = [null, null, null, null];
+    buildCollision(bridgeIndex, 3200, 3200, bridgeA, new Map());
+    const bridgeOv = new Map<number, number>([[((2) * 0x40000000) + ((1) * 0x10000000) + ((3207) * 0x4000) + 3207, -1]]);
+    buildCollision(bridgeIndex, 3200, 3200, bridgeB, bridgeOv);
+    expect(bridgeB[0]).not.toBe(bridgeA[0]);
+    expect(bridgeB[1]).toBe(bridgeA[1]);
+    expect(bridgeB[2]).toBe(bridgeA[2]);
+    expect(bridgeB[3]).toBe(bridgeA[3]);
 });
 
 test('createShim delivers state and action results directly to BotSDK without JSON.stringify round-trip', async () => {
@@ -226,8 +247,46 @@ test('slimmed SeqType preserves preanim_move and postanim_move for walkmerge and
     const bufPlain = new Packet(new Uint8Array([1, 1, 0, 9, 0, 1, 0, 3, 0]));
     plain.decode(bufPlain);
     expect(bufPlain.pos).toBe(bufPlain.length);
+    expect(plain.frames).toBeNull();
     expect(plain.iframes).toBeNull();
     expect(plain.walkmerge).toBeNull();
     expect(plain.preanim_move).toBe(0); // PreanimMove.DELAYMOVE
     expect(plain.postanim_move).toBe(0); // PostanimMove.DELAYMOVE
+});
+
+test('slimmed IfType stores defaults on prototype with zero own properties on new instances', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const IfType = (await import(`${vendor('server/webclient/src/config/IfType.ts')}?slimproto=1`)).default as any;
+    const com = new IfType();
+    expect(Object.keys(com)).toHaveLength(0);
+    expect(com.id).toBe(-1);
+    expect(com.layerId).toBe(-1);
+    expect(com.hide).toBe(false);
+    expect(com.colour).toBe(0);
+    expect(com.modelAnim).toBe(-1);
+    expect(com.targetMask).toBe(-1);
+    expect(com.text).toBeNull();
+    com.text = 'Hello';
+    expect(new IfType().text).toBeNull();
+});
+
+test('slimmed ReachProbe shares scratch arrays safely across interleaved multi-bot probes', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const { ReachProbe } = await import(`${vendor('server/webclient/src/bot/reach.ts')}?slimreach=1`);
+
+    const mapA = new CollisionMap();
+    const mapB = new CollisionMap();
+    // Wall off tile (10, 10) in mapB so (10, 10) is unreachable from (5, 5) in mapB, reachable in mapA.
+    for (let z = 1; z < 103; z++) mapB.blockGround(8, z);
+
+    const probeA = new ReachProbe({ collision: [mapA], minusedlevel: 0, localPlayer: { routeX: new Int32Array([5]), routeZ: new Int32Array([5]) } });
+    const probeB = new ReachProbe({ collision: [mapB], minusedlevel: 0, localPlayer: { routeX: new Int32Array([5]), routeZ: new Int32Array([5]) } });
+
+    expect(probeA.canReachTile(10, 10)).toBe(true);
+    expect(probeB.canReachTile(10, 10)).toBe(false);
+    expect(probeA.canReachTile(10, 10)).toBe(true);
+    expect(probeB.canReachTile(6, 5)).toBe(true);
 });

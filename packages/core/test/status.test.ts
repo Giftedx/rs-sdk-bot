@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { startStatus, noteStatusLine, resultCounters } from '../src/status';
+import { startStatus, noteStatusLine, clearStatusLine, activeStatusPhase, resultCounters } from '../src/status';
 import {equipmentObserved,setEquipmentObserved} from '../src/container-observation';
 import {beginSessionAttempt,accountDir} from '../src/session-lifecycle';
 
@@ -219,10 +219,33 @@ test('counter parsing is capped at16KiB of UTF8 and drops a truncated numeric to
     expect(resultCounters(text)).toEqual({ticks:1});
 });
 
-test('status writes passive per-account journal colours without sending actions',()=>{
+ test('status writes passive per-account journal colours without sending actions',()=>{
  const name=`QuestStatus${process.pid}`,file=resolve(import.meta.dir,'../../../.practice/sim/status',`${name}.json`);
  const s:any={name,sdk:{getState:()=>({skills:[],inventory:[]})},tick:()=>1,onTick:()=>()=>{},client:{ingame:true,ifType:(id:number)=>({colour:id===7333?0x00f800:0xff0000})}};
  const status=startStatus(s,'localhost:8888');
  try {const doc=JSON.parse(readFileSync(file,'utf8'));expect(doc.quests).toHaveLength(68);expect(doc.quests.filter((q:any)=>q.state==='complete')).toEqual([{id:7333,name:"Cook's Assistant",state:'complete'}]);expect(doc.quests.filter((q:any)=>q.state==='unknown')).toHaveLength(67);}
  finally{status.stop();rmSync(file,{force:true});rmSync(file+'.tmp',{force:true});}
+});
+
+test('clearStatusLine removes inactive hosted entries while preserving active sessions', () => {
+    const name = `ClearLine${process.pid}`;
+    const file = resolve(import.meta.dir, '../../../.practice/sim/status', `${name}.json`);
+    noteStatusLine(name, 'MILESTONE step-1');
+    expect(activeStatusPhase(name)).toBe('step-1');
+    clearStatusLine(name);
+    expect(activeStatusPhase(name)).toBeNull();
+
+    const s: any = { name, sdk: { getState: () => ({ inventory: [], skills: [] }) }, tick: () => 1, onTick: () => () => {} };
+    const status = startStatus(s, 'localhost:8888');
+    try {
+        noteStatusLine(name, 'MILESTONE active-step');
+        clearStatusLine(name);
+        expect(activeStatusPhase(name)).toBe('active-step');
+    } finally {
+        status.stop();
+        clearStatusLine(name);
+        expect(activeStatusPhase(name)).toBeNull();
+        rmSync(file, { force: true });
+        rmSync(file + '.tmp', { force: true });
+    }
 });

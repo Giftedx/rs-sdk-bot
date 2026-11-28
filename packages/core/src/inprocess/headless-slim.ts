@@ -107,24 +107,392 @@ export function slimCacheSource(src: string): string {
 export function slimIfTypeSource(src: string): string {
     return replaceOrKeep(src, [
         [
+            `    animFrame: number = 0;
+    animCycle: number = 0;
+    id: number = -1;
+    layerId: number = -1;
+    type: number = -1;
+    buttonType: number = -1;
+    clientCode: number = 0;
+    width: number = 0;
+    height: number = 0;
+    trans: number = 0;
+    overLayerId: number = -1;
+    x: number = 0;
+    y: number = 0;
+    scripts: (Uint16Array | null)[] | null = null;
+    scriptComparator: Uint8Array | null = null;
+    scriptOperand: Uint16Array | null = null;
+    scrollHeight: number = 0;
+    scrollPos: number = 0;
+    hide: boolean = false;
+    children: number[] | null = null;
+    childX: number[] | null = null;
+    childY: number[] | null = null;
+    linkObjType: Int32Array | null = null;
+    linkObjNumber: Int32Array | null = null;
+    objSwap: boolean = false;
+    objOps: boolean = false;
+    objUse: boolean = false;
+    objReplace: boolean = false;
+    marginX: number = 0;
+    marginY: number = 0;
+    invBackgroundX: Int16Array | null = null;
+    invBackgroundY: Int16Array | null = null;
+    invBackground: (Pix32 | null)[] | null = null;
+    iop: (string | null)[] | null = null;
+    fill: boolean = false;
+    centre: boolean = false;
+    font: PixFont | null = null;
+    shadow: boolean = false;
+    text: string | null = null;
+    text2: string | null = null;
+    colour: number = 0;
+    colour2: number = 0;
+    colourOver: number = 0;
+    colour2Over: number = 0;
+    graphic: Pix32 | null = null;
+    graphic2: Pix32 | null = null;
+    model1Type: number = 0;
+    model1Id: number = 0;
+    model2Id: number = 0;
+    model2Type: number = 0;
+    modelAnim: number = -1;
+    modelAnim2: number = -1;
+    modelZoom: number = 0;
+    modelXAn: number = 0;
+    modelYAn: number = 0;
+    targetVerb: string | null = null;
+    targetBase: string | null = null;
+    targetMask: number = -1;
+    buttonText: string | null = null;`,
+            `    declare animFrame: number;
+    declare animCycle: number;
+    declare id: number;
+    declare layerId: number;
+    declare type: number;
+    declare buttonType: number;
+    declare clientCode: number;
+    declare width: number;
+    declare height: number;
+    declare trans: number;
+    declare overLayerId: number;
+    declare x: number;
+    declare y: number;
+    declare scripts: (Uint16Array | null)[] | null;
+    declare scriptComparator: Uint8Array | null;
+    declare scriptOperand: Uint16Array | null;
+    declare scrollHeight: number;
+    declare scrollPos: number;
+    declare hide: boolean;
+    declare children: number[] | null;
+    declare childX: number[] | null;
+    declare childY: number[] | null;
+    declare linkObjType: Int32Array | null;
+    declare linkObjNumber: Int32Array | null;
+    declare objSwap: boolean;
+    declare objOps: boolean;
+    declare objUse: boolean;
+    declare objReplace: boolean;
+    declare marginX: number;
+    declare marginY: number;
+    declare invBackgroundX: Int16Array | null;
+    declare invBackgroundY: Int16Array | null;
+    declare invBackground: (Pix32 | null)[] | null;
+    declare iop: (string | null)[] | null;
+    declare fill: boolean;
+    declare centre: boolean;
+    declare font: PixFont | null;
+    declare shadow: boolean;
+    declare text: string | null;
+    declare text2: string | null;
+    declare colour: number;
+    declare colour2: number;
+    declare colourOver: number;
+    declare colour2Over: number;
+    declare graphic: Pix32 | null;
+    declare graphic2: Pix32 | null;
+    declare model1Type: number;
+    declare model1Id: number;
+    declare model2Id: number;
+    declare model2Type: number;
+    declare modelAnim: number;
+    declare modelAnim2: number;
+    declare modelZoom: number;
+    declare modelXAn: number;
+    declare modelYAn: number;
+    declare targetVerb: string | null;
+    declare targetBase: string | null;
+    declare targetMask: number;
+    declare buttonText: string | null;
+
+    static {
+        Object.assign(IfType.prototype, {
+            animFrame: 0, animCycle: 0, id: -1, layerId: -1, type: -1, buttonType: -1,
+            clientCode: 0, width: 0, height: 0, trans: 0, overLayerId: -1, x: 0, y: 0,
+            scripts: null, scriptComparator: null, scriptOperand: null, scrollHeight: 0, scrollPos: 0,
+            hide: false, children: null, childX: null, childY: null, linkObjType: null, linkObjNumber: null,
+            objSwap: false, objOps: false, objUse: false, objReplace: false, marginX: 0, marginY: 0,
+            invBackgroundX: null, invBackgroundY: null, invBackground: null, iop: null,
+            fill: false, centre: false, font: null, shadow: false, text: null, text2: null,
+            colour: 0, colour2: 0, colourOver: 0, colour2Over: 0, graphic: null, graphic2: null,
+            model1Type: 0, model1Id: 0, model2Id: 0, model2Type: 0, modelAnim: -1, modelAnim2: -1,
+            modelZoom: 0, modelXAn: 0, modelYAn: 0, targetVerb: null, targetBase: null, targetMask: -1, buttonText: null,
+        });
+    }`,
+        ],
+        [
             '        this.spriteCache = new LruCache(50000);',
             '        this.spriteCache = null;\n        const internMap = new Map<string, string>();\n        const internStr = (s: string): string => { if (s.length === 0) return ""; let hit = internMap.get(s); if (hit === undefined) { internMap.set(s, s); hit = s; } return hit; };',
         ],
         [
-            '                com.children = new Array(childCount);\n                com.childX = new Array(childCount);\n                com.childY = new Array(childCount);\n\n                for (let i: number = 0; i < childCount; i++) {\n                    com.children[i] = data.g2();\n                    com.childX[i] = data.g2b();\n                    com.childY[i] = data.g2b();\n                }',
-            '                com.children = new Array(childCount);\n                for (let i: number = 0; i < childCount; i++) {\n                    com.children[i] = data.g2();\n                    data.pos += 4;\n                }',
+            `            com.type = data.g1();
+            com.buttonType = data.g1();
+            com.clientCode = data.g2();
+            com.width = data.g2();
+            com.height = data.g2();
+            com.trans = data.g1();
+
+            com.overLayerId = data.g1();
+            if (com.overLayerId === 0) {
+                com.overLayerId = -1;
+            } else {
+                com.overLayerId = ((com.overLayerId - 1) << 8) + data.g1();
+            }`,
+            `            com.type = data.g1();
+            const bt = data.g1();
+            if (bt !== -1) com.buttonType = bt;
+            const cc = data.g2();
+            if (cc !== 0) com.clientCode = cc;
+            const w = data.g2();
+            if (w !== 0) com.width = w;
+            const h = data.g2();
+            if (h !== 0) com.height = h;
+            data.pos += 1;
+            if (data.g1() !== 0) data.pos += 1;`,
         ],
         [
-            '                com.invBackgroundX = new Int16Array(20);\n                com.invBackgroundY = new Int16Array(20);\n                com.invBackground = new TypedArray1d(20, null);\n\n                for (let i: number = 0; i < 20; i++) {\n                    if (data.g1() === 1) {\n                        com.invBackgroundX[i] = data.g2b();\n                        com.invBackgroundY[i] = data.g2b();\n\n                        const graphic: string = data.gjstr();\n                        if (media && graphic.length > 0) {\n                            const spriteIndex: number = graphic.lastIndexOf(\',\');\n                            com.invBackground[i] = this.getSprite(media, graphic.substring(0, spriteIndex), parseInt(graphic.substring(spriteIndex + 1)));\n                        }\n                    }\n                }',
-            '                for (let i: number = 0; i < 20; i++) {\n                    if (data.g1() === 1) {\n                        data.pos += 4;\n                        data.gjstr();\n                    }\n                }',
+            `            if (com.type === ComponentType.TYPE_LAYER) {
+                com.scrollHeight = data.g2();
+                com.hide = data.g1() === 1;
+
+                const childCount: number = data.g2();
+                com.children = new Array(childCount);
+                com.childX = new Array(childCount);
+                com.childY = new Array(childCount);
+
+                for (let i: number = 0; i < childCount; i++) {
+                    com.children[i] = data.g2();
+                    com.childX[i] = data.g2b();
+                    com.childY[i] = data.g2b();
+                }
+            }`,
+            `            if (com.type === ComponentType.TYPE_LAYER) {
+                const sh = data.g2();
+                if (sh !== 0) com.scrollHeight = sh;
+                if (data.g1() === 1) com.hide = true;
+
+                const childCount: number = data.g2();
+                com.children = new Array(childCount);
+                for (let i: number = 0; i < childCount; i++) {
+                    com.children[i] = data.g2();
+                    data.pos += 4;
+                }
+            }`,
+        ],
+        [
+            `                com.objSwap = data.g1() === 1;
+                com.objOps = data.g1() === 1;
+                com.objUse = data.g1() === 1;
+                com.objReplace = data.g1() === 1;
+
+                com.marginX = data.g1();
+                com.marginY = data.g1();
+
+                com.invBackgroundX = new Int16Array(20);
+                com.invBackgroundY = new Int16Array(20);
+                com.invBackground = new TypedArray1d(20, null);
+
+                for (let i: number = 0; i < 20; i++) {
+                    if (data.g1() === 1) {
+                        com.invBackgroundX[i] = data.g2b();
+                        com.invBackgroundY[i] = data.g2b();
+
+                        const graphic: string = data.gjstr();
+                        if (media && graphic.length > 0) {
+                            const spriteIndex: number = graphic.lastIndexOf(',');
+                            com.invBackground[i] = this.getSprite(media, graphic.substring(0, spriteIndex), parseInt(graphic.substring(spriteIndex + 1)));
+                        }
+                    }
+                }`,
+            `                data.pos += 6;
+                for (let i: number = 0; i < 20; i++) {
+                    if (data.g1() === 1) {
+                        data.pos += 4;
+                        data.gjstr();
+                    }
+                }`,
         ],
         [
             '                for (let i: number = 0; i < 5; i++) {\n                    com.iop[i] = data.gjstr();\n                    if (com.iop[i]!.length === 0) {\n                        com.iop[i] = null;\n                    }\n                }',
             '                for (let i: number = 0; i < 5; i++) {\n                    const op = data.gjstr();\n                    com.iop[i] = op.length === 0 ? null : internStr(op);\n                }',
         ],
         [
-            '            if (com.type === ComponentType.TYPE_TEXT) {\n                com.text = data.gjstr();\n                com.text2 = data.gjstr();\n            }',
-            '            if (com.type === ComponentType.TYPE_TEXT) {\n                com.text = internStr(data.gjstr());\n                data.gjstr();\n            }',
+            `            if (com.type === ComponentType.TYPE_RECT) {
+                com.fill = data.g1() === 1;
+            }
+
+            if (com.type === ComponentType.TYPE_TEXT || com.type === ComponentType.TYPE_UNUSED) {
+                com.centre = data.g1() === 1;
+
+                const font: number = data.g1();
+                if (fonts) {
+                    com.font = fonts[font];
+                }
+
+                com.shadow = data.g1() === 1;
+            }
+
+            if (com.type === ComponentType.TYPE_TEXT) {
+                com.text = data.gjstr();
+                com.text2 = data.gjstr();
+            }
+
+            if (com.type === ComponentType.TYPE_UNUSED || com.type === ComponentType.TYPE_RECT || com.type === ComponentType.TYPE_TEXT) {
+                com.colour = data.g4();
+            }
+
+            if (com.type === ComponentType.TYPE_RECT || com.type === ComponentType.TYPE_TEXT) {
+                com.colour2 = data.g4();
+                com.colourOver = data.g4();
+                com.colour2Over = data.g4();
+            }
+
+            if (com.type === ComponentType.TYPE_GRAPHIC) {
+                const graphic: string = data.gjstr();
+                if (media && graphic.length > 0) {
+                    const index: number = graphic.lastIndexOf(',');
+                    com.graphic = this.getSprite(media, graphic.substring(0, index), parseInt(graphic.substring(index + 1), 10));
+                }
+
+                const activeGraphic: string = data.gjstr();
+                if (media && activeGraphic.length > 0) {
+                    const index: number = activeGraphic.lastIndexOf(',');
+                    com.graphic2 = this.getSprite(media, activeGraphic.substring(0, index), parseInt(activeGraphic.substring(index + 1), 10));
+                }
+            }
+
+            if (com.type === ComponentType.TYPE_MODEL) {
+                const model: number = data.g1();
+                if (model !== 0) {
+                    com.model1Type = 1;
+                    com.model1Id = ((model - 1) << 8) + data.g1();
+                }
+
+                const activeModel: number = data.g1();
+                if (activeModel !== 0) {
+                    com.model2Type = 1;
+                    com.model2Id = ((activeModel - 1) << 8) + data.g1();
+                }
+
+                com.modelAnim = data.g1();
+                if (com.modelAnim === 0) {
+                    com.modelAnim = -1;
+                } else {
+                    com.modelAnim = ((com.modelAnim - 1) << 8) + data.g1();
+                }
+
+                com.modelAnim2 = data.g1();
+                if (com.modelAnim2 === 0) {
+                    com.modelAnim2 = -1;
+                } else {
+                    com.modelAnim2 = ((com.modelAnim2 - 1) << 8) + data.g1();
+                }
+
+                com.modelZoom = data.g2();
+                com.modelXAn = data.g2();
+                com.modelYAn = data.g2();
+            }
+
+            if (com.type === ComponentType.TYPE_INV_TEXT) {
+                com.linkObjType = new Int32Array(com.width * com.height);
+                com.linkObjNumber = new Int32Array(com.width * com.height);
+
+                com.centre = data.g1() === 1;
+
+                const font: number = data.g1();
+                if (fonts) {
+                    com.font = fonts[font];
+                }
+
+                com.shadow = data.g1() === 1;
+                com.colour = data.g4();
+                com.marginX = data.g2b();
+                com.marginY = data.g2b();
+
+                com.objOps = data.g1() === 1;
+
+                com.iop = new TypedArray1d(5, null);
+                for (let i: number = 0; i < 5; i++) {
+                    com.iop[i] = data.gjstr();
+                    if (com.iop[i]!.length === 0) {
+                        com.iop[i] = null;
+                    }
+                }
+            }`,
+            `            if (com.type === ComponentType.TYPE_RECT) {
+                data.pos += 1;
+            }
+
+            if (com.type === ComponentType.TYPE_TEXT || com.type === ComponentType.TYPE_UNUSED) {
+                data.pos += 3;
+            }
+
+            if (com.type === ComponentType.TYPE_TEXT) {
+                com.text = internStr(data.gjstr());
+                data.gjstr();
+            }
+
+            if (com.type === ComponentType.TYPE_UNUSED || com.type === ComponentType.TYPE_RECT || com.type === ComponentType.TYPE_TEXT) {
+                const col = data.g4();
+                if (col !== 0) com.colour = col;
+            }
+
+            if (com.type === ComponentType.TYPE_RECT || com.type === ComponentType.TYPE_TEXT) {
+                data.pos += 12;
+            }
+
+            if (com.type === ComponentType.TYPE_GRAPHIC) {
+                data.gjstr();
+                data.gjstr();
+            }
+
+            if (com.type === ComponentType.TYPE_MODEL) {
+                const model: number = data.g1();
+                if (model !== 0) {
+                    com.model1Type = 1;
+                    com.model1Id = ((model - 1) << 8) + data.g1();
+                }
+                if (data.g1() !== 0) data.pos += 1;
+                const anim: number = data.g1();
+                if (anim !== 0) com.modelAnim = ((anim - 1) << 8) + data.g1();
+                if (data.g1() !== 0) data.pos += 1;
+                data.pos += 6;
+            }
+
+            if (com.type === ComponentType.TYPE_INV_TEXT) {
+                com.linkObjType = new Int32Array(com.width * com.height);
+                com.linkObjNumber = new Int32Array(com.width * com.height);
+                data.pos += 3;
+                const col = data.g4();
+                if (col !== 0) com.colour = col;
+                data.pos += 5;
+                com.iop = new TypedArray1d(5, null);
+                for (let i: number = 0; i < 5; i++) {
+                    const op = data.gjstr();
+                    com.iop[i] = op.length === 0 ? null : internStr(op);
+                }
+            }`,
         ],
         [
             '            if (com.buttonType === ButtonType.BUTTON_TARGET || com.type === ComponentType.TYPE_INV) {\n                com.targetVerb = data.gjstr();\n                com.targetBase = data.gjstr();\n                com.targetMask = data.g2();\n            }',
@@ -149,7 +517,7 @@ export function slimSeqTypeSource(src: string): string {
         ],
         [
             '                this.frames = new Int16Array(this.numFrames);\n                this.iframes = new Int16Array(this.numFrames);\n                this.delay = new Int16Array(this.numFrames);\n\n                for (let i: number = 0; i < this.numFrames; i++) {\n                    this.frames[i] = dat.g2();\n\n                    this.iframes[i] = dat.g2();\n                    if (this.iframes[i] === 65535) {\n                        this.iframes[i] = -1;\n                    }\n\n                    this.delay[i] = dat.g2();\n                }',
-            '                this.frames = new Int16Array(this.numFrames);\n                this.delay = new Int16Array(this.numFrames);\n\n                for (let i: number = 0; i < this.numFrames; i++) {\n                    this.frames[i] = dat.g2();\n                    dat.pos += 2;\n                    this.delay[i] = dat.g2();\n                }',
+            '                this.delay = new Int16Array(this.numFrames);\n\n                for (let i: number = 0; i < this.numFrames; i++) {\n                    dat.pos += 4;\n                    this.delay[i] = dat.g2();\n                }',
         ],
         [
             '            } else if (code === 3) {\n                const count: number = dat.g1();\n                this.walkmerge = new Int32Array(count + 1);\n\n                for (let i: number = 0; i < count; i++) {\n                    this.walkmerge[i] = dat.g1();\n                }\n\n                this.walkmerge[count] = 9999999;',
@@ -205,22 +573,27 @@ export function slimInterfacesSource(src: string): string {
     }
     return `import IfType from '#/config/IfType.js';
 
-let base: IfType[] | null = null;
-let activeList: IfType[] | null = null;
+let liveList: IfType[] | null = null;
+const savedBase = new Map<number, IfType>();
 let activeTable: InterfaceTable | null = null;
 
 export function captureBaseInterfaces(): void {
-    if (!base) {
-        base = IfType.list;
-        activeList = base.slice();
+    if (!liveList) {
+        liveList = IfType.list;
+        savedBase.clear();
         activeTable = null;
-        IfType.list = activeList;
     }
 }
 
 export function resetBaseInterfaces(): void {
-    base = null;
-    activeList = null;
+    if (liveList && activeTable) {
+        for (const id of activeTable.overrideKeys()) {
+            const orig = savedBase.get(id);
+            if (orig !== undefined) liveList[id] = orig;
+        }
+    }
+    liveList = null;
+    savedBase.clear();
     activeTable = null;
 }
 
@@ -228,47 +601,56 @@ export class InterfaceTable {
     private readonly overrides = new Map<number, IfType>();
 
     constructor() {
-        if (!base || !activeList) {
+        if (!liveList) {
             throw new Error('lite: InterfaceTable created before the interface archive was loaded (call loadCache first)');
         }
     }
 
+    overrideKeys(): IterableIterator<number> {
+        return this.overrides.keys();
+    }
+
     get list(): IfType[] {
         this.activate();
-        return activeList!;
+        return liveList!;
     }
 
     activate(): void {
-        if (!activeList || !base) return;
-        if (activeTable === this && IfType.list === activeList) return;
+        if (!liveList) return;
+        if (activeTable === this && IfType.list === liveList) return;
         if (activeTable) {
             for (const id of activeTable.overrides.keys()) {
-                activeList[id] = base[id]!;
+                const orig = savedBase.get(id);
+                if (orig !== undefined) liveList[id] = orig;
             }
         }
         for (const [id, com] of this.overrides) {
-            activeList[id] = com;
+            liveList[id] = com;
         }
         activeTable = this;
-        IfType.list = activeList;
+        IfType.list = liveList;
     }
 
     mutable(id: number): IfType | undefined {
         const existing = this.overrides.get(id);
         if (existing) return existing;
-        const shared = base?.[id];
+        const shared = savedBase.get(id) ?? liveList?.[id];
         if (!shared) return undefined;
+        if (!savedBase.has(id)) savedBase.set(id, shared);
         const copy: IfType = Object.assign(Object.create(IfType.prototype) as IfType, shared);
         if (shared.linkObjType) copy.linkObjType = shared.linkObjType.slice();
         if (shared.linkObjNumber) copy.linkObjNumber = shared.linkObjNumber.slice();
         this.overrides.set(id, copy);
-        if (activeTable === this && activeList) activeList[id] = copy;
+        if (activeTable === this && liveList) liveList[id] = copy;
         return copy;
     }
 
     release(): void {
-        if (activeTable === this && activeList && base) {
-            for (const id of this.overrides.keys()) activeList[id] = base[id]!;
+        if (activeTable === this && liveList) {
+            for (const id of this.overrides.keys()) {
+                const orig = savedBase.get(id);
+                if (orig !== undefined) liveList[id] = orig;
+            }
             activeTable = null;
         }
         this.overrides.clear();
@@ -288,8 +670,16 @@ export class InterfaceTable {
 export function slimLiteClientSource(src: string): string {
     return replaceOrKeep(src, [
         [
-            '    npcIds: Int32Array = new Int32Array(16384);',
-            '    npcIds: Int32Array = new Int32Array(512);',
+            'export const MAX_PLAYER_COUNT = 2048;',
+            'export const MAX_PLAYER_COUNT = 2048;\nconst SHARED_ENTITY_UPDATE_IDS = new Int32Array(MAX_PLAYER_COUNT);\nconst SHARED_ENTITY_REMOVAL_IDS = new Int32Array(MAX_PLAYER_COUNT);',
+        ],
+        [
+            '    playerIds: Int32Array = new Int32Array(MAX_PLAYER_COUNT);',
+            '    playerIds: Int32Array = new Int32Array(256);',
+        ],
+        [
+            '    npc: (ClientNpc | null)[] = new TypedArray1d(16384, null);\n    npcIds: Int32Array = new Int32Array(16384);',
+            '    npc: (ClientNpc | null)[] = [];\n    npcIds: Int32Array = new Int32Array(512);',
         ],
         [
             '    groundObj: (LinkList<ClientObj> | null)[][][] = new TypedArray3d(BuildArea.LEVELS, BuildArea.SIZE, BuildArea.SIZE, null);',
@@ -297,11 +687,40 @@ export function slimLiteClientSource(src: string): string {
         ],
         [
             '    var: number[] = [];\n    varServ: number[] = [];',
-            '    var: number[] = new Int32Array(5000) as unknown as number[];\n    varServ: number[] = new Int32Array(5000) as unknown as number[];',
+            '    var: number[] = new Int32Array(2048) as unknown as number[];\n    varServ: number[] = new Int32Array(2048) as unknown as number[];',
+        ],
+        [
+            '    entityUpdateIds: Int32Array = new Int32Array(MAX_PLAYER_COUNT);\n    entityRemovalIds: Int32Array = new Int32Array(MAX_PLAYER_COUNT);\n    playerAppearanceBuffer: (Packet | null)[] = new TypedArray1d(MAX_PLAYER_COUNT, null);',
+            '    entityUpdateIds: Int32Array = SHARED_ENTITY_UPDATE_IDS;\n    entityRemovalIds: Int32Array = SHARED_ENTITY_REMOVAL_IDS;\n    playerAppearanceBuffer: (Packet | null)[] = [];',
         ],
         [
             '        for (let i = 0; i < 5000; i++) {\n            this.var[i] = 0;\n            this.varServ[i] = 0;\n        }',
             '        // Int32Array var/varServ are zero-initialized.',
+        ],
+    ]);
+}
+
+export function slimReachSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            'const SIZE = BuildArea.SIZE;\nconst TILES = SIZE * SIZE;',
+            'const SIZE = BuildArea.SIZE;\nconst TILES = SIZE * SIZE;\nconst SHARED_STAMP = new Int32Array(TILES);\nconst SHARED_QUEUE = new Int32Array(TILES);\nlet sharedGeneration = 0;\nlet sharedOwner: ReachProbe | null = null;',
+        ],
+        [
+            '    private readonly stamp = new Int32Array(TILES);\n    private readonly queue = new Int32Array(TILES);\n    private generation = 0;',
+            '    private generation = 0;',
+        ],
+        [
+            '        if (this.valid && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
+            '        if (this.valid && sharedOwner === this && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
+        ],
+        [
+            '        const stamp = this.stamp;\n        const queue = this.queue;\n        const flags = map.flags;\n        const gen = ++this.generation;',
+            '        const stamp = SHARED_STAMP;\n        const queue = SHARED_QUEUE;\n        const flags = map.flags;\n        if (sharedGeneration >= 0x7fffffff) { stamp.fill(0); sharedGeneration = 0; }\n        const gen = ++sharedGeneration;\n        this.generation = gen;\n        sharedOwner = this;',
+        ],
+        [
+            '                if (this.stamp[CollisionMap.index(sx, sz)] !== gen) continue;',
+            '                if (SHARED_STAMP[CollisionMap.index(sx, sz)] !== gen) continue;',
         ],
     ]);
 }
@@ -378,6 +797,7 @@ export function slimCollisionBuilderSource(src: string): string {
             `const LOC_LAYERS = [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR] as const;
 const STATIC_COLLISION_CACHE = new WeakMap<object, Map<string, CollisionMap[]>>();
 const STATIC_COLLISION_MAX = 6;
+const ALL_LEVELS_MASK = (1 << BuildArea.LEVELS) - 1;
 
 function getStaticCollision(index: LocIndex, baseX: number, baseZ: number): CollisionMap[] {
     let byOrigin = STATIC_COLLISION_CACHE.get(index as unknown as object);
@@ -393,7 +813,7 @@ function getStaticCollision(index: LocIndex, baseX: number, baseZ: number): Coll
         return hit;
     }
     const built: CollisionMap[] = [];
-    buildCollisionInto(index, baseX, baseZ, built, undefined);
+    buildCollisionInto(index, baseX, baseZ, built, undefined, ALL_LEVELS_MASK);
     byOrigin.set(key, built);
     if (byOrigin.size > STATIC_COLLISION_MAX) {
         const oldest = byOrigin.keys().next().value;
@@ -408,19 +828,53 @@ export function buildCollision(index: LocIndex, baseX: number, baseZ: number, ma
         for (let level = 0; level < BuildArea.LEVELS; level++) maps[level] = shared[level]!;
         return;
     }
-    for (let level = 0; level < BuildArea.LEVELS; level++) {
-        if (!maps[level] || maps[level] === shared[level]) maps[level] = new CollisionMap();
+    let dirtyMask = 0;
+    for (const key of overlay.keys()) {
+        let tl = Math.floor(key / 0x10000000) & 0x3;
+        const wx = Math.floor(key / 0x4000) & 0x3fff;
+        const wz = key & 0x3fff;
+        if (wx < baseX || wz < baseZ || wx >= baseX + BuildArea.SIZE || wz >= baseZ + BuildArea.SIZE) continue;
+        if ((index.mapFlags(1, wx, wz) & MapFlag.LinkBelow) !== 0) tl--;
+        if (tl >= 0) dirtyMask |= 1 << tl;
     }
-    buildCollisionInto(index, baseX, baseZ, maps, overlay);
+    if (dirtyMask === 0) {
+        for (let level = 0; level < BuildArea.LEVELS; level++) maps[level] = shared[level]!;
+        return;
+    }
+    for (let level = 0; level < BuildArea.LEVELS; level++) {
+        if ((dirtyMask & (1 << level)) === 0) {
+            maps[level] = shared[level]!;
+        } else if (!maps[level] || maps[level] === shared[level]) {
+            maps[level] = new CollisionMap();
+        }
+    }
+    buildCollisionInto(index, baseX, baseZ, maps, overlay, dirtyMask);
 }
 
-function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps: (CollisionMap | null)[], overlay?: ReadonlyMap<number, number>): void {
+function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps: (CollisionMap | null)[], overlay: ReadonlyMap<number, number> | undefined, levelMask: number): void {
     for (let level = 0; level < BuildArea.LEVELS; level++) {
+        if ((levelMask & (1 << level)) === 0) continue;
         if (!maps[level]) {
             maps[level] = new CollisionMap();
         }
         maps[level]!.reset();
     }`,
+        ],
+        [
+            '    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        for (let x = 0; x < BuildArea.SIZE; x++) {',
+            '    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        if (((levelMask & (1 << level)) === 0) && (level === 0 || (levelMask & (1 << (level - 1))) === 0)) continue;\n        for (let x = 0; x < BuildArea.SIZE; x++) {',
+        ],
+        [
+            '                if (trueLevel >= 0) {\n                    maps[trueLevel]?.blockGround(x, z);\n                }',
+            '                if (trueLevel >= 0 && (levelMask & (1 << trueLevel)) !== 0) {\n                    maps[trueLevel]?.blockGround(x, z);\n                }',
+        ],
+        [
+            '    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        for (let x = 1; x < BuildArea.SIZE - 1; x++) {',
+            '    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        if (((levelMask & (1 << level)) === 0) && (level === 0 || (levelMask & (1 << (level - 1))) === 0)) continue;\n        for (let x = 1; x < BuildArea.SIZE - 1; x++) {',
+        ],
+        [
+            '                    if (trueLevel < 0) {\n                        continue;\n                    }',
+            '                    if (trueLevel < 0 || (levelMask & (1 << trueLevel)) === 0) {\n                        continue;\n                    }',
         ],
         [
             'for (const layer of [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR]) {',
@@ -439,6 +893,7 @@ const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]config[\\/]SpotType\.ts(?:\?.*)?$/, slimSpotTypeSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]interfaces\.ts(?:\?.*)?$/, slimInterfacesSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]LiteClient\.ts(?:\?.*)?$/, slimLiteClientSource],
+    [/[\\/]webclient[\\/]src[\\/]bot[\\/]reach\.ts(?:\?.*)?$/, slimReachSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]zone\.ts(?:\?.*)?$/, slimZoneSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]incoming\.ts(?:\?.*)?$/, slimIncomingSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]CollisionBuilder\.ts(?:\?.*)?$/, slimCollisionBuilderSource],
@@ -509,6 +964,7 @@ export async function trimHeadlessClientCaches(): Promise<void> {
             for (let i = 0; i < SeqType.list.length; i++) {
                 const seq = SeqType.list[i];
                 if (!seq) continue;
+                seq.frames = null;
                 seq.iframes = null;
                 seq.walkmerge = null;
             }

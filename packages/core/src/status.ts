@@ -116,6 +116,10 @@ export function noteStatusLine(name: string, line: string): void {
     updateLines(e, line);
     perBot.set(key, e);
 }
+export function clearStatusLine(name: string): void {
+    const key = name.toLowerCase(), e = perBot.get(key);
+    if (e && !activeLines.has(e)) perBot.delete(key);
+}
 function captureMilestones() {
     if (patched) return;
     patched = true;
