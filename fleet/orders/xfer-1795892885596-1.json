@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795892885596-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "billionaire",
+  "to": "trousersnake",
+  "item": "Herb",
+  "count": 1,
+  "itemId": 209,
+  "start": 1795892885596,
+  "end": 1795893785596,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
