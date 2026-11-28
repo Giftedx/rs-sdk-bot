@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795909681776-1",
+ "account": "chaosinpants",
+ "partner": "billionaire",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 55,
+ "claim": "f1e4824a-4fde-45b5-957e-43571d81c5e7",
+ "count": 0,
+ "ok": false,
+ "at": 1795910161693,
+ "detail": "trade claimed"
+}
