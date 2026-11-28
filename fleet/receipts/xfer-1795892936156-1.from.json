@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892936156-1",
  "account": "masterbaiter",
  "partner": "woodenstaff",
@@ -10,8 +10,22 @@
  "item": "Unicorn horn dust",
  "requested": 1,
  "claim": "eda306ce-aeed-41cb-81b9-570e27366019",
- "count": 0,
- "ok": false,
- "at": 1795893185087,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795893203031,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795893192289
+ },
+ "logout": {
+  "attemptId": "1795893185095-0000014536-0000000001",
+  "at": 1795893203024,
+  "sha256": "4caf4358292f2de6d9421b057755a50f23067fb4b2297cd8543d7abb21430b01"
+ },
+ "screen": true
 }

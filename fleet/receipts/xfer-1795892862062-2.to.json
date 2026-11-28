@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892862062-2",
+ "account": "sporranbulge",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 1206,
+ "claim": "ec91b555-5710-479a-be64-8bbf2e1b4980",
+ "count": 0,
+ "ok": false,
+ "at": 1795893203479,
+ "detail": "trade claimed"
+}
