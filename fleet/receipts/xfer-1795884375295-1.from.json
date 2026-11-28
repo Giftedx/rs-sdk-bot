@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795884375295-1",
+ "account": "masterbaiter",
+ "partner": "tacklebox",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cowhide",
+ "requested": 200,
+ "claim": "e51af30c-a44c-48b8-8a68-7458399d327b",
+ "count": 200,
+ "ok": true,
+ "at": 1795884535833,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 200,
+  "after": 0
+ },
+ "bank": {
+  "count": 200,
+  "at": 1795884473883
+ },
+ "logout": {
+  "attemptId": "1795884466577-0000003532-0000000001",
+  "at": 1795884535824,
+  "sha256": "c76918b5a160445674a1e0118b1c9b1db116b42dd88f9dcb89f28c0b53815c5c"
+ },
+ "screen": true
+}
