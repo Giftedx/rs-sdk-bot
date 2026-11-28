@@ -12,9 +12,6 @@ const STATE_GC_HEAP_HIGH_BYTES = 24 * 1024 * 1024;
 // server for 150 to 300 ms, and each other request of the loading page waits behind it. The publisher reads the
 // state each 60 s, so the last state is younger than this limit while the publisher runs.
 const FIRST_STATE_MAX_AGE_MS = 90_000;
-function serializeState(): string {
-    return JSON.stringify(buildState());
-}
 function current() {
     // The main account's name never leaves the server unasked: every string value has it swapped for a marker, which
     // the page draws as a blurred block (owner rule: screenshots must not show it). /api/reveal returns it on a click.
@@ -55,6 +52,9 @@ function current() {
         }
     }
     return latest.json;
+}
+function serializeState() {
+    return JSON.stringify(buildState());
 }
 // ---------- SSE broadcast ----------
 function getLatest() { return latest; }
