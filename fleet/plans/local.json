@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795879167297,
+ "at": 1795879312614,
  "jobs": [
   {
    "account": "Balls",
@@ -61,6 +61,31 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
+  },
+  {
+   "account": "fingerblastr",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ardougnegemstall",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1605",
+    "ITEMS": "Emerald",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "goal:supply_chain:1605",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1605",
+   "role": "army"
   }
  ],
  "army": [
@@ -80,7 +105,6 @@
   "bowbeforeme",
   "dipstick",
   "fatstack",
-  "fingerblastr",
   "fingersmith",
   "hocuspokeus",
   "kiltlifter",
