@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795877320398,
+ "at": 1795877462750,
  "jobs": [
   {
    "account": "Balls",
@@ -45,7 +45,7 @@
    "role": "pvp"
   },
   {
-   "account": "coincock",
+   "account": "meatntwoveg",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "walk-to",
@@ -63,22 +63,29 @@
    "role": "auto"
   },
   {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-logistics.ts",
+   "account": "dipstick",
+   "script": "scripts/aio-market.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "5",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "5"
    },
    "enabled": true,
    "repeat": false,
-   "role": "auto"
+   "goal": "campaign:haggis:item:43",
+   "role": "army"
   }
  ],
  "army": [
@@ -96,7 +103,6 @@
   "bigpackage",
   "billionaire",
   "bowbeforeme",
-  "dipstick",
   "fatstack",
   "fingerblastr",
   "fingersmith",
