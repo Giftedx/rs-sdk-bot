@@ -14,12 +14,12 @@ import {
     isNoProgressFailure, isPrerequisiteFailure, isTransportStall, keepOutput, lineKeeper, madeProgress,
     newestStatusWrite, participantsDrainStopped, participantsHaveStopFile, repeatableFailure, STALL_MS, supervise,
 } from './supervise';
-import { assertWorkerRelease, isWorkerReleaseHold } from '../../core/src/worker-release';
+import { assertWorkerRelease, assertWorkerReleaseAsync, isWorkerReleaseHold } from '../../core/src/worker-release';
 import { fleetLeaseAllowsWorker } from '../../core/src/fleet-lease';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { workerDrain } from '../../core/src/live-update-pending';
 import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
-import { hostPoolBunEnv } from '../../core/src/lean-bun-env';
+import { hostPoolBunEnv, poolSoftRssBytes } from '../../core/src/lean-bun-env';
 import { recordLoopPhase } from '../../core/src/loop-watchdog';
 import { parseStep } from '../../core/src/chain-step';
 import { writeAtomicFile } from '../../core/src/atomic-file';
@@ -175,6 +175,8 @@ export const DEFAULT_POOL_IDLE_EXIT_MS = 30_000;
 export const DEFAULT_POOL_POLL_MS = 500;
 export const DEFAULT_POOL_START_STAGGER_MS = 1500;
 export const DEFAULT_POOL_MAX_STARTS_PER_BURST = 2;
+export const DEFAULT_POOL_GC_CHECK_MS = 5_000;
+export const DEFAULT_POOL_GC_COOLDOWN_MS = 15_000;
 
 export type PoolCommand =
     | {
@@ -281,8 +283,15 @@ export interface HostPoolDeps {
     stallCheckMs?: number;
     startStaggerMs?: number;
     maxStartsPerBurst?: number;
+    softRssBytes?: number;
+    gcCheckMs?: number;
+    gcCooldownMs?: number;
+    rssBytes?: () => number;
+    heapBytes?: () => number;
+    gcHint?: () => void;
+    now?: () => number;
     runBot?: (bot: HostedBot, opts: RunHostedBotOpts) => Promise<{ name: string; ok: boolean; code: number; result: string; stalled: boolean }>;
-    assertRelease?: (env: Record<string, string | undefined>, root: string) => void;
+    assertRelease?: (env: Record<string, string | undefined>, root: string) => void | string | Promise<void | string>;
     leaseAllows?: (root: string) => boolean;
     stopped?: (bot: string, root: string) => boolean;
     drainStopped?: (bot: string, root: string) => boolean;
@@ -300,7 +309,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     const pollMs = deps.pollMs ?? DEFAULT_POOL_POLL_MS;
     const stallMs = deps.stallMs ?? STALL_MS;
     const runBot = deps.runBot ?? runHostedBot;
-    const assertRelease = deps.assertRelease ?? ((env, r) => { assertWorkerRelease(env, r, undefined, { ttlMs: 3_000 }); });
+    const assertRelease = deps.assertRelease ?? ((env, r) => assertWorkerReleaseAsync(env, r, undefined, { ttlMs: 3_000 }));
     const leaseAllows = deps.leaseAllows ?? fleetLeaseAllowsWorker;
     const stoppedCheck = deps.stopped ?? ((bot, r) => participantsHaveStopFile([bot], r));
     const drainStoppedCheck = deps.drainStopped ?? ((bot, r) => participantsDrainStopped([bot], r));
@@ -309,6 +318,13 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     const newestStatus = deps.newestStatus ?? newestStatusWrite;
     const pauseFn = deps.pause ?? abortableSleep;
     const log = deps.log ?? (l => console.log(l));
+    const nowFn = deps.now ?? Date.now;
+    const readRss = deps.rssBytes ?? (() => process.memoryUsage().rss);
+    const readHeap = deps.heapBytes ?? (() => process.memoryUsage().heapUsed);
+    const softRssBytes = deps.softRssBytes ?? poolSoftRssBytes(args.maxBots);
+    const gcCheckMs = Math.max(0, deps.gcCheckMs ?? DEFAULT_POOL_GC_CHECK_MS);
+    const gcCooldownMs = Math.max(0, deps.gcCooldownMs ?? DEFAULT_POOL_GC_COOLDOWN_MS);
+    const gcHint = deps.gcHint ?? (() => { try { Bun.gc(false); } catch { /* optional GC hint */ } });
 
     const dir = poolDir(root, args.poolId);
     const inbox = poolInboxDir(root, args.poolId);
@@ -317,7 +333,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     const meta: PoolMeta = {
         poolId: args.poolId,
         pid: process.pid,
-        startedAt: Date.now(),
+        startedAt: nowFn(),
         source: args.source || baseProcessEnv().WORKER_RELEASE || '',
         maxBots: args.maxBots,
         maxLaunches: args.maxLaunches,
@@ -333,10 +349,23 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     const ends: Record<string, string> = Object.create(null);
     let totalLaunches = 0;
     let draining = false;
-    let lastActiveAt = Date.now();
+    let lastActiveAt = nowFn();
     let lastBurstAt = -Infinity;
-    let lastIdleGcAt = 0;
+    let lastIdleGcAt = -Infinity;
+    let lastGcCheckAt = -Infinity;
+    let lastSoftGcAt = -Infinity;
     const IDLE_GC_COOLDOWN_MS = 60_000;
+
+    const maybeHintPoolGc = (now: number) => {
+        if (softRssBytes <= 0 || active.size === 0) return;
+        if (now - lastGcCheckAt < gcCheckMs) return;
+        lastGcCheckAt = now;
+        const rss = readRss();
+        if (rss < softRssBytes || now - lastSoftGcAt < gcCooldownMs) return;
+        lastSoftGcAt = now;
+        gcHint();
+        log(`HOST-POOL gc-hint rssMb=${Math.round(rss / 1_048_576)} heapMb=${Math.round(readHeap() / 1_048_576)} softMb=${Math.round(softRssBytes / 1_048_576)} active=${active.size}`);
+    };
 
     const cancelPendingStart = (cmd: Extract<PoolCommand, { op: 'start' }>) => {
         try {
@@ -352,7 +381,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
         const key = cmd.bot.toLowerCase();
         if (active.has(key)) return;
         totalLaunches++;
-        lastActiveAt = Date.now();
+        lastActiveAt = nowFn();
         const cancel = new AbortController();
         const logPath = cmd.logPath;
         mkdirSync(dirname(logPath), { recursive: true });
@@ -370,7 +399,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                     run: async () => {
                         if (botEnv.DEMO_OK === '1' && botEnv.STANDING !== '1') {
                             recordLoopPhase(`pool:release:${cmd.bot}`);
-                            try { assertRelease(botEnv, root); }
+                            try { await assertRelease(botEnv, root); }
                             catch (e) {
                                 const line = `RESULT fail ${String(e)}`;
                                 writeLog(line);
@@ -445,11 +474,13 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
             } finally {
                 logWriter.close();
                 active.delete(key);
-                lastActiveAt = Date.now();
+                const doneAt = nowFn();
+                lastActiveAt = doneAt;
                 recordLoopPhase(`pool:done:${cmd.bot}`);
-                if (active.size === 0 && Date.now() - lastIdleGcAt >= IDLE_GC_COOLDOWN_MS) {
-                    lastIdleGcAt = Date.now();
-                    try { Bun.gc(false); } catch { /* optional GC hint */ }
+                if (active.size === 0 && doneAt - lastIdleGcAt >= IDLE_GC_COOLDOWN_MS) {
+                    lastIdleGcAt = doneAt;
+                    lastSoftGcAt = doneAt;
+                    gcHint();
                 }
             }
         })();
@@ -540,16 +571,18 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
 
     try {
         for (;;) {
+            const loopNow = nowFn();
             drainInbox();
-            dispatchPendingStarts(Date.now());
+            dispatchPendingStarts(loopNow);
+            maybeHintPoolGc(loopNow);
             if (active.size > 0 || pendingStarts.length > 0) {
-                lastActiveAt = Date.now();
+                lastActiveAt = loopNow;
             } else {
                 const shouldExit = draining
                     || totalLaunches >= args.maxLaunches
                     || swarmStoppedCheck(root)
                     || !leaseAllows(root)
-                    || (Date.now() - lastActiveAt >= args.idleExitMs);
+                    || (loopNow - lastActiveAt >= args.idleExitMs);
                 if (shouldExit) break;
             }
             await Bun.sleep(pollMs);
@@ -579,6 +612,7 @@ if (import.meta.main) {
     let pool: PoolArgs | null = null;
     try { pool = parsePoolArgs(argv); } catch (e) { console.log(String(e)); process.exit(2); }
     if (pool) {
+        process.env.RS_HOST_POOL = '1';
         await runHostPool(pool, { registerSignals: true });
         process.exit(0);
     }

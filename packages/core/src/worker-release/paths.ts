@@ -38,6 +38,7 @@ export const hashOnly = new Set([
     'packages/core/src/worker-release/source-scan.ts',
     'packages/core/src/worker-release/closure.ts',
     'packages/core/src/worker-release/revision.ts',
+    'packages/core/src/worker-release/compute-worker.ts',
     'packages/core/src/worker-release/peers.ts',
     'packages/core/src/launch-evidence.ts',
 ]);

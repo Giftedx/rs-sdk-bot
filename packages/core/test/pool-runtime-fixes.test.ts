@@ -16,7 +16,10 @@ import { pidStartedAfterAsync, processStartTimesAsync } from '../src/proc';
 import { clearShopShelfCache, readShopShelves, recordShopShelfAsync, shelfKey } from '../src/shop-shelf';
 import { startStatus } from '../src/status';
 import {
+    assertWorkerReleaseAsync,
     cachedReleaseFor,
+    cachedReleaseForAsync,
+    capabilityRevision,
     forgetReleaseMemory,
     readPeerStatuses,
     runtimeTrees,
@@ -219,4 +222,92 @@ test('processStartTimesAsync handles empty PID lists and pidStartedAfterAsync de
     expect(reused).toBe(true);
     const same = await pidStartedAfterAsync(1234, 10_000, async () => new Map([[1234, 9_000]]));
     expect(same).toBe(false);
+});
+
+test('cachedReleaseForAsync and assertWorkerReleaseAsync offload cold compute without blocking the event loop and detect edits', async () => {
+    const root = tempDir('release-async-');
+    for (const dir of [...runtimeTrees, 'scripts', 'packages/practice/src', 'packages/core/src']) {
+        mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, 'package.json'), '{}');
+    writeFileSync(join(root, 'bun.lock'), '');
+    writeFileSync(join(root, 'tsconfig.json'), '{}');
+    writeFileSync(join(root, 'scripts/worker.ts'), 'export const v = 1;\n');
+    writeFileSync(join(root, 'packages/practice/src/supervise.ts'), 'export {};\n');
+    writeFileSync(join(root, 'packages/practice/src/supervise-host.ts'), 'export {};\n');
+    writeFileSync(join(root, 'packages/core/src/host.ts'), 'export {};\n');
+
+    forgetReleaseMemory();
+    let ticks = 0;
+    let maxGapMs = 0;
+    let lastTick = performance.now();
+    const iv = setInterval(() => {
+        const now = performance.now();
+        maxGapMs = Math.max(maxGapMs, now - lastTick);
+        lastTick = now;
+        ticks++;
+    }, 10);
+    try {
+        // Concurrent cold calls single-flight through the off-thread worker and match sync capabilityRevision.
+        const [a, b] = await Promise.all([
+            cachedReleaseForAsync(['scripts/worker.ts'], root, { ttlMs: 3_000, now: 100_000 }),
+            cachedReleaseForAsync(['scripts/worker.ts'], root, { ttlMs: 3_000, now: 100_000 }),
+        ]);
+        const expected = capabilityRevision(['scripts/worker.ts'], root);
+        expect(a).toBe(expected);
+        expect(b).toBe(expected);
+        expect(ticks).toBeGreaterThanOrEqual(1);
+        expect(maxGapMs).toBeLessThan(250);
+
+        // assertWorkerReleaseAsync accepts matching pin and rejects mismatched or changed source after TTL.
+        const env = { WORKER_ENTRY: 'scripts/worker.ts', WORKER_RELEASE: expected };
+        expect(await assertWorkerReleaseAsync(env, root, undefined, { ttlMs: 3_000, now: 101_000 })).toBe(expected);
+
+        writeFileSync(join(root, 'scripts/worker.ts'), 'export const v = 2;\n');
+        // Within TTL: memoized.
+        expect(await assertWorkerReleaseAsync(env, root, undefined, { ttlMs: 3_000, now: 102_000 })).toBe(expected);
+        // After TTL: detects modified source off-thread and rejects.
+        await expect(assertWorkerReleaseAsync(env, root, undefined, { ttlMs: 3_000, now: 105_000 })).rejects.toThrow('release source changed');
+    } finally {
+        clearInterval(iv);
+    }
+});
+
+test('cachedReleaseForAsync clears single-flight entry on rejection without emitting unhandledRejection and retries cleanly', async () => {
+    const root = tempDir('release-reject-');
+    for (const dir of [...runtimeTrees, 'scripts', 'packages/practice/src', 'packages/core/src']) {
+        mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, 'package.json'), '{}');
+    writeFileSync(join(root, 'bun.lock'), '');
+    writeFileSync(join(root, 'tsconfig.json'), '{}');
+    writeFileSync(join(root, 'scripts/worker.ts'), 'export const v = 1;\n');
+    writeFileSync(join(root, 'packages/practice/src/supervise.ts'), 'export {};\n');
+    writeFileSync(join(root, 'packages/practice/src/supervise-host.ts'), 'export {};\n');
+    writeFileSync(join(root, 'packages/core/src/host.ts'), 'export {};\n');
+
+    forgetReleaseMemory();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        let attempts = 0;
+        await expect(cachedReleaseForAsync(['scripts/worker.ts'], root, {
+            computeOffThread: async () => {
+                attempts++;
+                throw Error('transient worker failure');
+            },
+        })).rejects.toThrow('transient worker failure');
+        // Yield a macrotask so any unhandled derived rejection from the cleanup hook would surface.
+        await Bun.sleep(20);
+        expect(unhandled).toEqual([]);
+        expect(attempts).toBe(1);
+
+        // Subsequent retry must not see a stale in-flight entry and must succeed.
+        const rev = await cachedReleaseForAsync(['scripts/worker.ts'], root);
+        expect(rev).toBe(capabilityRevision(['scripts/worker.ts'], root));
+        expect(unhandled).toEqual([]);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
 });

@@ -1,14 +1,19 @@
 // Runtime worker release enforcement, live cohort compatibility checks, and peer lifecycle closure rules.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isLocalServer } from '../localserver';
 import { lifecycleRootForRead, liveRoot, statusReadDirs } from '../practice-paths';
 import { commandLine, laterProcessHolds, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
 import { listAttemptsSince, readAttemptReceiptById, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../session-lifecycle';
+import { COMPUTE_WORKER_URL } from './compute-worker';
 import { root, type ReleaseMemo } from './paths';
-import { cachedReleaseFor, onForgetReleaseMemory, releaseEntries } from './revision';
+import { cachedReleaseFor, cachedReleaseForAsync, onForgetReleaseMemory, releaseEntries } from './revision';
+
+void COMPUTE_WORKER_URL;
 
 const POOL_RELEASE_CACHE_TTL_MS = 3_000;
+const STATUS_READ_BATCH = 32;
 const peerStatusCache = new Map<string, { at: number; rows: { dir: string; row: any }[] }>();
 const standingCache = new Map<string, { mtimeMs: number; size: number; accounts: Set<string> }>();
 
@@ -32,6 +37,22 @@ export function assertWorkerRelease(
     const pin = env.WORKER_RELEASE;
     if (!pin || !/^[a-f0-9]{64}$/.test(pin)) throw Error('no worker progress: release pin missing; live starts paused');
     if (cachedReleaseFor(releaseEntries(env.WORKER_ENTRY), base, opts) !== pin) throw Error('no worker progress: release source changed; live starts paused');
+    return pin;
+}
+
+// Non-blocking sibling of assertWorkerRelease for host pool loops: verifies release stamps asynchronously and
+// offloads cold AST/digest recomputation to an ephemeral Worker thread.
+export async function assertWorkerReleaseAsync(
+    env: Record<string, string | undefined> = process.env,
+    base = root,
+    _memo: ReleaseMemo = new Map(),
+    opts: { ttlMs?: number; now?: number } = {},
+): Promise<string> {
+    const pin = env.WORKER_RELEASE;
+    if (!pin || !/^[a-f0-9]{64}$/.test(pin)) throw Error('no worker progress: release pin missing; live starts paused');
+    if (await cachedReleaseForAsync(releaseEntries(env.WORKER_ENTRY), base, opts) !== pin) {
+        throw Error('no worker progress: release source changed; live starts paused');
+    }
     return pin;
 }
 
@@ -108,8 +129,64 @@ export function assertLiveWorkerRelease(server: string, env: Record<string, stri
     assertCompatibleWorkers(pin, server, statuses, Date.now(), peerClosed(server, base), row => standingPeer(row, owners), current);
 }
 
-// Non-blocking sibling of assertLiveWorkerRelease for shared pool processes: pre-fetches process start times and
-// command lines for all stale peer rows in one async batch so openBot never blocks the event loop on PowerShell.
+async function standingAccountsAsync(base = root): Promise<Set<string>> {
+    const file = join(base, 'swarm.json');
+    try {
+        const st = await stat(file);
+        const hit = standingCache.get(file);
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.accounts;
+        const jobs = JSON.parse(await readFile(file, 'utf8')).jobs;
+        const accounts = new Set((Array.isArray(jobs) ? jobs : []).filter((j: any) => j?.standing === true)
+            .flatMap((j: any) => j.accounts ?? (j.account ? [j.account] : [])).filter((a: unknown) => typeof a === 'string').map((a: string) => a.toLowerCase()));
+        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, accounts });
+        return accounts;
+    } catch { return new Set(); }
+}
+
+async function readPeerStatusesAsync(base = root, opts: { ttlMs?: number; now?: number } = {}): Promise<{ dir: string; row: any }[]> {
+    const ttlMs = opts.ttlMs ?? 0;
+    const now = opts.now ?? Date.now();
+    if (ttlMs > 0) {
+        const hit = peerStatusCache.get(base);
+        if (hit && now - hit.at < ttlMs) return hit.rows;
+    }
+    const out: { dir: string; row: any }[] = [], seenEntries = new Set<string>();
+    let foundStatusDir = false;
+    try {
+        for (const statusDir of statusReadDirs(base)) {
+            let entries: string[];
+            try { entries = await readdir(statusDir); }
+            catch (error) {
+                if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
+                throw error;
+            }
+            foundStatusDir = true;
+            const pendingFiles: string[] = [];
+            for (const entry of entries) {
+                if (!entry.endsWith('.json') || seenEntries.has(entry.toLowerCase())) continue;
+                seenEntries.add(entry.toLowerCase());
+                pendingFiles.push(entry);
+            }
+            for (let i = 0; i < pendingFiles.length; i += STATUS_READ_BATCH) {
+                const batch = pendingFiles.slice(i, i + STATUS_READ_BATCH);
+                const rows = await Promise.all(batch.map(async entry => {
+                    const file = join(statusDir, entry);
+                    const [raw, st] = await Promise.all([readFile(file), stat(file)]);
+                    if (crashResidue(raw, st.mtimeMs)) return null;
+                    return { dir: statusDir, row: JSON.parse(raw.toString('utf8')) };
+                }));
+                for (const item of rows) if (item) out.push(item);
+            }
+        }
+        if (!foundStatusDir) throw Error('missing status directories');
+    } catch { throw Error('no worker progress: release peer state unknown; unreadable status evidence'); }
+    if (ttlMs > 0) peerStatusCache.set(base, { at: now, rows: out });
+    return out;
+}
+
+// Non-blocking sibling of assertLiveWorkerRelease for shared pool processes: verifies release revisions off-thread
+// or via async stamps, reads status files asynchronously, and pre-fetches process start times and command lines for
+// all stale peer rows in one async batch so openBot never blocks the event loop.
 export async function assertLiveWorkerReleaseAsync(
     server: string,
     env: Record<string, string | undefined> = process.env,
@@ -124,15 +201,20 @@ export async function assertLiveWorkerReleaseAsync(
 ): Promise<void> {
     if (isLocalServer(server)) return;
     if (env.STANDING === '1') return;
-    if (existsSync(join(liveRoot(base), 'build-lock.json'))) throw Error('no worker progress: release build in progress; live starts paused');
+    if (await access(join(liveRoot(base), 'build-lock.json')).then(() => true, () => false)) {
+        throw Error('no worker progress: release build in progress; live starts paused');
+    }
     const now = opts.now ?? Date.now();
     const hostedPool = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
     const releaseTtlMs = opts.releaseTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
     const statusTtlMs = opts.statusTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
     const memo: ReleaseMemo = new Map();
-    const pin = assertWorkerRelease(env, base, memo, { ttlMs: releaseTtlMs, now });
-    const statuses = readPeerStatuses(base, { ttlMs: statusTtlMs, now }).map(s => s.row);
-    const owners = standingAccounts(base);
+    const [pin, peerRows, owners] = await Promise.all([
+        assertWorkerReleaseAsync(env, base, memo, { ttlMs: releaseTtlMs, now }),
+        readPeerStatusesAsync(base, { ttlMs: statusTtlMs, now }),
+        standingAccountsAsync(base),
+    ]);
+    const statuses = peerRows.map(s => s.row);
     const alive = opts.alive ?? pidAlive;
     const candidatePids = new Set<number>();
     for (const row of statuses) {
@@ -159,10 +241,24 @@ export async function assertLiveWorkerReleaseAsync(
         starts: () => startsMap,
         commandLine: pid => infoMap?.get(pid)?.commandLine ?? null,
     }, alive, now);
-    const releases = new Map<string, string>(), current = (row: any) => {
+    const unfinished = openPeerRows(server, statuses, now, closed);
+    const peerEntryKeys = new Set<string>();
+    for (const row of unfinished) {
+        if (unknownPeerRow(row, now) || standingPeer(row, owners)) continue;
+        peerEntryKeys.add(typeof row?.workEntry === 'string' ? row.workEntry : '');
+    }
+    const releases = new Map<string, string>();
+    if (peerEntryKeys.size > 0) {
+        const resolved = await Promise.all([...peerEntryKeys].map(async key => {
+            let value = '';
+            try { value = await cachedReleaseForAsync(releaseEntries(key), base, { ttlMs: releaseTtlMs, now }); } catch { /* stale */ }
+            return [key, value] as const;
+        }));
+        for (const [key, value] of resolved) releases.set(key, value);
+    }
+    const current = (row: any) => {
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
-        if (!releases.has(key)) { let value = ''; try { value = cachedReleaseFor(releaseEntries(key), base, { ttlMs: releaseTtlMs, now }); } catch { /* stale */ } releases.set(key, value); }
-        return releases.get(key)!;
+        return releases.get(key) ?? '';
     };
     assertCompatibleWorkers(pin, server, statuses, now, closed, row => standingPeer(row, owners), current);
 }

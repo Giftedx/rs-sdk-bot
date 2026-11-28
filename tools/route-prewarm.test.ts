@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { slowWalks, statusAccount } from './route-prewarm';
+import { shouldYieldToLiveTraffic, slowWalks, statusAccount, waitForRouteServiceIdle } from './route-prewarm';
 
 test('the account of a status row keeps its levels, pack, quest stages, varps and unlocks', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-'));
@@ -32,4 +32,46 @@ test('slow walks are the planned and unplanned walks over the bound, one row for
         { bot: 'Abracadickra', from: { x: 3221, z: 3220, level: 0 }, to: { x: 2809, z: 3441, level: 0 }, ms: 45866 },
         { bot: 'Abracadickra', from: { x: 3185, z: 3436, level: 0 }, to: { x: 2655, z: 3283, level: 0 }, ms: 12000 },
     ]);
+});
+
+test('shouldYieldToLiveTraffic and waitForRouteServiceIdle back off while live bots use route-service', async () => {
+    expect(shouldYieldToLiveTraffic(null)).toBe(false);
+    expect(shouldYieldToLiveTraffic({ liveInFlight: 0, liveQueueDepth: 0, planInFlight: 1, queueDepth: 2 })).toBe(false);
+    expect(shouldYieldToLiveTraffic({ liveInFlight: 1, liveQueueDepth: 0 })).toBe(true);
+    expect(shouldYieldToLiveTraffic({ liveInFlight: 0, liveQueueDepth: 1 })).toBe(true);
+    // Fallback when talking to a service without liveInFlight fields.
+    expect(shouldYieldToLiveTraffic({ planInFlight: 1, queryInFlight: 0, queueDepth: 0 })).toBe(true);
+    expect(shouldYieldToLiveTraffic({ planInFlight: 0, queryInFlight: 0, queueDepth: 0 })).toBe(false);
+
+    let clock = 10_000;
+    let poll = 0;
+    const sleeps: number[] = [];
+    const res = await waitForRouteServiceIdle(
+        async () => (++poll <= 2 ? { liveInFlight: 1, liveQueueDepth: 0 } : { liveInFlight: 0, liveQueueDepth: 0 }),
+        {
+            deadlineMs: 30_000,
+            baseBackoffMs: 100,
+            maxBackoffMs: 500,
+            now: () => clock,
+            sleep: async ms => { sleeps.push(ms); clock += ms; },
+        },
+    );
+    expect(res).toEqual({ ready: true, yields: 2 });
+    expect(sleeps).toEqual([100, 200]);
+
+    // Stops cleanly when deadline expires while live bots remain busy.
+    let clock2 = 10_000;
+    const sleeps2: number[] = [];
+    const expired = await waitForRouteServiceIdle(
+        async () => ({ liveInFlight: 2, liveQueueDepth: 1 }),
+        {
+            deadlineMs: 10_250,
+            baseBackoffMs: 100,
+            maxBackoffMs: 500,
+            now: () => clock2,
+            sleep: async ms => { sleeps2.push(ms); clock2 += ms; },
+        },
+    );
+    expect(expired).toEqual({ ready: false, yields: 2 });
+    expect(sleeps2).toEqual([100, 150]);
 });

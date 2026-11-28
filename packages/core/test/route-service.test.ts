@@ -735,3 +735,101 @@ test('sync sdk.findPath logs SYNC_WASM_PATHFINDING_IN_POOL warning with stack wh
         expect(code).toBe(0);
     } finally { clearTimeout(deadline); }
 });
+
+test('workerPool prioritizes live normal /plan requests over low-priority prewarm and never opens overflow for prewarm', async () => {
+    FakeWorker.made = [];
+    // Case 1: single worker queue ordering — normal jumps ahead of queued low requests.
+    const pool1 = workerPool(1, make);
+    try {
+        const active = pool1.plan(req);
+        const low1 = pool1.plan({ ...req, to: { x: 10, z: 10, level: 0 }, priority: 'low' });
+        const low2 = pool1.plan({ ...req, to: { x: 11, z: 11, level: 0 }, priority: 'low' });
+        const live = pool1.plan({ ...req, to: { x: 20, z: 20, level: 0 } });
+        expect(pool1.liveQueueDepth()).toBe(1);
+        expect(pool1.lowQueueDepth()).toBe(2);
+        const w0 = FakeWorker.made[0]!;
+        expect(w0.requests.length).toBe(1);
+        // Finishing active must dispatch live (x=20) before low1 (x=10) and low2 (x=11).
+        w0.reply(w0.requests[0].id, { plan: { cost: 1, legs: [] } });
+        await active;
+        expect(w0.requests[1].to.x).toBe(20);
+        expect(w0.requests[1].priority).toBeUndefined();
+        w0.reply(w0.requests[1].id, { plan: { cost: 2, legs: [] } });
+        await live;
+        // Now low1 and low2 proceed in FIFO order with priority stripped.
+        expect(w0.requests[2].to.x).toBe(10);
+        expect(w0.requests[2].priority).toBeUndefined();
+        w0.reply(w0.requests[2].id, { plan: { cost: 3, legs: [] } });
+        await low1;
+        expect(w0.requests[3].to.x).toBe(11);
+        w0.reply(w0.requests[3].id, { plan: { cost: 4, legs: [] } });
+        await low2;
+    } finally { pool1.stop(); }
+
+    // Case 2: 2 workers with long overflowDelayMs — low never opens overflow, but normal immediately opens overflow when slot 0 runs low.
+    FakeWorker.made = [];
+    const pool2 = workerPool(2, make, { overflowDelayMs: 5_000, overflowIdleMs: 5_000 });
+    try {
+        const lowA = pool2.plan({ ...req, to: { x: 30, z: 30, level: 0 }, priority: 'low' });
+        const lowB = pool2.plan({ ...req, to: { x: 31, z: 31, level: 0 }, priority: 'low' });
+        expect(pool2.activeWorkers()).toBe(1);
+        expect(pool2.lowQueueDepth()).toBe(1);
+        expect(pool2.liveInFlight()).toBe(0);
+
+        // Live request arrives while slot 0 runs lowA: opens overflow slot 1 immediately without waiting 5s.
+        const liveA = pool2.plan({ ...req, to: { x: 40, z: 40, level: 0 } });
+        expect(pool2.activeWorkers()).toBe(2);
+        expect(pool2.liveInFlight()).toBe(1);
+        const [w0, w1] = FakeWorker.made as [FakeWorker, FakeWorker];
+        expect(w0.requests[0].to.x).toBe(30);
+        expect(w1.requests[0].to.x).toBe(40);
+
+        // Even when lowA finishes on slot 0, lowB waits until liveA finishes on slot 1 so slot 0 stays ready for live traffic.
+        w0.reply(w0.requests[0].id, { plan: { cost: 10, legs: [] } });
+        await lowA;
+        expect(w0.requests.length).toBe(1);
+        expect(pool2.lowQueueDepth()).toBe(1);
+
+        // Once liveA finishes, lowB automatically dispatches to idle slot 0.
+        w1.reply(w1.requests[0].id, { plan: { cost: 20, legs: [] } });
+        await liveA;
+        expect(w0.requests.length).toBe(2);
+        expect(w0.requests[1].to.x).toBe(31);
+        w0.reply(w0.requests[1].id, { plan: { cost: 30, legs: [] } });
+        await lowB;
+    } finally { pool2.stop(); }
+});
+
+test('serveRoutes /plan honors priority=low and /health reports liveInFlight, liveQueueDepth, and lowQueueDepth', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-prio-')), file = join(dir, 'route-service.json');
+    const s = serveRoutes({ workers: 1, queryWorkers: 1, file, makeWorker: make });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const pLow1 = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify({ ...req, to: { x: 50, z: 50, level: 0 }, priority: 'low' }) }).then(r => r.json());
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        const pLow2 = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify({ ...req, to: { x: 51, z: 51, level: 0 }, priority: 'low' }) }).then(r => r.json());
+        const pLive = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify({ ...req, to: { x: 60, z: 60, level: 0 } }) }).then(r => r.json());
+        while (s.pool.queueDepth() < 2) await Bun.sleep(5);
+
+        const health = await (await fetch(`${base}/health`)).json() as Record<string, any>;
+        expect(health.liveInFlight).toBe(1);
+        expect(health.liveQueueDepth).toBe(1);
+        expect(health.lowQueueDepth).toBe(1);
+
+        const w0 = FakeWorker.made[0]!;
+        w0.reply(w0.requests[0].id, { plan: { cost: 1, legs: [] } });
+        await pLow1;
+        while (w0.requests.length < 2) await Bun.sleep(5);
+        expect(w0.requests[1].to.x).toBe(60);
+        w0.reply(w0.requests[1].id, { plan: { cost: 2, legs: [] } });
+        await pLive;
+        while (w0.requests.length < 3) await Bun.sleep(5);
+        expect(w0.requests[2].to.x).toBe(51);
+        w0.reply(w0.requests[2].id, { plan: { cost: 3, legs: [] } });
+        await pLow2;
+    } finally {
+        s.stop('test');
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

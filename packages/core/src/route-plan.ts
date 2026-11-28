@@ -76,7 +76,7 @@ export function planTripOffThread(
     stock?: BankStock,
     budgetMs?: number,
     tol = 0,
-    opts: { timeoutMs?: number } = {},
+    opts: { timeoutMs?: number; priority?: 'normal' | 'low' } = {},
 ): Promise<TripPlan | null> {
     const signal = executionContext.getStore()?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -88,10 +88,13 @@ export function planTripOffThread(
     // the service answers or the plan goes to this process's own worker, which counts it from then.
     if (serviceWanted()) return (async () => {
         const timeoutMs = opts.timeoutMs ?? planClientTimeoutMs(budgetMs);
+        const body = opts.priority === 'low'
+            ? { from, to, acct, stock, budgetMs, priority: 'low' as const }
+            : { from, to, acct, stock, budgetMs };
         const outcome = await trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
             const info = await discoverRouteService();
             if (signal?.aborted) throw signal.reason;
-            return info ? await planByService(info, { from, to, acct, stock, budgetMs }, signal, timeoutMs) : { kind: 'unavailable' };
+            return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
         });
         if (outcome.kind === 'ok') return outcome.plan;
         if (outcome.kind === 'timeout') return null;

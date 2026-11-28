@@ -11,7 +11,57 @@ import type { Tile } from '../packages/core/src/world';
 
 const root = resolve(import.meta.dir, '..');
 export const PREWARM_FREE_GB = 7; // FREE_FLOOR_GB (4) plus one route world (about 2.5 GB) and a margin
+export const DEFAULT_PREWARM_WALK_BUDGET_MS = 25_000;
+export const DEFAULT_PREWARM_PACE_MS = 500;
+export const DEFAULT_PREWARM_BACKOFF_MS = 2_000;
+export const MAX_PREWARM_BACKOFF_MS = 15_000;
 export type SlowWalk = { bot: string; from: Tile; to: Tile; ms: number };
+export type RouteHealthSample = {
+    liveInFlight?: number;
+    liveQueueDepth?: number;
+    planInFlight?: number;
+    queryInFlight?: number;
+    queueDepth?: number;
+};
+
+/** Returns true when live bots have active or queued work in route-service so prewarm should yield. */
+export function shouldYieldToLiveTraffic(health: RouteHealthSample | null): boolean {
+    if (!health) return false;
+    if (typeof health.liveInFlight === 'number' || typeof health.liveQueueDepth === 'number') {
+        return (health.liveInFlight ?? 0) > 0 || (health.liveQueueDepth ?? 0) > 0;
+    }
+    return (health.planInFlight ?? 0) > 0 || (health.queryInFlight ?? 0) > 0 || (health.queueDepth ?? 0) > 0;
+}
+
+/** Backs off exponentially while route-service reports live bot load, stopping once idle or deadline passes. */
+export async function waitForRouteServiceIdle(
+    checkHealth: () => Promise<RouteHealthSample | null>,
+    opts: {
+        deadlineMs: number;
+        baseBackoffMs?: number;
+        maxBackoffMs?: number;
+        now?: () => number;
+        sleep?: (ms: number) => Promise<void>;
+    },
+): Promise<{ ready: boolean; yields: number }> {
+    const now = opts.now ?? Date.now;
+    const sleep = opts.sleep ?? (ms => Bun.sleep(ms));
+    const base = Math.max(10, opts.baseBackoffMs ?? DEFAULT_PREWARM_BACKOFF_MS);
+    const max = Math.max(base, opts.maxBackoffMs ?? MAX_PREWARM_BACKOFF_MS);
+    let backoff = base;
+    let yields = 0;
+    for (;;) {
+        const left = opts.deadlineMs - now();
+        if (left <= 0) return { ready: false, yields };
+        const health = await checkHealth().catch(() => null);
+        if (!shouldYieldToLiveTraffic(health)) return { ready: true, yields };
+        yields++;
+        const waitMs = Math.min(backoff, left);
+        if (waitMs <= 0) return { ready: false, yields };
+        await sleep(waitMs);
+        backoff = Math.min(max, backoff * 2);
+    }
+}
 
 const LINE = /(?:^|\s)(WALK_NO_ROUTE|WALK_PLAN_SLOW) (\{.*\})\s*$/;
 const tile = (t: unknown): t is Tile => !!t && typeof t === 'object' && ['x', 'z', 'level'].every(k => Number.isSafeInteger((t as Record<string, unknown>)[k]));
@@ -50,7 +100,10 @@ if (import.meta.main) {
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
     const logs = resolve(arg('--logs', join(root, '.practice', 'swarm-logs'))), hours = Number(arg('--hours', '24'));
     const minMs = Number(arg('--min-ms', '5000')), budgetMs = Number(arg('--budget-ms', '1200000'));
+    const walkBudgetMs = Math.max(1_000, Number(arg('--walk-budget-ms', String(DEFAULT_PREWARM_WALK_BUDGET_MS))));
+    const paceMs = Math.max(0, Number(arg('--pace-ms', String(DEFAULT_PREWARM_PACE_MS))));
     const dry = process.argv.includes('--dry'), force = process.argv.includes('--force');
+    const useService = !process.argv.includes('--store');
     const base = resolve(arg('--root', root)), statusDirs = [join(base, '.practice', 'live', 'status'), join(base, '.practice', 'status')];
     const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, 'last.json');
     const head = (() => { try { const h = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: root, windowsHide: true }); return h.exitCode === 0 ? h.stdout.toString().trim() : 'unknown'; } catch { return 'unknown'; } })();
@@ -66,18 +119,28 @@ if (import.meta.main) {
         walks.push(...slowWalks(readFileSync(p, 'utf8'), basename(f, '.log'), minMs));
     }
     walks.sort((a, b) => b.ms - a.ms);
-    console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs}${dry ? ' dry' : ''}`);
+    console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${dry ? ' dry' : ''}`);
     if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms`); process.exit(0); }
     const { bankStock } = await import('../packages/core/src/trip');
     type Acct = NonNullable<Awaited<ReturnType<typeof statusAccount>>>;
-    // The plans go to the host route service (packages/core/src/route-service.ts). It writes the same shared leg store
-    // and keeps its warm search state for the bots. A route world in this process held 2.4 GB private next to the
-    // service's own. --store (another leg store file, for a proof run on an empty store) plans in this process.
+    const readServiceHealth = useService ? await (async () => {
+        const { discoverRouteService } = await import('../packages/core/src/route-query');
+        return async (): Promise<RouteHealthSample | null> => {
+            const info = await discoverRouteService();
+            if (!info) return null;
+            const res = await fetch(`http://127.0.0.1:${info.port}/health`, { signal: AbortSignal.timeout(1_500) });
+            if (!res.ok) return null;
+            return await res.json() as RouteHealthSample;
+        };
+    })() : null;
+    // The plans go to the host route service (packages/core/src/route-service.ts) with priority='low' so live bots
+    // always jump ahead of prewarm. It writes the same shared leg store and keeps its warm search state for the bots.
+    // --store (another leg store file, for a proof run on an empty store) plans in this process.
     const planWalk = await (async () => {
-        if (!process.argv.includes('--store')) {
+        if (useService) {
             process.env.ROUTE_SERVICE = '1';
             const { planTripOffThread } = await import('../packages/core/src/route-plan');
-            return (w: SlowWalk, acct: Acct, ms: number) => planTripOffThread(w.from, w.to, acct, bankStock(w.bot, { base }), ms);
+            return (w: SlowWalk, acct: Acct, ms: number) => planTripOffThread(w.from, w.to, acct, bankStock(w.bot, { base }), ms, 0, { priority: 'low' });
         }
         const [{ loadPathfinding }, { createWorld, rsPathLength }, { planTrip }, { legCache }] = await Promise.all([
             import('../packages/core/src/pathcache'), import('../packages/core/src/world'), import('../packages/core/src/trip'), import('../packages/core/src/leg-cache'),
@@ -88,17 +151,30 @@ if (import.meta.main) {
     })();
     const end = Date.now() + budgetMs;
     let done = 0;
+    let yields = 0;
     for (const w of walks) {
+        if (Date.now() >= end) break;
+        const curFreeGB = freemem() / 2 ** 30;
+        if (curFreeGB < PREWARM_FREE_GB) {
+            console.log(`PREWARM stop: ${curFreeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`);
+            break;
+        }
+        if (readServiceHealth) {
+            const gate = await waitForRouteServiceIdle(readServiceHealth, { deadlineMs: end });
+            yields += gate.yields;
+            if (!gate.ready) break;
+        }
         const left = end - Date.now();
         if (left <= 0) break;
         const acct = await statusAccount(w.bot, statusDirs);
         if (!acct) continue;
-        const t0 = performance.now(), plan = await planWalk(w, acct, Math.min(left, 120_000));
+        const t0 = performance.now(), plan = await planWalk(w, acct, Math.min(left, walkBudgetMs));
         done++;
         console.log(`PREWARM ${JSON.stringify({ bot: w.bot, from: w.from, to: w.to, liveMs: w.ms, ms: Math.round(performance.now() - t0), ok: !!plan })}`);
+        if (paceMs > 0 && Date.now() + paceMs < end) await Bun.sleep(paceMs);
     }
     mkdirSync(stampDir, { recursive: true });
-    writeFileSync(stamp, JSON.stringify({ head, at: Date.now(), walks: walks.length, planned: done }));
-    console.log(`PREWARM done planned=${done} of ${walks.length}`);
+    writeFileSync(stamp, JSON.stringify({ head, at: Date.now(), walks: walks.length, planned: done, yields }));
+    console.log(`PREWARM done planned=${done} of ${walks.length} yields=${yields}`);
     process.exit(0);
 }

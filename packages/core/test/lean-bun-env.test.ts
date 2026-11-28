@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { HOST_POOL_BUN_ENV, LEAN_BUN_ENV, hostPoolBunEnv, leanBunEnv } from '../src/lean-bun-env';
+import { HOST_POOL_BUN_ENV, LEAN_BUN_ENV, hostPoolBunEnv, leanBunEnv, poolSoftRssBytes } from '../src/lean-bun-env';
 
 test('adds the lean engine options and keeps every other variable', () => {
     const env = leanBunEnv({ PATH: 'p', DEMO_OK: '1' });
@@ -26,12 +26,19 @@ test('bun accepts the options without a warning and keeps bun:ffi usable', () =>
 test('hostPoolBunEnv enables concurrent GC, DFG JIT, 16 MiB JIT cache, 4 libuv threads, and scales RAM cap', () => {
     const unbounded = hostPoolBunEnv({ PATH: 'p' });
     expect(unbounded.BUN_JSC_useConcurrentGC).toBe('1');
+    expect(unbounded.BUN_JSC_numberOfGCMarkers).toBe('2');
     expect(unbounded.BUN_JSC_useDFGJIT).toBe('1');
     expect(unbounded.BUN_JSC_jitMemoryReservationSize).toBe('16777216');
     expect(unbounded.UV_THREADPOOL_SIZE).toBe('4');
     expect(unbounded.BUN_JSC_forceMiniVMMode).toBe('0');
     expect(unbounded.BUN_JSC_forceRAMSize).toBeUndefined();
     expect(HOST_POOL_BUN_ENV.BUN_JSC_useConcurrentGC).toBe('1');
+    expect(HOST_POOL_BUN_ENV.BUN_JSC_numberOfGCMarkers).toBe('2');
+
+    expect(poolSoftRssBytes(4)).toBe(384 * 1024 * 1024);
+    expect(poolSoftRssBytes(6)).toBe(480 * 1024 * 1024);
+    expect(poolSoftRssBytes(8)).toBe(576 * 1024 * 1024);
+    expect(poolSoftRssBytes(16)).toBe(960 * 1024 * 1024);
 
     const pool8 = hostPoolBunEnv({}, 8);
     expect(pool8.BUN_JSC_forceRAMSize).toBe(String(768 * 1024 * 1024));

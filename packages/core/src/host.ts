@@ -765,9 +765,13 @@ function enqueueLogAppend(logPath: string, chunk: string): Promise<void> {
     return next;
 }
 
+const LOG_WRITER_MAX_LINES = 256;
+const LOG_WRITER_MAX_CHARS = 65_536;
+
 /** Buffers per-bot log lines and flushes asynchronously on a short interval, flushing synchronously on exit/close. */
 export function createBufferedLogWriter(logPath: string, flushMs = 75): BufferedLogWriter {
     let buffer: string[] = [];
+    let bufferedChars = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
 
@@ -776,6 +780,7 @@ export function createBufferedLogWriter(logPath: string, flushMs = 75): Buffered
         if (buffer.length === 0) return logQueues.get(resolve(logPath).toLowerCase()) ?? Promise.resolve();
         const chunk = buffer.join('');
         buffer = [];
+        bufferedChars = 0;
         return enqueueLogAppend(logPath, chunk);
     };
 
@@ -784,6 +789,7 @@ export function createBufferedLogWriter(logPath: string, flushMs = 75): Buffered
         if (buffer.length === 0) return;
         const chunk = buffer.join('');
         buffer = [];
+        bufferedChars = 0;
         try { appendFileSync(logPath, chunk); } catch { /* log file is optional */ }
     };
 
@@ -793,7 +799,13 @@ export function createBufferedLogWriter(logPath: string, flushMs = 75): Buffered
     return {
         write(line) {
             if (closed) return;
-            buffer.push(line.endsWith('\n') ? line : line + '\n');
+            const entry = line.endsWith('\n') ? line : line + '\n';
+            buffer.push(entry);
+            bufferedChars += entry.length;
+            if (buffer.length >= LOG_WRITER_MAX_LINES || bufferedChars >= LOG_WRITER_MAX_CHARS) {
+                void drainAsync();
+                return;
+            }
             if (!timer) {
                 timer = setTimeout(() => { timer = null; void drainAsync(); }, flushMs);
                 (timer as { unref?(): void }).unref?.();
@@ -927,6 +939,7 @@ async function runInstance(inst: Instance): Promise<{ code: number; result: stri
     registry.delete(inst.id);
     inst.sessions.length = 0;
     inst.openings.clear();
+    inst.argv.length = 0;
     return { code, result: inst.result };
 }
 
