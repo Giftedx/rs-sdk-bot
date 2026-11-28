@@ -969,22 +969,34 @@ export function teleportRunes(
 }
 
 type CatalogItem = { id: number; debugname: string; name: string; cost: number; tradeable?: boolean };
-let itemsCache: { byDebug: Map<string, number>; byId: Map<number, CatalogItem> } | undefined;
+let itemsByIdCache: Map<number, CatalogItem> | undefined;
+let itemsByDebugCache: Map<string, number> | undefined;
 
-function loadItems() {
-    if (itemsCache) return itemsCache;
+function loadItemsById(): Map<number, CatalogItem> {
+    if (itemsByIdCache) return itemsByIdCache;
     const rows = JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as CatalogItem[];
-    const byDebug = new Map<string, number>();
     const byId = new Map<number, CatalogItem>();
     for (const i of rows) {
-        byDebug.set(i.debugname, i.id);
-        byId.set(i.id, i);
+        byId.set(i.id, {
+            id: i.id,
+            debugname: i.debugname,
+            name: i.name,
+            cost: i.cost,
+            ...(i.tradeable !== undefined ? { tradeable: i.tradeable } : {}),
+        });
     }
-    return (itemsCache = { byDebug, byId });
+    return (itemsByIdCache = byId);
 }
 
-export const itemIdOf = (debugname: string) => loadItems().byDebug.get(debugname);
-export const catalogItem = (id: number) => loadItems().byId.get(id);
+function loadItemsByDebug(): Map<string, number> {
+    if (itemsByDebugCache) return itemsByDebugCache;
+    const byDebug = new Map<string, number>();
+    for (const item of loadItemsById().values()) byDebug.set(item.debugname, item.id);
+    return (itemsByDebugCache = byDebug);
+}
+
+export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname);
+export const catalogItem = (id: number) => loadItemsById().get(id);
 
 type GatherArgs = Parameters<typeof gatherPlan>;
 export function questGatherPlan(

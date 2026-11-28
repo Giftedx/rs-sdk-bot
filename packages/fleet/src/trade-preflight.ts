@@ -19,7 +19,7 @@ import { assertLiveWorkerRelease } from '../../core/src/worker-release';
 import type { Tile } from '../../core/src/world';
 import { ferryFallbackFare } from '../../brain/src/ferry-fare';
 import { isNoRouteFact, noRouteTo, routeDangerFor, type NoRouteFact } from '../../brain/src/no-route';
-import { meetingTiles } from '../../workers/src/logistics/location';
+import { meetingTiles } from '../../workers/src/logistics/courier-banks';
 
 // A refused login is not tried again for this long; the agent passes run each minute while an order is due.
 export const PRELOGIN_RETRY_MS = 5 * 60_000;

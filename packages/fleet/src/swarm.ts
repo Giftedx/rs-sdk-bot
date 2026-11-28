@@ -58,7 +58,42 @@ import {
 import { dispatchAccountPlan, type DispatchedAccountPlan } from './worker-dispatch';
 import { courierDeliveryWaiting, deliveryResume, foodDeficit, selectFoodSource } from './courier-admission';
 import { InfraCircuitBreaker, classifyInfraFault } from './infra-circuit-breaker';
+import {
+    clearAccountAutoStops,
+    clearAccountSwarmStops,
+    clearAutoStop,
+    clearSwarmStop,
+    endedForGood,
+    failedScript,
+    isAutoStopText,
+    loadEnded,
+    persistentEnd,
+    scriptKey,
+    startable,
+    SWARM_STOP,
+    swarmWroteStop,
+    writeSwarmStop,
+    type EndRecord,
+} from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
+
+export {
+    clearAccountAutoStops,
+    clearAccountSwarmStops,
+    clearAutoStop,
+    clearSwarmStop,
+    endedForGood,
+    failedScript,
+    isAutoStopText,
+    loadEnded,
+    persistentEnd,
+    scriptKey,
+    startable,
+    SWARM_STOP,
+    swarmWroteStop,
+    writeSwarmStop,
+    type EndRecord,
+};
 
 export type Job = {
     autopilot?: string;
@@ -795,12 +830,6 @@ export function overlappingRun<T extends { accounts: readonly string[] }>(runs: 
     return undefined;
 }
 
-// marketItemId and marketVenue name the shop or GE item of a run that ended because the venue had no stock, or because
-// the buy refused to start for a cause that the next login meets again (marketRefusal).
-// `release`: the worker release of the run that ended (cachedReleaseFor of its entries). startable() retries a held
-// end once after the job's release changes.
-export type EndRecord = { at: number; reason: string; revision?: string; release?: string; marketItemId?: number; marketVenue?: string; marketRefusal?: RefusalCause };
-
 // The same out-of-stock text that sets a venue cooldown (brain/src/outcome-classifier.ts MARKET_UNAVAILABLE_RE and
 // SHOP_STOCK_WAIT_RE, brain-runtime.ts extractWorkerOutcomeInput).
 const STOCK_OUT_RE = /market.?unavailable|out of stock|no ge offers|ge.*unavailable|shop.*empty|buy limit|no sellers|not sold here|\bboughtTotal=0\b[\s\S]*\bstop=stock-wait\b|\bstop=stock-wait\b[\s\S]*\bboughtTotal=0\b/i;
@@ -826,20 +855,6 @@ export function stockOutEnd(
 export function stockOutHoldMs(itemId: number, venue: string): number {
     return Math.max(DEFAULT_MARKET_COOLDOWN_MS, shopRestockCooldownMs(itemId, venue));
 }
-
-export function persistentEnd(reason: string): boolean {
-    return /^(?:died|blocked|gave-up)(?:\b|$)/.test(reason);
-}
-
-export const SWARM_STOP = {
-    removed: 'swarm plan removed or stopped',
-    all: 'swarm stopped',
-    job: 'swarm',
-    recovery: 'swarm recovery stopped',
-    inherited: 'inherited recovery stopped',
-    lease: 'fleet controller lease unavailable',
-    drain: DRAIN_STOP_TEXT,
-} as const;
 
 export const BRAIN_RUN_MIN_MS = 10 * 60_000;
 export const BRAIN_DROP_CYCLES = 2;
@@ -939,10 +954,6 @@ export function countBrainDrops(
     }
 }
 
-export function swarmWroteStop(text: string | undefined): boolean {
-    return text !== undefined && (Object.values(SWARM_STOP) as string[]).includes(text.trim());
-}
-
 // The end of a brain run that a stop file ended. When the swarm wrote that stop (it dropped the run from the plan, or a
 // live-update drain), or the stop is gone, the end is `released`: startable resumes it, so the next plan of the same job
 // starts. A plain `stopped` end with the same revision held the account for good. An owner's stop file keeps `stopped`,
@@ -950,15 +961,6 @@ export function swarmWroteStop(text: string | undefined): boolean {
 export function brainStopEnd(own: string, lastResultLine: string | undefined, stopText: string | undefined): string {
     if (!/^stopped\b/.test(own) || !/\bstop file\b|\bcargo stopped\b/i.test(lastResultLine ?? '')) return own;
     return stopText === undefined || swarmWroteStop(stopText) ? `released: ${own}` : own;
-}
-
-export function isAutoStopText(text: string | undefined): boolean {
-    return swarmWroteStop(text) || /^fleet-health auto-paused:/i.test((text ?? '').trim());
-}
-
-export function writeSwarmStop(file: string, reason: string): void {
-    try { writeFileSync(file, reason, { flag: 'wx' }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
 }
 
 // The swarm's exit on a signal. An active session-recovery child is attached and dies with the swarm, so it is asked to
@@ -995,38 +997,6 @@ export function swarmSignalStop(o: {
             void recoveryLogOutThenExit(o.active(), o.alive, o.writeStop, o);
         },
     };
-}
-
-export function clearSwarmStop(file: string): boolean {
-    let text: string;
-    try { text = readFileSync(file, 'utf8'); } catch { return false; }
-    if (!swarmWroteStop(text)) return false;
-    rmSync(file, { force: true });
-    return true;
-}
-
-export function clearAutoStop(file: string): boolean {
-    let text: string;
-    try { text = readFileSync(file, 'utf8'); } catch { return false; }
-    if (!isAutoStopText(text)) return false;
-    rmSync(file, { force: true });
-    return true;
-}
-
-export function clearAccountSwarmStops(account: string, root: string): boolean {
-    let cleared = false;
-    for (const file of stopFilePaths(account, root)) {
-        if (clearSwarmStop(file)) cleared = true;
-    }
-    return cleared;
-}
-
-export function clearAccountAutoStops(account: string, root: string): boolean {
-    let cleared = false;
-    for (const file of stopFilePaths(account, root)) {
-        if (clearAutoStop(file)) cleared = true;
-    }
-    return cleared;
 }
 
 const statusDataCache = new Map<string, { mtimeMs: number; size: number; ino: number; data: any }>();
@@ -1219,26 +1189,6 @@ export function standingRetryDue(status: { server?: string; result?: string; at?
     return status.server === LIVE_SERVER && (settled || (!!status.result && Number.isFinite(status.at) && now - status.at! >= BOOTSTRAP_STATUS_AGE_MS));
 }
 
-export function endedForGood(end: { reason: string } | undefined, repeat: boolean | undefined): boolean {
-    return !!end && (!repeat || !successfulEnd(end.reason));
-}
-
-export function loadEnded(file: string): Map<string, EndRecord> {
-    if (!existsSync(file)) return new Map();
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid swarm end-state object');
-    const entries = Object.entries(raw) as [string, EndRecord][];
-    const seen = new Set<string>();
-    for (const [name, end] of entries) {
-        if (
-            !ACCOUNT.test(name) || seen.has(name.toLowerCase()) || !end || !Number.isFinite(end.at) || end.at < 0
-            || typeof end.reason !== 'string' || !end.reason.trim() || (end.revision !== undefined && typeof end.revision !== 'string')
-        ) throw new Error('invalid swarm end-state record');
-        seen.add(name.toLowerCase());
-    }
-    return new Map(entries);
-}
-
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 export type ProducerProofRef = { kind: 'producer'; attemptId: string };
 export type EndRepairRequest = { account: string; endedAt: number; server: string; proof: ProducerProofRef | LegacyLogoutClaim };
@@ -1266,15 +1216,6 @@ export const defaultRepairProofs: RepairProofs = {
     },
     verifyLegacy: c => verifyLegacyLogout(c),
 };
-
-export const scriptKey = (script: string) => script.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
-
-export function failedScript(end: EndRecord): string | null {
-    try {
-        const r = JSON.parse(end.revision ?? '');
-        return Array.isArray(r) && typeof r[0] === 'string' && r[0].trim() ? scriptKey(r[0]) : null;
-    } catch { return null; }
-}
 
 export function currentLogout(request: any, proofs: RepairProofs): { ok: true; label: string; attemptId?: string } | { ok: false; reason: string } {
     if (request.server !== LIVE_SERVER) return { ok: false, reason: 'repair server is not the live server' };
@@ -1658,56 +1599,6 @@ export function endsOfRun(accounts: readonly string[], reason: string, died: rea
     const split = /^died\b/.test(reason) && accounts.some(a => named.has(accountKey(a)));
     const released = `released${reason.slice('died'.length)}`;
     return new Map(accounts.map(a => [a, split && !named.has(accountKey(a)) ? released : reason]));
-}
-
-export function startable(
-    accounts: string[],
-    repeat: boolean | undefined,
-    ended: Map<string, { reason: string; at?: number; revision?: string; release?: string }>,
-    statusAge: (a: string) => number,
-    statusStarted?: (a: string) => number | undefined,
-    revision?: string,
-    stopped?: (a: string) => boolean,
-    brainManaged?: (a: string) => boolean,
-    release?: string,
-): { start: string[]; blocked: Record<string, string> } {
-    const start: string[] = [];
-    const blocked: Record<string, string> = {};
-    let lowerMap: Map<string, { reason: string; at?: number; revision?: string; release?: string }> | null = null;
-    for (const a of accounts) {
-        let end = ended.get(a);
-        if (end === undefined && ended.size > 0) {
-            if (!lowerMap) {
-                lowerMap = new Map();
-                for (const [name, rec] of ended) lowerMap.set(name.toLowerCase(), rec);
-            }
-            end = lowerMap.get(a.toLowerCase());
-        }
-        const newMission = !!end?.revision && !!revision && end.revision !== revision && /^done(?: after \d+ runs)?$/.test(end.reason);
-        const brainSwitched = !!brainManaged?.(a) && !!end?.revision && !!revision && end.revision !== revision && !/^died\b/.test(end.reason);
-        // A run that a release since then may fix (a refused, blocked or stopped end) runs once more on the new
-        // release. Its new end records that release, so a second failure holds again. A death stays held, and a
-        // completed job needs a new mission, not a new release.
-        const releaseChanged = !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
-        const resumable = !!end && (
-            (/^refused\b/.test(end.reason) && !!end.revision && !!revision && end.revision !== revision)
-            || /^release-paused\b/.test(end.reason) || /^released\b/.test(end.reason)
-            || brainSwitched || releaseChanged
-        );
-        if (stopped?.(a)) blocked[a] = 'paused: stop file';
-        else if (endedForGood(end, repeat) && !newMission && !resumable) {
-            blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release' : `ended: ${end!.reason}`;
-        } else if (statusAge(a) < 30_000) {
-            let started: number | undefined;
-            try { started = statusStarted?.(a); } catch { /* unknown remains external */ }
-            if (end && /^done(?: after \d+ runs)?$/.test(end.reason) && Number.isFinite(end.at) && Number.isFinite(started) && started! > 0 && started! <= end.at!) {
-                start.push(a);
-            } else {
-                blocked[a] = 'external (status fresh, not started by swarm)';
-            }
-        } else start.push(a);
-    }
-    return { start, blocked };
 }
 
 export function demandCandidates(
@@ -2307,34 +2198,37 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     // A cycle that throws keeps the last result: without brain jobs in the plan, the stop pass
                     // below would write SWARM_STOP.removed for every brain-dispatched worker.
                     try {
-                        const rawBrain = runBrainCycle({
-                            root, side, server: LIVE_SERVER, maxBots: plan.maxBots,
-                            catalog, rateStore, classifier, infraBreaker,
-                            activeAccounts: activeMap, persist: true, consumeCommands: true,
-                            heldPlan, clearDeath, transferPartyHold,
-                        });
-                        // Retain only the slim fields swarm.ts reads between ticks (drops banks/inventories/quests/diagnostics).
-                        const slimAccounts: Record<string, Pick<BrainCycleResult['world']['accounts'][string], 'name' | 'role' | 'skills'>> = {};
-                        for (const [k, a] of Object.entries(rawBrain.world.accounts)) {
-                            slimAccounts[k] = { name: a.name, role: a.role, skills: a.skills };
-                        }
-                        const slimPlans: Record<string, Pick<BrainCycleResult['fleetPlan']['accountPlans'][string], 'steps' | 'idleReason'>> = {};
-                        for (const [k, p] of Object.entries(rawBrain.fleetPlan.accountPlans)) {
-                            slimPlans[k] = { steps: p.steps, ...(p.idleReason !== undefined ? { idleReason: p.idleReason } : {}) };
-                        }
-                        lastBrainResult = {
-                            dispatchedPlans: rawBrain.dispatchedPlans,
-                            world: { accounts: slimAccounts },
-                            fleetPlan: { accountPlans: slimPlans },
-                            fleetState: {
-                                goals: rawBrain.fleetState.goals.map(g => ({ id: g.id, active: g.active, remaining: g.remaining })),
-                                quarantinedDefects: rawBrain.fleetState.quarantinedDefects,
-                            },
-                        };
+                        lastBrainResult = (() => {
+                            const rawBrain = runBrainCycle({
+                                root, side, server: LIVE_SERVER, maxBots: plan.maxBots,
+                                catalog, rateStore, classifier, infraBreaker,
+                                activeAccounts: activeMap, persist: true, consumeCommands: true,
+                                heldPlan, clearDeath, transferPartyHold,
+                            });
+                            // Retain only the slim fields swarm.ts reads between ticks (drops banks/inventories/quests/diagnostics).
+                            const slimAccounts: Record<string, Pick<BrainCycleResult['world']['accounts'][string], 'name' | 'role' | 'skills'>> = {};
+                            for (const [k, a] of Object.entries(rawBrain.world.accounts)) {
+                                slimAccounts[k] = { name: a.name, role: a.role, skills: a.skills };
+                            }
+                            const slimPlans: Record<string, Pick<BrainCycleResult['fleetPlan']['accountPlans'][string], 'steps' | 'idleReason'>> = {};
+                            for (const [k, p] of Object.entries(rawBrain.fleetPlan.accountPlans)) {
+                                slimPlans[k] = { steps: p.steps, ...(p.idleReason !== undefined ? { idleReason: p.idleReason } : {}) };
+                            }
+                            return {
+                                dispatchedPlans: rawBrain.dispatchedPlans,
+                                world: { accounts: slimAccounts },
+                                fleetPlan: { accountPlans: slimPlans },
+                                fleetState: {
+                                    goals: rawBrain.fleetState.goals.map(g => ({ id: g.id, active: g.active, remaining: g.remaining })),
+                                    quarantinedDefects: rawBrain.fleetState.quarantinedDefects,
+                                },
+                            };
+                        })();
                         lastBrainAt = nowMs;
                         lastBrainPlanMtime = planMtime;
                         brainDirty = false;
                         for (const [k, at] of brainDropAt) if (nowMs - at >= 2 * brainCycleMs) brainDropAt.delete(k);
+                        Bun.gc(true);
                     } catch (error) {
                         console.log(`SWARM brain cycle failed, last plan kept: ${String(error)}`);
                     }

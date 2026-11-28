@@ -164,6 +164,11 @@ type CachedBoardsJson = {
 const boardsJsonCache = new Map<string, CachedBoardsJson>();
 const ladderSuppliesCache = new Map<string, Supply[]>();
 
+export function clearHaggisBoardsCache(): void {
+    boardsJsonCache.clear();
+    ladderSuppliesCache.clear();
+}
+
 function readBoardsJson(path: string): CachedBoardsJson {
     const st = statSync(path);
     const cached = boardsJsonCache.get(path);

@@ -12,6 +12,16 @@ import {
 import { formatStep, type Step } from '../../core/src/chain-step';
 import type { AccountPlan, PlannedStep } from '../../brain/src/contracts';
 import type { WorkerFamily, WorkerModule } from '../../workers/src/contracts';
+import { SUPPORTED_AGILITY_COURSES } from '../../workers/src/agility/courses';
+import { normalizeAgilityConfig } from '../../workers/src/agility/types';
+import { ARTISAN_METHOD_MAP, VALID_ARTISAN_SKILLS, type ArtisanSkill } from '../../workers/src/bank-artisan/types';
+import { COMBAT_MODE_SET } from '../../workers/src/combat/types';
+import { GATHER_METHOD_MAP, normalizeGatherConfig, VALID_GATHER_SKILLS, type GatherSkill } from '../../workers/src/gather/types';
+import { findLogisticsRole, resolveLogisticsStep } from '../../workers/src/logistics/types';
+import { MARKET_MODE_IDS } from '../../workers/src/market/types';
+import { PVP_MODES, resolvePvpStep } from '../../workers/src/pvp/route-spec';
+import { QUESTER_MODES, resolveQuesterStep, type QuesterModeSpec } from '../../workers/src/quest/modes';
+import { normalizeRunecraftConfig, RUNECRAFT_MODES, type RunecraftMode } from '../../workers/src/runecraft/types';
 import type * as AgilityMod from '../../workers/src/agility';
 import type * as BankArtisanMod from '../../workers/src/bank-artisan';
 import type * as CombatMod from '../../workers/src/combat';
@@ -21,6 +31,19 @@ import type * as MarketMod from '../../workers/src/market';
 import type * as PvpMod from '../../workers/src/pvp';
 import type * as QuestMod from '../../workers/src/quest';
 import type * as RunecraftMod from '../../workers/src/runecraft';
+
+// Canonical WorkerModule.id per WorkerFamily so CLI dispatch never loads full bot runtime modules or vendor/rs-sdk.
+const WORKER_FAMILY_IDS: Readonly<Record<WorkerFamily, string>> = {
+    gather: 'gather:unified',
+    'bank-artisan': 'bank-artisan:unified',
+    combat: 'combat:aio',
+    agility: 'agility:unified',
+    runecraft: 'runecraft:unified',
+    quest: 'quest:unified',
+    market: 'market',
+    logistics: 'logistics',
+    pvp: 'pvp:unified',
+};
 
 let agilityModCache: typeof AgilityMod | undefined;
 let bankArtisanModCache: typeof BankArtisanMod | undefined;
@@ -95,25 +118,25 @@ let runecraftModeSetCache: ReadonlySet<string> | undefined;
 let marketModeSetCache: ReadonlySet<string> | undefined;
 let validGatherSkillSetCache: ReadonlySet<string> | undefined;
 let validArtisanSkillSetCache: ReadonlySet<string> | undefined;
-let questerModeMapCache: ReadonlyMap<string, (typeof QuestMod.QUESTER_MODES)[number]> | undefined;
+let questerModeMapCache: ReadonlyMap<string, QuesterModeSpec> | undefined;
 let pvpModeSetCache: ReadonlySet<string> | undefined;
 
-const getAgilityCourseSet = (): ReadonlySet<string> => (agilityCourseSetCache ??= new Set(loadAgilityMod().SUPPORTED_AGILITY_COURSES));
-const getRunecraftModeSet = (): ReadonlySet<string> => (runecraftModeSetCache ??= new Set(loadRunecraftMod().RUNECRAFT_MODES));
-const getMarketModeSet = (): ReadonlySet<string> => (marketModeSetCache ??= new Set(loadMarketMod().MARKET_MODE_IDS));
-const getValidGatherSkillSet = (): ReadonlySet<string> => (validGatherSkillSetCache ??= new Set(loadGatherMod().VALID_GATHER_SKILLS));
-const getValidArtisanSkillSet = (): ReadonlySet<string> => (validArtisanSkillSetCache ??= new Set(loadBankArtisanMod().VALID_ARTISAN_SKILLS));
-const getQuesterModeMap = (): ReadonlyMap<string, (typeof QuestMod.QUESTER_MODES)[number]> => {
+const getAgilityCourseSet = (): ReadonlySet<string> => (agilityCourseSetCache ??= new Set(SUPPORTED_AGILITY_COURSES));
+const getRunecraftModeSet = (): ReadonlySet<string> => (runecraftModeSetCache ??= new Set(RUNECRAFT_MODES));
+const getMarketModeSet = (): ReadonlySet<string> => (marketModeSetCache ??= new Set(MARKET_MODE_IDS));
+const getValidGatherSkillSet = (): ReadonlySet<string> => (validGatherSkillSetCache ??= new Set(VALID_GATHER_SKILLS));
+const getValidArtisanSkillSet = (): ReadonlySet<string> => (validArtisanSkillSetCache ??= new Set(VALID_ARTISAN_SKILLS));
+const getQuesterModeMap = (): ReadonlyMap<string, QuesterModeSpec> => {
     if (!questerModeMapCache) {
-        const m = new Map<string, (typeof QuestMod.QUESTER_MODES)[number]>();
-        for (const spec of loadQuestMod().QUESTER_MODES) m.set(spec.mode, spec);
+        const m = new Map<string, QuesterModeSpec>();
+        for (const spec of QUESTER_MODES) m.set(spec.mode, spec);
         questerModeMapCache = m;
     }
     return questerModeMapCache;
 };
 const getPvpModeSet = (): ReadonlySet<string> => {
     if (!pvpModeSetCache) {
-        pvpModeSetCache = new Set(loadPvpMod().PVP_MODES.map((m) => m.mode));
+        pvpModeSetCache = new Set(PVP_MODES.map((m) => m.mode));
     }
     return pvpModeSetCache;
 };
@@ -127,6 +150,12 @@ export function resolveWorkerModule(family: WorkerFamily): WorkerModule<any, any
     return mod;
 }
 
+function workerIdForFamily(family: WorkerFamily): string {
+    const id = WORKER_FAMILY_IDS[family];
+    if (!id) throw new Error(`Missing unified WorkerModule for family "${family}"`);
+    return id;
+}
+
 function standaloneFromConfig(route: WorkerRouteStep): string | undefined {
     const candidate = typeof route.config.standaloneScript === 'string'
         ? route.config.standaloneScript
@@ -135,7 +164,7 @@ function standaloneFromConfig(route: WorkerRouteStep): string | undefined {
 }
 
 function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: string[] } {
-    resolveWorkerModule(route.family);
+    workerIdForFamily(route.family);
     const warnings = [...route.warnings];
     const baseEnv = { ...route.env };
 
@@ -164,17 +193,16 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
 
     switch (route.family) {
         case 'gather': {
-            const gatherMod = loadGatherMod();
             const skill = String(route.config.skill ?? route.args[0] ?? 'mining').toLowerCase();
             const method = String(route.config.method ?? route.args[1] ?? 'ore').toLowerCase();
             if (getValidGatherSkillSet().has(skill)) {
-                const norm = gatherMod.normalizeGatherConfig({
-                    skill: skill as GatherMod.GatherSkill,
+                const norm = normalizeGatherConfig({
+                    skill: skill as GatherSkill,
                     method,
                     args: route.args.slice(2),
                     env: baseEnv,
                 });
-                const knownMethods = gatherMod.GATHER_METHOD_MAP[norm.skill] as readonly string[];
+                const knownMethods = GATHER_METHOD_MAP[norm.skill] as readonly string[];
                 if (!knownMethods.includes(norm.method) && !route.config.table) {
                     warnings.push(`gather method "${norm.skill}:${norm.method}" is not in GATHER_METHOD_MAP`);
                 }
@@ -188,13 +216,12 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'bank-artisan': {
-            const artisanMod = loadBankArtisanMod();
             const skill = String(route.config.skill ?? route.args[0] ?? 'cooking').toLowerCase();
             const method = typeof route.config.method === 'string'
                 ? route.config.method.toLowerCase()
                 : route.args[1]?.toLowerCase();
             if (getValidArtisanSkillSet().has(skill)) {
-                const validMethods = artisanMod.ARTISAN_METHOD_MAP[skill as BankArtisanMod.ArtisanSkill] as readonly string[];
+                const validMethods = ARTISAN_METHOD_MAP[skill as ArtisanSkill] as readonly string[];
                 if (method && !validMethods.includes(method) && !(skill === 'prayer' && method === 'flick') && !route.config.table) {
                     warnings.push(`bank-artisan method "${skill}:${method}" is not in ARTISAN_METHOD_MAP`);
                 }
@@ -208,10 +235,9 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'combat': {
-            const combatModeSet = loadCombatMod().COMBAT_MODE_SET;
             if (typeof route.config.boss === 'string') {
                 const boss = route.config.boss.toLowerCase();
-                if (!combatModeSet.has(boss)) {
+                if (!COMBAT_MODE_SET.has(boss)) {
                     warnings.push(`boss encounter "${boss}" is not in COMBAT_MODE_SET`);
                 }
                 return {
@@ -221,7 +247,7 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
             }
             if (typeof route.config.skill === 'string' && route.config.skill.toLowerCase() === 'magic') {
                 const mode = String(route.config.mode ?? 'magic-splash');
-                if (!combatModeSet.has(mode)) {
+                if (!COMBAT_MODE_SET.has(mode)) {
                     warnings.push(`magic combat mode "${mode}" is not in COMBAT_MODE_SET`);
                 }
                 return {
@@ -230,7 +256,7 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
                 };
             }
             const target = String(route.config.target ?? route.config.mode ?? route.args[0] ?? 'cow');
-            if (!combatModeSet.has(target)) {
+            if (!COMBAT_MODE_SET.has(target)) {
                 warnings.push(`combat target "${target}" is not in COMBAT_MODE_SET`);
             }
             return {
@@ -240,8 +266,7 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'agility': {
-            const agilityMod = loadAgilityMod();
-            const norm = agilityMod.normalizeAgilityConfig({
+            const norm = normalizeAgilityConfig({
                 course: typeof route.config.course === 'string' ? route.config.course : undefined,
                 method: typeof route.config.method === 'string' ? route.config.method : undefined,
                 args: route.args.slice(2),
@@ -257,11 +282,10 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'runecraft': {
-            const rcMod = loadRunecraftMod();
             const rawMode = String(route.config.method ?? route.args[1] ?? 'bank-craft');
             if (getRunecraftModeSet().has(rawMode)) {
-                rcMod.normalizeRunecraftConfig({
-                    mode: rawMode as RunecraftMod.RunecraftMode,
+                normalizeRunecraftConfig({
+                    mode: rawMode as RunecraftMode,
                     altar: baseEnv.RUNE_ALTAR,
                     args: route.args.slice(2),
                     env: baseEnv,
@@ -276,13 +300,12 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'quest': {
-            const questMod = loadQuestMod();
             const mode = typeof route.config.mode === 'string' ? route.config.mode.toLowerCase() : 'sweep';
             const modeSpec = getQuesterModeMap().get(mode);
             const slug = typeof route.config.questSlug === 'string' ? route.config.questSlug : undefined;
             if (modeSpec && (!modeSpec.orderFile || route.args.length > 1)) {
                 const rest = route.args[0]?.toLowerCase() === mode ? route.args.slice(1) : route.args;
-                const resolved = questMod.resolveQuesterStep(mode, rest);
+                const resolved = resolveQuesterStep(mode, rest);
                 return {
                     step: {
                         script: resolved.script,
@@ -313,12 +336,11 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'logistics': {
-            const logisticsMod = loadLogisticsMod();
             const role = String(route.config.role ?? route.args[0] ?? 'walk-to');
-            if (logisticsMod.findLogisticsRole(role)) {
+            if (findLogisticsRole(role)) {
                 const rest = route.args[0]?.toLowerCase() === role ? route.args.slice(1) : route.args;
                 if (role !== 'loadout-import' || rest.length === 2) {
-                    const resolved = logisticsMod.resolveLogisticsStep(role, rest);
+                    const resolved = resolveLogisticsStep(role, rest);
                     return {
                         step: {
                             script: resolved.script,
@@ -341,11 +363,10 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
         }
 
         case 'pvp': {
-            const pvpMod = loadPvpMod();
             const mode = String(route.config.mode ?? route.args[0] ?? 'pilot').toLowerCase();
             if (getPvpModeSet().has(mode)) {
                 const rest = route.args[0]?.toLowerCase() === mode ? route.args.slice(1) : route.args;
-                const resolved = pvpMod.resolvePvpStep(mode, rest);
+                const resolved = resolvePvpStep(mode, rest);
                 return {
                     step: {
                         script: resolved.script,
@@ -365,12 +386,12 @@ function dispatchSingleRoute(route: WorkerRouteStep): { step: Step; warnings: st
 }
 
 export function dispatchWorkerStep(route: WorkerRouteStep): DispatchedStepInvocation {
-    const mod = resolveWorkerModule(route.family);
+    const workerId = workerIdForFamily(route.family);
     const { step, warnings } = dispatchSingleRoute(route);
     return {
         account: route.account,
         family: route.family,
-        workerId: mod.id,
+        workerId,
         stepKind: route.stepKind,
         executionMode: route.executionMode,
         step,

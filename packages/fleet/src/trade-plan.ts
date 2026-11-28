@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { validateBankRouteJob, type BankRouteJob } from '../../core/src/bank-trip';
 import { parseStep, tokenizeStep, type Step } from '../../core/src/chain-step';
 import type { Order, Receipt, TradeRole } from '../../core/src/fleet-trade-settlement';
-import { repoRoot } from '../../core/src/practice-paths';
+import { isFleetState, type FleetState } from '../../brain/src/contracts';
+import { fleetStateFile, repoRoot } from '../../core/src/practice-paths';
 import { resolveRouteStep, resolveSkillerMethod } from '../../core/src/route-step';
 
 export const CLAIM_MAX_AGE_MS = 2 * 3600_000;
@@ -349,6 +350,34 @@ export function readTradePlan(file = tradePlanFile(repoRoot)) {
     const plan = JSON.parse(readFileSync(file, 'utf8'));
     if (!Array.isArray(plan?.jobs)) throw Error('fleet trade: invalid swarm plan');
     return plan;
+}
+
+// Fast busy-account view for fleet-agent: reads active worker chains from fleet-state.json without building the full ActivityCatalog.
+export function brainBusyAccounts(base: string, existingJobs: readonly any[], now = Date.now()): string[] {
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(fleetStateFile(base), 'utf8')); } catch { return []; }
+    if (!isFleetState(raw) || now - (raw as FleetState).emittedAt >= CLAIM_MAX_AGE_MS) return [];
+    const state = raw as FleetState;
+    const existing = new Set(existingJobs.flatMap(jobAccounts).map(n => n.toLowerCase()));
+    const out: string[] = [];
+    for (const [acctName, plan] of Object.entries(state.activeChains)) {
+        if (existing.has(acctName.toLowerCase()) || !plan.steps.length) continue;
+        const acctState = state.accounts[acctName.toLowerCase()] ?? state.accounts[acctName];
+        if (
+            acctState
+            && (acctState.protectedClock
+                || acctState.lifecycle === 'paused_owner'
+                || acctState.lifecycle === 'reserved'
+                || acctState.lifecycle === 'dead')
+        ) continue;
+        // A chain whose leading step is a hub-banker fleet trade or logout recovery is not a running worker job.
+        const first = plan.steps[0];
+        if (!first) continue;
+        if (first.stepKind === 'recover' && first.recoveryKind === 'logout') continue;
+        if ((first.stepKind === 'acquire' || first.stepKind === 'gear_upgrade') && first.source === 'hub_banker') continue;
+        out.push(acctName);
+    }
+    return out;
 }
 
 export function readAgentJobs(file = tradePlanFile(repoRoot)): readonly any[] {

@@ -534,14 +534,29 @@ interface OrdersReceiptsCacheEntry {
 
 const ordersReceiptsCache = new Map<string, OrdersReceiptsCacheEntry>();
 
-// Compact per-directory stat caches keyed by filename so historical trade files keep minimal RAM.
+// Compact per-directory stat caches keyed by filename with packed flat strings so thousands of historical trade files
+// retain minimal JS objects in RAM.
 interface DirOrderCache {
-    readonly expired: Map<string, { mtimeMs: number; size: number; end: number; server: string | null }>;
+    // packed: "<mtimeMs>\t<size>\t<end>\t<server>"
+    readonly expired: Map<string, string>;
     readonly recent: Map<string, { mtimeMs: number; size: number; value: Order }>;
-    // receiptSummary: filename -> compact settled/meta summary; orderId is omitted when it equals the filename prefix (<orderId>.<role>.json).
-    readonly receiptSummary: Map<string, { mtimeMs: number; size: number; account: string | null; at: number; server: string | null; isSettled: boolean; orderId?: string }>;
+    // packed: "<mtimeMs>\t<size>\t<0|1>\t<at>\t<account>\t<server>\t<orderId|\x00>"
+    readonly receiptSummary: Map<string, string>;
     readonly recentReceipt: Map<string, { mtimeMs: number; size: number; value: Receipt }>;
 }
+
+const packExpiredOrder = (mtimeMs: number, size: number, end: number, server: string | null): string =>
+    `${mtimeMs}\t${size}\t${end}\t${server ?? ''}`;
+
+const packReceiptSummary = (
+    mtimeMs: number,
+    size: number,
+    isSettled: boolean,
+    at: number,
+    account: string | null,
+    server: string | null,
+    orderId: string | undefined,
+): string => `${mtimeMs}\t${size}\t${isSettled ? 1 : 0}\t${at}\t${account ?? ''}\t${server ?? ''}\t${orderId === undefined ? '\x00' : orderId}`;
 
 const dirOrderCaches = new Map<string, DirOrderCache>();
 function getDirOrderCache(dirKey: string): DirOrderCache {
@@ -660,25 +675,32 @@ function readOrdersAndReceipts(
         const full = join(ordersDir, f);
         let st: { mtimeMs: number; size: number };
         try { st = statSync(full); } catch { continue; }
-        const stamp = dirCache.expired.get(f);
-        if (stamp && nowWall - st.mtimeMs > 1000 && stamp.mtimeMs === st.mtimeMs && stamp.size === st.size) {
-            if (stamp.end === -1 || (stamp.server !== null && stamp.server !== server)) continue;
-            if (now >= stamp.end && now - stamp.end >= TRANSFER_FAILURE_LOOKBACK_MS) continue;
+        const rawStamp = dirCache.expired.get(f);
+        if (rawStamp !== undefined && nowWall - st.mtimeMs > 1000) {
+            const p0 = rawStamp.indexOf('\t');
+            const p1 = rawStamp.indexOf('\t', p0 + 1);
+            if (Number(rawStamp.slice(0, p0)) === st.mtimeMs && Number(rawStamp.slice(p0 + 1, p1)) === st.size) {
+                const p2 = rawStamp.indexOf('\t', p1 + 1);
+                const end = Number(rawStamp.slice(p1 + 1, p2));
+                const stampServer = rawStamp.slice(p2 + 1) || null;
+                if (end === -1 || (stampServer !== null && stampServer !== server)) continue;
+                if (now >= end && now - end >= TRANSFER_FAILURE_LOOKBACK_MS) continue;
+            }
         }
         const order = readOrderStatCached(dirCache, f, full, st, nowWall);
         if (!validOrder(order)) {
-            dirCache.expired.set(f, { mtimeMs: st.mtimeMs, size: st.size, end: -1, server: null });
+            dirCache.expired.set(f, packExpiredOrder(st.mtimeMs, st.size, -1, null));
             dirCache.recent.delete(f);
             continue;
         }
         const orderServer = order.server.toLowerCase();
         if (orderServer !== server) {
-            dirCache.expired.set(f, { mtimeMs: st.mtimeMs, size: st.size, end: order.end, server: orderServer });
+            dirCache.expired.set(f, packExpiredOrder(st.mtimeMs, st.size, order.end, orderServer));
             dirCache.recent.delete(f);
             continue;
         }
         if (now >= order.end && now - order.end >= TRANSFER_FAILURE_LOOKBACK_MS) {
-            dirCache.expired.set(f, { mtimeMs: st.mtimeMs, size: st.size, end: order.end, server: orderServer });
+            dirCache.expired.set(f, packExpiredOrder(st.mtimeMs, st.size, order.end, orderServer));
             dirCache.recent.delete(f);
             continue;
         }
@@ -702,37 +724,55 @@ function readOrdersAndReceipts(
         try { st = statSync(full); } catch { continue; }
         const dot = f.lastIndexOf('.', f.length - 6);
         const prefixOrderId = dot > 0 ? f.slice(0, dot) : null;
-        let summary = dirCache.receiptSummary.get(f);
+        const packed = dirCache.receiptSummary.get(f);
         let parsed: Receipt | null = null;
-        if (!summary || nowWall - st.mtimeMs <= 1000 || summary.mtimeMs !== st.mtimeMs || summary.size !== st.size) {
+        let rIsSettled = false;
+        let rAt = 0;
+        let rAccount: string | null = null;
+        let rServer: string | null = null;
+        let rOrderId: string | undefined;
+        let cacheHit = false;
+        if (packed !== undefined && nowWall - st.mtimeMs > 1000) {
+            const p0 = packed.indexOf('\t');
+            const p1 = packed.indexOf('\t', p0 + 1);
+            if (Number(packed.slice(0, p0)) === st.mtimeMs && Number(packed.slice(p0 + 1, p1)) === st.size) {
+                const p2 = packed.indexOf('\t', p1 + 1);
+                const p3 = packed.indexOf('\t', p2 + 1);
+                const p4 = packed.indexOf('\t', p3 + 1);
+                const p5 = packed.indexOf('\t', p4 + 1);
+                rIsSettled = packed.charCodeAt(p1 + 1) === 49;
+                rAt = Number(packed.slice(p2 + 1, p3));
+                rAccount = packed.slice(p3 + 1, p4) || null;
+                rServer = packed.slice(p4 + 1, p5) || null;
+                const ordPart = packed.slice(p5 + 1);
+                rOrderId = ordPart === '\x00' ? undefined : ordPart;
+                cacheHit = true;
+            }
+        }
+        if (!cacheHit) {
             parsed = safeReadJson<Receipt>(full);
             if (!parsed || typeof parsed.id !== 'string') {
-                dirCache.receiptSummary.set(f, {
-                    mtimeMs: st.mtimeMs, size: st.size, account: null, at: 0, server: null, isSettled: false, orderId: '',
-                });
+                dirCache.receiptSummary.set(f, packReceiptSummary(st.mtimeMs, st.size, false, 0, null, null, ''));
                 dirCache.recentReceipt.delete(f);
                 continue;
             }
-            const isSettled = ('version' in parsed && parsed.version === 2) ? parsed.state === 'settled' : parsed.ok === true;
-            const rServer = 'server' in parsed && typeof parsed.server === 'string' ? parsed.server.toLowerCase() : null;
-            const rAccount = typeof parsed.account === 'string' ? parsed.account.toLowerCase() : null;
-            const rAt = Number.isFinite(parsed.at) ? parsed.at : 0;
-            summary = {
-                mtimeMs: st.mtimeMs, size: st.size, account: rAccount, at: rAt, server: rServer, isSettled,
-                ...(parsed.id !== prefixOrderId ? { orderId: parsed.id } : {}),
-            };
-            dirCache.receiptSummary.set(f, summary);
+            rIsSettled = ('version' in parsed && parsed.version === 2) ? parsed.state === 'settled' : parsed.ok === true;
+            rServer = 'server' in parsed && typeof parsed.server === 'string' ? parsed.server.toLowerCase() : null;
+            rAccount = typeof parsed.account === 'string' ? parsed.account.toLowerCase() : null;
+            rAt = Number.isFinite(parsed.at) ? parsed.at : 0;
+            rOrderId = parsed.id !== prefixOrderId ? parsed.id : undefined;
+            dirCache.receiptSummary.set(f, packReceiptSummary(st.mtimeMs, st.size, rIsSettled, rAt, rAccount, rServer, rOrderId));
             if (relevantOrderIds.has(parsed.id)) {
                 dirCache.recentReceipt.set(f, { mtimeMs: st.mtimeMs, size: st.size, value: parsed });
             } else {
                 dirCache.recentReceipt.delete(f);
             }
         }
-        if (summary.isSettled && summary.account !== null && summary.at > 0 && (summary.server === null || summary.server === server)) {
-            const prev = settledTransferByAccount.get(summary.account) ?? 0;
-            if (summary.at > prev) settledTransferByAccount.set(summary.account, summary.at);
+        if (rIsSettled && rAccount !== null && rAt > 0 && (rServer === null || rServer === server)) {
+            const prev = settledTransferByAccount.get(rAccount) ?? 0;
+            if (rAt > prev) settledTransferByAccount.set(rAccount, rAt);
         }
-        const effectiveOrderId = parsed ? parsed.id : (summary.orderId !== undefined ? summary.orderId : prefixOrderId);
+        const effectiveOrderId = parsed ? parsed.id : (rOrderId !== undefined ? rOrderId : prefixOrderId);
         if (effectiveOrderId && relevantOrderIds.has(effectiveOrderId)) {
             const r = parsed ?? readReceiptStatCached(dirCache, f, full, st, nowWall);
             if (r && relevantOrderIds.has(r.id)) {

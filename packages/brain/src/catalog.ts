@@ -18,6 +18,7 @@ import {
 import {
     BONES_PER_CAST,
     BONES_TO_BANANAS_RUNES,
+    clearArtisanRecipeCache,
     DEFAULT_FOOD_TYPE,
     foodRule,
     inventoryRecipeExp,
@@ -1778,6 +1779,23 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
         for (const extra of opts.extraActivities) register(extra);
     }
 
+    // Release one-shot dbtables/items/pack caches populated by bank-artisan recipes during catalog build.
+    clearArtisanRecipeCache();
+
+    const catalog = buildActivityCatalogView(activities);
+
+    if (!hasOverrides && cacheStamp !== undefined) {
+        if (baseCatalogCache.size >= BASE_CATALOG_CACHE_LIMIT) {
+            const oldestKey = baseCatalogCache.keys().next().value;
+            if (oldestKey !== undefined) baseCatalogCache.delete(oldestKey);
+        }
+        baseCatalogCache.set(root, { stamp: cacheStamp, catalog });
+    }
+    return catalog;
+}
+
+// Isolated from createActivityCatalog so returned method closures never pin build-time JSON arrays in JSC lexical scope.
+function buildActivityCatalogView(activities: Map<string, ActivityDefinition>): ActivityCatalog {
     // Build lookup indexes for fast O(1)/O(k) planner and demand queries.
     const byFamilyMap = new Map<WorkerFamily, ActivityDefinition[]>();
     const byKindMap = new Map<WorkerKind, ActivityDefinition[]>();
@@ -1830,7 +1848,7 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
 
     const sortedAll = [...activities.values()].sort((a, b) => a.id.localeCompare(b.id));
 
-    const catalog: ActivityCatalog = {
+    return {
         get: (id) => activities.get(id),
         require: (id) => {
             const act = activities.get(id);
@@ -1875,15 +1893,6 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
         },
         size: () => activities.size,
     };
-
-    if (!hasOverrides && cacheStamp !== undefined) {
-        if (baseCatalogCache.size >= BASE_CATALOG_CACHE_LIMIT) {
-            const oldestKey = baseCatalogCache.keys().next().value;
-            if (oldestKey !== undefined) baseCatalogCache.delete(oldestKey);
-        }
-        baseCatalogCache.set(root, { stamp: cacheStamp, catalog });
-    }
-    return catalog;
 }
 
 export function defaultActivityCatalog(root = repoRoot): ActivityCatalog {

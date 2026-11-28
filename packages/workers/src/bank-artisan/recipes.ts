@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { objId } from '../../../core/src/content-facts';
 import { parseConfigs } from '../../../knowledge/src/config';
-import { CONTENT_DIR, KNOWLEDGE_DIR, packMap, parsePackNameToId } from './catalog';
+import { clearArtisanCatalogCache, CONTENT_DIR, KNOWLEDGE_DIR, packMap, parsePackNameToId } from './catalog';
 
 // ---- Cooking recipes ----
 
@@ -732,4 +732,21 @@ export function smithRecipe(product: number): SmithRecipe {
         return resolved;
     }
     throw unsupported;
+}
+
+export function clearArtisanRecipeCache(): void {
+    cachedCookingRecipes = undefined;
+    cachedInventoryRecipes = undefined;
+    recipeExp.clear();
+    cachedJewelleryRecipes = undefined;
+    magicTextsCache.clear();
+    magicParsedBlocksCache.clear();
+    itemCostsMapCache = undefined;
+    itemMagicRecipeCache.clear();
+    nativeTeleportCache.clear();
+    smeltRecipeCache.clear();
+    cachedSmeltingStructByName = undefined;
+    smithRecipeCache.clear();
+    cachedSmithingTables = undefined;
+    clearArtisanCatalogCache();
 }

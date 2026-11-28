@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import { isWorkerReleaseHold } from '../../core/src/worker-release';
+import { isClaimHeldResult, isStopResult, SHOP_STOCK_WAIT_RE, shopStockWaitText } from './outcome-text';
+export { isClaimHeldResult, isStopResult, shopStockWaitText };
 import {
     validateRunOutcome,
     type DeathOutcome,
@@ -242,11 +244,6 @@ export const deathText = (text: string) => DEATH_TEXT_RE.test(text.replace(DEATH
 const SESSION_UNSETTLED_RE = /session.?unsettled|logout.?proof|still.?logged.?in|already logged in|session.?held|world.?switch.?failed|not logged out/i;
 const LOCATION_STRANDED_RE = /location.?stranded|stranded|no path to|cannot reach|unreachable bank|stuck.*(?:upstairs|basement|dungeon|island)/i;
 const MARKET_UNAVAILABLE_RE = /market.?unavailable|out of stock|no ge offers|ge.*unavailable|shop.*empty|buy limit|no sellers|not sold here/i;
-const SHOP_STOCK_WAIT_RE = /\bboughtTotal=0\b[\s\S]*\bstop=stock-wait\b|\bstop=stock-wait\b[\s\S]*\bboughtTotal=0\b/i;
-// A shop run that bought nothing and stopped to wait for stock: the venue failed even when the run exits 0, so the
-// swarm (fleet/src/swarm.ts stockOutEnd) and the brain runtime (fleet/src/brain-runtime.ts extractWorkerOutcomeInput)
-// cool the shop down for the item and the next plan goes to the next seller or the GE.
-export const shopStockWaitText = (text: string) => SHOP_STOCK_WAIT_RE.test(text);
 // The quest sweep names what it could not stage as <id>:<count> pairs: "missing 2325:1" (no bank row, shop or gather
 // plan) and "withdraw short 2351:2" (packages/workers/src/quest/sweep.ts).
 const MISSING_PAIRS_RE = /\b(?:missing|withdraw short) (\d+:\d+(?:,\d+:\d+)*)\b/;
@@ -254,16 +251,6 @@ const MISSING_SUPPLY_RE = /missing.?supply|insufficient.*(?:coins|gp|supply|supp
 const FAILURE_MARKER_RE = /\b(?:fail|failed|error|exception|crash|abort|defect|timeout|timed out)\b/i;
 const SUCCESS_MARKER_RE = /\b(?:target.?met|completed?|done)\b/i;
 
-// A login that a fleet claim refused ("fleet account claim held by swarm", "fleet trade claim held for order ...",
-// packages/core/src/fleet-trade-claim.ts). The claim holds the account. It says nothing about the activity.
-const CLAIM_HELD_RE = /^RESULT fail (?:login: )?(?:Error: )?fleet (?:account|trade) claim held\b/;
-export const isClaimHeldResult = (result: string) => CLAIM_HELD_RE.test(result);
-// A worker that a stop ends in the middle of its work names the stop in its own words: "stop file", "cargo stopped",
-// "production session stopped", "stop=stopped", "magic-order stop requested", "far walk to ...: stopped", and the
-// smelt send guard "owner/life/stop unavailable". A route that the stop cancels prints the abort of its signal:
-// "AbortError: The operation was aborted.".
-const STOP_RESULT_RE = /\bstop file\b|\bstopped\b|\bstop requested\b|\/stop unavailable\b|\bAbortError\b|\boperation was aborted\b/;
-export const isStopResult = (result: string) => STOP_RESULT_RE.test(result);
 // A saved defect has no end reason of its supervisor, so only a text that a stop request alone writes counts there.
 // "production session stopped", "herblore stopped" and the smelt send guard also name an ended session or a changed
 // life: such a record keeps its quarantine. An abort can also come from a tick budget, so it counts only in
