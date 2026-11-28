@@ -26,7 +26,7 @@ function fake(opts: { hp: number; maxHp: number; combatLevel?: number; events?: 
         for (let i = 0; i < n; i++) { t++; for (const l of [...listeners]) l(); await new Promise(r => setTimeout(r, 0)); }
     };
     const walks = () => sent.filter(a => a.type === 'walkTo');
-    return { st, sent, safe, lines, w, step, walks };
+    return { s, st, sent, safe, lines, w, step, walks };
 }
 
 test('flee guard: 4 of 11 Hitpoints against a level 9 Wizard starts the flee (two of its hits, not 30%)', async () => {
@@ -136,5 +136,61 @@ test('flee guard: the flee job sends no walk after the player dies', async () =>
     await f.step(10);
     expect(f.walks().length).toBe(after);
     expect(f.lines.some(l => /^EVENT flee_guard dead /.test(l))).toBe(true);
+    f.w.stop();
+});
+
+test('flee guard: pickFleeTile bounds synchronous findLongPath calls per tick instead of scanning the full ring', async () => {
+    let t = 0;
+    let findLongPathCalls = 0;
+    const listeners = new Set<() => void>();
+    const st: any = {
+        player: { worldX: 3212, worldZ: 3462, level: 0, hp: 2, maxHp: 10, animId: -1 },
+        inventory: [],
+        nearbyNpcs: [wizard(7, 9)],
+        nearbyPlayers: [],
+        groundItems: [],
+    };
+    const s: any = {
+        name: 'x', bot: {}, tick: () => t,
+        sdk: { getState: () => ({ ...st, tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async () => ({ success: true }),
+        ended: new Promise(() => {}),
+    };
+    const pf = {
+        isTileWalkable: () => true,
+        findLongPath: (_lvl: number, _sx: number, _sz: number, tx: number, tz: number) => {
+            findLongPathCalls++;
+            return [{ x: tx, z: tz }];
+        },
+    };
+    const w = watchRandomEvents(s, {
+        pf: pf as any, ifReader: null, danger: new Map([[13, 12]]), events: false, log: () => {},
+        flee: { hp: 0.3, onSafe: () => {} },
+    });
+    t++;
+    for (const l of [...listeners]) l();
+    await new Promise(r => setTimeout(r, 0));
+    expect(findLongPathCalls).toBeGreaterThanOrEqual(1);
+    expect(findLongPathCalls).toBeLessThanOrEqual(8);
+    w.stop();
+});
+
+test('flee guard: after FLEE_GUARD safe fires onSafe, hold releases after grace ticks so onStop wind-down does not deadlock', async () => {
+    const f = fake({ hp: 2, maxHp: 10, combatLevel: 9 });
+    // Trigger flee on tick 1.
+    await f.step(5);
+    expect(f.w.busy()).toBe(true);
+    // Player escapes outside range and attacker stops targeting.
+    f.st.player = { ...f.st.player, worldX: 3190, worldZ: 3462 };
+    f.st.nearbyNpcs = [{ ...wizard(7, 9), targetIndex: -1 }];
+    await f.step(2);
+    expect(f.safe.length).toBe(1);
+    expect(f.safe[0]).toMatch(/^flee_guard id=13 at=3190,3462 ticks=\d+$/);
+    // After the brief safe grace window elapses with no re-engagement, the action gate releases cleanly.
+    await f.step(5);
+    expect(f.w.busy()).toBe(false);
+    const res = await f.s.direct({ type: 'walkTo', x: 3188, z: 3462 });
+    expect(res.success).toBe(true);
     f.w.stop();
 });

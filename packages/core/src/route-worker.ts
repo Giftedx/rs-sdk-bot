@@ -101,6 +101,15 @@ declare const self: { onmessage: ((e: MessageEvent<RouteWorkerRequest>) => void)
 type PfEnv = { pf: any; grid: any; reach: NpcReach };
 let pfReady: Promise<PfEnv> | null = null;
 let world: Promise<World> | null = null;
+let takeBusyErrors: (() => number) | null | undefined;
+
+async function drainBusyErrors(): Promise<number> {
+    if (takeBusyErrors === undefined) {
+        try { takeBusyErrors = (await import('./leg-cache')).takeLegCacheBusyErrors; }
+        catch { takeBusyErrors = null; }
+    }
+    return takeBusyErrors ? takeBusyErrors() : 0;
+}
 
 function ensurePf(): Promise<PfEnv> {
     pfReady ??= (async () => {
@@ -195,7 +204,9 @@ function runQuery(env: PfEnv, req: RouteQuery): unknown {
 
 const isRouteQuery = (r: RouteWorkerRequest): r is RouteQuery & { id: number } => Boolean(r.kind && r.kind !== 'plan');
 const QUERY_GC_INTERVAL = 32;
+const PLAN_GC_INTERVAL = 16;
 let queryCount = 0;
+let planCount = 0;
 
 self.onmessage = async e => {
     const req = e.data;
@@ -227,8 +238,11 @@ self.onmessage = async e => {
         trace('world-ready');
         const plan = planTrip(w, from, to, acct, stock, undefined, undefined, { deadline });
         trace('search-ready');
-        (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc?.(true);
-        self.postMessage({ id, plan });
+        const sqliteBusyErrors = await drainBusyErrors();
+        self.postMessage(sqliteBusyErrors > 0 ? { id, plan, sqliteBusyErrors } : { id, plan });
+        if (++planCount % PLAN_GC_INTERVAL === 0) {
+            (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc?.(false);
+        }
     } catch (error) {
         self.postMessage({ id, error: String((error as Error)?.stack ?? error) });
     }

@@ -17,12 +17,47 @@ export const serviceWanted = (env: Record<string, string | undefined> = process.
     env.ROUTE_SERVICE === '1' || (env.ROUTE_SERVICE !== '0' && !!env.SWARM_LEASE_HOLDER);
 
 // Shared host pools and route-service clients must never run synchronous in-process WASM pathfinding on the main event loop.
-export const offThreadRouteWanted = (env: Record<string, string | undefined> = process.env): boolean =>
-    serviceWanted(env) || Boolean(executionContext.getStore()?.log);
+export const isHostedPool = (env: Record<string, string | undefined> = process.env): boolean =>
+    Boolean((globalThis as { __rsBotHost?: unknown }).__rsBotHost)
+    || env.RS_HOST_POOL === '1'
+    || env.HOST_POOL === '1'
+    || Boolean(executionContext.getStore()?.log);
 
-const SERVICE_RETRY_MS = 30_000, SERVICE_START_WAIT_MS = 5_000, QUERY_TIMEOUT_MS = 15_000;
-let serviceDownUntil = 0, lastLaunch = -Infinity, failedService = '', remoteSeq = 0;
+export const offThreadRouteWanted = (env: Record<string, string | undefined> = process.env): boolean =>
+    serviceWanted(env) || isHostedPool(env);
+
+export const SERVICE_RETRY_MS = 4_000;
+const SERVICE_START_WAIT_MS = 5_000, QUERY_TIMEOUT_MS = 15_000, POOL_NO_WASM_LOG_COOLDOWN_MS = 30_000;
+let serviceDownUntil = 0, lastLaunch = -Infinity, failedService = '', remoteSeq = 0, lastPoolNoWasmLog = 0;
 const remoteInFlight = new Map<number, number>();
+
+export function isTimeoutError(error: unknown, timeoutSignal?: AbortSignal): boolean {
+    if (timeoutSignal?.aborted) return true;
+    const err = error as { name?: string; code?: string; message?: string } | null | undefined;
+    if (err?.name === 'TimeoutError' || err?.code === 'ETIMEDOUT') return true;
+    return /\btimed?\s*out\b/i.test(String(err?.message ?? error ?? ''));
+}
+
+export function isServiceUnavailableError(error: unknown, status?: number): boolean {
+    if (status !== undefined) return status >= 500;
+    const err = error as { status?: number; code?: string; message?: string } | null | undefined;
+    if (typeof err?.status === 'number') return err.status >= 500;
+    if (err?.code && /^(ECONNREFUSED|ECONNRESET|EPIPE|EHOSTUNREACH|ENETUNREACH|ConnectionRefused)$/i.test(err.code)) return true;
+    return /Unable to connect|ConnectionRefused|ECONNREFUSED|ECONNRESET|fetch failed|socket connection|failed to connect|HTTP 5\d\d/i.test(String(err?.message ?? error ?? ''));
+}
+
+export function noteHostedPoolNoLocalWasm(op: string, detail?: string): void {
+    const now = Date.now();
+    if (now - lastPoolNoWasmLog < POOL_NO_WASM_LOG_COOLDOWN_MS) return;
+    lastPoolNoWasmLog = now;
+    console.warn(`ROUTE_SERVICE_POOL_NO_LOCAL_WASM ${JSON.stringify({ op, ...(detail ? { detail } : {}) })}`);
+}
+
+export function resetRouteServiceState(): void {
+    serviceDownUntil = 0;
+    lastLaunch = -Infinity;
+    failedService = '';
+}
 
 // Bun workers have ref/unref: an idle worker does not keep the process alive.
 type BunWorker = Worker & { ref(): void; unref(): void };
@@ -165,6 +200,7 @@ export async function queryRouteService<T>(body: RouteQueryBody, opts: { signal?
         const timeout = AbortSignal.timeout(opts.timeoutMs ?? QUERY_TIMEOUT_MS);
         const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
         let out: { result?: T; error?: string };
+        let httpStatus: number | undefined;
         try {
             const res = await fetch(`http://127.0.0.1:${info.port}/query`, {
                 method: 'POST',
@@ -172,12 +208,17 @@ export async function queryRouteService<T>(body: RouteQueryBody, opts: { signal?
                 body: JSON.stringify(body),
                 signal,
             });
-            if (!res.ok) throw Error(`HTTP ${res.status}`);
+            if (!res.ok) {
+                httpStatus = res.status;
+                throw Object.assign(Error(`HTTP ${res.status}`), { status: res.status });
+            }
             out = await res.json() as typeof out;
         } catch (error) {
             if (callerSignal?.aborted) throw callerSignal.reason;
-            console.log(`ROUTE_SERVICE_SKIP ${JSON.stringify({ port: info.port, kind: body.kind, error: String((error as Error)?.message ?? error) })}`);
-            markRouteServiceFailed(info);
+            const timedOut = isTimeoutError(error, timeout);
+            console.log(`ROUTE_SERVICE_SKIP ${JSON.stringify({ port: info.port, kind: body.kind, timedOut, error: String((error as Error)?.message ?? error) })}`);
+            // A single slow query timeout does not mean route-service is down; keep the shared service active for other bots.
+            if (!timedOut && isServiceUnavailableError(error, httpStatus)) markRouteServiceFailed(info);
             return undefined;
         }
         if (out.error) throw Error(`route worker: ${out.error}`);
@@ -185,14 +226,29 @@ export async function queryRouteService<T>(body: RouteQueryBody, opts: { signal?
     });
 }
 
+function sameTileQueryShortCircuit(body: RouteQueryBody): unknown {
+    const from = body.from as { x?: number; z?: number } | undefined;
+    const to = body.to as { x?: number; z?: number } | undefined;
+    if (!from || !to || from.x !== to.x || from.z !== to.z) return undefined;
+    if (body.kind === 'walk-plan') return [];
+    if (body.kind === 'sdk-find-path') return { success: true, waypoints: [], reachedDestination: true };
+    return undefined;
+}
+
 // Answers a single-plane path/harm/approach query through route-service when enabled, falling back to this process's
-// off-thread route-worker.ts instead of synchronous in-process WASM on the caller's event loop.
+// off-thread route-worker.ts in standalone processes. Hosted bot pools never spawn a 300-470 MB in-process WASM worker.
 export async function queryRouteOffThread<T>(body: RouteQueryBody, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
     const signal = opts.signal ?? executionContext.getStore()?.signal;
     if (signal?.aborted) throw signal.reason;
+    const trivial = sameTileQueryShortCircuit(body);
+    if (trivial !== undefined) return trivial as T;
     if (serviceWanted()) {
         const remote = await queryRouteService<T>(body, opts);
         if (remote !== undefined) return remote;
+        if (isHostedPool()) {
+            noteHostedPoolNoLocalWasm(body.kind, 'query fallback blocked in hosted pool');
+            throw Error(`route-service unavailable for ${body.kind} in hosted pool`);
+        }
     }
     return postToRouteWorker<T>(id => ({ ...body, id }), signal);
 }

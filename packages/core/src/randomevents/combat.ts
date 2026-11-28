@@ -18,6 +18,10 @@ function pathLen(finder: PathFinder | null, from: TileLevel, to: Tile): number |
 
 const tileKey = (t: Tile) => `${t.x},${t.z}`;
 const RING_REFUSALS = 3;
+// Bound synchronous findLongPath checks per flee tick so a flee repick never floods the event loop.
+const MAX_FLEE_PATH_CHECKS = 8;
+// Short grace ticks after FLEE_GUARD safe invokes onSafe before releasing hold so onStop wind-down never deadlocks.
+export const SAFE_HOLD_TICKS = 3;
 
 /**
  * Pick the nearest safe tile outside `range` from `spawn`, avoiding hunting NPCs and the tiles in `skip` (tiles the
@@ -28,28 +32,57 @@ const RING_REFUSALS = 3;
 function pickFleeTile(ctx: WatcherContext, p: TileLevel, spawn: Tile, range: number, npcAt: Tile, skip: ReadonlySet<string>): Tile | null {
     const st = ctx.state();
     const finder = ctx.getPf();
+    const walkable = finder ? (finder as { isTileWalkable?: (level: number, x: number, z: number) => boolean }).isTileWalkable : undefined;
     const dangerMap = ctx.danger();
-    const d = range + 2;
-    const ringOn = skip.size < RING_REFUSALS;
-    let best: { x: number; z: number; score: number } | null = null;
-    for (let dx = -d; ringOn && dx <= d; dx++) {
-        for (let dz = -d; dz <= d; dz++) {
-            if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
-            const t = { x: spawn.x + dx, z: spawn.z + dz };
-            if (cheb(t, p) > d + 4) continue; // only the near side of the ring
-            if (skip.has(tileKey(t))) continue;
-            const len = pathLen(finder, p, t);
-            if (len === null) continue;
-            // Keep away from NPCs that hunt players (aggressive, cowardly, ranged hunt modes).
-            const risk = (st?.nearbyNpcs ?? []).some((n: any) => {
-                const r = dangerMap.get(n.id);
-                return r !== undefined && cheb(tileOf(n), t) <= r;
-            });
-            const score = len * 10 - cheb(t, npcAt) + (risk ? 10000 : 0);
-            if (!best || score < best.score) best = { ...t, score };
+    const nearbyDanger: { x: number; z: number; r: number }[] = [];
+    for (const n of st?.nearbyNpcs ?? []) {
+        const r = dangerMap.get(n.id);
+        if (r !== undefined) {
+            const nt = tileOf(n);
+            nearbyDanger.push({ x: nt.x, z: nt.z, r });
         }
     }
-    if (best) return { x: best.x, z: best.z };
+    const d = range + 2;
+    const ringOn = skip.size < RING_REFUSALS;
+    if (ringOn) {
+        const candidates: { x: number; z: number; chebLen: number; risk: boolean; heuristic: number }[] = [];
+        for (let dx = -d; dx <= d; dx++) {
+            for (let dz = -d; dz <= d; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+                const x = spawn.x + dx, z = spawn.z + dz;
+                const chebLen = Math.max(Math.abs(x - p.x), Math.abs(z - p.z));
+                if (chebLen > d + 4) continue; // only the near side of the ring
+                if (skip.has(`${x},${z}`)) continue;
+                if (walkable && !walkable(p.level, x, z)) continue;
+                let risk = false;
+                for (let i = 0; i < nearbyDanger.length; i++) {
+                    const nd = nearbyDanger[i]!;
+                    if (Math.max(Math.abs(nd.x - x), Math.abs(nd.z - z)) <= nd.r) { risk = true; break; }
+                }
+                const npcDist = Math.max(Math.abs(x - npcAt.x), Math.abs(z - npcAt.z));
+                candidates.push({ x, z, chebLen, risk, heuristic: chebLen * 10 - npcDist + (risk ? 10000 : 0) });
+            }
+        }
+        candidates.sort((a, b) => a.heuristic - b.heuristic);
+        if (!finder) {
+            const top = candidates[0];
+            if (top) return { x: top.x, z: top.z };
+        } else {
+            let best: { x: number; z: number; score: number } | null = null;
+            const limit = Math.min(candidates.length, MAX_FLEE_PATH_CHECKS);
+            for (let i = 0; i < limit; i++) {
+                const c = candidates[i]!;
+                // Lower bound on any remaining candidate's true score is its Chebyshev heuristic; stop once beaten.
+                if (best && c.heuristic >= best.score) break;
+                const len = pathLen(finder, p, c);
+                if (len === null) continue;
+                const score = len * 10 - Math.max(Math.abs(c.x - npcAt.x), Math.abs(c.z - npcAt.z)) + (c.risk ? 10000 : 0);
+                if (!best || score < best.score) best = { x: c.x, z: c.z, score };
+                if (!c.risk && len <= c.chebLen + 4) break;
+            }
+            if (best) return { x: best.x, z: best.z };
+        }
+    }
     // No path data, or every ring tile refused: straight away from the NPC first, then the other seven directions,
     // on the ring and on two wider rings.
     const sx = Math.sign(p.x - npcAt.x) || 1, sz = Math.sign(p.z - npcAt.z);
@@ -95,6 +128,7 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
     let awaySince = -1;
     let backSince = -1;
     let safeSaid = false;
+    let safeAt = -1;
     let stuckSends = 0;
     let loggedDest = '';
     let noTileSaid = false;
@@ -125,11 +159,18 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
                 onSafe(`${h.name} ${why} id=${h.id} at=${p.x},${p.z} ticks=${now - begin} refused=${refused.size}`);
             };
 
-            // Phase 2: the NPC dropped the target; walk back to where the flight began (or hold if onSafe is set).
+            // Phase 2: the NPC dropped the target; walk back to where the flight began (or release after a short safe hold if onSafe is set).
             if (backSince >= 0) {
-                if (engaged) { backSince = -1; dest = null; ctx.say(h.name, 'flee-again'); }
+                if (engaged) { backSince = -1; safeAt = -1; dest = null; ctx.say(h.name, 'flee-again'); }
                 else if (onSafe) {
                     if (!safeSaid) { safeSaid = true; onSafe(`${h.name} id=${h.id} at=${p.x},${p.z} ticks=${now - begin}`); }
+                    if (safeAt < 0) safeAt = now;
+                    // Release hold after a short grace window so workers winding down via onStop do not deadlock on random_event.
+                    if (now - safeAt >= SAFE_HOLD_TICKS) {
+                        h.done = true;
+                        ctx.hostiles.delete(idx);
+                        return true;
+                    }
                     return false;
                 } else {
                     if (!origin || cheb(p, origin) <= 1) { ctx.say(h.name, 'returned', `ticks=${now - begin}`); h.done = true; return true; }

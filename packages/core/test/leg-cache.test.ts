@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import {Database} from 'bun:sqlite';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {legCache,PRIOR_KEEP_MS,removeSupersededLegFiles,routeDangerHash} from '../src/leg-cache';
+import {legCache,LEG_CACHE_BUSY_TIMEOUT_MS,legCacheStats,PRIOR_KEEP_MS,removeSupersededLegFiles,routeDangerHash,takeLegCacheBusyErrors} from '../src/leg-cache';
 test('a legacy cache can supply a hit without being rewritten by incremental saves',()=>{
  const dir=mkdtempSync(join(tmpdir(),'route-leg-legacy-')),file=join(dir,'legs.sqlite'),legacy=join(dir,'legs.json');
  const bytes=JSON.stringify({source:'source',legs:{legacy:23}});writeFileSync(legacy,bytes);
@@ -35,16 +35,17 @@ test('walk cache preserves null, merges other writers, and invalidates changed c
 
 test('a busy store and an unavailable cache directory leave measurements available for retry',()=>{
  const dir=mkdtempSync(join(tmpdir(),'route-leg-enospc-')),file=join(dir,'missing','legs.sqlite');
- const cache=legCache(file,'source');cache.set('computed',12);
+ const cache=legCache(file,'source',{busyTimeoutMs:50});cache.set('computed',12);
  try{
   const full=Object.assign(new Error('no space left on device'),{code:'ENOSPC'});
   const mock=spyOn(fs,'mkdirSync').mockImplementation(()=>{throw full;});
   try{expect(()=>cache.save()).not.toThrow();}finally{mock.mockRestore();}
   expect(cache.get('computed')).toBe(12);cache.save();
-  const peer=legCache(file,'source'),lock=new Database(file);
+  const peer=legCache(file,'source',{busyTimeoutMs:50}),lock=new Database(file);
   try{
    lock.exec('BEGIN IMMEDIATE');cache.set('unreachable',null);cache.save();
    expect(cache.get('unreachable')).toBeNull();expect(peer.get('unreachable')).toBeUndefined();
+   expect(cache.stats!().busyErrors).toBeGreaterThanOrEqual(1);
    lock.exec('ROLLBACK');peer.set('peer',7);peer.save();cache.save();
    expect(peer.get('computed')).toBe(12);expect(peer.get('unreachable')).toBeNull();expect(cache.get('peer')).toBe(7);
   }finally{lock.close();peer.close();}
@@ -116,6 +117,36 @@ test('bulk read-ahead preload after 256 lookups preserves exact hits, nulls, mis
         }
     } finally {
         writer.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('legCache configures PRAGMA busy_timeout=5000 by default and counts/logs SQLite busy contention', () => {
+    expect(LEG_CACHE_BUSY_TIMEOUT_MS).toBe(5_000);
+    const dir = mkdtempSync(join(tmpdir(), 'route-leg-busy-')), file = join(dir, 'legs.sqlite');
+    const cache = legCache(file, 'source', { busyTimeoutMs: 25 });
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+        cache.set('seed', 1);
+        cache.save();
+        const lock = new Database(file);
+        try {
+            takeLegCacheBusyErrors();
+            const before = legCacheStats().busyErrors;
+            lock.exec('BEGIN IMMEDIATE');
+            cache.set('blocked', 2);
+            cache.save();
+            expect(cache.stats!().busyErrors).toBe(1);
+            expect(legCacheStats().busyErrors).toBe(before + 1);
+            expect(takeLegCacheBusyErrors()).toBe(1);
+            expect(takeLegCacheBusyErrors()).toBe(0);
+            lock.exec('ROLLBACK');
+        } finally {
+            lock.close();
+        }
+    } finally {
+        warn.mockRestore();
+        cache.close();
         rmSync(dir, { recursive: true, force: true });
     }
 });

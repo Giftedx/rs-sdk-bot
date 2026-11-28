@@ -14,8 +14,8 @@ test('route planning cancels the caller and stops a worker with no surviving req
    reply(id,plan){this.onmessage({data:{id,plan}});}
   };
   const {planTripOffThread}=await import('./packages/core/src/route-plan');
-  const tile={x:1,z:1,level:0};
-  const plan=controller=>executionContext.run({signal:controller.signal},()=>planTripOffThread(tile,tile,{}));
+  const from={x:1,z:1,level:0},to={x:5,z:5,level:0};
+  const plan=controller=>executionContext.run({signal:controller.signal},()=>planTripOffThread(from,to,{}));
   const stopped=new AbortController(),active=new AbortController();
   const cancelled=plan(stopped).catch(e=>e.message),survivor=plan(active),first=workers[0];
   assert.equal(workers.length,1);
@@ -88,13 +88,13 @@ test('planTripOffThread transfers SharedLabels once per worker lifecycle and re-
    postMessage(req){this.requests.push(req);queueMicrotask(()=>this.onmessage({data:{id:req.id,plan:{cost:1,legs:[]}}}));}
   };
   const {planTripOffThread}=await import('./packages/core/src/route-plan');
-  const tile={x:1,z:1,level:0}, acct={skills:{},varps:{},items:[]};
-  await planTripOffThread(tile,tile,acct);
-  await planTripOffThread(tile,tile,acct);
+  const from={x:1,z:1,level:0},to={x:5,z:5,level:0},acct={skills:{},varps:{},items:[]};
+  await planTripOffThread(from,to,acct);
+  await planTripOffThread(from,to,acct);
   assert.ok(workers[0].requests[0].sharedAreas);
   assert.equal(workers[0].requests[1].sharedAreas,undefined);
   workers[0].onerror({message:'restart'});
-  await planTripOffThread(tile,tile,acct);
+  await planTripOffThread(from,to,acct);
   assert.ok(workers[1].requests[0].sharedAreas);
  `;
  const child=Bun.spawn([process.execPath,'-e',probe],{cwd:resolve(import.meta.dir,'../../..'),stdout:'pipe',stderr:'pipe',windowsHide:true});
@@ -103,4 +103,92 @@ test('planTripOffThread transfers SharedLabels once per worker lifecycle and re-
   const [code,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
   expect({code,stdout,stderr}).toEqual({code:0,stdout:'',stderr:''});
  }finally{clearTimeout(deadline);}
+});
+
+test('same-tile and within-tolerance plans and queries short-circuit without HTTP or Worker spawns', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        let workerStarts = 0;
+        let fetchCalls = 0;
+        globalThis.Worker = class { constructor() { workerStarts++; } };
+        globalThis.fetch = async () => { fetchCalls++; throw Error('must not fetch'); };
+        process.env.ROUTE_SERVICE = '1';
+        const { planTripOffThread } = await import('./packages/core/src/route-plan');
+        const { queryRouteOffThread } = await import('./packages/core/src/route-query');
+        const p1 = await planTripOffThread({ x: 2655, z: 3283, level: 0 }, { x: 2655, z: 3283, level: 0 }, {});
+        assert.deepEqual(p1, { cost: 0, legs: [] });
+        const p2 = await planTripOffThread({ x: 2655, z: 3283, level: 0 }, { x: 2657, z: 3284, level: 0 }, {}, undefined, 15000, 2);
+        assert.deepEqual(p2, { cost: 0, legs: [] });
+        const q1 = await queryRouteOffThread({ kind: 'walk-plan', level: 0, from: { x: 2655, z: 3283 }, to: { x: 2655, z: 3283 }, blocks: [], acct: {}, profile: {} });
+        assert.deepEqual(q1, []);
+        const q2 = await queryRouteOffThread({ kind: 'sdk-find-path', from: { x: 2655, z: 3283, level: 0 }, to: { x: 2655, z: 3283 } });
+        assert.deepEqual(q2, { success: true, waypoints: [], reachedDestination: true });
+        assert.equal(workerStarts, 0);
+        assert.equal(fetchCalls, 0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+        expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: '', stderr: '' });
+    } finally { clearTimeout(deadline); }
+});
+
+test('planTripOffThread enforces hard client wall-clock timeout even while /plan streams heartbeat spaces', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        let workers = 0;
+        globalThis.Worker = class { constructor() { workers++; } };
+        let reqs = 0;
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: async req => {
+                const n = ++reqs;
+                if (n === 1) {
+                    const space = new Uint8Array([0x20]);
+                    return new Response(new ReadableStream({
+                        start(c) {
+                            const iv = setInterval(() => { try { c.enqueue(space); } catch { clearInterval(iv); } }, 15);
+                            req.signal.addEventListener('abort', () => clearInterval(iv), { once: true });
+                        },
+                    }), { headers: { 'content-type': 'application/json' } });
+                }
+                return Response.json({ plan: { cost: 9, legs: [] } });
+            },
+        });
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev',
+            readServiceInfo: () => ({ pid: process.pid, port: server.port, rev: 'rev', dataKey: 'k', workers: 1, started: 0 }),
+            usableService: i => i,
+            pidAlive: () => true,
+            launchService: () => { throw Error('no launch'); },
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
+        process.env.ROUTE_SERVICE = '1';
+        const { planTripOffThread, planClientTimeoutMs, MAX_PLAN_TIMEOUT_MS } = await import('./packages/core/src/route-plan');
+        assert.equal(planClientTimeoutMs(15_000), 25_000);
+        assert.equal(planClientTimeoutMs(500_000), MAX_PLAN_TIMEOUT_MS);
+        const t0 = performance.now();
+        const hung = await planTripOffThread({ x: 1, z: 1, level: 0 }, { x: 9, z: 9, level: 0 }, {}, undefined, 1000, 0, { timeoutMs: 80 });
+        const elapsed = performance.now() - t0;
+        assert.equal(hung, null);
+        assert.ok(elapsed < 1000, 'client timeout should abort promptly, got ' + elapsed);
+        assert.equal(workers, 0, 'timeout should not spawn a local fallback worker');
+        // A single plan timeout must not trip the circuit breaker for the next request.
+        const next = await planTripOffThread({ x: 1, z: 1, level: 0 }, { x: 9, z: 9, level: 0 }, {}, undefined, 1000, 0, { timeoutMs: 1000 });
+        assert.deepEqual(next, { cost: 9, legs: [] });
+        assert.equal(reqs, 2);
+        server.stop(true);
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).toBe('');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
 });

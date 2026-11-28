@@ -10,6 +10,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { renameRetry } from './atomic-file';
 import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
+import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
 import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
@@ -28,11 +29,28 @@ export const DEFAULT_WORKERS = 2;
 export const OVERFLOW_WORKER_IDLE_MS = 30_000;
 export const DEFAULT_OVERFLOW_DELAY_MS = 1_500;
 export const PRIMARY_WORKER_IDLE_MS = 5 * 60_000;
-export const DEFAULT_RECYCLE_RSS_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_RECYCLE_RSS_BYTES = 1280 * 1024 * 1024;
+export const DEFAULT_RECYCLE_MIN_REQUESTS = 50;
+export const DEFAULT_RECYCLE_COOLDOWN_MS = 5 * 60_000;
 // The service stops this long after its last request, so a host with no walking bots holds no route workers.
 export const DEFAULT_IDLE_MS = 15 * 60_000;
 const REV_POLL_MS = 30_000;
+const LATENCY_WINDOW = 256;
 const QUERY_KINDS = new Set(['sdk-find-path', 'walk-plan', 'walk-danger', 'route-exposure', 'approach']);
+
+export type LatencyStats = { p50: number; p95: number; max: number };
+
+function recordLatency(ring: number[], ms: number): void {
+    if (ring.length >= LATENCY_WINDOW) ring.shift();
+    ring.push(Math.max(0, ms));
+}
+
+export function latencyStats(samples: readonly number[]): LatencyStats {
+    if (!samples.length) return { p50: 0, p95: 0, max: 0 };
+    const sorted = [...samples].sort((a, b) => a - b);
+    const pick = (q: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))]!);
+    return { p50: pick(0.5), p95: pick(0.95), max: Math.round(sorted[sorted.length - 1]!) };
+}
 
 export type ServicePlan = Omit<PlanRequest, 'id' | 'sharedAreas'>;
 export type ServiceQuery = RouteQuery;
@@ -65,12 +83,13 @@ function launchDetached(): void {
     finally { closeSync(out); }
 }
 
-type WorkerReply = { id: number; plan?: unknown; result?: unknown; error?: string };
+type WorkerReply = { id: number; plan?: unknown; result?: unknown; error?: string; sqliteBusyErrors?: number };
 type QueuedRequest = { msg: object; attachAreas: boolean; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void };
 type Slot = {
     w: Worker;
     pending: Map<number, { resolve(m: { plan?: unknown; result?: unknown; error?: string }): void }>;
     sentAreas: boolean;
+    served: number;
     idleTimer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -79,15 +98,19 @@ export type WorkerPoolOptions = {
     overflowDelayMs?: number;
     primaryIdleMs?: number;
     recycleRssBytes?: number;
+    recycleMinRequests?: number;
+    recycleCooldownMs?: number;
+    now?: () => number;
     rssBytes?: () => number;
     sharedAreas?: () => SharedLabels | null;
     onAllClosed?: () => void;
+    onBusyErrors?: (count: number) => void;
 };
 
 // The pool: steady-state load stays on slot 0. When `overflowDelayMs` > 0 and slot 0 is busy while overflow slots
 // are closed, requests wait in a FIFO queue up to `overflowDelayMs` before opening an overflow worker, so short
 // concurrent bursts avoid committing a second ~250 MB WASM worker. Overflow workers terminate after `overflowIdleMs`
-// idle; slot 0 terminates after `primaryIdleMs` idle or when idle above `recycleRssBytes`.
+// idle; slot 0 terminates after `primaryIdleMs` idle or when idle above `recycleRssBytes` past request/cooldown floors.
 export function workerPool(
     size: number,
     make: () => Worker = () => new Worker(new URL('./route-worker.ts', import.meta.url).href, { preload: [new URL('./collision-lazy.ts', import.meta.url).href] } as WorkerOptions),
@@ -97,12 +120,17 @@ export function workerPool(
     const overflowDelayMs = Math.max(0, opts.overflowDelayMs ?? 0);
     const primaryIdleMs = Math.max(0, opts.primaryIdleMs ?? 0);
     const recycleRssBytes = Math.max(0, opts.recycleRssBytes ?? 0);
+    const recycleMinRequests = Math.max(0, Math.floor(opts.recycleMinRequests ?? 0));
+    const recycleCooldownMs = Math.max(0, opts.recycleCooldownMs ?? 0);
+    const now = opts.now ?? Date.now;
     const readRss = opts.rssBytes ?? (() => process.memoryUsage().rss);
     const getSharedAreas = opts.sharedAreas;
     const slots: (Slot | null)[] = Array.from({ length: size }, () => null);
     const queue: QueuedRequest[] = [];
     let overflowTimer: ReturnType<typeof setTimeout> | null = null;
     let next = 0;
+    let lastRecycleAt = -Infinity;
+    let recycles = 0;
     const clearOverflowTimer = () => {
         if (overflowTimer) { clearTimeout(overflowTimer); overflowTimer = null; }
     };
@@ -112,7 +140,7 @@ export function workerPool(
     const reclaimAfterTerminate = () => {
         const gc = (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc;
         if (!gc) return;
-        const t = setTimeout(() => { gc(true); }, 50);
+        const t = setTimeout(() => { gc(false); }, 50);
         (t as { unref?(): void }).unref?.();
     };
     const closeSlot = (i: number, slot: Slot) => {
@@ -184,7 +212,7 @@ export function workerPool(
         clearOverflowTimer();
     };
     const open = (i: number): Slot => {
-        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, idleTimer: null };
+        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null };
         const fail = (reason: string) => {
             if (slots[i] !== slot) return;
             clearIdle(slot);
@@ -199,6 +227,8 @@ export function workerPool(
             const p = slot.pending.get(e.data.id);
             if (!p) return;
             slot.pending.delete(e.data.id);
+            slot.served++;
+            if (e.data.sqliteBusyErrors && e.data.sqliteBusyErrors > 0) opts.onBusyErrors?.(e.data.sqliteBusyErrors);
             if (e.data.error) p.resolve({ error: e.data.error });
             else if ('result' in e.data) p.resolve({ result: e.data.result });
             else p.resolve({ plan: e.data.plan ?? null });
@@ -208,7 +238,15 @@ export function workerPool(
                 sendToSlot(i, slot, nextReq);
                 return;
             }
-            if (slot.pending.size === 0 && recycleRssBytes > 0 && readRss() > recycleRssBytes) {
+            if (
+                slot.pending.size === 0
+                && recycleRssBytes > 0
+                && slot.served >= recycleMinRequests
+                && now() - lastRecycleAt >= recycleCooldownMs
+                && readRss() > recycleRssBytes
+            ) {
+                lastRecycleAt = now();
+                recycles++;
                 closeSlot(i, slot);
                 return;
             }
@@ -253,7 +291,9 @@ export function workerPool(
             return null;
         },
         inFlight: () => slots.reduce((n, s) => n + (s?.pending.size ?? 0), 0) + queue.length,
+        queueDepth: () => queue.length,
         activeWorkers: () => slots.reduce((n, s) => n + (s ? 1 : 0), 0),
+        recycleCount: () => recycles,
         stop: () => {
             clearOverflowTimer();
             while (queue.length > 0) queue.shift()!.resolve({ error: 'route service stopped' });
@@ -283,20 +323,45 @@ export const DEFAULT_QUERY_WORKERS = 1;
 export const DEFAULT_QUERY_OVERFLOW_DELAY_MS = 500;
 export const QUERY_WORKER_IDLE_MS = 30_000;
 
-export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idleMs?: number; overflowIdleMs?: number; overflowDelayMs?: number; primaryIdleMs?: number; queryIdleMs?: number; recycleRssBytes?: number; file?: string; onStop?: () => void; makeWorker?: () => Worker } = {}) {
+export function serveRoutes(opts: {
+    workers?: number;
+    queryWorkers?: number;
+    idleMs?: number;
+    overflowIdleMs?: number;
+    overflowDelayMs?: number;
+    primaryIdleMs?: number;
+    queryIdleMs?: number;
+    recycleRssBytes?: number;
+    recycleMinRequests?: number;
+    recycleCooldownMs?: number;
+    rssBytes?: () => number;
+    now?: () => number;
+    file?: string;
+    onStop?: () => void;
+    makeWorker?: () => Worker;
+} = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const queryWorkers = opts.queryWorkers ?? Math.min(DEFAULT_QUERY_WORKERS, Math.max(1, workers));
     const sharedAreas = opts.makeWorker ? undefined : () => {
         const labels = cachedMapAreas(repoRoot);
         return labels ? shareLabels(labels) : null;
     };
+    let workerSqliteBusyErrors = 0;
+    const onBusyErrors = (count: number) => { workerSqliteBusyErrors += count; };
+    const defaultRecycleMinRequests = opts.recycleMinRequests ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_MIN_REQUESTS);
+    const defaultRecycleCooldownMs = opts.recycleCooldownMs ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_COOLDOWN_MS);
+    // Keep cachedMapAreas warm across worker recycles so new workers attach shared labels instead of rebuilding them.
     const pool = workerPool(workers, opts.makeWorker, {
         overflowIdleMs: opts.overflowIdleMs,
         overflowDelayMs: opts.overflowDelayMs ?? (opts.makeWorker ? 0 : DEFAULT_OVERFLOW_DELAY_MS),
         primaryIdleMs: opts.primaryIdleMs ?? (opts.makeWorker ? 0 : PRIMARY_WORKER_IDLE_MS),
         recycleRssBytes: opts.recycleRssBytes ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_RSS_BYTES),
+        recycleMinRequests: defaultRecycleMinRequests,
+        recycleCooldownMs: defaultRecycleCooldownMs,
+        rssBytes: opts.rssBytes,
+        now: opts.now,
         sharedAreas,
-        onAllClosed: opts.makeWorker ? undefined : () => { restoreBuiltAreas(undefined); },
+        onBusyErrors,
     });
     // Isolated query pool for single-plane /query requests when all /plan workers are busy, so fast queries never
     // head-of-line block behind slow multi-plane /plan searches. In steady state when a /plan worker is idle, /query
@@ -309,8 +374,31 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
         overflowDelayMs: opts.makeWorker ? 0 : DEFAULT_QUERY_OVERFLOW_DELAY_MS,
         primaryIdleMs: opts.queryIdleMs ?? defaultQueryIdleMs,
         recycleRssBytes: opts.recycleRssBytes ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_RSS_BYTES),
+        recycleMinRequests: defaultRecycleMinRequests,
+        recycleCooldownMs: defaultRecycleCooldownMs,
+        rssBytes: opts.rssBytes,
+        now: opts.now,
+        onBusyErrors,
     });
-    let last = Date.now(), served = 0;
+    let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
+    let lastLoggedServed = 0, lastLoggedRecycles = 0;
+    const planLatencies: number[] = [];
+    const queryLatencies: number[] = [];
+    const metrics = () => ({
+        inFlight: pool.inFlight() + queryPool.inFlight(),
+        planInFlight: pool.inFlight(),
+        queryInFlight: queryPool.inFlight(),
+        queueDepth: pool.queueDepth() + queryPool.queueDepth(),
+        activeWorkers: pool.activeWorkers() + queryPool.activeWorkers(),
+        served,
+        workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
+        planCount,
+        queryCount,
+        planLatencyMs: latencyStats(planLatencies),
+        queryLatencyMs: latencyStats(queryLatencies),
+        sqliteBusyErrors: workerSqliteBusyErrors + legCacheStats().busyErrors,
+        rssMb: Math.round((opts.rssBytes ?? (() => process.memoryUsage().rss))() / (1024 * 1024)),
+    });
     const server = Bun.serve({
         hostname: '127.0.0.1',
         port: 0,
@@ -320,11 +408,7 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
             if (req.method === 'GET' && url.pathname === '/health') {
                 return Response.json({
                     ...info,
-                    inFlight: pool.inFlight() + queryPool.inFlight(),
-                    planInFlight: pool.inFlight(),
-                    queryInFlight: queryPool.inFlight(),
-                    activeWorkers: pool.activeWorkers() + queryPool.activeWorkers(),
-                    served,
+                    ...metrics(),
                 });
             }
             if (req.method === 'POST' && url.pathname === '/plan') {
@@ -332,19 +416,29 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
                 try { body = await req.json() as ServicePlan; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.from || !body?.to || !body?.acct) return new Response('bad request', { status: 400 });
                 last = Date.now();
-                return planResponse(pool.plan(body).then(out => { last = Date.now(); served++; return out; }));
+                const startedAt = performance.now();
+                return planResponse(pool.plan(body).then(out => {
+                    recordLatency(planLatencies, performance.now() - startedAt);
+                    last = Date.now();
+                    served++;
+                    planCount++;
+                    return out;
+                }));
             }
             if (req.method === 'POST' && url.pathname === '/query') {
                 let body: ServiceQuery;
                 try { body = await req.json() as ServiceQuery; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.kind || !QUERY_KINDS.has(body.kind)) return new Response('bad request', { status: 400 });
                 last = Date.now();
+                const startedAt = performance.now();
                 // Prefer an idle plan worker (or cold slot 0 when queryPool is also cold) to avoid committing a second
                 // ~190 MB WASM worker; when plan workers are busy, dispatch immediately to isolated queryPool.
                 const reused = pool.tryIdleQuery(body, queryPool.activeWorkers() === 0);
                 const out = await (reused ?? queryPool.query(body));
+                recordLatency(queryLatencies, performance.now() - startedAt);
                 last = Date.now();
                 served++;
+                queryCount++;
                 return Response.json(out);
             }
             return new Response('not found', { status: 404 });
@@ -362,10 +456,11 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
     const stop = (why: string) => {
         if (stopped) return;
         stopped = true;
-        console.log(`ROUTE_SERVICE_STOP ${JSON.stringify({ pid: process.pid, why, served })}`);
+        console.log(`ROUTE_SERVICE_STOP ${JSON.stringify({ pid: process.pid, why, ...metrics() })}`);
         clearInterval(timer);
         pool.stop();
         queryPool.stop();
+        if (!opts.makeWorker) restoreBuiltAreas(undefined);
         server.stop(true);
         // Only this service's own record is removed: a newer service may have written the file.
         if (readServiceInfo(file)?.pid === process.pid) try { unlinkSync(file); } catch { /* gone */ }
@@ -374,6 +469,12 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
     const timer = setInterval(() => {
         if (readServiceInfo(file)?.pid !== process.pid) return stop('another service owns the record');
         if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) return stop('idle');
+        const snap = metrics();
+        if (snap.served > lastLoggedServed || snap.workerRecycles > lastLoggedRecycles) {
+            lastLoggedServed = snap.served;
+            lastLoggedRecycles = snap.workerRecycles;
+            console.log(`ROUTE_SERVICE_STATS ${JSON.stringify({ pid: process.pid, ...snap })}`);
+        }
         clearCheckoutRevMemo();
         if (checkoutRev() !== info.rev) return stop('checkout moved to another commit');
     }, Math.min(REV_POLL_MS, idleMs));
