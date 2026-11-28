@@ -52,7 +52,8 @@ export function latencyStats(samples: readonly number[]): LatencyStats {
     return { p50: pick(0.5), p95: pick(0.95), max: Math.round(sorted[sorted.length - 1]!) };
 }
 
-export type ServicePlan = Omit<PlanRequest, 'id' | 'sharedAreas'>;
+export type PlanPriority = 'normal' | 'low';
+export type ServicePlan = Omit<PlanRequest, 'id' | 'sharedAreas'> & { priority?: PlanPriority };
 export type ServiceQuery = RouteQuery;
 // One launch at a time for each checkout: the launcher creates the lock with the exclusive flag, and the service it
 // starts removes it once its record is written. A lock older than LAUNCH_LOCK_MS (a service that died while it
@@ -84,10 +85,10 @@ function launchDetached(): void {
 }
 
 type WorkerReply = { id: number; plan?: unknown; result?: unknown; error?: string; sqliteBusyErrors?: number };
-type QueuedRequest = { msg: object; attachAreas: boolean; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void };
+type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void };
 type Slot = {
     w: Worker;
-    pending: Map<number, { resolve(m: { plan?: unknown; result?: unknown; error?: string }): void }>;
+    pending: Map<number, { priority: PlanPriority; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void }>;
     sentAreas: boolean;
     served: number;
     idleTimer: ReturnType<typeof setTimeout> | null;
@@ -107,9 +108,10 @@ export type WorkerPoolOptions = {
     onBusyErrors?: (count: number) => void;
 };
 
-// The pool: steady-state load stays on slot 0. When `overflowDelayMs` > 0 and slot 0 is busy while overflow slots
-// are closed, requests wait in a FIFO queue up to `overflowDelayMs` before opening an overflow worker, so short
-// concurrent bursts avoid committing a second ~250 MB WASM worker. Overflow workers terminate after `overflowIdleMs`
+// The pool: steady-state load stays on slot 0. Live ('normal') requests always preempt background ('low', e.g.
+// route-prewarm) requests: low-priority work runs only on slot 0 when no live work is active or queued and never opens
+// an overflow worker. If slot 0 is busy with a low-priority search when a live request arrives, an available overflow
+// slot opens immediately so live bots never wait behind prewarm. Overflow workers terminate after `overflowIdleMs`
 // idle; slot 0 terminates after `primaryIdleMs` idle or when idle above `recycleRssBytes` past request/cooldown floors.
 export function workerPool(
     size: number,
@@ -126,7 +128,8 @@ export function workerPool(
     const readRss = opts.rssBytes ?? (() => process.memoryUsage().rss);
     const getSharedAreas = opts.sharedAreas;
     const slots: (Slot | null)[] = Array.from({ length: size }, () => null);
-    const queue: QueuedRequest[] = [];
+    const normalQueue: QueuedRequest[] = [];
+    const lowQueue: QueuedRequest[] = [];
     let overflowTimer: ReturnType<typeof setTimeout> | null = null;
     let next = 0;
     let lastRecycleAt = -Infinity;
@@ -137,6 +140,20 @@ export function workerPool(
     const clearIdle = (slot: Slot) => {
         if (slot.idleTimer) { clearTimeout(slot.idleTimer); slot.idleTimer = null; }
     };
+    const slotHasPriority = (slot: Slot | null, priority: PlanPriority): boolean => {
+        if (!slot) return false;
+        for (const p of slot.pending.values()) if (p.priority === priority) return true;
+        return false;
+    };
+    const normalRunning = (): number => {
+        let n = 0;
+        for (const s of slots) {
+            if (!s) continue;
+            for (const p of s.pending.values()) if (p.priority === 'normal') n++;
+        }
+        return n;
+    };
+    const normalInFlight = (): number => normalRunning() + normalQueue.length;
     const reclaimAfterTerminate = () => {
         const gc = (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc;
         if (!gc) return;
@@ -164,7 +181,7 @@ export function workerPool(
         const id = ++next;
         clearIdle(slot);
         const sharedAreas = req.attachAreas && !slot.sentAreas ? getSharedAreas?.() ?? undefined : undefined;
-        slot.pending.set(id, { resolve: req.resolve });
+        slot.pending.set(id, { priority: req.priority, resolve: req.resolve });
         try {
             slot.w.postMessage(sharedAreas ? { ...req.msg, id, sharedAreas } : { ...req.msg, id });
             if (sharedAreas) slot.sentAreas = true;
@@ -175,7 +192,7 @@ export function workerPool(
         }
     };
     const armOverflowTimer = () => {
-        if (overflowTimer || overflowDelayMs <= 0 || queue.length === 0) return;
+        if (overflowTimer || overflowDelayMs <= 0 || normalQueue.length === 0) return;
         const closedIdx = slots.findIndex((s, i) => i > 0 && s === null);
         if (closedIdx < 0) return;
         overflowTimer = setTimeout(() => {
@@ -184,32 +201,45 @@ export function workerPool(
         }, overflowDelayMs);
         (overflowTimer as { unref?(): void }).unref?.();
     };
-    const pickImmediateSlot = (allowOverflowOpen: boolean): number => {
-        // Prefer an already-open idle slot (slot 0 first), then opening slot 0, then least-loaded open/allowed slot.
-        if (slots[0] === null) return 0;
-        if (slots[0].pending.size === 0) return 0;
+    const pickSlotForNormal = (allowOverflowOpen: boolean): number => {
+        // Keep at most one in-flight request per worker so live ('normal') requests in normalQueue always preempt
+        // low-priority work and never sit hidden in a worker's internal message queue.
+        // Prefer an idle/cold slot 0, then an open idle overflow slot, then opening a closed overflow slot when
+        // allowed (or immediately when slot 0 is occupied by background 'low' work).
+        if (slots[0] === null || slots[0].pending.size === 0) return 0;
         for (let i = 1; i < size; i++) if (slots[i] && slots[i]!.pending.size === 0) return i;
-        if (allowOverflowOpen) {
-            let best = 0;
-            for (let i = 1; i < size; i++) if ((slots[i]?.pending.size ?? 0) < (slots[best]?.pending.size ?? 0)) best = i;
-            return best;
+        const lowOnPrimary = size > 1 && slotHasPriority(slots[0], 'low');
+        if (allowOverflowOpen || lowOnPrimary) {
+            for (let i = 1; i < size; i++) if (slots[i] === null) return i;
         }
         return -1;
     };
+    const pickSlotForLow = (): number => {
+        if (normalInFlight() > 0) return -1;
+        if (slots[0] === null || slots[0].pending.size === 0) return 0;
+        return -1;
+    };
     const drain = (allowOverflowOpen: boolean) => {
-        while (queue.length > 0) {
-            const idx = pickImmediateSlot(allowOverflowOpen);
+        while (normalQueue.length > 0) {
+            const idx = pickSlotForNormal(allowOverflowOpen);
             if (idx < 0) {
                 armOverflowTimer();
                 return;
             }
-            const req = queue.shift()!;
+            const req = normalQueue.shift()!;
             const slot = slots[idx] ?? open(idx);
             sendToSlot(idx, slot, req);
             // Open at most one overflow worker per timer firing; re-arm if more closed slots remain.
             allowOverflowOpen = overflowDelayMs === 0;
         }
         clearOverflowTimer();
+        while (lowQueue.length > 0) {
+            const idx = pickSlotForLow();
+            if (idx < 0) return;
+            const req = lowQueue.shift()!;
+            const slot = slots[idx] ?? open(idx);
+            sendToSlot(idx, slot, req);
+        }
     };
     const open = (i: number): Slot => {
         const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null };
@@ -221,7 +251,7 @@ export function workerPool(
             slot.pending.clear();
             void slot.w.terminate();
             reclaimAfterTerminate();
-            if (queue.length > 0) drain(overflowDelayMs === 0);
+            if (normalQueue.length > 0 || lowQueue.length > 0) drain(overflowDelayMs === 0);
         };
         slot.w.onmessage = (e: MessageEvent<WorkerReply>) => {
             const p = slot.pending.get(e.data.id);
@@ -232,11 +262,9 @@ export function workerPool(
             if (e.data.error) p.resolve({ error: e.data.error });
             else if ('result' in e.data) p.resolve({ result: e.data.result });
             else p.resolve({ plan: e.data.plan ?? null });
-            if (queue.length > 0) {
-                const nextReq = queue.shift()!;
-                if (queue.length === 0) clearOverflowTimer();
-                sendToSlot(i, slot, nextReq);
-                return;
+            if (normalQueue.length > 0 || lowQueue.length > 0) {
+                drain(overflowDelayMs === 0);
+                if (slot.pending.size > 0) return;
             }
             if (
                 slot.pending.size === 0
@@ -256,47 +284,62 @@ export function workerPool(
         slot.w.onmessageerror = () => fail('route worker message unreadable');
         return slots[i] = slot;
     };
-    const dispatch = (msg: object, attachAreas: boolean): Promise<{ plan?: unknown; result?: unknown; error?: string }> => {
+    const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<{ plan?: unknown; result?: unknown; error?: string }> => {
         return new Promise(resolve => {
-            const req: QueuedRequest = { msg, attachAreas, resolve };
-            const idx = pickImmediateSlot(overflowDelayMs === 0);
+            const req: QueuedRequest = { msg, attachAreas, priority, resolve };
+            if (priority === 'low') {
+                const idx = pickSlotForLow();
+                if (idx >= 0) {
+                    sendToSlot(idx, slots[idx] ?? open(idx), req);
+                    return;
+                }
+                lowQueue.push(req);
+                return;
+            }
+            const idx = pickSlotForNormal(overflowDelayMs === 0);
             if (idx >= 0) {
                 sendToSlot(idx, slots[idx] ?? open(idx), req);
                 return;
             }
-            queue.push(req);
+            normalQueue.push(req);
             armOverflowTimer();
         });
     };
     return {
         plan(req: ServicePlan): Promise<{ plan?: unknown; error?: string }> {
-            return dispatch(req, true);
+            const priority: PlanPriority = req.priority === 'low' ? 'low' : 'normal';
+            const { priority: _priority, ...workerMsg } = req;
+            return dispatch(workerMsg, true, priority);
         },
         query(req: ServiceQuery): Promise<{ result?: unknown; error?: string }> {
-            return dispatch(req, false);
+            return dispatch(req, false, 'normal');
         },
         // Runs a query on an already-open idle slot (or opens slot 0 when cold if `openIfCold` is true) without
         // queuing behind busy slots. Returns null when every open slot is busy so the caller routes to queryPool.
         tryIdleQuery(req: ServiceQuery, openIfCold = false): Promise<{ result?: unknown; error?: string }> | null {
-            if (queue.length > 0) return null;
+            if (normalQueue.length > 0) return null;
             for (let i = 0; i < size; i++) {
                 const slot = slots[i];
                 if (slot && slot.pending.size === 0) {
-                    return new Promise(resolve => { sendToSlot(i, slot, { msg: req, attachAreas: false, resolve }); });
+                    return new Promise(resolve => { sendToSlot(i, slot, { msg: req, attachAreas: false, priority: 'normal', resolve }); });
                 }
             }
             if (openIfCold && slots[0] === null) {
-                return new Promise(resolve => { sendToSlot(0, open(0), { msg: req, attachAreas: false, resolve }); });
+                return new Promise(resolve => { sendToSlot(0, open(0), { msg: req, attachAreas: false, priority: 'normal', resolve }); });
             }
             return null;
         },
-        inFlight: () => slots.reduce((n, s) => n + (s?.pending.size ?? 0), 0) + queue.length,
-        queueDepth: () => queue.length,
+        inFlight: () => slots.reduce((n, s) => n + (s?.pending.size ?? 0), 0) + normalQueue.length + lowQueue.length,
+        liveInFlight: () => normalInFlight(),
+        queueDepth: () => normalQueue.length + lowQueue.length,
+        liveQueueDepth: () => normalQueue.length,
+        lowQueueDepth: () => lowQueue.length,
         activeWorkers: () => slots.reduce((n, s) => n + (s ? 1 : 0), 0),
         recycleCount: () => recycles,
         stop: () => {
             clearOverflowTimer();
-            while (queue.length > 0) queue.shift()!.resolve({ error: 'route service stopped' });
+            while (normalQueue.length > 0) normalQueue.shift()!.resolve({ error: 'route service stopped' });
+            while (lowQueue.length > 0) lowQueue.shift()!.resolve({ error: 'route service stopped' });
             for (let i = 0; i < slots.length; i++) if (slots[i]) closeSlot(i, slots[i]!);
         },
     };
@@ -386,9 +429,12 @@ export function serveRoutes(opts: {
     const queryLatencies: number[] = [];
     const metrics = () => ({
         inFlight: pool.inFlight() + queryPool.inFlight(),
+        liveInFlight: pool.liveInFlight() + queryPool.inFlight(),
         planInFlight: pool.inFlight(),
         queryInFlight: queryPool.inFlight(),
         queueDepth: pool.queueDepth() + queryPool.queueDepth(),
+        liveQueueDepth: pool.liveQueueDepth() + queryPool.queueDepth(),
+        lowQueueDepth: pool.lowQueueDepth(),
         activeWorkers: pool.activeWorkers() + queryPool.activeWorkers(),
         served,
         workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
@@ -415,9 +461,10 @@ export function serveRoutes(opts: {
                 let body: ServicePlan;
                 try { body = await req.json() as ServicePlan; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.from || !body?.to || !body?.acct) return new Response('bad request', { status: 400 });
+                const priority: PlanPriority = body.priority === 'low' || url.searchParams.get('priority') === 'low' ? 'low' : 'normal';
                 last = Date.now();
                 const startedAt = performance.now();
-                return planResponse(pool.plan(body).then(out => {
+                return planResponse(pool.plan({ ...body, priority }).then(out => {
                     recordLatency(planLatencies, performance.now() - startedAt);
                     last = Date.now();
                     served++;

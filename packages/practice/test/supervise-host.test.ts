@@ -427,3 +427,93 @@ test('runHostPool staggers burst starts without deadlocking and cancels queued b
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('runHostPool awaits async release checks without blocking and triggers non-blocking GC hints above soft RSS watermark', async () => {
+    const { mkdirSync, mkdtempSync, rmSync } = await import('node:fs');
+    const { join, resolve } = await import('node:path');
+    const { runHostPool, writePoolCommand } = await import('../src/supervise-host');
+
+    const prac = resolve(import.meta.dir, '..', '..', '..', '.practice');
+    mkdirSync(prac, { recursive: true });
+    const root = mkdtempSync(join(prac, 'host-pool-gc-'));
+    const logDir = join(root, 'logs');
+    const logs: string[] = [];
+    let fakeNow = 100_000;
+    let fakeRss = 200 * 1024 * 1024;
+    let gcHints = 0;
+    let releaseTicksDuringWait = 0;
+
+    try {
+        const poolPromise = runHostPool(
+            { poolId: 'p-gc', maxBots: 6, maxLaunches: 16, idleExitMs: 5000, source: 'rev-1', startStaggerMs: 0 },
+            {
+                root,
+                pollMs: 15,
+                stallMs: 0,
+                softRssBytes: 400 * 1024 * 1024,
+                gcCheckMs: 1_000,
+                gcCooldownMs: 10_000,
+                now: () => fakeNow,
+                rssBytes: () => fakeRss,
+                heapBytes: () => 80 * 1024 * 1024,
+                gcHint: () => { gcHints++; },
+                pause: async () => {},
+                leaseAllows: () => true,
+                stopped: () => false,
+                drainStopped: () => false,
+                drained: () => [],
+                swarmStopped: () => false,
+                log: l => logs.push(l),
+                assertRelease: async env => {
+                    const iv = setInterval(() => { releaseTicksDuringWait++; }, 5);
+                    try {
+                        await Bun.sleep(25);
+                    } finally {
+                        clearInterval(iv);
+                    }
+                    if (env.BOT_GOAL === 'reject-async') {
+                        throw Error('no worker progress: release source changed; live starts paused');
+                    }
+                },
+                runBot: async (bot, opts) => {
+                    // Advance fake clock while bot runs: below watermark (no GC), above watermark (1 GC), within cooldown (no GC), after cooldown (2nd GC).
+                    await Bun.sleep(25);
+                    fakeNow += 2_000;
+                    await Bun.sleep(25);
+                    fakeRss = 520 * 1024 * 1024;
+                    fakeNow += 2_000;
+                    await Bun.sleep(30);
+                    fakeNow += 3_000; // inside 10s cooldown
+                    await Bun.sleep(30);
+                    fakeNow += 11_000; // past 10s cooldown
+                    await Bun.sleep(30);
+                    opts.out?.(`RESULT ok bot=${bot.name}`);
+                    return { name: bot.name, ok: true, code: 0, result: `RESULT ok bot=${bot.name}`, stalled: false };
+                },
+            },
+        );
+
+        writePoolCommand(root, 'p-gc', {
+            op: 'start', id: 's1', bot: 'alpha', script: 'scripts/noop.ts', args: [], maxRestarts: 1,
+            env: { DEMO_OK: '1', BOT_GOAL: 'ok-async' }, logPath: join(logDir, 'alpha.log'),
+        });
+        writePoolCommand(root, 'p-gc', {
+            op: 'start', id: 's2', bot: 'beta', script: 'scripts/noop.ts', args: [], maxRestarts: 1,
+            env: { DEMO_OK: '1', BOT_GOAL: 'reject-async' }, logPath: join(logDir, 'beta.log'),
+        });
+        writePoolCommand(root, 'p-gc', { op: 'drain', id: 'd-gc' });
+
+        const summary = await poolPromise;
+        expect(summary.ends.alpha).toBe('done after 1 runs');
+        expect(summary.ends.beta).toBe('release-paused after 1 runs');
+        expect(releaseTicksDuringWait).toBeGreaterThanOrEqual(2);
+        // Exactly 2 active watermark hints (at +4s and +18s; +7s suppressed by cooldown) + 1 idle hint on drain.
+        const hintLogs = logs.filter(l => l.startsWith('HOST-POOL gc-hint '));
+        expect(hintLogs.length).toBe(2);
+        expect(hintLogs[0]).toContain('rssMb=520');
+        expect(hintLogs[0]).toContain('softMb=400');
+        expect(gcHints).toBeGreaterThanOrEqual(2);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

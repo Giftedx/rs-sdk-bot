@@ -1,6 +1,7 @@
 // Release digest hashing, stamp-checked memory/disk caches, and entry revision computation.
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { writeAtomicFile } from '../atomic-file';
 import { RELEASE_DIGEST_VERSION, releaseFileDigest } from '../release-digest';
@@ -56,7 +57,30 @@ function releaseStamp(base: string, files: readonly string[]): string {
     for (const p of [...new Set([...files, ...files.map(f => dirname(f))])]) { const s = statSync(join(base, p)); hash.update(p + '\0' + s.size + '\0' + s.mtimeMs + '\0' + s.ctimeMs + '\0'); }
     return hash.digest('hex');
 }
-const releaseByEntries = new Map<string, { files: string[]; stamp: string; value: string; verifiedAt: number }>();
+
+const ASYNC_STAT_BATCH = 32;
+async function releaseStampAsync(base: string, files: readonly string[]): Promise<string> {
+    const hash = createHash('sha256');
+    const unique = [...new Set([...files, ...files.map(f => dirname(f))])];
+    for (let i = 0; i < unique.length; i += ASYNC_STAT_BATCH) {
+        const batch = unique.slice(i, i + ASYNC_STAT_BATCH);
+        const stats = await Promise.all(batch.map(p => stat(join(base, p))));
+        for (let j = 0; j < batch.length; j++) {
+            const p = batch[j]!, s = stats[j]!;
+            hash.update(p + '\0' + s.size + '\0' + s.mtimeMs + '\0' + s.ctimeMs + '\0');
+        }
+    }
+    return hash.digest('hex');
+}
+
+export interface ReleaseCacheRecord {
+    files: string[];
+    stamp: string;
+    value: string;
+}
+
+const releaseByEntries = new Map<string, ReleaseCacheRecord & { verifiedAt: number }>();
+const inFlightAsync = new Map<string, Promise<string>>();
 const forgetHooks: Array<() => void> = [];
 export const onForgetReleaseMemory = (hook: () => void) => { forgetHooks.push(hook); };
 // Group login must keep reading packets while it checks each actor. Reuse parsed release closures only while
@@ -65,6 +89,7 @@ export const onForgetReleaseMemory = (hook: () => void) => { forgetHooks.push(ho
 // parse, while no release file or folder changed. The stamp check is the in-memory one.
 export const forgetReleaseMemory = () => {
     releaseByEntries.clear();
+    inFlightAsync.clear();
     for (const hook of forgetHooks) hook();
 };
 const releaseCacheFile = (base: string, key: string) => join(base, '.practice', 'cache', 'release', createHash('sha256').update(key).digest('hex').slice(0, 32) + '.json');
@@ -72,6 +97,61 @@ const releaseKey = (entries: readonly string[], base: string) => {
     const fullEntries = entries.length ? [...entries, ...workerLaunchers] : launchEntries;
     return { fullEntries, key: JSON.stringify([resolve(base), fullEntries, RELEASE_DIGEST_VERSION]) };
 };
+
+export function computeReleaseRecord(entries: readonly string[], base = root): ReleaseCacheRecord {
+    const { fullEntries, key } = releaseKey(entries, base);
+    const memo: ReleaseMemo = new Map();
+    const sourceFiles = releaseFiles(fullEntries, base, memo);
+    const files = [...new Set([...sourceFiles, ...[...memo].filter(([k]) => k.startsWith('dirs:')).flatMap(([, v]) => v as string[])])];
+    const stamp = releaseStamp(base, files);
+    const value = revisionOf(base, sourceFiles, memo);
+    const file = releaseCacheFile(base, key);
+    try { writeAtomicFile(file, JSON.stringify({ key, files, stamp, value }), { ensureDir: true }); } catch { /* the cache is optional */ }
+    return { files, stamp, value };
+}
+
+const RELEASE_WORKER_TIMEOUT_MS = 60_000;
+const COMPUTE_WORKER_HREF = new URL('./compute-worker.ts', import.meta.url).href;
+
+function computeReleaseOffThread(entries: readonly string[], base: string): Promise<ReleaseCacheRecord> {
+    let worker: Worker;
+    try {
+        worker = new Worker(COMPUTE_WORKER_HREF);
+    } catch {
+        return Promise.resolve(computeReleaseRecord(entries, base));
+    }
+    return new Promise<ReleaseCacheRecord>((resolvePromise, rejectPromise) => {
+        let settled = false;
+        const finish = (fn: () => void) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            void worker.terminate();
+            fn();
+        };
+        const timer = setTimeout(() => {
+            finish(() => rejectPromise(Error('no worker progress: release worker compute timed out')));
+        }, RELEASE_WORKER_TIMEOUT_MS);
+        (timer as { unref?(): void }).unref?.();
+        worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; record?: ReleaseCacheRecord; error?: string }>) => {
+            const data = e.data;
+            if (data?.ok && data.record) finish(() => resolvePromise(data.record!));
+            else finish(() => rejectPromise(Error(data?.error || 'no worker progress: release worker failed')));
+        };
+        worker.onerror = (e: ErrorEvent) => {
+            finish(() => rejectPromise(Error(e.message || 'no worker progress: release worker error')));
+        };
+        worker.onmessageerror = () => {
+            finish(() => rejectPromise(Error('no worker progress: release worker message unreadable')));
+        };
+        try {
+            worker.postMessage({ id: 1, entries: [...entries], base });
+        } catch (error) {
+            finish(() => rejectPromise(error));
+        }
+    });
+}
+
 // The files and folders of a worker's release, from the same record as cachedReleaseFor: no parse while they keep
 // their stamps.
 export function cachedReleaseFiles(entries: readonly string[], base = root): readonly string[] {
@@ -79,7 +159,7 @@ export function cachedReleaseFiles(entries: readonly string[], base = root): rea
     return releaseByEntries.get(releaseKey(entries, base).key)?.files ?? [];
 }
 export function cachedReleaseFor(entries: readonly string[], base = root, opts: { ttlMs?: number; now?: number } = {}): string {
-    const { fullEntries, key } = releaseKey(entries, base);
+    const { key } = releaseKey(entries, base);
     const now = opts.now ?? Date.now();
     const ttlMs = opts.ttlMs ?? 0;
     const hit = releaseByEntries.get(key);
@@ -99,10 +179,59 @@ export function cachedReleaseFor(entries: readonly string[], base = root, opts: 
             releaseByEntries.set(key, { files: disk.files, stamp: disk.stamp, value: disk.value, verifiedAt: now }); return disk.value;
         }
     } catch { /* no record, or a changed or missing file: recompute */ }
-    const memo: ReleaseMemo = new Map(), sourceFiles = releaseFiles(fullEntries, base, memo);
-    const files = [...new Set([...sourceFiles, ...[...memo].filter(([k]) => k.startsWith('dirs:')).flatMap(([, v]) => v as string[])])], stamp = releaseStamp(base, files);
-    const value = revisionOf(base, sourceFiles, memo); releaseByEntries.set(key, { files, stamp, value, verifiedAt: now });
-    try { writeAtomicFile(file, JSON.stringify({ key, files, stamp, value }), { ensureDir: true }); } catch { /* the cache is optional */ }
-    return value;
+    const record = computeReleaseRecord(entries, base);
+    releaseByEntries.set(key, { ...record, verifiedAt: now });
+    return record.value;
+}
+
+// Non-blocking sibling of cachedReleaseFor for shared host pools: verifies memory/disk stamps via async fs.stat
+// batches and offloads cold closure/AST computation to an ephemeral Worker thread so the pool event loop never stalls
+// and never retains the TypeScript compiler in main-thread RAM.
+export function cachedReleaseForAsync(
+    entries: readonly string[],
+    base = root,
+    opts: {
+        ttlMs?: number;
+        now?: number;
+        computeOffThread?: (entries: readonly string[], base: string) => Promise<ReleaseCacheRecord>;
+    } = {},
+): Promise<string> {
+    const { key } = releaseKey(entries, base);
+    const now = opts.now ?? Date.now();
+    const ttlMs = opts.ttlMs ?? 0;
+    const hit = releaseByEntries.get(key);
+    if (hit && ttlMs > 0 && now - hit.verifiedAt < ttlMs) return Promise.resolve(hit.value);
+    const pending = inFlightAsync.get(key);
+    if (pending) return pending;
+    const task = (async (): Promise<string> => {
+        if (hit) {
+            try {
+                if (await releaseStampAsync(base, hit.files) === hit.stamp) {
+                    hit.verifiedAt = now;
+                    return hit.value;
+                }
+            } catch { /* a missing file recomputes */ }
+        }
+        const file = releaseCacheFile(base, key);
+        try {
+            const disk = JSON.parse(await readFile(file, 'utf8'));
+            if (
+                disk?.key === key
+                && Array.isArray(disk.files)
+                && typeof disk.stamp === 'string'
+                && typeof disk.value === 'string'
+                && await releaseStampAsync(base, disk.files) === disk.stamp
+            ) {
+                releaseByEntries.set(key, { files: disk.files, stamp: disk.stamp, value: disk.value, verifiedAt: now });
+                return disk.value;
+            }
+        } catch { /* no record, or a changed or missing file: recompute */ }
+        const record = await (opts.computeOffThread ?? computeReleaseOffThread)(entries, base);
+        releaseByEntries.set(key, { ...record, verifiedAt: now });
+        return record.value;
+    })();
+    inFlightAsync.set(key, task);
+    void task.finally(() => { if (inFlightAsync.get(key) === task) inFlightAsync.delete(key); });
+    return task;
 }
 export function cachedLaunchRevision(base = root): string { return cachedReleaseFor([], base); }
