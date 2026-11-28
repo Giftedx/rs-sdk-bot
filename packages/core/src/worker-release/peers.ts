@@ -4,15 +4,34 @@ import { join } from 'node:path';
 import { isLocalServer } from '../localserver';
 import { lifecycleRootForRead, liveRoot, statusReadDirs } from '../practice-paths';
 import { commandLine, laterProcessHolds, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
-import { listAttempts, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../session-lifecycle';
+import { listAttemptsSince, readAttemptReceiptById, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../session-lifecycle';
 import { root, type ReleaseMemo } from './paths';
 import { cachedReleaseFor, releaseEntries } from './revision';
 
+export const POOL_RELEASE_CACHE_TTL_MS = 3_000;
+const peerStatusCache = new Map<string, { at: number; rows: { dir: string; row: any }[] }>();
+const standingCache = new Map<string, { mtimeMs: number; size: number; accounts: Set<string> }>();
+
+export function forgetPeerStatusCache(): void {
+    peerStatusCache.clear();
+    standingCache.clear();
+}
+
+function attemptTimestampFloor(attemptId: string): number {
+    const raw = Number(attemptId.slice(0, 13));
+    return Number.isFinite(raw) && raw > 0 ? Math.max(0, raw - 1_000) : 0;
+}
+
 // The pin must equal the current release of the process's WORKER_ENTRY, or the launch release when it has none.
-export function assertWorkerRelease(env: Record<string, string | undefined> = process.env, base = root, memo: ReleaseMemo = new Map()): string {
+export function assertWorkerRelease(
+    env: Record<string, string | undefined> = process.env,
+    base = root,
+    _memo: ReleaseMemo = new Map(),
+    opts: { ttlMs?: number; now?: number } = {},
+): string {
     const pin = env.WORKER_RELEASE;
     if (!pin || !/^[a-f0-9]{64}$/.test(pin)) throw Error('no worker progress: release pin missing; live starts paused');
-    if (cachedReleaseFor(releaseEntries(env.WORKER_ENTRY), base) !== pin) throw Error('no worker progress: release source changed; live starts paused');
+    if (cachedReleaseFor(releaseEntries(env.WORKER_ENTRY), base, opts) !== pin) throw Error('no worker progress: release source changed; live starts paused');
     return pin;
 }
 
@@ -49,10 +68,16 @@ const openPeerRows = (server: string, statuses: readonly any[], now: number, clo
     statuses.filter(s => s?.server === server && !s.result && !silentSessionRow(s, now) && !closed(s));
 // Every standing job counts, on or off: a job just turned off still owns its open session. Unreadable means none.
 export function standingAccounts(base = root): Set<string> {
+    const file = join(base, 'swarm.json');
     try {
-        const jobs = JSON.parse(readFileSync(join(base, 'swarm.json'), 'utf8')).jobs;
-        return new Set((Array.isArray(jobs) ? jobs : []).filter((j: any) => j?.standing === true)
+        const st = statSync(file);
+        const hit = standingCache.get(file);
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.accounts;
+        const jobs = JSON.parse(readFileSync(file, 'utf8')).jobs;
+        const accounts = new Set((Array.isArray(jobs) ? jobs : []).filter((j: any) => j?.standing === true)
             .flatMap((j: any) => j.accounts ?? (j.account ? [j.account] : [])).filter((a: unknown) => typeof a === 'string').map((a: string) => a.toLowerCase()));
+        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, accounts });
+        return accounts;
     } catch { return new Set(); }
 }
 
@@ -89,14 +114,25 @@ export async function assertLiveWorkerReleaseAsync(
     server: string,
     env: Record<string, string | undefined> = process.env,
     base = root,
-    opts: { fetchProcessInfo?: (pids: readonly number[]) => Promise<ReadonlyMap<number, ProcessTableInfo> | null>; alive?: (pid: number) => boolean; now?: number } = {},
+    opts: {
+        fetchProcessInfo?: (pids: readonly number[]) => Promise<ReadonlyMap<number, ProcessTableInfo> | null>;
+        alive?: (pid: number) => boolean;
+        now?: number;
+        statusTtlMs?: number;
+        releaseTtlMs?: number;
+    } = {},
 ): Promise<void> {
     if (isLocalServer(server)) return;
     if (env.STANDING === '1') return;
     if (existsSync(join(liveRoot(base), 'build-lock.json'))) throw Error('no worker progress: release build in progress; live starts paused');
-    const memo: ReleaseMemo = new Map(), pin = assertWorkerRelease(env, base, memo), statuses = readPeerStatuses(base).map(s => s.row);
-    const owners = standingAccounts(base);
     const now = opts.now ?? Date.now();
+    const hostedPool = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
+    const releaseTtlMs = opts.releaseTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
+    const statusTtlMs = opts.statusTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
+    const memo: ReleaseMemo = new Map();
+    const pin = assertWorkerRelease(env, base, memo, { ttlMs: releaseTtlMs, now });
+    const statuses = readPeerStatusesCached(base, statusTtlMs, now).map(s => s.row);
+    const owners = standingAccounts(base);
     const alive = opts.alive ?? pidAlive;
     const candidatePids = new Set<number>();
     for (const row of statuses) {
@@ -108,7 +144,8 @@ export async function assertLiveWorkerReleaseAsync(
         try { latest = readLogoutProof(row.name, server, { root: lifeRoot }); } catch { continue; }
         if (latest.state !== 'held' || latest.attemptId < row.sessionAttemptId) continue;
         try {
-            const attempts = listAttempts(row.name, server, { root: lifeRoot }).filter(a => a.attemptId >= row.sessionAttemptId);
+            const attempts = listAttemptsSince(row.name, server, attemptTimestampFloor(row.sessionAttemptId), { root: lifeRoot })
+                .filter(a => a.attemptId >= row.sessionAttemptId);
             for (const a of attempts) {
                 const pid = a.receipt?.owner?.pid;
                 if (Number.isSafeInteger(pid) && pid! > 0 && alive(pid!)) candidatePids.add(pid!);
@@ -124,7 +161,7 @@ export async function assertLiveWorkerReleaseAsync(
     }, alive, now);
     const releases = new Map<string, string>(), current = (row: any) => {
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
-        if (!releases.has(key)) { let value = ''; try { value = cachedReleaseFor(releaseEntries(key), base); } catch { /* stale */ } releases.set(key, value); }
+        if (!releases.has(key)) { let value = ''; try { value = cachedReleaseFor(releaseEntries(key), base, { ttlMs: releaseTtlMs, now }); } catch { /* stale */ } releases.set(key, value); }
         return releases.get(key)!;
     };
     assertCompatibleWorkers(pin, server, statuses, now, closed, row => standingPeer(row, owners), current);
@@ -149,6 +186,15 @@ export function readPeerStatuses(base = root): { dir: string; row: any }[] {
     } catch { throw Error('no worker progress: release peer state unknown; unreadable status evidence'); }
     return out;
 }
+/** Short-TTL memoized peer status scan for multi-bot pools so burst logins do not re-read all status files synchronously. */
+export function readPeerStatusesCached(base = root, ttlMs = POOL_RELEASE_CACHE_TTL_MS, now = Date.now()): { dir: string; row: any }[] {
+    if (ttlMs <= 0) return readPeerStatuses(base);
+    const hit = peerStatusCache.get(base);
+    if (hit && now - hit.at < ttlMs) return hit.rows;
+    const rows = readPeerStatuses(base);
+    peerStatusCache.set(base, { at: now, rows });
+    return rows;
+}
 const peerClosed = (server: string, base: string) => (row: any) =>
     closedSessionRow(row, server, { root: typeof row?.name === 'string' ? resolveLifecycleRoot(row.name, server, base) : lifecycleRootForRead(server, base) });
 export type LoginBlocker = { name: string; dir: string; ageMs: number | null; attemptId: string | null; ownerPid: number | null; ownerAlive: boolean | null };
@@ -162,7 +208,7 @@ export function loginBlockers(server: string, base = root, now = Date.now(), ali
         let ownerPid: number | null = null;
         if (attemptId && typeof row.name === 'string') {
             try {
-                const pid = listAttempts(row.name, server, { root: resolveLifecycleRoot(row.name, server, base) }).find(a => a.attemptId === attemptId)?.receipt?.owner?.pid;
+                const pid = readAttemptReceiptById(row.name, server, attemptId, { root: resolveLifecycleRoot(row.name, server, base) })?.receipt?.owner?.pid;
                 if (Number.isSafeInteger(pid) && pid! > 0) ownerPid = pid!;
             } catch { /* no readable attempt: the owner is not known */ }
         }
@@ -189,7 +235,8 @@ export function closedSessionRow(row: any, server: string, opts: { root?: string
     if (latest.state === 'confirmed') return latest.attemptId >= row.sessionAttemptId;
     if (latest.state !== 'held' || latest.attemptId < row.sessionAttemptId || !Number.isFinite(row.at) || now - row.at < LOST_SESSION_DROP_MS) return false;
     try {
-        const attempts = listAttempts(row.name, server, opts).filter(a => a.attemptId >= row.sessionAttemptId);
+        const attempts = listAttemptsSince(row.name, server, attemptTimestampFloor(row.sessionAttemptId), opts)
+            .filter(a => a.attemptId >= row.sessionAttemptId);
         if (!attempts.some(a => a.attemptId === row.sessionAttemptId)) return false;
         const normalize = (s: string) => s.replaceAll('\\', '/').toLowerCase();
         for (const a of attempts) {

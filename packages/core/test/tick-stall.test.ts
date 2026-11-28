@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
 import { attachTickStallWatch } from '../src/bot';
-import { startTickStallWatch } from '../src/tick-stall';
+import { startTickStallWatch, TICK_STALL_MS } from '../src/tick-stall';
+
+test('default TICK_STALL_MS is tightened to 45 s when env override is absent', () => {
+    if (!process.env.TICK_STALL_MS) expect(TICK_STALL_MS).toBe(45_000);
+});
 
 test('a session without a game tick for the stall time is ended once and disarms its timer and tick listener', () => {
     let now = 1_000_000, cb: (() => void) | null = null, tick: (() => void) | null = null, clears = 0;

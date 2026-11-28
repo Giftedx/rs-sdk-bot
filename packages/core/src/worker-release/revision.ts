@@ -56,7 +56,7 @@ function releaseStamp(base: string, files: readonly string[]): string {
     for (const p of [...new Set([...files, ...files.map(f => dirname(f))])]) { const s = statSync(join(base, p)); hash.update(p + '\0' + s.size + '\0' + s.mtimeMs + '\0' + s.ctimeMs + '\0'); }
     return hash.digest('hex');
 }
-const releaseByEntries = new Map<string, { files: string[]; stamp: string; value: string }>();
+const releaseByEntries = new Map<string, { files: string[]; stamp: string; value: string; verifiedAt: number }>();
 // Group login must keep reading packets while it checks each actor. Reuse parsed release closures only while
 // their files and folders retain their stamps; every network admission still checks the current stamps and peers.
 // The same record is kept on disk (.practice/cache/release/), so a new process answers from the stamps alone, with no
@@ -73,20 +73,30 @@ export function cachedReleaseFiles(entries: readonly string[], base = root): rea
     cachedReleaseFor(entries, base);
     return releaseByEntries.get(releaseKey(entries, base).key)?.files ?? [];
 }
-export function cachedReleaseFor(entries: readonly string[], base = root): string {
+export function cachedReleaseFor(entries: readonly string[], base = root, opts: { ttlMs?: number; now?: number } = {}): string {
     const { fullEntries, key } = releaseKey(entries, base);
+    const now = opts.now ?? Date.now();
+    const ttlMs = opts.ttlMs ?? 0;
     const hit = releaseByEntries.get(key);
-    if (hit) try { if (releaseStamp(base, hit.files) === hit.stamp) return hit.value; } catch { /* a missing file recomputes */ }
+    if (hit) {
+        if (ttlMs > 0 && now - hit.verifiedAt < ttlMs) return hit.value;
+        try {
+            if (releaseStamp(base, hit.files) === hit.stamp) {
+                hit.verifiedAt = now;
+                return hit.value;
+            }
+        } catch { /* a missing file recomputes */ }
+    }
     const file = releaseCacheFile(base, key);
     try {
         const disk = JSON.parse(readFileSync(file, 'utf8'));
         if (disk?.key === key && Array.isArray(disk.files) && typeof disk.stamp === 'string' && typeof disk.value === 'string' && releaseStamp(base, disk.files) === disk.stamp) {
-            releaseByEntries.set(key, { files: disk.files, stamp: disk.stamp, value: disk.value }); return disk.value;
+            releaseByEntries.set(key, { files: disk.files, stamp: disk.stamp, value: disk.value, verifiedAt: now }); return disk.value;
         }
     } catch { /* no record, or a changed or missing file: recompute */ }
     const memo: ReleaseMemo = new Map(), sourceFiles = releaseFiles(fullEntries, base, memo);
     const files = [...new Set([...sourceFiles, ...[...memo].filter(([k]) => k.startsWith('dirs:')).flatMap(([, v]) => v as string[])])], stamp = releaseStamp(base, files);
-    const value = revisionOf(base, sourceFiles, memo); releaseByEntries.set(key, { files, stamp, value });
+    const value = revisionOf(base, sourceFiles, memo); releaseByEntries.set(key, { files, stamp, value, verifiedAt: now });
     try { writeAtomicFile(file, JSON.stringify({ key, files, stamp, value }), { ensureDir: true }); } catch { /* the cache is optional */ }
     return value;
 }

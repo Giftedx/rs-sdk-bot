@@ -375,7 +375,6 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         opts.onSessionEnd ? opts.onSessionEnd(s, sessionDied(born, lastLife) ? 'died' : detail)
             : finish([s], false, sessionDied(born, lastLife) ? 'died' : detail));
     if (process.env.SIM_LOCKSTEP !== '1') {
-        Bun.gc(true);
         ensureLiveGcTimer();
     }
     return s;

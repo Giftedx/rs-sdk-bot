@@ -8,18 +8,43 @@ type Start = { kind: 'start'; beat: Float64Array; phaseLength: Int32Array; phase
 type Files = { kind: 'files'; files: string[] };
 declare const self: { onmessage?: ((e: MessageEvent<Start | Files>) => void) | null };
 
+const BREADCRUMB_SEPARATOR = '\x1e';
+
+export function parseStallPhase(rawPhase: string): { phase: string; breadcrumbs: string[] } {
+    const sep = rawPhase.indexOf(BREADCRUMB_SEPARATOR);
+    if (sep < 0) return { phase: rawPhase.replace(/\s+/g, ' ').trim(), breadcrumbs: [] };
+    const phase = rawPhase.slice(0, sep).replace(/\s+/g, ' ').trim();
+    let breadcrumbs: string[] = [];
+    try {
+        const parsed = JSON.parse(rawPhase.slice(sep + 1));
+        if (Array.isArray(parsed)) breadcrumbs = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    } catch { /* truncated trailing payload keeps phase intact */ }
+    return { phase, breadcrumbs };
+}
+
 export function reportStall(pid: number, blockedMs: number, rawPhase: string, files: readonly string[]): void {
-    const phase = rawPhase.replace(/\s+/g, ' ').trim();
+    const { phase, breadcrumbs } = parseStallPhase(rawPhase);
     const result = `fail stalled: event loop blocked for ${Math.round(blockedMs / 1000)} s; last log line: ${phase || '-'}`;
     // supervise.ts reads the bare RESULT line; supervise-host.ts reads one `[account] RESULT` line for each hosted
     // account (keptHostLine), named here by the account's status file.
     const hosted = files.map(f => `[${basename(f, '.json')}] RESULT ${result}\n`).join('');
-    try { writeSync(1, `LOOP_STALL ${JSON.stringify({ pid, blockedMs: Math.round(blockedMs), phase })}\nRESULT ${result}\n${hosted}`); } catch { /* stdout closed */ }
+    const payload = {
+        pid,
+        blockedMs: Math.round(blockedMs),
+        phase,
+        ...(breadcrumbs.length > 0 ? { breadcrumbs } : {}),
+    };
+    try { writeSync(1, `LOOP_STALL ${JSON.stringify(payload)}\nRESULT ${result}\n${hosted}`); } catch { /* stdout closed */ }
     for (const file of files) {
         try {
             const doc = JSON.parse(readFileSync(file, 'utf8'));
             doc.result = result.slice(0, 300);
-            doc.stalled = { at: Date.now(), blockedMs: Math.round(blockedMs), phase };
+            doc.stalled = {
+                at: Date.now(),
+                blockedMs: Math.round(blockedMs),
+                phase,
+                ...(breadcrumbs.length > 0 ? { breadcrumbs } : {}),
+            };
             doc.at = Date.now();
             writeAtomicFile(file, JSON.stringify(doc));
         } catch { /* a missing or busy status file must not stop the exit */ }

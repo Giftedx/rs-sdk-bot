@@ -28,3 +28,39 @@ export function leanBunEnv<T extends Record<string, string | undefined>>(env: T)
     for (const [k, v] of Object.entries(LEAN_BUN_ENV)) if (out[k] === undefined || out[k] === '') out[k] = v;
     return out as T & Record<string, string | undefined>;
 }
+
+// Multi-bot host pools run up to 16 concurrent sessions in one process: concurrent GC, DFG JIT, a 16 MiB JIT
+// reservation, and 4 libuv async IO threads prevent stop-the-world GC/JIT/IO starvation across shared bots.
+export const HOST_POOL_BUN_ENV: Readonly<Record<string, string>> = {
+    ...LEAN_BUN_ENV,
+    UV_THREADPOOL_SIZE: '4',
+    BUN_JSC_useDFGJIT: '1',
+    BUN_JSC_forceMiniVMMode: '0',
+    BUN_JSC_useConcurrentGC: '1',
+    BUN_JSC_jitMemoryReservationSize: '16777216',
+};
+
+const POOL_MIN_RAM_MB = 512;
+const POOL_BASE_RAM_MB = 256;
+const POOL_PER_BOT_RAM_MB = 64;
+const POOL_MAX_RAM_MB = 2048;
+
+export function hostPoolBunEnv<T extends Record<string, string | undefined>>(
+    env: T,
+    maxBots?: number,
+): T & Record<string, string | undefined> {
+    const out: Record<string, string | undefined> = { ...env };
+    for (const [k, v] of Object.entries(HOST_POOL_BUN_ENV)) {
+        if (k === 'BUN_JSC_forceRAMSize') continue;
+        if (out[k] === undefined || out[k] === '') out[k] = v;
+    }
+    if (out.BUN_JSC_forceRAMSize === undefined || out.BUN_JSC_forceRAMSize === '') {
+        if (maxBots !== undefined && Number.isFinite(maxBots) && maxBots >= 1) {
+            const mb = Math.max(POOL_MIN_RAM_MB, Math.min(POOL_MAX_RAM_MB, POOL_BASE_RAM_MB + Math.ceil(maxBots) * POOL_PER_BOT_RAM_MB));
+            out.BUN_JSC_forceRAMSize = String(mb * 1024 * 1024);
+        } else {
+            delete out.BUN_JSC_forceRAMSize;
+        }
+    }
+    return out as T & Record<string, string | undefined>;
+}

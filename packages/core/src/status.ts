@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { renameRetry, writeAtomicFile } from './atomic-file';
+import { createCoalescedAtomicWriter, renameRetry, writeAtomicFile, type CoalescedAtomicWriter } from './atomic-file';
 export { renameRetry };
+import { currentHostedScope } from './bot/host-scope';
+import { isLocalServer } from './localserver';
 import { NAMES } from './names';
 import type { BankObservation } from './session-types';
 import { questFlags, questDefinitions, type QuestFlag } from './quest-status';
@@ -64,8 +66,8 @@ function equipmentStatus(raw: unknown) {
 }
 
 let roleMap: Map<string, string> | undefined;
-export function roleOf(name: string): string {
-    if (process.env.BOT_ROLE) return process.env.BOT_ROLE;
+export function roleOf(name: string, env: Readonly<Record<string, string | undefined>> | undefined = currentHostedScope()?.env ?? process.env): string {
+    if (env?.BOT_ROLE) return env.BOT_ROLE;
     if (!roleMap) {
         roleMap = new Map();
         for (const [role, list] of Object.entries(NAMES)) {
@@ -301,17 +303,22 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         bot[method] = wrapped;
         restoredBotMethods.push(() => { if (bot[method] === wrapped) bot[method] = original; });
     }
-    const write = () => {
+    const hostedEnv = currentHostedScope()?.env;
+    const readEnv = (k: string): string | undefined => hostedEnv?.[k] ?? process.env[k];
+    const localServer = isLocalServer(server);
+    const asyncWriter: CoalescedAtomicWriter | null = localServer ? null : createCoalescedAtomicWriter(file);
+    const buildPayload = (): string | null => {
         // A late callback or repeated stop from an earlier login cannot replace this account's current row.
-        if (perBot.get(key) !== lines) return;
+        if (perBot.get(key) !== lines) return null;
         const st = s.sdk.getState();
         observeBank();
         const p = st?.player;
         const hp = (st?.skills ?? []).find((k: any) => k.name === 'Hitpoints');
+        const envNow = hostedEnv ?? currentHostedScope()?.env ?? process.env;
         const doc = {
-            name: s.name, server, role: roleOf(s.name), goal: process.env.BOT_GOAL ?? process.argv[1]?.split(/[\\/]/).pop() ?? '',
-            phase: lines.line, result: lines.result, at: Date.now(), started, tick: s.tick(), workRevision: process.env.WORKER_RELEASE ?? null, workEntry: process.env.WORKER_ENTRY || null,
-            coordinatorRunId: process.env.FLEET_RUN_ID ?? process.env.COORDINATOR_RUN_ID ?? null,
+            name: s.name, server, role: roleOf(s.name, envNow), goal: readEnv('BOT_GOAL') ?? process.argv[1]?.split(/[\\/]/).pop() ?? '',
+            phase: lines.line, result: lines.result, at: Date.now(), started, tick: s.tick(), workRevision: readEnv('WORKER_RELEASE') ?? null, workEntry: readEnv('WORKER_ENTRY') || null,
+            coordinatorRunId: readEnv('FLEET_RUN_ID') ?? readEnv('COORDINATOR_RUN_ID') ?? null,
             // The producer's lifecycle attempt for this exact session (session-lifecycle.ts); null when absent.
             sessionAttemptId: (s as { lifecycle?: { attemptId?: unknown } }).lifecycle?.attemptId ?? null,
             pos: p ? { x: p.worldX, z: p.worldZ, level: p.level } : null,
@@ -345,36 +352,67 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             progression:(()=>{const d=s.progression?.decision(),executing=s.progression?.method?.(),binding=s.progression?.binding?.();return d?{...binding,state:d.state,selected:d.selected,executing:executing??null,expectedTicks:d.expectedTicks,basis:d.basis,reason:d.reason,followUps:d.followUps,stateFingerprint:d.stateFingerprint}:executing?{...binding,executing}:null;})(),
             progressionCrowding:st?.nearbyPlayers?.length??0,
             progressionContext:{style:st?.combatStyle??null,prayers:st?.prayers?.activePrayers??null},
-            env: { target: process.env.TARGET ?? null, cap: process.env.CAP ?? null },
+            env: { target: readEnv('TARGET') ?? null, cap: readEnv('CAP') ?? null },
         };
-        // The fleet controller reads this file regularly during a live run, and on Windows that read can block the
-        // rename for a moment; the final write carries the RESULT that live acceptance needs.
-        try { writeAtomicFile(file, JSON.stringify(doc)); } catch { /* the dashboard is optional */ }
+        return JSON.stringify(doc);
+    };
+    const write = (sync = false) => {
+        const payload = buildPayload();
+        if (payload === null) return;
+        // Live periodic heartbeats coalesce asynchronously without blocking the pool event loop on Atomics.wait.
+        // Initial and final writes remain synchronous so peers and live acceptance always see durable status rows.
+        try {
+            if (asyncWriter && !sync) asyncWriter.schedule(payload);
+            else if (asyncWriter) asyncWriter.flushSync(payload, 4);
+            else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 2 });
+        } catch { /* the dashboard is optional */ }
     };
     observeQuests();
-    write();
+    // Initial row is written synchronously so release peers observe the session immediately.
+    try {
+        const initial = buildPayload();
+        if (initial !== null) writeAtomicFile(file, initial, { maxRetries: 2 });
+    } catch { /* the dashboard is optional */ }
     let n = 0;
+    let lastWrittenPhase = lines.line;
+    let lastWrittenResult = lines.result;
+    let lastWrittenBankAt = bankAt;
+    let lastWrittenHp = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
     // A lockstep practice world runs ticks as fast as its bots answer, and no dashboard follows a bench account tick
-    // by tick: there the file is written every 100 ticks, not every 5 (the write was 10% of a 16-account bench run).
-    const every = process.env.SIM_LOCKSTEP === '1' ? 100 : 5;
+    // by tick: there the file is written every 100 ticks. Live sessions write every 12 ticks (or sooner on phase,
+    // result, bank, or HP drop) via the non-blocking coalesced async writer.
+    const every = process.env.SIM_LOCKSTEP === '1' ? 100 : localServer ? 5 : 12;
     const questEvery = Math.min(every, 20);
     const off = s.onTick(() => {
         observeBank();
         trackInGameEquipment(s.sdk.getState()?.equipment);
         if (++n % questEvery === 0 || !quests) observeQuests();
-        if (n % every === 0) write();
+        const hpNow = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
+        const delta = !localServer && (
+            lines.line !== lastWrittenPhase
+            || lines.result !== lastWrittenResult
+            || bankAt !== lastWrittenBankAt
+            || (hpNow !== undefined && lastWrittenHp !== undefined && hpNow < lastWrittenHp)
+        );
+        if (n % every === 0 || delta) {
+            lastWrittenPhase = lines.line;
+            lastWrittenResult = lines.result;
+            lastWrittenBankAt = bankAt;
+            lastWrittenHp = hpNow;
+            write(false);
+        }
     });
     // The row is also written on the clock, for the session's whole life: a session whose tick stream has frozen (a
     // hung quest script, a stalled client) otherwise stops refreshing `at`, and the release gate (worker-release.ts
     // assertCompatibleWorkers) then reads an unfinished row older than 30 s as an unknown peer and refuses every other
     // login on the side. The row's `tick` still shows the stall.
-    const beat = setInterval(write, statusHeartbeatMs());
+    const beat = setInterval(() => write(false), statusHeartbeatMs());
     // A main loop that blocks stops this heartbeat as well: the watchdog thread (loop-watchdog.ts) marks the row as
     // stalled and ends the process after LOOP_STALL_MS.
     startLoopWatchdog();
     const unwatch = watchStatusFile(file);
     activeLines.add(lines);
-    return { stop: () => { clearInterval(beat); unwatch(); write(); off(); inputs.stop(); for (const restore of restoredBotMethods) restore(); activeLines.delete(lines); } };
+    return { stop: () => { clearInterval(beat); unwatch(); write(true); off(); inputs.stop(); for (const restore of restoredBotMethods) restore(); activeLines.delete(lines); } };
 }
 export const GROUND_STATUS_MAX = 50;
 // The SDK lists the ground items of the player's own level, nearest first.

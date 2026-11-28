@@ -15,18 +15,50 @@ export interface Cargo { name: string; server?: string; at: number; bank: { x: n
 export interface CargoRequest { worker: string; courier: string; server?: string; at: number; ready?: boolean }
 export type CargoOptions = { dir?: string; owned?: ReadonlySet<string>; server?: string; stopped?: () => boolean };
 
+const ACCOUNT_SERVER_CACHE_MS = 60_000;
+const COURIER_WAIT_CACHE_MS = 3_000;
+const accountServerCache = new Map<string, { at: number; server: string }>();
+const ownedAccountsCache = new Map<string, { at: number; owned: ReadonlySet<string> }>();
+const courierWaitingCache = new Map<string, { at: number; waiting: boolean }>();
+
+export function clearCargoCache(): void {
+    accountServerCache.clear();
+    ownedAccountsCache.clear();
+    courierWaitingCache.clear();
+}
+
+function cachedOwnedAccounts(server: string, now = Date.now()): ReadonlySet<string> {
+    const key = server.toLowerCase();
+    const hit = ownedAccountsCache.get(key);
+    if (hit && now - hit.at < ACCOUNT_SERVER_CACHE_MS) return hit.owned;
+    const owned = ownedAccounts(server);
+    ownedAccountsCache.set(key, { at: now, owned });
+    return owned;
+}
+
 // A caller without a Session can inspect configuration, but only authenticated
 // ownership on that endpoint grants a request. A live Session's endpoint wins.
-export function cargoAccountServer(name: string): string {
+export function cargoAccountServer(name: string, now = Date.now()): string {
     if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) throw Error('cargo: invalid account name');
     const lower = name.toLowerCase();
+    const hit = accountServerCache.get(lower);
+    if (hit && now - hit.at < ACCOUNT_SERVER_CACHE_MS) return hit.server;
     for (const dir of [simBotsDir(cargoRepoRoot), resolve(import.meta.dir, '../../../vendor/rs-sdk/bots')]) {
         if (!existsSync(dir)) continue;
+        const directEnv = join(dir, name, 'bot.env');
+        if (existsSync(directEnv)) {
+            const env = readFileSync(directEnv, 'utf8');
+            const server = env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888';
+            accountServerCache.set(lower, { at: now, server });
+            return server;
+        }
         const matches = readdirSync(dir).filter(candidate => candidate.toLowerCase() === lower && existsSync(join(dir, candidate, 'bot.env')));
         if (matches.length > 1) throw Error('cargo: unique account configuration required for ' + name);
         if (matches.length === 1) {
             const env = readFileSync(join(dir, matches[0]!, 'bot.env'), 'utf8');
-            return env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888';
+            const server = env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888';
+            accountServerCache.set(lower, { at: now, server });
+            return server;
         }
     }
     throw Error('cargo: unique account configuration required for ' + name);
@@ -54,6 +86,7 @@ function recordAttempt(dir: string, req: CargoRequest): void {
     writeFileSync(temp, JSON.stringify({ version: 1, phase: 'attempted', worker: req.worker, courier: req.courier, at: req.at }));
     try { renameRetry(temp, file); }
     catch (error) { try { unlinkSync(temp); } catch { /* retain original error */ } throw error; }
+    courierWaitingCache.delete(`${dir}\0${req.worker.toLowerCase()}`);
 }
 
 export function validCargoRequest(value: unknown, worker: string, owned: ReadonlySet<string>, now = Date.now(), server?: string): value is CargoRequest {
@@ -65,13 +98,28 @@ export function validCargoRequest(value: unknown, worker: string, owned: Readonl
         && Number.isSafeInteger(req.at) && req.at > 0 && req.at <= now && now - req.at < 180_000;
 }
 
-export function courierWaiting(name: string, options: CargoOptions = {}): boolean {
+export function courierWaiting(name: string, options: CargoOptions & { ttlMs?: number; now?: number } = {}): boolean {
+    const dir = options.dir ?? cargoDir;
+    const now = options.now ?? Date.now();
+    const ttlMs = options.ttlMs ?? (options.dir === undefined ? COURIER_WAIT_CACHE_MS : 0);
+    const cacheKey = `${dir}\0${name.toLowerCase()}`;
+    if (ttlMs > 0) {
+        const hit = courierWaitingCache.get(cacheKey);
+        if (hit && now - hit.at < ttlMs) return hit.waiting;
+    }
+    let waiting = false;
     try {
-        const server = cargoServer(name, options);
-        const req = JSON.parse(readFileSync(join(options.dir ?? cargoDir, `request-${name}.json`), 'utf8'));
-        return validCargoRequest(req, name, options.owned ?? ownedAccounts(server!), Date.now(), server) && req.ready === true
-            && lastAttempt(options.dir ?? cargoDir, name) < req.at;
-    } catch { return false; }
+        const reqFile = join(dir, `request-${name}.json`);
+        if (existsSync(reqFile)) {
+            const server = cargoServer(name, options);
+            const req = JSON.parse(readFileSync(reqFile, 'utf8'));
+            const owned = options.owned ?? cachedOwnedAccounts(server!, now);
+            waiting = validCargoRequest(req, name, owned, now, server) && req.ready === true
+                && lastAttempt(dir, name) < req.at;
+        }
+    } catch { waiting = false; }
+    if (ttlMs > 0) courierWaitingCache.set(cacheKey, { at: now, waiting });
+    return waiting;
 }
 
 const activeCargo = new WeakSet<object>();

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { SIDE_NAME } from './fleet';
 import { commitFleetGitRecord, commitFleetGitRecordAsync, fleetGitRetryable, fleetPushRetryable, pushFleetGitRecord, pushFleetGitRecordAsync, fleetCheckoutId, fleetCheckoutLastSeen, fleetCheckoutLastSeenAsync, fleetGitWindow, fleetGitWindowAsync, fleetLeaseLastSeen, fleetLeaseLastSeenAsync, readFleetGitRefs, readFleetGitRefsAsync, recoveryHostLease, recoveryHostLeaseAsync, fleetLeaseAllowsWorker, FLEET_LEASE_TTL_MS, type FleetGitAsync } from './fleet-lease';
 import {assertSpentRecoveryConnection,type RecoveryConnectionAdmission} from './session-recovery-permit';
-import { listAttempts, readLogoutProof } from './session-lifecycle';
+import { listAttempts, readAttemptReceiptById, readLogoutProof } from './session-lifecycle';
 import { pidAlive, savedProcessAlive, savedProcessAliveAsync } from './session-takeover';
 
 type Identity = { account: string; server: string };
@@ -33,19 +33,44 @@ const isRemoteBusyPush = (error: unknown) => fleetPushRetryable(error) && !fleet
 type TradePushOptions = { wait?: (ms: number) => void; gitWindow?: typeof fleetGitWindow };
 type TradePushAsyncOptions = { wait?: (ms: number) => void | Promise<void>; gitWindow?: typeof fleetGitWindowAsync };
 
-// Serializes concurrent async claim Git operations within one process per checkout root so pooled bots
-// never contend on the same local Git lockfiles or stampede remote refs while keeping the event loop free.
-const rootClaimQueues = new Map<string, Promise<void>>();
-function serializeRootClaim<T>(root: string, fn: () => Promise<T>): Promise<T> {
-    const key = resolve(root).toLowerCase();
-    const prev = rootClaimQueues.get(key) ?? Promise.resolve();
+// Serializes concurrent async claim Git operations per (checkout root, account) so same-account operations never
+// race while unrelated accounts run concurrently (up to MAX_CONCURRENT_ROOT_CLAIMS per checkout) without convoying
+// behind one slow remote push. Each account pushes its own remote ref and writes content-addressed loose objects.
+export const MAX_CONCURRENT_ROOT_CLAIMS = 4;
+const accountClaimQueues = new Map<string, Promise<void>>();
+const rootClaimSemaphores = new Map<string, { active: number; waiters: Array<() => void> }>();
+
+async function withRootClaimSlot<T>(rootKey: string, fn: () => Promise<T>): Promise<T> {
+    let sem = rootClaimSemaphores.get(rootKey);
+    if (!sem) {
+        sem = { active: 0, waiters: [] };
+        rootClaimSemaphores.set(rootKey, sem);
+    }
+    if (sem.active >= MAX_CONCURRENT_ROOT_CLAIMS) {
+        await new Promise<void>(resolve => { sem!.waiters.push(resolve); });
+    }
+    sem.active++;
+    try {
+        return await fn();
+    } finally {
+        sem.active--;
+        const next = sem.waiters.shift();
+        if (next) next();
+        else if (sem.active === 0) rootClaimSemaphores.delete(rootKey);
+    }
+}
+
+function serializeAccountClaim<T>(root: string, account: string, fn: () => Promise<T>): Promise<T> {
+    const rootKey = resolve(root).toLowerCase();
+    const key = `${rootKey}\0${account.toLowerCase()}`;
+    const prev = accountClaimQueues.get(key) ?? Promise.resolve();
     let release!: () => void;
     const gate = new Promise<void>(r => { release = r; });
     const tail = prev.then(() => gate);
-    rootClaimQueues.set(key, tail);
-    return prev.then(fn).finally(() => {
+    accountClaimQueues.set(key, tail);
+    return prev.then(() => withRootClaimSlot(rootKey, fn)).finally(() => {
         release();
-        if (rootClaimQueues.get(key) === tail) rootClaimQueues.delete(key);
+        if (accountClaimQueues.get(key) === tail) accountClaimQueues.delete(key);
     });
 }
 
@@ -227,7 +252,7 @@ function matchedWorkerProof(root: string, claim: FleetSwarmClaim, target: ClaimI
     if (!owningCheckout(root, claim, target.side)) return;
     const options = lifecycleOptions(root), proof = readLogoutProof(target.account, target.server, options);
     if (proof.state !== 'confirmed' && proof.state !== 'held') return;
-    const producer = listAttempts(target.account, target.server, options).find(row => row.attemptId === proof.attemptId)?.receipt?.owner;
+    const producer = readAttemptReceiptById(target.account, target.server, proof.attemptId, options)?.receipt?.owner;
     if (producer?.sharedClaimNonce === claim.nonce && producer.pid === claim.pid) return proof;
 }
 
@@ -430,7 +455,7 @@ function orphanedSwarmClaim(git: ReturnType<typeof fleetGitWindow>, claim: Fleet
 function qualifiedHostProof(root:string,claim:FleetSwarmClaim,target:ClaimIdentity,authorized:ReturnType<typeof assertSpentRecoveryConnection>,git:ReturnType<typeof fleetGitWindow>,now:number){
     if(claim.side!==target.side||claim.checkout!==fleetCheckoutId(root)||claim.host===hostname())return;
     const proof=readLogoutProof(target.account,target.server,lifecycleOptions(root));
-    const producer=proof.state==='held'?listAttempts(target.account,target.server,lifecycleOptions(root)).find(a=>a.attemptId===proof.attemptId):undefined;
+    const producer=proof.state==='held'?readAttemptReceiptById(target.account,target.server,proof.attemptId,lifecycleOptions(root)):null;
     if(proof.state!=='held'||authorized.previous?.attemptId!==proof.attemptId||authorized.previous.sha256!==producer?.sha256
         ||producer?.receipt?.owner.sharedClaimNonce!==claim.nonce||producer.receipt.owner.pid!==claim.pid)return;
     const lease=recoveryHostLease(git,target.side,claim.checkout,claim.host,now);
@@ -632,7 +657,7 @@ async function commitAndPushTradeClaimAsync(
 
 export async function releaseFleetTradeClaimAsync(root: string, target: Identity & { nonce: string }, now = Date.now, options: TradePushAsyncOptions = {}): Promise<void> {
     const { account, server } = identity(target);
-    await serializeRootClaim(root, async () => {
+    await serializeAccountClaim(root, account, async () => {
         const git = gitForTradeAsync(root, undefined, options.gitWindow);
         const { ref, head, claim } = await loadClaimAsync(git, account, server);
         if (!claim || isSwarmClaim(claim) || claim.nonce !== target.nonce) throw Error('fleet trade claim changed');
@@ -701,7 +726,7 @@ export async function acquireFleetTradeClaimAsync(root: string, input: TradeClai
     const { account, server } = identity(input);
     const { side, orderId, role } = input;
     if (!SIDE_NAME.test(side) || !ORDER_ID.test(orderId) || (role !== 'from' && role !== 'to')) throw Error('invalid fleet trade claim order');
-    const record = await serializeRootClaim(root, async () => {
+    const record = await serializeAccountClaim(root, account, async () => {
         const git = gitForTradeAsync(root, undefined, options.gitWindow), { ref, head, claim } = await loadClaimAsync(git, account, server);
         const pending = claim?.phase === 'held' ? await abandonedPendingAsync(root, claim, input) : undefined;
         const refused = await claimRefusalAsync(root, claim, input, pending);
@@ -749,7 +774,7 @@ async function orphanedSwarmClaimAsync(git: FleetGitAsync, claim: FleetSwarmClai
 async function qualifiedHostProofAsync(root: string, claim: FleetSwarmClaim, target: ClaimIdentity, authorized: ReturnType<typeof assertSpentRecoveryConnection>, git: FleetGitAsync, now: number) {
     if (claim.side !== target.side || claim.checkout !== fleetCheckoutId(root) || claim.host === hostname()) return;
     const proof = readLogoutProof(target.account, target.server, lifecycleOptions(root));
-    const producer = proof.state === 'held' ? listAttempts(target.account, target.server, lifecycleOptions(root)).find(a => a.attemptId === proof.attemptId) : undefined;
+    const producer = proof.state === 'held' ? readAttemptReceiptById(target.account, target.server, proof.attemptId, lifecycleOptions(root)) : null;
     if (proof.state !== 'held' || authorized.previous?.attemptId !== proof.attemptId || authorized.previous.sha256 !== producer?.sha256
         || producer?.receipt?.owner.sharedClaimNonce !== claim.nonce || producer.receipt.owner.pid !== claim.pid) return;
     const lease = await recoveryHostLeaseAsync(git, target.side, claim.checkout, claim.host, now);
@@ -797,7 +822,7 @@ export async function acquireFleetSwarmClaimAsync(
     const authorized = admission ? assertSpentRecoveryConnection(admission, account, server, root) : undefined;
     const authority = 'fleet swarm claim authority', tries = patient ? SWARM_CLAIM_TRIES : 1;
     const again = <T>(action: () => Promise<T>, retryable = fleetGitRetryable): Promise<T> => retryAttemptAsync(action, retryable, tries, wait);
-    return serializeRootClaim(root, async () => {
+    return serializeAccountClaim(root, account, async () => {
         let git = gitWindow(root, authority, patient ? SWARM_CLAIM_READ_MS : undefined);
         const read = async (runGit: FleetGitAsync) => {
             const { ref, head, claim: current } = await loadClaimAsync(runGit, account, server);
@@ -877,7 +902,7 @@ export async function acquireFleetSwarmClaimAsync(
             let armed = false;
             const release = async (restore?: FleetSwarmClaim): Promise<void> => {
                 if (released) return;
-                await serializeRootClaim(root, async () => {
+                await serializeAccountClaim(root, account, async () => {
                     if (released) return;
                     const releaseSubject = restore ? 'Fleet swarm inherited hold restored' : 'Fleet swarm released';
                     const releaseBody = restore ?? { ...record, phase: 'released', at: now() };

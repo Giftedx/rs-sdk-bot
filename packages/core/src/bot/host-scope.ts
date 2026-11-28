@@ -10,6 +10,7 @@ import type { FinishDetail } from './rules';
 
 export interface HostedScope {
     name: string;
+    env?: Readonly<Record<string, string | undefined>>;
     log(line: string): void;
     finish(sessions: Session[], ok: boolean, detail: FinishDetail): Promise<never>;
     openBot(name: string, opts?: object): Promise<Session>;

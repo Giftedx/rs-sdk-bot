@@ -5,7 +5,7 @@
 // One file per shop keeps the store bounded; a write merges its rows into the file and replaces it atomically.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeAtomicFile } from './atomic-file';
+import { createCoalescedAtomicWriter, writeAtomicFile, writeAtomicFileAsync, type CoalescedAtomicWriter } from './atomic-file';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simRoot } from './practice-paths';
 
@@ -17,6 +17,13 @@ type ShelfFile = { shop: string; items: Record<string, ShelfSeen> };
 export const SHELF_MAX_AGE_MS = 30 * 60_000;
 
 const SHOP_ID_RE = /^[a-z0-9_-]{1,64}$/;
+const shelfCache = new Map<string, ShelfFile>();
+const shelfWriters = new Map<string, CoalescedAtomicWriter>();
+
+export function clearShopShelfCache(): void {
+    shelfCache.clear();
+    shelfWriters.clear();
+}
 
 export const shopShelfDir = (server: string, base = repoRoot): string =>
     join(isLocalServer(server) ? simRoot(base) : liveRoot(base), 'shop-shelves');
@@ -33,16 +40,43 @@ function readShelfFile(file: string): ShelfFile | null {
     }
 }
 
+function mergeShelfPayload(file: string, id: string, valid: readonly ShelfRow[], at: number, useCache: boolean): string {
+    const prev = (useCache ? shelfCache.get(file) : undefined) ?? (existsSync(file) ? readShelfFile(file) : null);
+    const items: Record<string, ShelfSeen> = { ...(prev?.items ?? {}) };
+    for (const r of valid) items[String(r.id)] = { count: r.count, at };
+    const next: ShelfFile = { shop: id, items };
+    if (useCache) shelfCache.set(file, next);
+    return JSON.stringify(next);
+}
+
 export function recordShopShelf(server: string, shop: string, rows: readonly ShelfRow[], at = Date.now(), base = repoRoot): void {
     const id = shop.toLowerCase();
     if (!SHOP_ID_RE.test(id)) return;
     const valid = rows.filter(r => Number.isSafeInteger(r.id) && r.id >= 0 && Number.isSafeInteger(r.count) && r.count >= 0);
     if (!valid.length) return;
     const file = join(shopShelfDir(server, base), `${id}.json`);
-    const prev = existsSync(file) ? readShelfFile(file) : null;
-    const items: Record<string, ShelfSeen> = { ...(prev?.items ?? {}) };
-    for (const r of valid) items[String(r.id)] = { count: r.count, at };
-    writeAtomicFile(file, JSON.stringify({ shop: id, items } satisfies ShelfFile), { ensureDir: true });
+    const hostedPool = base === repoRoot && !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
+    const payload = mergeShelfPayload(file, id, valid, at, hostedPool);
+    if (hostedPool) {
+        let writer = shelfWriters.get(file);
+        if (!writer) {
+            writer = createCoalescedAtomicWriter(file, { ensureDir: true });
+            shelfWriters.set(file, writer);
+        }
+        writer.schedule(payload);
+        return;
+    }
+    writeAtomicFile(file, payload, { ensureDir: true, maxRetries: 2 });
+}
+
+export async function recordShopShelfAsync(server: string, shop: string, rows: readonly ShelfRow[], at = Date.now(), base = repoRoot): Promise<void> {
+    const id = shop.toLowerCase();
+    if (!SHOP_ID_RE.test(id)) return;
+    const valid = rows.filter(r => Number.isSafeInteger(r.id) && r.id >= 0 && Number.isSafeInteger(r.count) && r.count >= 0);
+    if (!valid.length) return;
+    const file = join(shopShelfDir(server, base), `${id}.json`);
+    const payload = mergeShelfPayload(file, id, valid, at, true);
+    await writeAtomicFileAsync(file, payload, { ensureDir: true });
 }
 
 // Every fresh observation, keyed by shelfKey.

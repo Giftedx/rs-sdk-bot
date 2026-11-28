@@ -53,23 +53,28 @@ function writeAtomic(path: string, text: string, exclusive = false): void {
     }
 }
 // Windows refuses a rename over a file that another process (antivirus, indexer, a reader) holds open for a moment
-// (EPERM/EACCES/EBUSY). The write stays synchronous: short blocking retries within a 2 s deadline, then one copy in place, then the error.
+// (EPERM/EACCES/EBUSY). Standalone processes retry up to 2 s; shared host pools cap synchronous retries at 150 ms so a
+// locked receipt never stalls sibling bots before falling back to an in-place copy.
 const RENAME_RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_DEADLINE_MS = 2000;
+const POOL_RENAME_DEADLINE_MS = 150;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 function replaceFile(from: string, to: string): void {
+    const hosted = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
+    const deadlineMs = hosted ? POOL_RENAME_DEADLINE_MS : RENAME_DEADLINE_MS;
+    const maxStepMs = hosted ? 25 : 50;
     const start = Date.now();
     for (let attempt = 0; ; attempt++) {
         try { renameSync(from, to); return; }
         catch (e: any) {
             if (!RENAME_RETRY.has(e?.code)) throw e;
-            if (Date.now() - start >= RENAME_DEADLINE_MS) {
+            if (Date.now() - start >= deadlineMs) {
                 // The holder still has the old file open. A copy writes into that file in place, which Windows permits
                 // when the holder shares write access (a scanner does). A lost receipt holds the account, so this
                 // write that is not atomic is the better failure.
                 try { copyFileSync(from, to); rmSync(from, { force: true }); return; } catch { throw e; }
             }
-            Atomics.wait(pause, 0, 0, Math.min(5 * (attempt + 1), 50));
+            Atomics.wait(pause, 0, 0, Math.min(5 * (attempt + 1), maxStepMs));
         }
     }
 }
