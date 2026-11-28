@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795886998293,
+ "at": 1795887150913,
  "jobs": [
   {
    "account": "Balls",
@@ -55,14 +55,14 @@
    "env": {
     "ITEM_ID": "43",
     "ITEMS": "Adamant arrowtips",
-    "MAX_ITEMS": "360",
+    "MAX_ITEMS": "260",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:43",
-    "BATCH_UNITS": "360"
+    "BATCH_UNITS": "260"
    },
    "enabled": true,
    "repeat": false,
