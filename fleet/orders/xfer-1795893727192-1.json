@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795893727192-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftsinker",
+  "to": "masterbaiter",
+  "item": "Unicorn horn",
+  "count": 1,
+  "itemId": 237,
+  "start": 1795893727192,
+  "end": 1795894627192,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
