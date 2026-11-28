@@ -739,3 +739,56 @@ test('a held session after a release-paused, released or refused run is recovere
     }
     for (const reason of ['died after 1 runs', 'done after 1 runs']) expect(RECOVERABLE_END.test(reason)).toBe(false);
 });
+
+test('dispatchRefusalWaits defers cleanly when a child released its lease on fleet-stale without burning attempt budget', async () => {
+    const { dispatchRefusalWaits, MAX_CONCURRENT_RECOVERIES } = await import('../src/session-recovery');
+    expect(MAX_CONCURRENT_RECOVERIES).toBeGreaterThanOrEqual(2);
+    expect(dispatchRefusalWaits('recovery child held', 'recovery fleet ownership unresolved: stale', true)).toBe(true);
+    expect(dispatchRefusalWaits('recovery child held', 'recovery fleet ownership unresolved: stale', false)).toBe(false);
+    expect(dispatchRefusalWaits('recovery child held', 'unclassified setup error', true)).toBe(false);
+});
+
+test('runStandaloneRecoveryPass executes eligible targets up to bounded maxConcurrent in parallel', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-sr-conc-'));
+    try {
+        const server = 'rs-sdk-demo.fly.dev';
+        const lRoot = join(liveRoot(dir), 'session-lifecycle');
+        const accounts = ['alpha', 'beta', 'gamma', 'delta'];
+        const owners = new Map(accounts.map(a => [a, { side: 'local', server }]));
+        const endedAt = Date.now() - END_SETTLE_MS - 10_000;
+        const deaths: Record<string, { at: number; reason: string }> = {};
+        for (const acct of accounts) {
+            const a = beginSessionAttempt({ account: acct, server }, { root: lRoot, now: () => endedAt - 2_000 });
+            a.record('ready');
+            deaths[acct] = { at: endedAt, reason: 'stopped after 1 runs' };
+        }
+        writeFileSync(join(dir, '.practice', 'swarm-deaths.json'), JSON.stringify(deaths));
+        let active = 0;
+        let peakActive = 0;
+        const ran: string[] = [];
+        const res = await runStandaloneRecoveryPass({
+            root: dir,
+            side: 'local',
+            server,
+            maxConcurrent: 3,
+            pidAlive: () => false,
+            owners,
+            readClaim: () => ({ phase: 'held', kind: 'swarm', host: 'box-a', pid: 999991 }),
+            executeRecovery: async (target) => {
+                active++;
+                if (active > peakActive) peakActive = active;
+                ran.push(target.account);
+                await Bun.sleep(40);
+                active--;
+                return { ok: true, detail: 'confirmed' };
+            },
+            log: () => {},
+        });
+        expect(res.recovered.sort()).toEqual([...accounts].sort());
+        expect(ran.sort()).toEqual([...accounts].sort());
+        expect(peakActive).toBeGreaterThanOrEqual(2);
+        expect(peakActive).toBeLessThanOrEqual(3);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

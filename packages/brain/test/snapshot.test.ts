@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beginSessionAttempt } from '../../core/src/session-lifecycle';
+import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { recordShopShelf } from '../../core/src/shop-shelf';
 import {
     classifyAccountLifecycle,
@@ -558,4 +559,94 @@ test('an account in the fenced Lumber Yard needs location recovery; just outside
     expect(classifyAccountLifecycle({ ...base, pos: { x: 3293, z: 3493, level: 0 } })).toBe('needs_location_recovery');
     expect(classifyAccountLifecycle({ ...base, pos: { x: 3305, z: 3492, level: 0 } })).toBe('idle');
     expect(classifyAccountLifecycle({ ...base, pos: { x: 3314, z: 3509, level: 0 } })).toBe('idle');
+});
+
+test('recovery status rows do not synthesize activeJob or running lifecycle in fleet-state snapshots', () => {
+    const root = mkdtempSync(join(tmpdir(), 'brain-snapshot-recovery-'));
+    try {
+        const fleetDir = join(root, '.practice', 'live', 'fleet-data', 'fleet');
+        writeJson(join(fleetDir, 'owners.json'), {
+            accounts: {
+                RecRole: { side: 'local', server: DEFAULT_LIVE_SERVER },
+                RecGoal: { side: 'local', server: DEFAULT_LIVE_SERVER },
+                NormalBot: { side: 'local', server: DEFAULT_LIVE_SERVER },
+            },
+        });
+        const statusDir = join(root, '.practice', 'live', 'status');
+        writeJson(join(statusDir, 'RecRole.json'), {
+            name: 'RecRole', server: DEFAULT_LIVE_SERVER, at: NOW - 2_000, started: NOW - 10_000,
+            role: 'recovery', goal: 'session recovery',
+        });
+        writeJson(join(statusDir, 'RecGoal.json'), {
+            name: 'RecGoal', server: DEFAULT_LIVE_SERVER, at: NOW - 2_000, started: NOW - 10_000,
+            role: 'worker', goal: RECOVERY_SCRIPT,
+        });
+        writeJson(join(statusDir, 'NormalBot.json'), {
+            name: 'NormalBot', server: DEFAULT_LIVE_SERVER, at: NOW - 2_000, started: NOW - 10_000,
+            role: 'supply', goal: 'gather:woodcutting-willow',
+        });
+
+        const snap = loadWorldSnapshot({ root, now: NOW, side: 'local' });
+        expect(snap.accounts.recrole?.activeJob).toBeUndefined();
+        expect(snap.accounts.recrole?.lifecycle).not.toBe('running');
+        expect(snap.accounts.recgoal?.activeJob).toBeUndefined();
+        expect(snap.accounts.recgoal?.lifecycle).not.toBe('running');
+        expect(snap.accounts.normalbot?.activeJob).toBeDefined();
+        expect(snap.accounts.normalbot?.lifecycle).toBe('running');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('active orders cache stays coherent when active orders exist and invalidates on receipt changes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'brain-snapshot-orders-cache-'));
+    try {
+        const fleetDir = join(root, '.practice', 'live', 'fleet-data', 'fleet');
+        writeJson(join(fleetDir, 'owners.json'), {
+            accounts: {
+                Giver: { side: 'local', server: DEFAULT_LIVE_SERVER },
+                Taker: { side: 'local', server: DEFAULT_LIVE_SERVER },
+            },
+        });
+        const orderId = 'xfer-cache-1';
+        writeJson(join(fleetDir, 'orders', `${orderId}.json`), {
+            id: orderId, server: DEFAULT_LIVE_SERVER, from: 'Giver', to: 'Taker',
+            item: 'Coins', itemId: 995, count: 1000, start: NOW - 10_000, end: NOW + 600_000,
+        });
+
+        const first = loadWorldSnapshot({ root, now: NOW, side: 'local' });
+        expect(first.activeTransfers?.map(t => t.id)).toEqual([orderId]);
+        expect(first.accounts.giver?.lifecycle).toBe('in_trade');
+        expect(first.accounts.taker?.lifecycle).toBe('in_trade');
+
+        // Second call within the active window reuses the cache cleanly.
+        const second = loadWorldSnapshot({ root, now: NOW + 2_000, side: 'local' });
+        expect(second.activeTransfers?.map(t => t.id)).toEqual([orderId]);
+        expect(second.accounts.giver?.lifecycle).toBe('in_trade');
+        expect(second.accounts.taker?.lifecycle).toBe('in_trade');
+
+        // Writing both settled v2 receipts invalidates the cache and clears in_trade.
+        writeJson(join(fleetDir, 'receipts', `${orderId}.from.json`), {
+            version: 2, id: orderId, account: 'Giver', partner: 'Taker', role: 'from',
+            server: DEFAULT_LIVE_SERVER, claim: '00000000-0000-4000-8000-000000000011',
+            state: 'settled', ok: true, item: 'Coins', requested: 1000, count: 1000,
+            inventory: { before: 1000, after: 0 },
+            logout: { attemptId: '1790000000000-1-1', sha256: 'a'.repeat(64), at: NOW + 3_000 },
+            at: NOW + 3_000,
+        });
+        writeJson(join(fleetDir, 'receipts', `${orderId}.to.json`), {
+            version: 2, id: orderId, account: 'Taker', partner: 'Giver', role: 'to',
+            server: DEFAULT_LIVE_SERVER, claim: '00000000-0000-4000-8000-000000000012',
+            state: 'settled', ok: true, item: 'Coins', requested: 1000, count: 1000,
+            inventory: { before: 0, after: 1000 },
+            bank: { count: 1000, at: NOW + 3_000 },
+            logout: { attemptId: '1790000000000-2-1', sha256: 'b'.repeat(64), at: NOW + 3_000 },
+            at: NOW + 3_000,
+        });
+        const third = loadWorldSnapshot({ root, now: NOW + 4_000, side: 'local' });
+        expect(third.accounts.giver?.lifecycle).toBe('idle');
+        expect(third.accounts.taker?.lifecycle).toBe('idle');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

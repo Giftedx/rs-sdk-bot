@@ -1,7 +1,7 @@
 // Native controller qualification evidence verification and fleet heartbeat ownership resolution.
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { FLEET_HEARTBEAT_MAX_MS, same, sha, type EvidenceRef } from './request';
+import { FLEET_HEARTBEAT_MAX_MS, RECOVERY_SCRIPT, same, sha, type EvidenceRef } from './request';
 
 export function evidence(ref: EvidenceRef, base: string) {
     if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw Error('recovery qualification missing');
@@ -53,7 +53,10 @@ export function assertFleetResolved(path: string, account: string, controllerPid
         if (observedAt - fleet.emittedAt > FLEET_HEARTBEAT_MAX_MS) refuse('stale');
         for (const [k, row] of Object.entries(fleet.accounts as Record<string, any>)) {
             if (!same(k, account) && !same(row?.account, account)) continue;
-            if (row?.activeJob != null || /^(?:running|starting|stopping)/.test(typeof row?.status === 'string' ? row.status : '')) refuse('account-active');
+            const isRecoveryJob = row?.activeJob && typeof row.activeJob === 'object'
+                && typeof row.activeJob.demandId === 'string'
+                && row.activeJob.demandId.trim().replace(/\\/g, '/') === RECOVERY_SCRIPT;
+            if ((row?.activeJob != null && !isRecoveryJob) || (!isRecoveryJob && /^(?:running|starting|stopping)/.test(typeof row?.status === 'string' ? row.status : ''))) refuse('account-active');
         }
         return;
     }

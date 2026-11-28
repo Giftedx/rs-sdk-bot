@@ -1,5 +1,17 @@
 import { expect, test } from 'bun:test';
-import { startable } from '../src/swarm';
+import { DRAIN_STOP_MS } from '../../core/src/live-update-pending';
+import {
+    createTickProfiler,
+    FLEET_LEASE_RETRY_MAX_MS,
+    hostPoolEnv,
+    leaseRetryDelayMs,
+    POOL_MAX_BOTS,
+    RELEASE_PAUSE_BASE_MS,
+    RELEASE_PAUSE_MAX_MS,
+    releasePauseBackoffMs,
+    releasePauseWaitMs,
+    startable,
+} from '../src/swarm';
 
 const never = () => Infinity;
 
@@ -27,4 +39,64 @@ test('a death, an end with no release, or a stop file stays held on a new releas
 test('a completed job that does not repeat stays ended on a new release', () => {
     const done = new Map([['Rod', { at: 1, reason: 'done after 1 runs', revision: 'sig', release: 'rel-a' }]]);
     expect(startable(['Rod'], false, done, never, undefined, 'sig', () => false, () => true, 'rel-b').start).toEqual([]);
+});
+
+test('release-paused applies 15s->60s exponential backoff in startable before retrying', () => {
+    expect(RELEASE_PAUSE_BASE_MS).toBe(15_000);
+    expect(RELEASE_PAUSE_MAX_MS).toBe(60_000);
+    expect(releasePauseBackoffMs(1)).toBe(15_000);
+    expect(releasePauseBackoffMs(2)).toBe(30_000);
+    expect(releasePauseBackoffMs(3)).toBe(60_000);
+    expect(releasePauseBackoffMs(5)).toBe(60_000);
+
+    const end = { at: 100_000, reason: 'release-paused after 1 runs', revision: 'sig', release: 'rel-a' };
+    expect(releasePauseWaitMs(end, 1, 105_000)).toBe(10_000);
+    expect(releasePauseWaitMs(end, 2, 120_000)).toBe(10_000);
+    expect(releasePauseWaitMs(end, 1, 115_000)).toBe(0);
+
+    const ended = new Map([['Rod', end]]);
+    const blocked = startable(['Rod'], true, ended, never, undefined, 'sig', () => false, () => true, 'rel-a', () => 10_000);
+    expect(blocked.start).toEqual([]);
+    expect(blocked.blocked.Rod).toBe('paused: worker release backoff (10s)');
+
+    const ready = startable(['Rod'], true, ended, never, undefined, 'sig', () => false, () => true, 'rel-a', () => 0);
+    expect(ready.start).toEqual(['Rod']);
+});
+
+test('swarm host pool env overrides pool-hostile JSC settings, caps POOL_MAX_BOTS at 6, and bounds DRAIN_STOP_MS to 5 min', () => {
+    expect(POOL_MAX_BOTS).toBe(6);
+    expect(DRAIN_STOP_MS).toBe(5 * 60_000);
+    const env = hostPoolEnv({
+        BUN_JSC_forceRAMSize: '268435456',
+        BUN_JSC_useConcurrentGC: '0',
+        BUN_JSC_useDFGJIT: '0',
+        BUN_JSC_jitMemoryReservationSize: '8388608',
+        UV_THREADPOOL_SIZE: '2',
+        DEMO_OK: '1',
+    });
+    expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
+    expect(env.BUN_JSC_useConcurrentGC).toBe('1');
+    expect(env.BUN_JSC_useDFGJIT).toBe('1');
+    expect(env.BUN_JSC_jitMemoryReservationSize).toBe('16777216');
+    expect(env.UV_THREADPOOL_SIZE).toBe('4');
+    expect(env.DEMO_OK).toBe('1');
+});
+
+test('tick profiler tracks p50/p95/max and flags ticks over 2000ms; lease retry delay applies bounded jittered backoff', () => {
+    const prof = createTickProfiler(10);
+    const fast = prof.record({ totalMs: 40, brainMs: 10, scanMs: 15, startMs: 5, writeMs: 10 });
+    expect(fast.slow).toBe(false);
+    const slow = prof.record({ totalMs: 2500, brainMs: 2200, scanMs: 200, startMs: 50, writeMs: 50 });
+    expect(slow.slow).toBe(true);
+    const summary = prof.summary();
+    expect(summary.count).toBe(2);
+    expect(summary.slowCount).toBe(1);
+    expect(summary.maxMs).toBe(2500);
+    expect(summary.p95Ms).toBe(2500);
+
+    const d1 = leaseRetryDelayMs(1, () => 0);
+    const d2 = leaseRetryDelayMs(2, () => 0);
+    const dMax = leaseRetryDelayMs(10, () => 1);
+    expect(d2).toBeGreaterThan(d1);
+    expect(dMax).toBeLessThanOrEqual(FLEET_LEASE_RETRY_MAX_MS);
 });

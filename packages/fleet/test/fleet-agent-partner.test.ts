@@ -242,3 +242,27 @@ test('while its reload is due the agent starts only the second party of a runnin
     expect(reloadStarts(starts, running, true).map(s => s.account)).toEqual(['B']);
     expect(reloadStarts(starts, new Map(), true)).toEqual([]);
 });
+
+test('waitForNextAgentPass wakes promptly when a new local order file appears instead of sleeping the full cycle', async () => {
+    const { ordersDirFingerprint, runAgentSubprocess, waitForNextAgentPass } = await import('../src/fleet-agent');
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-agent-wake-'));
+    try {
+        mkdirSync(join(dir, 'orders'), { recursive: true });
+        const fp0 = ordersDirFingerprint(dir);
+        const start = Date.now();
+        const wakePromise = waitForNextAgentPass({ dir, maxWaitMs: 60_000, pollMs: 25, initialFingerprint: fp0 });
+        setTimeout(() => {
+            writeFileSync(join(dir, 'orders', 'xfer-9999-1.json'), JSON.stringify({ id: 'xfer-9999-1' }));
+        }, 40);
+        const reason = await wakePromise;
+        expect(reason).toBe('order');
+        expect(Date.now() - start).toBeLessThan(2_000);
+
+        // Async subprocess enforces timeout without blocking the event loop.
+        const timed = await runAgentSubprocess([process.execPath, '-e', 'await Bun.sleep(10000)'], dir, process.env, 150);
+        expect(timed.timedOut).toBe(true);
+        expect(timed.exitCode).toBeNull();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

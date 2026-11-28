@@ -6,7 +6,7 @@ import {cachedLaunchRevision} from './worker-release';
 
 type ActiveRecovery={account:string;started:number;pid:number};
 type Launch={child:{pid:number};completion:Promise<unknown>};
-type DispatchOptions={base:string;server:string;nativeFixture?:boolean;admit?:(request:ControlledRecoveryRequest)=>void;
+type DispatchOptions={base:string;server:string;nativeFixture?:boolean;maxConcurrent?:number;admit?:(request:ControlledRecoveryRequest)=>void;
  launch?:(request:ControlledRecoveryRequest)=>Launch;now?:()=>number;log?:(line:string)=>void};
 // Fixed local causes only: arbitrary exceptions can contain credentials or environment values.
 const setupCauses=new Set([
@@ -39,45 +39,49 @@ export function createRecoveryDispatch(options:DispatchOptions){
  const {base,server}=options,now=options.now??Date.now;
  const log=(line:string)=>{try{(options.log??console.log)(line);}catch{/* logging cannot release ownership or retry a child */}};
  if(options.nativeFixture)assertNativeFixtureRoot(base,server);else if(server!=='rs-sdk-demo.fly.dev')throw Error('recovery dispatch fixture/server boundary invalid');
- const file=join(base,'.practice/swarm-repair.json'),claimed=file+'.processing';
- let active:ActiveRecovery|undefined,pendingReceipt:{raw:string;result:unknown;archive?:string;logged:boolean}|undefined;
+ const file=join(base,'.practice/swarm-repair.json'),defaultClaimed=file+'.processing';
+ const maxConcurrent=Math.max(1,options.maxConcurrent??1);
+ const activeMap=new Map<string,ActiveRecovery>();
+ const pendingReceipts=new Map<string,{raw:string;result:unknown;archive?:string;logged:boolean}>();
  const seen=new Set<string>();
- const owns=(raw:string)=>existsSync(claimed)&&readFileSync(claimed,'utf8')===raw;
+ const owns=(claimedPath:string,raw:string)=>existsSync(claimedPath)&&readFileSync(claimedPath,'utf8')===raw;
  const receipt=(raw:string,result:unknown)=>appendFileSync(file+'.results.jsonl',JSON.stringify({at:now(),raw,result})+'\n');
- const remove=(raw:string)=>{if(owns(raw))rmSync(claimed);};
- const flush=()=>{
-  const pending=pendingReceipt;if(!pending)return;
+ const remove=(claimedPath:string,raw:string)=>{if(owns(claimedPath,raw))rmSync(claimedPath);};
+ const flush=(claimedPath:string)=>{
+  const pending=pendingReceipts.get(claimedPath);if(!pending)return;
   if(!pending.logged){receipt(pending.raw,pending.result);pending.logged=true;}
-  if(pending.archive){if(owns(pending.raw))renameSync(claimed,pending.archive);}else remove(pending.raw);
-  pendingReceipt=undefined;
+  if(pending.archive){if(owns(claimedPath,pending.raw))renameSync(claimedPath,pending.archive);}else remove(claimedPath,pending.raw);
+  pendingReceipts.delete(claimedPath);
  };
- const emit=(raw:string,result:unknown,archive?:string)=>{pendingReceipt={raw,result,archive,logged:false};flush();};
+ const emit=(claimedPath:string,raw:string,result:unknown,archive?:string)=>{pendingReceipts.set(claimedPath,{raw,result,archive,logged:false});flush(claimedPath);};
  const launch=options.launch??((r:ControlledRecoveryRequest)=>launchPermittedRecovery(r,base,options.nativeFixture?{nativeFixture:true,source:()=>cachedLaunchRevision()}:{}));
  return{
-  get active():Readonly<ActiveRecovery>|undefined{return active?{...active}:undefined;},
-  handle(raw:string,admit=options.admit):boolean{
-   const wasPending=pendingReceipt?.raw===raw;if(pendingReceipt){flush();if(wasPending)return true;}
+  get active():Readonly<ActiveRecovery>|undefined{const first=activeMap.values().next().value;return first?{...first}:undefined;},
+  get activeList():readonly Readonly<ActiveRecovery>[]{return [...activeMap.values()].map(a=>({...a}));},
+  handle(raw:string,admit=options.admit,claimedPath=defaultClaimed):boolean{
+   const wasPending=pendingReceipts.get(claimedPath)?.raw===raw;if(pendingReceipts.has(claimedPath)){flush(claimedPath);if(wasPending)return true;}
    let request:any;try{request=JSON.parse(raw);}catch{return false;}
    if(request?.kind!=='session-recovery')return false;
-   if(!owns(raw))throw Error('recovery processing ownership changed');
-   if(active)return true;
-   if(seen.has(raw)){emit(raw,{changed:false,sessionRecovered:false,reason:'recovery request already handled; no retry'});return true;}
+   if(!owns(claimedPath,raw))throw Error('recovery processing ownership changed');
+   const acctKey=typeof request.account==='string'?request.account.toLowerCase():'';
+   if(activeMap.size>=maxConcurrent||(acctKey&&activeMap.has(acctKey)))return true;
+   if(seen.has(raw)){emit(claimedPath,raw,{changed:false,sessionRecovered:false,reason:'recovery request already handled; no retry'});return true;}
    if(options.nativeFixture)assertNativeFixtureRoot(base,server);
    // Claim the exact bytes before any admission decision. An ambiguous crash or lost result
    // then needs an explicit replacement request, including when no account permit was issued.
    const digest=createHash('sha256').update(raw).digest('hex'),handled=join(base,'.practice/live/session-recovery/dispatch',digest+'.json');
    mkdirSync(dirname(handled),{recursive:true});
    try{writeFileSync(handled,JSON.stringify({schema:'session-recovery-dispatch/1',at:now(),pid:process.pid,requestSha256:digest}),{flag:'wx'});seen.add(raw);}
-   catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;seen.add(raw);emit(raw,{changed:false,sessionRecovered:false,reason:'recovery request already handled or interrupted; inspect retained account lease and child output; no retry'});return true;}
+   catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;seen.add(raw);emit(claimedPath,raw,{changed:false,sessionRecovered:false,reason:'recovery request already handled or interrupted; inspect retained account lease and child output; no retry'});return true;}
    try{validateRecoveryRequest(request);if(request.server!==server)throw Error('recovery dispatch server mismatch');}
-   catch{seen.add(raw);emit(raw,{changed:false,sessionRecovered:false,reason:'invalid controlled recovery request; no lease issued'});return true;}
+   catch{seen.add(raw);emit(claimedPath,raw,{changed:false,sessionRecovered:false,reason:'invalid controlled recovery request; no lease issued'});return true;}
    // The real launcher independently verifies the qualification files; the dispatch schema above
    // establishes the base identity and kind without treating caller JSON as native evidence.
    const controlled=request as ControlledRecoveryRequest;
    const paths=recoveryPermitPaths(request,base);
    if(existsSync(paths.lease)){
     seen.add(raw);
-    emit(raw,{changed:false,sessionRecovered:false,reason:'existing recovery lease held; inspect original child; no retry'},join(dirname(paths.lease),'processing-held-'+request.nonce+'-'+now()+'.json'));
+    emit(claimedPath,raw,{changed:false,sessionRecovered:false,reason:'existing recovery lease held; inspect original child; no retry'},join(dirname(paths.lease),'processing-held-'+request.nonce+'-'+now()+'.json'));
     log('SWARM recovery held: existing account lease; request preserved; no retry');return true;
    }
    let phase='source-owner';
@@ -88,19 +92,21 @@ export function createRecoveryDispatch(options:DispatchOptions){
     phase='admission';
     if(!admit)throw Error('recovery admission unavailable');admit(controlled);
     phase='launch';
-    const started=now(),launched=launch(controlled);seen.add(raw);active={account:request.account,started,pid:launched.child.pid};
+    const started=now(),launched=launch(controlled);seen.add(raw);
+    const key=request.account.toLowerCase();
+    activeMap.set(key,{account:request.account,started,pid:launched.child.pid});
     const finished=(result:unknown)=>{
-     try{emit(raw,result);}
+     try{emit(claimedPath,raw,result);}
      catch{log('SWARM recovery result persistence failed; retained for review');}
-     finally{active=undefined;}
+     finally{activeMap.delete(key);}
     };
     void launched.completion.then(completed=>finished({changed:false,sessionRecovered:true,completed,reason:'confirmed session cleanup; old failure retained'}),
-     error=>{const cause=setupCause(error);log('SWARM recovery child held: '+cause);
-      finished({changed:false,sessionRecovered:false,reason:'recovery child held; inspect fixed child output and retained account lease; no retry',child:{cause}});});
+     error=>{const cause=setupCause(error);const leaseReleased=existsSync(paths.permit)&&!existsSync(paths.lease);log('SWARM recovery child held: '+cause);
+      finished({changed:false,sessionRecovered:false,reason:'recovery child held; inspect fixed child output and retained account lease; no retry',child:{cause,...(leaseReleased?{leaseReleased:true}:{})}});});
    }catch(error){
     seen.add(raw);
     const leased=existsSync(paths.lease);
-    emit(raw,{changed:false,sessionRecovered:false,reason:leased?'recovery setup failed after issuance; account lease held; no retry':'recovery setup refused; no lease issued; no retry',setup:{phase,cause:setupCause(error)}});
+    emit(claimedPath,raw,{changed:false,sessionRecovered:false,reason:leased?'recovery setup failed after issuance; account lease held; no retry':'recovery setup refused; no lease issued; no retry',setup:{phase,cause:setupCause(error)}});
    }
    return true;
   },

@@ -53,6 +53,7 @@ export {
 
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 export const MAX_RECOVERY_ATTEMPTS = 2;
+export const MAX_CONCURRENT_RECOVERIES = 3;
 export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight'];
 const NEVER_RECOVERED_SET = new Set<string>(NEVER_RECOVERED);
 export { RECOVERABLE_END } from '../../core/src/session-mission';
@@ -291,6 +292,7 @@ export type StandaloneRecoveryPassOptions = {
     log?: (line: string) => void;
     processStarts?: ProcessStarts;
     passChoosingWaitMs?: number;
+    maxConcurrent?: number;
 };
 
 export type StandaloneRecoveryPassResult = {
@@ -480,16 +482,26 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
     const failed: string[] = [];
     const runner = opts.executeRecovery ?? (async (target: { account: string; endedAt: number; server: string }) => {
         if (!isLocalServer(target.server)) {
-            return executeControlledLiveRecovery(target, { root, now: nowFn, pidAlive: alive });
+            return executeControlledLiveRecovery(target, { root, now: nowFn, pidAlive: alive, useSlot: true });
         }
         return { ok: false, detail: 'direct recovery session runner required for local execution' };
     });
 
-    for (const target of targets) {
+    const concurrency = Math.max(1, Math.min(opts.maxConcurrent ?? MAX_CONCURRENT_RECOVERIES, targets.length));
+    let nextIdx = 0;
+    let blockedByCircuit: string | undefined;
+    let haltRemaining = false;
+
+    const runOne = async (target: { account: string; endedAt: number }) => {
+        if (haltRemaining) return;
         const gate = breaker.canProceed();
         if (!gate.allowed) {
-            log(`paused before ${target.account}: ${gate.reason}`);
-            return { ok: true, dry, blockedByCircuit: gate.reason, targets, recovered, failed, skipped };
+            if (!blockedByCircuit) {
+                blockedByCircuit = gate.reason;
+                haltRemaining = true;
+                log(`paused before ${target.account}: ${gate.reason}`);
+            }
+            return;
         }
         if (recoveryLeaseState(root, target.account, alive, nowFn()) === 'stale') {
             const archived = archiveStaleLease(root, target.account, nowFn());
@@ -501,7 +513,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
             if (res.deferred) {
                 skipped.push({ account: target.account, reason: res.detail, endedAt: target.endedAt });
                 log(`${target.account}: deferred without burning budget (${res.detail})`);
-                continue;
+                return;
             }
             const faultKind = res.ok ? null : classifyInfraFault(res.detail);
             if (faultKind) {
@@ -516,7 +528,8 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
                 });
                 skipped.push({ account: target.account, reason: `infra fault (${faultKind}): ${res.detail}` });
                 log(`${target.account}: deferred on ${faultKind} without burning budget`);
-                break;
+                haltRemaining = true;
+                return;
             }
             if (res.ok) {
                 breaker.recordSuccess();
@@ -555,7 +568,8 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
                 });
                 skipped.push({ account: target.account, reason: `infra fault (${faultKind}): ${detail}` });
                 log(`${target.account}: deferred on ${faultKind}: ${detail}`);
-                break;
+                haltRemaining = true;
+                return;
             }
             failed.push(target.account);
             recordStandaloneAttempt(root, {
@@ -567,9 +581,25 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
             });
             log(`${target.account}: recovery threw (${detail})`);
         }
-    }
+    };
 
-    return { ok: failed.length === 0, dry, targets, recovered, failed, skipped };
+    const workers = Array.from({ length: concurrency }, async () => {
+        while (!haltRemaining && nextIdx < targets.length) {
+            const target = targets[nextIdx++]!;
+            await runOne(target);
+        }
+    });
+    await Promise.all(workers);
+
+    return {
+        ok: failed.length === 0,
+        dry,
+        ...(blockedByCircuit ? { blockedByCircuit } : {}),
+        targets,
+        recovered,
+        failed,
+        skipped,
+    };
 }
 
 export type RecoveryQualificationRef = {
@@ -765,6 +795,7 @@ export type ControlledDispatchOneOptions = {
     pidAlive?: (pid: number) => boolean;
     processStarts?: ProcessStarts;
     ownerPid?: number;
+    useSlot?: boolean;
 };
 
 // Setup refusals that issue no lease, leave the account untouched and clear by themselves: the controller's capacity,
@@ -781,8 +812,9 @@ const DISPATCH_WAIT_CAUSES = new Set([
     'recovery fleet ownership unresolved: controller',
 ]);
 
-export function dispatchRefusalWaits(reason: string, cause: string): boolean {
+export function dispatchRefusalWaits(reason: string, cause: string, leaseReleased = false): boolean {
     return (reason === 'recovery setup refused; no lease issued; no retry' && DISPATCH_WAIT_CAUSES.has(cause))
+        || (leaseReleased && DISPATCH_WAIT_CAUSES.has(cause))
         || reason.startsWith('existing recovery lease held;');
 }
 
@@ -840,9 +872,13 @@ export async function runControlledDispatchOne(
     };
     validateRecoveryRequest(request);
 
-    const repairFile = join(resolvedRoot, '.practice', 'swarm-repair.json');
+    const slotsDir = join(resolvedRoot, '.practice', 'swarm-repair-slots');
+    const repairFile = opts.useSlot
+        ? join(slotsDir, `${opts.account.toLowerCase()}.json`)
+        : join(resolvedRoot, '.practice', 'swarm-repair.json');
+    if (opts.useSlot) mkdirSync(slotsDir, { recursive: true });
     const leaseFile = `${repairFile}.lease`;
-    const resultsFile = `${repairFile}.results.jsonl`;
+    const resultsFile = join(resolvedRoot, '.practice', 'swarm-repair.json.results.jsonl');
 
     try {
         acquireRepairLease(
@@ -926,8 +962,13 @@ export async function runControlledDispatchOne(
         }
         if (matchedResult.sessionRecovered !== true) {
             const reason = String(matchedResult.reason ?? 'controlled recovery did not confirm sessionRecovered');
-            const cause = typeof matchedResult.setup?.cause === 'string' ? matchedResult.setup.cause : '';
-            if (dispatchRefusalWaits(reason, cause)) {
+            const cause = typeof matchedResult.setup?.cause === 'string'
+                ? matchedResult.setup.cause
+                : typeof matchedResult.child?.cause === 'string'
+                  ? matchedResult.child.cause
+                  : '';
+            const leaseReleased = matchedResult.child?.leaseReleased === true;
+            if (dispatchRefusalWaits(reason, cause, leaseReleased)) {
                 return { ok: false, deferred: true, detail: cause ? `${reason}: ${cause}` : reason };
             }
             return { ok: false, detail: reason };
@@ -952,7 +993,7 @@ export async function runControlledDispatchOne(
 
 export async function executeControlledLiveRecovery(
     target: { account: string; endedAt: number; server: string },
-    opts: { root: string; now?: () => number; pidAlive?: (pid: number) => boolean },
+    opts: { root: string; now?: () => number; pidAlive?: (pid: number) => boolean; useSlot?: boolean },
 ): Promise<{ ok: boolean; detail: string; deferred?: boolean }> {
     const resolvedRoot = resolve(opts.root);
     const nowFn = opts.now ?? Date.now;
@@ -1006,6 +1047,7 @@ export async function executeControlledLiveRecovery(
         `--nonce=${nonce}`,
         `--source=${source}`,
         `--qualification=${Buffer.from(JSON.stringify(qualification), 'utf8').toString('base64url')}`,
+        ...(opts.useSlot ? ['--slot'] : []),
     ];
 
     return new Promise((resolvePromise) => {
@@ -1084,9 +1126,10 @@ if (import.meta.main) {
                 throw Error('missing or invalid --dispatch-one arguments');
             }
             const qualification = JSON.parse(Buffer.from(qualB64, 'base64url').toString('utf8')) as RecoveryQualificationRef;
+            const useSlot = argv.includes('--slot');
             // This --dispatch-one process already carries --run-id=<runId> in its OS command line, so it acts
             // directly as the recovery task owner PID without spawning a redundant idle keepalive Bun child.
-            const res = await runControlledDispatchOne({ root, account, endedAt, server, runId, nonce, source, qualification, ownerPid: process.pid });
+            const res = await runControlledDispatchOne({ root, account, endedAt, server, runId, nonce, source, qualification, ownerPid: process.pid, useSlot });
             console.log(`FLEET_DISPATCH_RESULT ${JSON.stringify(res)}`);
             process.exit(res.ok ? 0 : 1);
         } catch (err) {

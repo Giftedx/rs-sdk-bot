@@ -48,12 +48,22 @@ export function releaseExpiredRecoveryLease(account: string, base: string, optio
     if (!Number.isFinite(p.issuedAt) || p.expiresAt !== p.issuedAt + 150000 || now < p.expiresAt) throw Error('recovery permit not expired');
     assertRecoveryNotStopped(r.account, base);
     const child = existsSync(paths.child) ? json(paths.child) : null, used = existsSync(paths.used) ? json(paths.used) : null;
-    if (!child || !Number.isSafeInteger(child.pid) || child.pid < 1 || child.nonce !== r.nonce || child.runId !== r.runId
-        || !used || used.pid !== child.pid || used.nonce !== r.nonce || used.permitSha256 !== leaseSha256) throw Error('recovery lease child not bound');
+    if (!child || !Number.isSafeInteger(child.pid) || child.pid < 1 || child.nonce !== r.nonce || child.runId !== r.runId) {
+        throw Error('recovery lease child not bound');
+    }
+    if (used && (used.pid !== child.pid || used.nonce !== r.nonce || used.permitSha256 !== leaseSha256)) {
+        throw Error('recovery lease child not bound');
+    }
     if (alive(child.pid, r.nonce)) throw Error('recovery lease child still alive');
     const root = recoveryLifecycleRoot(r.server, base, r.account), proof = readLogoutProof(r.account, r.server, { root });
     const attempts = listAttempts(r.account, r.server, { root });
     const receiptPath = join(paths.output, 'receipt.json'), receipt = existsSync(receiptPath) ? json(receiptPath) : null;
+    if (!used) {
+        // A child that exited before consuming the permit (no used.json, no receipt, and no producer attempt created
+        // at or after permit issuance) never opened a session. Any attempt or receipt without used.json stays refused.
+        const anyNewAttempt = attempts.some(a => a.receipt && a.receipt.createdAt >= p.issuedAt);
+        if (receipt || anyNewAttempt) throw Error('recovery lease child not bound');
+    }
     let basis: null | 'superseded' | 'not-connected' | 'connect-failed' | undefined, lifecycleSha256: string;
     if (proof.state === 'held') {
         // The newest session is still the one that the child came to recover, and the child began none of its own: the
