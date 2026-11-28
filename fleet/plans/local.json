@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795901314713,
+ "at": 1795901334717,
  "jobs": [
   {
    "account": "Balls",
@@ -185,7 +185,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/generated/thieving60.ts TRAIN_SKILL=Thieving TARGET_LEVEL=55 --",
-    "scripts/aio-skiller.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=1372 -- thieving knights-stable"
+    "scripts/aio-skiller.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=1373 -- thieving knights-stable"
    ],
    "env": {
     "ROUNDS": "1"
