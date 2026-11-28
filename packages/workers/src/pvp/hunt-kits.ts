@@ -23,9 +23,10 @@ import { armourDefence } from './pk-read';
 import { assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
 import type { ItemCount, ItemRequirement, RequirementResolution } from '../../../core/src/item-requirements';
 import { lootCapacity } from '../../../core/src/loot-policy';
-import { EDGEVILLE_BANK, HUNT_PRESETS, HUNT_SPOTS, KIT_IDS, resolveHuntSpots, TRIBRID_KIT, type Spot } from './route-spec';
+import { HUNT_PRESETS, HUNT_SPOTS, KIT_IDS, resolveHuntSpots, TRIBRID_KIT, type Spot } from './route-spec';
 
-export { EDGEVILLE_BANK, HUNT_PRESETS, HUNT_SPOTS, KIT_IDS, resolveHuntSpots, TRIBRID_KIT, type Spot };
+export const EDGEVILLE_BANK = { x: 3092, z: 3496 };
+export { HUNT_PRESETS, HUNT_SPOTS, KIT_IDS, resolveHuntSpots, TRIBRID_KIT, type Spot };
 
 let itemReqMod: typeof import('../../../core/src/item-requirements') | undefined;
 function getItemReqs(): typeof import('../../../core/src/item-requirements') {
