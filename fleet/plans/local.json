@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795893094304,
+ "at": 1795893197318,
  "jobs": [
   {
    "account": "Balls",
@@ -61,27 +61,6 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
-  },
-  {
-   "account": "trousersnake",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "items",
-    "enchant:emerald_ring",
-    "-",
-    "1",
-    "1200"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:2552",
-    "BATCH_UNITS": "1",
-    "STALL_TICKS": "224"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2552",
-   "role": "army"
   }
  ],
  "army": [

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892936156-1",
+ "account": "masterbaiter",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unicorn horn dust",
+ "requested": 1,
+ "claim": "eda306ce-aeed-41cb-81b9-570e27366019",
+ "count": 0,
+ "ok": false,
+ "at": 1795893185087,
+ "detail": "trade claimed"
+}
