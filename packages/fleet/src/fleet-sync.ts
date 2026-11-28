@@ -17,12 +17,16 @@ import { hasCredential } from '../../core/src/fleet-vault';
 import { fleetStateFile, lifecycleReadRoots, lifecycleRootForRead, liveRoot, practiceRoot, readStopFile, repoRoot, statusReadDirs, stopFilePaths } from '../../core/src/practice-paths';
 import { listAttempts, readLogoutProof } from '../../core/src/session-lifecycle';
 import { savedProcessAlive } from '../../core/src/session-takeover';
-import { loadEnded, selectBrainDispatchStep, swarmWroteStop } from './swarm';
-import { CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
+import { FETCH_FLEET_DATA, FLEET_DATA_BRANCH, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
+import { selectBrainDispatchStep } from './swarm';
+import { loadEnded, swarmWroteStop } from './swarm-stop';
+import { brainBusyAccounts, CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
 import { dispatchAccountPlan } from './worker-dispatch';
 
+export { brainBusyAccounts, FETCH_FLEET_DATA, STRAY_COMMITS, worktreeProblem };
+
 const root = repoRoot;
-const BRANCH = 'fleet-data', HEARTBEAT_MAX_AGE_MS = 60_000;
+const BRANCH = FLEET_DATA_BRANCH, HEARTBEAT_MAX_AGE_MS = 60_000;
 const nonnegativeInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const observationAt = (value: unknown, at: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0
     && typeof at === 'number' && Number.isFinite(at) && value <= at ? value : null;
@@ -220,42 +224,12 @@ export function brainPlannedJobs(base: string, existingJobs: readonly any[], now
     return out;
 }
 
-// Fast busy-account view for fleet-agent: reads active worker chains from fleet-state.json without building the full ActivityCatalog.
-export function brainBusyAccounts(base: string, existingJobs: readonly any[], now = Date.now()): string[] {
-    let raw: unknown;
-    try { raw = JSON.parse(readFileSync(fleetStateFile(base), 'utf8')); } catch { return []; }
-    if (!isFleetState(raw) || now - (raw as FleetState).emittedAt >= CLAIM_MAX_AGE_MS) return [];
-    const state = raw as FleetState;
-    const existing = new Set(existingJobs.flatMap(jobAccounts).map(n => n.toLowerCase()));
-    const out: string[] = [];
-    for (const [acctName, plan] of Object.entries(state.activeChains)) {
-        if (existing.has(acctName.toLowerCase()) || !plan.steps.length) continue;
-        const acctState = state.accounts[acctName.toLowerCase()] ?? state.accounts[acctName];
-        if (
-            acctState
-            && (acctState.protectedClock
-                || acctState.lifecycle === 'paused_owner'
-                || acctState.lifecycle === 'reserved'
-                || acctState.lifecycle === 'dead')
-        ) continue;
-        // A chain whose leading step is a hub-banker fleet trade or logout recovery is not a running worker job.
-        const first = plan.steps[0];
-        if (!first) continue;
-        if (first.stepKind === 'recover' && first.recoveryKind === 'logout') continue;
-        if ((first.stepKind === 'acquire' || first.stepKind === 'gear_upgrade') && first.source === 'hub_banker') continue;
-        out.push(acctName);
-    }
-    return out;
-}
-
 const git = (cwd: string, ...args: string[]) => {
     const p = Bun.spawnSync(['git', ...args], {
         cwd, stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 15_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
     });
     return { ok: p.exitCode === 0, out: `${p.stdout.toString()}${p.stderr.toString()}`.trim() };
 };
-
-export const FETCH_FLEET_DATA = ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`] as const;
 
 export function ensureWorktree(dir = FLEET_WORKTREE, base = root): string {
     if (process.platform === 'win32') {
@@ -271,20 +245,6 @@ export function ensureWorktree(dir = FLEET_WORKTREE, base = root): string {
     if (!add.ok) throw Error(`fleet worktree: ${add.out}`);
     git(dir, 'branch', '--set-upstream-to', `origin/${BRANCH}`);
     return dir;
-}
-
-export const STRAY_COMMITS = 200;
-
-export function worktreeProblem(dir: string, stray = STRAY_COMMITS): string | null {
-    if (existsSync(join(dir, '.git', 'rebase-merge')) || existsSync(join(dir, '.git', 'rebase-apply'))) return 'it has a stopped rebase';
-    if (existsSync(join(dir, '.git', 'MERGE_HEAD'))) return 'it has an unfinished merge';
-    const r = git(dir, 'rev-parse', '--git-dir');
-    if (r.ok && ['rebase-merge', 'rebase-apply', 'MERGE_HEAD'].some(m => existsSync(join(resolve(dir, r.out), m)))) return 'it has an unfinished rebase or merge';
-    if (git(dir, 'diff', '--name-only', '--diff-filter=U').out) return 'it has unmerged files';
-    const count = (...not: string[]) => { const r = git(dir, 'rev-list', '--count', 'HEAD', '--not', ...not); return r.ok ? Number(r.out) : NaN; };
-    const fromCode = git(dir, 'rev-parse', '--verify', '-q', 'origin/master').ok ? count(`origin/${BRANCH}`) - count(`origin/${BRANCH}`, 'origin/master') : NaN;
-    if (Number.isFinite(fromCode) && fromCode > stray) return `HEAD holds ${fromCode} commits of origin/master that origin/${BRANCH} lacks: it is not the fleet-data branch`;
-    return null;
 }
 
 export function reattach(dir: string, branch = BRANCH): boolean {

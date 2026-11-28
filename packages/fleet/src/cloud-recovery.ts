@@ -9,7 +9,7 @@ import { missionSignature, successfulEnd } from '../../core/src/session-admissio
 import { listAttempts, readLogoutProof } from '../../core/src/session-lifecycle';
 import { capabilityRevision } from '../../core/src/worker-release';
 import { assessRecoveryEligibility, clearSwarmStops, LIVE_SERVER } from './session-recovery';
-import { failedScript, loadEnded, persistentEnd, startable } from './swarm';
+import { failedScript, loadEnded, persistentEnd, startable } from './swarm-stop';
 import { jobAccounts } from './trade-plan';
 
 export { clearSwarmStops };

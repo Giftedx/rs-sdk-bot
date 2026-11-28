@@ -232,7 +232,18 @@ export function loadGearMap(): ReadonlyMap<number, Gear> {
 export function loadItemsMap(): ReadonlyMap<number, ItemMeta> {
     if (cachedItemsById) return cachedItemsById;
     const rows = readJsonOnce<ItemMeta[]>(resolve(REPO_ROOT, 'knowledge', 'items.json')) ?? [];
-    cachedItemsById = new Map(rows.map((r) => [r.id, r]));
+    const map = new Map<number, ItemMeta>();
+    for (const r of rows) {
+        map.set(r.id, {
+            id: r.id,
+            name: r.name,
+            debugname: r.debugname,
+            cost: r.cost,
+            members: r.members,
+            tradeable: r.tradeable,
+        });
+    }
+    cachedItemsById = map;
     return cachedItemsById;
 }
 

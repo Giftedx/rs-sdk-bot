@@ -8,6 +8,7 @@ import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import {
     TRICKS,
     boardsFromSnapshot,
+    clearHaggisBoardsCache,
     haggisActivities,
     haggisTravel,
     overallRequirementsFor,
@@ -538,6 +539,7 @@ function buildHaggisCampaign(
                         });
                     }
                     cachedHaggisSchedule = { key: haggisKey, plannedTicks, rawSupplies: [...rawSupplies] };
+                    clearHaggisBoardsCache();
                 }
             } catch {
                 // Fall back to static boardsFile aggregation below if snapshot scheduling fails.

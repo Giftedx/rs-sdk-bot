@@ -801,8 +801,9 @@ export async function runControlledDispatchOne(
 
     const holderProc = typeof opts.ownerPid === 'number'
         ? null
-        : Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 60_000)', opts.runId], {
+        : Bun.spawn([process.execPath, '--smol', '-e', 'setInterval(() => {}, 60_000)', opts.runId], {
             cwd: resolvedRoot,
+            env: leanBunEnv(process.env),
             windowsHide: true,
             stdin: 'ignore',
             stdout: 'ignore',
@@ -1012,7 +1013,7 @@ export async function executeControlledLiveRecovery(
             cwd: resolvedRoot,
             windowsHide: true,
             stdio: ['ignore', 'pipe', 'pipe'],
-            env: leanBunEnv(process.env),
+            env: { ...leanBunEnv(process.env), BUN_JSC_useBaselineJIT: '0' },
         });
         let stdout = '';
         let stderr = '';
@@ -1083,7 +1084,9 @@ if (import.meta.main) {
                 throw Error('missing or invalid --dispatch-one arguments');
             }
             const qualification = JSON.parse(Buffer.from(qualB64, 'base64url').toString('utf8')) as RecoveryQualificationRef;
-            const res = await runControlledDispatchOne({ root, account, endedAt, server, runId, nonce, source, qualification });
+            // This --dispatch-one process already carries --run-id=<runId> in its OS command line, so it acts
+            // directly as the recovery task owner PID without spawning a redundant idle keepalive Bun child.
+            const res = await runControlledDispatchOne({ root, account, endedAt, server, runId, nonce, source, qualification, ownerPid: process.pid });
             console.log(`FLEET_DISPATCH_RESULT ${JSON.stringify(res)}`);
             process.exit(res.ok ? 0 : 1);
         } catch (err) {

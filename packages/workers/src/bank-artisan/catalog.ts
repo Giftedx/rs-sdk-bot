@@ -35,6 +35,19 @@ let cachedObjPack: ReadonlyMap<string, number> | undefined;
 let cachedLocPack: ReadonlyMap<string, number> | undefined;
 let cachedGearList: readonly { id: number; name: string; debugname: string; requires?: { skills?: Record<string, number>; members?: boolean } }[] | undefined;
 
+export function clearArtisanCatalogCache(): void {
+    cachedDbTables = undefined;
+    cachedItems = undefined;
+    cachedItemsById = undefined;
+    cachedItemsByDebug = undefined;
+    cachedObjPack = undefined;
+    cachedLocPack = undefined;
+    cachedGearList = undefined;
+    cachedBanknoteIds = undefined;
+    cachedObjIdSet = undefined;
+    cachedCatalog = undefined;
+}
+
 export function loadDbTables(): ReadonlyMap<string, DbTable> {
     if (cachedDbTables) return cachedDbTables;
     const raw = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'dbtables.json'), 'utf8')) as DbTable[];

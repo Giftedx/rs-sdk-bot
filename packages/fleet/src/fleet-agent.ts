@@ -15,14 +15,13 @@ import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '
 import { pidStartedAfter, spawnSyncTimed } from '../../core/src/proc';
 import { lastResult } from '../../core/src/run-child';
 import { capabilityRevision } from '../../core/src/worker-release';
-import type { RawWorkerExitInput } from '../../brain/src/index';
-import { queueWorkerOutcome, tradeNoRouteOutcome } from './brain-runtime';
-import { brainBusyAccounts } from './fleet-sync';
+import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
 import { InfraCircuitBreaker, classifyInfraFault } from './infra-circuit-breaker';
 import { drainedFiles, readPendingUpdate } from './live-update/pending';
-import { clearSwarmStop, SWARM_STOP, swarmWroteStop, writeSwarmStop } from './swarm';
-import { buildOrderPicker, readAgentJobs, swarmBusy } from './trade-plan';
+import { clearSwarmStop, SWARM_STOP, swarmWroteStop, writeSwarmStop } from './swarm-stop';
+import { brainBusyAccounts, buildOrderPicker, readAgentJobs, swarmBusy } from './trade-plan';
 import { tradePreflight } from './trade-preflight';
+import { queueWorkerOutcome, tradeNoRouteOutcome } from './worker-outcome-inbox';
 import { askWorkersToLogOut } from './worker-stop';
 
 const root = repoRoot;
@@ -64,35 +63,37 @@ export function readActiveOrdersAndReceipts(
     const receipts: Receipt[] = [];
     const runningIds = new Set(runningOrders.values());
     const nowWall = Date.now();
+    const seenOrderFiles = new Set<string>();
     const seenOrders = new Set<string>();
     if (existsSync(ordersDir)) {
         for (const f of readdirSync(ordersDir)) {
             if (!f.endsWith('.json')) continue;
             const full = join(ordersDir, f);
+            seenOrderFiles.add(f);
             seenOrders.add(full);
             let st;
             try { st = statSync(full); } catch { continue; }
             const orderId = f.slice(0, -5);
-            const expired = expiredOrderCache.get(full);
+            const expired = expiredOrderCache.get(f);
             if (expired && !runningIds.has(orderId) && expired.mtimeMs === st.mtimeMs && expired.size === st.size && now >= expired.end) {
                 continue;
             }
             const raw = readCachedJsonFile(activeOrderCache, full, nowWall);
             if (!validOrder(raw)) {
-                expiredOrderCache.set(full, { mtimeMs: st.mtimeMs, size: st.size, end: 0 });
+                expiredOrderCache.set(f, { mtimeMs: st.mtimeMs, size: st.size, end: 0 });
                 activeOrderCache.delete(full);
                 continue;
             }
             if (now >= raw.end && !runningIds.has(raw.id)) {
-                expiredOrderCache.set(full, { mtimeMs: st.mtimeMs, size: st.size, end: raw.end });
+                expiredOrderCache.set(f, { mtimeMs: st.mtimeMs, size: st.size, end: raw.end });
                 activeOrderCache.delete(full);
                 continue;
             }
-            expiredOrderCache.delete(full);
+            expiredOrderCache.delete(f);
             orders.push(raw);
         }
     }
-    for (const key of expiredOrderCache.keys()) if (!seenOrders.has(key)) expiredOrderCache.delete(key);
+    for (const key of expiredOrderCache.keys()) if (!seenOrderFiles.has(key)) expiredOrderCache.delete(key);
     for (const key of activeOrderCache.keys()) if (!seenOrders.has(key)) activeOrderCache.delete(key);
 
     const activeIds = new Set(orders.map(o => o.id));
@@ -663,7 +664,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         }
         if (once && !running.size) break;
         const soon = orders.some(o => o.end > now && o.start - now < LEAD && (sideOf(o.from, owners) === side || sideOf(o.to, owners) === side));
-        Bun.gc(false);
+        Bun.gc(true);
         await Bun.sleep(soon || running.size ? 60_000 : CYCLE);
     }
 }

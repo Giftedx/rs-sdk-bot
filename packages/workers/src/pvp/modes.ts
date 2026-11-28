@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { Step } from '../../../core/src/chain-step';
 import { GOD_LOADOUTS, buildGodSpellKit, compareDragonSpecs, godCapeStaffConflict, type DragonSpecComparison, type GodLoadoutSpec, type GodName } from '../../../core/src/pk-kits/god-specs';
 import type { Session } from '../../../core/src/inprocess';
-import { resolveRouteStep } from '../../../core/src/route-step';
 import {
     ITEMS as PVP_ITEMS,
     SPELLS as PVP_SPELLS,
@@ -39,7 +38,8 @@ import {
     type Spot,
 } from './hunt-kits';
 import { runDirectChildBridge, pvpRuntime } from './runtime';
-import { PVP_MODES_LIST, REPO_ROOT, type PvpMode, type PvpModeSpec } from './types';
+import { isPvpMode, PVP_MODES, resolveMageArenaWorkflow, resolvePvpStep } from './route-spec';
+import { REPO_ROOT, type PvpMode, type PvpModeSpec } from './types';
 import {
     WILDERNESS_ESCAPES,
     assessWildernessThreat,
@@ -115,28 +115,7 @@ export {
     type DragonSpecComparison,
 };
 
-/** Route registry exposed by `scripts/aio-pvp.ts` (`--list`). */
-export const PVP_MODES: readonly PvpModeSpec[] = [
-    { mode: 'fight', script: 'scripts/pk.ts', description: '1v1 tribrid PK fight loop (overhead prayer reading, 1-tick gear switch, MSB/DDS spec, entangle, glory escape)' },
-    { mode: 'spar', script: 'scripts/aio-pvp.ts', defaultArgs: ['spar'], description: 'Practice spar: two own accounts fight each other, each with a named fight profile; prints a score for side A' },
-    { mode: 'gang', script: 'scripts/aio-pvp.ts', defaultArgs: ['gang'], description: 'Practice meeting: one own account against a gang of own accounts that all attack it; prints the kills and the end' },
-    { mode: 'army', script: 'scripts/aio-pvp.ts', defaultArgs: ['army'], description: 'PK army: a roaming leader and followers that keep with it and fight its target together, then leave together' },
-    { mode: 'squad', script: 'scripts/pk-squad.ts', description: 'Gang squad: own accounts hold a multi-way post, focus the named targets (default the dagger gang), pick up, bank and return' },
-    { mode: 'team', script: 'scripts/aio-pvp.ts', defaultArgs: ['team'], description: 'Practice meeting: two teams of own accounts (SPAR_TEAM a side) fight in one place; prints the wins of side A' },
-    { mode: 'hunt', script: 'scripts/aio-pvp.ts', defaultArgs: ['hunt'], description: 'Wilderness hunter trip: bank restock, hotspot patrol, target engagement, loot banking, and escape' },
-    { mode: 'roam', script: 'scripts/aio-pvp.ts', defaultArgs: ['roam'], description: 'Wilderness multi-zone roam and target scout' },
-    { mode: 'pilot', script: 'scripts/pk-live/live-pilot.ts', defaultArgs: ['10', '20'], description: 'Bounded live Wilderness PK pilot with GE/shop rune restock' },
-    { mode: 'standby', script: 'scripts/aio-pvp.ts', defaultArgs: ['standby'], description: 'Staged Wilderness standby readiness' },
-    { mode: 'stage-kit', script: 'scripts/aio-pvp.ts', defaultArgs: ['stage-kit'], description: 'Stage an owned starter PvP kit and two paid cheese at Varrock East bank' },
-    { mode: 'escort-ore', script: 'scripts/aio-pvp.ts', defaultArgs: ['__escort-ore'], description: 'Escorted Wilderness Lava Maze runite mining trip' },
-    { mode: 'microbot-pvp', script: 'scripts/aio-pvp.ts', defaultArgs: ['microbot-pvp'], description: 'Microbot-adapted PvP combat helper' },
-    { mode: 'special-swap', script: 'scripts/aio-pvp.ts', defaultArgs: ['special-swap'], description: '1-tick special-attack weapon swap and restore' },
-    { mode: 'monitor', script: 'scripts/aio-pvp.ts', defaultArgs: ['monitor'], description: 'Wilderness nearby-player threat & combat-range monitor' },
-];
-
-export function isPvpMode(mode: string): mode is PvpMode {
-    return (PVP_MODES_LIST as readonly string[]).includes(mode);
-}
+export { isPvpMode, PVP_MODES, resolveMageArenaWorkflow, resolvePvpStep };
 
 /** Computes RS2 combat level and attackable Wilderness combat bracket at a Z coordinate or depth. */
 export function pvpCombatBracket(skills: {
@@ -220,15 +199,6 @@ export function assessGodSpellReadiness(opts: {
     };
 }
 
-/** Resolves the Mage Arena quest step for Saradomin, Guthix, or Zamorak. */
-export function resolveMageArenaWorkflow(god: GodName = 'zamorak', opts: { mode?: 'pray' | 'leash'; charge?: boolean } = {}): Step {
-    return {
-        script: 'scripts/generated/quest-magearena.ts',
-        args: [],
-        env: { MA_GOD: god, MA_MODE: opts.mode ?? 'pray', ...(opts.charge ? { MA_CHARGE: '1' } : {}) },
-    };
-}
-
 /** Evaluates anti-PK guard/escape state for Wilderness Agility course runs. */
 export function wildernessAgilityEscapeGuard(opts: {
     me: { x: number; z: number; level: number; hp: number; maxHp: number; combatLevel: number };
@@ -264,25 +234,6 @@ export function wildernessAgilityEscapeGuard(opts: {
         return { onCourse, inPit, action: 'eat' as const, threat, protectPrayer, escapePlan };
     }
     return { onCourse, inPit, action: threat ? ('exit-course' as const) : ('continue' as const), threat, protectPrayer, escapePlan };
-}
-
-/** Resolves an AIO PvP mode into its canonical executable `Step`. */
-export function resolvePvpStep(modeInput: string, rest: readonly string[] = []): Step {
-    const mode = modeInput.toLowerCase().replace(/^--mode=/, '');
-    const spec = PVP_MODES.find(m => m.mode === mode);
-    if (!spec) {
-        throw Error(`aio-pvp: unknown mode "${mode}"; known: ${PVP_MODES.map(m => m.mode).join(', ')}`);
-    }
-    if (spec.mode === 'escort-ore') {
-        const resolved = resolveRouteStep({ script: spec.script, defaultEnv: spec.defaultEnv }, rest);
-        return { script: 'scripts/aio-pvp.ts', args: ['__escort-ore', ...resolved.args], env: resolved.env };
-    }
-    // roam and army parse KEY=value settings straight from argv alongside env.
-    if (spec.mode === 'roam' || spec.mode === 'army') {
-        const extra = rest.length ? [...rest] : [];
-        return { script: spec.script, args: [spec.mode, ...extra], env: { ...(spec.defaultEnv ?? {}) } };
-    }
-    return resolveRouteStep(spec, rest);
 }
 
 async function runEscortOreCli(

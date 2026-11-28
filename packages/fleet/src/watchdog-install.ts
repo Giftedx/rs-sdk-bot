@@ -2,16 +2,22 @@
 // Usage: bun packages/fleet/src/watchdog-install.ts [--remove]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { LEAN_BUN_ENV } from '../../core/src/lean-bun-env';
 
 const root = resolve(import.meta.dir, '../../..');
 const TASKS = ['rs-sdk-coordinator-watchdog', 'rs-sdk-coordinator-watchdog-logon'];
 
 export function launcherScript(bun: string, repo: string, entry = join('packages', 'fleet', 'src', 'watchdog.ts')): string {
     const q = (s: string) => s.replace(/"/g, '""');
+    const envLines = Object.entries(LEAN_BUN_ENV).map(
+        ([k, v]) => `env("${q(k)}") = "${q(v)}"`,
+    );
     return [
         'Set shell = CreateObject("WScript.Shell")',
+        'Set env = shell.Environment("PROCESS")',
+        ...envLines,
         `shell.CurrentDirectory = "${q(repo)}"`,
-        `shell.Run """${q(bun)}"" ""${q(join(repo, entry))}""", 0, False`,
+        `shell.Run """${q(bun)}"" --smol ""${q(join(repo, entry))}""", 0, False`,
         '',
     ].join('\r\n');
 }
