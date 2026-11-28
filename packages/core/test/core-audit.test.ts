@@ -131,9 +131,9 @@ test('planTripOffThread rejects pending work on unexpected close and re-sends Sh
             }
         };
         const { planTripOffThread } = await import('./packages/core/src/route-plan');
-        const tile = { x: 1, z: 1, level: 0 }, acct = { skills: {}, varps: {}, items: [] };
-        await assert.rejects(planTripOffThread(tile, tile, acct), /transient post failure/);
-        const p2 = planTripOffThread(tile, tile, acct);
+        const from = { x: 1, z: 1, level: 0 }, to = { x: 5, z: 5, level: 0 }, acct = { skills: {}, varps: {}, items: [] };
+        await assert.rejects(planTripOffThread(from, to, acct), /transient post failure/);
+        const p2 = planTripOffThread(from, to, acct);
         assert.ok(workers[1].requests[0].sharedAreas);
         workers[1].emit('close');
         await assert.rejects(p2, /route worker closed unexpectedly/);
