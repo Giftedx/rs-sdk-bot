@@ -52,31 +52,39 @@ function readPreConnectHeldDiagnostic(errFile: string): { reason: string; cause:
     return null;
 }
 
+function tryHandlePreConnectHeldDiagnostic(r: ControlledRecoveryRequest, paths: ReturnType<typeof recoveryPermitPaths>, base: string, receiptPath: string): void {
+    const diag = readPreConnectHeldDiagnostic(join(dirname(paths.input), 'worker.err'));
+    if (!diag) return;
+    if (RELEASABLE_PRE_CONNECT_REASONS.has(diag.reason) && !existsSync(receiptPath) && existsSync(paths.permit) && existsSync(paths.lease)) {
+        try {
+            const permit = json(paths.permit);
+            const lcRoot = recoveryLifecycleRoot(r.server, base, r.account);
+            const attempts = listAttempts(r.account, r.server, { root: lcRoot });
+            const anyNewAttempt = attempts.some(a => a.receipt && Number.isFinite(permit?.issuedAt) && a.receipt.createdAt >= permit.issuedAt);
+            if (!anyNewAttempt && sha(readFileSync(paths.lease)) === sha(readFileSync(paths.permit))) {
+                unlinkSync(paths.lease);
+            }
+        } catch { /* keep lease if verification fails */ }
+    }
+    throw Error(diag.cause);
+}
+
 // The existing controller calls this only after its tracked child exits. It reads that child's fixed output,
 // then re-reads the producer. No caller-provided success JSON, account-end mutation or script qualification.
 export function finishRecoveryPermit(r: ControlledRecoveryRequest, exitCode: number, base: string, options: RecoveryPermitChecks = {}) {
     const paths = recoveryPermitPaths(r, base);
+    const receiptPath = join(paths.output, 'receipt.json');
     if (!existsSync(paths.used)) {
-        const diag = readPreConnectHeldDiagnostic(join(dirname(paths.input), 'worker.err'));
-        if (diag) {
-            if (RELEASABLE_PRE_CONNECT_REASONS.has(diag.reason) && existsSync(paths.permit) && existsSync(paths.lease)) {
-                try {
-                    const permit = json(paths.permit);
-                    const lcRoot = recoveryLifecycleRoot(r.server, base, r.account);
-                    const attempts = listAttempts(r.account, r.server, { root: lcRoot });
-                    const anyNewAttempt = attempts.some(a => a.receipt && Number.isFinite(permit?.issuedAt) && a.receipt.createdAt >= permit.issuedAt);
-                    if (!anyNewAttempt && sha(readFileSync(paths.lease)) === sha(readFileSync(paths.permit))) {
-                        unlinkSync(paths.lease);
-                    }
-                } catch { /* keep lease if verification fails */ }
-            }
-            throw Error(diag.cause);
-        }
+        tryHandlePreConnectHeldDiagnostic(r, paths, base, receiptPath);
         throw Error('recovery child consumption not bound');
     }
     const p = current(r, base, options, true), child = json(paths.child), used = json(paths.used);
     if (child.pid !== used.pid || used.nonce !== r.nonce || used.permitSha256 !== sha(readFileSync(paths.permit))) throw Error('recovery child consumption not bound');
-    const receiptPath = join(paths.output, 'receipt.json'), raw = readFileSync(receiptPath), receipt = JSON.parse(raw.toString('utf8'));
+    if (!existsSync(receiptPath)) {
+        tryHandlePreConnectHeldDiagnostic(r, paths, base, receiptPath);
+        throw Error('recovery child did not confirm preserved cleanup');
+    }
+    const raw = readFileSync(receiptPath), receipt = JSON.parse(raw.toString('utf8'));
     if (exitCode !== 0 || receipt.state !== 'confirmed' || receipt.logout !== 'logged-out' || receipt.failure || !isDeepStrictEqual(receipt.request, r)
         || receipt.runnerSha256 !== p.runnerSha256 || !Number.isFinite(receipt.startedAt) || receipt.startedAt < p.issuedAt
         || !Number.isFinite(receipt.endedAt) || receipt.endedAt < receipt.startedAt || receipt.endedAt > (options.now ?? Date.now)()

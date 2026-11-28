@@ -266,3 +266,11 @@ test('waitForNextAgentPass wakes promptly when a new local order file appears in
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('shouldGateAgentSyncOnInfra does not let bot remote_git_claim timeouts starve controller sync or reload', async () => {
+    const { shouldGateAgentSyncOnInfra } = await import('../src/fleet-agent');
+    expect(shouldGateAgentSyncOnInfra({ allowed: true, waitMs: 0, openUntil: 0, consecutiveFailures: 0 })).toBe(false);
+    expect(shouldGateAgentSyncOnInfra({ allowed: false, waitMs: 30_000, openUntil: 1000, kind: 'remote_git_claim', consecutiveFailures: 3, reason: 'remote_git_claim' })).toBe(false);
+    expect(shouldGateAgentSyncOnInfra({ allowed: false, waitMs: 30_000, openUntil: 1000, kind: 'proxy', consecutiveFailures: 2, reason: 'proxy' })).toBe(true);
+    expect(shouldGateAgentSyncOnInfra({ allowed: false, waitMs: 30_000, openUntil: 1000, kind: 'server_drain', consecutiveFailures: 1, reason: 'server_drain' })).toBe(true);
+});

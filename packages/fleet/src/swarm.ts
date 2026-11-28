@@ -17,7 +17,7 @@ import { noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } fr
 import { accountClassLevels, defectBlocksAccount } from '../../brain/src/planner';
 import { COOKED_FOOD_BASE_IDS, COOKED_FOOD_IDS, payoutWaiting, type DemandNear } from '../../core/src/bank-demand';
 import { cargoAccountServer } from '../../core/src/cargo';
-import { leanBunEnv } from '../../core/src/lean-bun-env';
+import { hostPoolBunEnv, leanBunEnv } from '../../core/src/lean-bun-env';
 import { parseStep, tokenizeStep, type Step } from '../../core/src/chain-step';
 import { controllerNamed, releaseLease, renewLease, saveLaunch, takeLease } from '../../core/src/controllers';
 import { FLEET_DIR, loadOwners, mySide, sideOf, type Owner } from '../../core/src/fleet';
@@ -42,7 +42,7 @@ import { FREE_FLOOR_GB } from '../../core/src/memory';
 import { STABLE_CAUSES, unplacedCause, type RefusalCause } from '../../core/src/order-refusal';
 import { atomicJson, ownerPlanPath } from '../../core/src/plan-lock';
 import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practiceRoot, readStopFile, repoRoot, statusReadDirs, stopFilePaths } from '../../core/src/practice-paths';
-import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processStartTimes } from '../../core/src/proc';
+import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
 import {
     BOOTSTRAP_STATUS_AGE_MS, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
 } from '../../core/src/session-admission';
@@ -360,6 +360,21 @@ export const BRAIN_RECOVERY_WAIT = 'waiting: standalone session recovery';
 // no slot (FleetSchedulerInput.heldPlan). The planner recomputes a market order's quantity each pass, so a changed
 // signature alone does not start a buy at the venue whose empty stock ended the last run: that plan waits until the
 // venue's stock-out hold passes.
+export function needsReleaseCheck(
+    accounts: readonly string[],
+    endedByLower: ReadonlyMap<string, [string, EndRecord]>,
+    jobSig: string,
+    brainManaged: (a: string) => boolean,
+): boolean {
+    for (const a of accounts) {
+        const end = endedByLower.get(a.toLowerCase())?.[1];
+        if (!end?.release || /^died\b/.test(end.reason) || successfulEnd(end.reason)) continue;
+        if (brainManaged(a) && !!end.revision && end.revision !== jobSig) continue;
+        return true;
+    }
+    return false;
+}
+
 export function brainPlanHold(
     built: { selected: SelectedBrainDispatch; job?: Job },
     ended: Map<string, EndRecord>,
@@ -374,13 +389,16 @@ export function brainPlanHold(
     if (!built.job) return undefined;
     const p = parseJob(built.job);
     if ('error' in p || p.accounts.length !== 1) return undefined;
-    const why = startable(p.accounts, p.job.repeat, ended, statusAge, statusStarted, missionSignature(p.job), undefined, () => true, releaseOf?.(p.job), releasePauseWait).blocked[p.accounts[0]!];
+    const jobSig = missionSignature(p.job);
+    const endedLower = endedMapByLower(ended);
+    const jobRelease = releaseOf && needsReleaseCheck(p.accounts, endedLower, jobSig, () => true) ? releaseOf(p.job) : undefined;
+    const why = startable(p.accounts, p.job.repeat, ended, statusAge, statusStarted, jobSig, undefined, () => true, jobRelease, releasePauseWait).blocked[p.accounts[0]!];
     if (why?.startsWith('ended: ') || why?.startsWith('paused: worker release backoff')) return why;
-    const noOp = noOpHold?.(p.accounts[0]!, missionSignature(p.job));
+    const noOp = noOpHold?.(p.accounts[0]!, jobSig);
     if (noOp) return noOp;
     const { selected } = built;
     if (selected.mode !== 'worker' || selected.marketItemId === undefined || !selected.marketVenue) return undefined;
-    const end = endedMapByLower(ended).get(p.accounts[0]!.toLowerCase())?.[1];
+    const end = endedLower.get(p.accounts[0]!.toLowerCase())?.[1];
     if (!end || end.marketItemId !== selected.marketItemId || end.marketVenue !== selected.marketVenue) return undefined;
     const until = end.at + stockOutHoldMs(selected.marketItemId, selected.marketVenue);
     const cause = end.marketRefusal ? `refused item ${selected.marketItemId} (${end.marketRefusal})` : `out of stock for item ${selected.marketItemId}`;
@@ -449,23 +467,30 @@ export const POOL_IDLE_EXIT_MS = 30_000;
 export const POOL_IDLE_DRAIN_MS = POOL_IDLE_EXIT_MS / 2;
 // Bound new bot launches per 2 s swarm tick so cold-start and post-reload bursts ramp smoothly without stampeding pools or Git claims.
 export const MAX_STARTS_PER_TICK = 3;
+export const MAX_RECOVERY_DISPATCHES_PER_TICK = 1;
 export const burstStartAllowed = (startedThisTick: number, cap = MAX_STARTS_PER_TICK): boolean => startedThisTick < cap;
 const START_RESERVE_MS = 30_000;
 
-// Shared host pools run multiple live bots in one Bun process; restore concurrent GC, DFG JIT, and a wider JIT/thread
-// budget while keeping the remaining memory-cutting flags from leanBunEnv.
+const HOST_POOL_OVERRIDE_KEYS = [
+    'BUN_JSC_useConcurrentGC',
+    'BUN_JSC_useDFGJIT',
+    'BUN_JSC_forceMiniVMMode',
+    'BUN_JSC_jitMemoryReservationSize',
+    'BUN_JSC_forceRAMSize',
+    'UV_THREADPOOL_SIZE',
+] as const;
+
+// Shared host pools run multiple live bots in one Bun process; clear inherited controller LEAN_BUN_ENV overrides and
+// delegate to hostPoolBunEnv(env, POOL_MAX_BOTS) so pools receive concurrent GC, DFG JIT, MiniVM=0, 4 libuv threads,
+// and a bounded RAM cap (640 MiB for 6 bots) instead of an unbounded heap.
 export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T): Record<string, string | undefined> {
-    const out: Record<string, string | undefined> = { ...leanBunEnv(env) };
-    out.BUN_JSC_useConcurrentGC = '1';
-    out.BUN_JSC_useDFGJIT = '1';
-    out.BUN_JSC_forceMiniVMMode = '0';
-    out.BUN_JSC_jitMemoryReservationSize = '16777216';
-    out.UV_THREADPOOL_SIZE = '4';
-    delete out.BUN_JSC_forceRAMSize;
-    return out;
+    const stripped: Record<string, string | undefined> = { ...env };
+    for (const k of HOST_POOL_OVERRIDE_KEYS) delete stripped[k];
+    return hostPoolBunEnv(stripped, POOL_MAX_BOTS);
 }
 
 export const FLEET_LEASE_RETRY_MAX_MS = 60_000;
+export const FLEET_LEASE_GIT_BUDGET_MS = 20_000;
 export function leaseRetryDelayMs(consecutiveFailures: number, random: () => number = Math.random): number {
     const base = Math.min(FLEET_LEASE_RETRY_MAX_MS, FLEET_LEASE_RETRY_MS * 2 ** Math.min(Math.max(0, consecutiveFailures - 1), 2));
     const jitter = 0.8 + 0.4 * Math.min(1, Math.max(0, random()));
@@ -530,13 +555,7 @@ export async function refreshProcessStartsAsync(pids: readonly number[]): Promis
     const ids = [...new Set(pids.filter(p => Number.isSafeInteger(p) && p > 0))];
     if (!ids.length) return new Map();
     if (process.platform !== 'win32') return processStartTimes(ids);
-    const batch = await processInfoBatchAsync(ids);
-    if (!batch) return null;
-    const out = new Map<number, number>();
-    for (const [pid, info] of batch) {
-        if (typeof info.createdAt === 'number' && Number.isFinite(info.createdAt)) out.set(pid, info.createdAt);
-    }
-    return out;
+    return processStartTimesAsync(ids);
 }
 
 const LEASE_DRAIN_MS = 2 * 60_000;
@@ -571,7 +590,7 @@ export async function acquireAsyncFleetLease(
     const pid = process.pid;
     const ref = 'refs/heads/fleet-lease/' + side;
 
-    const initGit = windowFn(root);
+    const initGit = windowFn(root, 'fleet controller lease authority', FLEET_LEASE_GIT_BUDGET_MS);
     let head = (await readFleetGitRefsAsync(initGit, [ref])).get(ref);
     const tree = await initGit(['hash-object', '-w', '-t', 'tree', '--stdin'], '');
     let at = now();
@@ -609,7 +628,7 @@ export async function acquireAsyncFleetLease(
             if (!allows()) { lose(); throw Error('fleet controller lease expired'); }
             let sent: Proposal | undefined;
             try {
-                const runGit = windowFn(root);
+                const runGit = windowFn(root, 'fleet controller lease authority', FLEET_LEASE_GIT_BUDGET_MS);
                 const proposed = now();
                 const proposedDeadline = perfNow() + FLEET_LEASE_TTL_MS - LEASE_DRAIN_MS;
                 const record = { side, host, holder, epoch, pid, at: proposed };
@@ -2322,8 +2341,16 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     });
 
     // The release a start of the job would pin (the run start's workRelease); undefined when its entries do not resolve.
+    const tickReleaseCache = new Map<string, string | undefined>();
     const jobReleaseOf = (job: Job): string | undefined => {
-        try { return cachedReleaseFor(workerEntries(job.script, job.args ?? [], root), root); } catch { return undefined; }
+        try {
+            const entries = workerEntries(job.script, job.args ?? [], root);
+            const key = entries.join('\0');
+            if (tickReleaseCache.has(key)) return tickReleaseCache.get(key);
+            const rel = cachedReleaseFor(entries, root);
+            tickReleaseCache.set(key, rel);
+            return rel;
+        } catch { return undefined; }
     };
     const readPendingUpdateMark = pendingUpdateReader(root);
     const updateDrainOf = (pending: PendingUpdate | null, job: Job): string[] => {
@@ -2332,10 +2359,32 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     };
     let cachedPlan: { mtimeMs: number; size: number; data: Plan } | null = null;
     let cachedOwners: { file: string; mtimeMs: number; size: number; owners: Map<string, Owner> } | null = null;
+    const prewarmedRecoveryPids = new Map<string, number>();
+    const prewarmingRecoveryPids = new Set<string>();
+    const orphanStartsLookup = (pids: readonly number[]): Map<number, number> | null => {
+        const out = new Map<number, number>();
+        const missing: number[] = [];
+        for (const pid of pids) {
+            const cached = orphanPidStarts.get(pid);
+            if (cached !== undefined) out.set(pid, cached);
+            else missing.push(pid);
+        }
+        if (missing.length > 0 && !orphanPidRefreshing) {
+            orphanPidRefreshing = true;
+            void refreshProcessStartsAsync(missing).then(table => {
+                if (table) {
+                    for (const [pid, at] of table) orphanPidStarts.set(pid, at);
+                    for (const pid of missing) if (!table.has(pid)) orphanPidStarts.delete(pid);
+                }
+            }).catch(() => { /* retry next scan */ }).finally(() => { orphanPidRefreshing = false; });
+        }
+        return out.size > 0 ? out : null;
+    };
 
     const tick = () => {
         const tickT0 = performance.now();
         let brainMs = 0, scanMs = 0, startMs = 0, writeMs = 0;
+        tickReleaseCache.clear();
         if (!skipLock && !renewLease(lockFile)) {
             console.log('SWARM lost local controller lease; exiting to avoid split-brain');
             process.exit(2);
@@ -2349,7 +2398,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     renewAt = performance.now() + FLEET_LEASE_RENEW_MS;
                 })
                 .catch(error => {
-                    observeSwarmInfraFault(infraBreaker, error);
+                    // Decouple transient lease-renewal retries from bot-level remote_git_claim circuit backoff so
+                    // controller lease renewal and fleet-agent sync are not starved; trip breaker only if lease is lost.
+                    if (!lease.allows()) observeSwarmInfraFault(infraBreaker, error);
                     console.log('SWARM ' + String(error));
                     renewAt = performance.now() + (lease.allows() ? leaseRetryDelayMs(lease.consecutiveFailures) : FLEET_LEASE_RENEW_MS);
                 })
@@ -2551,7 +2602,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         }
         const stopAll = stopFlagsPresent.has('swarm');
         const activeRecoveryAccounts = recoveryDispatch.activeList.map(r => r.account);
-        inheritedRecoveries = heldRecoveryOwners(root, activeRecoveryAccounts);
+        inheritedRecoveries = heldRecoveryOwners(root, activeRecoveryAccounts, pidAlive, nowWall, orphanStartsLookup);
         if (shouldSwarmReload({
             root,
             startedAt,
@@ -2610,25 +2661,6 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const accounts = planned.flatMap(p => p.accounts).concat(
                 lifecycleReadRoots(root).flatMap(lcRoot => lifecycleAccounts(join(lcRoot, 'live', LIVE_SERVER))),
             );
-            const orphanStartsLookup = (pids: readonly number[]): Map<number, number> | null => {
-                const out = new Map<number, number>();
-                const missing: number[] = [];
-                for (const pid of pids) {
-                    const cached = orphanPidStarts.get(pid);
-                    if (cached !== undefined) out.set(pid, cached);
-                    else missing.push(pid);
-                }
-                if (missing.length > 0 && !orphanPidRefreshing) {
-                    orphanPidRefreshing = true;
-                    void refreshProcessStartsAsync(missing).then(table => {
-                        if (table) {
-                            for (const [pid, at] of table) orphanPidStarts.set(pid, at);
-                            for (const pid of missing) if (!table.has(pid)) orphanPidStarts.delete(pid);
-                        }
-                    }).catch(() => { /* retry next scan */ }).finally(() => { orphanPidRefreshing = false; });
-                }
-                return out.size > 0 ? out : null;
-            };
             for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), producer, pidAlive, orphanStartsLookup)) {
                 ended.set(a, { at: Date.now(), reason });
                 console.log(`SWARM end ${a} ${reason}`);
@@ -2687,14 +2719,17 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         tickStatusByLower = statusEntries.byLower;
         try {
         let endStateOk = inheritedRecoveries.every(r => r.source === process.env.WORKER_RELEASE);
-        const repairFilesToDrain: string[] = [repairFile];
+        const repairFileSet = new Set<string>([repairFile]);
         if (existsSync(repairSlotsDir)) {
             try {
                 for (const f of readdirSync(repairSlotsDir)) {
-                    if (f.endsWith('.json')) repairFilesToDrain.push(join(repairSlotsDir, f));
+                    if (f.endsWith('.json')) repairFileSet.add(join(repairSlotsDir, f));
+                    else if (f.endsWith('.json.processing')) repairFileSet.add(join(repairSlotsDir, f.slice(0, -'.processing'.length)));
                 }
             } catch { /* ignore unreadable slot dir */ }
         }
+        const repairFilesToDrain = [...repairFileSet];
+        let recoveryDispatchedThisTick = 0;
         try {
             for (const reqFile of repairFilesToDrain) {
                 const claimedRepair = `${reqFile}.processing`;
@@ -2703,6 +2738,54 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 const raw = readFileSync(claimedRepair, 'utf8');
                 let request: any, result = { changed: false, reason: 'invalid repair JSON' };
                 try { request = JSON.parse(raw); } catch { /* retained in the receipt */ }
+                if (request?.kind === 'session-recovery') {
+                    if (recoveryDispatchedThisTick >= MAX_RECOVERY_DISPATCHES_PER_TICK) continue;
+                    // On Windows, pre-warm process command lines asynchronously before invoking synchronous permit
+                    // issuance/binding so processMatchesRecent hits the in-memory cache instead of spawning PowerShell.
+                    if (process.platform === 'win32' && typeof request.runId === 'string' && request.runId) {
+                        let taskPid = 0;
+                        try {
+                            const taskOwner = JSON.parse(readFileSync(join(liveDir, 'fleet-runs', request.runId, 'owner.json'), 'utf8'));
+                            if (Number.isSafeInteger(taskOwner?.pid) && taskOwner.pid > 0) taskPid = taskOwner.pid;
+                        } catch { /* let permit authority handle missing owner */ }
+                        if (taskPid > 0) {
+                            const warmKey = `${process.pid}:${taskPid}:${request.runId}`;
+                            const warmAt = prewarmedRecoveryPids.get(warmKey) ?? 0;
+                            if (Date.now() - warmAt >= 2_500) {
+                                if (!prewarmingRecoveryPids.has(warmKey)) {
+                                    prewarmingRecoveryPids.add(warmKey);
+                                    void processInfoBatchAsync([process.pid, taskPid])
+                                        .then(() => Promise.all([
+                                            processMatchesRecentAsync(process.pid, nonce),
+                                            processMatchesRecentAsync(taskPid, request.runId),
+                                        ]))
+                                        .then(() => { prewarmedRecoveryPids.set(warmKey, Date.now()); })
+                                        .catch(() => { /* fall back to sync check if batch failed */ prewarmedRecoveryPids.set(warmKey, Date.now()); })
+                                        .finally(() => { prewarmingRecoveryPids.delete(warmKey); });
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    const beforeActive = recoveryDispatch.activeList.length;
+                    recoveryDispatch.handle(raw, _req => {
+                        assertLease();
+                        const active = [...runs.values()].flatMap(r => r.accounts).concat(
+                            recoveryDispatch.activeList.map(r => r.account),
+                            activeExternalLive(statuses, [], Date.now()),
+                        );
+                        admitRecovery({
+                            account: request.account, active, running: botsRunning(),
+                            external: activeExternalLive(statuses, [...runs.values()].flatMap(r => r.accounts).concat(
+                                recoveryDispatch.activeList.map(r => r.account),
+                                inheritedRecoveries.map(r => r.account),
+                            ), Date.now()).length,
+                            pending: pendingCount(), freeGB: freemem() / 2 ** 30, minFreeGB: plan.minFreeGB, maxBots: plan.maxBots,
+                        });
+                    }, claimedRepair);
+                    if (recoveryDispatch.activeList.length > beforeActive) recoveryDispatchedThisTick++;
+                    continue;
+                }
                 if (!recoveryDispatch.handle(raw, _req => {
                     assertLease();
                     const active = [...runs.values()].flatMap(r => r.accounts).concat(
@@ -2909,6 +2992,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         }
                     }
                 }
+                const jobRelease = needsReleaseCheck(p.accounts, endedByLower, jobSig, a => brainDispatchedAccounts.has(a.toLowerCase()))
+                    ? jobReleaseOf(job)
+                    : undefined;
                 const { start: go, blocked } = completeJobCandidates(p, demandCandidates(holdCandidates(
                     startable(
                         p.accounts,
@@ -2919,7 +3005,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         jobSig,
                         a => stopFlagsPresent.has(a.toLowerCase()),
                         a => brainDispatchedAccounts.has(a.toLowerCase()),
-                        jobReleaseOf(job),
+                        jobRelease,
                         releasePauseWait,
                     ),
                     job.script, holds,
@@ -3011,6 +3097,17 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         }
     };
 
+    // Publish an initial controller heartbeat before the cold first tick so recovery children and status readers
+    // observe the new controllerPid and fresh timestamp immediately during startup.
+    try {
+        writeStateFile(join(prac, 'swarm-state.json'), JSON.stringify({
+            at: Date.now(), controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
+            running: botsRunning(), recovery: null, activeRecoveries: [], recoverySlot: null,
+            inheritedRecoveries: [], externalRunning: 0, pendingStartup: 0, pendingReserveGB: 0,
+            minFreeGB: FREE_FLOOR_GB, maxBots: 0, infraBreaker: infraBreaker.canProceed(),
+            tickStats: tickProfiler.summary(), jobs: [],
+        }));
+    } catch { /* first tick will rewrite */ }
     console.log(`SWARM plan ${planFile}`);
     tick();
     setInterval(tick, 2000);
