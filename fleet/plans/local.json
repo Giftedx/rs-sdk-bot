@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795901334717,
+ "at": 1795901417738,
  "jobs": [
   {
    "account": "Balls",
@@ -69,7 +69,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -88,8 +88,8 @@
     "BANKED": "1",
     "CAP": "3000",
     "DEMAND_ID": "goal:supply_chain:3150",
-    "BATCH_UNITS": "211",
-    "AMOUNT": "211"
+    "BATCH_UNITS": "209",
+    "AMOUNT": "209"
    },
    "enabled": true,
    "repeat": false,
@@ -108,7 +108,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -124,7 +124,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -140,7 +140,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -185,7 +185,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/generated/thieving60.ts TRAIN_SKILL=Thieving TARGET_LEVEL=55 --",
-    "scripts/aio-skiller.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=1373 -- thieving knights-stable"
+    "scripts/aio-skiller.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=1375 -- thieving knights-stable"
    ],
    "env": {
     "ROUNDS": "1"
@@ -204,7 +204,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:556",
-    "BATCH_UNITS": "618"
+    "BATCH_UNITS": "654"
    },
    "enabled": true,
    "repeat": false,
