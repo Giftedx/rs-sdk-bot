@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795884540033-1",
  "account": "tacklebox",
  "partner": "shaftsinker",
@@ -10,8 +10,22 @@
  "item": "Shortbow",
  "requested": 1,
  "claim": "38010cb2-11ec-486f-a61b-23efa854a4fd",
- "count": 0,
- "ok": false,
- "at": 1795884705676,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795884800280,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795884713088
+ },
+ "logout": {
+  "attemptId": "1795884705684-0000021392-0000000001",
+  "at": 1795884800272,
+  "sha256": "987212d5d5f41ced195da51ace99b9d4f8f011f99f072ef2dbb0ab666acb6ebd"
+ },
+ "screen": true
 }
