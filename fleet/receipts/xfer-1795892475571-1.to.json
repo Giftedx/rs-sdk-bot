@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892475571-1",
  "account": "woodenstaff",
  "partner": "shaftsinker",
@@ -10,8 +10,22 @@
  "item": "Ring of dueling(8)",
  "requested": 1,
  "claim": "36baa6a2-6ba9-47b5-bb63-326eb54dad1d",
- "count": 0,
- "ok": false,
- "at": 1795892625272,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795892638261,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795892637494
+ },
+ "logout": {
+  "attemptId": "1795892625624-0000024388-0000000001",
+  "at": 1795892638253,
+  "sha256": "425fbf88fc42701c170556f5da4cf4ebb83a189f8c4a2ce7fb8f599ea00389d5"
+ },
+ "screen": true
 }
