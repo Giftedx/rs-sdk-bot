@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795900380581-3",
+ "account": "rearentry",
+ "partner": "tacklebox",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Small fishing net",
+ "requested": 1,
+ "claim": "6bc0fe91-cc35-4801-9caf-170068c68648",
+ "count": 0,
+ "ok": false,
+ "at": 1795900967289,
+ "detail": "trade claimed"
+}
