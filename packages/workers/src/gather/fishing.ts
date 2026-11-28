@@ -595,14 +595,39 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                 if (!(await d.interact(spot.index, profile.op)).success) throw Error('fishing action refused');
                 active = spot.index;
             }
+            let bigNetIdleTicks = 0;
+            let bigNetPrevTick = d.tick();
+            let bigNetPrevX = s.player?.worldX;
+            let bigNetPrevZ = s.player?.worldZ;
+            let bigNetIdleBroken = false;
             await d.wait(() => {
                 const now = state();
-                return (
+                if (
                     !!now.dialog?.isOpen ||
                     !!now.modalOpen ||
                     fishingOutputs('bigNet').some(id => stateItemCount(now, id) > (before.items[id] ?? 0)) ||
                     !now.nearbyNpcs.some(n => n.index === active && n.x === x && n.z === z)
-                );
+                ) {
+                    return true;
+                }
+                const curTick = d.tick();
+                if (curTick > bigNetPrevTick) {
+                    bigNetPrevTick = curTick;
+                    const p = now.player;
+                    const moved = p && (p.worldX !== bigNetPrevX || p.worldZ !== bigNetPrevZ);
+                    bigNetPrevX = p?.worldX;
+                    bigNetPrevZ = p?.worldZ;
+                    const hasAnimField = typeof p?.animId === 'number';
+                    const idleAnim = hasAnimField && p!.animId === -1;
+                    const adjacent = !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= 1;
+                    if (!hasAnimField || !idleAnim || moved) {
+                        bigNetIdleTicks = 0;
+                    } else if (++bigNetIdleTicks >= (adjacent ? 5 : 6)) {
+                        bigNetIdleBroken = true;
+                        return true;
+                    }
+                }
+                return false;
             }, Math.min(40, o.progressTicks - (d.tick() - progress), o.cap - (d.tick() - start)));
             const receipt = () =>
                 bigNetReceipt(before, bigNetSnapshot(state()), netRawXp, initialXp, Math.max(1, Math.ceil((d.tick() - began) / 5)), xpRate);
@@ -625,13 +650,24 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                     if (d.tick() === dialogTick) await d.step();
                     continue;
                 }
+                if (bigNetIdleBroken) {
+                    active = undefined;
+                    await d.step();
+                    continue;
+                }
                 await d.wait(() => receipt().kind !== 'pending', Math.min(3, o.cap - (d.tick() - start)));
                 effect = receipt();
             }
             if (effect.kind === 'invalid' || effect.kind === 'pending') throw Error('big-net whole-pack/native XP receipt unobserved');
             netRawXp += effect.rawXp;
             for (const [id, n] of Object.entries(effect.byproducts)) netByproducts[+id] = (netByproducts[+id] ?? 0) + n;
-            if (!state().nearbyNpcs.some(n => n.index === active && n.x === x && n.z === z)) active = undefined;
+            const afterBigNet = state();
+            if (
+                !afterBigNet.nearbyNpcs.some(n => n.index === active && n.x === x && n.z === z) ||
+                (typeof afterBigNet.player?.animId === 'number' && afterBigNet.player.animId === -1)
+            ) {
+                active = undefined;
+            }
         } else {
             if (active !== spot.index) {
                 if (++attempts > o.maxAttempts) throw Error('fishing dispatch limit');
@@ -642,14 +678,37 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
             const beforeBait = profile.bait ? stateItemCount(s, profile.bait) : 0;
             const beforeCatch = fishCount(s, o.method);
             const beforeXp = fishingStateXp(s);
+            let fishIdleTicks = 0;
+            let fishPrevTick = d.tick();
+            let fishPrevX = s.player?.worldX;
+            let fishPrevZ = s.player?.worldZ;
             await d.wait(() => {
                 const now = state();
-                return (
+                if (
                     !!now.dialog?.isOpen ||
                     !!now.modalOpen ||
                     fishCount(now, o.method) > last ||
                     !now.nearbyNpcs.some(n => n.index === active && n.x === spot.x && n.z === spot.z)
-                );
+                ) {
+                    return true;
+                }
+                const curTick = d.tick();
+                if (curTick > fishPrevTick) {
+                    fishPrevTick = curTick;
+                    const p = now.player;
+                    const moved = p && (p.worldX !== fishPrevX || p.worldZ !== fishPrevZ);
+                    fishPrevX = p?.worldX;
+                    fishPrevZ = p?.worldZ;
+                    const hasAnimField = typeof p?.animId === 'number';
+                    const idleAnim = hasAnimField && p!.animId === -1;
+                    const adjacent = !!p && Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) <= 1;
+                    if (!hasAnimField || !idleAnim || moved) {
+                        fishIdleTicks = 0;
+                    } else if (++fishIdleTicks >= (adjacent ? 5 : 6)) {
+                        return true;
+                    }
+                }
+                return false;
             }, Math.min(40, o.progressTicks - (d.tick() - progress), o.cap - (d.tick() - start)));
             const after = state();
             const delta = fishCount(after, o.method) - (o.method === 'lava' ? beforeCatch : fishCount(before, o.method));
@@ -661,7 +720,13 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                 throw Error('lava eel native XP does not reconcile');
             }
             baitUsed += bait;
-            if (!after.nearbyNpcs.some(n => n.index === active && n.x === spot.x && n.z === spot.z)) active = undefined;
+            if (
+                delta === 0 ||
+                (typeof after.player?.animId === 'number' && after.player.animId === -1) ||
+                !after.nearbyNpcs.some(n => n.index === active && n.x === spot.x && n.z === spot.z)
+            ) {
+                active = undefined;
+            }
         }
         const after = state();
         const previous = last;

@@ -190,3 +190,28 @@ test('--since-hours filters per-run timestamps inside active log files and falls
     expect(tickWaste(dir, { sinceHours: 6, now }).get('goldfarm')?.runs).toBe(3);
     expect(recentIso).toContain('T');
 });
+
+test('--since-hours excludes historical un-timestamped runs in a rolling log that also has newer timestamped runs', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tick-waste-rolling-'));
+    const now = 1_795_900_000_000;
+    const recentAt = now - 20 * 60_000;
+    const rollingFile = join(dir, 'RollingBot.log');
+    writeFileSync(rollingFile, [
+        marker('legacy-1'),
+        'START 3185 3436 0',
+        'LEDGER ticks=5000 xp=0 inventory=0 move=0 anim=0 dialog=0 stun=0 idle=5000 idlePct=100.0 xpGain=0 longestIdle=5000@t2(3185,3436) idleBy=after:interactNpc:5000 bot=RollingBot',
+        'RESULT fail stop file',
+        marker('new-1'),
+        'START 3185 3436 0',
+        'RELEASE bbbbbbbbbbbb script=goldfarm',
+        `${ledger} standStill=80 maxStandStill=8@t1(0,0) script=goldfarm at=${recentAt} bot=RollingBot`,
+        'RESULT ok coinsGained=50',
+    ].join('\n') + '\n');
+    const recentSec = (now - 5 * 60_000) / 1000;
+    utimesSync(rollingFile, recentSec, recentSec);
+
+    const recent = tickWaste(dir, { sinceHours: 2, now });
+    expect(recent.has('stop file')).toBe(false);
+    expect(recent.get('goldfarm')).toMatchObject({ runs: 1, standStill: 80, maxStandStill: 8 });
+    expect(tickWasteByAccount(dir, { sinceHours: 2, now }).get('RollingBot')).toMatchObject({ runs: 1, maxStandStill: 8 });
+});

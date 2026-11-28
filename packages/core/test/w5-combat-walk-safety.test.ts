@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { crossesWildernessCeiling, inWilderness, nearestSafeTile, safeCandidates } from '../src/combat-end';
+import { crossesWildernessCeiling, inWilderness, leaveCombat, nearestSafeTile, safeCandidates } from '../src/combat-end';
 import { fareCrossings, loadTravel } from '../src/travel';
 import { FARE_FLOAT, knownBanks } from '../src/trip';
 import {
@@ -404,5 +404,57 @@ test('Karamja full 28/28 inventory with 12 gp and 26x Vial of water sells at Jim
         } finally {
             console.log = origLog;
         }
+    }
+});
+
+test('leaveCombat marks non-quieting safe tile as failed so move 2 relocates instead of waiting on the same tile', async () => {
+    const start: Tile = { x: 2910, z: 9849, level: 0 };
+    const failed = [start];
+    const untried = (a: Tile, b: Tile) => (failed.some(f => f.x === b.x && f.z === b.z) ? null : cheb(a, b));
+    const next = nearestSafeTile(start, [], untried);
+    expect(next).not.toBeNull();
+    expect(next!.x !== start.x || next!.z !== start.z).toBe(true);
+
+    let tick = 100;
+    let pos = { worldX: 2910, worldZ: 9849, level: 0 };
+    const walkedTo: Tile[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        ended: new Promise(() => {}),
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => ({
+                player: { ...pos, isDead: false, combat: { inCombat: pos.worldX === 2910 && pos.worldZ === 9849, lastDamageTick: pos.worldX === 2910 && pos.worldZ === 9849 ? tick : 0 } },
+                skills: [{ name: 'Hitpoints', level: 80, baseLevel: 80 }],
+                inventory: [],
+                nearbyNpcs: [],
+                autoRetaliateEnabled: false,
+            }),
+        },
+    };
+    try {
+        const res = await leaveCombat(s, {
+            quietTicks: 4,
+            moves: 2,
+            data: { roamers: new Map(), hunters: [] },
+            pathLength: (a, b) => cheb(a, b),
+            walk: async to => {
+                walkedTo.push(to);
+                pos = { worldX: to.x, worldZ: to.z, level: to.level };
+                return true;
+            },
+            log: () => {},
+        });
+        expect(res.moves).toBe(2);
+        expect(walkedTo.length).toBe(1);
+        expect(walkedTo[0]!.x !== 2910 || walkedTo[0]!.z !== 9849).toBe(true);
+    } finally {
+        clearInterval(timer);
     }
 });

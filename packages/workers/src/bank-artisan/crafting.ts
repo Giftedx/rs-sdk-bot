@@ -1524,15 +1524,16 @@ export async function runLegacyCraftJewelryCli(
             return { ok: r.ok, crafted, ticks: used(), summary, failure: r.ok ? undefined : `legacy-jewelry enchant ${r.stop}` };
         }
         let walkFails = 0;
+        let outOfMaterials = false;
         while (!over()) {
             if (ACTION === 'cut') {
                 const chisel = findItem(/^chisel$/i);
                 const uncut = inv().filter(i => uncutRe.test(i.name));
                 if (!chisel || uncut.length === 0) {
                     await bank();
-                    if (inv().filter(i => uncutRe.test(i.name)).length === 0) {
-                        await waitTicksFn(s, 2);
-                        continue;
+                    if (!findItem(/^chisel$/i) || inv().filter(i => uncutRe.test(i.name)).length === 0) {
+                        outOfMaterials = true;
+                        break;
                     }
                 }
                 const ch = findItem(/^chisel$/i)!;
@@ -1545,13 +1546,15 @@ export async function runLegacyCraftJewelryCli(
                 const diff = before - after;
                 if (diff > 0) crafted += diff;
             } else if (ACTION === 'smelt') {
+                const mouldRe = SHAPE === 'amulet' ? /amulet mould/i : /ring mould/i;
+                const mould = findItem(mouldRe);
                 const gold = findItem(/gold bar/i);
                 const gem = findItem(cutRe);
-                if (!gold || !gem) {
+                if (!mould || !gold || !gem) {
                     await bank();
-                    if (!findItem(/gold bar/i) || !findItem(cutRe)) {
-                        await waitTicksFn(s, 2);
-                        continue;
+                    if (!findItem(mouldRe) || !findItem(/gold bar/i) || !findItem(cutRe)) {
+                        outOfMaterials = true;
+                        break;
                     }
                 }
                 const cur = pos();
@@ -1575,8 +1578,9 @@ export async function runLegacyCraftJewelryCli(
         }
         const perK = ((crafted * 1000) / Math.max(1, used())).toFixed(2);
         const summary = `ticks=${used()} crafted=${crafted} action=${ACTION} tier=${TIER} bankTrips=${bankTrips} craftPer1kTicks=${perK}`;
-        if (!externalSession) await finishFn([s], crafted > 0, summary);
-        return { ok: crafted > 0, crafted, ticks: used(), summary, failure: crafted > 0 ? undefined : 'legacy-jewelry crafted 0' };
+        const failure = crafted > 0 ? undefined : outOfMaterials ? 'legacy-jewelry out of materials' : 'legacy-jewelry crafted 0';
+        if (!externalSession) await finishFn([s], crafted > 0, failure ? `${failure} ${summary}` : summary);
+        return { ok: crafted > 0, crafted, ticks: used(), summary, failure };
     } catch (e) {
         const msg = String(e);
         if (!externalSession) await finishFn([s], false, msg);

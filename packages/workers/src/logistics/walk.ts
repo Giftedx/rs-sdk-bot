@@ -2,6 +2,7 @@
 import type { Outcome } from '../../../core/src/act';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { knownBanks } from '../../../core/src/trip';
@@ -21,15 +22,25 @@ export type WalkOperations = {
     ground(s: Session, to: Tile): Promise<{ ok: boolean }>;
 };
 
+async function withRoutePlanPhase<T>(s: Session, work: () => Promise<T>): Promise<T> {
+    const prev = ledgerPhaseOf(s);
+    setLedgerPhase(s, 'route-plan');
+    try {
+        return await work();
+    } finally {
+        setLedgerPhase(s, prev);
+    }
+}
+
 export async function walkTarget(s: Session, to: Tile, ground: boolean, operations?: WalkOperations, walkOpts?: { noJewelry?: boolean }) {
     const ops: WalkOperations = operations ?? {
         planned: async (sess, tile) => {
             const world = await getWorld();
-            return ferryWalk(sess, tile, (dest, planBudgetMs) => goTo(sess, world, dest, accountOf(sess), {
+            return ferryWalk(sess, tile, (dest, planBudgetMs) => withRoutePlanPhase(sess, () => goTo(sess, world, dest, accountOf(sess), {
                 legTimeoutTicks: 100,
                 planBudgetMs,
                 ...(walkOpts?.noJewelry ? { noJewelry: true } : {}),
-            }));
+            })));
         },
         ground: async (sess, tile) => walkPath(await sessionWalker(sess), [{ ...tile, tol: 1 }], { maxTicks: 600 }),
     };
@@ -126,6 +137,99 @@ export async function leaveTutorial(
     }
 }
 
+export const inEdgevilleDungeon = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 0 && p.x >= 3070 && p.x <= 3155 && p.z >= 9820 && p.z <= 10000;
+
+export const inTaverleyDungeon = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 0 && p.x >= 2816 && p.x <= 2960 && p.z >= 9664 && p.z <= 9880;
+
+const EDGEVILLE_DUNGEON_LADDER_UP = { x: 3096, z: 9867, id: 1755 } as const;
+const TAVERLEY_DUNGEON_LADDER_UP = { x: 2884, z: 9797, id: 1755 } as const;
+const TAVERLEY_EXIT_CORRIDOR: readonly { x: number; z: number }[] = [
+    { x: 2910, z: 9830 },
+    { x: 2889, z: 9831 },
+    { x: 2886, z: 9817 },
+];
+
+// Exits Edgeville Dungeon (including Wilderness northern wing z >= 9918) or Taverley Dungeon to the surface before
+// planning a surface walk, avoiding repeated `no route to` failures from underground coordinates.
+export async function rescueDungeonExit(
+    s: Session,
+    to: Tile,
+    stop: () => boolean = () => false,
+): Promise<'none' | 'exited' | 'stuck'> {
+    const pos = () => {
+        const p = s.sdk.getState()?.player;
+        return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null;
+    };
+    const start = pos();
+    if (!start || start.level !== 0 || start.z < 6400 || to.level !== 0 || to.z >= 6400) return 'none';
+    const edgeville = inEdgevilleDungeon(start);
+    const taverley = !edgeville && inTaverleyDungeon(start);
+    if (!edgeville && !taverley) return 'none';
+
+    const groundStep = async (x: number, z: number, tol = 2): Promise<boolean> => {
+        const p = pos();
+        if (!p || p.level !== 0) return false;
+        if (Math.max(Math.abs(p.x - x), Math.abs(p.z - z)) <= tol) return true;
+        if ((s as { client?: unknown }).client) {
+            try {
+                const r = await walkPath(await sessionWalker(s), [{ x, z, tol }], { maxTicks: 140, stop });
+                if (r.ok) return true;
+            } catch { /* fall back to direct walkTo */ }
+        }
+        await s.bot.walkTo(x, z, tol);
+        const after = pos();
+        return !!after && after.level === 0 && Math.max(Math.abs(after.x - x), Math.abs(after.z - z)) <= tol;
+    };
+
+    const climbLadderUp = async (ladderTile: { x: number; z: number; id: number }): Promise<boolean> => {
+        if (!(await groundStep(ladderTile.x, ladderTile.z, 2))) return false;
+        for (let i = 0; i < 3 && !stop(); i++) {
+            const cur = pos();
+            if (cur && cur.z < 6400) return true;
+            const locs = (s.sdk.getState()?.nearbyLocs ?? []) as Array<{ id: number; name?: string; x: number; z: number; optionsWithIndex?: Array<{ text: string; opIndex: number }> }>;
+            const ladder = locs
+                .filter(l => l.id === ladderTile.id || (/ladder/i.test(l.name ?? '') && Math.max(Math.abs(l.x - ladderTile.x), Math.abs(l.z - ladderTile.z)) <= 6))
+                .sort((a, b) => Math.abs(a.x - ladderTile.x) + Math.abs(a.z - ladderTile.z) - (Math.abs(b.x - ladderTile.x) + Math.abs(b.z - ladderTile.z)))[0];
+            if (ladder) {
+                const op = ladder.optionsWithIndex?.find(o => /climb-?up/i.test(o.text));
+                await s.bot.interactLoc(ladder as any, op ? op.opIndex : /climb-?up/i);
+            } else if (typeof s.direct === 'function') {
+                await s.direct({ type: 'interactLoc', x: ladderTile.x, z: ladderTile.z, locId: ladderTile.id, optionIndex: 1, reason: 'SDK' });
+            } else {
+                await waitTicks(s, 1);
+                continue;
+            }
+            await waitUntil(s, () => stop() || (pos()?.z ?? 9999) < 6400, { timeoutTicks: 12 });
+            if ((pos()?.z ?? 9999) < 6400) return true;
+        }
+        return (pos()?.z ?? 9999) < 6400;
+    };
+
+    let exited = false;
+    if (edgeville) {
+        const cur = pos();
+        if (cur && cur.z >= 9918) {
+            await groundStep(3131, 9921, 3);
+            await groundStep(3131, 9916, 2);
+        }
+        exited = await climbLadderUp(EDGEVILLE_DUNGEON_LADDER_UP);
+    } else if (taverley) {
+        const cur = pos();
+        if (cur && cur.x >= 2905) {
+            for (const wp of TAVERLEY_EXIT_CORRIDOR) {
+                if (stop()) break;
+                await groundStep(wp.x, wp.z, 4);
+            }
+        }
+        exited = await climbLadderUp(TAVERLEY_DUNGEON_LADDER_UP);
+    }
+    const end = pos();
+    console.log(`WALK_DUNGEON_EXIT from=${start.x},${start.z},${start.level} result=${exited ? 'exited' : 'stuck'} at=${end?.x},${end?.z}`);
+    return exited ? 'exited' : 'stuck';
+}
+
 export async function ferryWalk(
     s: Session,
     to: Tile,
@@ -134,6 +238,7 @@ export async function ferryWalk(
 ): Promise<Outcome> {
     const stuck = await leaveTutorial(s, undefined, undefined, stop);
     if (stuck) return stuck;
+    await rescueDungeonExit(s, to, stop);
     const p = s.sdk.getState()?.player;
     if (!p) return walk(to);
     return walkWithFerryFallback({ x: p.worldX, z: p.worldZ, level: p.level }, to, walk, boat => {
@@ -154,7 +259,7 @@ export async function approach(s: Session, to: Tile, stop: () => boolean = () =>
         return await ferryWalk(
             s,
             to,
-            (tile, planBudgetMs) => goTo(s, world, tile, accountOf(s), { maxRetriesPerLeg: 2, legTimeoutTicks: 150, signal: cancel.signal, planBudgetMs }),
+            (tile, planBudgetMs) => withRoutePlanPhase(s, () => goTo(s, world, tile, accountOf(s), { maxRetriesPerLeg: 2, legTimeoutTicks: 150, signal: cancel.signal, planBudgetMs })),
             () => stop() || cancel.signal.aborted,
         );
     } finally {
@@ -314,20 +419,41 @@ export function fallbackTiles(to: Tile, or: readonly Tile[], orBank: boolean, at
 
 // Walks to the first tile the route search reaches for this account. A tile is passed over only when the search
 // found no route to it; any other failure, a walk that started and stopped included, ends the walk there.
+// When starting underground (z >= 6400) and a surface target returns no route without moving off the underground
+// component, remaining surface-only fallbacks are skipped to avoid flooding route-service.
 export async function walkFirstReachable(
     tiles: readonly Tile[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }>,
     log: (line: string) => void = console.log,
+    pos?: () => Tile | null,
 ): Promise<{ ok: boolean; reason?: string; detail?: string }> {
     let last: { ok: boolean; reason?: string; detail?: string } = { ok: false, reason: 'precondition', detail: 'no walk target' };
+    let undergroundNoSurfaceExit = false;
     for (let i = 0; i < tiles.length; i++) {
         const t = tiles[i]!;
+        if (undergroundNoSurfaceExit && t.level === 0 && t.z < 6400) continue;
+        const before = pos?.() ?? null;
         last = await walk(t);
         if (!noRoute(last)) {
             if (i > 0) log(`WALK_FALLBACK_TARGET ${JSON.stringify({ to: t, ok: last.ok, tried: i })}`);
             return last;
         }
-        log(`WALK_FALLBACK ${JSON.stringify({ to: t, detail: last.detail, next: tiles[i + 1] ?? null })}`);
+        const after = pos?.() ?? null;
+        if (
+            before &&
+            after &&
+            before.level === 0 &&
+            before.z >= 6400 &&
+            after.level === before.level &&
+            after.x === before.x &&
+            after.z === before.z &&
+            t.level === 0 &&
+            t.z < 6400
+        ) {
+            undergroundNoSurfaceExit = true;
+        }
+        const next = tiles.slice(i + 1).find(n => !(undergroundNoSurfaceExit && n.level === 0 && n.z < 6400)) ?? null;
+        log(`WALK_FALLBACK ${JSON.stringify({ to: t, detail: last.detail, next })}`);
     }
     return last;
 }
@@ -342,6 +468,10 @@ export async function runWalkTo(s: Session, args: readonly string[]): Promise<{ 
         const p = s.sdk.getState()?.player;
         return p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown';
     };
+    const tileNow = (): Tile | null => {
+        const p = s.sdk.getState()?.player;
+        return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null;
+    };
     const t0 = s.tick();
     console.log(`WALK_START from=${here()} to=${to.x},${to.z},${to.level} mode=${ground ? 'ground' : boat ? 'boat' : 'planned'}`);
     const p = s.sdk.getState()!.player!;
@@ -349,7 +479,7 @@ export async function runWalkTo(s: Session, args: readonly string[]): Promise<{ 
     const r = boat
         ? await walkRoute(s, [stagedBoat(boat, { x: p.worldX, z: p.worldZ, level: p.level }, to, accountOf(s))], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 })
         : fallback
-            ? await walkFirstReachable(fallbackTiles(to, opts.or, opts.orBank, { x: p.worldX, z: p.worldZ, level: p.level }, knownBanks()), t => walkTarget(s, t, false))
+            ? await walkFirstReachable(fallbackTiles(to, opts.or, opts.orBank, { x: p.worldX, z: p.worldZ, level: p.level }, knownBanks()), t => walkTarget(s, t, false), console.log, tileNow)
             : await walkTarget(s, to, ground);
     return { ok: r.ok, summary: `walk-to ${JSON.stringify(r)} at=${here()} ticks=${s.tick() - t0}` };
 }

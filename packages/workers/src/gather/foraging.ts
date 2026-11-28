@@ -6,6 +6,7 @@ import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -156,7 +157,14 @@ export async function runFlax(s: Session, o: FlaxOptions) {
     console.log(`START flax gatherer ${s.name} at=${pos()?.worldX},${pos()?.worldZ},${pos()?.level ?? 0}`);
     try {
         if (away() && !over()) {
-            const reached = o.approach ? await o.approach(over) : (await defaultApproach(s, field, over, o.deps)).ok;
+            const prevPhase = ledgerPhaseOf(s);
+            setLedgerPhase(s, 'route-plan');
+            let reached = false;
+            try {
+                reached = o.approach ? await o.approach(over) : (await defaultApproach(s, field, over, o.deps)).ok;
+            } finally {
+                setLedgerPhase(s, prevPhase);
+            }
             if (!reached && away() && !over()) failure = 'no flax progress: no route to the flax field';
             console.log(`MILESTONE approach t=${used()} at=${pos()?.worldX},${pos()?.worldZ},${pos()?.level ?? 0}`);
         }
@@ -198,7 +206,8 @@ export async function runFlax(s: Session, o: FlaxOptions) {
     } catch (e) {
         failure = String(e);
     }
-    if (!terminal()) {
+    const skipUnreachableFinalBank = !!failure && flaxCount() === 0 && picks === 0 && /no route|walk danger|no path/i.test(failure);
+    if (!terminal() && !skipUnreachableFinalBank) {
         cleanupDeadline = s.tick() + 240;
         try {
             finalBankConfirmed = await bank(true);
