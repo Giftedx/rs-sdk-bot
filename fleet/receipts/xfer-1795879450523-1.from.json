@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795879450523-1",
+ "account": "masterbaiter",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "5b2ff719-4e67-4899-9655-2d06bee39a03",
+ "count": 10,
+ "ok": true,
+ "at": 1795879606419,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1795879566487
+ },
+ "logout": {
+  "attemptId": "1795879541821-0000012828-0000000001",
+  "at": 1795879606409,
+  "sha256": "2ac7b87b04d070da0a9019a0555eb15984df26497cdb38944169afc84205b0ba"
+ },
+ "screen": true
+}

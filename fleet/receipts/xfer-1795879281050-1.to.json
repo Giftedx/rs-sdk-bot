@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795879281050-1",
+ "account": "pickpockdick",
+ "partner": "sporranbulge",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "1581f7fe-3370-4832-8ed9-6514de02aa83",
+ "count": 0,
+ "ok": false,
+ "at": 1795879579804,
+ "detail": "trade claimed"
+}
