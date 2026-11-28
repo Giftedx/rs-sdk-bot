@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795892639705-1",
+ "account": "woodenstaff",
+ "partner": "shaftsinker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon bones",
+ "requested": 5,
+ "claim": "3197540b-3910-4601-a739-3eafaba54bdd",
+ "count": 5,
+ "ok": true,
+ "at": 1795892770668,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 5,
+  "after": 0
+ },
+ "bank": {
+  "count": 5,
+  "at": 1795892760308
+ },
+ "logout": {
+  "attemptId": "1795892752598-0000021172-0000000001",
+  "at": 1795892770660,
+  "sha256": "ba6931627af296e7827cd663c9f51b5aaba2bc42626a1c21984acb7830192d96"
+ },
+ "screen": true
+}

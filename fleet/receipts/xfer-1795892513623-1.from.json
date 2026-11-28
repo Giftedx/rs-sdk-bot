@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892513623-1",
+ "account": "masterbaiter",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 184,
+ "claim": "17c2ef98-8f5d-491c-8c8a-5155e4b447fd",
+ "count": 0,
+ "ok": false,
+ "at": 1795892771736,
+ "detail": "trade claimed"
+}
