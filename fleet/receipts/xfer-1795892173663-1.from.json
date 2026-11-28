@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892173663-1",
  "account": "fishandchips",
  "partner": "sporranbulge",
@@ -10,8 +10,22 @@
  "item": "Arrow shaft",
  "requested": 484,
  "claim": "0d8a5c2a-d4d6-4e7b-ac7e-bc884bbaf85a",
- "count": 0,
- "ok": false,
- "at": 1795892255069,
- "detail": "trade claimed"
+ "count": 484,
+ "ok": true,
+ "at": 1795892485482,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 484,
+  "after": 0
+ },
+ "bank": {
+  "count": 484,
+  "at": 1795892475919
+ },
+ "logout": {
+  "attemptId": "1795892255422-0000025760-0000000001",
+  "at": 1795892485473,
+  "sha256": "def015972dd25e2e5e28525762ea2c0c18cde1991c3833301562072c871eea0e"
+ },
+ "screen": true
 }

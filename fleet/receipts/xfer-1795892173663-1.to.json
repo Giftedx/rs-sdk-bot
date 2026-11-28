@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795892173663-1",
+ "account": "sporranbulge",
+ "partner": "fishandchips",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 484,
+ "claim": "2964ace1-9aa8-4020-b1f9-7025f8b55b4d",
+ "count": 484,
+ "ok": true,
+ "at": 1795892487083,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 484
+ },
+ "bank": {
+  "count": 484,
+  "at": 1795892486346
+ },
+ "logout": {
+  "attemptId": "1795892477506-0000026220-0000000001",
+  "at": 1795892487075,
+  "sha256": "204074cd50b08bd11814f1501296900ef09fc6a8630e412a60b5641ca3c7a691"
+ },
+ "screen": true
+}
