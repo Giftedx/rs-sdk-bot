@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795878917932-1",
+ "account": "mightyrod",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 12,
+ "claim": "431d719e-fce8-4555-a580-a0fd58b951ba",
+ "count": 12,
+ "ok": true,
+ "at": 1795879083248,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 6,
+  "after": 18
+ },
+ "bank": {
+  "count": 12,
+  "at": 1795879082505
+ },
+ "logout": {
+  "attemptId": "1795879032689-0000012824-0000000001",
+  "at": 1795879083240,
+  "sha256": "161e74eef3ac5ec7b467c4d6019240c548d7040400f9f292b7dc42b83f47b70a"
+ },
+ "screen": true
+}
