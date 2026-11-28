@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795878992878-1",
  "account": "fingerblastr",
  "partner": "sporranbulge",
@@ -10,15 +10,37 @@
  "item": "Hammer",
  "requested": 1,
  "claim": "a81bc25e-3bea-4efc-ace3-86ad0b6fdcdc",
- "count": 0,
- "ok": false,
- "at": 1795879173370,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1795879235640,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Iron bar",
    "requested": 3,
-   "count": 0
+   "count": 3,
+   "inventory": {
+    "before": 0,
+    "after": 3
+   },
+   "bank": {
+    "count": 3,
+    "at": 1795879234560
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795879234104
+ },
+ "logout": {
+  "attemptId": "1795879173378-0000013300-0000000001",
+  "at": 1795879235632,
+  "sha256": "709464c15ecdbd8d97449f445664dc655ed140ae4ac9ebdb06f63da246cc809e"
+ },
+ "screen": true
 }
