@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892173663-1",
+ "account": "fishandchips",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 484,
+ "claim": "0d8a5c2a-d4d6-4e7b-ac7e-bc884bbaf85a",
+ "count": 0,
+ "ok": false,
+ "at": 1795892255069,
+ "detail": "trade claimed"
+}
