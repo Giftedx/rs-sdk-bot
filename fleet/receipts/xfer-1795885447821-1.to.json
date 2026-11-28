@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795885447821-1",
+ "account": "wandwaver",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "954e5be7-f5c3-40ce-a214-77ba67358160",
+ "count": 10,
+ "ok": true,
+ "at": 1795885664185,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1795885663427
+ },
+ "logout": {
+  "attemptId": "1795885655343-0000026436-0000000001",
+  "at": 1795885664178,
+  "sha256": "db8eb1792eb8b8e70ae9ae9b88eda2c7d1c10be9dd6e3439d3a43814b33d5d04"
+ },
+ "screen": true
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795885447821-1",
  "account": "masterbaiter",
  "partner": "wandwaver",
@@ -10,8 +10,22 @@
  "item": "Lobster",
  "requested": 10,
  "claim": "94ad768f-b6f2-445d-a49f-311e89fe15e4",
- "count": 0,
- "ok": false,
- "at": 1795885599346,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1795885662573,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1795885623036
+ },
+ "logout": {
+  "attemptId": "1795885599354-0000000764-0000000001",
+  "at": 1795885662563,
+  "sha256": "abb6772c4e9fe2a9663bcde4cf8a9823a967f5fb3df321af9808582a2ce6ec13"
+ },
+ "screen": true
 }
