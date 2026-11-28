@@ -75,34 +75,62 @@ function buildRoamer(npc: { id?: number; name: string; spawns?: Tile[] }, f: Ret
     return { id: npc.id, name: npc.name, keep: max + Math.max(1, f.attackrange ?? 0), spawns: npc.spawns };
 }
 
+type NpcCatalogRow = { id?: number; name: string; combat: number; src: string; spawns?: Tile[] };
 let hunters: Hunter[] | undefined, roamers: Map<number, Roamer> | undefined;
-export function loadRoamers(): ReadonlyMap<number, Roamer> { loadHunters(); return roamers!; }
+
 export function loadHunters(): Hunter[] {
     if (hunters) return hunters;
-    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as { id?: number; name: string; combat: number; src: string; spawns?: Tile[] }[];
-    const files = new Map<string, string[]>(), table = npcHunters();
-    hunters = []; roamers = new Map();
+    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as NpcCatalogRow[];
+    const table = npcHunters();
+    hunters = [];
     for (const n of npcs) {
         if (!n.spawns?.length || !n.src) continue;
+        const colon = n.src.lastIndexOf(':');
+        if (colon <= 0) continue;
+        const lineNum = Number(n.src.slice(colon + 1));
+        if (!Number.isInteger(lineNum)) continue;
+        const t = n.id === undefined ? undefined : table.get(n.id);
+        if (!t) continue;
+        const uncagedSpawns = n.spawns.some(caged) ? n.spawns.filter(s => !caged(s)) : n.spawns;
+        if (!uncagedSpawns.length) continue;
+        // Hunt facts come from the cached npc-hunters table; tooStrong determines aggression so .npc files are not read.
+        hunters.push({
+            id: n.id!,
+            name: n.name,
+            combat: n.combat,
+            mode: t.tooStrong ? 'cowardly' : 'aggressive_melee',
+            reach: Math.max(0, t.wander) + t.range,
+            hunt: t.range,
+            tooStrong: t.tooStrong,
+            spawns: uncagedSpawns,
+        });
+    }
+    return hunters;
+}
+
+export function loadRoamers(): ReadonlyMap<number, Roamer> {
+    if (roamers) return roamers;
+    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as NpcCatalogRow[];
+    const files = new Map<string, string[]>();
+    roamers = new Map();
+    for (const n of npcs) {
+        if (n.id === undefined || !n.spawns?.length || !n.src) continue;
         const colon = n.src.lastIndexOf(':');
         if (colon <= 0) continue;
         const file = n.src.slice(0, colon), lineNum = Number(n.src.slice(colon + 1));
         if (!Number.isInteger(lineNum)) continue;
         let lines = files.get(file);
-        if (!lines) { try { lines = readFileSync(join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content', file), 'utf8').split(/\r?\n/); } catch { lines = []; } files.set(file, lines); }
+        if (!lines) {
+            try { lines = readFileSync(join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content', file), 'utf8').split(/\r?\n/); }
+            catch { lines = []; }
+            files.set(file, lines);
+        }
         const start = lineNum;
         let end = start;
         while (end < lines.length && !lines[end]!.startsWith('[')) end++;
-        const fields = parseFields(lines, start, end);
-        const uncagedSpawns = n.spawns.some(caged) ? n.spawns.filter(s => !caged(s)) : n.spawns;
-        // The hunt facts come from the one table of player hunters (knowledge npc-hunters.ts), which the walk exposure
-        // (exposure.ts) reads too: every hunt mode whose hunt attacks a player, with its blocks from every file.
-        const t = n.id === undefined ? undefined : table.get(n.id);
-        if (t && uncagedSpawns.length) {
-            hunters.push({ id: n.id!, name: n.name, combat: n.combat, mode: fields.huntmode ?? 'hunt', reach: Math.max(0, t.wander) + t.range, hunt: t.range, tooStrong: t.tooStrong, spawns: uncagedSpawns });
-        }
-        const roam = buildRoamer(n, fields);
+        const roam = buildRoamer(n, parseFields(lines, start, end));
         if (roam) roamers.set(roam.id, roam);
     }
-    return hunters;
+    files.clear();
+    return roamers;
 }

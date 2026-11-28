@@ -33,12 +33,23 @@ export async function sessionWalker(s: {
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
 }, walkOpts: { noFareFloat?: boolean } = {}): Promise<PathDeps> {
-    const [pf, grid, { dangerSummary, guardWalk, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
-        import('../../../../vendor/rs-sdk/sdk/pathfinding') as Promise<any>,
-        import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'),
+    const [{ dangerSummary, guardWalk, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
         import('../danger'),
         import('../reach'),
     ]);
+    let localPf: any = null, localGrid: any = null, harmReach: ReturnType<typeof npcReach> | null = null;
+    if (!offThreadRouteWanted()) {
+        [localPf, localGrid] = await Promise.all([
+            import('../../../../vendor/rs-sdk/sdk/pathfinding') as Promise<any>,
+            import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'),
+        ]);
+    }
+    const ensureLocalPf = () => {
+        if (!localPf) localPf = require('../../../../vendor/rs-sdk/sdk/pathfinding');
+        if (!localGrid) localGrid = require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+        harmReach ??= npcReach(localGrid as any, localPf.getDoorAt);
+        return { pf: localPf, grid: localGrid, reach: harmReach };
+    };
     const noExposure = { tiles: 0, damage: 0, maxHit: 0, burst: 0, zones: [] };
     await installDoorPolicy(s.sdk, s.client);
     const pos = () => { const p = s.sdk.getState()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
@@ -46,20 +57,21 @@ export async function sessionWalker(s: {
     // Skills do not change during one walk: the account is read once, on the first live-hunter check.
     let hunterActor: Account | undefined;
     // Harm ground (danger/exposure.ts) is priced with the Hitpoints, food and run energy of each plan's moment.
-    const harmReach = npcReach(grid as any, pf.getDoorAt);
     const profile = () => stateWalkProfile(accountForSdk(s.sdk), s.sdk.getState()?.player);
     const planLocal: PathDeps['plan'] = (level, from, to, avoid) => {
+        const { pf, grid, reach: hr } = ensureLocalPf();
         pf.initPathfinding();
         const blocks = applyKnownDoorBlocks(s.sdk, level, from, to).map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
         const find = () => withDoorPolicy(grid, blocks, () => pf.findLongPath(level, from.x, from.z, to.x, to.z, 500, s.sdk.temporaryDoorBlocks?.active?.() ?? []));
         // Deadly hunters' ground stays closed too (danger.ts), and the live hunters' squares walkPath passes. Harm
         // ground is the outer scope: the plan goes round it inside its bound (planAroundHarm).
         const guarded = () => guardWalk(grid, accountForSdk(s.sdk), { ...from, level }, { ...to, level }, 32, () => avoid?.length ? withDanger(grid, avoid.map(t => ({ ...t, level })), [{ ...from, level }, { ...to, level }], find, 'live') : find());
-        return planAroundHarm(grid, profile(), level, from, to, 32, guarded, { reach: harmReach });
+        return planAroundHarm(grid, profile(), level, from, to, 32, guarded, { reach: hr });
     };
     const dangerLocal: NonNullable<PathDeps['danger']> = (level, tiles) => {
-        const p = profile(), exposure = walkExposure(p, level, tiles, { reach: harmReach }), verdict = walkVerdict(p, exposure);
-        return { verdict: verdict.verdict, start: walkExposure(p, level, tiles.slice(0, 1), { reach: harmReach }).tiles > 0, summary: dangerSummary(exposure, verdict) };
+        const { reach: hr } = ensureLocalPf();
+        const p = profile(), exposure = walkExposure(p, level, tiles, { reach: hr }), verdict = walkVerdict(p, exposure);
+        return { verdict: verdict.verdict, start: walkExposure(p, level, tiles.slice(0, 1), { reach: hr }).tiles > 0, summary: dangerSummary(exposure, verdict) };
     };
     return {
         tick: () => s.sdk.getState()?.tick,

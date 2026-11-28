@@ -12,10 +12,12 @@ import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Til
 import { unwrapGuarded } from '../worker-execution';
 
 let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
+let rsGrid: any = null;
 let activePathPolicy: { owner: object; blocked: DoorBlock[] } | null = null;
 // Scope labels (rsPathLength labelScope): measured nulls in one scope before it is labelled, scopes kept labelled, and
 // scopes whose nulls are counted. Keeping 1 scope caps retained scope-label memory at ~20 MB per worker.
 const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 1, SCOPE_NULL_KEYS = 256;
+const DYNAMIC_TARGET_LIMIT = 512;
 function* areaZones(keys: Iterable<number>): Generator<[number, number, number]> {
     const entry: [number, number, number] = [0, 0, 0];
     for (const k of keys) {
@@ -28,9 +30,27 @@ function* areaZones(keys: Iterable<number>): Generator<[number, number, number]>
 const policySdks = new WeakSet<object>();
 const remoteSendSdks = new WeakSet<object>();
 
+function ensureRsPathSync() {
+    if (!rsPath) {
+        rsPath = require(join(worldRepoRoot, 'vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'));
+        setDangerDoorAt(rsPath!.getDoorAt as Parameters<typeof setDangerDoorAt>[0]);
+    }
+    return rsPath!;
+}
+
+function ensureRsGridSync() {
+    if (!rsGrid) rsGrid = require(join(worldRepoRoot, 'vendor', 'rs-sdk', 'server', 'vendor', 'rsmod-pathfinder'));
+    return rsGrid;
+}
+
 async function loadPathfinding() {
     if (!rsPath) { rsPath = await import(join(worldRepoRoot, 'vendor', 'rs-sdk', 'sdk', 'pathfinding.ts')); setDangerDoorAt(rsPath!.getDoorAt as Parameters<typeof setDangerDoorAt>[0]); }
     return rsPath!;
+}
+
+async function loadGrid() {
+    if (!rsGrid) rsGrid = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    return rsGrid;
 }
 
 /** Routes async sdk.sendFindPath (used by BotActions.walkTo) through route-service.ts when enabled, avoiding local WASM init. */
@@ -72,24 +92,29 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
     registerRouteActor(raw, client);
     installRemoteSendFindPath(raw);
     if (typeof raw?.findPath !== 'function' || policySdks.has(raw)) return;
-    const pf = await loadPathfinding();
-    const grid = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    let pf: { findLongPath: Function; getDoorAt: Function } | null = null;
+    let grid: any = null;
+    if (!offThreadRouteWanted()) {
+        [pf, grid] = await Promise.all([loadPathfinding(), loadGrid()]);
+    }
     if (policySdks.has(raw)) return;
     const original = raw.findPath;
     let reach: NpcReach | undefined;
     raw.findPath = function(x: number, z: number, ...args: unknown[]) {
         const state = raw.getState(), p = state?.player;
         if (!p) return original.call(raw, x, z, ...args);
-        (pf as any).initPathfinding();
+        const pfNow = pf ?? (pf = ensureRsPathSync());
+        const gridNow = grid ?? (grid = ensureRsGridSync());
+        (pfNow as any).initPathfinding();
         const from = { x: p.worldX, z: p.worldZ, level: p.level };
         const blocks = blockedDoorsNear(from, { x, z, level: p.level }, accountForSdk(raw))
-            .map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+            .map(b => b.whenAxis === undefined ? { ...b, ...pfNow.getDoorAt(b.level, b.x, b.z) } : b);
         const npcTiles = npcBlockTiles(Array.isArray(state.nearbyNpcs) ? state.nearbyNpcs : [], from, { x, z, level: p.level });
         const acct = accountForSdk(raw);
-        const find = () => guardWalk(grid, acct, from, { x, z, level: p.level }, 32, () => withDoorPolicy(grid, blocks, () => withNpcBlocks(grid, npcTiles, () => original.call(raw, x, z, ...args))));
+        const find = () => guardWalk(gridNow, acct, from, { x, z, level: p.level }, 32, () => withDoorPolicy(gridNow, blocks, () => withNpcBlocks(gridNow, npcTiles, () => original.call(raw, x, z, ...args))));
         // Harm ground (danger/exposure.ts): a path that hunters of this account can attack goes round them when the way
         // round is inside its bound. Outermost, so the NPC floods read the plain grid.
-        return planAroundHarm(grid, stateWalkProfile(acct, p), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(grid, pf.getDoorAt as any) });
+        return planAroundHarm(gridNow, stateWalkProfile(acct, p), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(gridNow, pfNow.getDoorAt as any) });
     };
     policySdks.add(raw);
 }
@@ -99,13 +124,22 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
 // `opts.lazyLabels`: build the map labels at the first query that reads them, not now. Built now, they are shared with
 // this process's route worker (route-plan.ts), which then builds none of its own.
 export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean } = {}): Promise<PathLength> {
-    const pf = await loadPathfinding();
-    const grid = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    let pfMod: { findLongPath: Function; getDoorAt: Function } | null = null;
+    let gridMod: any = null;
+    if (!opts.lazyLabels) {
+        [pfMod, gridMod] = await Promise.all([loadPathfinding(), loadGrid()]);
+    }
+    const getPf = () => pfMod ?? (pfMod = ensureRsPathSync());
+    const getGrid = () => gridMod ?? (gridMod = ensureRsGridSync());
     const owner = {};
-    const resolved = (blocked: DoorBlock[]): DoorBlock[] => blocked.map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+    const resolved = (blocked: DoorBlock[]): DoorBlock[] => {
+        const pf = getPf();
+        return blocked.map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+    };
     const scoped = <T>(blocked: DoorBlock[], query: () => T): T => {
         if (activePathPolicy?.owner === owner && activePathPolicy.blocked === blocked) return query();
         if (activePathPolicy) throw Error('A different route policy cannot nest inside an active query');
+        const pf = getPf(), grid = getGrid();
         (pf as any).initPathfinding();
         const policy = resolved(blocked);
         return withDoorPolicy(grid, policy, () => {
@@ -123,7 +157,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // With lazyLabels, a process whose plans go to the route service (route-plan.ts) and that never asks this world
     // for a length holds no map labels.
     let mapLabels: Labels | null = null;
-    const areasOf = (): Labels => mapLabels ??= mapAreas(pf, grid, worldRepoRoot);
+    const areasOf = (): Labels => mapLabels ??= mapAreas(getPf(), getGrid(), worldRepoRoot);
     if (!opts.lazyLabels) areasOf();
     // The map labels (`areasOf`) join tiles with every door open and no danger ground closed. A scope (the doors an
     // account keeps shut and the ground of monsters that would kill it) can split one map area in two: for a 10 HP
@@ -147,12 +181,13 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     };
     const buildScopeLabels = (prefix: string, blocked: DoorBlock[]) => {
         scopeNulls.delete(prefix);
+        const pf = getPf(), grid = getGrid();
         // eitherWay: a one-way door of the policy joins its two sides, so a walk out through it is never refused.
         const walkable = (l: number, x: number, z: number): boolean => (pf as any).isTileWalkable(l, x, z);
         const oneWay = new Set(directionalMasks(blocked).map(m => pack(m.level, m.x, m.z)));
         const labels = scoped(blocked, () => labelAreas(areaZones(areasOf().zones.keys()), walkable,
             eitherWay(walkable, (l, x, z, dx, dz) => grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
-                (l, x, z) => oneWay.has(pack(l, x, z)))));
+                (l, x, z) => oneWay.has(pack(l, x, z))), { shared: false }));
         if (scopeLabels.size >= SCOPE_LABEL_KEEP) scopeLabels.delete(scopeLabels.keys().next().value!);
         scopeLabels.set(prefix, labels);
     };
@@ -188,7 +223,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const doorTables = new WeakMap<DoorBlock[], ChangeTable>(), dangerTables = new WeakMap<DangerScope, ChangeTable>(), openedTables = new WeakMap<DangerScope, ChangeTable>();
     let tablesBlocked: DoorBlock[] | undefined, tablesDanger: DangerScope | null | undefined, tables: ChangeTable[] = [NO_CHANGES, NO_CHANGES];
     const doorChanges = (blocked: DoorBlock[]): ChangeTable => {
-        (pf as any).initPathfinding();
+        (getPf() as any).initPathfinding();
         const policy = resolved(blocked), changes = changeBuilder();
         // The two kinds of change withDoorPolicy makes.
         for (const b of policy) if (b.whenAxis === undefined && Number.isInteger(b.angle) && Number.isInteger(b.shape)) changes.add(b.level, b.x, b.z, 0, b.angle!, b.shape!, b.blockrange ? 1 : 0);
@@ -239,6 +274,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     };
     // The areas of the tiles that reach loc `q` at `to` (within max(tol, 1)); null when one is outside the loaded map.
     const reachAreas = (to: Tile, tol: number, q: InteractionTarget, labels: Labels): number[] | null => {
+        const grid = getGrid();
         const r = Math.max(tol, 1), list: number[] = [];
         for (let x = to.x - r; x <= to.x + q.width - 1 + r; x++) for (let z = to.z - r; z <= to.z + q.height - 1 + r; z++) {
             if (!grid.reached(to.level, x, z, to.x, to.z, q.width, q.height, 1, q.angle, q.shape, q.blockAccessFlags)) continue;
@@ -288,17 +324,22 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const scopeIds = new WeakMap<object, number>(), noDanger = {};
     let nextScopeId = 0;
     const idOf = (o: object) => { let id = scopeIds.get(o); if (id === undefined) scopeIds.set(o, id = ++nextScopeId); return id; };
-    // The tiles a flood keeps: route graph tiles in 64-tile buckets.
+    // The tiles a flood keeps: route graph tiles in 64-tile buckets. Static graph waypoints are always kept;
+    // dynamic per-route endpoints are bounded so long-lived workers do not grow targetSet/floods unboundedly.
     const targetSet = new Map<number, number>(), targetBuckets = new Map<number, number[]>();
+    let staticTargetCount = -1;
     const bucketOf = (level: number, x: number, z: number) => (level << 16) | ((x >> 6) << 8) | (z >> 6);
     const addTargets = (tiles: readonly Tile[]) => {
+        const isStatic = staticTargetCount < 0;
         for (const t of tiles) {
             const k = pack(t.level, t.x, t.z);
             if (targetSet.has(k)) continue;
+            if (!isStatic && targetSet.size - staticTargetCount >= DYNAMIC_TARGET_LIMIT) break;
             targetSet.set(k, targetSet.size);
             const b = bucketOf(t.level, t.x, t.z), list = targetBuckets.get(b);
             if (list) list.push(k); else targetBuckets.set(b, [k]);
         }
+        if (isStatic && tiles.length > 0) staticTargetCount = targetSet.size;
     };
     const lookupFloodDist = (f: Flood, goal: number): number | undefined => {
         const keys = f.keys;
@@ -314,6 +355,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     };
     let seen: Uint16Array | null = null, qx: Uint16Array | null = null, qz: Uint16Array | null = null;
     const floodFrom = (from: Tile): Flood => {
+        const grid = getGrid();
         const sBuf = seen ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
         const xBuf = qx ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
         const zBuf = qz ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
@@ -389,6 +431,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             if (v !== undefined) { reachedGoal = v !== null; return v; }
         }
         if (!interaction) {
+            const pf = getPf(), grid = getGrid();
             // A leg that must end on its goal asks for no closest approach (moveNear false): a goal the flood does not
             // reach then returns no path at once, where moveNear scans the 2048x2048 grid for the nearest tile first
             // (8.3 ms against 6.8 ms a null leg, the same lengths on 3,776 legs of a weak account's search).
@@ -419,7 +462,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             for (let i = 0; i < pts.length; i++) { const p = pts[i]!; len += cheb(prev, p); prev = p; }
             return len;
         }
-        const q = interaction;
+        const q = interaction, grid = getGrid();
         return scoped(blocked, () => {
             if (grid.reached(from.level, from.x, from.z, to.x, to.z, q.width, q.height, 1, q.angle, q.shape, q.blockAccessFlags)) { reachedGoal = true; return 0; }
             const raw: Uint32Array = grid.findLongPath(from.level, from.x, from.z, to.x, to.z, 1, q.width, q.height, q.angle, q.shape, false, q.blockAccessFlags, WAYPOINT_LIMIT, grid.CollisionType.NORMAL);
@@ -479,7 +522,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     };
     const measure: PathLength = (from, to, blocked, tol, interaction) => {
         if (from.level !== to.level) return null;
-        if (!interaction && tol === 0 && (from.x !== to.x || from.z !== to.z) && !(pf as any).isTileWalkable(to.level, to.x, to.z)) return null;
+        if (!interaction && tol === 0 && (from.x !== to.x || from.z !== to.z) && !(getPf() as any).isTileWalkable(to.level, to.x, to.z)) return null;
         // Different connected areas: no walk exists, and the search would scan the whole grid (components.ts).
         if (interaction ? separatedInteraction(from, to, blocked, tol, interaction) : separated(areasOf(), from, to, tol)) return null;
         if (scopeSeparated(from, to, blocked, tol, interaction)) return null;
@@ -489,14 +532,14 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         if (from.level !== to.level) return null;
         if (interaction) {
             if (separatedInteraction(from, to, blocked, tol, interaction)) return null;
-        } else if (tol === 0 && (from.x !== to.x || from.z !== to.z) && !(pf as any).isTileWalkable(to.level, to.x, to.z)) {
+        } else if (tol === 0 && (from.x !== to.x || from.z !== to.z) && !(getPf() as any).isTileWalkable(to.level, to.x, to.z)) {
             return null;
         }
         if (scopeSeparated(from, to, blocked, tol, interaction)) return null;
         return lookupOrMeasure(from, to, blocked, tol, interaction);
     };
     measure.withPolicy = scoped;
-    measure.walkable = t => { (pf as any).initPathfinding(); return (pf as any).isTileWalkable(t.level, t.x, t.z); };
+    measure.walkable = t => { const pf = getPf(); (pf as any).initPathfinding(); return (pf as any).isTileWalkable(t.level, t.x, t.z); };
     measure.areaOf = t => areasOf().area(t.level, t.x, t.z);
     measure.addTargets = addTargets;
     measure.floodCount = () => floodsBuilt;
@@ -505,6 +548,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     measure.scopeAreas = blocked => {
         const labels = plainScope(blocked) ? areasOf() : scopeLabels.get(scopePrefix(blocked));
         if (!labels) return null;
+        const grid = getGrid();
         return {
             area: (l, x, z) => labels.area(l, x, z),
             reach: (to, tol, q) => reachAreas(to, tol, q, labels),
@@ -549,7 +593,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     measure.withDanger = (acct, from, to, query) => {
         dangerDepth++;
         try {
-            return guardRoute(grid, acct, [from, to], query);
+            return guardRoute(getGrid(), acct, [from, to], query);
         } finally {
             interactionAreasCache.clear();
             cache?.save();
@@ -572,7 +616,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // which a walk from that landing may cross as a walk from the route start does.
     // An account that avoids harm (guard.ts guardRoute) also has the harm squares holding the landing closed (exposure.ts routeHarmKeep).
     measure.escapeAt = (acct, at) => closedOf(acct.avoidHarm ? [...escapeTiles(acct, at), ...routeHarmKeep(combatLevel(acct.skills), [at]).tiles] : escapeTiles(acct, at));
-    measure.withOpened = (open, at, query) => withOpened(grid, open, `${at.level},${at.x},${at.z}`, query);
+    measure.withOpened = (open, at, query) => withOpened(getGrid(), open, `${at.level},${at.x},${at.z}`, query);
     return measure;
 }
 

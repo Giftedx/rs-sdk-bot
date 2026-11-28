@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { renameRetry } from './atomic-file';
-import { cachedMapAreas, shareLabels, type SharedLabels } from './components';
+import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
 import { pathfindingDataKey } from './pathcache';
 import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
@@ -81,6 +81,7 @@ export type WorkerPoolOptions = {
     recycleRssBytes?: number;
     rssBytes?: () => number;
     sharedAreas?: () => SharedLabels | null;
+    onAllClosed?: () => void;
 };
 
 // The pool: steady-state load stays on slot 0. When `overflowDelayMs` > 0 and slot 0 is busy while overflow slots
@@ -119,6 +120,7 @@ export function workerPool(
         clearIdle(slot);
         slots[i] = null;
         void slot.w.terminate();
+        if (slots.every(s => s === null)) opts.onAllClosed?.();
         reclaimAfterTerminate();
     };
     const scheduleIdle = (i: number, slot: Slot) => {
@@ -235,6 +237,21 @@ export function workerPool(
         query(req: ServiceQuery): Promise<{ result?: unknown; error?: string }> {
             return dispatch(req, false);
         },
+        // Runs a query on an already-open idle slot (or opens slot 0 when cold if `openIfCold` is true) without
+        // queuing behind busy slots. Returns null when every open slot is busy so the caller routes to queryPool.
+        tryIdleQuery(req: ServiceQuery, openIfCold = false): Promise<{ result?: unknown; error?: string }> | null {
+            if (queue.length > 0) return null;
+            for (let i = 0; i < size; i++) {
+                const slot = slots[i];
+                if (slot && slot.pending.size === 0) {
+                    return new Promise(resolve => { sendToSlot(i, slot, { msg: req, attachAreas: false, resolve }); });
+                }
+            }
+            if (openIfCold && slots[0] === null) {
+                return new Promise(resolve => { sendToSlot(0, open(0), { msg: req, attachAreas: false, resolve }); });
+            }
+            return null;
+        },
         inFlight: () => slots.reduce((n, s) => n + (s?.pending.size ?? 0), 0) + queue.length,
         activeWorkers: () => slots.reduce((n, s) => n + (s ? 1 : 0), 0),
         stop: () => {
@@ -262,10 +279,11 @@ export function planResponse(plan: Promise<unknown>, heartbeatMs = HEARTBEAT_MS)
     }), { headers: { 'content-type': 'application/json' } });
 }
 
-export const DEFAULT_QUERY_WORKERS = 2;
+export const DEFAULT_QUERY_WORKERS = 1;
 export const DEFAULT_QUERY_OVERFLOW_DELAY_MS = 500;
+export const QUERY_WORKER_IDLE_MS = 30_000;
 
-export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idleMs?: number; overflowIdleMs?: number; overflowDelayMs?: number; primaryIdleMs?: number; recycleRssBytes?: number; file?: string; onStop?: () => void; makeWorker?: () => Worker } = {}) {
+export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idleMs?: number; overflowIdleMs?: number; overflowDelayMs?: number; primaryIdleMs?: number; queryIdleMs?: number; recycleRssBytes?: number; file?: string; onStop?: () => void; makeWorker?: () => Worker } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const queryWorkers = opts.queryWorkers ?? Math.min(DEFAULT_QUERY_WORKERS, Math.max(1, workers));
     const sharedAreas = opts.makeWorker ? undefined : () => {
@@ -278,13 +296,18 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
         primaryIdleMs: opts.primaryIdleMs ?? (opts.makeWorker ? 0 : PRIMARY_WORKER_IDLE_MS),
         recycleRssBytes: opts.recycleRssBytes ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_RSS_BYTES),
         sharedAreas,
+        onAllClosed: opts.makeWorker ? undefined : () => { restoreBuiltAreas(undefined); },
     });
-    // Dedicated lightweight pool for single-plane /query requests (walk-plan, walk-danger, sdk-find-path, approach,
-    // route-exposure) so fast queries never head-of-line block behind slow multi-plane /plan searches.
+    // Isolated query pool for single-plane /query requests when all /plan workers are busy, so fast queries never
+    // head-of-line block behind slow multi-plane /plan searches. In steady state when a /plan worker is idle, /query
+    // reuses it directly so the service holds one WASM instance instead of two; queryPool closes after queryIdleMs.
+    const defaultQueryIdleMs = opts.makeWorker
+        ? 0
+        : Math.min(opts.overflowIdleMs ?? QUERY_WORKER_IDLE_MS, opts.primaryIdleMs ?? QUERY_WORKER_IDLE_MS);
     const queryPool = workerPool(queryWorkers, opts.makeWorker, {
         overflowIdleMs: opts.overflowIdleMs,
         overflowDelayMs: opts.makeWorker ? 0 : DEFAULT_QUERY_OVERFLOW_DELAY_MS,
-        primaryIdleMs: opts.primaryIdleMs ?? (opts.makeWorker ? 0 : PRIMARY_WORKER_IDLE_MS),
+        primaryIdleMs: opts.queryIdleMs ?? defaultQueryIdleMs,
         recycleRssBytes: opts.recycleRssBytes ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_RSS_BYTES),
     });
     let last = Date.now(), served = 0;
@@ -316,7 +339,10 @@ export function serveRoutes(opts: { workers?: number; queryWorkers?: number; idl
                 try { body = await req.json() as ServiceQuery; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.kind || !QUERY_KINDS.has(body.kind)) return new Response('bad request', { status: 400 });
                 last = Date.now();
-                const out = await queryPool.query(body);
+                // Prefer an idle plan worker (or cold slot 0 when queryPool is also cold) to avoid committing a second
+                // ~190 MB WASM worker; when plan workers are busy, dispatch immediately to isolated queryPool.
+                const reused = pool.tryIdleQuery(body, queryPool.activeWorkers() === 0);
+                const out = await (reused ?? queryPool.query(body));
                 last = Date.now();
                 served++;
                 return Response.json(out);

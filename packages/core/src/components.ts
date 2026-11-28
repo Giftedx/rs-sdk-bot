@@ -16,8 +16,13 @@ const zoneKey = (l: number, x: number, z: number) => (l << 28) | ((x >> 3) << 14
 const cell = (x: number, z: number) => ((x & 7) << 3) | (z & 7);
 // area(): >= 0 an area id; -1 not walkable or not labelled; -2 outside the loaded map.
 // zones: [level, origin x, origin z] of each 8x8 zone, in tiles.
+// Allocates cells directly as Uint16Array (promoting to Int32Array only if areas reach 0xffff) to avoid a 35 MB
+// temporary Int32Array peak during scope labelling.
 export function labelAreas(zones: Iterable<[number, number, number]>, walkable: (l: number, x: number, z: number) => boolean,
-    canStep: (l: number, x: number, z: number, dx: number, dz: number) => boolean): Labels {
+    canStep: (l: number, x: number, z: number, dx: number, dz: number) => boolean, opts: { shared?: boolean } = {}): Labels {
+    const shared = opts.shared !== false;
+    const allocInt32 = (len: number) => shared ? makeInt32(len) : new Int32Array(len);
+    const allocUint16 = (len: number) => shared ? makeUint16(len) : new Uint16Array(len);
     const uniqueKeys: number[] = [];
     const seenZone = new Set<number>();
     for (const [l, zx, zz] of zones) {
@@ -26,10 +31,10 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
     }
     seenZone.clear();
     const n = uniqueKeys.length;
-    const keys = makeInt32(n);
+    const keys = allocInt32(n);
     for (let i = 0; i < n; i++) keys[i] = uniqueKeys[i]!;
     const bits = Math.max(4, 32 - Math.clz32(Math.max(1, n) * 2 - 1)), shift = 32 - bits, mask = (1 << bits) - 1;
-    const slotKey = makeInt32(1 << bits), slotAt = makeInt32(1 << bits).fill(-1);
+    const slotKey = allocInt32(1 << bits), slotAt = allocInt32(1 << bits).fill(-1);
     for (let i = 0; i < n; i++) {
         const k = keys[i]!;
         let s = Math.imul(k, 0x9e3779b1) >>> shift;
@@ -37,7 +42,17 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
         slotKey[s] = k;
         slotAt[s] = i;
     }
-    const rawCells = new Int32Array(n * 64).fill(-1);
+    let cells: Uint16Array | Int32Array = allocUint16(n * 64).fill(0xffff);
+    let none = 0xffff;
+    const promoteCells = () => {
+        const wide = allocInt32(n * 64);
+        for (let i = 0; i < cells.length; i++) {
+            const v = cells[i]!;
+            wide[i] = v === 0xffff ? -1 : v;
+        }
+        cells = wide;
+        none = -1;
+    };
     const lookupZone = (l: number, x: number, z: number): number => {
         const k = zoneKey(l, x, z);
         let s = Math.imul(k, 0x9e3779b1) >>> shift;
@@ -48,10 +63,10 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
             s = (s + 1) & mask;
         }
     };
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    const dirsX = [1, -1, 0, 0], dirsZ = [0, 0, 1, -1];
     let stackCap = Math.max(256, Math.min(65536, n * 4));
-    let stackX = new Int32Array(stackCap);
-    let stackZ = new Int32Array(stackCap);
+    let stackX = new Uint16Array(stackCap);
+    let stackZ = new Uint16Array(stackCap);
     let areas = 0, tiles = 0;
     for (let zi = 0; zi < n; zi++) {
         const key = keys[zi]!;
@@ -60,9 +75,10 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
         for (let dx = 0; dx < 8; dx++) for (let dz = 0; dz < 8; dz++) {
             const c0 = (dx << 3) | dz;
             const x0 = zx + dx, z0 = zz + dz;
-            if (rawCells[zoneBase + c0] !== -1 || !walkable(l, x0, z0)) continue;
+            if (cells[zoneBase + c0] !== none || !walkable(l, x0, z0)) continue;
+            if (areas === 0xffff && none === 0xffff) promoteCells();
             const id = areas++;
-            rawCells[zoneBase + c0] = id;
+            cells[zoneBase + c0] = id;
             let sp = 1;
             stackX[0] = x0;
             stackZ[0] = z0;
@@ -71,16 +87,16 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
                 const cx = stackX[sp]!, cz = stackZ[sp]!;
                 tiles++;
                 for (let d = 0; d < 4; d++) {
-                    const ox = dirs[d]![0], oz = dirs[d]![1];
+                    const ox = dirsX[d]!, oz = dirsZ[d]!;
                     const nx = cx + ox, nz = cz + oz;
                     const nzi = lookupZone(l, nx, nz);
                     if (nzi < 0) continue;
                     const nIdx = nzi * 64 + cell(nx, nz);
-                    if (rawCells[nIdx] !== -1 || !canStep(l, cx, cz, ox, oz)) continue;
-                    rawCells[nIdx] = id;
+                    if (cells[nIdx] !== none || !canStep(l, cx, cz, ox, oz)) continue;
+                    cells[nIdx] = id;
                     if (sp >= stackCap) {
                         stackCap *= 2;
-                        const nextX = new Int32Array(stackCap), nextZ = new Int32Array(stackCap);
+                        const nextX = new Uint16Array(stackCap), nextZ = new Uint16Array(stackCap);
                         nextX.set(stackX); nextZ.set(stackZ);
                         stackX = nextX; stackZ = nextZ;
                     }
@@ -90,16 +106,6 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
                 }
             }
         }
-    }
-    const small = areas < 0xffff;
-    const cells = small ? makeUint16(n * 64) : makeInt32(n * 64);
-    if (small) {
-        for (let i = 0; i < rawCells.length; i++) {
-            const v = rawCells[i]!;
-            cells[i] = v < 0 ? 0xffff : v;
-        }
-    } else {
-        (cells as Int32Array).set(rawCells);
     }
     return buildLookup(keys, cells, slotKey, slotAt, bits, areas, tiles);
 }
