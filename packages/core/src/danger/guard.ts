@@ -2,9 +2,9 @@
 import type { Account, Tile } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { combatLevel, loadHunters, type Hunter } from './catalog';
-import { npcReach, routeHarmKeep, routeHarmSet, type WalkThreat } from './exposure';
+import { npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
 import { PROTECT_MELEE_LEVEL, isDeadlyWithCombat, meleeOnly } from './threat';
-import { activeDanger, pack, unpack, withDanger, type FloorGrid } from './tiles';
+import { activeDanger, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
 
 // A square at least this wide (reach + 1) closes only the tiles its monster can walk to or hit (exposure.ts npcReach):
 // the King black dragon (wanderrange 30, huntrange 20) at 2716,9817 has a square of 51 tiles each way, which covers the
@@ -12,41 +12,65 @@ import { activeDanger, pack, unpack, withDanger, type FloorGrid } from './tiles'
 // dark stairs (packages/core/test/world.data.test.ts). A narrower square closes all its tiles: its floods would cost
 // more than they open.
 export const WIDE_DANGER_SQUARE = 10, DISTANT_HIT_RANGE = 10;
-type SpawnReach = (h: Hunter, s: Tile, x: number, z: number) => boolean;
 let doorAt: ((level: number, x: number, z: number) => { angle: number; shape: number; blockrange?: boolean } | undefined) | undefined;
 // The door shapes for the floods (rs-sdk pathfinding getDoorAt): world/pathfinding.ts registers them when it loads.
 export const setDangerDoorAt = (f: NonNullable<typeof doorAt>) => { doorAt = f; };
+const SPAWN_THREATS_LIMIT = 2048;
 const spawnThreats = new Map<string, WalkThreat>();
-// The flood of a wide square on `grid`, or null (every tile counts) when the grid cannot flood or a danger scope is
-// active (its closed floor would cut the flood short).
-function spawnReach(grid: FloorGrid | undefined): SpawnReach | null {
+
+function spawnThreatFor(h: Hunter, s: Tile, r: number, hitRange: number): WalkThreat {
+    const key = `${h.id ?? h.name}|${s.level},${s.x},${s.z}`;
+    let t = spawnThreats.get(key);
+    if (!t) {
+        if (spawnThreats.size >= SPAWN_THREATS_LIMIT) {
+            const oldest = spawnThreats.keys().next().value;
+            if (oldest !== undefined) spawnThreats.delete(oldest);
+        }
+        t = { id: h.id ?? -1, name: h.name, x: s.x, z: s.z, level: s.level, r, vislevel: h.combat, tooStrong: h.tooStrong ?? true, distant: false, hitRange, maxHit: 0, attackRoll: 0, attackRate: 4 };
+        spawnThreats.set(key, t);
+    }
+    return t;
+}
+
+// The flood mask of a wide square on `grid`, or null (every tile counts) when the grid cannot flood or a danger scope
+// is active (its closed floor would cut the flood short).
+function spawnReachMask(grid: FloorGrid | undefined): NpcReachMask | null {
     if (!grid || typeof (grid as { canTravel?: unknown }).canTravel !== 'function' || activeDanger()) return null;
-    const reach = npcReach(grid as Parameters<typeof npcReach>[0], (l, x, z) => doorAt?.(l, x, z));
-    return (h, s, x, z) => {
-        if (h.reach + 1 < WIDE_DANGER_SQUARE) return true;
-        const key = `${h.id ?? h.name}|${s.level},${s.x},${s.z}`;
-        let t = spawnThreats.get(key);
-        // A monster that attacks from a distance hits up to DISTANT_HIT_RANGE tiles past where it walks.
-        if (!t) spawnThreats.set(key, t = { id: h.id ?? -1, name: h.name, x: s.x, z: s.z, level: s.level, r: h.reach + 1, vislevel: h.combat, tooStrong: h.tooStrong ?? true, distant: false, hitRange: meleeOnly(h) ? 1 : DISTANT_HIT_RANGE, maxHit: 0, attackRoll: 0, attackRate: 4 });
-        return reach(t, x, z);
-    };
+    return npcReachMask(grid as Parameters<typeof npcReachMask>[0], (l, x, z) => doorAt?.(l, x, z));
 }
 
 // Danger tiles (deadly hunters) for this account inside a box, one margin tile past each monster's reach, packed.
-// With `grid` a wide square keeps only the tiles its monster reaches (spawnReach).
+// With `grid` a wide square keeps only the tiles its monster reaches (spawnReachMask).
 export function dangerSet(acct: Account, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, list = loadHunters(), grid?: FloorGrid): Int32Array {
-    const styles = npcAttackStyles(), out = new Set<number>(), reach = spawnReach(grid);
+    const styles = npcAttackStyles(), out = new PackedTileSet(), maskFor = spawnReachMask(grid);
     const combat = combatLevel(acct.skills), hitpoints = acct.skills.hitpoints ?? 10;
     const prayerProtected = (acct.skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && process.env.PRAYER_GUARD !== '0';
     for (const h of list) {
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
+        const isWide = maskFor !== null && r >= WIDE_DANGER_SQUARE;
+        const hitRange = isWide ? (meleeOnly(h, styles) ? 1 : DISTANT_HIT_RANGE) : 1;
+        const side = 2 * r + 1;
         for (const s of h.spawns) {
             if (s.level !== level || s.x + r < box.minX || s.x - r > box.maxX || s.z + r < box.minZ || s.z - r > box.maxZ) continue;
-            for (let x = Math.max(0, s.x - r); x <= s.x + r; x++) for (let z = Math.max(0, s.z - r); z <= s.z + r; z++) if (!reach || reach(h, s, x, z)) out.add(pack(level, x, z));
+            const mask = isWide ? maskFor(spawnThreatFor(h, s, r, hitRange)) : null;
+            const xLo = Math.max(0, s.x - r), xHi = s.x + r;
+            const zLo = Math.max(0, s.z - r), zHi = s.z + r;
+            if (!mask) {
+                for (let x = xLo; x <= xHi; x++) for (let z = zLo; z <= zHi; z++) out.add(level, x, z);
+            } else {
+                const ox = r - s.x, oz = r - s.z;
+                for (let x = xLo; x <= xHi; x++) {
+                    const rowBase = (x + ox) * side;
+                    for (let z = zLo; z <= zHi; z++) {
+                        const bitIdx = rowBase + z + oz;
+                        if ((mask[bitIdx >>> 3]! & (1 << (bitIdx & 7))) !== 0) out.add(level, x, z);
+                    }
+                }
+            }
         }
     }
-    return Int32Array.from(out);
+    return out.toInt32Array();
 }
 export const dangerTiles = (acct: Account, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, list = loadHunters()): Tile[] =>
     Array.from(dangerSet(acct, level, box, list), unpack);
@@ -82,13 +106,26 @@ export function escapeTiles(acct: Account, at: Tile, list = loadHunters()): Tile
 }
 
 const WORLD = { minX: 0, maxX: 16383, minZ: 0, maxZ: 16383 };
+const ROUTE_TILES_LIMIT = 8;
 const routeTiles = new Map<string, Int32Array>();
 // Closes the account's deadly ground on every level for a whole route search. The tile set does not depend
 // on the route, so measured legs stay valid for every route with the same key.
 export function guardRoute<T>(grid: FloorGrid, acct: Account, keep: readonly Tile[], query: () => T): T {
     const key = dangerKey(acct);
     let tiles = routeTiles.get(key);
-    if (!tiles) { const parts = [0, 1, 2, 3].map(l => dangerSet(acct, l, WORLD, undefined, grid)), all = new Int32Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } routeTiles.set(key, tiles = all); }
+    if (tiles) {
+        routeTiles.delete(key);
+        routeTiles.set(key, tiles);
+    } else {
+        const parts = [0, 1, 2, 3].map(l => dangerSet(acct, l, WORLD, undefined, grid)), all = new Int32Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of parts) { all.set(p, at); at += p.length; }
+        if (routeTiles.size >= ROUTE_TILES_LIMIT) {
+            const oldest = routeTiles.keys().next().value;
+            if (oldest !== undefined) routeTiles.delete(oldest);
+        }
+        routeTiles.set(key, tiles = all);
+    }
     // The start (keep[0]) may leave the zone it stands in. Those legs get their own cache key.
     const start = keep[0], out = start ? escapeTiles(acct, start) : [];
     const deadlyKey = out.length ? `${key}|from:${start!.level},${start!.x},${start!.z}` : key;

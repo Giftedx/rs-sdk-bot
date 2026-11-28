@@ -6,6 +6,54 @@ import type { Tile } from '../world-types';
 export const pack = (level: number, x: number, z: number) => (level << 28) | (x << 14) | z;
 export const unpack = (k: number): Tile => ({ x: (k >>> 14) & 0x3fff, z: k & 0x3fff, level: k >>> 28 });
 
+// Compact 64x64 chunk bitset for deduplicating packed tiles without allocating a multi-hundred-thousand JS Set.
+export class PackedTileSet {
+    private chunks = new Map<number, Uint32Array>();
+    private extra: Set<number> | null = null;
+    private count = 0;
+
+    add(level: number, x: number, z: number): void {
+        if (level >= 0 && level <= 3 && x >= 0 && x <= 0x3fff && z >= 0 && z <= 0x3fff) {
+            const ck = (level << 16) | ((x >>> 6) << 8) | (z >>> 6);
+            let bits = this.chunks.get(ck);
+            if (!bits) this.chunks.set(ck, bits = new Uint32Array(128));
+            const idx = ((x & 63) << 6) | (z & 63);
+            const word = idx >>> 5, mask = 1 << (idx & 31);
+            if ((bits[word]! & mask) === 0) {
+                bits[word] = bits[word]! | mask;
+                this.count++;
+            }
+            return;
+        }
+        const k = pack(level, x, z);
+        if (!this.extra) this.extra = new Set();
+        if (!this.extra.has(k)) { this.extra.add(k); this.count++; }
+    }
+
+    toInt32Array(): Int32Array {
+        const out = new Int32Array(this.count);
+        let pos = 0;
+        const keys = [...this.chunks.keys()].sort((a, b) => a - b);
+        for (let ki = 0; ki < keys.length; ki++) {
+            const ck = keys[ki]!, bits = this.chunks.get(ck)!;
+            const level = ck >>> 16, bx = ((ck >>> 8) & 0xff) << 6, bz = (ck & 0xff) << 6;
+            for (let w = 0; w < 128; w++) {
+                let v = bits[w]!;
+                while (v) {
+                    const bit = 31 - Math.clz32(v & -v);
+                    const idx = (w << 5) | bit;
+                    out[pos++] = pack(level, bx + (idx >>> 6), bz + (idx & 63));
+                    v &= v - 1;
+                }
+            }
+        }
+        if (this.extra) for (const k of this.extra) out[pos++] = k;
+        this.chunks.clear();
+        this.extra?.clear();
+        return out;
+    }
+}
+
 export type FloorGrid = { isFlagged(x: number, z: number, level: number, mask: number): boolean; changeFloor(x: number, z: number, level: number, add: boolean): void };
 const FLOOR = 2097152; // CollisionFlag.FLOOR
 // Runs a synchronous path query with the danger tiles blocked, then opens exactly the tiles it blocked.

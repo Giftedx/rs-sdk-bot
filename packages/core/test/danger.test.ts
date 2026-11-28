@@ -147,7 +147,7 @@ test('a live melee-only hunter has no square only while the account is protected
     expect(liveHunters(seen, prayer99, 2, [dog, archer], styles, true).map(h => h.name)).toEqual(['Archer']);
 });
 
-import { activeDanger, withDanger } from '../src/danger';
+import { activeDanger, dangerSet, npcReach, pack, unpack, withDanger } from '../src/danger';
 test('the danger scope names only the keep tiles inside the closed ground', () => {
     const closed = new Set<string>();
     const grid = { isFlagged: () => false, changeFloor: (x: number, z: number, level: number, add: boolean) => { const k = `${level},${x},${z}`; if (add) closed.add(k); else closed.delete(k); } };
@@ -162,4 +162,31 @@ test('the danger scope names only the keep tiles inside the closed ground', () =
     expect(inside).toEqual({ kept: ['0,11,10'], closed: ['0,10,10'] });
     expect(closed.size).toBe(0);
     expect(activeDanger()).toBeNull();
+});
+
+test('dangerSet with wide-square flood mask matches npcReach across walls and deduplicates overlapping spawns', () => {
+    // Wall along x=102 blocks monster at (100,100) from stepping east past x=101 (melee hit reaches x=102, not x=103+).
+    const grid = {
+        isFlagged: () => false,
+        changeFloor: () => {},
+        canTravel: (_l: number, x: number, _z: number, dx: number) => !(x <= 101 && x + dx >= 102) && !(x >= 102 && x + dx <= 101),
+        CollisionType: { NORMAL: 0 },
+    };
+    const wide = { id: 99123, name: 'Wide beast', combat: 80, mode: 'aggressive_melee', reach: 12, hunt: 6, tooStrong: false, spawns: [{ x: 100, z: 100, level: 0 }, { x: 100, z: 101, level: 0 }] };
+    const acct = { skills: { hitpoints: 10 }, varps: {}, items: [] };
+    const set = dangerSet(acct, 0, { minX: 0, maxX: 300, minZ: 0, maxZ: 300 }, [wide], grid);
+    const seen = new Set(set);
+    // No duplicates
+    expect(seen.size).toBe(set.length);
+    // Walkable west side and adjacent wall tile are closed; far side behind the wall stays open.
+    expect(seen.has(pack(0, 100, 100))).toBe(true);
+    expect(seen.has(pack(0, 102, 100))).toBe(true);
+    expect(seen.has(pack(0, 104, 100))).toBe(false);
+    // Exact parity with npcReach per-tile check
+    const reach = npcReach(grid, () => undefined);
+    const threat = { id: 99123, name: 'Wide beast', x: 100, z: 100, level: 0, r: 13, vislevel: 80, tooStrong: false, distant: false, hitRange: 1, maxHit: 10, attackRoll: 100, attackRate: 4 };
+    expect(reach(threat, 100, 100)).toBe(true);
+    expect(reach(threat, 102, 100)).toBe(true);
+    expect(reach(threat, 104, 100)).toBe(false);
+    expect(unpack(set[0]!).level).toBe(0);
 });

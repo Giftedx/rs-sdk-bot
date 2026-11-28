@@ -231,3 +231,14 @@ test('mapAreas and cachedMapAreas read route-areas.bin without calling pf.initPa
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('labelAreas with shared:false omits SharedArrayBuffer backing and preserves exact area ids', async () => {
+    const { shareLabels } = await import('../src/components');
+    const shared = labelAreas([[0, 0, 0]], () => true, (_l, x, _z, dx) => !(dx !== 0 && Math.min(x, x + dx) === 3));
+    const local = labelAreas([[0, 0, 0]], () => true, (_l, x, _z, dx) => !(dx !== 0 && Math.min(x, x + dx) === 3), { shared: false });
+    expect(shareLabels(shared)).not.toBeNull();
+    expect(shareLabels(local)).toBeNull();
+    expect(local.areas).toBe(shared.areas);
+    expect(local.tiles).toBe(shared.tiles);
+    for (let x = 0; x < 8; x++) for (let z = 0; z < 8; z++) expect(local.area(0, x, z)).toBe(shared.area(0, x, z));
+});

@@ -412,6 +412,59 @@ test('serveRoutes isolates /query onto its own worker pool so slow /plan searche
     }
 });
 
+test('serveRoutes reuses an idle plan worker for steady-state /query and closes queryPool after queryIdleMs', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-reuse-')), file = join(dir, 'route-service.json');
+    let allClosed = 0;
+    const s = serveRoutes({ workers: 1, queryWorkers: 1, queryIdleMs: 40, file, makeWorker: make });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const q = { kind: 'walk-plan' as const, level: 0, from: { x: 3222, z: 3218 }, to: { x: 3240, z: 3225 }, blocks: [], acct: {} as any, profile: {} as any };
+
+        // Cold query opens slot 0 on pool; subsequent plan reuses that exact same worker (1 worker total, not 2).
+        const q1 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        expect(FakeWorker.made.length).toBe(1);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { result: [{ x: 3240, z: 3225 }] });
+        expect(await q1).toEqual({ result: [{ x: 3240, z: 3225 }] });
+
+        const p1 = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify(req) }).then(r => r.json());
+        while (FakeWorker.made[0]!.requests.length < 2) await Bun.sleep(5);
+        expect(FakeWorker.made.length).toBe(1);
+
+        // Query arriving while slot 0 is busy on p1 immediately dispatches to queryPool without waiting for p1.
+        const q2 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (FakeWorker.made.length < 2 || !FakeWorker.made[1]?.requests.length) await Bun.sleep(5);
+        const qw = FakeWorker.made[1]!;
+        qw.reply(qw.requests[0].id, { result: [{ x: 3240, z: 3225 }] });
+        expect(await q2).toEqual({ result: [{ x: 3240, z: 3225 }] });
+
+        // Finish p1; subsequent steady-state query reuses idle pool slot 0, so queryPool goes idle and terminates.
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[1].id, { plan: { cost: 5, legs: [] } });
+        expect(await p1).toEqual({ plan: { cost: 5, legs: [] } });
+        const q3 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (FakeWorker.made[0]!.requests.length < 3) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[2].id, { result: [{ x: 3240, z: 3225 }] });
+        expect(await q3).toEqual({ result: [{ x: 3240, z: 3225 }] });
+
+        await Bun.sleep(70);
+        expect(qw.terminated).toBe(true);
+        expect(s.pool.activeWorkers()).toBe(1);
+        expect(s.queryPool.activeWorkers()).toBe(0);
+
+        const pool2 = workerPool(1, make, { primaryIdleMs: 25, onAllClosed: () => allClosed++ });
+        const p2 = pool2.plan(req);
+        FakeWorker.made[FakeWorker.made.length - 1]!.reply(FakeWorker.made[FakeWorker.made.length - 1]!.requests[0].id, { plan: null });
+        await p2;
+        await Bun.sleep(50);
+        expect(allClosed).toBe(1);
+        pool2.stop();
+    } finally {
+        s.stop('test');
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('planTrip passes admissible maxCost bounds and projects underground z>=6400 starts when ranking surface banks', async () => {
     const { planTrip } = await import('../src/trip');
     const seen: { to: { x: number; z: number }; maxCost?: number }[] = [];

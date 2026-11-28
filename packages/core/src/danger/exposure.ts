@@ -18,7 +18,7 @@ import { withDoorPolicy } from '../door-policy';
 import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
 import type { Account, Tile } from '../world-types';
 import { CAGED, combatLevel } from './catalog';
-import { activeDanger, pack, withDanger, type FloorGrid } from './tiles';
+import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
 
@@ -127,47 +127,122 @@ export function isMulti(level: number, x: number, z: number): boolean {
     }
     return multi.has(zoneKey(level, x, z));
 }
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+const DIRS_X = [1, -1, 0, 0, 1, 1, -1, -1];
+const DIRS_Z = [0, 0, 1, -1, 1, -1, 1, -1];
+const REACH_CACHE_LIMIT = 2048;
 const reachCache = new Map<WalkThreat, Uint8Array>();
+let floodWalkScratch = new Uint8Array(0);
+let floodQxScratch = new Int32Array(0);
+let floodQzScratch = new Int32Array(0);
+
+function ensureFloodScratch(area: number): void {
+    if (floodWalkScratch.length < area) {
+        const cap = Math.max(area, 16_384);
+        floodWalkScratch = new Uint8Array(cap);
+        floodQxScratch = new Int32Array(cap);
+        floodQzScratch = new Int32Array(cap);
+    }
+}
+
+export type NpcReachMask = (t: WalkThreat) => Uint8Array | null;
+
+// Returns a bit-packed reach mask (1 bit per tile in (2*r+1)^2) for a WalkThreat, or null when `t.distant` covers
+// the whole square. Reuses typed scratch buffers and caches bitsets in a bounded LRU map.
+export function npcReachMask(
+    grid: ReachGrid,
+    doorAt: (level: number, x: number, z: number) => { angle: number; shape: number; blockrange?: boolean } | undefined,
+    active: () => unknown = activeDanger,
+): NpcReachMask {
+    const flood = (t: WalkThreat): Uint8Array => {
+        const r = t.r, side = 2 * r + 1, area = side * side;
+        ensureFloodScratch(area);
+        const walk = floodWalkScratch, qx = floodQxScratch, qz = floodQzScratch;
+        walk.fill(0, 0, area);
+        const out = new Uint8Array((area + 7) >>> 3);
+        const run = () => {
+            let head = 0, tail = 1;
+            qx[0] = t.x;
+            qz[0] = t.z;
+            walk[r * side + r] = 1;
+            const norm = grid.CollisionType.NORMAL;
+            while (head < tail) {
+                const x = qx[head]!, z = qz[head++]!;
+                for (let d = 0; d < 8; d++) {
+                    const dx = DIRS_X[d]!, dz = DIRS_Z[d]!;
+                    const nx = x + dx, nz = z + dz;
+                    const rx = nx - t.x + r, rz = nz - t.z + r;
+                    if (rx < 0 || rx >= side || rz < 0 || rz >= side) continue;
+                    const idx = rx * side + rz;
+                    if (walk[idx] || !grid.canTravel(t.level, x, z, dx, dz, 1, 0, norm)) continue;
+                    walk[idx] = 1;
+                    qx[tail] = nx;
+                    qz[tail++] = nz;
+                }
+            }
+        };
+        const nearDoors = doorsNear(t.level, t.x, t.z, r + 1);
+        if (nearDoors.length && grid.changeWall && grid.__set) {
+            const doors: { x: number; z: number; level: number; angle: number; shape: number; blockrange: boolean }[] = [];
+            for (let i = 0; i < nearDoors.length; i++) {
+                const d = nearDoors[i]!;
+                const w = Number.isInteger(d.angle) && Number.isInteger(d.shape) ? { angle: d.angle!, shape: d.shape! } : doorAt(d.level, d.x, d.z);
+                if (w) doors.push({ x: d.x, z: d.z, level: d.level, angle: w.angle, shape: w.shape, blockrange: !!(w as { blockrange?: boolean }).blockrange });
+            }
+            if (doors.length) withDoorPolicy(grid as Parameters<typeof withDoorPolicy>[0], doors, run);
+            else run();
+        } else {
+            run();
+        }
+        const hit = Math.max(1, t.hitRange ?? 1);
+        for (let x = -r; x <= r; x++) {
+            const rowBase = (x + r) * side;
+            for (let z = -r; z <= r; z++) {
+                if (!walk[rowBase + z + r]) continue;
+                const axLo = x - hit < -r ? -r : x - hit;
+                const axHi = x + hit > r ? r : x + hit;
+                const azLo = z - hit < -r ? -r : z - hit;
+                const azHi = z + hit > r ? r : z + hit;
+                for (let ax = axLo; ax <= axHi; ax++) {
+                    const outRow = (ax + r) * side;
+                    for (let az = azLo; az <= azHi; az++) {
+                        const bitIdx = outRow + az + r;
+                        out[bitIdx >>> 3] = out[bitIdx >>> 3]! | (1 << (bitIdx & 7));
+                    }
+                }
+            }
+        }
+        return out;
+    };
+    return t => {
+        if (t.distant) return null;
+        let bits = reachCache.get(t);
+        if (!bits) {
+            bits = flood(t);
+            if (!active()) {
+                if (reachCache.size >= REACH_CACHE_LIMIT) {
+                    const oldest = reachCache.keys().next().value;
+                    if (oldest !== undefined) reachCache.delete(oldest);
+                }
+                reachCache.set(t, bits);
+            }
+        }
+        return bits;
+    };
+}
+
 // The tiles an NPC can walk to from its spawn inside its square (doors shut), and the tiles next to them: a melee
 // attack lands from an adjacent tile. Walls, fences and the Draynor jail doors keep a hunter's hits off a road that its
 // square covers. `doorAt` resolves a door's wall shape (rs-sdk pathfinding getDoorAt). The flood runs on the
 // plain grid only: under a danger scope (tiles.ts activeDanger) the closed floor would cut it short, so it is not kept.
 export function npcReach(grid: ReachGrid, doorAt: (level: number, x: number, z: number) => { angle: number; shape: number; blockrange?: boolean } | undefined, active: () => unknown = activeDanger): NpcReach {
-    const flood = (t: WalkThreat): Uint8Array => {
-        const side = 2 * t.r + 1, walk = new Uint8Array(side * side), out = new Uint8Array(side * side);
-        const at = (x: number, z: number) => (x - t.x + t.r) * side + (z - t.z + t.r);
-        const run = () => {
-            const qx: number[] = [t.x], qz: number[] = [t.z];
-            walk[at(t.x, t.z)] = 1;
-            for (let i = 0; i < qx.length; i++) {
-                const x = qx[i]!, z = qz[i]!;
-                for (const [dx, dz] of DIRS) {
-                    const nx = x + dx, nz = z + dz;
-                    if (Math.abs(nx - t.x) > t.r || Math.abs(nz - t.z) > t.r || walk[at(nx, nz)]) continue;
-                    if (!grid.canTravel(t.level, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) continue;
-                    walk[at(nx, nz)] = 1; qx.push(nx); qz.push(nz);
-                }
-            }
-        };
-        const doors = doorsNear(t.level, t.x, t.z, t.r + 1).flatMap(d => {
-            const w = Number.isInteger(d.angle) && Number.isInteger(d.shape) ? { angle: d.angle!, shape: d.shape! } : doorAt(d.level, d.x, d.z);
-            return w ? [{ x: d.x, z: d.z, level: d.level, angle: w.angle, shape: w.shape, blockrange: !!(w as { blockrange?: boolean }).blockrange }] : [];
-        });
-        if (doors.length && grid.changeWall && grid.__set) withDoorPolicy(grid as Parameters<typeof withDoorPolicy>[0], doors, run); else run();
-        const hit = Math.max(1, t.hitRange ?? 1);
-        for (let x = -t.r; x <= t.r; x++) for (let z = -t.r; z <= t.r; z++) {
-            if (!walk[(x + t.r) * side + (z + t.r)]) continue;
-            for (let ax = Math.max(-t.r, x - hit); ax <= Math.min(t.r, x + hit); ax++) for (let az = Math.max(-t.r, z - hit); az <= Math.min(t.r, z + hit); az++) out[(ax + t.r) * side + (az + t.r)] = 1;
-        }
-        return out;
-    };
+    const maskFor = npcReachMask(grid, doorAt, active);
     return (t, x, z) => {
-        if (Math.abs(x - t.x) > t.r || Math.abs(z - t.z) > t.r) return false;
-        if (t.distant) return true;
-        let bits = reachCache.get(t);
-        if (!bits) { bits = flood(t); if (!active()) reachCache.set(t, bits); }
-        return bits[(x - t.x + t.r) * (2 * t.r + 1) + (z - t.z + t.r)] === 1;
+        const rx = x - t.x + t.r, rz = z - t.z + t.r, side = 2 * t.r + 1;
+        if (rx < 0 || rx >= side || rz < 0 || rz >= side) return false;
+        const bits = maskFor(t);
+        if (!bits) return true;
+        const idx = rx * side + rz;
+        return (bits[idx >>> 3]! & (1 << (idx & 7))) !== 0;
     };
 }
 
@@ -317,14 +392,14 @@ export function dangerSummary(e: WalkExposure, v: WalkVerdict): { zone: string; 
 // `open`: a threat that can attack one of these tiles keeps its ground open (the walk's start and goal may stand in
 // it and must leave or arrive).
 export function harmSet(p: WalkProfile, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, open: readonly { x: number; z: number }[] = [], o: ExposureOptions = {}): Int32Array {
-    const out = new Set<number>();
+    const out = new PackedTileSet();
     for (const t of threatsIn(level, box, o.list ?? walkThreats())) {
         if (!huntsAt(t, p.combat, t.x, t.z)) continue;
         if (open.some(q => hits(o, t, q.x, q.z))) continue;
         for (let x = Math.max(box.minX, t.x - t.r); x <= Math.min(box.maxX, t.x + t.r); x++)
-            for (let z = Math.max(box.minZ, t.z - t.r); z <= Math.min(box.maxZ, t.z + t.r); z++) if (!o.reach || o.reach(t, x, z)) out.add(pack(level, x, z));
+            for (let z = Math.max(box.minZ, t.z - t.r); z <= Math.min(box.maxZ, t.z + t.r); z++) if (!o.reach || o.reach(t, x, z)) out.add(level, x, z);
     }
-    return Int32Array.from(out);
+    return out.toInt32Array();
 }
 
 // Corners to single tiles (rs-sdk path segments are straight or diagonal).
@@ -403,12 +478,12 @@ const worldHarm = new Map<number, Int32Array>();
 export function routeHarmSet(combat: number, list: readonly WalkThreat[] = walkThreats()): Int32Array {
     let tiles = list === threats ? worldHarm.get(combat) : undefined;
     if (tiles) return tiles;
-    const out = new Set<number>();
+    const out = new PackedTileSet();
     for (const t of list) {
         if (!huntsAt(t, combat, t.x, t.z)) continue;
-        for (let x = Math.max(0, t.x - t.r); x <= t.x + t.r; x++) for (let z = Math.max(0, t.z - t.r); z <= t.z + t.r; z++) out.add(pack(t.level, x, z));
+        for (let x = Math.max(0, t.x - t.r); x <= t.x + t.r; x++) for (let z = Math.max(0, t.z - t.r); z <= t.z + t.r; z++) out.add(t.level, x, z);
     }
-    tiles = Int32Array.from(out);
+    tiles = out.toInt32Array();
     if (list === threats) { if (worldHarm.size >= 4) worldHarm.delete(worldHarm.keys().next().value!); worldHarm.set(combat, tiles); }
     return tiles;
 }
