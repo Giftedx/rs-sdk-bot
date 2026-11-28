@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795885187288-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sporranbulge",
+  "to": "ballspinner",
+  "item": "Arrow shaft",
+  "count": 475,
+  "itemId": 52,
+  "start": 1795885187288,
+  "end": 1795886087288,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
