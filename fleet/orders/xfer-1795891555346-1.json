@@ -1,0 +1,51 @@
+{
+  "id": "xfer-1795891555346-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "wandwaver",
+  "to": "woodenstaff",
+  "item": "Shark",
+  "count": 1,
+  "itemId": 385,
+  "extra": [
+    {
+      "item": "Prayer potion(4)",
+      "count": 1,
+      "itemId": 2434
+    },
+    {
+      "item": "Water rune",
+      "count": 2,
+      "itemId": 555
+    },
+    {
+      "item": "Air rune",
+      "count": 6,
+      "itemId": 556
+    },
+    {
+      "item": "Earth rune",
+      "count": 6,
+      "itemId": 557
+    },
+    {
+      "item": "Rope",
+      "count": 1,
+      "itemId": 954
+    }
+  ],
+  "start": 1795891555346,
+  "end": 1795892455346,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
