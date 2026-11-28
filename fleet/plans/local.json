@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795901417738,
+ "at": 1795901606499,
  "jobs": [
   {
    "account": "Balls",
@@ -75,29 +75,6 @@
    "repeat": false,
    "goal": "campaign:haggis:item:556",
    "role": "helper"
-  },
-  {
-   "account": "rearentry",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "staged"
-   ],
-   "env": {
-    "METHOD": "karambwanji",
-    "BANKED": "1",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:supply_chain:3150",
-    "BATCH_UNITS": "209",
-    "AMOUNT": "209"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:3150",
-   "role": "helper",
-   "resources": [
-    "karambwanji-lake"
-   ]
   },
   {
    "account": "billionaire",
