@@ -20,8 +20,8 @@ test('lockstep distinguishes route work from persistent listeners and real serve
   const sdk=new BotSDK({botUsername:'fixture',password:'fixture',autoLaunchBrowser:false,autoReconnect:false});
   const shim=createShim(client,sdk);shim.start();
   const background=sdk.waitForCondition(s=>s.tick>=2,5000).catch(()=>{});
-  const controller=new AbortController(),tile={x:1,z:1,level:0};
-  const route=executionContext.run({signal:controller.signal},()=>planTripOffThread(tile,tile,{skills:{},varps:{},items:[]})).catch(e=>e.message);
+  const controller=new AbortController(),from={x:1,z:1,level:0},to={x:5,z:5,level:0};
+  const route=executionContext.run({signal:controller.signal},()=>planTripOffThread(from,to,{skills:{},varps:{},items:[]})).catch(e=>e.message);
   const w=workers.at(-1);let action;
   try{
    if(mode==='server'){action=sdk.sendAction({type:'clickButton',componentId:1});await until(()=>!!resolveServer);}

@@ -4,7 +4,7 @@ import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } f
 import { eitherWay, labelAreas, mapAreas, separated, type Labels } from '../components';
 import { activeDanger, closedOf, combatLevel, escapeTiles, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
 import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
-import { offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
+import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
 import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './filters';
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, hintLengths, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
@@ -29,6 +29,23 @@ function* areaZones(keys: Iterable<number>): Generator<[number, number, number]>
 }
 const policySdks = new WeakSet<object>();
 const remoteSendSdks = new WeakSet<object>();
+const warnedPoolInitSites = new Set<string>();
+
+function initPathfindingGuarded(pf: { initPathfinding?: () => unknown }, site: string): void {
+    if (isHostedPool()) {
+        const stack = (new Error(`sync initPathfinding in hosted pool (${site})`).stack ?? '')
+            .split('\n')
+            .slice(1, 8)
+            .map(l => l.trim())
+            .join(' <- ');
+        const key = `${site}|${stack}`;
+        if (!warnedPoolInitSites.has(key)) {
+            warnedPoolInitSites.add(key);
+            console.warn(`SYNC_WASM_PATHFINDING_IN_POOL ${JSON.stringify({ site, stack })}`);
+        }
+    }
+    pf.initPathfinding?.();
+}
 
 function ensureRsPathSync() {
     if (!rsPath) {
@@ -74,14 +91,21 @@ export function installRemoteSendFindPath(sdk: any): void {
                 npcTiles: npcBlockTiles(Array.isArray(state.nearbyNpcs) ? state.nearbyNpcs : [], from, { x: destX, z: destZ, level: p.level }),
             };
         }
-        return queryRouteOffThread<SdkFindPathResult>({
-            kind: 'sdk-find-path',
-            from,
-            to: { x: destX, z: destZ },
-            maxWaypoints,
-            tempDoors,
-            ...(policy ? { policy } : {}),
-        });
+        try {
+            return await queryRouteOffThread<SdkFindPathResult>({
+                kind: 'sdk-find-path',
+                from,
+                to: { x: destX, z: destZ },
+                maxWaypoints,
+                tempDoors,
+                ...(policy ? { policy } : {}),
+            });
+        } catch (error) {
+            if (isHostedPool()) {
+                return { success: false, waypoints: [], error: String((error as Error)?.message ?? error) };
+            }
+            throw error;
+        }
     };
     remoteSendSdks.add(raw);
 }
@@ -105,7 +129,7 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
         if (!p) return original.call(raw, x, z, ...args);
         const pfNow = pf ?? (pf = ensureRsPathSync());
         const gridNow = grid ?? (grid = ensureRsGridSync());
-        (pfNow as any).initPathfinding();
+        initPathfindingGuarded(pfNow as any, 'sdk.findPath');
         const from = { x: p.worldX, z: p.worldZ, level: p.level };
         const blocks = blockedDoorsNear(from, { x, z, level: p.level }, accountForSdk(raw))
             .map(b => b.whenAxis === undefined ? { ...b, ...pfNow.getDoorAt(b.level, b.x, b.z) } : b);
@@ -140,7 +164,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         if (activePathPolicy?.owner === owner && activePathPolicy.blocked === blocked) return query();
         if (activePathPolicy) throw Error('A different route policy cannot nest inside an active query');
         const pf = getPf(), grid = getGrid();
-        (pf as any).initPathfinding();
+        initPathfindingGuarded(pf as any, 'rsPathLength.scoped');
         const policy = resolved(blocked);
         return withDoorPolicy(grid, policy, () => {
             activePathPolicy = { owner, blocked };
@@ -223,7 +247,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const doorTables = new WeakMap<DoorBlock[], ChangeTable>(), dangerTables = new WeakMap<DangerScope, ChangeTable>(), openedTables = new WeakMap<DangerScope, ChangeTable>();
     let tablesBlocked: DoorBlock[] | undefined, tablesDanger: DangerScope | null | undefined, tables: ChangeTable[] = [NO_CHANGES, NO_CHANGES];
     const doorChanges = (blocked: DoorBlock[]): ChangeTable => {
-        (getPf() as any).initPathfinding();
+        initPathfindingGuarded(getPf() as any, 'rsPathLength.doorChanges');
         const policy = resolved(blocked), changes = changeBuilder();
         // The two kinds of change withDoorPolicy makes.
         for (const b of policy) if (b.whenAxis === undefined && Number.isInteger(b.angle) && Number.isInteger(b.shape)) changes.add(b.level, b.x, b.z, 0, b.angle!, b.shape!, b.blockrange ? 1 : 0);
@@ -632,7 +656,7 @@ export async function interactionApproach(sdk: any, at: Tile, q: InteractionTarg
         return queryRouteOffThread<Tile | null>({ kind: 'approach', from, at, q, acct: JSON.parse(JSON.stringify(acct)) });
     }
     const pf = await loadPathfinding(), grid = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
-    (pf as any).initPathfinding();
+    initPathfindingGuarded(pf as any, 'interactionApproach');
     const facts = getKnownDoorFacts();
     const blocked = facts.filter(d => doorBlocks(d, acct)).map(doorBlock).map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
     return withDoorPolicy(grid, blocked, () => {

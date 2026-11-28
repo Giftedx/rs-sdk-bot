@@ -2,7 +2,11 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { claimLaunch, LAUNCH_LOCK_MS, planResponse, readServiceInfo, routeServiceEnv, serveRoutes, usableService, workerPool, type ServiceInfo } from '../src/route-service';
+import {
+    claimLaunch, DEFAULT_RECYCLE_COOLDOWN_MS, DEFAULT_RECYCLE_MIN_REQUESTS, DEFAULT_RECYCLE_RSS_BYTES,
+    LAUNCH_LOCK_MS, planResponse, readServiceInfo, routeServiceEnv, serveRoutes, usableService, workerPool,
+    type ServiceInfo,
+} from '../src/route-service';
 import { serviceWanted } from '../src/route-plan';
 
 test('a slow plan answer sends spaces until the plan, and still reads as JSON', async () => {
@@ -132,7 +136,7 @@ test('planTripOffThread plans by the service and falls back to its own worker wh
   assert.equal(workers.length,0);
   assert.equal(pendingRouteWork(),0);
   server.stop(true);
-  const fallback=await planTripOffThread(tile,tile,{});
+  const fallback=await planTripOffThread(tile,{x:6,z:6,level:0},{});
   assert.equal(fallback.by,'worker');
   assert.equal(workers.length,1);
   process.exit(0);
@@ -535,3 +539,199 @@ test('Ikov cellar 2628,9859 -> Ardougne bank 2619,3332 with bank stock plans fas
     expect(plan!.bank).toBeUndefined();
     expect(elapsedMs).toBeLessThan(15_000);
 }, 30_000);
+
+test('workerPool enforces recycleMinRequests and recycleCooldownMs so high RSS never thrashes workers on every request', async () => {
+    expect(DEFAULT_RECYCLE_RSS_BYTES).toBeGreaterThanOrEqual(1280 * 1024 * 1024);
+    expect(DEFAULT_RECYCLE_MIN_REQUESTS).toBeGreaterThanOrEqual(50);
+    expect(DEFAULT_RECYCLE_COOLDOWN_MS).toBeGreaterThanOrEqual(5 * 60_000);
+    FakeWorker.made = [];
+    let clock = 1_000_000;
+    const pool = workerPool(2, make, {
+        recycleRssBytes: 300 * 1024 * 1024,
+        recycleMinRequests: 3,
+        recycleCooldownMs: 60_000,
+        rssBytes: () => 600 * 1024 * 1024,
+        now: () => clock,
+    });
+    try {
+        // First 2 requests stay below recycleMinRequests: worker 0 must stay warm.
+        for (let i = 0; i < 2; i++) {
+            const p = pool.plan(req);
+            const w0 = FakeWorker.made[0]!;
+            w0.reply(w0.requests[i].id, { plan: { cost: i, legs: [] } });
+            await p;
+            expect(w0.terminated).toBe(false);
+            expect(pool.recycleCount()).toBe(0);
+        }
+        // 3rd request hits floor with RSS above threshold: recycles once.
+        const p3 = pool.plan(req);
+        const w0 = FakeWorker.made[0]!;
+        w0.reply(w0.requests[2].id, { plan: { cost: 2, legs: [] } });
+        await p3;
+        expect(w0.terminated).toBe(true);
+        expect(pool.recycleCount()).toBe(1);
+
+        // New worker serves 3 requests inside the 60s cooldown window: must NOT recycle again.
+        clock += 10_000;
+        for (let i = 0; i < 3; i++) {
+            const p = pool.plan(req);
+            const w1 = FakeWorker.made[1]!;
+            w1.reply(w1.requests[i].id, { plan: { cost: i, legs: [] } });
+            await p;
+            expect(w1.terminated).toBe(false);
+            expect(pool.recycleCount()).toBe(1);
+        }
+
+        // Once cooldown elapses, the next reply recycles w1 cleanly.
+        clock += 60_000;
+        const p7 = pool.plan(req);
+        const w1 = FakeWorker.made[1]!;
+        w1.reply(w1.requests[3].id, { plan: { cost: 7, legs: [] } });
+        await p7;
+        expect(w1.terminated).toBe(true);
+        expect(pool.recycleCount()).toBe(2);
+    } finally { pool.stop(); }
+});
+
+test('serveRoutes /health exposes latency percentiles, recycles, queueDepth, sqliteBusyErrors, and rssMb', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-metrics-')), file = join(dir, 'route-service.json');
+    const s = serveRoutes({
+        workers: 1,
+        queryWorkers: 1,
+        file,
+        makeWorker: make,
+        recycleRssBytes: 100 * 1024 * 1024,
+        recycleMinRequests: 2,
+        recycleCooldownMs: 0,
+        rssBytes: () => 256 * 1024 * 1024,
+    });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const p1 = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify(req) }).then(r => r.json());
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        await Bun.sleep(15);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { plan: { cost: 4, legs: [] }, sqliteBusyErrors: 2 });
+        expect(await p1).toEqual({ plan: { cost: 4, legs: [] } });
+
+        const q = { kind: 'walk-plan' as const, level: 0, from: { x: 3222, z: 3218 }, to: { x: 3240, z: 3225 }, blocks: [], acct: {} as any, profile: {} as any };
+        const q1 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (FakeWorker.made[0]!.requests.length < 2) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[1].id, { result: [{ x: 3240, z: 3225 }] });
+        expect(await q1).toEqual({ result: [{ x: 3240, z: 3225 }] });
+
+        const health = await (await fetch(`${base}/health`)).json() as Record<string, any>;
+        expect(health.planCount).toBe(1);
+        expect(health.queryCount).toBe(1);
+        expect(health.served).toBe(2);
+        expect(health.workerRecycles).toBe(1);
+        expect(health.queueDepth).toBe(0);
+        expect(health.rssMb).toBe(256);
+        expect(health.sqliteBusyErrors).toBeGreaterThanOrEqual(2);
+        expect(health.planLatencyMs.max).toBeGreaterThanOrEqual(health.planLatencyMs.p50);
+        expect(health.queryLatencyMs.max).toBeGreaterThanOrEqual(0);
+    } finally {
+        s.stop('test');
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('single /query timeout does not trip service circuit breaker, and hosted pools never spawn local WASM workers', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        let workerStarts = 0;
+        globalThis.Worker = class { constructor() { workerStarts++; } };
+        let calls = 0;
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: async () => {
+                const n = ++calls;
+                if (n === 1) await Bun.sleep(200);
+                return Response.json({ result: [{ x: 3240, z: 3225 }] });
+            },
+        });
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev',
+            readServiceInfo: () => ({ pid: process.pid, port: server.port, rev: 'rev', dataKey: 'k', workers: 1, started: 0 }),
+            usableService: i => i,
+            pidAlive: () => true,
+            launchService: () => { throw Error('no launch'); },
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
+        process.env.ROUTE_SERVICE = '1';
+        process.env.RS_HOST_POOL = '1';
+        const { queryRouteService, queryRouteOffThread, SERVICE_RETRY_MS, isHostedPool } = await import('./packages/core/src/route-query');
+        const { planTripOffThread } = await import('./packages/core/src/route-plan');
+        assert.equal(isHostedPool(), true);
+        assert.ok(SERVICE_RETRY_MS >= 3000 && SERVICE_RETRY_MS <= 5000);
+        const body = { kind: 'walk-plan', level: 0, from: { x: 3222, z: 3218 }, to: { x: 3240, z: 3225 }, blocks: [], acct: {}, profile: {} };
+        const timedOut = await queryRouteService(body, { timeoutMs: 50 });
+        assert.equal(timedOut, undefined);
+        // Service is still healthy for the very next query (circuit breaker did NOT trip on timeout).
+        const ok = await queryRouteService(body, { timeoutMs: 1000 });
+        assert.deepEqual(ok, [{ x: 3240, z: 3225 }]);
+        assert.equal(calls, 2);
+
+        // When route-service actually stops, hosted pools refuse to spawn a local WASM worker.
+        server.stop(true);
+        const planResult = await planTripOffThread({ x: 3222, z: 3218, level: 0 }, { x: 3240, z: 3225, level: 0 }, {});
+        assert.equal(planResult, null);
+        await assert.rejects(queryRouteOffThread(body, { timeoutMs: 500 }), /route-service unavailable/);
+        assert.equal(workerStarts, 0);
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).toContain('ROUTE_SERVICE_POOL_NO_LOCAL_WASM');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
+});
+
+test('sync sdk.findPath logs SYNC_WASM_PATHFINDING_IN_POOL warning with stack when triggered in a hosted pool', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        const warns = [];
+        console.warn = (...a) => warns.push(a.join(' '));
+        let inits = 0;
+        mock.module(resolve('vendor/rs-sdk/sdk/pathfinding.ts'), () => ({
+            initPathfinding: () => { inits++; },
+            findLongPath: () => [{ x: 3224, z: 3218, level: 0 }],
+            getDoorAt: () => null,
+        }));
+        mock.module(resolve('vendor/rs-sdk/server/vendor/rsmod-pathfinder'), () => ({
+            CollisionType: { NORMAL: 0 },
+            canTravel: () => true,
+            isFlagged: () => false,
+            changeWall: () => {},
+            changeLoc: () => {},
+            changeFloor: () => {},
+        }));
+        process.env.RS_HOST_POOL = '1';
+        process.env.ROUTE_SERVICE = '1';
+        const { installDoorPolicy } = await import('./packages/core/src/world/pathfinding');
+        const sdk = {
+            getState: () => ({ player: { worldX: 3222, worldZ: 3218, level: 0, hp: 99, maxHp: 99 }, skills: [{ name: 'Hitpoints', level: 99 }], inventory: [], equipment: [], nearbyNpcs: [] }),
+            findPath: () => ({ success: true, waypoints: [{ x: 3224, z: 3218, level: 0 }], reachedDestination: true }),
+            sendFindPath: async () => ({ success: true, waypoints: [], reachedDestination: true }),
+        };
+        await installDoorPolicy(sdk);
+        sdk.findPath(3224, 3218);
+        assert.equal(inits, 1);
+        assert.ok(warns.some(w => w.includes('SYNC_WASM_PATHFINDING_IN_POOL') && w.includes('sdk.findPath')), 'expected pool sync WASM warning, got: ' + JSON.stringify(warns));
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).toBe('');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
+});

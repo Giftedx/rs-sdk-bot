@@ -26,7 +26,25 @@ function npcsDigest(file: string): string {
 // read, never written, and is removed when nothing wrote it for PRIOR_KEEP_MS (no process of a release before v3
 // runs); so is the v1 file. Their JSON form and temporary files, which no code reads, are removed at an open.
 export const LEG_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'route-legs-v3.sqlite');
+export const LEG_CACHE_BUSY_TIMEOUT_MS = 5_000;
 export const PRIOR_KEEP_MS = 7 * 24 * 3_600_000;
+const BUSY_LOG_COOLDOWN_MS = 30_000;
+const BUSY_ERROR_RE = /SQLITE_BUSY|SQLITE_LOCKED|database is locked|database table is locked/i;
+
+let totalBusyErrors = 0;
+let totalSaveErrors = 0;
+let reportedBusyErrors = 0;
+let lastBusyLogAt = 0;
+
+export function legCacheStats(): { busyErrors: number; saveErrors: number } {
+    return { busyErrors: totalBusyErrors, saveErrors: totalSaveErrors };
+}
+
+export function takeLegCacheBusyErrors(): number {
+    const delta = totalBusyErrors - reportedBusyErrors;
+    reportedBusyErrors = totalBusyErrors;
+    return delta;
+}
 const PRIOR = 'route-legs-v2.sqlite', SUPERSEDED = ['route-legs.sqlite', PRIOR], UNREAD = /^route-legs(?:-v2)?\.json(?:\..*\.tmp)?$/;
 // Removes the superseded cache files beside `file`. Returns the names it removed. A file that another process holds
 // stays (Windows refuses the delete) and goes at a later open.
@@ -55,7 +73,12 @@ export interface LegCache {
     // Persist only this writer's new measurements.
     save(): void;
     close(): void;
+    stats?(): { busyErrors: number; saveErrors: number };
 }
+
+export type LegCacheOptions = {
+    busyTimeoutMs?: number;
+};
 
 // The final route endpoint is opened by the danger mask, even when it is not
 // an endpoint of a particular cached walk leg. Include every opened tile.
@@ -64,8 +87,26 @@ export function routeDangerHash(danger:{key:string;kept:ReadonlySet<string>},cac
 }
 
 let shared: LegCache | undefined;
-export function legCache(file = LEG_CACHE_FILE, source?: string): LegCache {
-    if (shared && file === LEG_CACHE_FILE && source === undefined) return shared;
+export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheOptions = {}): LegCache {
+    if (shared && file === LEG_CACHE_FILE && source === undefined && opts.busyTimeoutMs === undefined) return shared;
+    const busyTimeoutMs = Math.max(0, Math.floor(opts.busyTimeoutMs ?? LEG_CACHE_BUSY_TIMEOUT_MS));
+    let localBusyErrors = 0;
+    let localSaveErrors = 0;
+    const noteError = (op: 'open' | 'get' | 'save', error: unknown, pending = 0) => {
+        const message = String((error as Error)?.message ?? error);
+        if (BUSY_ERROR_RE.test(message)) {
+            totalBusyErrors++;
+            localBusyErrors++;
+            const now = Date.now();
+            if (totalBusyErrors === 1 || totalBusyErrors % 10 === 0 || now - lastBusyLogAt >= BUSY_LOG_COOLDOWN_MS) {
+                lastBusyLogAt = now;
+                console.warn(`LEG_CACHE_BUSY ${JSON.stringify({ op, count: totalBusyErrors, pending, error: message.slice(0, 160) })}`);
+            }
+        } else if (op === 'save') {
+            totalSaveErrors++;
+            localSaveErrors++;
+        }
+    };
     // A v3 key holds the danger tiles near its walk (world/leg-key.ts), so npc data that moves a hunter changes the keys
     // of the walks near it and no other: the store is tied to the pathfinder and collision data only. With the npc
     // data in the namespace, each change of knowledge/npcs.json deleted every row of the shared store (372,119 rows),
@@ -95,9 +136,13 @@ export function legCache(file = LEG_CACHE_FILE, source?: string): LegCache {
         try {
             mkdirSync(dirname(file), { recursive: true });
             connection = new Database(file);
-            connection.exec('PRAGMA journal_mode=WAL; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; CREATE TABLE IF NOT EXISTS legs (source TEXT, key TEXT, value INTEGER, PRIMARY KEY (source, key)) WITHOUT ROWID');
+            connection.exec(`PRAGMA busy_timeout=${busyTimeoutMs}; PRAGMA journal_mode=WAL; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; CREATE TABLE IF NOT EXISTS legs (source TEXT, key TEXT, value INTEGER, PRIMARY KEY (source, key)) WITHOUT ROWID`);
             return connection;
-        } catch { connection?.close(); return undefined; }
+        } catch (error) {
+            noteError('open', error);
+            connection?.close();
+            return undefined;
+        }
     };
     // ROUTE_LEG_CACHE=0: this process reads and writes no saved lengths, so each search measures its legs (a run with
     // empty caches, for the check that a bench case gives the same ticks with empty and with full caches).
@@ -117,7 +162,7 @@ export function legCache(file = LEG_CACHE_FILE, source?: string): LegCache {
         if (!priorFile || !existsSync(priorFile)) return undefined;
         try {
             prior = new Database(priorFile, { readonly: true });
-            prior.exec('PRAGMA cache_size=-512; PRAGMA mmap_size=0');
+            prior.exec(`PRAGMA busy_timeout=${busyTimeoutMs}; PRAGMA cache_size=-512; PRAGMA mmap_size=0`);
         } catch {
             prior?.close();
             prior = undefined;
@@ -148,7 +193,7 @@ export function legCache(file = LEG_CACHE_FILE, source?: string): LegCache {
                 const row = dbGetStmt.get(namespace, key);
                 if (row) { rememberRead(key, row.value); return row.value; }
             }
-        } catch { /* Compute the leg when the cache is unavailable. */ }
+        } catch (error) { noteError('get', error); }
         return stored ? old[key] : undefined;
     };
     const c: LegCache = {
@@ -173,10 +218,13 @@ export function legCache(file = LEG_CACHE_FILE, source?: string): LegCache {
                 const put = connection.query('INSERT OR REPLACE INTO legs VALUES (?, ?, ?)');
                 connection.transaction(() => { for (const [key, value] of fresh) put.run(namespace, key, value); })();
                 fresh.clear();
-            } catch { /* A busy or full store leaves these measurements available for retry. */ }
+            } catch (error) {
+                noteError('save', error, fresh.size);
+            }
         },
         close: () => { dbGetStmt = undefined; priorGetStmt = undefined; priorOpened = false; readMemo.clear(); db?.close(); db = undefined; prior?.close(); prior = undefined; if (shared === c) shared = undefined; },
+        stats: () => ({ busyErrors: localBusyErrors, saveErrors: localSaveErrors }),
     };
-    if (file === LEG_CACHE_FILE && source === undefined) shared = c;
+    if (file === LEG_CACHE_FILE && source === undefined && opts.busyTimeoutMs === undefined) shared = c;
     return c;
 }
