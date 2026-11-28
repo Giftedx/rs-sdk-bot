@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892513623-1",
  "account": "dropmyload",
  "partner": "masterbaiter",
@@ -10,8 +10,22 @@
  "item": "Rune essence",
  "requested": 184,
  "claim": "2ceedafe-9960-4a3b-8a8e-dd59a8e111e5",
- "count": 0,
- "ok": false,
- "at": 1795892789536,
- "detail": "trade claimed"
+ "count": 184,
+ "ok": true,
+ "at": 1795892857063,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 26,
+  "after": 210
+ },
+ "bank": {
+  "count": 184,
+  "at": 1795892856309
+ },
+ "logout": {
+  "attemptId": "1795892789545-0000022416-0000000001",
+  "at": 1795892857055,
+  "sha256": "687cfdc48bc6c879dea36f876af2cc510d17a5a20fd68a1caca94a85326a39e5"
+ },
+ "screen": true
 }
