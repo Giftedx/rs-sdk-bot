@@ -129,7 +129,12 @@ export function createFetchHandler() {
             const key = name.toLowerCase(), hit = recapCache.get(key);
             if (hit && Date.now() - hit.at < 30_000) return Response.json({ recap: hit.recap });
             const recap = deathRecap(root, name, 8, srv => isLocalServer(srv) ? null : world.tickMs);
+            recapCache.delete(key);
             recapCache.set(key, { at: Date.now(), recap });
+            if (recapCache.size > 256) {
+                const oldest = recapCache.keys().next().value;
+                if (oldest !== undefined) recapCache.delete(oldest);
+            }
             return Response.json({ recap });
         }
         if (url.pathname === '/api/hidden-names') return Response.json([MAIN], { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });

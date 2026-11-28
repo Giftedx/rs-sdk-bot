@@ -9,7 +9,6 @@ import { GEAR_TARGETS } from '../../goal-details';
 import { GOAL_RECEIPTS, goalPlan, goalProgress, questPointObservation, type GoalInputs } from '../../goals';
 import { projectItemExamine } from '../../item-examine';
 import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } from '../../item-prices';
-import { cachedTail } from '../../jsonl-tail';
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
@@ -17,7 +16,7 @@ import { ownerOfIn } from '../../../core/src/fleet-snapshots';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, compactItemsCatalog, dashboardDir, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
-import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, vault } from '../market';
+import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
 import { gapHistory, gates, haggisPlan, race, requests, swarm, type SwarmJob } from './plans';
@@ -200,7 +199,7 @@ function buildState() {
     const cargo = every(10_000, cargoDir, () => existsSync(cargoDir) ? readdirSync(cargoDir).filter(f => f.endsWith('.json') && !f.startsWith('request-')).flatMap(f => {
         try { return [JSON.parse(readFileSync(join(cargoDir, f), 'utf8'))]; } catch { return []; }
     }) : []);
-    const collection = collectionState(bots, [...new Set([...liveAccounts(), ...remoteNames()])], cargo, cachedTail<any>(FILES.vault, 100_000), now);
+    const collection = collectionState(bots, [...new Set([...liveAccounts(), ...remoteNames()])], cargo, readVaultLog(), now);
     if (!vaultTrend.length || now - vaultTrend[vaultTrend.length - 1]!.at > 60_000) { vaultTrend.push({ at: now, value: Math.round(v.value), coins: v.coins }); if (vaultTrend.length > 240) vaultTrend.shift(); }
     const farmers = (bots as any[]).filter(b => b.role4?.kind === 'gold' && !b.practice);
     const itemPrices = getItemPrices(), pricesAt = getPricesAt();

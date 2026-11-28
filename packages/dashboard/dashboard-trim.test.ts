@@ -75,7 +75,8 @@ test("the collector reads logs from their tail, keeps 5000 results, caches the v
  const server=['server.ts','server/config.ts','server/market.ts','server/world.ts','server/state.ts','server/routes.ts',...stateFiles].map(f=>readFileSync(join(import.meta.dir,f),'utf8')).join('\n');
  expect(server).toContain("tailJsonlFile<T>(file, n)");
  expect(server).toContain("const RESULT_KEEP = 5000;");
- expect(server).toContain("cachedTail<any>(FILES.vault, 100_000)");
+ expect(server).toContain("cached<Transfer[]>(FILES.vault, parseVaultLog, [])");
+ expect(server).toContain("readVaultLog()");
  expect(server).not.toContain("tailJsonl<any>(FILES.vault");
  expect(server).toContain("proofStamp");
  expect(server).toContain("rankChangedAt");

@@ -70,8 +70,15 @@ const EXTRA = [{ board: 'Equipment', path: 'outfit' }, { board: 'Bank', path: 'b
 const ALL_BOARDS = [...SKILL_BOARDS, ...EXTRA.map(e => e.board)];
 const ranks = new Map<string, { at: number; rows: Row[] }>();
 type RankRec = { at: number; name: string; board: string; rank: number; level: number };
-const rankHist = new Map<string, RankRec[]>(); // name|board -> history, oldest first
-for (const r of tailJsonl<RankRec>(FILES.ranks, 5000)) { const k = r.name + '|' + r.board; const l = rankHist.get(k) ?? []; l.push(r); rankHist.set(k, l); }
+type RankEntry = { at: number; rank: number; level: number };
+const rankHist = new Map<string, RankEntry[]>(); // name|board -> history, oldest first
+for (const r of tailJsonl<RankRec>(FILES.ranks, 5000)) {
+    const k = r.name + '|' + r.board;
+    let l = rankHist.get(k);
+    if (!l) { l = []; rankHist.set(k, l); }
+    l.push({ at: r.at, rank: r.rank, level: r.level });
+    if (l.length > 200) l.shift();
+}
 let ranksRefreshing = false;
 // When an account's ranks last moved: a quiet account is read every 30 minutes, an active one every 5.
 const rankChangedAt = new Map<string, number>();
@@ -92,7 +99,7 @@ async function refreshRanks() {
                 const k = name + '|' + row.board, l = rankHist.get(k) ?? [], last = l[l.length - 1];
                 if (last && last.rank === row.rank && last.level === row.level) continue;
                 const rec = { at: Date.now(), name, board: row.board, rank: row.rank, level: row.level };
-                l.push(rec); if (l.length > 200) l.shift(); rankHist.set(k, l);
+                l.push({ at: rec.at, rank: rec.rank, level: rec.level }); if (l.length > 200) l.shift(); rankHist.set(k, l);
                 append(FILES.ranks, rec);
             }
         } catch { /* next round */ }

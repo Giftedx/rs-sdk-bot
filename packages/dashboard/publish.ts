@@ -403,14 +403,23 @@ async function cycle(){
  // change at every checkout update; the hosted tab runs the page deployed on the site branch, so that page's hash goes out.
  if(REPO){deployedPage??=pageHash(join(DIR,'site'));state={...state,pageVersion:deployedPage};}
  // The public view refuses a state that still names the main account. The owner's control view must still go out.
- const controlObj=controlView(state,meta),control=JSON.stringify(controlObj);
- let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
- try{pubObj=publicView(state,MAIN_ACCOUNT,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
- writeAtomic(join(DIR,'out','control.json'),control);if(pub!==null)writeAtomic(join(DIR,'out','public.json'),pub);
+ // Serialize, write, hash, and push control.json before building public.json so both multi-MB views are not pinned together.
+ let controlObj:any=controlView(state,meta);
+ let control:string|null=JSON.stringify(controlObj);
+ const controlLen=control.length;
+ writeAtomic(join(DIR,'out','control.json'),control);
  if(REPO){
-  const main=join(DIR,'repo');
   const controlStable=withoutClocksHashValue(controlObj);
   if(pushDue(control,lastControl,now,controlStable)){writeAtomic(join(DIR,'data','control.json'),control);note+=` data=${await pushSingleCommit(join(DIR,'data'),'data','fleet control state')}`;lastControl={stable:controlStable,at:now};}else note+=' data=unchanged';
+ }
+ controlObj=null;control=null;
+ Bun.gc(true);
+ let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
+ try{pubObj=publicView(state,MAIN_ACCOUNT,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
+ const pubLen=pub?.length??0;
+ if(pub!==null)writeAtomic(join(DIR,'out','public.json'),pub);
+ if(REPO){
+  const main=join(DIR,'repo');
   const pages=await checkPages(pagesWatch,now,gh,REPO);pagesWatch=pages.watch;note+=pages.note;
   // A server that has just started has no market prices or board tops yet; that thin file would stay live for a
   // whole push period, so the push waits for a warm state, at most three periods from the first cold cycle.
@@ -432,8 +441,9 @@ async function cycle(){
    if(result==='pushed'){const head=await git(site,'rev-parse','HEAD');if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now);}
   }
  }
- if(pub===null)throw pubError;
- log(`PUBLISH ok ${new Date(now).toISOString()} ${note} control=${Math.round(control.length/1024)}K public=${Math.round(pub.length/1024)}K`);
+ pubObj=null;pub=null;
+ if(pubError!==null)throw pubError;
+ log(`PUBLISH ok ${new Date(now).toISOString()} ${note} control=${Math.round(controlLen/1024)}K public=${Math.round(pubLen/1024)}K`);
 }
 
 if(import.meta.main){
@@ -459,7 +469,7 @@ if(import.meta.main){
   }
   try{await cycle();}catch(e){log(`PUBLISH fail ${String(e).slice(0,300)}`);if(once)process.exit(1);}
   if(once)break;
-  Bun.gc(false);
+  Bun.gc(true);
   await Bun.sleep(CYCLE_MS);
  }
 }

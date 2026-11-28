@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configTable, loadContentTable } from './appearance';
 import { compactExpiredOrderSummary, fleetSidesView } from './fleet-view';
 import { scanJsonlTail, tailJsonlFile, tailLines } from './jsonl-tail';
-import { pushDue, withoutClocksHashValue } from './publish-relay';
+import { pushDue, withoutClocksHashValue, withoutClocksValue } from './publish-relay';
 import { encodeMapCache, readCachedMapBytes, type MapSpec } from './server/build-map';
 
 const dirs: string[] = [];
@@ -76,6 +78,36 @@ describe('dashboard memory caches', () => {
         expect(ha).not.toBe(hc);
         expect(pushDue(JSON.stringify(b), { stable: ha, at: 1_780_000_000_000 }, 1_780_000_060_000, hb)).toBe(false);
         expect(pushDue(JSON.stringify(c), { stable: ha, at: 1_780_000_000_000 }, 1_780_000_060_000, hc)).toBe(true);
+
+        const complex = {
+            at: 1_780_123_456_789,
+            omit: undefined,
+            fn: () => 1,
+            nums: [0, -1, 1_780_000_000_001, NaN, Infinity, undefined, () => 2, { toJSON: () => ({ ts: 1_790_000_000_000, s: 'a"b\\c\n' }) }],
+            nested: { a: true, b: false, c: null, d: 'hello "world"', keep: 1_400_000_000_000, big: 4_000_000_000_000 },
+            emptyObj: {},
+            emptyArr: [],
+            skipToJson: { toJSON: () => undefined },
+        };
+        const expected = createHash('sha256').update(withoutClocksValue(complex)).digest('hex');
+        expect(withoutClocksHashValue(complex)).toBe(expected);
+    });
+
+    test('loadContentTable streams config files with exact parity against configTable', () => {
+        const dir = scratch();
+        mkdirSync(join(dir, 'pack'), { recursive: true });
+        mkdirSync(join(dir, 'scripts', 'sub'), { recursive: true });
+        const pack = ['1=bronze_sword', '2=bronze_sword', '3=lobster', '4=missing_obj'].join('\n');
+        const cfg1 = ['[bronze_sword]', 'name=Bronze sword', 'desc=A razor sharp sword.', '[unused_entry]', 'name=Ignored', 'desc=Should not be stored.'].join('\n');
+        const cfg2 = ['[lobster]', 'name=Lobster', 'vislevel=5', 'desc=This looks tasty.'].join('\n');
+        writeFileSync(join(dir, 'pack', 'obj.pack'), pack);
+        writeFileSync(join(dir, 'scripts', 'a.obj'), cfg1);
+        writeFileSync(join(dir, 'scripts', 'sub', 'b.obj'), cfg2);
+
+        const streamed = loadContentTable(dir, 'obj');
+        const ref = configTable(pack, [cfg1, cfg2]);
+        expect([...streamed.entries()].sort((a, b) => a[0] - b[0])).toEqual([...ref.entries()].sort((a, b) => a[0] - b[0]));
+        expect(streamed.has(4)).toBe(false);
     });
 
     test('compactExpiredOrderSummary preserves fleetSidesView state parity for v2 pending (open/half), failed, reconcile, and legacy orders', () => {

@@ -6,7 +6,8 @@ import { runGate } from './plans';
 // One state for everyone: built every 2 s only while a client watches, serialized once, sent to each SSE client.
 let latest = { at: 0, json: '' };
 let lastGcAt = 0;
-const STATE_GC_INTERVAL_MS = 30_000;
+const STATE_GC_INTERVAL_MS = 60_000;
+const STATE_GC_HEAP_HIGH_BYTES = 24 * 1024 * 1024;
 // A page that connects gets the last built state at once, and the next tick sends a new one. A build holds the
 // server for 150 to 300 ms, and each other request of the loading page waits behind it. The publisher reads the
 // state each 60 s, so the last state is younger than this limit while the publisher runs.
@@ -16,14 +17,15 @@ function current() {
     // the page draws as a blurred block (owner rule: screenshots must not show it). /api/reveal returns it on a click.
     if (Date.now() - latest.at > 1500) {
         try {
-            // One replace on the finished text masks every value and every key.
-            const t0 = performance.now(), json = JSON.stringify(buildState()).replace(SECRET_RE, SECRET_MARK);
+            // Serialize in a separate frame so the temporary state object graph can be reclaimed before masking and GC.
+            const t0 = performance.now();
+            const json = serializeState().replace(SECRET_RE, SECRET_MARK);
             setBuildMs(Math.round(performance.now() - t0));
             const now = Date.now();
             latest = { at: now, json };
-            if (now - lastGcAt >= STATE_GC_INTERVAL_MS) {
+            if (lastGcAt === 0 || now - lastGcAt >= STATE_GC_INTERVAL_MS || process.memoryUsage().heapUsed > STATE_GC_HEAP_HIGH_BYTES) {
                 lastGcAt = now;
-                Bun.gc(false);
+                Bun.gc(true);
             }
         } catch (e) {
             // A malformed status file or a transient read failure must not stop the dashboard for every client.
@@ -51,11 +53,21 @@ function current() {
     }
     return latest.json;
 }
+function serializeState() {
+    return JSON.stringify(buildState());
+}
 // ---------- SSE broadcast ----------
 function getLatest() { return latest; }
 function startStateBackground() {
     setInterval(sampleCpu, 4000);
-    setInterval(() => void scanProcs(), 30_000);
+    setInterval(() => {
+        void scanProcs();
+        // Release stale multi-MB serialized state when no browser client is connected.
+        if (!clients.size && latest.json && Date.now() - latest.at >= FIRST_STATE_MAX_AGE_MS) {
+            latest = { at: 0, json: '' };
+            Bun.gc(true);
+        }
+    }, 30_000);
     setInterval(() => void refreshPrs(), 300_000);
     void refreshPrs();
     setInterval(() => void runGate(), 600_000);

@@ -18,6 +18,7 @@ const trackedVersions = new Map<string, string>();
 const flows = new Map<string, any>(); // loot and supplies per account and session (flow.ts)
 function readStatuses(): Map<string, Status> {
     const nowWall = Date.now();
+    let parsedCount = 0;
     for (const { dir, scan } of statusScans) {
         const { check, gone } = scan();
         for (const f of gone) if (statusCache.delete(join(dir, f))) statusCacheVersion++;
@@ -30,12 +31,17 @@ function readStatuses(): Map<string, Status> {
                 const hit = statusCache.get(p);
                 if (hit && nowWall - st.mtimeMs > 1000 && hit.mtime === st.mtimeMs && hit.size === size) continue;
                 const doc = JSON.parse(readFileSync(p, 'utf8'));
+                parsedCount++;
                 if (!doc || typeof doc.name !== 'string' || !doc.name || typeof doc.server !== 'string'
                     || !Number.isFinite(doc.at) || doc.at < 0
                     || ['phase','role','goal','result','timeline'].some(k => doc[k] != null && typeof doc[k] !== 'string')
                     || ['skills','inventory','bank','equipment','quests'].some(k => doc[k] != null && !Array.isArray(doc[k]))
                     || (doc.skills ?? []).some((k: any) => !k || typeof k.name !== 'string')) { if (statusCache.delete(p)) statusCacheVersion++; continue; }
-                statusCache.set(p, { mtime: st.mtimeMs, size, doc });
+                // Stale practice bots are excluded from readStatuses(); keep only name/server/at for practiceNames().
+                const stored: Status = isLocalServer(doc.server) && nowWall - doc.at > 30 * 60_000
+                    ? { name: doc.name, server: doc.server, at: doc.at }
+                    : doc;
+                statusCache.set(p, { mtime: st.mtimeMs, size, doc: stored });
                 statusCacheVersion++;
             } catch { if (existsSync(p)) scan.retry(f); /* being written */ else if (statusCache.delete(p)) statusCacheVersion++; }
         }
@@ -57,6 +63,7 @@ function readStatuses(): Map<string, Status> {
         }
         out.set(winner.doc.name, winner.doc);
     }
+    if (parsedCount >= 50) Bun.gc(true);
     return out;
 }
 
@@ -113,7 +120,10 @@ function track(s: Status) {
         list.push({ at: s.at, tick: s.tick, xp, sk, coins, food: foodOf(s.inventory) + foodOf(s.bank), bank: s.bank != null });
         const rk = s.name + '|' + s.started;
         // Only a status that lists the bank: before the first bank view, the whole old bank would count as "made".
-        if (!runStartCoins.has(rk) && s.bank != null) runStartCoins.set(rk, coins);
+        if (!runStartCoins.has(rk) && s.bank != null) {
+            if (runStartCoins.size >= 1024) runStartCoins.delete(runStartCoins.keys().next().value!);
+            runStartCoins.set(rk, coins);
+        }
         const r = rate(s.name, goalSkillOf(s), list);
         if (r != null && Date.now() - s.at < 20_000) { const sp = spark.get(s.name) ?? []; sp.push(Math.round(r * 10) / 10); if (sp.length > 60) sp.shift(); spark.set(s.name, sp); }
     }
@@ -128,6 +138,7 @@ function track(s: Status) {
             append(FILES.events, ev);
             phaseSince.set(s.name + NL + ph, { at: s.at, exact: true });
         } else if (!phaseSince.has(s.name + NL + ph)) phaseSince.set(s.name + NL + ph, { at: s.at, exact: false });
+        if (phaseSince.size > 2048) phaseSince.delete(phaseSince.keys().next().value!);
         lastPhase.set(s.name, ph);
         events.length = Math.min(events.length, 200);
     }
