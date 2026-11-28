@@ -8,16 +8,19 @@ import {
     renameRetryAsync,
     writeAtomicFileAsync,
 } from '../src/atomic-file';
-import { bindHostedScope } from '../src/bot/host-scope';
+import { bindHostedScope, currentHostedScope } from '../src/bot';
 import { clearCargoCache, courierWaiting } from '../src/cargo';
 import { createBufferedLogWriter } from '../src/host';
 import { stopLoopWatchdog } from '../src/loop-watchdog';
 import { pidStartedAfterAsync, processStartTimesAsync } from '../src/proc';
 import { clearShopShelfCache, readShopShelves, recordShopShelfAsync, shelfKey } from '../src/shop-shelf';
 import { startStatus } from '../src/status';
-import { runtimeTrees } from '../src/worker-release/paths';
-import { forgetPeerStatusCache, readPeerStatusesCached } from '../src/worker-release/peers';
-import { cachedReleaseFor, forgetReleaseMemory } from '../src/worker-release/revision';
+import {
+    cachedReleaseFor,
+    forgetReleaseMemory,
+    readPeerStatuses,
+    runtimeTrees,
+} from '../src/worker-release';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -25,7 +28,7 @@ afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     clearCargoCache();
     clearShopShelfCache();
-    forgetPeerStatusCache();
+    forgetReleaseMemory();
 });
 
 const tempDir = (prefix: string) => {
@@ -100,7 +103,7 @@ test('startStatus captures HostedScope.env for goal/role/release even when tick 
 
     const ac = new AbortController();
     const status = executionContext.run({ signal: ac.signal, log: ctxLog }, () =>
-        startStatus(sess, 'rs-sdk-demo.fly.dev', undefined, undefined, { dir }),
+        startStatus(sess, 'rs-sdk-demo.fly.dev', undefined, undefined, { dir, env: currentHostedScope()?.env }),
     );
     try {
         const file = join(dir, `${name}.json`);
@@ -140,25 +143,25 @@ test('createBufferedLogWriter batches async log writes in order and flushes sync
     expect(readFileSync(file, 'utf8')).toBe('line-1\nline-2\nline-3\n');
 });
 
-test('readPeerStatusesCached and cachedReleaseFor respect TTL memoization and clear on forget', () => {
+test('readPeerStatuses and cachedReleaseFor respect TTL memoization and clear on forgetReleaseMemory', () => {
     const root = tempDir('release-ttl-');
     const statusDir = join(root, '.practice', 'live', 'status');
     mkdirSync(statusDir, { recursive: true });
     writeFileSync(join(statusDir, 'Alpha.json'), JSON.stringify({ name: 'Alpha', at: 1000 }));
 
     const t0 = 10_000;
-    const first = readPeerStatusesCached(root, 3_000, t0);
+    const first = readPeerStatuses(root, { ttlMs: 3_000, now: t0 });
     expect(first.map(r => r.row.name)).toEqual(['Alpha']);
 
     writeFileSync(join(statusDir, 'Beta.json'), JSON.stringify({ name: 'Beta', at: 1001 }));
     // Within TTL: returns cached scan without re-reading directory.
-    expect(readPeerStatusesCached(root, 3_000, t0 + 1_000).map(r => r.row.name)).toEqual(['Alpha']);
+    expect(readPeerStatuses(root, { ttlMs: 3_000, now: t0 + 1_000 }).map(r => r.row.name)).toEqual(['Alpha']);
     // After TTL: picks up Beta.
-    expect(readPeerStatusesCached(root, 3_000, t0 + 3_500).map(r => r.row.name).sort()).toEqual(['Alpha', 'Beta']);
+    expect(readPeerStatuses(root, { ttlMs: 3_000, now: t0 + 3_500 }).map(r => r.row.name).sort()).toEqual(['Alpha', 'Beta']);
 
-    forgetPeerStatusCache();
+    forgetReleaseMemory();
     writeFileSync(join(statusDir, 'Gamma.json'), JSON.stringify({ name: 'Gamma', at: 1002 }));
-    expect(readPeerStatusesCached(root, 3_000, t0 + 3_600).map(r => r.row.name).sort()).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(readPeerStatuses(root, { ttlMs: 3_000, now: t0 + 3_600 }).map(r => r.row.name).sort()).toEqual(['Alpha', 'Beta', 'Gamma']);
 
     // Verify cachedReleaseFor TTL skips re-statting within ttlMs and refreshes after ttlMs on a lightweight fixture.
     for (const dir of [...runtimeTrees, 'scripts', 'packages/practice/src', 'packages/core/src']) {

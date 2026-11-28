@@ -57,11 +57,16 @@ function releaseStamp(base: string, files: readonly string[]): string {
     return hash.digest('hex');
 }
 const releaseByEntries = new Map<string, { files: string[]; stamp: string; value: string; verifiedAt: number }>();
+const forgetHooks: Array<() => void> = [];
+export const onForgetReleaseMemory = (hook: () => void) => { forgetHooks.push(hook); };
 // Group login must keep reading packets while it checks each actor. Reuse parsed release closures only while
 // their files and folders retain their stamps; every network admission still checks the current stamps and peers.
 // The same record is kept on disk (.practice/cache/release/), so a new process answers from the stamps alone, with no
 // parse, while no release file or folder changed. The stamp check is the in-memory one.
-export const forgetReleaseMemory = () => releaseByEntries.clear();
+export const forgetReleaseMemory = () => {
+    releaseByEntries.clear();
+    for (const hook of forgetHooks) hook();
+};
 const releaseCacheFile = (base: string, key: string) => join(base, '.practice', 'cache', 'release', createHash('sha256').update(key).digest('hex').slice(0, 32) + '.json');
 const releaseKey = (entries: readonly string[], base: string) => {
     const fullEntries = entries.length ? [...entries, ...workerLaunchers] : launchEntries;

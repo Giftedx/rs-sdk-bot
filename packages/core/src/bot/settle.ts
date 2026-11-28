@@ -22,7 +22,7 @@ import { currentHostedScope } from './host-scope';
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
 // Exceeds one SWARM_CLAIM_PUSH_MS (20 s) release push while staying inside the 30 s exit backstop.
-export const CLOSE_TIMEOUT_MS = 25_000;
+const CLOSE_TIMEOUT_MS = 25_000;
 
 export async function finish(sessions: Session[], ok: boolean, detail: FinishDetail, opts: Pick<SettlementOptions, 'logout'> = {}): Promise<never> {
     const hosted = currentHostedScope();

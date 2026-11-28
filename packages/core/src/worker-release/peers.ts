@@ -6,16 +6,16 @@ import { lifecycleRootForRead, liveRoot, statusReadDirs } from '../practice-path
 import { commandLine, laterProcessHolds, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
 import { listAttemptsSince, readAttemptReceiptById, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../session-lifecycle';
 import { root, type ReleaseMemo } from './paths';
-import { cachedReleaseFor, releaseEntries } from './revision';
+import { cachedReleaseFor, onForgetReleaseMemory, releaseEntries } from './revision';
 
-export const POOL_RELEASE_CACHE_TTL_MS = 3_000;
+const POOL_RELEASE_CACHE_TTL_MS = 3_000;
 const peerStatusCache = new Map<string, { at: number; rows: { dir: string; row: any }[] }>();
 const standingCache = new Map<string, { mtimeMs: number; size: number; accounts: Set<string> }>();
 
-export function forgetPeerStatusCache(): void {
+onForgetReleaseMemory(() => {
     peerStatusCache.clear();
     standingCache.clear();
-}
+});
 
 function attemptTimestampFloor(attemptId: string): number {
     const raw = Number(attemptId.slice(0, 13));
@@ -131,7 +131,7 @@ export async function assertLiveWorkerReleaseAsync(
     const statusTtlMs = opts.statusTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
     const memo: ReleaseMemo = new Map();
     const pin = assertWorkerRelease(env, base, memo, { ttlMs: releaseTtlMs, now });
-    const statuses = readPeerStatusesCached(base, statusTtlMs, now).map(s => s.row);
+    const statuses = readPeerStatuses(base, { ttlMs: statusTtlMs, now }).map(s => s.row);
     const owners = standingAccounts(base);
     const alive = opts.alive ?? pidAlive;
     const candidatePids = new Set<number>();
@@ -167,7 +167,13 @@ export async function assertLiveWorkerReleaseAsync(
     assertCompatibleWorkers(pin, server, statuses, now, closed, row => standingPeer(row, owners), current);
 }
 // The status rows the release gate reads: the live directory first, then the legacy one; one row per account file.
-export function readPeerStatuses(base = root): { dir: string; row: any }[] {
+export function readPeerStatuses(base = root, opts: { ttlMs?: number; now?: number } = {}): { dir: string; row: any }[] {
+    const ttlMs = opts.ttlMs ?? 0;
+    const now = opts.now ?? Date.now();
+    if (ttlMs > 0) {
+        const hit = peerStatusCache.get(base);
+        if (hit && now - hit.at < ttlMs) return hit.rows;
+    }
     const out: { dir: string; row: any }[] = [], seenEntries = new Set<string>();
     let foundStatusDir = false;
     try {
@@ -184,16 +190,8 @@ export function readPeerStatuses(base = root): { dir: string; row: any }[] {
         }
         if (!foundStatusDir) throw Error('missing status directories');
     } catch { throw Error('no worker progress: release peer state unknown; unreadable status evidence'); }
+    if (ttlMs > 0) peerStatusCache.set(base, { at: now, rows: out });
     return out;
-}
-/** Short-TTL memoized peer status scan for multi-bot pools so burst logins do not re-read all status files synchronously. */
-export function readPeerStatusesCached(base = root, ttlMs = POOL_RELEASE_CACHE_TTL_MS, now = Date.now()): { dir: string; row: any }[] {
-    if (ttlMs <= 0) return readPeerStatuses(base);
-    const hit = peerStatusCache.get(base);
-    if (hit && now - hit.at < ttlMs) return hit.rows;
-    const rows = readPeerStatuses(base);
-    peerStatusCache.set(base, { at: now, rows });
-    return rows;
 }
 const peerClosed = (server: string, base: string) => (row: any) =>
     closedSessionRow(row, server, { root: typeof row?.name === 'string' ? resolveLifecycleRoot(row.name, server, base) : lifecycleRootForRead(server, base) });

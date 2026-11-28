@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { settle } from '../src/bot';
-import { CLOSE_TIMEOUT_MS } from '../src/bot/settle';
 import { fleetGitWindowAsync } from '../src/fleet-lease';
 import { acquireFleetSwarmClaimAsync, MAX_CONCURRENT_ROOT_CLAIMS, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { startInProcessSession } from '../src/inprocess';
@@ -39,7 +38,6 @@ async function withRepos(run: (a: string, b: string) => Promise<void>) {
 }
 
 test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel without convoy while serializing same account', async () => {
-    expect(CLOSE_TIMEOUT_MS).toBe(25_000);
     await withRepos(async (a) => {
         let ticks = 0;
         let maxGapMs = 0;

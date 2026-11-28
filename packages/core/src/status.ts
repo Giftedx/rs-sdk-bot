@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createCoalescedAtomicWriter, renameRetry, writeAtomicFile, type CoalescedAtomicWriter } from './atomic-file';
 export { renameRetry };
-import { currentHostedScope } from './bot/host-scope';
 import { isLocalServer } from './localserver';
 import { NAMES } from './names';
 import type { BankObservation } from './session-types';
@@ -66,8 +65,8 @@ function equipmentStatus(raw: unknown) {
 }
 
 let roleMap: Map<string, string> | undefined;
-export function roleOf(name: string, env: Readonly<Record<string, string | undefined>> | undefined = currentHostedScope()?.env ?? process.env): string {
-    if (env?.BOT_ROLE) return env.BOT_ROLE;
+export function roleOf(name: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+    if (env.BOT_ROLE) return env.BOT_ROLE;
     if (!roleMap) {
         roleMap = new Map();
         for (const [role, list] of Object.entries(NAMES)) {
@@ -193,7 +192,7 @@ function recordInputs(s: { tick(): number; onTick(cb: () => void): () => void; s
     };
 }
 
-export function startStatus(s: { name: string; client?: unknown; sdk: { getState(): any }; onTick(cb: () => void): () => void; tick(): number; bankObservation?(): BankObservation | null; progression?:{decision():any;method?():string|null;binding?():{boundMethod:string|null;source:string|null;consumer:unknown}} }, server: string, ledgerCounts?: () => Record<string, number>, timeline?: () => string, opts: { dir?: string; lifecycleRoot?: string; tickStats?: () => LedgerLiveSnapshot | null } = {}) {
+export function startStatus(s: { name: string; client?: unknown; sdk: { getState(): any }; onTick(cb: () => void): () => void; tick(): number; bankObservation?(): BankObservation | null; progression?:{decision():any;method?():string|null;binding?():{boundMethod:string|null;source:string|null;consumer:unknown}} }, server: string, ledgerCounts?: () => Record<string, number>, timeline?: () => string, opts: { dir?: string; lifecycleRoot?: string; tickStats?: () => LedgerLiveSnapshot | null; env?: Readonly<Record<string, string | undefined>> } = {}) {
     captureMilestones();
     const key = s.name.toLowerCase(), lines = emptyLines(perBot.get(key)?.attributed ?? false);
     perBot.set(key, lines);
@@ -303,7 +302,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         bot[method] = wrapped;
         restoredBotMethods.push(() => { if (bot[method] === wrapped) bot[method] = original; });
     }
-    const hostedEnv = currentHostedScope()?.env;
+    const hostedEnv = opts.env;
     const readEnv = (k: string): string | undefined => hostedEnv?.[k] ?? process.env[k];
     const localServer = isLocalServer(server);
     const asyncWriter: CoalescedAtomicWriter | null = localServer ? null : createCoalescedAtomicWriter(file);
@@ -314,7 +313,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         observeBank();
         const p = st?.player;
         const hp = (st?.skills ?? []).find((k: any) => k.name === 'Hitpoints');
-        const envNow = hostedEnv ?? currentHostedScope()?.env ?? process.env;
+        const envNow = hostedEnv ?? process.env;
         const doc = {
             name: s.name, server, role: roleOf(s.name, envNow), goal: readEnv('BOT_GOAL') ?? process.argv[1]?.split(/[\\/]/).pop() ?? '',
             phase: lines.line, result: lines.result, at: Date.now(), started, tick: s.tick(), workRevision: readEnv('WORKER_RELEASE') ?? null, workEntry: readEnv('WORKER_ENTRY') || null,
