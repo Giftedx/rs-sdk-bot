@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795893483606-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftsinker",
+  "to": "wandwaver",
+  "item": "Herb",
+  "count": 2,
+  "itemId": 209,
+  "start": 1795893483606,
+  "end": 1795894383606,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
