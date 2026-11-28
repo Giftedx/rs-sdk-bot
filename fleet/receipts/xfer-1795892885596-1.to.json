@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892885596-1",
  "account": "trousersnake",
  "partner": "billionaire",
@@ -10,8 +10,22 @@
  "item": "Herb",
  "requested": 1,
  "claim": "0b5ba369-0fe3-45b4-a291-79779dc0a6aa",
- "count": 0,
- "ok": false,
- "at": 1795893025442,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795893075040,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795893074300
+ },
+ "logout": {
+  "attemptId": "1795893025450-0000024392-0000000001",
+  "at": 1795893075032,
+  "sha256": "c16eb3c2bb224384ff8c411817e2dceac11c3bd5a343b1364f64acf9d6ff2a53"
+ },
+ "screen": true
 }
