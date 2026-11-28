@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1795891567784-1",
+ "account": "shaftsinker",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "0831dd96-4313-4e33-8c2b-5ae07e6b7e3b",
+ "count": 0,
+ "ok": false,
+ "at": 1795891865895,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 2,
+  "at": 1795891865165
+ },
+ "logout": {
+  "attemptId": "1795891847502-0000022916-0000000001",
+  "at": 1795891865887,
+  "sha256": "e4dc7e17859f5f7b246b3f4c39671e1c6d634d93383348c869d7f240c2df9024"
+ },
+ "screen": false
+}

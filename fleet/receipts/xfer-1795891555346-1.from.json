@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795891555346-1",
+ "account": "wandwaver",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 1,
+ "claim": "306f705a-86da-45cc-9bf9-d0a009d92866",
+ "count": 0,
+ "ok": false,
+ "at": 1795891809268,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Prayer potion(4)",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Water rune",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Rope",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}
