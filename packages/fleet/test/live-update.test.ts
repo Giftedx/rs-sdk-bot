@@ -287,8 +287,8 @@ describe('fleet live-update facade', () => {
         expect(reloadSrc).toContain('timeout: LIVE_UPDATE_GIT_TIMEOUT_MS');
 
         const agentSrc = readFileSync(join(import.meta.dir, '..', 'src', 'fleet-agent.ts'), 'utf8');
-        expect(agentSrc).toContain('spawnSyncTimed');
-        expect(agentSrc).toContain('timeout: AGENT_SUBPROCESS_TIMEOUT_MS');
+        expect(agentSrc).toContain('runAgentSubprocess');
+        expect(agentSrc).toContain('AGENT_SUBPROCESS_TIMEOUT_MS');
     });
 
     test('pauses on active live-update, coordinator, and swarm stop files without mutating checkout', async () => {

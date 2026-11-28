@@ -45,6 +45,11 @@ function findAccountChain(state: any, account: string): any | undefined {
     return undefined;
 }
 
+function isRecoveryActiveJob(activeJob: any): boolean {
+    if (!activeJob || typeof activeJob !== 'object') return false;
+    return typeof activeJob.demandId === 'string' && activeJob.demandId.trim().replace(/\\/g, '/') === RECOVERY_SCRIPT;
+}
+
 function scriptFromRecoverySpec(spec: any): string | undefined {
     return typeof spec?.script === 'string' && /^scripts\/[A-Za-z0-9_/-]+\.ts$/.test(spec.script) ? spec.script : undefined;
 }
@@ -68,7 +73,8 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         || !spec.repairs?.some((p: any) => same(p.account, r.account) && p.endedAt === r.endedAt)) throw Error('recovery task authorization missing');
     const taskOwner = json(join(runDir, 'owner.json'));
     if (taskOwner.runId !== r.runId || taskOwner.pid !== record.pid || !matches(taskOwner.pid, r.runId)) throw Error('recovery task owner changed');
-    const requestLease = json(join(base, '.practice/swarm-repair.json.lease'));
+    const slotLeasePath = join(base, '.practice', 'swarm-repair-slots', `${r.account.toLowerCase()}.json.lease`);
+    const requestLease = json(existsSync(slotLeasePath) ? slotLeasePath : join(base, '.practice/swarm-repair.json.lease'));
     if (requestLease.pid !== taskOwner.pid || requestLease.runId !== r.runId || requestLease.nonce !== r.nonce) throw Error('recovery request lease changed');
     const end = Object.entries(json(join(base, '.practice/swarm-deaths.json'))).find(([a]) => same(a, r.account))?.[1] as any;
     const completed = successfulEnd(end?.reason ?? '');
@@ -80,7 +86,7 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
     if (brainState) {
         for (const [k, row] of Object.entries(brainState.accounts as Record<string, any>)) {
             if (!same(k, r.account) && !same(row?.account, r.account)) continue;
-            if (row?.role === 'main' || row?.role === 'specialist' || row?.activeJob != null) throw Error('recovery assignment is active or reserved');
+            if (row?.role === 'main' || row?.role === 'specialist' || (row?.activeJob != null && !isRecoveryActiveJob(row.activeJob))) throw Error('recovery assignment is active or reserved');
         }
     }
     let missionRevision: string | undefined;

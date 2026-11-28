@@ -833,3 +833,57 @@ test('a permit accepts every end that the recovery controller recovers',()=>{
  deaths.Rod={...deaths.Rod,reason:'paused by owner'};f.put('.practice/swarm-deaths.json',deaths);
  expect(()=>issueRecoveryPermit(f.request,f.base,f.options)).toThrow('exact failure changed');
 });
+
+test('recovery activeJob in fleet-state does not self-sabotage permit issuance or consumption',()=>{
+ const f=fixture();
+ try{
+  const liveFile='.practice/live/fleet-state.json';
+  f.put(liveFile,{
+   schemaVersion:1,emittedAt:now,side:'local',server:f.request.server,maxBots:17,
+   accounts:{rod:{account:'Rod',status:'running',lifecycle:'running',activeJob:{activityId:RECOVERY_SCRIPT,demandId:RECOVERY_SCRIPT,startedAt:now-1000}}},
+   activeChains:{},idleReasons:{},goals:[],campaigns:[],missions:[],pendingTransfers:[],quarantinedDefects:[],
+  });
+  expect(()=>issueRecoveryPermit(f.request,f.base,f.options)).not.toThrow();
+  bindRecoveryChild(f.request,process.pid,f.base,f.options);
+  expect(()=>consumeRecoveryConnection(f.request,f.base,f.options)).not.toThrow();
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
+test('pre-connection fleet-stale child refusal classifies cleanly without ENOENT and releases the account lease',()=>{
+ const f=fixture();
+ try{
+  issueRecoveryPermit(f.request,f.base,f.options);
+  bindRecoveryChild(f.request,process.pid,f.base,f.options);
+  const paths=recoveryPermitPaths(f.request,f.base);
+  const diag='RECOVERY_HELD '+JSON.stringify({
+   schema:'session-recovery-diagnostic/1',state:'held',phase:'permit-consumption',
+   reason:'fleet-stale',authorizesConnection:false,producerReceipt:false,
+  });
+  mkdirSync(dirname(paths.input),{recursive:true});
+  writeFileSync(join(dirname(paths.input),'worker.err'),diag+'\n');
+  expect(existsSync(paths.used)).toBe(false);
+  expect(existsSync(paths.lease)).toBe(true);
+  expect(()=>finishRecoveryPermit(f.request,1,f.base,f.options)).toThrow('recovery fleet ownership unresolved: stale');
+  expect(existsSync(paths.lease)).toBe(false);
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
+test('releaseExpiredRecoveryLease retires an expired pre-connection lease with dead child and no new producer attempt',()=>{
+ const f=fixture();
+ f.request.server='rs-sdk-demo.fly.dev';
+ try{
+  const liveLifecycle=join(f.base,'.practice','live','session-lifecycle');
+  const prior=beginSessionAttempt({account:'Rod',server:f.request.server},{root:liveLifecycle,now:()=>now-50_000,
+   owner:{pid:2147483647,coordinatorRunId:null,workerRelease:runner,script:'scripts/old.ts',role:'supply',participants:null}});
+  prior.record('ready');
+  issueRecoveryPermit(f.request,f.base,f.options);
+  bindRecoveryChild(f.request,2147483647,f.base,f.options);
+  const paths=recoveryPermitPaths(f.request,f.base);
+  expect(existsSync(paths.used)).toBe(false);
+  expect(existsSync(paths.lease)).toBe(true);
+  const res=releaseExpiredRecoveryLease('Rod',f.base,{...f.options,now:()=>now+RECOVERY_BINDING_MS+180_000,childAlive:()=>false});
+  expect(res.schema).toBe('session-recovery-release/1');
+  expect(res.basis).toBe('not-connected');
+  expect(existsSync(paths.lease)).toBe(false);
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});

@@ -24,6 +24,7 @@ import {
 import { PVP_DEATH_SCHEMA, type PvpDeath } from '../../core/src/pvp-deaths';
 import { readShopShelves } from '../../core/src/shop-shelf';
 import { domainOf, readLatestAttemptReceipt, readLogoutProof, type AttemptReceipt, type LogoutProof } from '../../core/src/session-lifecycle';
+import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { readJsonStatCached } from './json-cache';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import type { World } from '../../core/src/world';
@@ -343,6 +344,13 @@ export function classifyAccountLifecycle(input: AccountLifecycleInput): AccountL
     return 'idle';
 }
 
+function isRecoveryStatusRow(status: any): boolean {
+    if (!status || typeof status !== 'object') return false;
+    if (typeof status.role === 'string' && status.role.trim().toLowerCase() === 'recovery') return true;
+    if (typeof status.goal === 'string' && status.goal.trim().replace(/\\/g, '/') === RECOVERY_SCRIPT) return true;
+    return false;
+}
+
 function loadStatusMap(dirs: readonly string[], server: string, now: number): Map<string, any> {
     const out = new Map<string, any>();
     for (const dir of dirs) {
@@ -351,7 +359,7 @@ function loadStatusMap(dirs: readonly string[], server: string, now: number): Ma
         try { files = readdirSync(dir); } catch { continue; }
         for (const f of files) {
             if (!f.endsWith('.json')) continue;
-            const raw = safeReadJson<any>(join(dir, f));
+            const raw = readJsonStatCached<any>(join(dir, f));
             if (!raw || typeof raw !== 'object' || raw.practice === true) continue;
             if (typeof raw.name !== 'string' || !ACCOUNT_NAME_RE.test(raw.name)) continue;
             if (typeof raw.server !== 'string' || raw.server.toLowerCase() !== server) continue;
@@ -528,6 +536,8 @@ interface OrdersReceiptsCacheEntry {
     // pending), or an open order ends (it lapses, or an unsettled one fails).
     readonly nextOrderChangeAt: number;
     readonly activeOrders: readonly TransferOrder[];
+    readonly inTradeAccounts: readonly string[];
+    readonly activeFileStamps: readonly { readonly path: string; readonly mtimeMs: number; readonly size: number }[];
     readonly settledTransferByAccount: ReadonlyMap<string, number>;
     readonly transferEvents: readonly TransferEvent[];
 }
@@ -643,6 +653,7 @@ function readOrdersAndReceipts(
     const cacheKey = `${resolve(fleetDir)}|${server}`;
     const totalFiles = ordSig.count + recSig.count;
 
+    const nowWall = Date.now();
     if (totalFiles > 100) {
         const cached = ordersReceiptsCache.get(cacheKey);
         if (
@@ -652,18 +663,31 @@ function readOrdersAndReceipts(
             && cached.receiptsCount === recSig.count
             && cached.receiptsDirMtime === recSig.mtimeMs
             && (cached.nextOrderChangeAt === Number.POSITIVE_INFINITY || now < cached.nextOrderChangeAt)
-            && cached.activeOrders.length === 0
+            && (
+                cached.activeOrders.length === 0
+                || (
+                    nowWall - ordSig.mtimeMs > 1000
+                    && nowWall - recSig.mtimeMs > 1000
+                    && cached.activeFileStamps.every((s) => {
+                        try {
+                            const st = statSync(s.path);
+                            return nowWall - st.mtimeMs > 1000 && st.mtimeMs === s.mtimeMs && st.size === s.size;
+                        } catch {
+                            return false;
+                        }
+                    })
+                )
+            )
         ) {
             return {
-                activeOrders: [],
-                inTradeAccounts: new Set<string>(),
+                activeOrders: [...cached.activeOrders],
+                inTradeAccounts: new Set<string>(cached.inTradeAccounts),
                 settledTransferByAccount: new Map(cached.settledTransferByAccount),
                 transferEvents: cached.transferEvents,
             };
         }
     }
 
-    const nowWall = Date.now();
     const dirCache = getDirOrderCache(resolve(fleetDir));
     const relevantOrders: Order[] = [];
     const relevantOrderIds = new Set<string>();
@@ -835,6 +859,15 @@ function readOrdersAndReceipts(
     }
 
     if (totalFiles > 100) {
+        const activeFileStamps: { path: string; mtimeMs: number; size: number }[] = [];
+        for (const f of activeOrderFiles) {
+            const p = join(ordersDir, f);
+            try { const st = statSync(p); activeFileStamps.push({ path: p, mtimeMs: st.mtimeMs, size: st.size }); } catch { /* ignore */ }
+        }
+        for (const f of activeReceiptFiles) {
+            const p = join(receiptsDir, f);
+            try { const st = statSync(p); activeFileStamps.push({ path: p, mtimeMs: st.mtimeMs, size: st.size }); } catch { /* ignore */ }
+        }
         ordersReceiptsCache.set(cacheKey, {
             ordersCount: ordSig.count,
             ordersDirMtime: ordSig.mtimeMs,
@@ -842,6 +875,8 @@ function readOrdersAndReceipts(
             receiptsDirMtime: recSig.mtimeMs,
             nextOrderChangeAt,
             activeOrders,
+            inTradeAccounts: [...inTradeAccounts],
+            activeFileStamps,
             settledTransferByAccount,
             transferEvents,
         });
@@ -1185,6 +1220,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
         } else if (
             status
             && !status.result
+            && !isRecoveryStatusRow(status)
             && Number.isFinite(status.at)
             && now - status.at >= 0
             && now - status.at < maxStatusAgeMs

@@ -4,7 +4,7 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync,cpSync,existsSync,readFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkPages,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,run,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {publicView} from './publish-relay';
 
 // A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
@@ -401,5 +401,42 @@ test('verifyStaticBundle flags secret account leaks in secondary static scripts 
   const leak=verifyStaticBundle(bundle,'Haggis');
   expect(leak.ok).toBe(false);
   expect(leak.leaks).toContain('map-shell.js');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('clearStaleGitIndexLock removes stale or empty index.lock in repos and worktrees only when no git process is active',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'dash-index-lock-'));
+ try{
+  // Regular .git directory with 0-byte lock.
+  const repo=join(dir,'repo');
+  mkdirSync(join(repo,'.git'),{recursive:true});
+  const repoLock=join(repo,'.git','index.lock');
+  writeFileSync(repoLock,'');
+  expect(resolveGitDir(repo)).toBe(join(repo,'.git'));
+  // Active git process protects even an empty lock.
+  expect(clearStaleGitIndexLock(repo,{isGitRunning:()=>true,log:()=>{}})).toBe(false);
+  expect(existsSync(repoLock)).toBe(true);
+  // Idle git clears 0-byte lock with warning.
+  const logs:string[]=[];
+  expect(clearStaleGitIndexLock(repo,{isGitRunning:()=>false,log:l=>logs.push(l)})).toBe(true);
+  expect(existsSync(repoLock)).toBe(false);
+  expect(logs[0]).toContain('removed stale git index.lock');
+
+  // Worktree .git file pointing to gitdir with fresh vs stale non-empty lock.
+  const wt=join(dir,'data');
+  const wtGit=join(repo,'.git','worktrees','data');
+  mkdirSync(wt,{recursive:true});
+  mkdirSync(wtGit,{recursive:true});
+  writeFileSync(join(wt,'.git'),`gitdir: ${wtGit}\n`);
+  expect(resolveGitDir(wt)).toBe(wtGit);
+  const wtLock=join(wtGit,'index.lock');
+  writeFileSync(wtLock,'DIRC');
+  const now=Date.now();
+  // Fresh non-empty lock stays intact.
+  expect(clearStaleGitIndexLock(wt,{now,isGitRunning:()=>false,log:()=>{}})).toBe(false);
+  expect(existsSync(wtLock)).toBe(true);
+  // Lock older than STALE_INDEX_LOCK_MS is removed when idle.
+  expect(clearStaleGitIndexLock(wt,{now:now+STALE_INDEX_LOCK_MS+1000,isGitRunning:()=>false,log:()=>{}})).toBe(true);
+  expect(existsSync(wtLock)).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

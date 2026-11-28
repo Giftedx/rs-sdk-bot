@@ -12,7 +12,7 @@ import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { reloadDue, respawnDaemon } from '../../core/src/live-reload';
 import { BIDS_FILE, MARKET_CACHE_MS, MARKET_FILE } from '../../core/src/market-cache';
 import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '../../core/src/practice-paths';
-import { pidStartedAfter, spawnSyncTimed } from '../../core/src/proc';
+import { pidStartedAfter } from '../../core/src/proc';
 import { lastResult } from '../../core/src/run-child';
 import { capabilityRevision } from '../../core/src/worker-release';
 import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
@@ -26,7 +26,97 @@ import { askWorkersToLogOut } from './worker-stop';
 
 const root = repoRoot;
 export const AGENT_SUBPROCESS_TIMEOUT_MS = 180_000;
+export const LOCAL_ORDER_POLL_MS = 5_000;
 const CYCLE = Number(process.env.CYCLE ?? 10) * 60_000, LEAD = Number(process.env.LEAD ?? 15) * 60_000;
+
+function killSubprocessTree(pid: number): void {
+    if (process.platform === 'win32') {
+        try {
+            Bun.spawnSync(['taskkill', '/PID', String(pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true, timeout: 5_000 });
+        } catch { /* gone */ }
+    } else {
+        try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
+    }
+}
+
+export async function runAgentSubprocess(
+    cmd: string[],
+    cwd: string,
+    env: Record<string, string | undefined>,
+    timeoutMs = AGENT_SUBPROCESS_TIMEOUT_MS,
+): Promise<{ stdout: string; stderr: string; exitCode: number | null; timedOut: boolean }> {
+    const p = Bun.spawn(cmd, {
+        cwd,
+        env,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        windowsHide: true,
+        detached: process.platform !== 'win32',
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>(done => {
+        timer = setTimeout(() => {
+            killSubprocessTree(p.pid);
+            done(null);
+        }, timeoutMs);
+    });
+    const res = await Promise.race([
+        Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]),
+        deadline,
+    ]);
+    if (timer) clearTimeout(timer);
+    if (!res) {
+        return { stdout: '', stderr: `subprocess timed out after ${Math.round(timeoutMs / 1000)}s`, exitCode: null, timedOut: true };
+    }
+    return { stdout: res[0], stderr: res[1], exitCode: res[2], timedOut: false };
+}
+
+export function ordersDirFingerprint(dir: string): string {
+    const ordersDir = join(dir, 'orders');
+    if (!existsSync(ordersDir)) return '0:0:';
+    try {
+        const dirStat = statSync(ordersDir);
+        const names = readdirSync(ordersDir).filter(f => f.endsWith('.json'));
+        let newest = '';
+        let maxMtime = dirStat.mtimeMs;
+        for (const name of names) {
+            if (name > newest) newest = name;
+        }
+        if (newest) {
+            try {
+                const st = statSync(join(ordersDir, newest));
+                if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs;
+            } catch { /* file may have been removed */ }
+        }
+        return `${names.length}:${Math.round(maxMtime)}:${newest}`;
+    } catch {
+        return '0:0:';
+    }
+}
+
+export async function waitForNextAgentPass(o: {
+    dir: string;
+    maxWaitMs: number;
+    pollMs?: number;
+    initialFingerprint?: string;
+    shouldWake?: () => boolean;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+}): Promise<'order' | 'wake' | 'timeout'> {
+    const pollMs = Math.max(10, o.pollMs ?? LOCAL_ORDER_POLL_MS);
+    const sleep = o.sleep ?? (ms => Bun.sleep(ms));
+    const now = o.now ?? Date.now;
+    const start = now();
+    const baseFp = o.initialFingerprint ?? ordersDirFingerprint(o.dir);
+    for (;;) {
+        if (o.shouldWake?.()) return 'wake';
+        const remaining = o.maxWaitMs - (now() - start);
+        if (remaining <= 0) return 'timeout';
+        await sleep(Math.min(pollMs, remaining));
+        if (o.shouldWake?.()) return 'wake';
+        if (ordersDirFingerprint(o.dir) !== baseFp) return 'order';
+    }
+}
 type ExpiredOrderStamp = { mtimeMs: number; size: number; end: number };
 const expiredOrderCache = new Map<string, ExpiredOrderStamp>();
 const activeOrderCache = new Map<string, { mtimeMs: number; size: number; value: unknown }>();
@@ -526,20 +616,25 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
     }, 2_000).unref();
     if (!once) saveLaunch(join(base, controllerNamed('fleet-agent').launch), []);
     const infraBreaker = new InfraCircuitBreaker({ stateFile: join(liveRoot(base), 'infra-circuit-breaker.json') });
-    const sync = () => {
-        const p = spawnSyncTimed([process.execPath, '--smol', 'scripts/fleet-sync.ts'], {
-            cwd: base,
-            windowsHide: true,
-            env: leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
-            stdout: 'pipe',
-            stderr: 'pipe',
-            timeout: AGENT_SUBPROCESS_TIMEOUT_MS,
-        });
-        const combined = `${p.stdout.toString()}${p.stderr.toString()}`;
-        recordAgentInfraResult(infraBreaker, combined, p.exitCode);
-        log(`FLEET_AGENT sync ${syncResult(combined, p.exitCode)} at ${new Date().toISOString()}`);
+    let syncInFlight: Promise<void> | null = null;
+    const sync = async () => {
+        if (syncInFlight) return syncInFlight;
+        syncInFlight = (async () => {
+            const p = await runAgentSubprocess(
+                [process.execPath, '--smol', 'scripts/fleet-sync.ts'],
+                base,
+                leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
+                AGENT_SUBPROCESS_TIMEOUT_MS,
+            );
+            const combined = `${p.stdout}${p.stderr}`;
+            recordAgentInfraResult(infraBreaker, combined, p.exitCode);
+            log(`FLEET_AGENT sync ${syncResult(combined, p.exitCode)} at ${new Date().toISOString()}`);
+        })().finally(() => { syncInFlight = null; });
+        return syncInFlight;
     };
     const startedAt = Date.now();
+    let lastFullSyncAt = 0;
+    let wakeRequested = false;
     let marketRefresh: ReturnType<typeof spawn> | null = null;
     for (;;) {
         // While a signal stop waits for the trades, the agent starts nothing, and it does not update or respawn itself.
@@ -557,34 +652,37 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             await Bun.sleep(Math.min(CYCLE, Math.max(5_000, infraGate.waitMs)));
             continue;
         }
-        const update = spawnSyncTimed([process.execPath, '--smol', 'packages/fleet/src/live-update.ts'], {
-            cwd: base,
-            windowsHide: true,
-            env: leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
-            stdout: 'pipe',
-            stderr: 'pipe',
-            timeout: AGENT_SUBPROCESS_TIMEOUT_MS,
-        });
-        const updateOut = `${update.stdout.toString()}${update.stderr.toString()}`;
-        const updateLine = lastResult(updateOut);
-        if (update.exitCode !== 0) recordAgentInfraResult(infraBreaker, updateOut, update.exitCode);
-        if (!/ live-update (?:none|off|paused)/.test(updateLine)) log(`FLEET_AGENT ${updateLine} at ${new Date().toISOString()}`);
-        if (!renewLease(lock)) continue;
-        if (!once && !marketRefresh && marketStale(base)) {
-            marketRefresh = spawn(process.execPath, ['--smol', join(base, 'scripts', 'market-cache.ts')], { cwd: base, env: leanBunEnv(process.env), windowsHide: true, stdio: 'ignore' });
-            marketRefresh.on('exit', () => { marketRefresh = null; });
-            marketRefresh.on('error', () => { marketRefresh = null; });
+        const syncIntervalMs = running.size > 0 ? 60_000 : CYCLE;
+        const dueFullSync = once || lastFullSyncAt === 0 || Date.now() - lastFullSyncAt >= syncIntervalMs;
+        if (dueFullSync) {
+            const update = await runAgentSubprocess(
+                [process.execPath, '--smol', 'packages/fleet/src/live-update.ts'],
+                base,
+                leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
+                AGENT_SUBPROCESS_TIMEOUT_MS,
+            );
+            const updateOut = `${update.stdout}${update.stderr}`;
+            const updateLine = lastResult(updateOut);
+            if (update.exitCode !== 0) recordAgentInfraResult(infraBreaker, updateOut, update.exitCode);
+            if (!/ live-update (?:none|off|paused)/.test(updateLine)) log(`FLEET_AGENT ${updateLine} at ${new Date().toISOString()}`);
+            if (!renewLease(lock)) continue;
+            if (!once && !marketRefresh && marketStale(base)) {
+                marketRefresh = spawn(process.execPath, ['--smol', join(base, 'scripts', 'market-cache.ts')], { cwd: base, env: leanBunEnv(process.env), windowsHide: true, stdio: 'ignore' });
+                marketRefresh.on('exit', () => { marketRefresh = null; });
+                marketRefresh.on('error', () => { marketRefresh = null; });
+            }
+            if (!once && !running.size && reloadDue(base, 'fleet-agent', startedAt)) {
+                release();
+                // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
+                process.env[AGENT_LOG_DIRECT] = '1';
+                const pid = respawnDaemon(base, [join(base, 'scripts', 'fleet-agent.ts')], logFile);
+                log(`FLEET_AGENT reload after a live update: successor pid ${pid}`);
+                process.exit(0);
+            }
+            await sync();
+            lastFullSyncAt = Date.now();
+            if (!renewLease(lock)) continue;
         }
-        if (!once && !running.size && reloadDue(base, 'fleet-agent', startedAt)) {
-            release();
-            // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
-            process.env[AGENT_LOG_DIRECT] = '1';
-            const pid = respawnDaemon(base, [join(base, 'scripts', 'fleet-agent.ts')], logFile);
-            log(`FLEET_AGENT reload after a live update: successor pid ${pid}`);
-            process.exit(0);
-        }
-        sync();
-        if (!renewLease(lock)) continue;
         const dir = FLEET_DIR(), now = Date.now(), side = mySide(), owners = loadOwners();
         const { orders, receipts } = readActiveOrdersAndReceipts(dir, now, runningOrders);
         const handJobs = readAgentJobs();
@@ -626,8 +724,9 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             runningOrders.set(accountKey, t.order.id);
             askedToStop.delete(accountKey);
             endAsked.delete(accountKey);
-            log(`FLEET_AGENT start ${t.account} order ${t.order.id}`);
             const tradeStartedAt = Date.now();
+            const orderStartToDispatchMs = Math.max(0, tradeStartedAt - t.order.start);
+            log(`FLEET_AGENT start ${t.account} order ${t.order.id} orderStartToDispatchMs=${orderStartToDispatchMs}`);
             try {
                 const p = Bun.spawn([process.execPath, '--smol', TRADE_SCRIPT, t.account, 'fleet-trade', t.order.id], {
                     cwd: base, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: leanBunEnv(tradeEnvironment(dir)),
@@ -653,7 +752,8 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
                         runningOrders.delete(accountKey);
                         // The stop file of an early end served this run only.
                         if (endAsked.delete(accountKey)) clearSwarmStop(tradeStopFile(base, t.account));
-                        if (renewLease(lock)) sync();
+                        wakeRequested = true;
+                        if (renewLease(lock)) void sync();
                     }
                 })();
             } catch (err) {
@@ -664,8 +764,16 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         }
         if (once && !running.size) break;
         const soon = orders.some(o => o.end > now && o.start - now < LEAD && (sideOf(o.from, owners) === side || sideOf(o.to, owners) === side));
-        Bun.gc(true);
-        await Bun.sleep(soon || running.size ? 60_000 : CYCLE);
+        const maxWaitMs = soon || running.size ? 60_000 : CYCLE;
+        wakeRequested = false;
+        const wakeReason = await waitForNextAgentPass({
+            dir,
+            maxWaitMs,
+            pollMs: LOCAL_ORDER_POLL_MS,
+            initialFingerprint: ordersDirFingerprint(dir),
+            shouldWake: () => stopping || wakeRequested,
+        });
+        if (wakeReason === 'order') log(`FLEET_AGENT wake: local orders changed at ${new Date().toISOString()}`);
     }
 }
 

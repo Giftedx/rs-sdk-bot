@@ -16,7 +16,7 @@ export type PendingUpdate = { at: number; target: string; files: string[]; other
 
 // A drain that waits this long on a swarm run asks that run to log out (swarm.ts drainStopAccounts). Most capped runs
 // end within it; a run near its cap, a chain step or a long quest otherwise holds every new start for an hour or more.
-export const DRAIN_STOP_MS = 20 * 60_000;
+export const DRAIN_STOP_MS = 5 * 60_000;
 // The stop-file text of that request. The supervisor ends such a job as release-paused (supervise.ts), so the swarm
 // starts it again on the new code, and the swarm removes the file once the run has ended.
 export const DRAIN_STOP_TEXT = 'swarm stopped for a live update drain';

@@ -149,3 +149,68 @@ test('the actual default remote launcher still refuses without a lease or child'
  expect(f.results()[0].result).toMatchObject({changed:false,sessionRecovered:false});expect(f.results()[0].result.reason).toContain('no lease issued');
  expect(existsSync(join(f.base,'.practice/coordinator/session-recovery/accounts/rod/lease.json'))).toBe(false);
 });
+
+test('bounded concurrent recovery dispatch runs multiple accounts in parallel via slot paths and flags leaseReleased',async()=>{
+ const base=mkdtempSync(join(tmpdir(),'recovery-dispatch-conc-'));
+ const slotsDir=join(base,'.practice/swarm-repair-slots');
+ mkdirSync(slotsDir,{recursive:true});
+ mkdirSync(join(base,'.practice/coordinator'),{recursive:true});
+ const makeReq=(account:string,nonce:string)=>({
+  schema:'session-recovery/1',kind:'session-recovery',account,server,runId:`run-${nonce}`,nonce,endedAt:100,source:'a'.repeat(64),
+  qualification:{delivery:{path:'unit-fixture-not-qualified',sha256:'0'.repeat(64)},proof:{path:'unit-fixture-not-qualified',sha256:'0'.repeat(64)}},
+ });
+ const resolvers=new Map<string,{yes:(v:unknown)=>void;no:(e:unknown)=>void}>();
+ let launches=0;
+ const controller=createRecoveryDispatch({
+  base,server,maxConcurrent:3,admit:()=>{},log:()=>{},
+  launch:(req)=>{
+   launches++;
+   const completion=new Promise((yes,no)=>{resolvers.set(req.account,{yes,no});});
+   return {child:{pid:2000+launches},completion};
+  },
+ });
+ const dispatchSlot=(account:string,nonce:string)=>{
+  const raw=JSON.stringify(makeReq(account,nonce));
+  const slotPath=join(slotsDir,`${account.toLowerCase()}.json.processing`);
+  writeFileSync(slotPath,raw);
+  return {raw,slotPath,handled:controller.handle(raw,undefined,slotPath)};
+ };
+ const a=dispatchSlot('Alpha','n1');
+ const b=dispatchSlot('Beta','n2');
+ const c=dispatchSlot('Gamma','n3');
+ expect([a.handled,b.handled,c.handled]).toEqual([true,true,true]);
+ expect(launches).toBe(3);
+ expect(controller.activeList.map(x=>x.account)).toEqual(['Alpha','Beta','Gamma']);
+
+ // A 4th concurrent account stays queued while 3 are active, then dispatches once a slot frees.
+ const d=dispatchSlot('Delta','n4');
+ expect(d.handled).toBe(true);
+ expect(launches).toBe(3);
+ expect(existsSync(d.slotPath)).toBe(true);
+
+ // Simulate pre-connection failure on Beta where permit exists and lease was cleanly released.
+ const betaPermit=join(base,'.practice/coordinator/session-recovery/accounts/beta/n2/permit.json');
+ mkdirSync(dirname(betaPermit),{recursive:true});
+ writeFileSync(betaPermit,'{}');
+ resolvers.get('Beta')!.no(Error('recovery fleet ownership unresolved: stale'));
+ resolvers.get('Alpha')!.yes({proof:'ok'});
+ resolvers.get('Gamma')!.yes({proof:'ok'});
+ await Promise.resolve();await Promise.resolve();
+
+ expect(controller.activeList).toEqual([]);
+ // Queued Delta now launches cleanly on the next tick.
+ expect(controller.handle(d.raw,undefined,d.slotPath)).toBe(true);
+ expect(launches).toBe(4);
+ resolvers.get('Delta')!.yes({proof:'ok'});
+ await Promise.resolve();await Promise.resolve();
+ expect(controller.activeList).toEqual([]);
+ expect(existsSync(d.slotPath)).toBe(false);
+
+ const results=readFileSync(join(base,'.practice/swarm-repair.json.results.jsonl'),'utf8').trim().split('\n').map(l=>JSON.parse(l));
+ const betaRow=results.find(r=>JSON.parse(r.raw).account==='Beta');
+ expect(betaRow?.result).toMatchObject({sessionRecovered:false,child:{cause:'recovery fleet ownership unresolved: stale',leaseReleased:true}});
+ const alphaRow=results.find(r=>JSON.parse(r.raw).account==='Alpha');
+ expect(alphaRow?.result).toMatchObject({sessionRecovered:true});
+ const deltaRow=results.find(r=>JSON.parse(r.raw).account==='Delta');
+ expect(deltaRow?.result).toMatchObject({sessionRecovered:true});
+});

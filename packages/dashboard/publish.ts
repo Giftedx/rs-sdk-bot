@@ -11,7 +11,7 @@
 // passes verifyStaticBundle, and read the Pages build of each push PAGES_CHECK_MS later (checkPages); apply the
 // commands the owner committed under commands/ on main (packages/dashboard/publish-commands.ts): the local
 // console's own actions replay into the dashboard's /api/control, the fleet actions go through the stop files.
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,cpSync,openSync,closeSync,appendFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,cpSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -84,6 +84,47 @@ async function collect(){
 }
 
 // ---------- the dashboard repository: main (code, commands), data (control.json), site (GitHub Pages) ----------
+export const STALE_INDEX_LOCK_MS = 5 * 60_000;
+export function resolveGitDir(repoDir:string):string|null{
+ const dotGit=join(repoDir,'.git');
+ if(!existsSync(dotGit))return null;
+ try{
+  const st=statSync(dotGit);
+  if(st.isDirectory())return dotGit;
+  const text=readFileSync(dotGit,'utf8');
+  const m=/^gitdir:\s*(.+)$/mi.exec(text);
+  return m?resolve(repoDir,m[1]!.trim()):null;
+ }catch{return null;}
+}
+function defaultIsGitProcessRunning():boolean{
+ try{
+  if(process.platform==='win32'){
+   const r=Bun.spawnSync(['tasklist','/FI','IMAGENAME eq git.exe','/FO','CSV','/NH'],{stdout:'pipe',stderr:'ignore',windowsHide:true,timeout:5_000});
+   if(r.exitCode!==0)return true;
+   return /git\.exe/i.test(r.stdout.toString());
+  }
+  const r=Bun.spawnSync(['pgrep','-x','git'],{stdout:'ignore',stderr:'ignore',timeout:5_000});
+  return r.exitCode===0;
+ }catch{return true;}
+}
+export function clearStaleGitIndexLock(
+ repoDir:string,
+ opts?:{now?:number;maxAgeMs?:number;isGitRunning?:()=>boolean;log?:(line:string)=>void},
+):boolean{
+ const gitDir=resolveGitDir(repoDir);
+ if(!gitDir)return false;
+ const lockPath=join(gitDir,'index.lock');
+ let st;
+ try{st=statSync(lockPath);}catch{return false;}
+ const now=opts?.now??Date.now();
+ const maxAgeMs=opts?.maxAgeMs??STALE_INDEX_LOCK_MS;
+ const ageMs=now-st.mtimeMs;
+ if(st.size>0&&ageMs<maxAgeMs)return false;
+ if((opts?.isGitRunning??defaultIsGitProcessRunning)())return false;
+ try{rmSync(lockPath,{force:true});}catch{return false;}
+ (opts?.log??log)(`PUBLISH removed stale git index.lock (${lockPath}, size=${st.size}, ageMs=${Math.round(Math.max(0,ageMs))})`);
+ return true;
+}
 const git=(cwd:string,...args:string[])=>run(['git',...args],cwd);
 async function ensureClone(){
  const main=join(DIR,'repo');
@@ -99,6 +140,7 @@ async function ensureClone(){
 }
 // Keep the private control branch at one commit so old control snapshots leave its history.
 export async function pushSingleCommit(dir:string,branch:string,message:string):Promise<string>{
+ clearStaleGitIndexLock(dir);
  await git(dir,'add','-A');
  const hasHead=(await git(dir,'rev-parse','--verify','HEAD')).ok;
  if(hasHead&&(await git(dir,'diff','--cached','--quiet')).ok)return 'unchanged';
@@ -111,6 +153,7 @@ export async function pushSingleCommit(dir:string,branch:string,message:string):
 // Keep the published tree as the parent so Git can leave its assets out of the next push.
 // Use the remote tip as the parent even after a manual Pages deploy or a failed local push.
 export async function pushPublicCommit(dir:string):Promise<string>{
+ clearStaleGitIndexLock(dir);
  const ref='refs/heads/site';
  const checked=async(...args:string[])=>{
   const result=await git(dir,...args);
@@ -140,7 +183,7 @@ export async function pushPublicCommit(dir:string):Promise<string>{
  await checked('update-ref','HEAD',commit);
  return 'pushed';
 }
-async function pullMain(main:string){const r=await git(main,'pull','--ff-only','-q','origin','main');if(!r.ok)log(`PUBLISH pull main: ${r.out.slice(0,160)}`);}
+async function pullMain(main:string){clearStaleGitIndexLock(main);const r=await git(main,'pull','--ff-only','-q','origin','main');if(!r.ok)log(`PUBLISH pull main: ${r.out.slice(0,160)}`);}
 
 // ---------- commands: files under commands/ on main; the GitHub API names the login that committed each ----------
 const COMMAND_FILE=/^[a-f0-9-]{36}\.json$/;

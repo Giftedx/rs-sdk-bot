@@ -105,6 +105,24 @@ export function failedScript(end: EndRecord): string | null {
     } catch { return null; }
 }
 
+export const RELEASE_PAUSE_BASE_MS = 15_000;
+export const RELEASE_PAUSE_MAX_MS = 60_000;
+
+export function releasePauseBackoffMs(streak: number): number {
+    const step = Math.max(1, Math.floor(streak));
+    return Math.min(RELEASE_PAUSE_MAX_MS, RELEASE_PAUSE_BASE_MS * 2 ** Math.min(step - 1, 4));
+}
+
+export function releasePauseWaitMs(
+    end: Pick<EndRecord, 'at' | 'reason'> | undefined,
+    streak: number,
+    now: number,
+): number {
+    if (!end || !/^release-paused\b/.test(end.reason) || !Number.isFinite(end.at)) return 0;
+    const wait = end.at + releasePauseBackoffMs(streak) - now;
+    return wait > 0 ? wait : 0;
+}
+
 export function startable(
     accounts: string[],
     repeat: boolean | undefined,
@@ -115,6 +133,7 @@ export function startable(
     stopped?: (a: string) => boolean,
     brainManaged?: (a: string) => boolean,
     release?: string,
+    releasePauseWait?: (a: string) => number,
 ): { start: string[]; blocked: Record<string, string> } {
     const start: string[] = [];
     const blocked: Record<string, string> = {};
@@ -131,13 +150,17 @@ export function startable(
         const newMission = !!end?.revision && !!revision && end.revision !== revision && /^done(?: after \d+ runs)?$/.test(end.reason);
         const brainSwitched = !!brainManaged?.(a) && !!end?.revision && !!revision && end.revision !== revision && !/^died\b/.test(end.reason);
         const releaseChanged = !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
+        const releaseWait = end && /^release-paused\b/.test(end.reason) ? (releasePauseWait?.(a) ?? 0) : 0;
         const resumable = !!end && (
             (/^refused\b/.test(end.reason) && !!end.revision && !!revision && end.revision !== revision)
-            || /^release-paused\b/.test(end.reason) || /^released\b/.test(end.reason)
+            || (/^release-paused\b/.test(end.reason) && releaseWait <= 0)
+            || /^released\b/.test(end.reason)
             || brainSwitched || releaseChanged
         );
         if (stopped?.(a)) blocked[a] = 'paused: stop file';
-        else if (endedForGood(end, repeat) && !newMission && !resumable) {
+        else if (releaseWait > 0) {
+            blocked[a] = `paused: worker release backoff (${Math.ceil(releaseWait / 1000)}s)`;
+        } else if (endedForGood(end, repeat) && !newMission && !resumable) {
             blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release' : `ended: ${end!.reason}`;
         } else if (statusAge(a) < 30_000) {
             let started: number | undefined;
