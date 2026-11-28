@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795883465820-1",
  "account": "sporranbulge",
  "partner": "masterbaiter",
@@ -12,6 +12,16 @@
  "claim": "66ee5db2-e468-4246-9c9b-ee6837c209f1",
  "count": 0,
  "ok": false,
- "at": 1795883915163,
- "detail": "trade claimed"
+ "at": 1795884068238,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 165,
+  "at": 1795884067504
+ },
+ "logout": {
+  "attemptId": "1795883915171-0000018944-0000000001",
+  "at": 1795884068229,
+  "sha256": "3c82a79714398e21a6e0d0ec23b7b3e7c272af8829a5253c74dab8e124166e92"
+ },
+ "screen": false
 }
