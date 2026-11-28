@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795893208140,
+ "at": 1795893251149,
  "jobs": [
   {
    "account": "Balls",
@@ -45,28 +45,6 @@
    "role": "pvp"
   },
   {
-   "account": "trousersnake",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "smithing",
-    "smelt",
-    "1500",
-    "bronze"
-   ],
-   "env": {
-    "BAR_TYPE": "bronze",
-    "MAX_MAKE": "1",
-    "ORE_RESERVE": "0",
-    "DEMAND_ID": "campaign:haggis:item:2349",
-    "BATCH_UNITS": "1",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2349",
-   "role": "army"
-  },
-  {
    "account": "dropmyload",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -74,14 +52,13 @@
     "bank-craft"
    ],
    "env": {
-    "RUNE_ALTAR": "air",
-    "DEMAND_ID": "campaign:haggis:item:556",
+    "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "27",
     "ESSENCE_TARGET": "27"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "goal:coin_fund:fleet",
    "role": "helper"
   },
   {
@@ -101,6 +78,27 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
+  },
+  {
+   "account": "sporranbulge",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fletching",
+    "arrows"
+   ],
+   "env": {
+    "MODE": "headless",
+    "SHAFT_RESERVE": "100",
+    "FEATHER_RESERVE": "100",
+    "DEMAND_ID": "campaign:haggis:item:53",
+    "BATCH_UNITS": "1590",
+    "MAX_MAKE": "1590",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:53",
+   "role": "helper"
   }
  ],
  "army": [
