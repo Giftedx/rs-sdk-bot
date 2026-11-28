@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795892862062-2",
  "account": "shaftsinker",
  "partner": "sporranbulge",
@@ -10,8 +10,22 @@
  "item": "Feather",
  "requested": 1206,
  "claim": "a711ec3f-4199-4403-939b-7a678c0f15ae",
- "count": 0,
- "ok": false,
- "at": 1795893147214,
- "detail": "trade claimed"
+ "count": 1206,
+ "ok": true,
+ "at": 1795893213034,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1206,
+  "after": 0
+ },
+ "bank": {
+  "count": 1206,
+  "at": 1795893154706
+ },
+ "logout": {
+  "attemptId": "1795893147236-0000003248-0000000001",
+  "at": 1795893213027,
+  "sha256": "353464c9b908e8a9087dde61aecf967c82532643642718de2f0efc64d9d50706"
+ },
+ "screen": true
 }
