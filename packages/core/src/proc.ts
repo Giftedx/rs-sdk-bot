@@ -126,12 +126,34 @@ export async function processInfoBatchAsync(pids: readonly number[], now = Date.
 }
 
 export async function processStartTimesAsync(pids: readonly number[]): Promise<Map<number, number> | null> {
+    const ids = [...new Set(pids.filter(p => Number.isSafeInteger(p) && p > 0))];
+    if (!ids.length) return new Map();
     if (process.platform !== 'win32') return null;
-    const batch = await processInfoBatchAsync(pids);
+    const batch = await processInfoBatchAsync(ids);
     if (!batch) return null;
     const out = new Map<number, number>();
     for (const [pid, info] of batch) if (info.createdAt !== null) out.set(pid, info.createdAt);
     return out;
+}
+
+export async function pidStartedAfterAsync(
+    pid: number,
+    savedAt: number,
+    read: typeof processStartTimesAsync = processStartTimesAsync,
+): Promise<boolean> {
+    return laterProcessHolds(pid, savedAt, await read([pid]));
+}
+
+export async function processMatchesRecentAsync(pid: number, marker: string, now = Date.now()): Promise<boolean> {
+    const hit = recentCommandLines.get(pid);
+    const line = hit && now - hit.at < PROCESS_MATCH_CACHE_MS ? hit.line : await commandLineAsync(pid);
+    if (!hit || now - hit.at >= PROCESS_MATCH_CACHE_MS) {
+        if (recentCommandLines.size > 256) {
+            for (const [k, v] of recentCommandLines) if (now - v.at >= PROCESS_MATCH_CACHE_MS) recentCommandLines.delete(k);
+        }
+        recentCommandLines.set(pid, { at: now, line });
+    }
+    return line?.includes(marker) ?? false;
 }
 
 export async function commandLineAsync(pid: number): Promise<string | null> {

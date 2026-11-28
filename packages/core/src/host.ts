@@ -23,6 +23,7 @@
 // for the bot name sees the host values, not the bot's. Scripts that call process.exit() directly stop there (the
 // rest of that script does not run), as in a real exit.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { bindHostedScope, currentHostedScope, openBot, settle } from './bot';
@@ -747,16 +748,80 @@ export function memLine(tag = ''): string {
 
 type Sink = (line: string) => void;
 
-// One bot's output sink: the dashboard status line, optional log file and host stdout line.
-function botSink(name: string, logFile: string | null, out: Sink, prefix = true): Sink {
-    return line => {
-        for (const l of line.split(/\r?\n/)) {
-            noteStatusLine(name, l);
-            if (logFile) {
-                try { appendFileSync(logFile, l + '\n'); } catch { /* the log file is optional */ }
+export interface BufferedLogWriter {
+    write(line: string): void;
+    flush(): Promise<void>;
+    flushSync(): void;
+    close(): void;
+}
+
+const logQueues = new Map<string, Promise<void>>();
+function enqueueLogAppend(logPath: string, chunk: string): Promise<void> {
+    const key = resolve(logPath).toLowerCase();
+    const prev = logQueues.get(key) ?? Promise.resolve();
+    const next = prev.then(() => appendFile(logPath, chunk)).catch(() => { /* log file is optional */ });
+    logQueues.set(key, next);
+    void next.finally(() => { if (logQueues.get(key) === next) logQueues.delete(key); });
+    return next;
+}
+
+/** Buffers per-bot log lines and flushes asynchronously on a short interval, flushing synchronously on exit/close. */
+export function createBufferedLogWriter(logPath: string, flushMs = 75): BufferedLogWriter {
+    let buffer: string[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+
+    const drainAsync = (): Promise<void> => {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (buffer.length === 0) return logQueues.get(resolve(logPath).toLowerCase()) ?? Promise.resolve();
+        const chunk = buffer.join('');
+        buffer = [];
+        return enqueueLogAppend(logPath, chunk);
+    };
+
+    const flushSync = () => {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (buffer.length === 0) return;
+        const chunk = buffer.join('');
+        buffer = [];
+        try { appendFileSync(logPath, chunk); } catch { /* log file is optional */ }
+    };
+
+    const onExit = () => { flushSync(); };
+    process.on('exit', onExit);
+
+    return {
+        write(line) {
+            if (closed) return;
+            buffer.push(line.endsWith('\n') ? line : line + '\n');
+            if (!timer) {
+                timer = setTimeout(() => { timer = null; void drainAsync(); }, flushMs);
+                (timer as { unref?(): void }).unref?.();
             }
-            out(prefix ? `[${name}] ${l}` : l);
-        }
+        },
+        flush: drainAsync,
+        flushSync,
+        close() {
+            if (closed) return;
+            closed = true;
+            flushSync();
+            process.off('exit', onExit);
+        },
+    };
+}
+
+// One bot's output sink: the dashboard status line, optional log file and host stdout line.
+function botSink(name: string, logFile: string | null, out: Sink, prefix = true): { sink: Sink; close: () => void } {
+    const writer = logFile ? createBufferedLogWriter(logFile) : null;
+    return {
+        sink: line => {
+            for (const l of line.split(/\r?\n/)) {
+                noteStatusLine(name, l);
+                writer?.write(l);
+                out(prefix ? `[${name}] ${l}` : l);
+            }
+        },
+        close: () => { writer?.close(); },
     };
 }
 
@@ -901,7 +966,7 @@ export async function runHostedBot(bot: HostedBot, opts: RunHostedBotOpts = {}):
     install(out, opts.guard ?? true);
     await shareLocIndex();
     const open = opts.open ?? openBot;
-    const baseSink = botSink(bot.name, logFile, out, opts.prefix ?? true);
+    const { sink: baseSink, close: closeLog } = botSink(bot.name, logFile, out, opts.prefix ?? true);
     const started = Date.now();
     let lastOutput = started;
     let stalled = false;
@@ -969,6 +1034,7 @@ export async function runHostedBot(bot: HostedBot, opts: RunHostedBotOpts = {}):
     } finally {
         if (watch) clearInterval(watch);
         opts.cancel?.removeEventListener('abort', onCancel);
+        closeLog();
         clearStatusLine(bot.name);
     }
 }

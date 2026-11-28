@@ -19,7 +19,8 @@ import { fleetLeaseAllowsWorker } from '../../core/src/fleet-lease';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { workerDrain } from '../../core/src/live-update-pending';
 import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
-import { leanBunEnv } from '../../core/src/lean-bun-env';
+import { hostPoolBunEnv } from '../../core/src/lean-bun-env';
+import { recordLoopPhase } from '../../core/src/loop-watchdog';
 import { parseStep } from '../../core/src/chain-step';
 import { writeAtomicFile } from '../../core/src/atomic-file';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -294,12 +295,12 @@ export interface HostPoolDeps {
 }
 
 export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Promise<{ launches: number; ends: Record<string, string> }> {
-    const { baseProcessEnv, isChainScript, runHostedBot } = await import('../../core/src/host');
+    const { baseProcessEnv, createBufferedLogWriter, isChainScript, runHostedBot } = await import('../../core/src/host');
     const root = deps.root ?? process.cwd();
     const pollMs = deps.pollMs ?? DEFAULT_POOL_POLL_MS;
     const stallMs = deps.stallMs ?? STALL_MS;
     const runBot = deps.runBot ?? runHostedBot;
-    const assertRelease = deps.assertRelease ?? ((env, r) => { assertWorkerRelease(env, r); });
+    const assertRelease = deps.assertRelease ?? ((env, r) => { assertWorkerRelease(env, r, undefined, { ttlMs: 3_000 }); });
     const leaseAllows = deps.leaseAllows ?? fleetLeaseAllowsWorker;
     const stoppedCheck = deps.stopped ?? ((bot, r) => participantsHaveStopFile([bot], r));
     const drainStoppedCheck = deps.drainStopped ?? ((bot, r) => participantsDrainStopped([bot], r));
@@ -334,6 +335,8 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     let draining = false;
     let lastActiveAt = Date.now();
     let lastBurstAt = -Infinity;
+    let lastIdleGcAt = 0;
+    const IDLE_GC_COOLDOWN_MS = 60_000;
 
     const cancelPendingStart = (cmd: Extract<PoolCommand, { op: 'start' }>) => {
         try {
@@ -353,19 +356,20 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
         const cancel = new AbortController();
         const logPath = cmd.logPath;
         mkdirSync(dirname(logPath), { recursive: true });
-        const writeLog = (line: string) => {
-            try { appendFileSync(logPath, line.endsWith('\n') ? line : line + '\n'); } catch { /* log file is optional */ }
-        };
+        const logWriter = createBufferedLogWriter(logPath);
+        const writeLog = (line: string) => { logWriter.write(line); };
         if (cmd.header) writeLog(cmd.header);
         const botEnv: Record<string, string | undefined> = { ...baseProcessEnv(), ...(cmd.env ?? {}) };
         const maxRestarts = cmd.maxRestarts ?? 20;
         const scriptArgs = cmd.args ?? [];
+        recordLoopPhase(`pool:start:${cmd.bot}`);
 
         const task = (async () => {
             try {
                 const r = await supervise({
                     run: async () => {
                         if (botEnv.DEMO_OK === '1' && botEnv.STANDING !== '1') {
+                            recordLoopPhase(`pool:release:${cmd.bot}`);
                             try { assertRelease(botEnv, root); }
                             catch (e) {
                                 const line = `RESULT fail ${String(e)}`;
@@ -439,9 +443,14 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                 ends[cmd.bot] = 'gave-up after 0 runs';
                 log(`HOST-POOL account ${cmd.bot} error: ${String(e)}`);
             } finally {
+                logWriter.close();
                 active.delete(key);
                 lastActiveAt = Date.now();
-                try { Bun.gc(true); } catch { /* optional GC hint */ }
+                recordLoopPhase(`pool:done:${cmd.bot}`);
+                if (active.size === 0 && Date.now() - lastIdleGcAt >= IDLE_GC_COOLDOWN_MS) {
+                    lastIdleGcAt = Date.now();
+                    try { Bun.gc(false); } catch { /* optional GC hint */ }
+                }
             }
         })();
         active.set(key, { bot: cmd.bot, cancel, task });
@@ -580,7 +589,7 @@ if (import.meta.main) {
         run: async active => {
             // A standing owner job has no coordinator acceptance, so it runs the current source without the release pin.
             if(process.env.DEMO_OK==='1'&&process.env.STANDING!=='1')try{assertWorkerRelease();}catch(e){return {stdout:active.map(a=>`[${a}] RESULT fail ${String(e)}`).join('\n'),exitCode:1};}
-            const p = Bun.spawn(['bun', '--smol', 'packages/core/src/host.ts', script, ...active, '--stagger-ms', '2000', ...hostOptions(parsed, active)], { stdout: 'pipe', stderr: 'inherit', env: leanBunEnv(process.env) ,windowsHide:true});
+            const p = Bun.spawn(['bun', '--smol', 'packages/core/src/host.ts', script, ...active, '--stagger-ms', '2000', ...hostOptions(parsed, active)], { stdout: 'pipe', stderr: 'inherit', env: hostPoolBunEnv(process.env, active.length) ,windowsHide:true});
             const stdout = await keepOutput(p.stdout, keptHostLine);
             return { stdout, exitCode: await p.exited };
         },

@@ -367,7 +367,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         server,
         led.counts,
         () => led.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
-        { tickStats: () => led.snapshot() },
+        { tickStats: () => led.snapshot(), env: currentHostedScope()?.env },
     ));
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
@@ -375,7 +375,6 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         opts.onSessionEnd ? opts.onSessionEnd(s, sessionDied(born, lastLife) ? 'died' : detail)
             : finish([s], false, sessionDied(born, lastLife) ? 'died' : detail));
     if (process.env.SIM_LOCKSTEP !== '1') {
-        Bun.gc(true);
         ensureLiveGcTimer();
     }
     return s;

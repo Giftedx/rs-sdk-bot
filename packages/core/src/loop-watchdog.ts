@@ -30,7 +30,31 @@ const OFF_CMD = OFF_FILES + FILES_BYTES;
 const OFF_DUMP_PATH = OFF_CMD + CMD_BYTES;
 
 export const DEFAULT_LOOP_STALL_MS = 60_000;
+export const DEFAULT_LOOP_LAG_SAMPLE_MS = 200;
+export const LOOP_LAG_WARN_MS = 500;
+export const LOOP_LAG_SEVERE_MS = 2_000;
+export const LOOP_LAG_CRITICAL_MS = 10_000;
+export const BREADCRUMB_SEPARATOR = '\x1e';
+const MAX_BREADCRUMBS = 16;
+const WARN_COOLDOWN_MS = 1_000;
+
 export const loopStallMs = () => { const v = Number(process.env.LOOP_STALL_MS ?? DEFAULT_LOOP_STALL_MS); return Number.isFinite(v) ? v : DEFAULT_LOOP_STALL_MS; };
+export const loopLagSampleMs = () => {
+    const raw = process.env.LOOP_LAG_SAMPLE_MS;
+    if (raw === undefined || raw === '') return DEFAULT_LOOP_LAG_SAMPLE_MS;
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : DEFAULT_LOOP_LAG_SAMPLE_MS;
+};
+
+export interface LoopLagReport {
+    pid: number;
+    lagMs: number;
+    tier: 'warn' | 'severe' | 'critical';
+    rssMb: number;
+    heapMb: number;
+    lastPhase: string;
+    breadcrumbs: string[];
+}
 
 export type WatchdogOptions = {
     stallMs?: number;
@@ -38,6 +62,10 @@ export type WatchdogOptions = {
     beatMs?: number;
     // End the process on a stall (default true). A test may keep it to read the outputs.
     exit?: boolean;
+    // Event-loop lag sampler interval in ms (default 200; 0 disables).
+    lagSampleMs?: number;
+    // Optional sink for LOOP_LAG telemetry (defaults to writing LOOP_LAG JSON to stdout).
+    onLag?: (report: LoopLagReport) => void;
 };
 
 type WorkerShared = { beat: Float64Array; phaseLength: Int32Array; phase: Uint8Array };
@@ -52,6 +80,7 @@ type NativeLib = {
 type RunningState = {
     kind: 'native';
     timer: ReturnType<typeof setInterval>;
+    lagTimer: ReturnType<typeof setInterval> | null;
     files: Set<string>;
     lib: NativeLib;
     handle: unknown;
@@ -63,6 +92,7 @@ type RunningState = {
     kind: 'worker';
     worker: Worker;
     timer: ReturnType<typeof setInterval>;
+    lagTimer: ReturnType<typeof setInterval> | null;
     shared: WorkerShared;
     files: Set<string>;
 };
@@ -70,10 +100,87 @@ type RunningState = {
 let running: RunningState | null = null;
 let nativeLib: NativeLib | null | undefined;
 let lastLine = '';
+const breadcrumbs: string[] = [];
 const encoder = new TextEncoder();
 
+function sanitizePhase(label: string, maxLen = 160): string {
+    return label.replace(/[\r\n\x1e]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+/** Records a phase breadcrumb in the bounded ring buffer for LOOP_LAG and LOOP_STALL attribution. */
+export function recordLoopPhase(label: string): void {
+    const clean = sanitizePhase(label);
+    if (!clean) return;
+    if (breadcrumbs.length > 0 && breadcrumbs[breadcrumbs.length - 1] === clean) return;
+    if (breadcrumbs.length >= MAX_BREADCRUMBS) breadcrumbs.shift();
+    breadcrumbs.push(clean);
+}
+
+/** Returns the most recent phase breadcrumbs (oldest to newest). */
+export function recentLoopBreadcrumbs(limit = 8): string[] {
+    if (limit <= 0 || breadcrumbs.length === 0) return [];
+    return breadcrumbs.slice(-limit);
+}
+
+/** Clears recorded loop phase and breadcrumbs (for isolated tests). */
+export function resetLoopBreadcrumbs(): void {
+    lastLine = '';
+    breadcrumbs.length = 0;
+}
+
 // The last log line of the process: the phase a stall report names.
-export function noteLoopPhase(line: string): void { lastLine = line; }
+export function noteLoopPhase(line: string): void {
+    lastLine = line;
+    recordLoopPhase(line);
+}
+
+function encodePhasePayload(): string {
+    const cleanPhase = sanitizePhase(lastLine, 240);
+    const crumbs = recentLoopBreadcrumbs(6);
+    if (crumbs.length === 0) return cleanPhase;
+    // Keep the phase text intact and pack recent breadcrumbs after ASCII RS (0x1e) within PHASE_BYTES.
+    let kept = crumbs;
+    while (kept.length > 0) {
+        const candidate = `${cleanPhase}${BREADCRUMB_SEPARATOR}${JSON.stringify(kept)}`;
+        if (encoder.encode(candidate).length <= PHASE_BYTES) return candidate;
+        kept = kept.slice(1);
+    }
+    return cleanPhase;
+}
+
+function startLagSampler(sampleMs: number, onLag?: (report: LoopLagReport) => void): ReturnType<typeof setInterval> | null {
+    if (sampleMs <= 0) return null;
+    const emit = onLag ?? ((report: LoopLagReport) => {
+        try { process.stdout.write(`LOOP_LAG ${JSON.stringify(report)}\n`); } catch { /* stdout closed */ }
+    });
+    let expected = performance.now() + sampleMs;
+    let lastWarnAt = -Infinity;
+    const timer = setInterval(() => {
+        const now = performance.now();
+        const lagMs = Math.max(0, Math.round(now - expected));
+        expected = now + sampleMs;
+        if (lagMs < LOOP_LAG_WARN_MS) return;
+        const tier: LoopLagReport['tier'] = lagMs >= LOOP_LAG_CRITICAL_MS
+            ? 'critical'
+            : lagMs >= LOOP_LAG_SEVERE_MS
+                ? 'severe'
+                : 'warn';
+        if (tier === 'warn' && now - lastWarnAt < WARN_COOLDOWN_MS) return;
+        lastWarnAt = now;
+        const mem = process.memoryUsage();
+        emit({
+            pid: process.pid,
+            lagMs,
+            tier,
+            rssMb: Math.round(mem.rss / 1_048_576),
+            heapMb: Math.round(mem.heapUsed / 1_048_576),
+            lastPhase: sanitizePhase(lastLine, 240),
+            breadcrumbs: recentLoopBreadcrumbs(8),
+        });
+    }, sampleMs);
+    (timer as { unref?(): void }).unref?.();
+    return timer;
+}
 
 function loadNativeLib(): NativeLib | null {
     if (nativeLib !== undefined) return nativeLib;
@@ -112,11 +219,12 @@ function updateNativeBuffers(r: Extract<RunningState, { kind: 'native' }>, write
     const seq = r.stateView.getUint32(OFF_SEQ, true);
     r.stateView.setUint32(OFF_SEQ, (seq + 1) >>> 0, true);
     if (writePhase) {
-        const bytes = encoder.encode(lastLine.slice(0, PHASE_BYTES / 4));
+        const encodedPayload = encodePhasePayload();
+        const bytes = encoder.encode(encodedPayload);
         const n = Math.min(bytes.length, PHASE_BYTES);
         r.stateBuf.set(bytes.subarray(0, n), OFF_PHASE);
         r.stateView.setUint32(OFF_PHASE_LEN, n, true);
-        r.lastEncodedPhase = lastLine;
+        r.lastEncodedPhase = encodedPayload;
     }
     if (writeFiles) {
         const joined = [...r.files].join('\n');
@@ -131,18 +239,24 @@ function updateNativeBuffers(r: Extract<RunningState, { kind: 'native' }>, write
 function beatNative(r: Extract<RunningState, { kind: 'native' }>): void {
     const now = BigInt(r.lib.symbols.wd_now_ms());
     r.stateView.setBigUint64(OFF_BEAT_MS, now, true);
-    if (lastLine !== r.lastEncodedPhase) updateNativeBuffers(r, true, false);
+    const payload = encodePhasePayload();
+    if (payload !== r.lastEncodedPhase) updateNativeBuffers(r, true, false);
 }
 
 function beatWorker(shared: WorkerShared): void {
     shared.beat[0] = Date.now();
-    const bytes = encoder.encode(lastLine.slice(0, PHASE_BYTES / 4));
+    const bytes = encoder.encode(encodePhasePayload());
     const n = Math.min(bytes.length, PHASE_BYTES);
     shared.phase.set(bytes.subarray(0, n));
     Atomics.store(shared.phaseLength, 0, n);
 }
 
-function startNativeWatchdog(stallMs: number, beatMs: number, exit: boolean): Extract<RunningState, { kind: 'native' }> | null {
+function startNativeWatchdog(
+    stallMs: number,
+    beatMs: number,
+    exit: boolean,
+    lagTimer: ReturnType<typeof setInterval> | null,
+): Extract<RunningState, { kind: 'native' }> | null {
     const lib = loadNativeLib();
     if (!lib) return null;
     try {
@@ -172,6 +286,7 @@ function startNativeWatchdog(stallMs: number, beatMs: number, exit: boolean): Ex
         const r: Extract<RunningState, { kind: 'native' }> = {
             kind: 'native',
             timer: null as unknown as ReturnType<typeof setInterval>,
+            lagTimer,
             files: new Set(),
             lib,
             handle: null,
@@ -199,8 +314,10 @@ export function startLoopWatchdog(o: WatchdogOptions = {}): void {
     if (running || stallMs <= 0) return;
     const beatMs = o.beatMs ?? 1000;
     const exit = o.exit ?? true;
+    const lagSample = o.lagSampleMs ?? loopLagSampleMs();
+    const lagTimer = startLagSampler(lagSample, o.onLag);
 
-    const native = startNativeWatchdog(stallMs, beatMs, exit);
+    const native = startNativeWatchdog(stallMs, beatMs, exit, lagTimer);
     if (native) {
         running = native;
         return;
@@ -217,7 +334,7 @@ export function startLoopWatchdog(o: WatchdogOptions = {}): void {
     worker.unref?.();
     const timer = setInterval(() => beatWorker(shared), beatMs);
     (timer as { unref?(): void }).unref?.();
-    running = { kind: 'worker', worker, timer, shared, files: new Set() };
+    running = { kind: 'worker', worker, timer, lagTimer, shared, files: new Set() };
 }
 
 // A status file that the watchdog marks as stalled (status.ts startStatus adds its file and removes it on stop).
@@ -240,6 +357,7 @@ export function stopLoopWatchdog(): void {
     const r = running;
     running = null;
     clearInterval(r.timer);
+    if (r.lagTimer) clearInterval(r.lagTimer);
     if (r.kind === 'native') {
         r.lib.symbols.wd_stop(r.handle, r.statePtr);
     } else {

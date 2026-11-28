@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { settle } from '../src/bot';
 import { fleetGitWindowAsync } from '../src/fleet-lease';
-import { acquireFleetSwarmClaimAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
+import { acquireFleetSwarmClaimAsync, MAX_CONCURRENT_ROOT_CLAIMS, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { startInProcessSession } from '../src/inprocess';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
@@ -37,7 +37,7 @@ async function withRepos(run: (a: string, b: string) => Promise<void>) {
     }
 }
 
-test('concurrent acquireFleetSwarmClaimAsync and release calls keep the 25 ms event loop responsive and serialize per root', async () => {
+test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel without convoy while serializing same account', async () => {
     await withRepos(async (a) => {
         let ticks = 0;
         let maxGapMs = 0;
@@ -57,7 +57,7 @@ test('concurrent acquireFleetSwarmClaimAsync and release calls keep the 25 ms ev
                 inFlight++;
                 maxInFlight = Math.max(maxInFlight, inFlight);
                 try {
-                    await Bun.sleep(20);
+                    await Bun.sleep(40);
                     return await run(args, input);
                 } finally {
                     inFlight--;
@@ -66,18 +66,31 @@ test('concurrent acquireFleetSwarmClaimAsync and release calls keep the 25 ms ev
         };
 
         try {
-            const accounts = ['PoolOne', 'PoolTwo', 'PoolThree', 'PoolFour'];
+            const accounts = ['PoolOne', 'PoolTwo', 'PoolThree', 'PoolFour', 'PoolFive'];
             const claims = await Promise.all(accounts.map(account =>
                 acquireFleetSwarmClaimAsync(a, { account, server, side: 'local' }, { gitWindow: instrumentedWindow })));
-            expect(claims).toHaveLength(4);
-            expect(maxInFlight).toBe(1);
+            expect(claims).toHaveLength(5);
+            expect(maxInFlight).toBeGreaterThan(1);
+            expect(maxInFlight).toBeLessThanOrEqual(MAX_CONCURRENT_ROOT_CLAIMS);
 
             await Promise.all(claims.map(claim => claim.abortBeforeNetwork()));
+
+            // Same-account concurrent attempts still serialize strictly (only one succeeds, the other sees held).
+            const sameAccount = await Promise.allSettled([
+                acquireFleetSwarmClaimAsync(a, { account: 'PoolOne', server, side: 'local' }, { gitWindow: instrumentedWindow }),
+                acquireFleetSwarmClaimAsync(a, { account: 'PoolOne', server, side: 'local' }, { gitWindow: instrumentedWindow }),
+            ]);
+            const okClaims = sameAccount.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof acquireFleetSwarmClaimAsync>>> => r.status === 'fulfilled');
+            expect(okClaims).toHaveLength(1);
+            await okClaims[0]!.value.abortBeforeNetwork();
+
+            clearInterval(timer);
+            expect(ticks).toBeGreaterThanOrEqual(4);
+            expect(maxGapMs).toBeLessThan(500);
+
             for (const account of accounts) {
                 expect(readFleetAccountClaim(a, { account, server })?.phase).toBe('released');
             }
-            expect(ticks).toBeGreaterThanOrEqual(8);
-            expect(maxGapMs).toBeLessThan(500);
         } finally {
             clearInterval(timer);
         }
