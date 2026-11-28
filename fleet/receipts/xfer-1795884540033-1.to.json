@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795884540033-1",
+ "account": "shaftsinker",
+ "partner": "tacklebox",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shortbow",
+ "requested": 1,
+ "claim": "0692229c-d4ab-4b03-a6dd-fe6f494c0b04",
+ "count": 0,
+ "ok": false,
+ "at": 1795884722967,
+ "detail": "trade claimed"
+}
