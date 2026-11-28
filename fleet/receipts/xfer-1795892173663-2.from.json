@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795892173663-2",
+ "account": "billionaire",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 354,
+ "claim": "9513ae64-72db-4ac0-a02d-c6ceddecbff2",
+ "count": 354,
+ "ok": true,
+ "at": 1795892605061,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 354,
+  "after": 0
+ },
+ "bank": {
+  "count": 354,
+  "at": 1795892595141
+ },
+ "logout": {
+  "attemptId": "1795892587685-0000019064-0000000001",
+  "at": 1795892605053,
+  "sha256": "bfc953e5bc31a3b43b664b518ada2892409996556af73892109533ab0dd7748f"
+ },
+ "screen": true
+}

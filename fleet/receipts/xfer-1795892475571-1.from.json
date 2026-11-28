@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795892475571-1",
+ "account": "shaftsinker",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ring of dueling(8)",
+ "requested": 1,
+ "claim": "9abb95ef-9ceb-4d42-b73b-4e9a5dfbd407",
+ "count": 0,
+ "ok": false,
+ "at": 1795892605701,
+ "detail": "trade claimed"
+}
