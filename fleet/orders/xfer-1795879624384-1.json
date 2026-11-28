@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795879624384-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sporranbulge",
+  "to": "hocuspokeus",
+  "item": "Cowhide",
+  "count": 165,
+  "itemId": 1739,
+  "start": 1795879624384,
+  "end": 1795880524384,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
