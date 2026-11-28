@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795903720941-1",
+ "account": "yewfirst",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 2,
+ "claim": "2d765e22-2bab-4459-8fb2-7c40231c7a03",
+ "count": 0,
+ "ok": false,
+ "at": 1795903889876,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 17,
+   "count": 0
+  }
+ ]
+}
