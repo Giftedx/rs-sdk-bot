@@ -5,6 +5,6 @@
  "account": "sporranbulge",
  "partner": "hocuspokeus",
  "server": "rs-sdk-demo.fly.dev",
- "at": 1795879834247,
+ "at": 1795880304999,
  "detail": "Error: fleet trade claim authority unavailable or changed: spawn git ETIMEDOUT"
 }

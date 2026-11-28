@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795879624384-1",
+ "role": "to",
+ "account": "hocuspokeus",
+ "partner": "sporranbulge",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795880316368,
+ "detail": "Error: fleet trade claim authority unavailable or changed: spawn git ETIMEDOUT"
+}

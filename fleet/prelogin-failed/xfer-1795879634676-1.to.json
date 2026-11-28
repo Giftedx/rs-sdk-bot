@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795879634676-1",
+ "role": "to",
+ "account": "pocketrocket",
+ "partner": "fingerblastr",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795880307899,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
