@@ -419,6 +419,7 @@ export function startLedger(
     let shownWords: string | null = null, shownTicks = 0;
     let curWindowTicks = 0, maxWindowTicks = 0;
     let curWindowKind: 'bank' | 'shop' | 'window' | null = null;
+    let lastAtX = NaN, lastAtZ = NaN, lastAtStr = 'undefined,undefined';
     const off = s.onTick(() => {
         readSnap(cur);
         const tick = s.tick();
@@ -453,10 +454,17 @@ export function startLedger(
             : tick <= stunUntil ? 'stun' : 'idle';
         const explicitPhase = ledgerPhaseOf(s);
         const fallbackPhase = opts.phase?.() ?? null;
+        let at: string;
+        if (cur.hasPlayer) {
+            if (cur.x === lastAtX && cur.z === lastAtZ) at = lastAtStr;
+            else { lastAtX = cur.x; lastAtZ = cur.z; at = lastAtStr = `${cur.x},${cur.z}`; }
+        } else {
+            at = 'undefined,undefined';
+        }
         const row: TickRow = {
             tick,
             kind,
-            at: cur.hasPlayer ? `${cur.x},${cur.z}` : 'undefined,undefined',
+            at,
             ...(kind === 'idle' ? { why: idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) } : kind === 'dialog' ? { dialogTicks: shownTicks } : {}),
         };
         tally.add(row);

@@ -29,7 +29,7 @@ import { bindHostedScope, currentHostedScope, openBot, settle } from './bot';
 import { parseStep, runChainSteps, type Step } from './chain-step';
 import type { Session } from './inprocess';
 import { hasStopFile } from './practice-paths';
-import { noteStatusLine } from './status';
+import { clearStatusLine, noteStatusLine } from './status';
 import { shareLocIndex } from './loc-index-share';
 import { workerExecution } from './worker-execution';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
@@ -861,6 +861,7 @@ async function runInstance(inst: Instance): Promise<{ code: number; result: stri
     const code = await inst.done;
     registry.delete(inst.id);
     inst.sessions.length = 0;
+    inst.openings.clear();
     return { code, result: inst.result };
 }
 
@@ -968,6 +969,7 @@ export async function runHostedBot(bot: HostedBot, opts: RunHostedBotOpts = {}):
     } finally {
         if (watch) clearInterval(watch);
         opts.cancel?.removeEventListener('abort', onCancel);
+        clearStatusLine(bot.name);
     }
 }
 

@@ -1,23 +1,20 @@
-// The watchdog thread of loop-watchdog.ts. It runs while the main loop is blocked: it reads the main loop's last beat
-// from shared memory, and after `stallMs` with no beat it reports the stall and ends the process.
-import { readFileSync, writeSync } from 'node:fs';
+// Event-loop stall reporter for loop-watchdog.ts. Runs either as a Worker thread (non-Windows / fallback)
+// or as a one-shot `--report <dumpFile>` subprocess invoked only if the native watchdog thread detects a stall.
+import { readFileSync, rmSync, writeSync } from 'node:fs';
 import { basename } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
 
 type Start = { kind: 'start'; beat: Float64Array; phaseLength: Int32Array; phase: Uint8Array; stallMs: number; beatMs: number; exit: boolean; pid: number };
 type Files = { kind: 'files'; files: string[] };
-declare const self: { onmessage: ((e: MessageEvent<Start | Files>) => void) | null };
+declare const self: { onmessage?: ((e: MessageEvent<Start | Files>) => void) | null };
 
-let files: string[] = [];
-const decoder = new TextDecoder();
-
-function report(m: Start, blockedMs: number): void {
-    const n = Atomics.load(m.phaseLength, 0), phase = decoder.decode(m.phase.slice(0, n)).replace(/\s+/g, ' ').trim();
+export function reportStall(pid: number, blockedMs: number, rawPhase: string, files: readonly string[]): void {
+    const phase = rawPhase.replace(/\s+/g, ' ').trim();
     const result = `fail stalled: event loop blocked for ${Math.round(blockedMs / 1000)} s; last log line: ${phase || '-'}`;
     // supervise.ts reads the bare RESULT line; supervise-host.ts reads one `[account] RESULT` line for each hosted
     // account (keptHostLine), named here by the account's status file.
     const hosted = files.map(f => `[${basename(f, '.json')}] RESULT ${result}\n`).join('');
-    try { writeSync(1, `LOOP_STALL ${JSON.stringify({ pid: m.pid, blockedMs: Math.round(blockedMs), phase })}\nRESULT ${result}\n${hosted}`); } catch { /* stdout closed */ }
+    try { writeSync(1, `LOOP_STALL ${JSON.stringify({ pid, blockedMs: Math.round(blockedMs), phase })}\nRESULT ${result}\n${hosted}`); } catch { /* stdout closed */ }
     for (const file of files) {
         try {
             const doc = JSON.parse(readFileSync(file, 'utf8'));
@@ -29,16 +26,45 @@ function report(m: Start, blockedMs: number): void {
     }
 }
 
-self.onmessage = e => {
-    const m = e.data;
-    if (m.kind === 'files') { files = m.files; return; }
-    let reported = false;
-    setInterval(() => {
-        const blocked = Date.now() - m.beat[0]!;
-        if (reported || blocked < m.stallMs) return;
-        reported = true;
-        report(m, blocked);
-        // A blocked main loop cannot run an exit handler: the process is ended from here.
-        if (m.exit) process.kill(m.pid, 'SIGKILL');
-    }, Math.max(50, Math.min(m.beatMs, 1000)));
-};
+const reportIdx = typeof process !== 'undefined' && Array.isArray(process.argv) ? process.argv.indexOf('--report') : -1;
+if (reportIdx >= 0 && process.argv[reportIdx + 1]) {
+    const dumpPath = process.argv[reportIdx + 1]!;
+    try {
+        const raw = readFileSync(dumpPath);
+        const firstNl = raw.indexOf(10);
+        if (firstNl > 0) {
+            const [pidStr, blockedStr, phaseLenStr] = raw.subarray(0, firstNl).toString('utf8').trim().split(' ');
+            const pid = Number(pidStr) || process.ppid;
+            const blockedMs = Number(blockedStr) || 0;
+            const phaseLen = Math.max(0, Math.min(1024, Number(phaseLenStr) || 0));
+            const phaseStart = firstNl + 1;
+            const phaseEnd = Math.min(raw.length, phaseStart + phaseLen);
+            const phase = raw.subarray(phaseStart, phaseEnd).toString('utf8');
+            const filesStart = Math.min(raw.length, phaseEnd + 1);
+            const filesText = raw.subarray(filesStart).toString('utf8');
+            const files = filesText ? filesText.split('\n').map(s => s.trim()).filter(Boolean) : [];
+            reportStall(pid, blockedMs, phase, files);
+        }
+    } finally {
+        try { rmSync(dumpPath, { force: true }); } catch { /* ignore */ }
+    }
+    process.exit(0);
+} else if (typeof self !== 'undefined') {
+    let files: string[] = [];
+    const decoder = new TextDecoder();
+    self.onmessage = e => {
+        const m = e.data;
+        if (m.kind === 'files') { files = m.files; return; }
+        let reported = false;
+        setInterval(() => {
+            const blocked = Date.now() - m.beat[0]!;
+            if (reported || blocked < m.stallMs) return;
+            reported = true;
+            const n = Atomics.load(m.phaseLength, 0);
+            const phase = decoder.decode(m.phase.slice(0, n));
+            reportStall(m.pid, blocked, phase, files);
+            // A blocked main loop cannot run an exit handler: the process is ended from here.
+            if (m.exit) process.kill(m.pid, 'SIGKILL');
+        }, Math.max(50, Math.min(m.beatMs, 1000)));
+    };
+}

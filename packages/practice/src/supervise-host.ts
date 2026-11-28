@@ -18,7 +18,7 @@ import { assertWorkerRelease, isWorkerReleaseHold } from '../../core/src/worker-
 import { fleetLeaseAllowsWorker } from '../../core/src/fleet-lease';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { workerDrain } from '../../core/src/live-update-pending';
-import { baseProcessEnv, isChainScript, runHostedBot, type HostedBot, type RunHostedBotOpts } from '../../core/src/host';
+import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { parseStep } from '../../core/src/chain-step';
 import { writeAtomicFile } from '../../core/src/atomic-file';
@@ -294,6 +294,7 @@ export interface HostPoolDeps {
 }
 
 export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Promise<{ launches: number; ends: Record<string, string> }> {
+    const { baseProcessEnv, isChainScript, runHostedBot } = await import('../../core/src/host');
     const root = deps.root ?? process.cwd();
     const pollMs = deps.pollMs ?? DEFAULT_POOL_POLL_MS;
     const stallMs = deps.stallMs ?? STALL_MS;

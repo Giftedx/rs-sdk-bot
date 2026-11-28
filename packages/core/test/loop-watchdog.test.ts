@@ -43,3 +43,26 @@ test('a loop that blocks for less than the stall bound is left alone', async () 
     expect(r.code).toBe(0);
     expect(r.status.result).toBe('');
 }, 60_000);
+
+test('worker fallback mode reports a blocked loop identically to the native watchdog', async () => {
+    const r = await run('WorkerFallback', { STALL_MS: '1500', BLOCK_MS: '30000', LOOP_WATCHDOG_MODE: 'worker' });
+    expect(r.out).toContain('READY');
+    expect(r.out).not.toContain('UNBLOCKED');
+    expect(r.out).toMatch(/^RESULT fail stalled: event loop blocked for \d+ s; last log line: WALK fixture phase before the block$/m);
+    expect(r.code).not.toBe(0);
+    expect(r.status.result).toStartWith('fail stalled');
+}, 60_000);
+
+test('startLoopWatchdog and stopLoopWatchdog start, watch, and stop cleanly without lingering', async () => {
+    const { startLoopWatchdog, stopLoopWatchdog, watchStatusFile, noteLoopPhase } = await import('../src/loop-watchdog');
+    startLoopWatchdog({ stallMs: 60_000, beatMs: 50, exit: false });
+    noteLoopPhase('phase-1');
+    const unwatch = watchStatusFile(join(dir, 'noop.json'));
+    await Bun.sleep(80);
+    unwatch();
+    stopLoopWatchdog();
+    // Restarting after stop must also succeed cleanly.
+    startLoopWatchdog({ stallMs: 60_000, beatMs: 50, exit: false });
+    await Bun.sleep(60);
+    stopLoopWatchdog();
+});
