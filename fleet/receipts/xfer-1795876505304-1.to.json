@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795876505304-1",
+ "account": "pocketpool",
+ "partner": "oreelse",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Chisel",
+ "requested": 1,
+ "claim": "d5b7536a-bf0a-4c93-9c6c-c557fc9df261",
+ "count": 1,
+ "ok": true,
+ "at": 1795876944147,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795876943405
+ },
+ "logout": {
+  "attemptId": "1795876902427-0000021096-0000000001",
+  "at": 1795876944124,
+  "sha256": "3e50821bcc054ff32003df2f8b44ce718927beec2a0a7f3aecd155e866c14443"
+ },
+ "screen": true
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795876505304-1",
  "account": "oreelse",
  "partner": "pocketpool",
@@ -10,8 +10,22 @@
  "item": "Chisel",
  "requested": 1,
  "claim": "b245e871-925f-45a0-8f11-43d68960ecdd",
- "count": 0,
- "ok": false,
- "at": 1795876743641,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795876942134,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795876891000
+ },
+ "logout": {
+  "attemptId": "1795876743992-0000009912-0000000001",
+  "at": 1795876942125,
+  "sha256": "a44c60c9d33ba493c99b6bf47a85d51d34010517632b745d821734bdce81e1a2"
+ },
+ "screen": true
 }
