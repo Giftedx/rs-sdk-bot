@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795892800054,
+ "at": 1795892844547,
  "jobs": [
   {
    "account": "Balls",
@@ -61,26 +61,6 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
-  },
-  {
-   "account": "sporranbulge",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fletching",
-    "shafts"
-   ],
-   "env": {
-    "MODE": "shafts",
-    "CAP": "4560",
-    "TARGET_COUNT": "456",
-    "PRODUCT_TARGET": "1690",
-    "MAX_MAKE": "25",
-    "STALL_TICKS": "150"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:53",
-   "role": "helper"
   }
  ],
  "army": [
