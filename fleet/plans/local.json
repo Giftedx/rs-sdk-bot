@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795878814499,
+ "at": 1795878917047,
  "jobs": [
   {
    "account": "Balls",
@@ -59,6 +59,25 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "helper",
+   "resources": [
+    "lumbridge-fly-fish"
+   ]
+  },
+  {
+   "account": "wandwaver",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "fishcook"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
    "resources": [
     "lumbridge-fly-fish"
    ]

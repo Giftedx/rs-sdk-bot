@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795878217625-1",
  "account": "masterbaiter",
  "partner": "moneyshot",
@@ -10,15 +10,37 @@
  "item": "Rune platelegs",
  "requested": 1,
  "claim": "5e290cce-5ab2-438e-b909-0d41b9514a93",
- "count": 0,
- "ok": false,
- "at": 1795878821759,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1795878915266,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Law rune",
    "requested": 24,
-   "count": 0
+   "count": 24,
+   "inventory": {
+    "before": 0,
+    "after": 24
+   },
+   "bank": {
+    "count": 24,
+    "at": 1795878914508
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795878914102
+ },
+ "logout": {
+  "attemptId": "1795878821767-0000017324-0000000001",
+  "at": 1795878915258,
+  "sha256": "d71b2984e178156a06e8991464ac0581299101ca9146e6083dd3c69db9fe739a"
+ },
+ "screen": true
 }
