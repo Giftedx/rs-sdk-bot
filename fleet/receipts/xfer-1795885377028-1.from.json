@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795885377028-1",
+ "account": "knightrider",
+ "partner": "billionaire",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Hammer",
+ "requested": 1,
+ "claim": "c28812db-52e0-44e4-8758-3050b66381a4",
+ "count": 0,
+ "ok": false,
+ "at": 1795885472600,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Iron bar",
+   "requested": 3,
+   "count": 0
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795885187288-1",
  "account": "sporranbulge",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Arrow shaft",
  "requested": 475,
  "claim": "4a27de1c-c738-4fe7-a266-9b98483510c7",
- "count": 0,
- "ok": false,
- "at": 1795885306130,
- "detail": "trade claimed"
+ "count": 475,
+ "ok": true,
+ "at": 1795885458578,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 475,
+  "after": 0
+ },
+ "bank": {
+  "count": 475,
+  "at": 1795885407450
+ },
+ "logout": {
+  "attemptId": "1795885306154-0000007252-0000000001",
+  "at": 1795885458570,
+  "sha256": "711b0360323fa13d4e56142823eef4c202fb5da942105d522d3fa7c7eab381e9"
+ },
+ "screen": true
 }
