@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795895899526,
+ "at": 1795896387251,
  "jobs": [
   {
    "account": "Balls",
@@ -86,29 +86,6 @@
    "repeat": false,
    "goal": "campaign:haggis:item:892",
    "role": "army"
-  },
-  {
-   "account": "woodenstaff",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "inventory",
-    "identify:guam_leaf"
-   ],
-   "env": {
-    "MAX_MAKE": "63",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "TRAIN_SKILL": "Herblore",
-    "TARGET_LEVEL": "45",
-    "TARGET_COUNT": "63",
-    "STALL_TICKS": "150",
-    "ORDER_MODE": "level"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:101",
-   "role": "auto"
   }
  ],
  "army": [

@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1795895470947-1",
+ "account": "trousersnake",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Irit leaf",
+ "requested": 2,
+ "claim": "ed57113d-2dc7-4693-bbf2-207080cf4948",
+ "count": 0,
+ "ok": false,
+ "at": 1795896377928,
+ "detail": "Error: order window ended before work",
+ "logout": {
+  "attemptId": "1795896368554-0000001672-0000000001",
+  "at": 1795896377707,
+  "sha256": "3cd964c437aa20ed05e062da9c7441a72f0f72d82d38c69df6b307130318b9a2"
+ },
+ "screen": false
+}
