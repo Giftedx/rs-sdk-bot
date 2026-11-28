@@ -8,7 +8,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
-import { holdSessionPrayer } from '../../../core/src/prayer-guard/hold';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { objIdByDebugName, questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';

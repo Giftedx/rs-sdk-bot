@@ -16,7 +16,7 @@ for(const worker of ['collect-wool','gather-yews'])test(`${worker} cancels cargo
         const player={worldX:wool?3092:2727,worldZ:wool?3243:3492,level:0,lifeId:1,respawnCount:0};
         const state=()=>({player,inventory,bank:{isOpen:open,items:[]}});
         const session={name:'fixture',tick:()=>tick,ended:new Promise(()=>{}),onTick:()=>()=>{},
-            sdk:{getState:state,getSkill:()=>({level:10}),getSkillXp:()=>0,getInventory:()=>inventory},
+            sdk:{getState:state,getSkill:(name)=>({level:name==='Woodcutting'?60:10}),getSkillXp:()=>0,getInventory:()=>inventory},
             bot:{openBank:async()=>{open=true;return{success:true};},
                 depositItem:async(target)=>{const pattern=typeof target==='string'?new RegExp(target,'i'):target instanceof RegExp?target:new RegExp('^'+target.name+'$','i');for(let i=inventory.length-1;i>=0;i--)if(pattern.test(inventory[i].name))inventory.splice(i,1);return{success:true};},
                 closeBank:async()=>{closes++;open=false;},closeInterface:async()=>{closes++;open=false;}}};

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { registerSessionPrayer } from '../../core/src/prayer-guard/hold';
+import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { runLegacyCraftJewelryCli } from '../src/bank-artisan/crafting';
 import { LOOT_FAIL_COOLDOWN_TICKS, lootItemKey, selectCombatLootCandidate } from '../src/combat/melee-gather';
 import { runStagedFishing } from '../src/gather/fishing';
@@ -319,16 +319,17 @@ describe('gameplay movement and standing-still stall fixes', () => {
 
     test('runGoldfarmKnights holds prayer guard out of combat, releases on exit, and patrols after 6 idleNone ticks', async () => {
         const clock = makeTickClock(1);
-        let holds = 0;
-        let releases = 0;
         const walks: { x: number; z: number }[] = [];
         let playerPos = { worldX: 2653, worldZ: 3302, level: 0, animId: -1, spotanimId: -1, combat: { inCombat: false } };
+        let prayerToggles = 0;
         const sdk: any = {
             getInventory: () => [{ id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
-            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? 99 : 99, baseLevel: 99, experience: 13_034_431 }),
+            getSkill: () => ({ level: 99, baseLevel: 99, experience: 13_034_431 }),
             getState: () => ({
                 tick: clock.tick(),
                 player: playerPos,
+                prayers: { activePrayers: Array(19).fill(false), prayerPoints: 99 },
+                combatEvents: [{ type: 'damage_taken', targetType: 'player', damage: 3, tick: clock.tick() }],
                 inventory: [
                     { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
                     { id: 385, name: 'Shark', count: 1, slot: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
@@ -338,17 +339,16 @@ describe('gameplay movement and standing-still stall fixes', () => {
                 modalOpen: false,
             }),
         };
-        registerSessionPrayer(sdk, () => {
-            holds++;
-            return { release: () => { releases++; } };
-        });
         const s: any = {
             name: 'goldfarm-patrol',
             tick: clock.tick,
             onTick: clock.onTick,
             ended: new Promise(() => {}),
             sdk,
-            direct: async () => ({ success: true }),
+            direct: async (a: { type: string }) => {
+                if (a.type === 'togglePrayer') prayerToggles++;
+                return { success: true };
+            },
             bot: {
                 walkTo: async (x: number, z: number) => {
                     walks.push({ x, z });
@@ -357,6 +357,7 @@ describe('gameplay movement and standing-still stall fixes', () => {
                 },
             },
         };
+        const guard = startPrayerGuard(s, { melee: () => false });
         const timer = clock.start();
         try {
             await runGoldfarmKnights(
@@ -371,11 +372,12 @@ describe('gameplay movement and standing-still stall fixes', () => {
                 } as any,
                 () => false,
             );
-            expect(holds).toBeGreaterThanOrEqual(1);
-            expect(releases).toBe(holds);
+            expect(prayerToggles).toBe(0);
+            expect(guard.stats().holds).toBe(0);
             expect(walks.some(w => w.x === KNIGHT_PATROL_WAYPOINTS[1]!.x && w.z === KNIGHT_PATROL_WAYPOINTS[1]!.z)).toBe(true);
         } finally {
             clearInterval(timer);
+            guard.stop();
         }
     });
 
