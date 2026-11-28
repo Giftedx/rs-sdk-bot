@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795886127408-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "shaftsinker",
+  "item": "Fire rune",
+  "count": 55,
+  "itemId": 554,
+  "start": 1795886127408,
+  "end": 1795887027408,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
