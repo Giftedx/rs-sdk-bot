@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795903910535,
+ "at": 1795903964680,
  "jobs": [
   {
    "account": "Balls",
@@ -45,18 +45,18 @@
    "role": "pvp"
   },
   {
-   "account": "coincock",
+   "account": "chaosinpants",
    "script": "scripts/ranged-train.ts",
    "args": [],
    "env": {
     "TRAIN_SKILL": "Ranged",
     "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:coincock",
+    "DEMAND_ID": "goal:pk_army:chaosinpants",
     "BATCH_UNITS": "250"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:coincock",
+   "goal": "goal:pk_army:chaosinpants",
    "role": "auto"
   },
   {
@@ -76,6 +76,24 @@
    "role": "army"
   },
   {
+   "account": "coincock",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "2619",
+    "3332",
+    "0",
+    "--or=3185,3436,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "ardougne"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "auto"
+  },
+  {
    "account": "meatntwoveg",
    "script": "scripts/aio-logistics.ts",
    "args": [
@@ -91,21 +109,6 @@
    },
    "enabled": true,
    "repeat": false,
-   "role": "auto"
-  },
-  {
-   "account": "chaosinpants",
-   "script": "scripts/ranged-train.ts",
-   "args": [],
-   "env": {
-    "TRAIN_SKILL": "Ranged",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:chaosinpants",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:chaosinpants",
    "role": "auto"
   }
  ],
