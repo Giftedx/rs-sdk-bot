@@ -162,8 +162,8 @@ export function startMapBuild() {
     setTimeout(buildMap, 100);
 }
 
-// The bots folder holds every practice bot ever made, so a bot.env is read once and then again only in the scan's slice.
-const accountScan = folderScan(botsDir, { cycle: 20, listMs: 0 }), accountLive = new Map<string, boolean>();
+// The bots folder holds thousands of practice bot dirs, so track only live accounts in memory and let the watcher pick up new dirs.
+const accountScan = folderScan(botsDir, { cycle: 120, listMs: 120_000 }), accountLive = new Set<string>();
 let accountsCache = { at: 0, names: [] as string[] };
 export function liveAccounts(): string[] {
     if (Date.now() - accountsCache.at < 30_000) return accountsCache.names;
@@ -171,10 +171,15 @@ export function liveAccounts(): string[] {
     for (const n of gone) accountLive.delete(n);
     for (const n of check) {
         if (n === '_template') continue;
-        try { accountLive.set(n, /SERVER=rs-sdk-demo/.test(readFileSync(join(botsDir, n, 'bot.env'), 'utf8'))); }
-        catch { if (existsSync(join(botsDir, n))) accountScan.retry(n); else accountLive.delete(n); }
+        try {
+            if (/SERVER=rs-sdk-demo/.test(readFileSync(join(botsDir, n, 'bot.env'), 'utf8'))) accountLive.add(n);
+            else accountLive.delete(n);
+        } catch {
+            if (existsSync(join(botsDir, n))) accountScan.retry(n); else accountLive.delete(n);
+        }
     }
-    accountsCache = { at: Date.now(), names: [...accountLive].filter(([, live]) => live).map(([n]) => n).sort() };
+    accountsCache = { at: Date.now(), names: [...accountLive].sort() };
+    if (check.length > 500) Bun.gc(true);
     return accountsCache.names;
 }
 

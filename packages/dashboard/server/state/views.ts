@@ -125,18 +125,20 @@ const settledOrdersCache = new Map<string, SettledOrderStamp>();
 const openOrderJsonCache = new Map<string, { mtimeMs: number; size: number; value: any }>();
 const openReceiptJsonCache = new Map<string, { mtimeMs: number; size: number; value: any }>();
 
-function readJsonCached(cache: Map<string, { mtimeMs: number; size: number; value: any }>, file: string, nowWall: number): any {
+function readJsonOnce(file: string): any {
     try {
-        const st = statSync(file);
-        const hit = cache.get(file);
-        if (hit && nowWall - st.mtimeMs > 1000 && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.value;
-        const value = JSON.parse(readFileSync(file, 'utf8'));
-        cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
-        return value;
+        return JSON.parse(readFileSync(file, 'utf8'));
     } catch {
-        cache.delete(file);
         return null;
     }
+}
+
+function readJsonWithStat(cache: Map<string, { mtimeMs: number; size: number; value: any }>, file: string, mtimeMs: number, size: number, nowWall: number): { value: any; fromCache: boolean } {
+    const hit = cache.get(file);
+    if (hit && nowWall - mtimeMs > 1000 && hit.mtimeMs === mtimeMs && hit.size === size) return { value: hit.value, fromCache: true };
+    const value = readJsonOnce(file);
+    if (!value) cache.delete(file);
+    return { value, fromCache: false };
 }
 
 function isSettledOrder(order: any, receipts: any[], now: number): boolean {
@@ -199,6 +201,7 @@ function readOpenFleetOrdersAndReceipts(now: number): { orders: any[]; receipts:
         const activeReceiptFiles = new Set<string>();
         const orders: any[] = [];
         const receipts: any[] = [];
+        let parsedOrders = 0;
         for (const f of readdirSync(ordersDir)) {
             if (!f.endsWith('.json')) continue;
             orderFiles.add(f);
@@ -207,12 +210,15 @@ function readOpenFleetOrdersAndReceipts(now: number): { orders: any[]; receipts:
             try { st = statSync(full); } catch { continue; }
             const orderId = f.slice(0, -5);
             const rFiles = receiptsByPrefix.get(orderId) ?? [];
+            const rStats: { rf: string; full: string; mtimeMs: number; size: number }[] = [];
             let receiptSig = '';
             if (rFiles.length) {
                 const parts: string[] = [];
                 for (const rf of rFiles) {
+                    const rFull = join(receiptsDir, rf);
                     try {
-                        const rst = statSync(join(receiptsDir, rf));
+                        const rst = statSync(rFull);
+                        rStats.push({ rf, full: rFull, mtimeMs: rst.mtimeMs, size: rst.size });
                         parts.push(`${rf}:${rst.size}:${rst.mtimeMs}`);
                     } catch { /* disappeared */ }
                 }
@@ -229,19 +235,23 @@ function readOpenFleetOrdersAndReceipts(now: number): { orders: any[]; receipts:
                 if (expiredHit.receipts.length) receipts.push(...expiredHit.receipts);
                 continue;
             }
-            const order = readJsonCached(openOrderJsonCache, full, nowWall);
+            const { value: order, fromCache: orderCached } = readJsonWithStat(openOrderJsonCache, full, st.mtimeMs, st.size, nowWall);
             if (!order) continue;
+            if (!orderCached) parsedOrders++;
             const orderReceipts: any[] = [];
-            for (const rf of rFiles) {
-                const rFull = join(receiptsDir, rf);
-                const rec = readJsonCached(openReceiptJsonCache, rFull, nowWall);
-                if (rec) orderReceipts.push(rec);
+            const loadedReceipts: { full: string; mtimeMs: number; size: number; value: any; fromCache: boolean }[] = [];
+            for (const rs of rStats) {
+                const { value: rec, fromCache } = readJsonWithStat(openReceiptJsonCache, rs.full, rs.mtimeMs, rs.size, nowWall);
+                if (rec) {
+                    orderReceipts.push(rec);
+                    loadedReceipts.push({ full: rs.full, mtimeMs: rs.mtimeMs, size: rs.size, value: rec, fromCache });
+                }
             }
             if (isSettledOrder(order, orderReceipts, now)) {
                 settledOrdersCache.set(f, { mtimeMs: st.mtimeMs, size: st.size, receiptSig });
                 expiredUnsettledCache.delete(f);
                 openOrderJsonCache.delete(full);
-                for (const rf of rFiles) openReceiptJsonCache.delete(join(receiptsDir, rf));
+                for (const rs of rStats) openReceiptJsonCache.delete(rs.full);
                 continue;
             }
             settledOrdersCache.delete(f);
@@ -249,21 +259,26 @@ function readOpenFleetOrdersAndReceipts(now: number): { orders: any[]; receipts:
                 const { order: slimOrder, receipts: slimReceipts } = compactExpiredOrderSummary(order, orderReceipts, now);
                 expiredUnsettledCache.set(f, { mtimeMs: st.mtimeMs, size: st.size, receiptSig, order: slimOrder, receipts: slimReceipts });
                 openOrderJsonCache.delete(full);
-                for (const rf of rFiles) openReceiptJsonCache.delete(join(receiptsDir, rf));
+                for (const rs of rStats) openReceiptJsonCache.delete(rs.full);
                 orders.push(slimOrder);
                 if (slimReceipts.length) receipts.push(...slimReceipts);
                 continue;
             }
             expiredUnsettledCache.delete(f);
+            if (!orderCached) openOrderJsonCache.set(full, { mtimeMs: st.mtimeMs, size: st.size, value: order });
             activeOrderFiles.add(full);
             orders.push(projectCompactOrder(order));
-            for (const rf of rFiles) activeReceiptFiles.add(join(receiptsDir, rf));
+            for (const lr of loadedReceipts) {
+                if (!lr.fromCache) openReceiptJsonCache.set(lr.full, { mtimeMs: lr.mtimeMs, size: lr.size, value: lr.value });
+                activeReceiptFiles.add(lr.full);
+            }
             receipts.push(...orderReceipts);
         }
         for (const key of settledOrdersCache.keys()) if (!orderFiles.has(key)) settledOrdersCache.delete(key);
         for (const key of expiredUnsettledCache.keys()) if (!orderFiles.has(key)) expiredUnsettledCache.delete(key);
         for (const key of openOrderJsonCache.keys()) if (!activeOrderFiles.has(key)) openOrderJsonCache.delete(key);
         for (const key of openReceiptJsonCache.keys()) if (!activeReceiptFiles.has(key)) openReceiptJsonCache.delete(key);
+        if (parsedOrders >= 200) Bun.gc(true);
         return { orders, receipts };
     });
 }

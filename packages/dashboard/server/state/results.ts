@@ -29,20 +29,23 @@ const noteRes = (r: Res) => {
     capMap(newestRes, MAX_TRACKED_ACCOUNTS);
     capMap(newestDeath, MAX_TRACKED_ACCOUNTS);
 };
-// Stream the last 100,000 rows without holding all 100,000 parsed objects in memory; keep only the newest RESULT_KEEP.
-const ring = new Array<Res>(RESULT_KEEP);
-let ringCount = 0;
-scanJsonl<Res>(FILES.results, 100_000, r => {
-    noteRes(r);
-    ring[ringCount % RESULT_KEEP] = r;
-    ringCount++;
-});
-if (ringCount <= RESULT_KEEP) {
-    for (let i = 0; i < ringCount; i++) allResults.push(ring[i]!);
-} else {
-    const start = ringCount % RESULT_KEEP;
-    for (let i = 0; i < RESULT_KEEP; i++) allResults.push(ring[(start + i) % RESULT_KEEP]!);
-}
+// Stream the last 100,000 rows without holding all 100,000 parsed objects or the temporary ring in module scope; keep only the newest RESULT_KEEP.
+(() => {
+    const ring = new Array<Res>(RESULT_KEEP);
+    let ringCount = 0;
+    scanJsonl<Res>(FILES.results, 100_000, r => {
+        noteRes(r);
+        ring[ringCount % RESULT_KEEP] = r;
+        ringCount++;
+    });
+    if (ringCount <= RESULT_KEEP) {
+        for (let i = 0; i < ringCount; i++) allResults.push(ring[i]!);
+    } else {
+        const start = ringCount % RESULT_KEEP;
+        for (let i = 0; i < RESULT_KEEP; i++) allResults.push(ring[(start + i) % RESULT_KEEP]!);
+    }
+    if (ringCount > 1000) Bun.gc(true);
+})();
 const results: Res[] = allResults.slice(-300).reverse();
 function trackResult(s: Status) {
     const text = String(s.result ?? '');

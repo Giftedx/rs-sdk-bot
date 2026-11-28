@@ -23,9 +23,47 @@ export function configTable(pack:string,configs:string[]):Map<number,ContentEntr
 }
 function files(dir:string,ext:string):string[]{return readdirSync(dir).flatMap(f=>{const p=join(dir,f);return statSync(p).isDirectory()?files(p,ext):p.endsWith(ext)?[p]:[];});}
 // The pinned server content's table for one config type ('npc', 'obj'); empty when the content is not checked out.
+// Streams one config file at a time and keeps only keys present in `<type>.pack` so all raw config files are never pinned in RAM together.
 export function loadContentTable(content:string,type:'npc'|'obj'){
- try{return configTable(readFileSync(join(content,'pack',type+'.pack'),'utf8'),files(join(content,'scripts'),'.'+type).map(f=>readFileSync(f,'utf8')));}
- catch{return new Map<number,ContentEntry>();}
+ try{
+  const pack=readFileSync(join(content,'pack',type+'.pack'),'utf8');
+  const idsByKey=new Map<string,number[]>();
+  for(const line of pack.split(/\r?\n/)){
+   const m=/^(\d+)=(.+)$/.exec(line.trim());
+   if(!m)continue;
+   const id=Number(m[1]),key=m[2]!;
+   let list=idsByKey.get(key);
+   if(!list){list=[];idsByKey.set(key,list);}
+   list.push(id);
+  }
+  const byKey=new Map<string,{name?:string;level?:number;desc?:string}>();
+  for(const f of files(join(content,'scripts'),'.'+type)){
+   const text=readFileSync(f,'utf8');
+   let cur:{name?:string;level?:number;desc?:string}|null=null;
+   for(const line of text.split(/\r?\n/)){
+    const head=/^\[([^\]]+)\]/.exec(line);
+    if(head){
+     const k=head[1]!;
+     if(idsByKey.has(k)){cur={};byKey.set(k,cur);}else cur=null;
+     continue;
+    }
+    if(!cur)continue;
+    const kv=/^(name|vislevel|desc)=(.*)$/.exec(line);
+    if(!kv)continue;
+    if(kv[1]==='name')cur.name=kv[2]!.trim();
+    else if(kv[1]==='desc')cur.desc=kv[2]!.trim();
+    else if(/^\d+$/.test(kv[2]!.trim()))cur.level=Number(kv[2]);
+   }
+  }
+  const out=new Map<number,ContentEntry>();
+  for(const [key,ids] of idsByKey){
+   const c=byKey.get(key);
+   if(!c?.name)continue;
+   const entry:ContentEntry={name:c.name,...(c.level?{level:c.level}:{}),...(c.desc?{desc:c.desc}:{})};
+   for(const id of ids)out.set(id,entry);
+  }
+  return out;
+ }catch{return new Map<number,ContentEntry>();}
 }
 
 const BASE37=' abcdefghijklmnopqrstuvwxyz0123456789';

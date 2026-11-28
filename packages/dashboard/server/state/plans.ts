@@ -82,16 +82,16 @@ function requestChanges(all: Req[], mtime: number): ReqChange[] {
     changesCache = { mtime, value: out.slice(0, 3) };
     return changesCache.value;
 }
+const EMPTY_REQUEST_DOC = { all: [] as Req[], evidence: requestEvidence('') };
 function requests() {
-    const doc=cached(FILES.requests,text=>({all:parseRequests(text),text}),{all:[] as Req[],text:''});
-    const all=doc.all;
+    const doc = cached(FILES.requests, text => ({ all: parseRequests(text), evidence: requestEvidence(text) }), EMPTY_REQUEST_DOC);
+    const all = doc.all;
     const counts: Record<string, number> = {};
     for (const r of all) counts[r.kind] = (counts[r.kind] ?? 0) + 1;
     // File order is priority order ("most important to the Haggis goal first", then later additions).
     const open = all.filter(r => !['DONE', 'RULE'].includes(r.kind));
     let mtime = 0; try { mtime = statSync(FILES.requests).mtimeMs; } catch { /* missing */ }
-    const evidence=requestEvidence(doc.text);
-    return { counts, open, total: all.length, mtime, changes: requestChanges(all, mtime), ...evidence };
+    return { counts, open, total: all.length, mtime, changes: requestChanges(all, mtime), ...doc.evidence };
 }
 
 // ---------- Haggis plan: research/haggis-run.md board table if it has one, else haggis-plan.json ----------
@@ -200,7 +200,7 @@ function race() {
             wins: n(rows, 'real'), floorWins: n(rows, 'floor'), gap: overall?.real.slack ?? null, floorGap: overall?.floor.slack ?? null,
             qpEnd: { realistic: re.qp, floor: fl.qp },
             last: lastB ? { board: lastB.label, finish: lastB.real.finish, slack: lastB.real.slack, activity: lastAct?.label ?? null } : null,
-            at: Date.now(), source: 'research/hiscores-live.json', sourceAt: Date.parse(JSON.parse(readFileSync(LIVE_HISCORES,'utf8')).takenAt)||0,
+            at: Date.now(), source: 'research/hiscores-live.json', sourceAt: Date.parse(readFileSync(LIVE_HISCORES, 'utf8').match(/"takenAt"\s*:\s*"([^"]+)"/)?.[1] ?? '') || 0,
             options: 'Planner CLI scenario a. Travel on. Supplies require acquisition. Relaxed scheduling deadlines: ' + (re.boards.filter(b => b.sacrificed).map(b => b.id).join(', ') || 'none'),
         };
         raceCache = { key, value };
@@ -210,6 +210,7 @@ function race() {
             gapHistory.push(rec); if (gapHistory.length > 300) gapHistory.shift();
             append(GAP_FILE, rec);
         }
+        Bun.gc(true);
         return value;
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
 }

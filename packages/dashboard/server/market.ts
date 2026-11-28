@@ -68,6 +68,10 @@ const icons = catalogueIconAliases(OBJS);
 // newer than its last logged transfer, the log is its truth: everything received minus everything paid.
 type Transfer = { at: number; from: string; to: string; items: Item[] };
 const keyName = (n: string) => n.toLowerCase();
+const parseVaultLog = (t: string) => t.split(NL).filter(Boolean).flatMap(l => { try { return [JSON.parse(l) as Transfer]; } catch { return []; } });
+function readVaultLog(): Transfer[] {
+    return cached<Transfer[]>(FILES.vault, parseVaultLog, []);
+}
 function vault(bots: any[], now: number) {
     const log = cached<Transfer[]>(FILES.vault, t => t.split(NL).filter(Boolean).flatMap(l => { try { return [JSON.parse(l) as Transfer]; } catch { return []; } }), []);
     const logLen = log.length, logLast = logLen ? log[logLen - 1] : undefined;
@@ -264,6 +268,7 @@ export {
     npcLootPrices,
     priceOf,
     prices,
+    readVaultLog,
     refreshPrices,
     startMarketRefresh,
     vault,
