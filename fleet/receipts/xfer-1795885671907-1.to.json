@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795885671907-1",
+ "account": "wandwaver",
+ "partner": "billionaire",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 1,
+ "claim": "aca9e1ee-33ea-45ad-8aed-8fe90808dd5e",
+ "count": 1,
+ "ok": true,
+ "at": 1795885821368,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795885820621
+ },
+ "logout": {
+  "attemptId": "1795885808662-0000019268-0000000001",
+  "at": 1795885821362,
+  "sha256": "d3504bde8cf2bed9efdd2a19b45dd109ebc03311b254ad83f524ae37afb78e87"
+ },
+ "screen": true
+}
