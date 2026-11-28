@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795900796287-1",
+ "account": "ballbag",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 359,
+ "claim": "b156592e-a2c0-452a-8a1b-05e5ddbbfe8c",
+ "count": 0,
+ "ok": false,
+ "at": 1795900991806,
+ "detail": "trade claimed"
+}
