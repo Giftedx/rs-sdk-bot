@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795893273891,
+ "at": 1795893344445,
  "jobs": [
   {
    "account": "Balls",
@@ -43,6 +43,23 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
+  },
+  {
+   "account": "dropmyload",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "runecraft",
+    "bank-craft"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "27",
+    "ESSENCE_TARGET": "27"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
   },
   {
    "account": "meatntwoveg",
