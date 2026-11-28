@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795893727192-1",
+ "account": "masterbaiter",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unicorn horn",
+ "requested": 1,
+ "claim": "7506124c-7b88-42b8-84c0-2fe1e8307560",
+ "count": 1,
+ "ok": true,
+ "at": 1795893877405,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795893876676
+ },
+ "logout": {
+  "attemptId": "1795893865134-0000022236-0000000001",
+  "at": 1795893877398,
+  "sha256": "3f248d2134b2c2e97c8576e4921aa63e18b8079300f21d9d720fb939b76756ac"
+ },
+ "screen": true
+}
