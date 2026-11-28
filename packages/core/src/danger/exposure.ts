@@ -16,7 +16,6 @@ import { contentRoot } from '../../../knowledge/src/paths';
 import { npcHitChance, retreatLine } from '../combat-admission';
 import { withDoorPolicy } from '../door-policy';
 import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
-import { getKnownDoorFacts } from '../world/filters';
 import type { Account, Tile } from '../world-types';
 import { CAGED, combatLevel } from './catalog';
 import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
@@ -99,7 +98,7 @@ let shutDoors: Map<number, DoorRow[]> | undefined;
 function doorsNear(level: number, x: number, z: number, r: number): DoorRow[] {
     if (!shutDoors) {
         shutDoors = new Map();
-        for (const d of getKnownDoorFacts()) {
+        for (const d of JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'doors.json'), 'utf8')) as DoorRow[]) {
             const k = bucketKey(d.level, Math.floor(d.x / BUCKET), Math.floor(d.z / BUCKET));
             (shutDoors.get(k) ?? shutDoors.set(k, []).get(k)!).push(d);
         }
