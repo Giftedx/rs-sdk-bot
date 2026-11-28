@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795885357323,
+ "at": 1795885373464,
  "jobs": [
   {
    "account": "Balls",
@@ -64,13 +64,15 @@
   },
   {
    "account": "masterbaiter",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/aio-quester.ts -- sweep priestperil",
-    "scripts/aio-fighter.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=638 -- shade"
+    "runecraft",
+    "bank-craft"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "184",
+    "ESSENCE_TARGET": "184"
    },
    "enabled": true,
    "repeat": false,
