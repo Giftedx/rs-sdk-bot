@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795885373464,
+ "at": 1795885400943,
  "jobs": [
   {
    "account": "Balls",
@@ -61,23 +61,6 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
-  },
-  {
-   "account": "masterbaiter",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "runecraft",
-    "bank-craft"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "184",
-    "ESSENCE_TARGET": "184"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   }
  ],
  "army": [
