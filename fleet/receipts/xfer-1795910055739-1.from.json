@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795910055739-1",
+ "account": "coincock",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "8c8dc89d-946a-4311-a447-049bcb1e73bc",
+ "count": 0,
+ "ok": false,
+ "at": 1795910226861,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 17,
+   "count": 0
+  }
+ ]
+}
