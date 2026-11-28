@@ -33,6 +33,7 @@ import {
     type RecoveryRequest,
 } from '../../core/src/session-recovery';
 import {
+    FLEET_HEARTBEAT_MAX_MS,
     heldRecoveryOwners,
     verifyNativeRecoveryProof,
     type ControlledRecoveryRequest,
@@ -991,6 +992,35 @@ export async function runControlledDispatchOne(
     }
 }
 
+export function checkRecoveryPreflightFreshness(
+    root: string,
+    controllerPid: number,
+    now = Date.now(),
+): { ok: true } | { ok: false; reason: string } {
+    const statePath = join(root, '.practice', 'swarm-state.json');
+    if (existsSync(statePath)) {
+        const state = readJson(statePath, null);
+        if (!state || typeof state !== 'object' || !Number.isFinite(state.at)) {
+            return { ok: false, reason: 'controller heartbeat unreadable' };
+        }
+        if (state.controllerPid !== controllerPid) {
+            return { ok: false, reason: 'controller heartbeat pid mismatch' };
+        }
+        const ageMs = now - state.at;
+        if (ageMs < 0 || ageMs > FLEET_HEARTBEAT_MAX_MS) {
+            return { ok: false, reason: `controller heartbeat stale (${Math.round(ageMs)}ms)` };
+        }
+    }
+    const fencePath = join(root, '.practice', 'fleet-controller-fence.json');
+    if (existsSync(fencePath)) {
+        const fence = readJson(fencePath, null);
+        if (!fence || typeof fence !== 'object' || !Number.isSafeInteger(fence.until) || now >= fence.until) {
+            return { ok: false, reason: 'fleet controller lease fence expired' };
+        }
+    }
+    return { ok: true };
+}
+
 export async function executeControlledLiveRecovery(
     target: { account: string; endedAt: number; server: string },
     opts: { root: string; now?: () => number; pidAlive?: (pid: number) => boolean; useSlot?: boolean },
@@ -1011,6 +1041,11 @@ export async function executeControlledLiveRecovery(
         || !processMatchesRecent(owner.pid, owner.nonce)
     ) {
         return { ok: false, deferred: true, detail: 'swarm controller unavailable or source mismatch for controlled recovery' };
+    }
+
+    const preflight = checkRecoveryPreflightFreshness(resolvedRoot, owner.pid, nowFn());
+    if (!preflight.ok) {
+        return { ok: false, deferred: true, detail: `deferred: ${preflight.reason}` };
     }
 
     let source: string;

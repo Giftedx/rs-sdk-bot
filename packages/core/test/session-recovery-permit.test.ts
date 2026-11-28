@@ -868,6 +868,27 @@ test('pre-connection fleet-stale child refusal classifies cleanly without ENOENT
  }finally{rmSync(f.base,{recursive:true,force:true});}
 });
 
+test('post-consumption pre-connect fleet-stale failure in session phase classifies cleanly without ENOENT and releases lease',()=>{
+ const f=fixture();
+ try{
+  issueRecoveryPermit(f.request,f.base,f.options);
+  bindRecoveryChild(f.request,process.pid,f.base,f.options);
+  consumeRecoveryConnection(f.request,f.base,f.options);
+  const paths=recoveryPermitPaths(f.request,f.base);
+  const diag='RECOVERY_HELD '+JSON.stringify({
+   schema:'session-recovery-diagnostic/1',state:'held',phase:'session',
+   reason:'fleet-stale',authorizesConnection:false,producerReceipt:false,
+  });
+  mkdirSync(dirname(paths.input),{recursive:true});
+  writeFileSync(join(dirname(paths.input),'worker.err'),diag+'\n');
+  expect(existsSync(paths.used)).toBe(true);
+  expect(existsSync(join(paths.output,'receipt.json'))).toBe(false);
+  expect(existsSync(paths.lease)).toBe(true);
+  expect(()=>finishRecoveryPermit(f.request,1,f.base,f.options)).toThrow('recovery fleet ownership unresolved: stale');
+  expect(existsSync(paths.lease)).toBe(false);
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
 test('releaseExpiredRecoveryLease retires an expired pre-connection lease with dead child and no new producer attempt',()=>{
  const f=fixture();
  f.request.server='rs-sdk-demo.fly.dev';

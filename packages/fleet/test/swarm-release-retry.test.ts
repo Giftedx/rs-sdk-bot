@@ -2,9 +2,12 @@ import { expect, test } from 'bun:test';
 import { DRAIN_STOP_MS } from '../../core/src/live-update-pending';
 import {
     createTickProfiler,
+    FLEET_LEASE_GIT_BUDGET_MS,
     FLEET_LEASE_RETRY_MAX_MS,
     hostPoolEnv,
     leaseRetryDelayMs,
+    MAX_RECOVERY_DISPATCHES_PER_TICK,
+    needsReleaseCheck,
     POOL_MAX_BOTS,
     RELEASE_PAUSE_BASE_MS,
     RELEASE_PAUSE_MAX_MS,
@@ -63,9 +66,11 @@ test('release-paused applies 15s->60s exponential backoff in startable before re
     expect(ready.start).toEqual(['Rod']);
 });
 
-test('swarm host pool env overrides pool-hostile JSC settings, caps POOL_MAX_BOTS at 6, and bounds DRAIN_STOP_MS to 5 min', () => {
+test('swarm host pool env delegates to hostPoolBunEnv with bounded RAM cap, caps POOL_MAX_BOTS at 6, and bounds DRAIN_STOP_MS to 5 min', () => {
     expect(POOL_MAX_BOTS).toBe(6);
     expect(DRAIN_STOP_MS).toBe(5 * 60_000);
+    expect(MAX_RECOVERY_DISPATCHES_PER_TICK).toBe(1);
+    expect(FLEET_LEASE_GIT_BUDGET_MS).toBe(20_000);
     const env = hostPoolEnv({
         BUN_JSC_forceRAMSize: '268435456',
         BUN_JSC_useConcurrentGC: '0',
@@ -75,13 +80,24 @@ test('swarm host pool env overrides pool-hostile JSC settings, caps POOL_MAX_BOT
         UV_THREADPOOL_SIZE: '2',
         DEMO_OK: '1',
     });
-    expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
+    expect(env.BUN_JSC_forceRAMSize).toBe(String((256 + 6 * 64) * 1024 * 1024));
     expect(env.BUN_JSC_useConcurrentGC).toBe('1');
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
     expect(env.BUN_JSC_forceMiniVMMode).toBe('0');
     expect(env.BUN_JSC_jitMemoryReservationSize).toBe('16777216');
     expect(env.UV_THREADPOOL_SIZE).toBe('4');
     expect(env.DEMO_OK).toBe('1');
+});
+
+test('needsReleaseCheck skips expensive release hashing unless a non-death/non-done end holds a matching release', () => {
+    const map = (rows: [string, { at: number; reason: string; revision?: string; release?: string }][]) =>
+        new Map(rows.map(([k, v]) => [k.toLowerCase(), [k, v] as [string, typeof v]]));
+    expect(needsReleaseCheck(['Rod'], map([]), 'sig-1', () => true)).toBe(false);
+    expect(needsReleaseCheck(['Rod'], map([['Rod', { at: 1, reason: 'stopped', revision: 'sig-1' }]]), 'sig-1', () => true)).toBe(false);
+    expect(needsReleaseCheck(['Rod'], map([['Rod', { at: 1, reason: 'died after 1 runs', revision: 'sig-1', release: 'r1' }]]), 'sig-1', () => true)).toBe(false);
+    expect(needsReleaseCheck(['Rod'], map([['Rod', { at: 1, reason: 'done after 1 runs', revision: 'sig-1', release: 'r1' }]]), 'sig-1', () => true)).toBe(false);
+    expect(needsReleaseCheck(['Rod'], map([['Rod', { at: 1, reason: 'stopped', revision: 'sig-old', release: 'r1' }]]), 'sig-new', () => true)).toBe(false);
+    expect(needsReleaseCheck(['Rod'], map([['Rod', { at: 1, reason: 'stopped', revision: 'sig-1', release: 'r1' }]]), 'sig-1', () => true)).toBe(true);
 });
 
 test('tick profiler tracks p50/p95/max and flags ticks over 2000ms; lease retry delay applies bounded jittered backoff', () => {

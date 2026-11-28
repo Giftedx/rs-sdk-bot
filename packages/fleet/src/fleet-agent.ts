@@ -16,7 +16,7 @@ import { pidStartedAfter } from '../../core/src/proc';
 import { lastResult } from '../../core/src/run-child';
 import { capabilityRevision } from '../../core/src/worker-release';
 import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
-import { InfraCircuitBreaker, classifyInfraFault } from './infra-circuit-breaker';
+import { InfraCircuitBreaker, classifyInfraFault, type InfraProceedCheck } from './infra-circuit-breaker';
 import { drainedFiles, readPendingUpdate } from './live-update/pending';
 import { clearSwarmStop, SWARM_STOP, swarmWroteStop, writeSwarmStop } from './swarm-stop';
 import { brainBusyAccounts, buildOrderPicker, readAgentJobs, swarmBusy } from './trade-plan';
@@ -521,6 +521,12 @@ export async function stopTradesThenExit(
     (o.exit ?? process.exit)(0);
 }
 
+// Bot-level remote_git_claim timeouts (fleet-trade-claim) must not starve controller reload, live-update, or fleet-sync
+// (which renews fleet/leases/<side>.json). Only proxy and server-drain outages pause the agent's sync loop.
+export function shouldGateAgentSyncOnInfra(gate: InfraProceedCheck): boolean {
+    return !gate.allowed && gate.kind !== 'remote_git_claim';
+}
+
 export function recordAgentInfraResult(breaker: InfraCircuitBreaker, output: string, exitCode: number | null): boolean {
     const kind = classifyInfraFault(output);
     if (kind) {
@@ -645,11 +651,19 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             await Bun.sleep(60_000);
             continue;
         }
+        if (!once && !running.size && reloadDue(base, 'fleet-agent', startedAt)) {
+            release();
+            // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
+            process.env[AGENT_LOG_DIRECT] = '1';
+            const pid = respawnDaemon(base, [join(base, 'scripts', 'fleet-agent.ts')], logFile);
+            log(`FLEET_AGENT reload after a live update: successor pid ${pid}`);
+            process.exit(0);
+        }
         const infraGate = infraBreaker.canProceed();
-        if (!infraGate.allowed) {
+        if (shouldGateAgentSyncOnInfra(infraGate)) {
             log(`FLEET_AGENT infra circuit open (${infraGate.reason}); backing off at ${new Date().toISOString()}`);
             if (once && !running.size) break;
-            await Bun.sleep(Math.min(CYCLE, Math.max(5_000, infraGate.waitMs)));
+            await Bun.sleep(Math.min(60_000, Math.max(5_000, infraGate.waitMs)));
             continue;
         }
         const syncIntervalMs = running.size > 0 ? 60_000 : CYCLE;
@@ -693,7 +707,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         const tradeDrained = pending ? drainedFiles(pending, [TRADE_ENTRY_REL], base) : [];
         const pass = planTradePass({
             orders, receipts, side, owners, busy, running, runningOrders, now,
-            halt: ownerStop ?? (stopping ? 'agent stopping' : null),
+            halt: ownerStop ?? (stopping ? 'agent stopping' : !infraGate.allowed ? `infra circuit open (${infraGate.reason})` : null),
             drain: pending ? { drained: tradeDrained, target: pending.target, others: pending.others } : null,
             stopHeld: account => tradeStop(base, account, now, false).held,
             wrote: (id, role) => existsSync(join(dir, 'receipts', `${id}.${role}.json`)),

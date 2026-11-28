@@ -741,11 +741,29 @@ test('a held session after a release-paused, released or refused run is recovere
 });
 
 test('dispatchRefusalWaits defers cleanly when a child released its lease on fleet-stale without burning attempt budget', async () => {
-    const { dispatchRefusalWaits, MAX_CONCURRENT_RECOVERIES } = await import('../src/session-recovery');
+    const { checkRecoveryPreflightFreshness, dispatchRefusalWaits, MAX_CONCURRENT_RECOVERIES } = await import('../src/session-recovery');
     expect(MAX_CONCURRENT_RECOVERIES).toBeGreaterThanOrEqual(2);
     expect(dispatchRefusalWaits('recovery child held', 'recovery fleet ownership unresolved: stale', true)).toBe(true);
     expect(dispatchRefusalWaits('recovery child held', 'recovery fleet ownership unresolved: stale', false)).toBe(false);
     expect(dispatchRefusalWaits('recovery child held', 'unclassified setup error', true)).toBe(false);
+
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-sr-preflight-'));
+    try {
+        mkdirSync(join(dir, '.practice'), { recursive: true });
+        const now = 1_800_000_000_000;
+        writeFileSync(join(dir, '.practice', 'swarm-state.json'), JSON.stringify({ at: now - 2_000, controllerPid: 4242, jobs: [] }));
+        writeFileSync(join(dir, '.practice', 'fleet-controller-fence.json'), JSON.stringify({ holder: 'local:abc', until: now + 60_000 }));
+        expect(checkRecoveryPreflightFreshness(dir, 4242, now)).toEqual({ ok: true });
+        // Stale heartbeat defers before dispatch.
+        writeFileSync(join(dir, '.practice', 'swarm-state.json'), JSON.stringify({ at: now - 15_000, controllerPid: 4242, jobs: [] }));
+        expect(checkRecoveryPreflightFreshness(dir, 4242, now).ok).toBe(false);
+        // Expired lease fence defers before dispatch.
+        writeFileSync(join(dir, '.practice', 'swarm-state.json'), JSON.stringify({ at: now - 1_000, controllerPid: 4242, jobs: [] }));
+        writeFileSync(join(dir, '.practice', 'fleet-controller-fence.json'), JSON.stringify({ holder: 'local:abc', until: now - 1_000 }));
+        expect(checkRecoveryPreflightFreshness(dir, 4242, now).ok).toBe(false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('runStandaloneRecoveryPass executes eligible targets up to bounded maxConcurrent in parallel', async () => {
