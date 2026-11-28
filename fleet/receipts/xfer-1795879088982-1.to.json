@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795879088982-1",
  "account": "masterbaiter",
  "partner": "mightyrod",
@@ -10,8 +10,22 @@
  "item": "Rune scimitar",
  "requested": 1,
  "claim": "e381c5ea-14d4-4d48-8595-23890e5f5341",
- "count": 0,
- "ok": false,
- "at": 1795879312217,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795879321318,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795879320513
+ },
+ "logout": {
+  "attemptId": "1795879312226-0000010496-0000000001",
+  "at": 1795879321238,
+  "sha256": "d265d4869795fa0c19fc2a078055511f27c0ff5bac10f3e6ce1152e1377087f3"
+ },
+ "screen": true
 }
