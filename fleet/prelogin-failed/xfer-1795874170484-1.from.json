@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795874170484-1",
+ "role": "from",
+ "account": "billionaire",
+ "partner": "knightrider",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795875090303,
+ "detail": "Error: fleet trade: outside order window"
+}

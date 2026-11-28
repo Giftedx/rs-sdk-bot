@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795874170484-2",
+ "role": "from",
+ "account": "bonetopick",
+ "partner": "fatstack",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795875090276,
+ "detail": "Error: fleet trade: outside order window"
+}
