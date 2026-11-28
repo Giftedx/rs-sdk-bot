@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795893894288,
+ "at": 1795893911270,
  "jobs": [
   {
    "account": "Balls",
@@ -63,7 +63,7 @@
    "role": "auto"
   },
   {
-   "account": "wandwaver",
+   "account": "masterbaiter",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "crafting",
