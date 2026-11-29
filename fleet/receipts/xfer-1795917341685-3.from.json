@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795917341685-3",
+ "account": "dropmyload",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 236,
+ "claim": "373553fd-0884-4407-bcdf-d00044a86b14",
+ "count": 0,
+ "ok": false,
+ "at": 1795917572023,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Logs",
+   "requested": 5,
+   "count": 0
+  },
+  {
+   "item": "Small fishing net",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Knife",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}
