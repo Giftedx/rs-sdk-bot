@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795942230622,
+ "at": 1795943499208,
  "jobs": [
   {
    "account": "Balls",
@@ -52,7 +52,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "100",
+    "BATCH_UNITS": "90",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -62,6 +62,22 @@
    "resources": [
     "chaos-druids"
    ]
+  },
+  {
+   "account": "quickhandjob",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ITEM_ID=1595 \"ITEMS=Amulet mould\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy craftingshop2 3000",
+    "scripts/aio-market.ts ORDER_KEY=brain-2357-1-o0-p3459 ITEM_ID=2357 QUANTITY=1 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=3459 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-skiller.ts RECIPE=unstrung_ruby_amulet TARGET=1 BATCH=13 CAP=1500 RETURN_TICKS=100 RESERVE=0 DEMAND_ID=goal:supply_chain:ready:1679 BATCH_UNITS=1 STALL_TICKS=280 -- crafting jewellery-trip"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:ready:1679",
+   "role": "army"
   },
   {
    "account": "mmsmk1232",
@@ -138,7 +154,6 @@
   "pocketpool",
   "pocketpython",
   "pocketrocket",
-  "quickhandjob",
   "sausagefest",
   "sporrandip",
   "woodpecker",
