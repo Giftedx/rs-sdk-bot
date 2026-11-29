@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795936081204-2",
+ "account": "yewfirst",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ranarr weed",
+ "requested": 3,
+ "claim": "b8ad562d-6ccc-47e9-9ddf-2500900ba59e",
+ "count": 0,
+ "ok": false,
+ "at": 1795936283855,
+ "detail": "trade claimed"
+}

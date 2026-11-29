@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795935792976-2",
+ "account": "hocuspokeus",
+ "partner": "sausagefest",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nails",
+ "requested": 12,
+ "claim": "4e71c591-4381-4e19-9112-04369ddea95e",
+ "count": 0,
+ "ok": false,
+ "at": 1795936269981,
+ "detail": "trade claimed"
+}
