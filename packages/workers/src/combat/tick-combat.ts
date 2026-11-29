@@ -60,6 +60,28 @@ export class TickInputBudget {
         this.used += count;
         return true;
     }
+
+    refund(count = 1): void {
+        this.sync();
+        if (count > 0) this.used = Math.max(0, this.used - count);
+    }
+}
+
+export async function pollPotionsWithinBudget(
+    potions: { doses?: number; vials?: number; resumes?: number; poll: (target?: any) => Promise<unknown> },
+    budget: TickInputBudget,
+    target?: any,
+): Promise<void> {
+    if (!budget.canFit(2)) return;
+    const d0 = potions.doses ?? 0;
+    const v0 = potions.vials ?? 0;
+    const r0 = potions.resumes ?? 0;
+    await potions.poll(target);
+    const spent =
+        Math.max(0, (potions.doses ?? 0) - d0) +
+        Math.max(0, (potions.vials ?? 0) - v0) +
+        Math.max(0, (potions.resumes ?? 0) - r0);
+    if (spent > 0) budget.consume(spent);
 }
 
 export function findAttackOp(npc: Pick<NearbyNpc, 'optionsWithIndex'> | { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined): number | undefined {
@@ -344,7 +366,7 @@ export async function sustainCombatTick(
         // otherwise eat karambwan alone for 0 attack delay.
         if (hp <= urgentAt || missing >= 22) {
             const needInputs = 2 + (attackAction ? 1 : 0);
-            if (!opts.budget || opts.budget.canFit(needInputs)) {
+            if (!opts.budget || opts.budget.consume(needInputs)) {
                 const policy: ComboFoodPolicy = {
                     food: [...opts.foodIds, COOKED_KARAMBWAN_ID],
                     eatAt: opts.eatAt,
@@ -353,8 +375,11 @@ export async function sustainCombatTick(
                     reserved: opts.reserved,
                 };
                 const res = await comboEat(s as any, state, policy, attackAction);
+                const actualSpent = res.dispatched ? res.items.length + (attackAction ? 1 : 0) : 0;
+                if (opts.budget && actualSpent < needInputs) {
+                    opts.budget.refund(needInputs - actualSpent);
+                }
                 if (res.dispatched) {
-                    opts.budget?.consume(res.items.length + (attackAction ? 1 : 0));
                     return { ate: true, combo: res.combo, items: res.items, totalHeal: res.totalHeal, deferred: false };
                 }
             }
@@ -596,7 +621,7 @@ export async function weaveCooldownTick(
     const targetNpcIndex = opts.target?.index ?? opts.target?.npcIndex;
     const budget = opts.budget ?? new TickInputBudget(() => s.tick());
     const needInputs = opts.target && targetNpcIndex !== undefined ? 2 : 1;
-    if (!budget.canFit(needInputs)) return { acted: false, reattacked: false };
+    if (!budget.canFit(1)) return { acted: false, reattacked: false };
 
     const now = s.tick();
     const inv: any[] = st.inventory ?? s.sdk.getInventory?.() ?? [];
@@ -633,20 +658,18 @@ export async function weaveCooldownTick(
     }
 
     // 2. Bury bones held in inventory during cooldown.
+    // bury_bone.rs2 runs `p_stopaction; p_delay(0);` (OpNpcHandler drops interactNpc while player.delayed),
+    // so never send same-tick reAttack alongside bone burying; the loop re-engages on the next tick.
     if (opts.allowBury && (!opts.cooldownState || now - opts.cooldownState.lastBuryTick >= 3)) {
         const boneIds = opts.buryBoneIds ?? BURY_BONES_IDS;
         const bone = inv.find(i => boneIds.includes(i.id));
         const buryOp = bone?.optionsWithIndex?.find((o: any) => BURY_OP_RE.test(o.text));
         if (bone && buryOp && Number.isSafeInteger(bone.slot)) {
-            if (!budget.consume(needInputs)) return { acted: false, reattacked: false };
+            if (!budget.consume(1)) return { acted: false, reattacked: false };
             if (opts.cooldownState) opts.cooldownState.lastBuryTick = now;
-            const actions: any[] = [
-                { type: 'useInventoryItem', slot: bone.slot, optionIndex: buryOp.opIndex, reason: 'SDK' },
-                ...(reAttackAction ? [reAttackAction] : []),
-            ];
-            await Promise.all(actions.map(a => s.direct(a)));
+            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: buryOp.opIndex, reason: 'SDK' });
             opts.onBuried?.();
-            return { acted: true, kind: 'bury', reattacked: !!reAttackAction };
+            return { acted: true, kind: 'bury', reattacked: false };
         }
     }
 

@@ -1089,56 +1089,52 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                 const beganFight = s.tick();
                 let engaged = atk.engaged;
                 try {
-                    await waitUntil(
-                        s,
-                        () => {
-                            const curState = st();
-                            if (!curState || over()) return true;
-                            if (wildDragonRetreatReason(curState, o, ours)) return true;
-                            dragonSwing.observe();
-                            const curDragon = curState.nearbyNpcs.find(n => n.index === dragon.index && (n.hp ?? 1) > 0);
-                            if (!curDragon) return true;
-                            if (
-                                curState.player?.combat?.targetType === 'npc' && curState.player.combat.targetIndex === dragon.index
-                                || (selfSlot !== undefined && curDragon.targetIndex === 32768 + selfSlot)
-                            ) {
-                                engaged = true;
-                            }
-                            if (
-                                !engaged
-                                && selfSlot !== undefined
-                                && curDragon.inCombat
-                                && curDragon.targetIndex !== undefined
-                                && curDragon.targetIndex >= 0
-                                && curDragon.targetIndex !== 32768 + selfSlot
-                            ) {
-                                return true;
-                            }
-                            if (!engaged && s.tick() - beganFight >= 12 && combatXp() === xpBefore) return true;
-                            const budget = new TickInputBudget(() => s.tick());
-                            if (hp() <= o.eatAt && hasComboKarambwan(curState.inventory)) {
-                                void sustainCombatTick(s, {
-                                    foodIds: [...DRAGON_FOOD_IDS, COOKED_KARAMBWAN_ID],
-                                    eatAt: o.eatAt,
-                                    reAttack: dragonRef,
-                                    tracker: dragonSwing,
-                                    budget,
-                                });
-                            }
-                            void dragonPrayer.tick(true, dragonRef, budget);
-                            void weaveCooldownTick(s, {
-                                target: dragonRef,
+                    const budget = new TickInputBudget(() => s.tick());
+                    while (s.tick() - beganFight < 60) {
+                        const curState = st();
+                        if (!curState || over()) break;
+                        if (wildDragonRetreatReason(curState, o, ours)) break;
+                        dragonSwing.observe();
+                        const curDragon = curState.nearbyNpcs.find(n => n.index === dragon.index && (n.hp ?? 1) > 0);
+                        if (!curDragon) break;
+                        if (
+                            curState.player?.combat?.targetType === 'npc' && curState.player.combat.targetIndex === dragon.index
+                            || (selfSlot !== undefined && curDragon.targetIndex === 32768 + selfSlot)
+                        ) {
+                            engaged = true;
+                        }
+                        if (
+                            !engaged
+                            && selfSlot !== undefined
+                            && curDragon.inCombat
+                            && curDragon.targetIndex !== undefined
+                            && curDragon.targetIndex >= 0
+                            && curDragon.targetIndex !== 32768 + selfSlot
+                        ) {
+                            break;
+                        }
+                        if (!engaged && s.tick() - beganFight >= 12 && combatXp() === xpBefore) break;
+                        if (hp() <= o.eatAt && hasComboKarambwan(curState.inventory)) {
+                            await sustainCombatTick(s, {
+                                foodIds: [...DRAGON_FOOD_IDS, COOKED_KARAMBWAN_ID],
+                                eatAt: o.eatAt,
+                                reAttack: dragonRef,
                                 tracker: dragonSwing,
                                 budget,
-                                allowBoostPotions: true,
-                                allowBury: false,
-                                allowLoot: false,
-                                cooldownState: dragonCooldown,
                             });
-                            return false;
-                        },
-                        { timeoutTicks: 60 },
-                    );
+                        }
+                        await dragonPrayer.tick(true, dragonRef, budget);
+                        await weaveCooldownTick(s, {
+                            target: dragonRef,
+                            tracker: dragonSwing,
+                            budget,
+                            allowBoostPotions: true,
+                            allowBury: false,
+                            allowLoot: false,
+                            cooldownState: dragonCooldown,
+                        });
+                        await waitTicks(s, 1);
+                    }
                 } finally {
                     await dragonPrayer.stop().catch(() => undefined);
                     dragonSwing.dispose();

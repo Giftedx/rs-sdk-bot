@@ -43,6 +43,7 @@ import {
     createPvmPrayerFlicker,
     findAttackOp,
     hasComboKarambwan,
+    pollPotionsWithinBudget,
     sustainCombatTick,
     weaveCooldownTick,
 } from './tick-combat';
@@ -439,7 +440,7 @@ export async function runRanged(
                     && st()?.player?.combat.targetIndex === target.index
                     && (swingTracker.lastSwingTick() < 0 || swingTracker.cooldownRemaining() >= 2)
                 ) {
-                    await potions.poll(target);
+                    await pollPotionsWithinBudget(potions, rangedBudget, target);
                 }
                 const current = st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
                 if (current) {

@@ -22,6 +22,7 @@ import {
     depositFastOrBot,
     findAttackOp,
     hasComboKarambwan,
+    pollPotionsWithinBudget,
     sustainCombatTick,
     weaveCooldownTick,
     withdrawFastOrBot,
@@ -573,7 +574,7 @@ export async function runCows(
     const potions = o.potions ? createCombatPotions(s, o.potions, [training.skill, 'Hitpoints'], over) : undefined;
     const swingTracker = createCombatSwingTracker(s);
     const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t', paused: () => !!potions });
-    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }) => {
+    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
         if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
             const beforeKaram = held(COOKED_KARAMBWAN_ID);
             const beforeBites = bites();
@@ -583,6 +584,7 @@ export async function runCows(
                 urgentAt: 4,
                 reAttack,
                 tracker: swingTracker,
+                budget,
             });
             if (res.ate) {
                 await waitUntil(s, () => bites() < beforeBites || held(COOKED_KARAMBWAN_ID) < beforeKaram || over(), { timeoutTicks: 6 });
@@ -909,14 +911,14 @@ export async function runCows(
             while (!over()) {
                 if (healthCutoff) throw Error('no cow progress: banked-food HP40 cutoff; retreat');
                 swingTracker.observe();
-                if (hp() <= 6) await eat(attackRef);
+                if (hp() <= 6) await eat(attackRef, cowBudget);
                 if (
                     potions
                     && state()?.player?.combat.targetType === 'npc'
                     && state()?.player?.combat.targetIndex === target.index
                     && (swingTracker.lastSwingTick() < 0 || swingTracker.cooldownRemaining() >= 2)
                 ) {
-                    await potions.poll(target);
+                    await pollPotionsWithinBudget(potions, cowBudget, target);
                 }
                 const current = gone ? undefined : state()?.nearbyNpcs.find(n => n.index === target.index);
                 if (current) {
@@ -1312,7 +1314,7 @@ export async function runGiants(
         const wait = EAT_DELAY + 1 - (s.tick() - lastEat);
         if (wait > 0) await waitTicks(s, wait);
     };
-    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }) => {
+    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
         if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
             const beforeFood = heldFood();
             const beforeKaram = held(COOKED_KARAMBWAN_ID);
@@ -1322,6 +1324,7 @@ export async function runGiants(
                 urgentAt: Math.max(8, Math.floor(eatAt * 0.6)),
                 reAttack,
                 tracker: swingTracker,
+                budget,
             });
             if (res.deferred) return true;
             if (res.ate) {
@@ -1769,7 +1772,7 @@ export async function runGiants(
             const fresh = (id: number) => count((state()?.groundItems ?? []).filter(i => i.x === x && i.z === z), id) - (groundBefore.get(`${id}:${x}:${z}`) ?? 0);
             while (!over()) {
                 swingTracker.observe();
-                if (hp() <= eatAt && !(await eat(targetRef))) {
+                if (hp() <= eatAt && !(await eat(targetRef, giantBudget))) {
                     if (roam) {
                         hungry = true;
                         break;
@@ -2386,7 +2389,7 @@ async function engageGenericCombatTarget(
             && st.player.combat.targetIndex === monster.index
             && (ctx.swingTracker.lastSwingTick() < 0 || ctx.swingTracker.cooldownRemaining() >= 2)
         ) {
-            await ctx.potions.poll(monster);
+            await pollPotionsWithinBudget(ctx.potions, budget, monster);
         }
         if (!ctx.over() && !ctx.stopCheck() && npc) {
             await ctx.prayerFlicker.tick(true, attackRef, budget);

@@ -975,24 +975,12 @@ async function runSpiderGrind(
                 continue;
             }
 
-            // Keep Protect from Melee (zero-drain flick), Auto-Retaliate, and Rapid style active without interrupting combat.
             const prayPts = st()?.prayers?.prayerPoints ?? 0;
             const liveTarget = targetIdx !== undefined ? ((st()?.nearbyNpcs ?? []) as TargetNpc[]).find(n => n.index === targetIdx && (n.hp ?? 1) > 0) : undefined;
             const liveOp = liveTarget ? findAttackOp(liveTarget) : undefined;
             const liveRef = liveTarget && liveOp !== undefined ? { npcIndex: liveTarget.index, optionIndex: liveOp } : undefined;
-            if (!spiderFlicker.isManagedExternally() && prayPts > 0) {
-                await spiderFlicker.tick(true, liveRef, spiderBudget);
-            } else if (!st()?.prayers?.activePrayers?.[PROTECT_MELEE] && prayPts > 0) {
-                await sendDirect({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
-            }
-            if (st()?.autoRetaliateEnabled === false) {
-                await sendDirect({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
-            }
-            if (st()?.combatStyle?.currentStyle !== 1) {
-                await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
-            }
 
-            // 2. Sustain (eating/drinking re-engages active target in same tick when on cooldown).
+            // 2. Sustain first so critical eats/pots always win budget priority over prayer flicks.
             const hpStat = skillInfo(s, 'Hitpoints');
             const spiderEatAt = Math.max(10, Math.floor(hpStat.baseLevel * 0.30));
             if (hpStat.level > 0 && hpStat.level <= spiderEatAt) {
@@ -1011,7 +999,7 @@ async function runSpiderGrind(
                     }
                 }
                 const food = inv().find(i => ITEM_IDS.cake.includes(i.id));
-                if (food && food.slot !== undefined) {
+                if (food && food.slot !== undefined && spiderBudget.consume(1)) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                     if (res.success) {
                         if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
@@ -1025,7 +1013,7 @@ async function runSpiderGrind(
             const basePray = skillInfo(s, 'Prayer').baseLevel;
             if (shouldDrinkSuperRestore(prayPts, basePray)) {
                 const pot = inv().find(i => ITEM_IDS.superRestore.includes(i.id));
-                if (pot && pot.slot !== undefined) {
+                if (pot && pot.slot !== undefined && spiderBudget.consume(1)) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
                     if (res.success) {
                         restores++;
@@ -1041,11 +1029,11 @@ async function runSpiderGrind(
             const antiPot = inv().find(i => ITEM_IDS.antipoison.includes(i.id));
             const hasSuperAnti = !!antiPot && ITEM_IDS.superAntipoison.includes(antiPot.id);
             if (antiPot && antiPot.slot !== undefined && shouldDrinkAntipoison(poisonedNow, now - lastAnti, hasSuperAnti)) {
-                if (await drinkVerifiedAnti()) {
+                if (spiderBudget.consume(1) && (await drinkVerifiedAnti())) {
                     poison0 = poisonSeen();
                     lastAnti = s.tick();
                     antis++;
-                    if (liveRef) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                    if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
                     else targetIdx = undefined;
                     continue;
                 }
@@ -1053,7 +1041,7 @@ async function runSpiderGrind(
 
             if (now - lastRPot >= 12 && shouldDrinkRanging(r.baseLevel, r.level, totalDoses(inv(), ITEM_IDS.rangingPot))) {
                 const pot = inv().find(i => ITEM_IDS.rangingPot.includes(i.id));
-                if (pot && pot.slot !== undefined) {
+                if (pot && pot.slot !== undefined && spiderBudget.consume(1)) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
                     if (res.success) {
                         lastRPot = now;
@@ -1064,6 +1052,19 @@ async function runSpiderGrind(
                         continue;
                     }
                 }
+            }
+
+            // Keep Auto-Retaliate, Rapid style, and Protect from Melee (zero-drain flick) active within the remaining tick budget.
+            if (st()?.autoRetaliateEnabled === false && spiderBudget.consume(1)) {
+                await sendDirect({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
+            }
+            if (st()?.combatStyle?.currentStyle !== 1 && spiderBudget.consume(1)) {
+                await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+            }
+            if (!spiderFlicker.isManagedExternally() && prayPts > 0) {
+                await spiderFlicker.tick(true, liveRef, spiderBudget);
+            } else if (!st()?.prayers?.activePrayers?.[PROTECT_MELEE] && prayPts > 0 && spiderBudget.consume(1)) {
+                await sendDirect({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
             }
 
             // 3. Tier weapon, ammo, and armor upgrades.
@@ -1186,6 +1187,7 @@ async function runSpiderGrind(
                     enabled: cvar(301),
                     fighting,
                 })
+                && spiderBudget.consume(1)
             ) {
                 await s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
                 specials++;
@@ -1207,7 +1209,7 @@ async function runSpiderGrind(
                     reach,
                     skip: idx => (bad.get(idx) ?? 0) > now,
                 });
-                if (pick && now - lastAttack >= 2) {
+                if (pick && now - lastAttack >= 2 && spiderBudget.consume(1)) {
                     const op = pick.optionsWithIndex?.find(o => /attack/i.test(o.text))?.opIndex ?? 2;
                     const atk = await sendDirect({ type: 'interactNpc', npcIndex: pick.index, optionIndex: op, reason: 'SDK' });
                     if (atk.success) { targetIdx = pick.index; lastAttack = now; }

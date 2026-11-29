@@ -11,6 +11,7 @@ import {
     depositFastOrBot,
     hasOpenBotPrayerGuard,
     inferWeaponSpeedTicks,
+    pollPotionsWithinBudget,
     selectEligiblePvmPrayers,
     sustainCombatTick,
     weaveCooldownTick,
@@ -387,6 +388,58 @@ describe('tick-combat efficiency', () => {
             tracker.dispose();
         });
 
+        test('reserves TickInputBudget synchronously across await comboEat and pollPotionsWithinBudget within 5/tick cap', async () => {
+            const { s, directActions } = makeDirectHarness({
+                tick: 150,
+                hp: 30,
+                maxHp: 70,
+                prayerPoints: 43,
+                prayerLevel: 43,
+                inventory: [
+                    { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                    {
+                        id: COOKED_KARAMBWAN_ID,
+                        name: 'Cooked karambwan',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Eat', opIndex: 1 }],
+                    },
+                ],
+                groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
+            });
+            const budget = new TickInputBudget(() => s.tick());
+            const flicker = createPvmPrayerFlicker(s, { protectIndex: 14, style: 'melee', mode: '1t', allowWhenGuardDisabled: true });
+
+            // Fire sustainCombatTick concurrently without awaiting first: budget (3 inputs) must be reserved synchronously!
+            const pEat = sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 40,
+                urgentAt: 32,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+                budget,
+            });
+            expect(budget.remaining()).toBe(2);
+            await flicker.tick(true, undefined, budget); // turns on both prayers = 2 inputs -> remaining = 0
+            expect(budget.remaining()).toBe(0);
+            await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, budget, allowLoot: true, lootFilter: g => g.id === 592 });
+            await pEat;
+            expect(directActions.filter(a => a.tick === 150).length).toBeLessThanOrEqual(USER_EVENT_CAP);
+
+            const potBudget = new TickInputBudget(() => 151);
+            const mockPotions = {
+                doses: 0,
+                vials: 0,
+                resumes: 0,
+                async poll() {
+                    this.doses += 1;
+                    this.vials += 1;
+                    this.resumes += 1;
+                },
+            };
+            await pollPotionsWithinBudget(mockPotions, potBudget);
+            expect(potBudget.remaining()).toBe(2);
+        });
+
         test('eatBetweenCasts in survivability.ts uses comboEat when karambwan is carried', async () => {
             const { s, directActions, advanceTick } = makeDirectHarness({
                 hp: 30,
@@ -532,7 +585,7 @@ describe('tick-combat efficiency', () => {
             });
             expect(r1).toEqual({ acted: true, kind: 'boost', reattacked: true });
 
-            // Tick 201 (cooldown=3): buries bones + re-attacks
+            // Tick 201 (cooldown=3): buries bones WITHOUT same-tick reAttack (bury_bone.rs2 p_stopaction; p_delay(0))
             advanceTick(1);
             const r2 = await weaveCooldownTick(s, {
                 target: { npcIndex: 12, optionIndex: 1 },
@@ -543,7 +596,8 @@ describe('tick-combat efficiency', () => {
                 lootFilter: g => g.id === 592,
                 cooldownState,
             });
-            expect(r2).toEqual({ acted: true, kind: 'bury', reattacked: true });
+            expect(r2).toEqual({ acted: true, kind: 'bury', reattacked: false });
+            expect(directActions.filter(a => a.tick === 201).map(a => a.type)).toEqual(['useInventoryItem']);
 
             // Tick 202 (cooldown=2): loots adjacent tile item + re-attacks
             advanceTick(1);
