@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1795987050352-1",
+ "account": "mmsmk1232",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "f6d2b71c-b7ed-4f34-a6f4-ab33c4792289",
+ "count": 1,
+ "ok": true,
+ "at": 1795987094761,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1795987077075-0000021680-0000000001",
+  "at": 1795987094513,
+  "sha256": "80b78a56381a2e603377acb28a96a58227d76043d58e95194be937064a22c2ed"
+ },
+ "screen": true
+}
