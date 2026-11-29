@@ -4,6 +4,16 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import {
+    COOKED_KARAMBWAN_ID,
+    TickInputBudget,
+    createCombatSwingTracker,
+    createPvmPrayerFlicker,
+    findAttackOp,
+    hasComboKarambwan,
+    sustainCombatTick,
+    weaveCooldownTick,
+} from './tick-combat';
 import type { CombatSession, CombatTile } from './types';
 
 let cachedGearMod: typeof import('./gear') | undefined;
@@ -528,7 +538,15 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
     await applyPhase();
     const reach = () => (/bow/i.test(weapon()?.name ?? '') && ammo() > 0 ? 7 : 3);
     const prayerOn = () => prayerIndex >= 0 && !!st().prayers?.activePrayers?.[prayerIndex];
-    if (prayerIndex >= 0 && !prayerOn() && level('Prayer') > 0) {
+    const cannonSwing = createCombatSwingTracker(s);
+    const cannonFlicker = createPvmPrayerFlicker(s, {
+        protectIndex: prayerIndex >= 0 ? prayerIndex : undefined,
+        style: /bow/i.test(weapon()?.name ?? '') ? 'ranged' : 'melee',
+        mode: '4t',
+        allowWhenGuardDisabled: true,
+    });
+    const cannonCooldown = { lastPotTick: -10, lastBuryTick: -10 };
+    if (prayerIndex >= 0 && !prayerOn() && level('Prayer') > 0 && cannonFlicker.isManagedExternally()) {
         await s.direct({ type: 'togglePrayer', prayerIndex, reason: 'cannon fight prayer' });
         await waitTicks(s, 1);
     }
@@ -594,7 +612,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         ended = true;
     });
     type Step = 'go' | 'stop' | 'phase' | 'refresh';
-    const step = (): Step => {
+    const step = async (): Promise<Step> => {
         const now = s.tick();
         const lv = level(track[0]!);
         hpMin = Math.min(hpMin, hp());
@@ -633,25 +651,54 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
             phase++;
             return 'phase';
         }
+        const cannonBudget = new TickInputBudget(() => s.tick());
+        cannonSwing.observe(now);
+        const curLive = ((st().nearbyNpcs ?? []) as TargetNpc[]).find(n => n.index === targetIndex && (n.hp ?? 1) > 0);
+        const curOp = curLive ? findAttackOp(curLive) : undefined;
+        const curAttackRef = curLive && curOp !== undefined ? { npcIndex: curLive.index, optionIndex: curOp } : undefined;
         if (hp() <= eatAt) {
-            const f = slot(FOOD);
-            if (f) {
-                void s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'eat' });
-                eats++;
-                targetIndex = -1;
-                return 'go';
+            if (hasComboKarambwan(inv()) || cannonSwing.lastSwingTick() >= 0) {
+                const foodIds = inv().filter(i => FOOD.test(i.name) && i.id !== COOKED_KARAMBWAN_ID).map(i => i.id);
+                const ate = await sustainCombatTick(s, {
+                    foodIds: foodIds.length ? foodIds : [385, 379, 373, 361, 333],
+                    eatAt,
+                    reAttack: curAttackRef,
+                    tracker: cannonSwing,
+                    budget: cannonBudget,
+                });
+                if (ate.ate) {
+                    eats += ate.items.length;
+                    if (!curAttackRef) targetIndex = -1;
+                    return 'go';
+                }
+            } else {
+                const f = slot(FOOD);
+                if (f) {
+                    cannonBudget.consume(curAttackRef ? 2 : 1);
+                    void s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'eat' });
+                    if (curAttackRef) void s.direct({ type: 'interactNpc', npcIndex: curAttackRef.npcIndex, optionIndex: curAttackRef.optionIndex, reason: 're-attack after eat' });
+                    eats++;
+                    if (!curAttackRef) targetIndex = -1;
+                    return 'go';
+                }
             }
         }
         if (prayerIndex >= 0) {
             const pray = s.sdk.getSkill('Prayer')?.level ?? 0;
             const pot = pray <= 10 ? slot(/^prayer potion/i) : undefined;
             if (pot) {
+                cannonBudget.consume(curAttackRef ? 2 : 1);
                 void s.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'prayer potion' });
+                if (curAttackRef) void s.direct({ type: 'interactNpc', npcIndex: curAttackRef.npcIndex, optionIndex: curAttackRef.optionIndex, reason: 're-attack after prayer pot' });
                 potions++;
-                targetIndex = -1;
+                if (!curAttackRef) targetIndex = -1;
                 return 'go';
             }
-            if (pray > 0 && !prayerOn()) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'prayer back on' });
+            if (!cannonFlicker.isManagedExternally()) {
+                await cannonFlicker.tick(true, curAttackRef, cannonBudget);
+            } else if (pray > 0 && !prayerOn()) {
+                void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'prayer back on' });
+            }
         }
         if (feed.saw(/^You have been poisoned!$/, poisonMark) && now - antiAt >= 150) {
             const a = slot(/^antipoison/i);
@@ -710,7 +757,21 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
             void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
             return 'go';
         }
-        if (fighting) return 'go';
+        if (fighting) {
+            await weaveCooldownTick(s, {
+                target: curAttackRef,
+                tracker: cannonSwing,
+                budget: cannonBudget,
+                allowBoostPotions: true,
+                allowBury: true,
+                allowLoot: false,
+                cooldownState: cannonCooldown,
+                onBoosted: () => {
+                    potions++;
+                },
+            });
+            return 'go';
+        }
         if (cur && now - attackAt >= 10) skip.set(cur.index, now + 30);
         const p = me();
         const next = pickTarget(npcs, { target, centre: cannon.centre, me: { x: p.worldX, z: p.worldZ }, near: o.spot.near, reach: reach(), skip: i => (skip.get(i) ?? 0) > now });
@@ -730,22 +791,27 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         attacks++;
         return 'go';
     };
-    for (;;) {
-        if (ended) break;
-        const r = step();
-        if (r === 'stop') break;
-        if (r === 'phase') await applyPhase();
-        if (r === 'refresh') {
-            if (!(await pickupCannon(s, cannon))) throw Error('cannon refresh: pick-up failed');
-            cannon = await setupCannon(s, { centre: o.spot.centre, avoidOld: false });
-            placedAt = s.tick();
-            lastLoad = placedAt;
-            refreshes++;
-            emptyMark = feed.mark();
-            targetIndex = -1;
-            console.log(`CANNON refresh at ${cannon.x},${cannon.z} setupTicks=${cannon.setupTicks}`);
+    try {
+        for (;;) {
+            if (ended) break;
+            const r = await step();
+            if (r === 'stop') break;
+            if (r === 'phase') await applyPhase();
+            if (r === 'refresh') {
+                if (!(await pickupCannon(s, cannon))) throw Error('cannon refresh: pick-up failed');
+                cannon = await setupCannon(s, { centre: o.spot.centre, avoidOld: false });
+                placedAt = s.tick();
+                lastLoad = placedAt;
+                refreshes++;
+                emptyMark = feed.mark();
+                targetIndex = -1;
+                console.log(`CANNON refresh at ${cannon.x},${cannon.z} setupTicks=${cannon.setupTicks}`);
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
+    } finally {
+        await cannonFlicker.stop().catch(() => undefined);
+        cannonSwing.dispose();
     }
     const ticks = s.tick() - t0;
     const dead = stopped === 'died';

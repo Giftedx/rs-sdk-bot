@@ -1,0 +1,793 @@
+import { PRAYER_LEVELS, type GroundItem, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
+import {
+    depositBatchFast,
+    ensureBankOpen,
+    withdrawBatchFast,
+    type FastBankSession,
+} from '../../../core/src/bank-trip';
+import { prayerGuards } from '../../../core/src/bot/monitors';
+import type { Session } from '../../../core/src/inprocess';
+import { potionCareRecipe } from '../../../core/src/native-potion';
+import {
+    COOKED_KARAMBWAN_ID,
+    comboEat,
+    selectQuestFood,
+    type ComboFoodPolicy,
+} from '../../../core/src/sustain';
+import { waitUntil, type TickSource } from '../../../core/src/ticks';
+import { unwrapGuarded } from '../../../core/src/worker-execution';
+import { isPrayerWrappedAttack } from './prayer-flick';
+import type { CombatSession } from './types';
+
+export { COOKED_KARAMBWAN_ID };
+
+export const USER_EVENT_CAP = 5;
+export const BURY_BONES_IDS: readonly number[] = [526, 532, 536];
+const REFUSAL_RE = /already under attack|can't reach|cannot reach|someone else is fighting|cannot attack|you can't attack/i;
+const ATTACK_OP_RE = /^attack$/i;
+const BURY_OP_RE = /^bury$/i;
+const DRINK_OP_RE = /^drink$/i;
+
+export class TickInputBudget {
+    private tick = -1;
+    private used = 0;
+
+    constructor(
+        private readonly getTick: () => number,
+        readonly max = USER_EVENT_CAP,
+    ) {}
+
+    private sync(): void {
+        const now = this.getTick();
+        if (now !== this.tick) {
+            this.tick = now;
+            this.used = 0;
+        }
+    }
+
+    remaining(): number {
+        this.sync();
+        return Math.max(0, this.max - this.used);
+    }
+
+    canFit(count: number): boolean {
+        return count <= this.remaining();
+    }
+
+    consume(count = 1): boolean {
+        this.sync();
+        if (this.used + count > this.max) return false;
+        this.used += count;
+        return true;
+    }
+}
+
+export function findAttackOp(npc: Pick<NearbyNpc, 'optionsWithIndex'> | { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined): number | undefined {
+    const opts = npc?.optionsWithIndex;
+    if (!Array.isArray(opts)) return undefined;
+    return (opts.find(o => ATTACK_OP_RE.test(o.text)) ?? opts.find(o => /attack/i.test(o.text)))?.opIndex;
+}
+
+export interface NonBlockingAttackResult {
+    success: boolean;
+    engaged: boolean;
+    reason?: string;
+    message?: string;
+}
+
+/**
+ * Dispatches a non-blocking NPC attack via `s.direct({ type: 'interactNpc', ... })` with a bounded
+ * 1–2 tick reactive engagement check (eliminating 5s/100+ tick stalls on refused clicks or target death).
+ * Delegates to `s.bot.attack` when `prayer-flick.ts` attack wrapping is active or on legacy test mocks.
+ */
+export async function attackNpcNonBlocking(
+    s: CombatSession,
+    target: {
+        index: number;
+        id?: number;
+        name?: string;
+        hp?: number | null;
+        inCombat?: boolean;
+        targetIndex?: number;
+        optionsWithIndex?: readonly { text: string; opIndex: number }[];
+    },
+    opts: {
+        timeoutTicks?: number;
+        stop?: () => boolean;
+        xp?: () => number;
+        budget?: TickInputBudget;
+    } = {},
+): Promise<NonBlockingAttackResult> {
+    if (isPrayerWrappedAttack(s.bot?.attack)) {
+        const r = await s.bot.attack(target as NearbyNpc);
+        return { success: !!r?.success, engaged: !!r?.success, message: r?.message };
+    }
+    if (
+        typeof s.direct !== 'function'
+        || !Array.isArray(target?.optionsWithIndex)
+        || (s.sdk && Object.prototype.hasOwnProperty.call(s.sdk, 'sendInteractNpc'))
+    ) {
+        if (typeof s.bot?.attack === 'function') {
+            const r = await s.bot.attack(target as NearbyNpc);
+            return { success: !!r?.success, engaged: !!r?.success, message: r?.message };
+        }
+        return { success: false, engaged: false, reason: 'unavailable' };
+    }
+
+    const st0 = s.sdk.getState();
+    if (st0?.dialog?.isOpen || st0?.modalOpen) {
+        if (!opts.budget || opts.budget.consume(1)) {
+            await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
+        }
+    }
+
+    const opIndex = findAttackOp(target);
+    if (opIndex === undefined) {
+        return { success: false, engaged: false, reason: 'no_attack_option' };
+    }
+    if (opts.budget && !opts.budget.consume(1)) {
+        return { success: false, engaged: false, reason: 'input_cap' };
+    }
+
+    const startTick = s.tick();
+    const xpBefore = opts.xp?.() ?? 0;
+    const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+    let msgBaseline = -1;
+    for (const m of st0?.gameMessages ?? []) {
+        const cursor = m.observationId ?? m.tick ?? -1;
+        if (cursor > msgBaseline) msgBaseline = cursor;
+    }
+
+    const reply = (await s.direct({
+        type: 'interactNpc',
+        npcIndex: target.index,
+        optionIndex: opIndex,
+        reason: 'SDK',
+    })) as { success?: boolean; message?: string } | undefined;
+
+    if (reply && reply.success === false) {
+        return { success: false, engaged: false, reason: 'rejected', message: reply.message };
+    }
+
+    const inspect = (): { done: boolean; success: boolean; engaged: boolean; reason?: string; message?: string } => {
+        if (opts.stop?.()) {
+            return { done: true, success: false, engaged: false, reason: 'stopped' };
+        }
+        const st = s.sdk.getState();
+        for (const m of st?.gameMessages ?? []) {
+            const cursor = m.observationId ?? m.tick ?? -1;
+            if (cursor > msgBaseline && REFUSAL_RE.test(m.text ?? '')) {
+                return { done: true, success: false, engaged: false, reason: 'refused', message: m.text };
+            }
+        }
+        const npc = st?.nearbyNpcs?.find((n: any) => n.index === target.index);
+        if (!npc || (npc.hp !== null && npc.hp !== undefined && npc.hp <= 0)) {
+            if (opts.xp && opts.xp() > xpBefore) {
+                return { done: true, success: true, engaged: true, reason: 'killed' };
+            }
+            return { done: true, success: false, engaged: false, reason: 'target_gone' };
+        }
+        if (
+            selfSlot !== undefined &&
+            Number.isSafeInteger(selfSlot) &&
+            npc.inCombat &&
+            npc.targetIndex !== undefined &&
+            npc.targetIndex >= 0 &&
+            npc.targetIndex !== 32768 + selfSlot
+        ) {
+            return { done: true, success: false, engaged: false, reason: 'stolen' };
+        }
+        if (s.tick() > startTick) {
+            const targeting = st?.player?.combat?.targetType === 'npc' && st.player.combat.targetIndex === target.index;
+            const npcTargetsUs = selfSlot !== undefined && Number.isSafeInteger(selfSlot) && npc.targetIndex === 32768 + selfSlot;
+            const gainedXp = !!opts.xp && opts.xp() > xpBefore;
+            if (targeting || npcTargetsUs || gainedXp) {
+                return { done: true, success: true, engaged: true };
+            }
+        }
+        return { done: false, success: true, engaged: false };
+    };
+
+    const timeoutTicks = opts.timeoutTicks ?? 2;
+    if (timeoutTicks > 0 && typeof s.onTick === 'function') {
+        await waitUntil(s as TickSource, () => inspect().done, { timeoutTicks });
+    }
+    const final = inspect();
+    if (final.done) {
+        return { success: final.success, engaged: final.engaged, reason: final.reason, message: final.message };
+    }
+    return { success: true, engaged: false, reason: 'pending_approach' };
+}
+
+/**
+ * Infers attack interval in ticks for rev-289 weapons.
+ */
+export function inferWeaponSpeedTicks(weaponId?: number, weaponName?: string, styleIndex?: number): number {
+    const name = weaponName ?? '';
+    const rapid = styleIndex === 1;
+    // Darts and throwing knives: 3 ticks base, 2 ticks on rapid.
+    if (
+        (weaponId !== undefined && ((weaponId >= 806 && weaponId <= 811) || (weaponId >= 863 && weaponId <= 869))) ||
+        /\b(dart|knife|knives)\b/i.test(name)
+    ) {
+        return rapid ? 2 : 3;
+    }
+    // Shortbows & composite bows: 4 ticks base, 3 ticks on rapid.
+    if (
+        (weaponId !== undefined && [841, 843, 849, 853, 857, 861].includes(weaponId)) ||
+        /shortbow|comp bow/i.test(name)
+    ) {
+        return rapid ? 3 : 4;
+    }
+    // Longbows, ogre bow, crossbows: 6 ticks base, 5 ticks on rapid.
+    if (
+        (weaponId !== undefined && [837, 839, 845, 847, 851, 855, 859, 2883].includes(weaponId)) ||
+        /longbow|ogre bow|crossbow/i.test(name)
+    ) {
+        return rapid ? 5 : 6;
+    }
+    // 2h swords & halberds: 7 ticks.
+    if (/2h|two-handed|halberd/i.test(name)) return 7;
+    // Battleaxes, warhammers, spears: 6 ticks.
+    if (/battleaxe|warhammer|spear|godsword/i.test(name)) return 6;
+    // Longswords, maces, staves, axes: 5 ticks.
+    if (/longsword|mace|staff|axe/i.test(name)) return 5;
+    // Scimitars, swords, daggers, whip, claws, unarmed: 4 ticks.
+    return 4;
+}
+
+export interface SwingTracker {
+    observe(now?: number): void;
+    markSwing(tick?: number): void;
+    lastSwingTick(): number;
+    weaponSpeed(): number;
+    cooldownRemaining(now?: number): number;
+    isCooldownWindow(minRemaining?: number, now?: number): boolean;
+    dispose(): void;
+}
+
+export function createCombatSwingTracker(s: Pick<CombatSession, 'tick' | 'sdk' | 'onTick'>): SwingTracker {
+    let lastSwing = -1;
+    let lastEventCursor = -1;
+
+    const observe = (now = s.tick()) => {
+        const st = s.sdk.getState();
+        if (!st) return;
+        for (const e of st.combatEvents ?? []) {
+            const cursor = e.observationId ?? e.tick ?? -1;
+            if (e.type === 'damage_dealt' && e.sourceType === 'player' && (e.tick > lastSwing || cursor > lastEventCursor)) {
+                lastSwing = Math.max(lastSwing, e.tick ?? now);
+            }
+            if (cursor > lastEventCursor) lastEventCursor = cursor;
+        }
+    };
+
+    const off = typeof s.onTick === 'function' ? s.onTick(() => observe()) : () => {};
+
+    const weaponSpeed = () => {
+        const st = s.sdk.getState();
+        const weapon = (st?.equipment ?? s.sdk.getEquipment?.() ?? []).find((i: any) => i.slot === 3);
+        const style = st?.combatStyle?.currentStyle;
+        return inferWeaponSpeedTicks(weapon?.id, weapon?.name, style);
+    };
+
+    const cooldownRemaining = (now = s.tick()) => {
+        observe(now);
+        if (lastSwing < 0) return 0;
+        return Math.max(0, lastSwing + weaponSpeed() - now);
+    };
+
+    return {
+        observe,
+        markSwing(tick = s.tick()) {
+            if (tick > lastSwing) lastSwing = tick;
+        },
+        lastSwingTick: () => lastSwing,
+        weaponSpeed,
+        cooldownRemaining,
+        isCooldownWindow(minRemaining = 2, now = s.tick()) {
+            return lastSwing >= 0 && cooldownRemaining(now) >= minRemaining;
+        },
+        dispose: off,
+    };
+}
+
+export function hasComboKarambwan(inventory: readonly { id: number; count: number }[] | undefined): boolean {
+    if (!Array.isArray(inventory)) return false;
+    return inventory.some(i => i.id === COOKED_KARAMBWAN_ID && i.count > 0);
+}
+
+/**
+ * Eats on cooldown ticks where safe (deferring 1 tick when a swing is imminent and HP is non-urgent),
+ * using zero-delay karambwan or `comboEat` when karambwans are carried, and re-engaging the active
+ * target in the same tick so zero attack swings are lost.
+ */
+export async function sustainCombatTick(
+    s: CombatSession,
+    opts: {
+        foodIds: readonly number[];
+        eatAt: number;
+        urgentAt?: number;
+        reserved?: Readonly<Record<number, number>>;
+        reAttack?: { npcIndex: number; optionIndex: number };
+        tracker?: SwingTracker;
+        budget?: TickInputBudget;
+        allowNormalFood?: boolean;
+    },
+): Promise<{ ate: boolean; combo: boolean; items: number[]; totalHeal: number; deferred: boolean }> {
+    const state = s.sdk.getState();
+    const hpSkill = state?.skills?.find((k: any) => k.name === 'Hitpoints');
+    const hp = hpSkill?.level ?? s.sdk.getSkill?.('Hitpoints')?.level ?? 0;
+    const maxHp = hpSkill?.baseLevel ?? s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? hp;
+    if (hp <= 0 || hp >= maxHp || hp > opts.eatAt || typeof s.direct !== 'function') {
+        return { ate: false, combo: false, items: [], totalHeal: 0, deferred: false };
+    }
+
+    const inv = state?.inventory ?? s.sdk.getInventory?.() ?? [];
+    const karambwan = hasComboKarambwan(inv);
+    const urgentAt = opts.urgentAt ?? Math.max(8, Math.floor(opts.eatAt * 0.6));
+    const inCombat = state?.player?.combat?.targetType === 'npc' || !!opts.reAttack;
+
+    // If only normal food (+3 tick attack delay) is carried and a swing is about to fire, defer 1 tick so
+    // the swing lands first and the eat delay runs inside the weapon's swing cooldown.
+    if (!karambwan && hp > urgentAt && inCombat && opts.tracker && opts.tracker.lastSwingTick() >= 0 && opts.tracker.cooldownRemaining() <= 1) {
+        return { ate: false, combo: false, items: [], totalHeal: 0, deferred: true };
+    }
+
+    const attackAction = opts.reAttack
+        ? { type: 'interactNpc', npcIndex: opts.reAttack.npcIndex, optionIndex: opts.reAttack.optionIndex, reason: 'SDK' }
+        : undefined;
+
+    if (karambwan) {
+        const missing = maxHp - hp;
+        // Combo-eat (primary + karambwan + optional re-attack) for heavy damage or urgent HP;
+        // otherwise eat karambwan alone for 0 attack delay.
+        if (hp <= urgentAt || missing >= 22) {
+            const needInputs = 2 + (attackAction ? 1 : 0);
+            if (!opts.budget || opts.budget.canFit(needInputs)) {
+                const policy: ComboFoodPolicy = {
+                    food: [...opts.foodIds, COOKED_KARAMBWAN_ID],
+                    eatAt: opts.eatAt,
+                    comboFood: [COOKED_KARAMBWAN_ID],
+                    comboAt: opts.eatAt,
+                    reserved: opts.reserved,
+                };
+                const res = await comboEat(s as any, state, policy, attackAction);
+                if (res.dispatched) {
+                    opts.budget?.consume(res.items.length + (attackAction ? 1 : 0));
+                    return { ate: true, combo: res.combo, items: res.items, totalHeal: res.totalHeal, deferred: false };
+                }
+            }
+        }
+        const soloKaram = selectQuestFood(state, { food: [COOKED_KARAMBWAN_ID], eatAt: opts.eatAt, reserved: opts.reserved });
+        if (soloKaram) {
+            const needInputs = 1 + (attackAction ? 1 : 0);
+            if (!opts.budget || opts.budget.consume(needInputs)) {
+                const actions: any[] = [
+                    { type: 'useInventoryItem', slot: soloKaram.item.slot, optionIndex: soloKaram.opIndex, reason: 'SDK' },
+                    ...(attackAction ? [attackAction] : []),
+                ];
+                await Promise.all(actions.map(a => s.direct(a)));
+                return { ate: true, combo: false, items: [soloKaram.item.id], totalHeal: soloKaram.definition.heal, deferred: false };
+            }
+        }
+    }
+
+    if (opts.allowNormalFood === false) {
+        return { ate: false, combo: false, items: [], totalHeal: 0, deferred: false };
+    }
+    const single = selectQuestFood(state, { food: opts.foodIds, eatAt: opts.eatAt, reserved: opts.reserved });
+    if (!single) {
+        return { ate: false, combo: false, items: [], totalHeal: 0, deferred: false };
+    }
+    const needInputs = 1 + (attackAction ? 1 : 0);
+    if (opts.budget && !opts.budget.consume(needInputs)) {
+        return { ate: false, combo: false, items: [], totalHeal: 0, deferred: false };
+    }
+    const actions: any[] = [
+        { type: 'useInventoryItem', slot: single.item.slot, optionIndex: single.opIndex, reason: 'SDK' },
+        ...(attackAction ? [attackAction] : []),
+    ];
+    await Promise.all(actions.map(a => s.direct(a)));
+    return { ate: true, combo: false, items: [single.item.id], totalHeal: single.definition.heal, deferred: false };
+}
+
+/**
+ * Checks whether `openBot`'s `startPrayerGuard` is active on this session (walking prototypes and proxies).
+ */
+export function hasOpenBotPrayerGuard(s: unknown): boolean {
+    let cur: unknown = s;
+    const seen = new Set<unknown>();
+    while (cur && typeof cur === 'object' && !seen.has(cur)) {
+        seen.add(cur);
+        const unwrapped = unwrapGuarded(cur);
+        if (prayerGuards.has(cur as Session) || prayerGuards.has(unwrapped as Session)) {
+            return true;
+        }
+        cur = Object.getPrototypeOf(cur);
+    }
+    return false;
+}
+
+const MELEE_STRENGTH_PRAYERS = [10, 4, 1] as const;
+const MELEE_ATTACK_PRAYERS = [11, 5, 2] as const;
+
+export function selectEligiblePvmPrayers(
+    prayers: { prayerPoints?: number; prayerLevel?: number } | undefined,
+    opts: { protectIndex?: number; style?: 'melee' | 'ranged' | 'magic'; maxPrayers?: number } = {},
+): number[] {
+    if (!prayers || (prayers.prayerPoints ?? 0) <= 0) return [];
+    const level = prayers.prayerLevel ?? 1;
+    const out: number[] = [];
+    if (opts.protectIndex !== undefined && opts.protectIndex >= 0 && level >= (PRAYER_LEVELS[opts.protectIndex] ?? 99)) {
+        out.push(opts.protectIndex);
+    }
+    if (opts.style === 'melee') {
+        const str = MELEE_STRENGTH_PRAYERS.find(i => level >= PRAYER_LEVELS[i]!);
+        const atk = MELEE_ATTACK_PRAYERS.find(i => level >= PRAYER_LEVELS[i]!);
+        if (str !== undefined) out.push(str);
+        if (atk !== undefined) out.push(atk);
+    }
+    const limit = opts.maxPrayers ?? 2;
+    return out.slice(0, limit);
+}
+
+export interface PvmPrayerFlicker {
+    isManagedExternally(): boolean;
+    tick(combatActive: boolean, reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget): Promise<void>;
+    stop(): Promise<void>;
+    flickCount(): number;
+}
+
+/**
+ * Zero-drain 1-tick / 4-tick PvM prayer flicker that respects the 5 USER_EVENT/tick cap,
+ * turns prayers off outside combat, and never conflicts with `openBot`'s prayer guard or `withCombatPrayer`.
+ */
+export function createPvmPrayerFlicker(
+    s: CombatSession,
+    opts: {
+        protectIndex?: number;
+        style?: 'melee' | 'ranged' | 'magic';
+        mode?: '1t' | '4t';
+        allowWhenGuardDisabled?: boolean;
+        paused?: () => boolean;
+    } = {},
+): PvmPrayerFlicker {
+    const interval = opts.mode === '1t' ? 1 : 4;
+    const owned = new Set<number>();
+    let lastFlickTick = -Infinity;
+    let flicks = 0;
+
+    const managedExternally = (): boolean =>
+        hasOpenBotPrayerGuard(s) ||
+        isPrayerWrappedAttack(s.bot?.attack) ||
+        typeof s.direct !== 'function' ||
+        (process.env.PRAYER_GUARD === '0' && !opts.allowWhenGuardDisabled);
+
+    const togglePrayers = async (indices: number[], reAttack?: { npcIndex: number; optionIndex: number }) => {
+        const actions: any[] = indices.map(prayerIndex => ({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }));
+        if (reAttack) {
+            actions.push({ type: 'interactNpc', npcIndex: reAttack.npcIndex, optionIndex: reAttack.optionIndex, reason: 'SDK' });
+        }
+        await Promise.all(actions.map(a => s.direct(a)));
+    };
+
+    const tick = async (
+        combatActive: boolean,
+        reAttack?: { npcIndex: number; optionIndex: number },
+        budget = new TickInputBudget(() => s.tick()),
+    ): Promise<void> => {
+        if (managedExternally() || opts.paused?.()) return;
+        const st = s.sdk.getState();
+        if (!st || st.dialog?.isOpen || st.modalOpen) return;
+        const prayers = s.sdk.getPrayerState?.() ?? st.prayers;
+        if (!prayers || !Array.isArray(prayers.activePrayers)) return;
+
+        if (!combatActive || (prayers.prayerPoints ?? 0) <= 0) {
+            const toDisable = [...owned].filter(i => prayers.activePrayers[i]);
+            if (!toDisable.length) {
+                owned.clear();
+                return;
+            }
+            const chunk = toDisable.slice(0, budget.remaining());
+            if (!chunk.length) return;
+            budget.consume(chunk.length);
+            await togglePrayers(chunk);
+            for (const i of chunk) owned.delete(i);
+            return;
+        }
+
+        const wanted = selectEligiblePvmPrayers(prayers, {
+            protectIndex: opts.protectIndex,
+            style: opts.style,
+            maxPrayers: 2,
+        });
+        if (!wanted.length) return;
+
+        const now = s.tick();
+        const activeOwned = wanted.filter(i => prayers.activePrayers[i]);
+        const missing = wanted.filter(i => !prayers.activePrayers[i]);
+
+        // If any wanted prayer is currently off, turn missing ones on (no drain reset needed yet).
+        if (missing.length > 0) {
+            const need = missing.length + (reAttack ? 1 : 0);
+            if (!budget.canFit(need)) {
+                const room = Math.max(0, budget.remaining() - (reAttack ? 1 : 0));
+                if (room <= 0) return;
+                const partial = missing.slice(0, room);
+                budget.consume(partial.length + (reAttack ? 1 : 0));
+                for (const i of partial) owned.add(i);
+                await togglePrayers(partial, reAttack);
+                lastFlickTick = now;
+                return;
+            }
+            budget.consume(need);
+            for (const i of missing) owned.add(i);
+            await togglePrayers(missing, reAttack);
+            lastFlickTick = now;
+            return;
+        }
+
+        if (now - lastFlickTick < interval) return;
+        // Same-tick zero-drain flick: off then back on (+ optional re-attack), bounded by 5 inputs/tick.
+        const flickCost = activeOwned.length * 2 + (reAttack ? 1 : 0);
+        if (!budget.canFit(flickCost)) return;
+        budget.consume(flickCost);
+        lastFlickTick = now;
+        flicks++;
+        await togglePrayers([...activeOwned, ...activeOwned], reAttack);
+    };
+
+    const stop = async (): Promise<void> => {
+        if (managedExternally() || !owned.size) return;
+        const prayers = s.sdk.getPrayerState?.() ?? s.sdk.getState()?.prayers;
+        if (!prayers?.activePrayers) return;
+        const toDisable = [...owned].filter(i => prayers.activePrayers[i]).slice(0, USER_EVENT_CAP);
+        if (!toDisable.length) return;
+        await togglePrayers(toDisable).catch(() => undefined);
+        owned.clear();
+    };
+
+    return {
+        isManagedExternally: managedExternally,
+        tick,
+        stop,
+        flickCount: () => flicks,
+    };
+}
+
+export interface CooldownWeaveResult {
+    acted: boolean;
+    kind?: 'boost' | 'bury' | 'loot';
+    reattacked: boolean;
+}
+
+/**
+ * Weaves a single zero-DPS-loss action (boost potion sip, bone bury, or adjacent ground-item pickup)
+ * during the player's 3–5 tick weapon swing cooldown and immediately re-engages `target` in the same tick.
+ */
+export async function weaveCooldownTick(
+    s: CombatSession,
+    opts: {
+        target?: { index?: number; npcIndex?: number; optionIndex: number };
+        tracker?: SwingTracker;
+        budget?: TickInputBudget;
+        allowBury?: boolean;
+        buryBoneIds?: readonly number[];
+        allowBoostPotions?: boolean;
+        boostMargin?: number;
+        allowLoot?: boolean;
+        lootFilter?: (g: GroundItem) => boolean;
+        maxLootDistance?: number;
+        minCooldownTicks?: number;
+        cooldownState?: { lastPotTick: number; lastBuryTick: number };
+        onBoosted?: () => void;
+        onBuried?: () => void;
+        onLooted?: (item: GroundItem) => void;
+    } = {},
+): Promise<CooldownWeaveResult> {
+    if (typeof s.direct !== 'function') return { acted: false, reattacked: false };
+    const st = s.sdk.getState();
+    if (!st || st.dialog?.isOpen || st.modalOpen) return { acted: false, reattacked: false };
+    const minCd = opts.minCooldownTicks ?? 2;
+    if (opts.tracker && !opts.tracker.isCooldownWindow(minCd)) {
+        return { acted: false, reattacked: false };
+    }
+    const targetNpcIndex = opts.target?.index ?? opts.target?.npcIndex;
+    const budget = opts.budget ?? new TickInputBudget(() => s.tick());
+    const needInputs = opts.target && targetNpcIndex !== undefined ? 2 : 1;
+    if (!budget.canFit(needInputs)) return { acted: false, reattacked: false };
+
+    const now = s.tick();
+    const inv: any[] = st.inventory ?? s.sdk.getInventory?.() ?? [];
+    const reAttackAction = opts.target && targetNpcIndex !== undefined
+        ? { type: 'interactNpc', npcIndex: targetNpcIndex, optionIndex: opts.target.optionIndex, reason: 'SDK' }
+        : undefined;
+
+    // 1. Boost potions (zero attack delay; 3-tick potion cooldown).
+    if (opts.allowBoostPotions && (!opts.cooldownState || now - opts.cooldownState.lastPotTick >= 3)) {
+        const margin = opts.boostMargin ?? 2;
+        for (const item of inv) {
+            const drinkOp = item.optionsWithIndex?.find((o: any) => DRINK_OP_RE.test(o.text));
+            if (!drinkOp) continue;
+            let recipe: ReturnType<typeof potionCareRecipe> | undefined;
+            try {
+                recipe = potionCareRecipe(item.id);
+            } catch {
+                recipe = undefined;
+            }
+            if (!recipe || !recipe.skill || !['Attack', 'Strength', 'Defence', 'Ranged'].includes(recipe.skill)) continue;
+            const sk = st.skills?.find((k: any) => k.name === recipe!.skill) ?? s.sdk.getSkill?.(recipe.skill);
+            if (!sk || !Number.isFinite(sk.level) || !Number.isFinite(sk.baseLevel)) continue;
+            if (sk.level > sk.baseLevel + margin) continue;
+            if (!budget.consume(needInputs)) return { acted: false, reattacked: false };
+            if (opts.cooldownState) opts.cooldownState.lastPotTick = now;
+            const actions: any[] = [
+                { type: 'useInventoryItem', slot: item.slot, optionIndex: drinkOp.opIndex, reason: 'SDK' },
+                ...(reAttackAction ? [reAttackAction] : []),
+            ];
+            await Promise.all(actions.map(a => s.direct(a)));
+            opts.onBoosted?.();
+            return { acted: true, kind: 'boost', reattacked: !!reAttackAction };
+        }
+    }
+
+    // 2. Bury bones held in inventory during cooldown.
+    if (opts.allowBury && (!opts.cooldownState || now - opts.cooldownState.lastBuryTick >= 3)) {
+        const boneIds = opts.buryBoneIds ?? BURY_BONES_IDS;
+        const bone = inv.find(i => boneIds.includes(i.id));
+        const buryOp = bone?.optionsWithIndex?.find((o: any) => BURY_OP_RE.test(o.text));
+        if (bone && buryOp && Number.isSafeInteger(bone.slot)) {
+            if (!budget.consume(needInputs)) return { acted: false, reattacked: false };
+            if (opts.cooldownState) opts.cooldownState.lastBuryTick = now;
+            const actions: any[] = [
+                { type: 'useInventoryItem', slot: bone.slot, optionIndex: buryOp.opIndex, reason: 'SDK' },
+                ...(reAttackAction ? [reAttackAction] : []),
+            ];
+            await Promise.all(actions.map(a => s.direct(a)));
+            opts.onBuried?.();
+            return { acted: true, kind: 'bury', reattacked: !!reAttackAction };
+        }
+    }
+
+    // 3. Loot adjacent ground items (default distance <= 0 to avoid breaking melee positioning; <= 1 when configured).
+    if (opts.allowLoot && opts.lootFilter) {
+        const maxDist = opts.maxLootDistance ?? 0;
+        const p = st.player;
+        const item = (st.groundItems ?? []).find((g: GroundItem) => {
+            const dist = p ? Math.max(Math.abs(g.x - p.worldX), Math.abs(g.z - p.worldZ)) : g.distance;
+            if (dist > maxDist) return false;
+            if (!opts.lootFilter!(g)) return false;
+            return inv.length < 28 || inv.some(i => i.id === g.id && i.count > 0);
+        });
+        if (item) {
+            if (!budget.consume(needInputs)) return { acted: false, reattacked: false };
+            const actions: any[] = [
+                { type: 'pickupItem', x: item.x, z: item.z, itemId: item.id, reason: 'SDK' },
+                ...(reAttackAction ? [reAttackAction] : []),
+            ];
+            await Promise.all(actions.map(a => s.direct(a)));
+            opts.onLooted?.(item);
+            return { acted: true, kind: 'loot', reattacked: !!reAttackAction };
+        }
+    }
+
+    return { acted: false, reattacked: false };
+}
+
+/**
+ * True when `s` exposes `direct()` + `onTick()` and `s.bot` does not carry custom mock overrides
+ * for `withdrawItem`/`depositItem`, allowing 5-per-tick `withdrawBatchFast`/`depositBatchFast`.
+ */
+export function canUseFastBankDirect(s: unknown): boolean {
+    if (!s || typeof s !== 'object') return false;
+    const sess = s as { direct?: unknown; onTick?: unknown; bot?: Record<string, unknown>; sdk?: Record<string, unknown> };
+    if (typeof sess.direct !== 'function' || typeof sess.onTick !== 'function') return false;
+    if (sess.bot) {
+        if (Object.prototype.hasOwnProperty.call(sess.bot, 'withdrawItem')) return false;
+        if (Object.prototype.hasOwnProperty.call(sess.bot, 'depositItem')) return false;
+    }
+    if (sess.sdk) {
+        if (Object.prototype.hasOwnProperty.call(sess.sdk, 'sendBankDeposit')) return false;
+        if (Object.prototype.hasOwnProperty.call(sess.sdk, 'sendBankWithdraw')) return false;
+    }
+    return true;
+}
+
+export async function ensureBankOpenFast(s: CombatSession): Promise<{ ok: boolean; opened: boolean; message?: string }> {
+    if (canUseFastBankDirect(s)) {
+        return ensureBankOpen(s as unknown as FastBankSession);
+    }
+    if (s.sdk?.getState?.()?.bank?.isOpen) return { ok: true, opened: false };
+    const r = await s.bot.openBank();
+    return { ok: r?.success !== false, opened: r?.success !== false, message: r?.message };
+}
+
+/**
+ * Withdraws `requests` using 5/tick `withdrawBatchFast` when direct bank actions are available,
+ * falling back to `s.bot.withdrawItem` on legacy mock sessions.
+ */
+export async function withdrawFastOrBot(
+    s: CombatSession,
+    requests: readonly { id: number; amount: number }[],
+    options: { timeoutTicks?: number } = {},
+): Promise<{ ok: boolean; withdrawn: Record<number, number>; ticks: number; missing?: number }> {
+    const valid = requests.filter(r => r.amount > 0);
+    if (!valid.length) return { ok: true, withdrawn: {}, ticks: 0 };
+
+    if (canUseFastBankDirect(s)) {
+        const bankRows: { id: number; count: number }[] = s.sdk?.getState?.()?.bank?.items ?? [];
+        const normalized = valid.map(req => {
+            const row = bankRows.find(b => b.id === req.id && b.count > 0);
+            return row && req.amount >= row.count ? { id: req.id, amount: -1 } : req;
+        });
+        return withdrawBatchFast(
+            s as unknown as FastBankSession,
+            normalized,
+            (pred, ticks) => waitUntil(s as TickSource, pred, { timeoutTicks: ticks }),
+            options,
+        );
+    }
+
+    const nowTick = () => (typeof s.tick === 'function' ? s.tick() : 0);
+    const start = nowTick();
+    const withdrawn: Record<number, number> = {};
+    const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const hasTick = typeof s.onTick === 'function' && typeof s.tick === 'function';
+    for (const req of valid) {
+        const rows = s.sdk?.getState?.()?.bank?.items ?? (s.sdk as any)?.getBankItems?.() ?? s.bankObservation?.()?.items ?? [];
+        const row = rows.find((i: any) => i.id === req.id && i.count > 0);
+        if (!row) return { ok: false, withdrawn, ticks: nowTick() - start, missing: req.id };
+        const before = countInv(req.id);
+        const take = Math.min(req.amount, row.count);
+        const r = await s.bot.withdrawItem(row as any, take, { asNote: false });
+        if (r && r.success === false) return { ok: false, withdrawn, ticks: nowTick() - start };
+        if (hasTick && countInv(req.id) < before + take) {
+            await waitUntil(s as TickSource, () => countInv(req.id) >= before + take, { timeoutTicks: options.timeoutTicks ?? 8 });
+        }
+        withdrawn[req.id] = (withdrawn[req.id] ?? 0) + Math.max(0, countInv(req.id) - before);
+    }
+    return { ok: true, withdrawn, ticks: nowTick() - start };
+}
+
+/**
+ * Deposits `requests` using 5/tick `depositBatchFast` when direct bank actions are available,
+ * falling back to `s.bot.depositItem` on legacy mock sessions.
+ */
+export async function depositFastOrBot(
+    s: CombatSession,
+    requests: readonly { id: number; amount?: number }[],
+    options: { timeoutTicks?: number } = {},
+): Promise<{ ok: boolean; deposited: Record<number, number>; ticks: number }> {
+    const valid = requests.filter(r => r.amount === undefined || r.amount === -1 || r.amount > 0);
+    if (!valid.length) return { ok: true, deposited: {}, ticks: 0 };
+
+    if (canUseFastBankDirect(s)) {
+        return depositBatchFast(
+            s as unknown as FastBankSession,
+            valid,
+            (pred, ticks) => waitUntil(s as TickSource, pred, { timeoutTicks: ticks }),
+            options,
+        );
+    }
+
+    const nowTick = () => (typeof s.tick === 'function' ? s.tick() : 0);
+    const start = nowTick();
+    const deposited: Record<number, number> = {};
+    const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const hasTick = typeof s.onTick === 'function' && typeof s.tick === 'function';
+    for (const req of valid) {
+        const row = s.sdk.getInventory().find(i => i.id === req.id);
+        if (!row) continue;
+        const before = countInv(req.id);
+        const amount = req.amount ?? -1;
+        const r = await s.bot.depositItem(row, amount);
+        if (r && r.success === false) return { ok: false, deposited, ticks: nowTick() - start };
+        const expectedAfter = amount === -1 ? 0 : Math.max(0, before - amount);
+        if (hasTick && countInv(req.id) > expectedAfter) {
+            await waitUntil(s as TickSource, () => countInv(req.id) <= expectedAfter, { timeoutTicks: options.timeoutTicks ?? 8 });
+        }
+        deposited[req.id] = (deposited[req.id] ?? 0) + Math.max(0, before - countInv(req.id));
+    }
+    return { ok: true, deposited, ticks: nowTick() - start };
+}

@@ -23,6 +23,7 @@ import { armourDefence } from './pk-read';
 import { assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
 import type { ItemCount, ItemRequirement, RequirementResolution } from '../../../core/src/item-requirements';
 import { lootCapacity } from '../../../core/src/loot-policy';
+import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { HUNT_PRESETS, HUNT_SPOTS, KIT_IDS, resolveHuntSpots, TRIBRID_KIT, type Spot } from './route-spec';
 
 export const EDGEVILLE_BANK = { x: 3092, z: 3496 };
@@ -247,7 +248,7 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
     if (lootedWeaponsToBank.length) {
         console.log(`RESTOCK banking looted weapons (${s.name}): ${lootedWeaponsToBank.map(w => `${w.name}x${w.count}`).join(', ')}`);
     }
-    if (!(await s.bot.openBank()).success) return 'bank did not open';
+    if (!(await ensureBankOpenFast(s as any)).ok) return 'bank did not open';
     // What the bank holds once the pack is deposited: the bank and the pack together. The trip is resolved against it
     // before the deposit, so a trip that cannot be filled leaves the pack in the pack (a deposit with no way back
     // stranded an account with an empty pack at the bank).
@@ -290,16 +291,27 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
     const { nativeRequirementMetadata, resolveItemRequirements } = getItemReqs();
     const target = resolveItemRequirements([...selected.items, ...boosts, ...planFood(total, food)], initialStock, nativeRequirementMetadata);
     if (!target.ok) return fail(target);
-    for (const item of [...s.sdk.getInventory()]) await s.bot.depositItem(item, -1);
-    for (const want of target.items) {
-        let left = want.count - held(s, want.id);
-        for (const row of s.sdk.getBankItems().filter(row => row.id === want.id && row.count > 0)) {
-            if (left <= 0) break;
-            const count = Math.min(left, row.count);
-            await s.bot.withdrawItem(row, count, { asNote: false });
-            left = want.count - held(s, want.id);
+    if (canUseFastBankDirect(s)) {
+        const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))].map(id => ({ id, amount: -1 }));
+        if (depIds.length) await depositFastOrBot(s as any, depIds);
+        const wReqs = target.items
+            .map(want => ({ id: want.id, amount: Math.max(0, want.count - held(s, want.id)) }))
+            .filter(r => r.amount > 0);
+        if (wReqs.length) await withdrawFastOrBot(s as any, wReqs);
+        const short = target.items.find(want => held(s, want.id) < want.count);
+        if (short) { await s.bot.closeBank(); return 'trip withdrawal short for item ' + short.id; }
+    } else {
+        for (const item of [...s.sdk.getInventory()]) await s.bot.depositItem(item, -1);
+        for (const want of target.items) {
+            let left = want.count - held(s, want.id);
+            for (const row of s.sdk.getBankItems().filter(row => row.id === want.id && row.count > 0)) {
+                if (left <= 0) break;
+                const count = Math.min(left, row.count);
+                await s.bot.withdrawItem(row, count, { asNote: false });
+                left = want.count - held(s, want.id);
+            }
+            if (left > 0) { await s.bot.closeBank(); return 'trip withdrawal short for item ' + want.id; }
         }
-        if (left > 0) { await s.bot.closeBank(); return 'trip withdrawal short for item ' + want.id; }
     }
     await s.bot.closeBank();
     const observed = resolveTrip(s.sdk.getInventory(), trip, equip());
@@ -367,8 +379,16 @@ export async function rekitAfterDeath(s: Session, o: { lifeBefore: number | unde
     await eatUp(s, o.stop);
     const back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900);
     if (!back.ok) return end('walk to the bank ' + JSON.stringify(back).slice(0, 160));
-    if (!(await s.bot.openBank()).success) return end('bank did not open');
+    if (!(await ensureBankOpenFast(s as any)).ok) return end('bank did not open');
     const take = async (id: number, count: number) => {
+        if (canUseFastBankDirect(s)) {
+            const before = held(s, id);
+            const row = s.sdk.getBankItems().find(r => r.id === id && r.count > 0);
+            if (!row) return 0;
+            const want = Math.min(count, row.count);
+            await withdrawFastOrBot(s as any, [{ id, amount: want }]);
+            return Math.max(0, held(s, id) - before);
+        }
         let left = count;
         for (const row of s.sdk.getBankItems().filter(r => r.id === id && r.count > 0)) {
             if (left <= 0) break;
@@ -383,15 +403,45 @@ export async function rekitAfterDeath(s: Session, o: { lifeBefore: number | unde
     const hp = player()?.hp ?? 1, maxHp = player()?.maxHp ?? 99;
     // Food to eat up with: sharks first, then lobsters (FOOD_LIST), enough pieces to heal the missing Hitpoints and one more.
     let missingHp = maxHp - hp, pieces = 0;
-    for (const kind of FOOD_LIST) {
-        if (missingHp <= 0 && pieces > 0) break;
-        const want = Math.max(1, Math.ceil(missingHp / kind.heal)) + 1, got = await take(kind.id, want);
-        pieces += got; missingHp -= got * kind.heal;
-    }
     const taken: number[] = [];
-    for (const piece of o.wornAtStart) {
-        if (have(piece.id)) continue;
-        if (await take(piece.id, Math.max(1, piece.count)) > 0) taken.push(piece.id); else record.missing.push(piece.id);
+    if (canUseFastBankDirect(s)) {
+        const bankRows = s.sdk.getBankItems();
+        const batchReqs: { id: number; amount: number }[] = [];
+        for (const kind of FOOD_LIST) {
+            if (missingHp <= 0 && pieces > 0) break;
+            const row = bankRows.find(r => r.id === kind.id && r.count > 0);
+            if (!row) continue;
+            const want = Math.min(row.count, Math.max(1, Math.ceil(missingHp / kind.heal)) + 1);
+            batchReqs.push({ id: kind.id, amount: want });
+            pieces += want; missingHp -= want * kind.heal;
+        }
+        const gearMissingIds: number[] = [];
+        for (const piece of o.wornAtStart) {
+            if (have(piece.id) || batchReqs.some(r => r.id === piece.id)) continue;
+            const row = bankRows.find(r => r.id === piece.id && r.count > 0);
+            const want = Math.max(1, piece.count);
+            if (row && row.count > 0) {
+                batchReqs.push({ id: piece.id, amount: Math.min(want, row.count) });
+                gearMissingIds.push(piece.id);
+            } else {
+                record.missing.push(piece.id);
+            }
+        }
+        if (batchReqs.length) await withdrawFastOrBot(s as any, batchReqs);
+        for (const id of gearMissingIds) {
+            if (held(s, id) > 0) taken.push(id);
+            else record.missing.push(id);
+        }
+    } else {
+        for (const kind of FOOD_LIST) {
+            if (missingHp <= 0 && pieces > 0) break;
+            const want = Math.max(1, Math.ceil(missingHp / kind.heal)) + 1, got = await take(kind.id, want);
+            pieces += got; missingHp -= got * kind.heal;
+        }
+        for (const piece of o.wornAtStart) {
+            if (have(piece.id)) continue;
+            if (await take(piece.id, Math.max(1, piece.count)) > 0) taken.push(piece.id); else record.missing.push(piece.id);
+        }
     }
     await s.bot.closeBank();
     // Every piece of the starting kit that the pack holds goes on, the ones taken from the bank and the ones that the death kept

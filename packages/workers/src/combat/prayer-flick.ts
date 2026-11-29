@@ -21,6 +21,11 @@ const loadMagicMod = (): typeof import('./magic') => (cachedMagicMod ??= require
 const loadMeleeMod = (): typeof import('./melee-gather') => (cachedMeleeMod ??= require('./melee-gather'));
 const loadSurvMod = (): typeof import('./survivability') => (cachedSurvMod ??= require('./survivability'));
 
+const PRAYER_WRAPPED_ATTACKS = new WeakSet<Function>();
+export function isPrayerWrappedAttack(fn: unknown): boolean {
+    return typeof fn === 'function' && PRAYER_WRAPPED_ATTACKS.has(fn);
+}
+
 export type CombatPrayerOptions = {
     prayer: number;
     cap: number;
@@ -173,6 +178,7 @@ export async function withCombatPrayer<T>(s: CombatSession, o: CombatPrayerOptio
             throw error;
         }
     };
+    PRAYER_WRAPPED_ATTACKS.add(workerAttack);
     s.bot.attack = workerAttack;
     const resume = async (ticket: number) => {
         if (stop() || !accepting || !bound || bound.epoch !== ticket) return;

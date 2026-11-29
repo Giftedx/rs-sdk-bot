@@ -11,6 +11,7 @@ export * from './special-mobs';
 export * from './boss-minigame';
 export * from './magic';
 export * from './prayer-flick';
+export * from './tick-combat';
 export * from './preflight';
 export * from './estimate';
 export * from './module';

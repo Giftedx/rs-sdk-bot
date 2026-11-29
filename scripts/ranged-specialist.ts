@@ -14,12 +14,20 @@ import {
     bandTicks,
     CANNON_REFRESH,
     CANNON_SPOTS,
+    COOKED_KARAMBWAN_ID,
+    createCombatSwingTracker,
+    createPvmPrayerFlicker,
+    findAttackOp,
+    hasComboKarambwan,
     MSB,
     pickupCannon,
     pickTarget,
     reloadDue,
     setupCannon,
     specialDue,
+    sustainCombatTick,
+    TickInputBudget,
+    weaveCooldownTick,
     type PlacedCannon,
     type TargetNpc,
 } from '../packages/workers/src/combat';
@@ -938,9 +946,20 @@ async function runSpiderGrind(
         seenBalls = nowBalls;
     });
 
+    const spiderSwing = createCombatSwingTracker(s);
+    const spiderFlicker = createPvmPrayerFlicker(s, {
+        protectIndex: PROTECT_MELEE,
+        style: 'ranged',
+        mode: '4t',
+        allowWhenGuardDisabled: true,
+    });
+    const spiderCooldown = { lastPotTick: -10, lastBuryTick: -10 };
+
     try {
         while (!stop() && skillInfo(s, 'Ranged').baseLevel < 99) {
             const now = s.tick();
+            const spiderBudget = new TickInputBudget(() => s.tick());
+            spiderSwing.observe(now);
             const r = skillInfo(s, 'Ranged');
             if (r.baseLevel > maxSaw) {
                 for (let lv = maxSaw + 1; lv <= r.baseLevel; lv++) bandAt.set(lv, now - combatT0);
@@ -956,9 +975,14 @@ async function runSpiderGrind(
                 continue;
             }
 
-            // Keep Protect from Melee, Auto-Retaliate, and Rapid style active without interrupting combat.
+            // Keep Protect from Melee (zero-drain flick), Auto-Retaliate, and Rapid style active without interrupting combat.
             const prayPts = st()?.prayers?.prayerPoints ?? 0;
-            if (!st()?.prayers?.activePrayers?.[PROTECT_MELEE] && prayPts > 0) {
+            const liveTarget = targetIdx !== undefined ? ((st()?.nearbyNpcs ?? []) as TargetNpc[]).find(n => n.index === targetIdx && (n.hp ?? 1) > 0) : undefined;
+            const liveOp = liveTarget ? findAttackOp(liveTarget) : undefined;
+            const liveRef = liveTarget && liveOp !== undefined ? { npcIndex: liveTarget.index, optionIndex: liveOp } : undefined;
+            if (!spiderFlicker.isManagedExternally() && prayPts > 0) {
+                await spiderFlicker.tick(true, liveRef, spiderBudget);
+            } else if (!st()?.prayers?.activePrayers?.[PROTECT_MELEE] && prayPts > 0) {
                 await sendDirect({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
             }
             if (st()?.autoRetaliateEnabled === false) {
@@ -968,13 +992,33 @@ async function runSpiderGrind(
                 await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
             }
 
-            // 2. Sustain (eating/drinking clears active NPC target, so re-acquire next tick).
+            // 2. Sustain (eating/drinking re-engages active target in same tick when on cooldown).
             const hpStat = skillInfo(s, 'Hitpoints');
-            if (hpStat.level > 0 && hpStat.level <= Math.max(10, Math.floor(hpStat.baseLevel * 0.30))) {
+            const spiderEatAt = Math.max(10, Math.floor(hpStat.baseLevel * 0.30));
+            if (hpStat.level > 0 && hpStat.level <= spiderEatAt) {
+                if (hasComboKarambwan(inv())) {
+                    const ate = await sustainCombatTick(s as any, {
+                        foodIds: [...ITEM_IDS.cake, COOKED_KARAMBWAN_ID],
+                        eatAt: spiderEatAt,
+                        reAttack: liveRef,
+                        tracker: spiderSwing,
+                        budget: spiderBudget,
+                    });
+                    if (ate.ate) {
+                        if (!liveRef) targetIdx = undefined;
+                        await waitTicks(s, 1);
+                        continue;
+                    }
+                }
                 const food = inv().find(i => ITEM_IDS.cake.includes(i.id));
                 if (food && food.slot !== undefined) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) { targetIdx = undefined; await waitTicks(s, 1); continue; }
+                    if (res.success) {
+                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                        else targetIdx = undefined;
+                        await waitTicks(s, 1);
+                        continue;
+                    }
                 }
             }
 
@@ -983,7 +1027,13 @@ async function runSpiderGrind(
                 const pot = inv().find(i => ITEM_IDS.superRestore.includes(i.id));
                 if (pot && pot.slot !== undefined) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) { restores++; targetIdx = undefined; await waitTicks(s, 1); continue; }
+                    if (res.success) {
+                        restores++;
+                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                        else targetIdx = undefined;
+                        await waitTicks(s, 1);
+                        continue;
+                    }
                 }
             }
 
@@ -995,7 +1045,8 @@ async function runSpiderGrind(
                     poison0 = poisonSeen();
                     lastAnti = s.tick();
                     antis++;
-                    targetIdx = undefined;
+                    if (liveRef) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                    else targetIdx = undefined;
                     continue;
                 }
             }
@@ -1004,7 +1055,14 @@ async function runSpiderGrind(
                 const pot = inv().find(i => ITEM_IDS.rangingPot.includes(i.id));
                 if (pot && pot.slot !== undefined) {
                     const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) { lastRPot = now; rangePots++; targetIdx = undefined; await waitTicks(s, 1); continue; }
+                    if (res.success) {
+                        lastRPot = now;
+                        rangePots++;
+                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                        else targetIdx = undefined;
+                        await waitTicks(s, 1);
+                        continue;
+                    }
                 }
             }
 
@@ -1157,11 +1215,22 @@ async function runSpiderGrind(
                 }
             } else if (alive) {
                 targetIdx = alive.index;
+                await weaveCooldownTick(s as any, {
+                    target: liveRef,
+                    tracker: spiderSwing,
+                    budget: spiderBudget,
+                    allowBoostPotions: false,
+                    allowBury: true,
+                    allowLoot: false,
+                    cooldownState: spiderCooldown,
+                });
             }
 
             await waitTicks(s, 1);
         }
     } finally {
+        await spiderFlicker.stop().catch(() => undefined);
+        spiderSwing.dispose();
         off();
     }
 

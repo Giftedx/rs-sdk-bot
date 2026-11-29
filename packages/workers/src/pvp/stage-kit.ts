@@ -6,6 +6,7 @@ import type {Session} from '../../../core/src/inprocess';
 import {waitTicks,waitUntil} from '../../../core/src/ticks';
 import {equipmentObserved} from '../../../core/src/container-observation';
 import {depositObserved} from '../../../core/src/deposit';
+import {canUseFastBankDirect,depositFastOrBot,withdrawFastOrBot} from '../combat/tick-combat';
 import {planTripOffThread} from '../../../core/src/route-plan';
 import {walkRoute} from '../../../core/src/walk';
 import {routeFares} from '../../../core/src/world';
@@ -50,7 +51,7 @@ export async function runKitStage(s:Session,cap=1800,stop=()=>false){
   bank=s.bankObservation!()!.items.map(i=>({...i}));
  };
  const close=async()=>{await s.bot.closeBank();if(!await waitUntil(s,()=>!state()?.bank?.isOpen,{timeoutTicks:5}))throw Error('kit stage bank close unobserved');};
- const deposit=async()=>{for(const id of new Set(inv().map(i=>i.id))){check();await depositObserved(s,inv().find(i=>i.id===id)!);}bank=s.bankObservation!()!.items.map(i=>({...i}));};
+ const deposit=async()=>{if(canUseFastBankDirect(s)){const g=s.bankObservation?.()?.generation??0;const reqs=[...new Set(inv().map(i=>i.id))].map(id=>({id,amount:-1}));if(reqs.length){check();await depositFastOrBot(s as any,reqs);await waitUntil(s,()=>(s.bankObservation?.()?.generation??0)>g,{timeoutTicks:5});}}else{for(const id of new Set(inv().map(i=>i.id))){check();await depositObserved(s,inv().find(i=>i.id===id)!);}}bank=s.bankObservation!()!.items.map(i=>({...i}));};
  const assets=()=>[...bank,...inv(),...eq()].map(i=>({id:i.id,count:i.count}));
  const travel=async(x:number,z:number)=>{
   check();const q=p()!,actor=accountOf(s),cash=count(inv(),995);
@@ -72,7 +73,7 @@ export async function runKitStage(s:Session,cap=1800,stop=()=>false){
   await deposit();
   const cash=state()!.bank.items.find(i=>i.id===995)!;
   const g=s.bankObservation!()!.generation;
-  await s.bot.withdrawItem(cash,108,{asNote:false});
+  if(canUseFastBankDirect(s)){await withdrawFastOrBot(s as any,[{id:995,amount:108}]);}else{await s.bot.withdrawItem(cash,108,{asNote:false});}
   if(!await waitUntil(s,()=>count(inv(),995)===108&&(s.bankObservation?.()?.generation??0)>g&&count(s.bankObservation!()!.items,995)===8244,{timeoutTicks:10}))throw Error('kit stage travel float unobserved');
   // The walk ends at the shop's east side and a Trade lets the server path to Wydin. walkTo (the final walk leg
   // and bot.openShop) opens any door beside its waypoints: Wydin's staff door at 3012,3204, beside the counter,

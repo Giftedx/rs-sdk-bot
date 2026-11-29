@@ -23,6 +23,11 @@ import {
 } from './combat-quest-specialists';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 import {
+    createPvmPrayerFlicker,
+    TickInputBudget,
+    weaveCooldownTick,
+} from '../packages/workers/src/combat';
+import {
     ATTACK_SPECIALIST_KIT,
     countById,
     exactNameRe,
@@ -391,8 +396,17 @@ async function trainCourtyardMagicTo25(s: Session, stop: StopFn): Promise<void> 
             lastCastTick = -10;
             continue;
         }
+        const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         while (!stop() && skillInfo(s, 'Magic').baseLevel < 25 && s.tick() - castAt < 5) {
             if (activeContinueDialog(s)) await s.sdk.sendClickDialog(0);
+            else {
+                await weaveCooldownTick(s as any, {
+                    allowBury: true,
+                    allowBoostPotions: true,
+                    allowLoot: false,
+                    cooldownState,
+                });
+            }
             await waitTicks(s, 1);
         }
     }
@@ -710,10 +724,18 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
 
     let lastAttackTick = -10;
     const fightDeadline = s.tick() + 180;
+    const draynorFlicker = createPvmPrayerFlicker(s as any, {
+        protectIndex: PROTECT_MELEE_INDEX,
+        style: 'melee',
+        mode: '4t',
+        allowWhenGuardDisabled: true,
+    });
+    const draynorCooldown = { lastPotTick: -10, lastBuryTick: -10 };
+    try {
     while (!stop() && skillInfo(s, 'Attack').baseLevel < 99) {
         if (s.tick() >= fightDeadline) throw Error(`Count Draynor fight timed out at Attack ${skillInfo(s, 'Attack').baseLevel}`);
         await dismissContinueDialogs(s, stop, 1);
-        await setProtectMelee(s, true, stop);
+        const draynorBudget = new TickInputBudget(() => s.tick());
         if ((s.sdk.getState()?.prayers?.prayerPoints ?? 0) <= 6) await topUpPrayer(s, 20, stop);
         const count = s.sdk.findNearbyNpc(/^count draynor$/i);
         if (count) {
@@ -722,13 +744,28 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
                 s.sdk.getEquipment().some(e => e.id === 1387) &&
                 countById(s.sdk.getInventory(), 562) >= 1 &&
                 countById(s.sdk.getInventory(), 556) >= 3;
+            const atkOp = count.optionsWithIndex?.find((o: any) => /attack/i.test(o.text ?? ''))?.opIndex ?? 2;
+            const atkRef = !canFireBolt ? { npcIndex: count.index, optionIndex: atkOp } : undefined;
+            if (!draynorFlicker.isManagedExternally()) {
+                await draynorFlicker.tick(true, atkRef, draynorBudget);
+            } else {
+                await setProtectMelee(s, true, stop);
+            }
             if (canFireBolt && s.tick() - lastAttackTick >= 5) {
                 lastAttackTick = s.tick();
                 await s.direct({ type: 'spellOnNpc', npcIndex: count.index, spellComponent: SPELLS.fireBolt, reason: 'SDK' });
             } else if (!canFireBolt && s.tick() - lastAttackTick >= 4) {
                 lastAttackTick = s.tick();
-                const atkOp = count.optionsWithIndex?.find((o: any) => /attack/i.test(o.text ?? ''))?.opIndex ?? 2;
                 await s.direct({ type: 'interactNpc', npcIndex: count.index, optionIndex: atkOp, reason: 'SDK' });
+            } else {
+                await weaveCooldownTick(s as any, {
+                    target: atkRef,
+                    budget: draynorBudget,
+                    allowBoostPotions: true,
+                    allowBury: true,
+                    allowLoot: false,
+                    cooldownState: draynorCooldown,
+                });
             }
         } else if (countById(s.sdk.getInventory(), 1549) >= 1 && s.tick() - lastAttackTick >= 10) {
             lastAttackTick = s.tick();
@@ -736,6 +773,9 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
             await s.sdk.sendInteractLoc(coffin?.x ?? 3077, coffin?.z ?? 9775, coffin?.id ?? 2614, 1);
         }
         await waitTicks(s, 1);
+    }
+    } finally {
+        await draynorFlicker.stop().catch(() => undefined);
     }
 }
 
