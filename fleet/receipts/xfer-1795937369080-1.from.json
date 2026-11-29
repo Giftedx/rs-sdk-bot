@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937369080-1",
+ "account": "spitroaster",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 49,
+ "claim": "278f5c05-acea-4352-b80b-84b5970ae1a1",
+ "count": 0,
+ "ok": false,
+ "at": 1795937954804,
+ "detail": "trade claimed"
+}

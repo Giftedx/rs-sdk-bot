@@ -1,0 +1,54 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937889373-2",
+ "account": "masterbaiter",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "0559467c-71bd-4426-9e0d-4106c92ee937",
+ "count": 0,
+ "ok": false,
+ "at": 1795937964503,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Rune scimitar",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Rune arrow",
+   "requested": 151,
+   "count": 0
+  },
+  {
+   "item": "Staff of fire",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Law rune",
+   "requested": 15,
+   "count": 0
+  },
+  {
+   "item": "Cosmic rune",
+   "requested": 8,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 29,
+   "count": 0
+  },
+  {
+   "item": "Water rune",
+   "requested": 32,
+   "count": 0
+  }
+ ]
+}
