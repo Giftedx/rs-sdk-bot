@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795949740836,
+ "at": 1795949789218,
  "jobs": [
   {
    "account": "Balls",
@@ -122,6 +122,25 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
+  },
+  {
+   "account": "deeppockets",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:563",
+    "BATCH_UNITS": "48",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:563",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   }
  ],
  "army": [

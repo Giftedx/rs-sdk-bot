@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795949722907-1",
+ "account": "bigpackage",
+ "partner": "billionaire",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "c4a54bb4-42e5-438c-8329-3046488ca885",
+ "count": 0,
+ "ok": false,
+ "at": 1795949771924,
+ "detail": "trade claimed"
+}
