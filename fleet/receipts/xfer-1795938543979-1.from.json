@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938543979-1",
+ "account": "yewfirst",
+ "partner": "oreelse",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "72e33854-b9b2-49ae-a373-ded43a05888f",
+ "count": 0,
+ "ok": false,
+ "at": 1795938625642,
+ "detail": "trade claimed"
+}
