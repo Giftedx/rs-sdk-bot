@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795925308688-2",
+ "account": "mightyrod",
+ "partner": "tossthecaber",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 7,
+ "claim": "f39c5c28-c6a3-4715-a7fb-cce9bbf9a246",
+ "count": 0,
+ "ok": false,
+ "at": 1795925579045,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 28,
+   "count": 0
+  }
+ ]
+}

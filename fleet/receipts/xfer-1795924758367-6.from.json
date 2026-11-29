@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795924758367-6",
  "account": "mineyourbiz",
  "partner": "knightstick",
@@ -10,8 +10,22 @@
  "item": "Nails",
  "requested": 12,
  "claim": "a931b33c-b149-41c1-beba-d8b63e674a21",
- "count": 0,
- "ok": false,
- "at": 1795925196516,
- "detail": "trade claimed"
+ "count": 12,
+ "ok": true,
+ "at": 1795925441225,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 12,
+  "after": 0
+ },
+ "bank": {
+  "count": 12,
+  "at": 1795925348079
+ },
+ "logout": {
+  "attemptId": "1795925196526-0000024196-0000000001",
+  "at": 1795925441210,
+  "sha256": "4c5d7c7228ea51fd33149fe9485a880ebdf51cd13ec576c228622f8c3debd765"
+ },
+ "screen": true
 }
