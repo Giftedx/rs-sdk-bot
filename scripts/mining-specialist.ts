@@ -249,7 +249,7 @@ if (import.meta.main) {
                 maximum: need,
                 cap: Math.max(200, cap - (main.tick() - t0)),
                 idleTicks: 240,
-                knife: true,
+                knife: process.env.MINING_KNIFE !== '0',
                 drop: true,
                 make1: SKILL_MULTI3_MAKE1_A,
                 rocks,

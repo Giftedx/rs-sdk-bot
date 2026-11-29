@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { parseConfigs } from '../../../knowledge/src/config';
 import { parseJm2 } from '../../../knowledge/src/jm2';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { KNIFE, knifeDelay, NORMAL_LOGS } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, knifeCut, knifeDelay } from './knife-reset';
 import type { MiningAction, MiningDriver, MiningProfile } from './types';
 
 export { KNIFE, knifeDelay, NORMAL_LOGS, type MiningAction };
@@ -552,6 +552,7 @@ export async function runRotationMining(
                 if (s.inventory.length >= 27) drops(1);
                 if (canCut && delay < n + 1) cut();
                 actions.push({ type: 'interactLoc', x: pick.loc!.x, z: pick.loc!.z, locId: pick.loc!.id, optionIndex: 1 });
+                if (modal && actions.length < USER_EVENT_CAP) actions.push({ type: 'closeModal' });
                 attempts++;
                 active = { rock: pick.r, loc: pick.loc!, sent: n + 1 };
                 walkingTo = undefined;
@@ -568,7 +569,8 @@ export async function runRotationMining(
                 const arm = !!next && canCut && n + 2 === next.back && delay < n + 1 && armedFor !== next.back;
                 const stands = next ? standTiles(next.r, rocks).sort((a, b) => cheb(pos, a) - cheb(pos, b)) : [];
                 const walk = !!next && !stands.some(t => t.x === pos.x && t.z === pos.z) && walkingTo !== key(stands[0]!);
-                drops(arm && walk ? 0 : arm || walk ? 1 : 2);
+                const dropRoom = Math.max(0, USER_EVENT_CAP - (walk ? 1 : 0) - (arm ? 2 : 0) - (arm || modal ? 1 : 0));
+                drops(dropRoom);
                 if (walk) {
                     actions.push({ type: 'walkTo', x: stands[0]!.x, z: stands[0]!.z });
                     walkingTo = key(stands[0]!);

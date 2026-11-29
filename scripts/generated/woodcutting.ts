@@ -47,6 +47,7 @@ import { waitTicks } from '../../packages/core/src/ticks';
 import { approach } from '../../packages/workers/src/logistics/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
+import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -380,7 +381,7 @@ try {
             const normal = inv.filter(i => NORMAL_LOGS.test(i.name)).slice(4);
             const slots = [...inv.filter(i => DROP_LOGS.test(i.name)), ...normal].map(i => i.slot);
             if (slots.length === 0) break;
-            for (const sl of slots.slice(0, 10)) await s.direct({ type: 'dropItem', slot: sl, reason: 'SDK' });
+            await dropSlotsBurst(a => s.direct(a), slots);
             await waitTicks(s, 1);
         }
         drops++;
@@ -476,9 +477,9 @@ try {
         for (let r = 0; r < 4 && 28 - invLen() < g.n; r++) {
             const inv = (s.sdk.getInventory() ?? []) as any[];
             const keep = inv.find(i => NORMAL_LOGS.test(i.name));
-            const slots = inv.filter(i => isLog(i) && i !== keep).map(i => i.slot).slice(0, 5);
+            const slots = inv.filter(i => isLog(i) && i !== keep).map(i => i.slot);
             if (!slots.length) break;
-            for (const sl of slots) await s.direct({ type: 'dropItem', slot: sl, reason: 'SDK' });
+            await dropSlotsBurst(a => s.direct(a), slots);
             await waitTicks(s, 1);
         }
         if (28 - invLen() < g.n) await end(false, `no room for a giver pack of ${g.n}`);

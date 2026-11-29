@@ -16,6 +16,7 @@ import { goTo } from '../../packages/core/src/walk';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
+import { dropSlotsBurst, droppableSlotsWithProtectedLog } from '../../packages/workers/src/gather/knife-reset';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -345,9 +346,13 @@ try {
         if (hp() < 5) { await eat(8); if (hp() < 5) await waitTicks(s, 10); continue; }
         // Coins cannot land in a full pack (live Mightyrod: 154 steals at 28/28, 0 coins).
         if (invLen() >= 28 && !has(COINS)) {
-            if (has(FISH)) await s.bot.dropItem(FISH, 'all');
-            else if (has(/^logs$/i)) await s.bot.dropItem(/^logs$/i, 1);
-            else { await end(false, 'pack full of kept items, no room for coins'); }
+            const fishSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), i => FISH.test(i.name ?? ''), process.env.FISH_KNIFE !== '0');
+            if (fishSlots.length > 0) await dropSlotsBurst(a => s.direct(a), fishSlots, { step: () => waitTicks(s, 1), isStopped: () => died || left() <= 0 });
+            else {
+                const logSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), i => /^logs$/i.test(i.name ?? ''), process.env.FISH_KNIFE !== '0');
+                if (logSlots.length > 0) await dropSlotsBurst(a => s.direct(a), logSlots.slice(0, 1));
+                else { await end(false, 'pack full of kept items, no room for coins'); }
+            }
             drops++;
             continue;
         }
@@ -460,14 +465,50 @@ try {
         if (here && cheb(NET_STAND, here) > 6) { chain = null; await go(BANK_TO_NET, 'back to Draynor net spot'); continue; }
         if (invLen() >= 28) {
             chain = null;
-            if (!(useBank && (await bankFish(false)))) { await s.bot.dropItem(/^raw shrimps$/i, 'all'); drops++; }
-            if (invLen() >= 28) { await s.bot.dropItem(FISH, 'all'); drops++; }
+            if (!(useBank && (await bankFish(false)))) {
+                const shrimpSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), i => /^raw shrimps$/i.test(i.name ?? ''), process.env.FISH_KNIFE !== '0');
+                if (shrimpSlots.length > 0) {
+                    await dropSlotsBurst(a => s.direct(a), shrimpSlots, { step: () => waitTicks(s, 1), isStopped: () => died || left() <= 0 });
+                    drops++;
+                }
+            }
+            if (invLen() >= 28) {
+                const fishSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), i => FISH.test(i.name ?? ''), process.env.FISH_KNIFE !== '0');
+                if (fishSlots.length > 0) {
+                    await dropSlotsBurst(a => s.direct(a), fishSlots, { step: () => waitTicks(s, 1), isStopped: () => died || left() <= 0 });
+                    drops++;
+                }
+            }
             continue;
         }
         // A wizard that wandered or chased close: step south-east, out of its hunt range, and click again later.
         const wiz = (st()?.nearbyNpcs ?? []).some((n: any) => /dark wizard/i.test(n.name) && n.distance <= 4);
         if (wiz) { chain = null; lastFail = 'dark wizard near the net spot'; await walk([[3093, 3224, 1]]); await waitTicks(s, 2); continue; }
-        await chainStep(/^net$/i, NET_STAND, 30, NET_MAX_Z);
+        const netKnife = process.env.FISH_KNIFE !== '0' ? slotOf(/^knife$/i) : undefined;
+        const netLog = process.env.FISH_KNIFE !== '0' ? slotOf(/^logs$/i) : undefined;
+        const netSpot = spot(/^net$/i);
+        if (netKnife !== undefined && netLog !== undefined && netSpot && netSpot.distance <= 1 && Math.abs((here?.worldX ?? 0) - netSpot.x) + Math.abs((here?.worldZ ?? 0) - netSpot.z) === 1 && (!NET_MAX_Z || netSpot.z >= NET_MAX_Z)) {
+            const make1Net = componentId('skill_multi3:make1_a');
+            const netOp = opOf(netSpot, /^net$/i);
+            await Promise.all([
+                ...(s.sdk.getDialog()?.isOpen ? [s.direct({ type: 'closeModal', reason: 'SDK' })] : []),
+                s.direct({ type: 'useItemOnItem', sourceSlot: netKnife, targetSlot: netLog, reason: 'SDK' }),
+                s.direct({ type: 'clickComponent', componentId: make1Net, reason: 'SDK' }),
+            ]);
+            await waitTicks(s, 1);
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitTicks(s, 1);
+            const curNet = spot(/^net$/i);
+            if (curNet) {
+                await Promise.all([
+                    ...(s.sdk.getDialog()?.isOpen ? [s.direct({ type: 'closeModal', reason: 'SDK' })] : []),
+                    s.direct({ type: 'interactNpc', npcIndex: curNet.index, optionIndex: opOf(curNet, /^net$/i) || netOp, reason: 'SDK' }),
+                ]);
+            }
+            await waitTicks(s, 1);
+        } else {
+            await chainStep(/^net$/i, NET_STAND, 30, NET_MAX_Z);
+        }
     }
     netTicks += now() - n0;
     fishTicks += now() - n0;
@@ -536,14 +577,21 @@ try {
             // then spare logs past 3; stop if nothing can go.
             if (fish === 0) {
                 const j = junk()[0];
-                if (j) await s.bot.dropItem(new RegExp(`^${j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), 'all');
-                else if (countItems(s, /^logs$/i) > 3) await s.bot.dropItem(/^logs$/i, 1);
+                if (j) {
+                    const jRe = new RegExp(`^${j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+                    const slots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), it => jRe.test(it.name ?? ''), process.env.FISH_KNIFE !== '0');
+                    await dropSlotsBurst(a => s.direct(a), slots, { step: () => waitTicks(s, 1), isStopped: () => died || left() <= 0 });
+                } else if (countItems(s, /^logs$/i) > 3) {
+                    const logSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), it => /^logs$/i.test(it.name ?? ''), process.env.FISH_KNIFE !== '0');
+                    if (logSlots.length > 0) await dropSlotsBurst(a => s.direct(a), logSlots.slice(0, 1));
+                }
                 else await end(false, `pack full with no fish to drop (pack=${invLen()})`);
                 drops++;
                 await waitTicks(s, 1);
                 continue;
             }
-            await s.bot.dropItem(/^raw (trout|salmon)$/i, 'all');
+            const troutSalmonSlots = droppableSlotsWithProtectedLog(s.sdk.getInventory(), it => /^raw (trout|salmon)$/i.test(it.name ?? ''), process.env.FISH_KNIFE !== '0');
+            await dropSlotsBurst(a => s.direct(a), troutSalmonSlots, { step: () => waitTicks(s, 1), isStopped: () => died || left() <= 0 });
             drops++;
             continue;
         }
@@ -559,7 +607,8 @@ try {
             chain = null;
             continue;
         }
-        const knife = slotOf(/^knife$/i), log = slotOf(/^logs$/i);
+        const knife = process.env.FISH_KNIFE === '0' ? undefined : slotOf(/^knife$/i);
+        const log = process.env.FISH_KNIFE === '0' ? undefined : slotOf(/^logs$/i);
         if (knife === undefined || log === undefined) { await chainStep(LURE, FLY_SPOT, 20); flyTicks++; continue; }
         const sp = spot(LURE);
         if (!sp) { await walk([[FLY_SPOT.x, FLY_SPOT.z, 1]]); await waitTicks(s, 1); continue; }
@@ -571,13 +620,17 @@ try {
             await waitUntil(s, () => (spot(LURE)?.distance ?? 99) <= 1, { timeoutTicks: 10 });
             continue;
         }
-        if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const c0 = now();
-        await s.direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' });
-        await s.direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' });
-        await s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' });
+        await Promise.all([
+            s.direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' }),
+            s.direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' }),
+            s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' }),
+            s.direct({ type: 'closeModal', reason: 'SDK' }),
+        ]);
         cycles++;
-        await waitTicks(s, 3);
+        await waitTicks(s, 1);
+        if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        await waitTicks(s, 2);
         flyTicks += now() - c0;
     }
     fishTicks += now() - f0 - tripTicks;

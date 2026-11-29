@@ -18,8 +18,9 @@ import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
+import { KNIFE, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
-import { MINING_SITES, runRotationMining, siteTiles } from './mining-rotation';
+import { MINING_SITES, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
 import {
     MINING_PICKAXES_DESC,
@@ -367,6 +368,27 @@ export interface MiningDropJob {
 }
 export interface MiningDropDriver extends MiningDriver {
     drop: (slot: number) => Promise<boolean>;
+    send?: (actions: readonly { type: 'dropItem'; slot: number }[]) => Promise<void>;
+}
+
+function createMiningSessionDriver(s: Session, stop: () => boolean): MiningDropDriver {
+    return {
+        state: () => s.sdk.getState(),
+        tick: () => s.tick(),
+        stop,
+        mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
+        drop: async slot => (await s.sdk.sendDropItem(slot)).success,
+        send: typeof s.direct === 'function'
+            ? async (acts: readonly { type: string; [k: string]: unknown }[]) => {
+                  await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
+              }
+            : undefined,
+        wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
+        step: () => waitTicks(s, 1),
+        clearModal: async () => {
+            await s.sdk.sendCloseModal();
+        },
+    };
 }
 
 export async function runDropMining(d: MiningDropDriver, p: MiningProfile, o: MiningDropJob) {
@@ -418,29 +440,59 @@ export async function runDropMining(d: MiningDropDriver, p: MiningProfile, o: Mi
         let s = state();
         if (d.tick() - progress >= o.idleTicks) throw Error('mining drop no useful ore progress');
         if (s.inventory.length >= 27) {
-            const discard = s.inventory.filter(i => !o.keep.includes(i.id)).map(i => ({ id: i.id, slot: i.slot, count: i.count }));
+            const keepLogSlot = protectedLogSlot(s.inventory, true);
+            const discard = s.inventory
+                .filter(i => !o.keep.includes(i.id) && (keepLogSlot === undefined || (i.id !== KNIFE && i.slot !== keepLogSlot)))
+                .map(i => ({ id: i.id, slot: i.slot, count: i.count }));
             if (!discard.length) throw Error('mining drop pack contains only retained items');
-            for (const row of discard) {
-                s = state();
-                const item = s.inventory.find(i => i.slot === row.slot && i.id === row.id && i.count === row.count);
-                const custom = item?.optionsWithIndex?.filter(v => v.opIndex === 5) ?? [];
-                if (!item || custom.length > 1 || custom.some(v => !/^drop$/i.test(v.text))) {
-                    throw Error('fresh native Drop slot required; custom fifth action refused');
+            if (d.send) {
+                for (let idx = 0; idx < discard.length; idx += USER_EVENT_CAP) {
+                    s = state();
+                    const chunk = discard.slice(idx, idx + USER_EVENT_CAP).map(row => {
+                        const item = s.inventory.find(i => i.slot === row.slot && i.id === row.id && i.count === row.count);
+                        const custom = item?.optionsWithIndex?.filter(v => v.opIndex === 5) ?? [];
+                        if (!item || custom.length > 1 || custom.some(v => !/^drop$/i.test(v.text))) {
+                            throw Error('fresh native Drop slot required; custom fifth action refused');
+                        }
+                        return row;
+                    });
+                    const b = miningStock(s);
+                    const delta: Record<number, number> = {};
+                    for (const row of chunk) delta[row.id] = (delta[row.id] ?? 0) - row.count;
+                    await d.send(chunk.map(row => ({ type: 'dropItem', slot: row.slot })));
+                    const exact = () => {
+                        const a = miningStock(state());
+                        return [...new Set([...Object.keys(a), ...Object.keys(b)].map(Number))].every(
+                            id => (a[id] ?? 0) - (b[id] ?? 0) === (delta[id] ?? 0),
+                        );
+                    };
+                    await d.wait(exact, Math.min(8, o.cap - (d.tick() - start)));
+                    if (!exact()) throw Error('native drop outcome unconfirmed');
+                    for (const row of chunk) dropped[row.id] = (dropped[row.id] ?? 0) + row.count;
                 }
-                const b = miningStock(s);
-                let accepted = false;
-                try {
-                    accepted = await d.drop(item.slot);
-                } catch {}
-                const exact = () => {
-                    const a = miningStock(state());
-                    return [...new Set([...Object.keys(a), ...Object.keys(b)].map(Number))].every(
-                        id => (a[id] ?? 0) - (b[id] ?? 0) === (id === row.id ? -row.count : 0),
-                    );
-                };
-                await d.wait(exact, Math.min(8, o.cap - (d.tick() - start)));
-                if (!exact()) throw Error('native drop outcome unconfirmed' + (accepted ? '' : ' after refused/lost reply'));
-                dropped[row.id] = (dropped[row.id] ?? 0) + row.count;
+            } else {
+                for (const row of discard) {
+                    s = state();
+                    const item = s.inventory.find(i => i.slot === row.slot && i.id === row.id && i.count === row.count);
+                    const custom = item?.optionsWithIndex?.filter(v => v.opIndex === 5) ?? [];
+                    if (!item || custom.length > 1 || custom.some(v => !/^drop$/i.test(v.text))) {
+                        throw Error('fresh native Drop slot required; custom fifth action refused');
+                    }
+                    const b = miningStock(s);
+                    let accepted = false;
+                    try {
+                        accepted = await d.drop(item.slot);
+                    } catch {}
+                    const exact = () => {
+                        const a = miningStock(state());
+                        return [...new Set([...Object.keys(a), ...Object.keys(b)].map(Number))].every(
+                            id => (a[id] ?? 0) - (b[id] ?? 0) === (id === row.id ? -row.count : 0),
+                        );
+                    };
+                    await d.wait(exact, Math.min(8, o.cap - (d.tick() - start)));
+                    if (!exact()) throw Error('native drop outcome unconfirmed' + (accepted ? '' : ' after refused/lost reply'));
+                    dropped[row.id] = (dropped[row.id] ?? 0) + row.count;
+                }
             }
         }
         const remaining = o.cap - (d.tick() - start);
@@ -592,22 +644,33 @@ export async function runProgressiveMining(
             if (!r.ok) throw Error('progressive bank mining ' + r.failure);
             made += r.completed;
         } else {
-            const r = await runDropMining(
-                {
-                    state: () => s.sdk.getState(),
-                    tick: () => s.tick(),
-                    stop: halt,
-                    mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
-                    drop: async slot => (await s.sdk.sendDropItem(slot)).success,
-                    wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                    step: () => waitTicks(s, 1),
-                    clearModal: async () => {
-                        await s.sdk.sendCloseModal();
-                    },
-                },
-                profile,
-                { maximum: n, cap: cap - j.returnTicks, idleTicks: Math.min(300, cap - j.returnTicks), keep: j.keep ?? [] },
-            );
+            const pNow = s.sdk.getState()?.player;
+            const autoKnife = process.env.MINING_KNIFE !== '0' && process.env.MINING_ROTATE !== '0' && typeof s.direct === 'function' && hasKnifeAndLogs(s.sdk.getInventory() ?? []);
+            const multiRocks = autoKnife && pNow ? siteRocks(profile, { x: pNow.worldX, z: pNow.worldZ, level: pNow.level ?? 0 }, 8) : [];
+            const r = autoKnife && multiRocks.length >= 2
+                ? await runAtSiteMining(
+                      createMiningSessionDriver(s, halt),
+                      profile,
+                      {
+                          maximum: n,
+                          cap: cap - j.returnTicks,
+                          idleTicks: Math.min(300, cap - j.returnTicks),
+                          rotation: {
+                              knife: true,
+                              drop: true,
+                              make1: componentId('skill_multi3:make1_a'),
+                              players: 1,
+                              rocks: multiRocks,
+                              keep: j.keep ?? [],
+                              pick: 'roll',
+                          },
+                      },
+                  )
+                : await runDropMining(
+                      createMiningSessionDriver(s, halt),
+                      profile,
+                      { maximum: n, cap: cap - j.returnTicks, idleTicks: Math.min(300, cap - j.returnTicks), keep: j.keep ?? [] },
+                  );
             receipts.push({ profile: profile.name, ...r });
             made += r.made;
         }
@@ -2997,34 +3060,34 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             if (siteKey && !site) throw Error('unknown MINING_SITE ' + siteKey);
             const keepRaw = resolveSetting(cfg, 'MINING_KEEP');
             const keepIds = keepRaw ? keepRaw.split(',').filter(Boolean).map(Number) : [...MINING_PICKAXES_DESC];
-            const rotate = resolveSetting(cfg, 'MINING_ROTATE') === '1' || resolveSetting(cfg, 'MINING_KNIFE') === '1';
+            const knifeSetting = resolveSetting(cfg, 'MINING_KNIFE');
+            const rotateSetting = resolveSetting(cfg, 'MINING_ROTATE');
+            const hasKit = hasKnifeAndLogs(s.sdk.getInventory() ?? []);
+            const useKnife = knifeSetting === '1' || (knifeSetting !== '0' && hasKit);
+            const rotate = rotateSetting === '1' || knifeSetting === '1' || (rotateSetting !== '0' && useKnife);
             const pickRaw = resolveSetting(cfg, 'MINING_PICK');
+            const posNow = s.sdk.getState()?.player;
+            const rocks = site
+                ? siteTiles(profile, site)
+                : rotate && posNow
+                  ? (() => {
+                        const near = siteRocks(profile, { x: posNow.worldX, z: posNow.worldZ, level: posNow.level ?? 0 }, 8);
+                        return near.length >= 2 ? near : undefined;
+                    })()
+                  : undefined;
             const rotation = rotate
                 ? {
-                      knife: resolveSetting(cfg, 'MINING_KNIFE') === '1',
-                      drop: resolveSetting(cfg, 'MINING_DROP') === '1',
+                      knife: useKnife,
+                      drop: resolveSetting(cfg, 'MINING_DROP') === '1' || (knifeSetting !== '1' && resolveSetting(cfg, 'MINING_DROP') !== '0' && useKnife),
                       make1: componentId('skill_multi3:make1_a'),
                       players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),
-                      rocks: site ? siteTiles(profile, site) : undefined,
+                      rocks,
                       keep: keepIds,
                       pick: pickRaw === 'nearest' || pickRaw === 'roll' ? (pickRaw as 'nearest' | 'roll') : undefined,
                   }
                 : undefined;
             const r = await runAtSiteMining(
-                {
-                    state: () => s.sdk.getState(),
-                    tick: () => s.tick(),
-                    stop,
-                    mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
-                    wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                    step: () => waitTicks(s, 1),
-                    clearModal: async () => {
-                        await s.sdk.sendCloseModal();
-                    },
-                    send: async acts => {
-                        for (const a of acts) await s.direct({ ...a, reason: 'SDK' });
-                    },
-                },
+                createMiningSessionDriver(s, stop),
                 profile,
                 { maximum, cap, idleTicks: Number(resolveSetting(cfg, 'IDLE_TICKS') ?? 1200), rotation },
             );
@@ -3047,22 +3110,45 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const keepArg = cfg.args[3] ?? resolveSetting(cfg, 'MINING_KEEP');
             const keepIds = keepArg ? keepArg.split(',').filter(Boolean).map(Number) : [...MINING_PICKAXES_DESC];
             await equipUsablePickaxeInPack(s);
-            const r = await runDropMining(
-                {
-                    state: () => s.sdk.getState(),
-                    tick: () => s.tick(),
-                    stop,
-                    mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
-                    drop: async slot => (await s.sdk.sendDropItem(slot)).success,
-                    wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                    step: () => waitTicks(s, 1),
-                    clearModal: async () => {
-                        await s.sdk.sendCloseModal();
-                    },
-                },
-                profile,
-                { maximum, cap, idleTicks: Number(resolveSetting(cfg, 'IDLE_TICKS') ?? 300), keep: keepIds },
-            );
+            const knifeSetting = resolveSetting(cfg, 'MINING_KNIFE');
+            const rotateSetting = resolveSetting(cfg, 'MINING_ROTATE');
+            const siteKey = resolveSetting(cfg, 'MINING_SITE');
+            const explicitSite = MINING_SITES.find(t => t.key === siteKey);
+            const posNow = s.sdk.getState()?.player;
+            const canAutoKnife =
+                knifeSetting !== '0' &&
+                rotateSetting !== '0' &&
+                typeof s.direct === 'function' &&
+                hasKnifeAndLogs(s.sdk.getInventory() ?? []);
+            const multiRocks = canAutoKnife
+                ? explicitSite
+                    ? siteTiles(profile, explicitSite)
+                    : posNow
+                      ? siteRocks(profile, { x: posNow.worldX, z: posNow.worldZ, level: posNow.level ?? 0 }, 8)
+                      : []
+                : [];
+            const driverBase = createMiningSessionDriver(s, stop);
+            const r = canAutoKnife && multiRocks.length >= 2
+                ? await runAtSiteMining(driverBase, profile, {
+                      maximum,
+                      cap,
+                      idleTicks: Number(resolveSetting(cfg, 'IDLE_TICKS') ?? 300),
+                      rotation: {
+                          knife: true,
+                          drop: resolveSetting(cfg, 'MINING_DROP') !== '0',
+                          make1: componentId('skill_multi3:make1_a'),
+                          players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),
+                          rocks: multiRocks,
+                          keep: keepIds,
+                          pick: 'roll',
+                      },
+                  })
+                : await runDropMining(driverBase, profile, {
+                      maximum,
+                      cap,
+                      idleTicks: Number(resolveSetting(cfg, 'IDLE_TICKS') ?? 300),
+                      keep: keepIds,
+                  });
             const line = JSON.stringify(r);
             return { ok: true, kind: 'completed', detail: line, delta: { xp: { Mining: r.xp }, elapsedTicks: r.ticks }, recoverable: false, summary: r, resultLine: line };
         }
