@@ -451,7 +451,7 @@ function productionCase(config: {
       walkTo:async(x,z)=>{player.worldX=x;player.worldZ=z;return {success:true};}}};
     const modules={
      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false},
-     'packages/core/src/ticks':{waitUntil:async(_s,p)=>p()},
+     'packages/core/src/ticks':{waitTicks:async()=>{},waitUntil:async(_s,p)=>p()},
      'packages/core/src/walk':{goTo:async(_s,_w,to)=>{player.worldX=to.x;player.worldZ=to.z;return {ok:true};},walkPath:async()=>({ok:true}),sessionWalker:async()=>({})},
      'packages/core/src/deposit':{depositObserved:deposit},
      'packages/core/src/world':{interactionApproach:async()=>({})},
@@ -562,10 +562,26 @@ test('shared actual Shilo gate engine records unknown dispatch until exact landi
         try {
             const action = transit.cross({ id: 2261, x: 2867, z: 2953 }, { x: 2866, z: 2953 }, { x: 2868, z: 2953 }, () => false);
             if (unknown) { await expect(action).rejects.toThrow('transport unknown'); expect(transit.pending()).toBe(true); }
-            else { await action; expect(transit.pending()).toBe(false); expect(tick).toBeGreaterThanOrEqual(2); }
+            else { await action; expect(transit.pending()).toBe(false); expect(tick).toBe(0); }
             expect(inputs).toBe(1);
         } finally { clearInterval(timer); }
     }
+    let tick = 0, inputs = 0; const player = { worldX: 2866, worldZ: 2953, level: 0 }, listeners = new Set<() => void>();
+    const s: any = {
+        tick: () => tick, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: { getState: () => ({ player, modalOpen: false, interface: { isOpen: false }, dialog: { isOpen: false }, nearbyLocs: [{ id: 2261, x: 2867, z: 2953, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] }), sendInteractLoc: async () => { inputs++; return { success: true }; } },
+    };
+    const transit = createShiloTransit(s, {}, () => true), timer = setInterval(() => {
+        tick++;
+        if (tick === 1) player.worldX = 2868;
+        for (const cb of listeners) cb();
+    }, 1);
+    try {
+        await transit.cross({ id: 2261, x: 2867, z: 2953 }, { x: 2866, z: 2953 }, { x: 2868, z: 2953 }, () => false);
+        expect(transit.pending()).toBe(false);
+        expect(tick).toBe(1);
+        expect(inputs).toBe(1);
+    } finally { clearInterval(timer); }
 });
 test('Nature rejects the native partial fence endpoint instead of authorizing a straight fallback', () => {
     expect(naturePlanComplete({ x: 2852, z: 2955 }, { x: 2865, z: 3022 }, [{ x: 2859, z: 3006 }])).toBe(false);
@@ -1591,7 +1607,7 @@ function prefixCase(which: 'stop-walk' | 'prefix-error') {
     const s=actor('crafter'),h=actor('donor');for(const a of [s,h])a.sdk.owner=a;
     const modules={
     'packages/core/src/bot':{getWorld:async()=>({}),accountOf:()=>({})},
-    'packages/core/src/ticks':{waitUntil:async(_s,p)=>p()},
+    'packages/core/src/ticks':{waitTicks:async()=>{},waitUntil:async(_s,p)=>p()},
     'packages/core/src/walk':{goTo:async a=>{if(a===h){if('${which}'==='stop-walk')stopped=true;else await delay(15);}return{ok:true}},walkPath:async()=>({ok:true}),sessionWalker:async()=>({})},
     'packages/core/src/deposit':{depositObserved:async()=>{bankActions++}},
     'packages/core/src/world':{interactionApproach:async()=>({})},
@@ -2186,7 +2202,7 @@ function bankApproach(mode: 'far' | 'near' | 'cancel') {
      bot:{openBank:async()=>{opens++;if(player.worldX!==3094||player.worldZ!==3491)throw Error('travel tolerance is not booth reach');open=true;generation++;return {success:true};}}
     };
     const modules={
-    'packages/core/src/ticks':{waitUntil:async(_s,p)=>p()},
+    'packages/core/src/ticks':{waitTicks:async()=>{},waitUntil:async(_s,p)=>p()},
     'packages/core/src/walk':{sessionWalker:async()=>s,walkPath:async(_w,[p],opts)=>{budgets.push(opts.maxTicks);if(player.worldZ<3400)throw Error('long Falador staging exceeds refill150tick budget');if(p.x===3092&&p.z===3496){player={worldX:3092,worldZ:3491,level:0};return{ok:false,ticks:151,still:23,repaths:3,detail:'live bank waypoint stalled'}}player={worldX:p.x,worldZ:p.z,level:0};return {ok:true};},
     walkRoute:async(_w,[leg],opts)=>{routes++;if(leg.kind!=='walk'||leg.to.x!==3094||leg.to.z!==3491||leg.to.level!==0||leg.tolerance!==2||!opts.signal)throw Error('wrong staging leg');if('${mode}'==='cancel'){queueMicrotask(()=>stopCarriers());await new Promise(r=>opts.signal.addEventListener('abort',()=>{aborted=true;r();},{once:true}));return{ok:false,reason:'aborted',ticks:1};}player={worldX:leg.to.x,worldZ:leg.to.z,level:0};return{ok:true,ticks:161};}},
     'packages/core/src/world':{interactionApproach:async(_sdk,at,q)=>{approaches++;if(at.x!==3095||at.z!==3491||at.level!==0||q.id!==2213||q.shape!==10||q.angle!==3||q.width!==1||q.height!==1||q.blockAccessFlags!==0)throw Error('wrong booth geometry');return {x:3094,z:3491,level:0};}},

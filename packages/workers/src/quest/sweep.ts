@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
+import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -808,13 +809,24 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const opened = await s.bot.openBank();
             if (!opened.success) return fail('bank did not open');
             await waitUntil(s, () => (st()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 10 });
+            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             if (bare) {
                 const depositIds = async (ids: readonly number[], label: string): Promise<string | null> => {
-                    for (const id of ids) {
-                        const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
+                    const reqs = [...new Set(ids)].filter((id) => pack().some((i) => i.id === id)).map((id) => ({ id, amount: -1 }));
+                    if (!reqs.length) return null;
+                    if (typeof s.direct === 'function') {
+                        const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+                        if (!res.ok) {
+                            const missing = reqs.find((r) => countItems(pack(), r.id) > 0)?.id ?? reqs[0]!.id;
+                            return `${label} unobserved ${missing}`;
+                        }
+                        return null;
+                    }
+                    for (const req of reqs) {
+                        const row = (st()?.inventory ?? []).find((i: any) => i.id === req.id);
                         if (!row) continue;
                         await s.bot.depositItem(row, -1);
-                        if (!(await waitUntil(s, () => countItems(pack(), id) === 0, { timeoutTicks: 10 }))) return `${label} unobserved ${id}`;
+                        if (!(await waitUntil(s, () => countItems(pack(), req.id) === 0, { timeoutTicks: 10 }))) return `${label} unobserved ${req.id}`;
                     }
                     return null;
                 };
@@ -824,18 +836,27 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const extraErr = await depositIds(extraIds, 'bare worn deposit');
                     if (extraErr) return extraErr;
                     if (quest === 'ikov') {
-                        for (const { id, deposit } of ikovExcessMeals(pack(), food)) {
-                            let rem = deposit;
-                            while (rem > 0) {
-                                const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
-                                if (!row) break;
-                                const n = Math.min(rem, row.count);
-                                const before = countItems(pack(), id);
-                                await s.bot.depositItem(row, n);
-                                if (!(await waitUntil(s, () => countItems(pack(), id) <= before - n, { timeoutTicks: 10 }))) {
-                                    return `bare meal trim unobserved ${id}`;
+                        const meals = ikovExcessMeals(pack(), food);
+                        if (meals.length && typeof s.direct === 'function') {
+                            const reqs = meals.map(({ id, deposit }) => ({ id, amount: deposit }));
+                            const before = new Map(meals.map(({ id }) => [id, countItems(pack(), id)]));
+                            const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+                            const failed = meals.find(({ id, deposit }) => countItems(pack(), id) > (before.get(id) ?? 0) - deposit);
+                            if (!res.ok || failed) return `bare meal trim unobserved ${failed?.id ?? meals[0]!.id}`;
+                        } else {
+                            for (const { id, deposit } of meals) {
+                                let rem = deposit;
+                                while (rem > 0) {
+                                    const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
+                                    if (!row) break;
+                                    const n = Math.min(rem, row.count);
+                                    const before = countItems(pack(), id);
+                                    await s.bot.depositItem(row, n);
+                                    if (!(await waitUntil(s, () => countItems(pack(), id) <= before - n, { timeoutTicks: 10 }))) {
+                                        return `bare meal trim unobserved ${id}`;
+                                    }
+                                    rem -= n;
                                 }
-                                rem -= n;
                             }
                         }
                     }
@@ -1019,11 +1040,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ),
                 staysCount(pack(), (id) => keep(id) && !leftover(id)),
             );
-            for (const d of depositPlan(pack(), slots, keep, leftover)) {
-                const item = (st()?.inventory ?? []).find((i: any) => i.id === d.id);
-                if (!item) continue;
-                const r: any = await s.bot.depositItem(item, d.count);
-                console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: r?.success, message: r?.message, free: 28 - (st()?.inventory?.length ?? 0) })}`);
+            const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            if (planDeposits.length && typeof s.direct === 'function') {
+                const res = await depositBatchFast(s, planDeposits.map((d) => ({ id: d.id, amount: d.count })), waitBank, { timeoutTicks: 10 });
+                for (const d of planDeposits) {
+                    console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: res.ok, deposited: res.deposited[d.id] ?? 0, free: 28 - (st()?.inventory?.length ?? 0) })}`);
+                }
+                if (!res.ok) return fail('sweep deposit unobserved');
+            } else {
+                for (const d of planDeposits) {
+                    const item = (st()?.inventory ?? []).find((i: any) => i.id === d.id);
+                    if (!item) continue;
+                    const r: any = await s.bot.depositItem(item, d.count);
+                    console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: r?.success, message: r?.message, free: 28 - (st()?.inventory?.length ?? 0) })}`);
+                }
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const inputs = [
@@ -1043,17 +1073,39 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(capacity);
             }
-            for (const w of p.withdraw) {
-                const row = (st()?.bank?.items ?? []).find((i: any) => i.id === w.id);
-                const before = countItems(pack(), w.id);
-                const bankBefore = countItems(rows(), w.id);
-                if (!row) return fail(`bank row ${w.id} vanished`);
-                await s.bot.withdrawItem(row, w.count);
-                const observed = await waitUntil(s, () => countItems(pack(), w.id) === before + w.count && countItems(rows(), w.id) === bankBefore - w.count, {
-                    timeoutTicks: 10,
-                });
-                console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id: w.id, count: w.count, before, after: countItems(pack(), w.id), bankBefore, bankAfter: countItems(rows(), w.id), observed })}`);
-                if (!observed) return fail(`withdraw debit unobserved ${w.id}:${w.count}`);
+            if (p.withdraw.length && typeof s.direct === 'function') {
+                const expectedById = new Map<number, number>();
+                const beforeById = new Map<number, number>();
+                const bankBeforeById = new Map<number, number>();
+                for (const w of p.withdraw) {
+                    if (!(st()?.bank?.items ?? []).some((i: any) => i.id === w.id)) return fail(`bank row ${w.id} vanished`);
+                    if (!beforeById.has(w.id)) {
+                        beforeById.set(w.id, countItems(pack(), w.id));
+                        bankBeforeById.set(w.id, countItems(rows(), w.id));
+                    }
+                    expectedById.set(w.id, (expectedById.get(w.id) ?? 0) + w.count);
+                }
+                const res = await withdrawBatchFast(s, p.withdraw.map((w) => ({ id: w.id, amount: w.count })), waitBank, { timeoutTicks: 10 });
+                for (const [id, want] of expectedById) {
+                    const before = beforeById.get(id)!;
+                    const bankBefore = bankBeforeById.get(id)!;
+                    const observed = countItems(pack(), id) === before + want && countItems(rows(), id) === bankBefore - want;
+                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id, count: want, before, after: countItems(pack(), id), bankBefore, bankAfter: countItems(rows(), id), observed })}`);
+                    if (!res.ok || !observed) return fail(`withdraw debit unobserved ${id}:${want}`);
+                }
+            } else {
+                for (const w of p.withdraw) {
+                    const row = (st()?.bank?.items ?? []).find((i: any) => i.id === w.id);
+                    const before = countItems(pack(), w.id);
+                    const bankBefore = countItems(rows(), w.id);
+                    if (!row) return fail(`bank row ${w.id} vanished`);
+                    await s.bot.withdrawItem(row, w.count);
+                    const observed = await waitUntil(s, () => countItems(pack(), w.id) === before + w.count && countItems(rows(), w.id) === bankBefore - w.count, {
+                        timeoutTicks: 10,
+                    });
+                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id: w.id, count: w.count, before, after: countItems(pack(), w.id), bankBefore, bankAfter: countItems(rows(), w.id), observed })}`);
+                    if (!observed) return fail(`withdraw debit unobserved ${w.id}:${w.count}`);
+                }
             }
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);

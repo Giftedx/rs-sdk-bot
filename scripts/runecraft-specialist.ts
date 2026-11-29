@@ -1,4 +1,5 @@
 // Fresh-account 1-to-99 Runecraft specialist via Glory Air altar 1-to-20 and 22 Body altar runners.
+import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import {
@@ -19,7 +20,6 @@ import {
  parseExternalSuppliers,
  parseSpecialistArgs,
  playerPos,
- restockAtBank,
  rubJewelryTeleport,
  runTo,
  skipTutorialFast,
@@ -82,6 +82,44 @@ async function enterAltarWithTalisman(
  throw Error(`enterAltarWithTalisman(${talismanId}) exceeded cap`);
 }
 
+async function restockRunnerAtBankFast(
+ s: Session,
+ bankTile: { x: number; z: number; level?: number },
+ itemId: number,
+ targetCount: number,
+ keepIds: ReadonlySet<number>,
+ done: () => boolean,
+ deadline: number,
+ signal?: AbortSignal,
+): Promise<boolean> {
+ if (countItem(s.sdk.getInventory(), itemId) >= targetCount) return true;
+ await navigateWorld(s, bankTile.x, bankTile.z, bankTile.level ?? 0, Math.max(10, deadline - s.tick()), signal);
+ while (!done() && !signal?.aborted && s.tick() < deadline && !s.sdk.getState()?.bank?.isOpen) {
+  const opened = await ensureBankOpen(s);
+  if (opened.ok || s.sdk.getState()?.bank?.isOpen) break;
+  await waitTicks(s, 1);
+ }
+ if (done() || signal?.aborted || s.tick() >= deadline || !s.sdk.getState()?.bank?.isOpen) return false;
+ const waitBank = (pred: () => boolean, timeout: number) => waitUntil(s, () => done() || !!signal?.aborted || s.tick() >= deadline || pred(), { timeoutTicks: timeout });
+ const unwanted = [...new Set(s.sdk.getInventory().filter(i => i.id !== itemId && !keepIds.has(i.id)).map(i => i.id))];
+ if (unwanted.length > 0) {
+  await depositBatchFast(s, unwanted.map(id => ({ id })), waitBank, { timeoutTicks: 6 });
+ }
+ const bankItem = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === itemId);
+ if (bankItem && bankItem.count > 0) {
+  const need = Math.min(targetCount - countItem(s.sdk.getInventory(), itemId), bankItem.count);
+  if (need > 0) {
+   await withdrawBatchFast(s, [{ id: itemId, amount: need }], waitBank, { timeoutTicks: 6 });
+  }
+ }
+ if (s.sdk.getState()?.bank?.isOpen) {
+  await s.bot.closeBank();
+  const closeTick = s.tick();
+  await waitUntil(s, () => s.tick() > closeTick && !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+ }
+ return countItem(s.sdk.getInventory(), itemId) > 0;
+}
+
 async function runBodyEssenceRunner(
  runner: RcRunnerState,
  done: () => boolean,
@@ -123,7 +161,7 @@ async function runBodyEssenceRunner(
 
   runner.ready = false;
   if (heldEss < 26) {
-   await restockAtBank(s, EDGEVILLE_BANK, ITEM_IDS.blankrune, 27, keep, done, deadline, signal);
+   await restockRunnerAtBankFast(s, EDGEVILLE_BANK, ITEM_IDS.blankrune, 27, keep, done, deadline, signal);
   }
   if (done() || signal.aborted || s.tick() >= deadline) break;
 

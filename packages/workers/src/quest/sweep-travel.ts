@@ -1,5 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -135,18 +136,45 @@ export async function reserveInputSlots(s: Session, inputs: readonly Item[], kee
         }
         return n;
     };
-    for (const id of new Set(pack().map((i) => i.id))) {
-        if (28 - pack().length >= slots()) break;
-        if (keep.has(id)) continue;
-        const row = pack().find((i) => i.id === id)!;
-        const held = countItems(pack(), id);
-        const stored = countItems(bank(), id);
-        await s.bot.depositItem(row, -1);
-        if (!(await waitUntil(s, () => countItems(pack(), id) === 0 && countItems(bank(), id) === stored + held, { timeoutTicks: 10 }))) {
-            return `capacity deposit unobserved ${id}:${held}`;
+    const required = slots();
+    if (typeof s.direct === 'function') {
+        let freeNow = 28 - pack().length;
+        const plan: { id: number; held: number; stored: number }[] = [];
+        for (const id of new Set(pack().map((i) => i.id))) {
+            if (freeNow >= required) break;
+            if (keep.has(id)) continue;
+            const held = countItems(pack(), id);
+            const stored = countItems(bank(), id);
+            const freedSlots = pack().filter((i) => i.id === id).length;
+            plan.push({ id, held, stored });
+            freeNow += freedSlots;
+        }
+        if (plan.length) {
+            const res = await depositBatchFast(
+                s,
+                plan.map((p) => ({ id: p.id, amount: -1 })),
+                (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }),
+                { timeoutTicks: 10 },
+            );
+            for (const p of plan) {
+                if (!res.ok || !(await waitUntil(s, () => countItems(pack(), p.id) === 0 && countItems(bank(), p.id) === p.stored + p.held, { timeoutTicks: 10 }))) {
+                    return `capacity deposit unobserved ${p.id}:${p.held}`;
+                }
+            }
+        }
+    } else {
+        for (const id of new Set(pack().map((i) => i.id))) {
+            if (28 - pack().length >= slots()) break;
+            if (keep.has(id)) continue;
+            const row = pack().find((i) => i.id === id)!;
+            const held = countItems(pack(), id);
+            const stored = countItems(bank(), id);
+            await s.bot.depositItem(row, -1);
+            if (!(await waitUntil(s, () => countItems(pack(), id) === 0 && countItems(bank(), id) === stored + held, { timeoutTicks: 10 }))) {
+                return `capacity deposit unobserved ${id}:${held}`;
+            }
         }
     }
-    const required = slots();
     const free = 28 - pack().length;
     console.log(`QUEST_SWEEP_CAPACITY ${JSON.stringify({ required, free })}`);
     return free >= required ? null : `input capacity short: free ${free}, required ${required}`;
@@ -174,15 +202,27 @@ export async function lightAtBank(s: Session, lights: readonly LightStep[], keep
         console.log(`QUEST_SWEEP_LIGHT ${JSON.stringify({ skipped: 'pack room', free, required })}`);
         return null;
     }
-    if (tinderFromBank) {
-        const why = await take(TINDERBOX, 1);
-        if (why) return why;
-    }
+    const withdrawReqs: { id: number; amount: number }[] = [];
+    if (tinderFromBank) withdrawReqs.push({ id: TINDERBOX, amount: 1 });
     for (const l of lights) {
         const short = l.count - countItems(pack(), l.unlit);
-        if (short > 0) {
-            const why = await take(l.unlit, short);
-            if (why) return why;
+        if (short > 0) withdrawReqs.push({ id: l.unlit, amount: short });
+    }
+    if (withdrawReqs.length) {
+        if (typeof s.direct === 'function') {
+            for (const req of withdrawReqs) {
+                if (!(s.sdk.getState()?.bank?.items ?? []).some((i) => i.id === req.id)) return `light: bank row ${req.id} vanished`;
+            }
+            const res = await withdrawBatchFast(s, withdrawReqs, (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }), { timeoutTicks: 10 });
+            if (!res.ok) {
+                const missed = withdrawReqs.find((r) => (res.withdrawn[r.id] ?? 0) < r.amount) ?? withdrawReqs[0]!;
+                return `light: withdraw unobserved ${missed.id}:${missed.amount}`;
+            }
+        } else {
+            for (const req of withdrawReqs) {
+                const why = await take(req.id, req.amount);
+                if (why) return why;
+            }
         }
     }
     const closed = await s.bot.closeBank();
@@ -209,9 +249,14 @@ export async function lightAtBank(s: Session, lights: readonly LightStep[], keep
     await waitUntil(s, () => bank().length > 0, { timeoutTicks: 10 });
     let banked = false;
     if (tinderFromBank && !keepTinderbox) {
-        const row = (s.sdk.getState()?.inventory ?? []).find((i) => i.id === TINDERBOX);
-        if (row) await s.bot.depositItem(row, -1);
-        banked = await waitUntil(s, () => countItems(pack(), TINDERBOX) === 0, { timeoutTicks: 10 });
+        if (typeof s.direct === 'function') {
+            const res = await depositBatchFast(s, [{ id: TINDERBOX, amount: -1 }], (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }), { timeoutTicks: 10 });
+            banked = res.ok && countItems(pack(), TINDERBOX) === 0;
+        } else {
+            const row = (s.sdk.getState()?.inventory ?? []).find((i) => i.id === TINDERBOX);
+            if (row) await s.bot.depositItem(row, -1);
+            banked = await waitUntil(s, () => countItems(pack(), TINDERBOX) === 0, { timeoutTicks: 10 });
+        }
         if (!banked) return `light: tinderbox deposit unobserved`;
     }
     console.log(`QUEST_SWEEP_LIGHT ${JSON.stringify({ lights, made, tinderbox: tinderFromBank ? (banked ? 'banked again' : 'kept') : 'pack', free: 28 - pack().length })}`);

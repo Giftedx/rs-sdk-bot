@@ -205,10 +205,14 @@ export async function converseDialogue(
             if (choice && !opt) io.log(`WARN no option match: ${opts.map(o => o.text).join(' | ')}`);
             const beforeClick = io.tick();
             if (allowBurst && io.burst?.(opt, choice, d)) { await io.wait(); continue; }
+            if (io.planGrace()) {
+                const live = io.live();
+                if (live && (!live.isOpen || live.isWaiting)) { await io.wait(); continue; }
+            }
             const reply = await io.click(opt);
             if (!reply.success) {
-                io.burstRefused?.();
                 if (io.planGrace()) { await io.wait(); continue; }
+                io.burstRefused?.();
                 const live = io.live();
                 const moved = dialogueTransition({ isOpen: true, isWaiting: false, options: opts }, live);
                 const what = opt ? `option "${opt.text}"` : 'continue';
@@ -228,8 +232,8 @@ export async function converseDialogue(
     return ok();
 }
 // Root interface ids of every interface interface_chat/scripts/chat.rs2 sets text on, from content/pack/interface.pack.
-const CONTINUE_CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|objbox[1-4]|doubleobjbox|inter_213)$/;
-const CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|multi[2-5]|multiobj[2-4]|multiobj3_close|objbox[1-4]|doubleobjbox|inter_213|skill_multi[2-5])$/;
+const CONTINUE_CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|objbox[1-4](?:_special)?|doubleobjbox|inter_213)$/;
+const CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|multi[2-5](?:dupe)?|multiobj[2-4]|multiobj3_close|objbox[1-4](?:_special)?|doubleobjbox|inter_213|skill_multi[2-5])$/;
 const INTERFACE_PACK_ROWS = readFileSync(join(import.meta.dir, '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'pack', 'interface.pack'), 'utf8')
     .split(/\r?\n/).map(l => l.split('=')).filter((parts): parts is [string, string] => parts.length >= 2 && !!parts[1]?.trim());
 const CHAT_ROOTS = new Set(INTERFACE_PACK_ROWS.filter(([, n]) => CHAT_NAMES.test(n.trim())).map(([id]) => Number(id)));
@@ -421,7 +425,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     holdSessionEater(s.sdk);
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
-    await waitTicks(s, 3);
+    await waitUntil(s, () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(s.sdk.getState()?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
+    }, { timeoutTicks: 3 });
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;
     const inv = (): any[] => st()?.inventory ?? [];
@@ -433,31 +440,37 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;
     const lvl = (): number => pos()?.level ?? -1;
-    // Q_BURST: a page whose text arrived after the last answer still waits for one, even before the SDK state shows
-    // it open (the recorder reads packets, the SDK state lags a tick). A step must not end while a page waits: walking
-    // away closes it and the server never runs the code after the pause (quest_tree.rs2:23-24 sets the varp there).
+    // Q_BURST and talk plans: a page whose text arrived after the last answer still waits for one, even before the SDK state
+    // shows it open (the recorder reads packets, the SDK state lags a tick). When the client exposes chatModalId, a closed
+    // modal (-1) clears the pending guard immediately so IF_CLOSE ends never stall dialogOpen() for five ticks.
+    const lite: any = (s as any).client;
     let textSeq = 0, answeredSeq = 0, textAt = -1;
-    const pagePending = (): boolean => BURST && textSeq > answeredSeq && s.tick() - textAt <= 5;
+    let planSentAt = -100;
+    const pagePending = (): boolean => {
+        if (!BURST && s.tick() - planSentAt > 8) return false;
+        if (textSeq <= answeredSeq || s.tick() - textAt > 5) return false;
+        if (lite && typeof lite.chatModalId === 'number') return lite.chatModalId !== -1;
+        return true;
+    };
     const dialogOpen = (): boolean => !!s.sdk.getDialog()?.isOpen || pagePending();
     // Dialog text seen so far: getDialog().text is often empty and recentDialogs keeps few pages, so every tick's page
     // text (text plus allComponents[].text) is kept here (last 400 pages).
     const pages: string[] = [];
     let lastPage = '';
-    // Q_BURST: a burst skips pages, so the tick read above never sees them. Every IF_SETTEXT passes through
+    // A burst or talk plan skips pages, so the tick read above never sees them. Every IF_SETTEXT passes through
     // ifMutable and then sets .text (lite/protocol/incoming.ts IF_SETTEXT), so a text setter on each component it
     // returns records every page text the client receives, rendered or not. Only the chat interfaces count (CHAT_ROOTS):
     // other interfaces' text (side panels) once matched a step check that the dialogue had not reached. The server sets
     // a page's text before IF_OPENCHAT (chat.rs2 chatnpc_page), so chatModalId cannot tell them apart.
-    const lite: any = (s as any).client;
     let restoreBurstHooks: (() => void) | undefined;
-    if (BURST && lite && typeof lite.ifMutable === 'function') {
+    if (lite && typeof lite.ifMutable === 'function') {
         const before = lite.ifMutable;
         // Any dialogue answer, also a script's own sendClickDialog (quest-tree.ts ballista), answers the pages so far.
         const click = s.sdk.sendClickDialog;
         const clickByText = s.sdk.clickDialogByText;
         (s.sdk as any).sendClickDialog = async (option?: number) => { const seq = textSeq; const r: any = await click.call(s.sdk, option); if (r?.success) answeredSeq = Math.max(answeredSeq, seq); return r; };
         (s.sdk as any).clickDialogByText = async (pattern: string | RegExp) => { const seq = textSeq; const r: any = await clickByText.call(s.sdk, pattern); if (r?.success) answeredSeq = Math.max(answeredSeq, seq); return r; };
-        const recordBurstLine = createBurstPageRecorder(CHAT_ROOTS, joined => { pages.push(joined); if (pages.length > 400) pages.shift(); recorded++; textSeq++; textAt = s.tick(); });
+        const recordBurstLine = createBurstPageRecorder(CHAT_ROOTS, joined => { pages.push(joined); if (pages.length > 400) pages.shift(); if (BURST) recorded++; textSeq++; textAt = s.tick(); });
         lite.__burstPageSink = recordBurstLine;
         lite.ifMutable = function (id: number) {
             const com: any = before.call(this, id);
@@ -707,7 +720,6 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // The clicks of the talk under record, or null.
     let recording: PlanToken[] | null = null;
     const plannedLabels = new Set<string>();
-    let planSentAt = -100;
     let burstSentAt = -100;
     const burster = createDialogueBurster({
         enabled: BURST,
@@ -810,7 +822,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (!d) return;
         console.log(`NOTE ${label}: opening ${d.name} at ${d.x},${d.z}`);
         await opLoc(d, opIndex(d, /^open$/i));
-        await waitTicks(s, 3);
+        await waitUntil(s, () => !shutAt(d.x, d.z) || dialogOpen() || stats.died, { timeoutTicks: 3 });
     };
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
         for (let i = 0; i < 3; i++) {

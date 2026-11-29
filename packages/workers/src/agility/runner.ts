@@ -2,6 +2,97 @@ const FALL_POS_RE = /slip|lose your footing|lost your balance|fall|bites you|stu
 const FALL_NEG_RE = /carefully|safely|skillfully|skilfully/i;
 const fallText = (t: string) => FALL_POS_RE.test(t) && !FALL_NEG_RE.test(t);
 
+const FEATHER_ID = 314;
+const ARROW_SHAFT_ID = 52;
+const HEADLESS_ARROW_ID = 53;
+const NATURE_RUNE_ID = 561;
+const FIRE_RUNE_ID = 554;
+const FIRE_STAVES = new Set([1387, 1393, 1401, 3053, 3054]);
+const ZERO_DELAY_FLETCH_PAIRS: readonly { a: number; b: number; level: number; maxPerTick: number }[] = [
+    { a: ARROW_SHAFT_ID, b: FEATHER_ID, level: 1, maxPerTick: 4 },
+    { a: 39, b: HEADLESS_ARROW_ID, level: 1, maxPerTick: 4 },
+    { a: 40, b: HEADLESS_ARROW_ID, level: 15, maxPerTick: 4 },
+    { a: 41, b: HEADLESS_ARROW_ID, level: 30, maxPerTick: 4 },
+    { a: 42, b: HEADLESS_ARROW_ID, level: 45, maxPerTick: 4 },
+    { a: 43, b: HEADLESS_ARROW_ID, level: 60, maxPerTick: 4 },
+    { a: 44, b: HEADLESS_ARROW_ID, level: 75, maxPerTick: 4 },
+    { a: 819, b: FEATHER_ID, level: 1, maxPerTick: 4 },
+    { a: 820, b: FEATHER_ID, level: 22, maxPerTick: 4 },
+    { a: 821, b: FEATHER_ID, level: 37, maxPerTick: 4 },
+    { a: 822, b: FEATHER_ID, level: 52, maxPerTick: 4 },
+    { a: 823, b: FEATHER_ID, level: 67, maxPerTick: 4 },
+    { a: 824, b: FEATHER_ID, level: 81, maxPerTick: 4 },
+];
+
+export interface AgilityWeaveState {
+    alchReadyAt: number;
+    needsReclick: boolean;
+    fletches: number;
+    alchs: number;
+}
+
+// Performs zero-tick-waste alch or zero-delay fletch weaving while running toward an obstacle.
+// Fletching has zero p_delay and re-sends interactLoc in the same tick (clearPendingAction clears target but preserves waypoints).
+// Alchemy delays 4t (High) / 2t (Low) while waypoints keep running, so it only casts when distance exceeds the delay.
+export async function weaveWhileRunning(
+    s: Session,
+    step: Pick<Step, 'id' | 'x' | 'z'>,
+    weaveState: AgilityWeaveState,
+    opts: { alchIds?: readonly number[]; fletch?: boolean; opIndex?: number } = {},
+): Promise<boolean> {
+    const st = s.sdk.getState();
+    const p = st?.player;
+    if (!p || st?.dialog?.isOpen || (p.animId ?? -1) !== -1) return false;
+    const dist = Math.max(Math.abs(p.worldX - step.x), Math.abs(p.worldZ - step.z));
+    if (dist <= 2) return false;
+
+    const inv = s.sdk.getInventory();
+    const opIndex = opts.opIndex ?? 1;
+    if (opts.fletch !== false) {
+        const fletchLvl = s.sdk.getSkill('Fletching')?.level ?? 1;
+        for (const pair of ZERO_DELAY_FLETCH_PAIRS) {
+            if (fletchLvl < pair.level) continue;
+            const itemA = inv.find(i => i.id === pair.a && i.count > 0);
+            const itemB = inv.find(i => i.id === pair.b && i.count > 0);
+            if (!itemA || !itemB) continue;
+            const count = Math.min(pair.maxPerTick, Math.ceil(Math.min(itemA.count, itemB.count) / (pair.a >= 819 ? 10 : 15)));
+            if (count <= 0) continue;
+            const acts: Promise<unknown>[] = [];
+            for (let k = 0; k < count; k++) {
+                acts.push(s.direct({ type: 'useItemOnItem', sourceSlot: itemA.slot, targetSlot: itemB.slot, reason: 'SDK' }));
+            }
+            // Re-assert obstacle target in the same tick (<= 5 USER_EVENTs total) after clearPendingAction.
+            acts.push(s.direct({ type: 'interactLoc', x: step.x, z: step.z, locId: step.id, optionIndex: opIndex, reason: 'SDK' }));
+            await Promise.all(acts);
+            weaveState.fletches += count;
+            return true;
+        }
+    }
+
+    const alchIds = opts.alchIds;
+    if (alchIds?.length && s.tick() >= weaveState.alchReadyAt) {
+        const magicLvl = s.sdk.getSkill('Magic')?.level ?? 1;
+        const natures = inv.filter(i => i.id === NATURE_RUNE_ID).reduce((n, i) => n + i.count, 0);
+        const hasFireStaff = (st?.equipment ?? []).some(e => FIRE_STAVES.has(e.id));
+        const fires = hasFireStaff ? Infinity : inv.filter(i => i.id === FIRE_RUNE_ID).reduce((n, i) => n + i.count, 0);
+        const high = magicLvl >= 55 && natures >= 1 && fires >= 5 && dist >= 9;
+        const low = !high && magicLvl >= 21 && natures >= 1 && fires >= 3 && dist >= 5;
+        if (high || low) {
+            const target = inv.find(i => alchIds.includes(i.id) && i.count > 0);
+            if (target) {
+                const spell = high ? 'magic:highlvl_alchemy' : 'magic:lowlvl_alchemy';
+                const delay = high ? 4 : 2;
+                await s.direct({ type: 'spellOnItem', itemSlot: target.slot, spellComponent: componentId(spell), reason: 'SDK' });
+                weaveState.alchReadyAt = s.tick() + delay;
+                weaveState.needsReclick = true;
+                weaveState.alchs++;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Core Agility runner covering Gnome, Barbarian, Wilderness, Brimhaven Arena, and progressive courses.
 import { accountOf, getWorld } from '../../../core/src/bot';
 import { sail as sailBoat, disembark as disembarkBoat, type BoatResult } from '../../../core/src/boat';
@@ -531,10 +622,13 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     let previous = tile();
     let still = 0;
     let preBlocked = false;
+    const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
 
     const advance = async (step: Step) => {
         await health();
         if (pit() || xp() > stepXp) return;
+        if (weave.needsReclick && s.tick() < weave.alchReadyAt) return;
+        weave.needsReclick = false;
         await click(step);
     };
     const seen = new Set<string>();
@@ -582,7 +676,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         previous = position;
         const step = C.steps[i]!;
         const gain = xp() - stepXp;
-        const zeroDone = step.zero && still >= 1 && (step.name === 'ladder' ? p.level === 0 && p.worldX <= 2533 : p.worldZ <= 3933);
+        const zeroDone = step.zero && (step.name === 'ladder' ? p.level === 0 && p.worldX <= 2533 : p.worldZ <= 3933);
         if (gain > 0 || zeroDone) {
             if (i === C.steps.length - 1) {
                 laps++;
@@ -628,6 +722,13 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 await click(C.steps[(i + 1) % C.steps.length]!, step.name === 'stones');
             }
             continue;
+        }
+        if (weave.needsReclick && s.tick() >= weave.alchReadyAt) {
+            await advance(C.steps[i]!);
+            continue;
+        }
+        if (o.weave !== false && still === 0 && anim() === -1 && !low() && !(activeCourse === 'wilderness' && wildernessStarted(step.name, p))) {
+            await weaveWhileRunning(s, C.steps[i]!, weave, { alchIds: o.alchIds });
         }
         if (still >= 1) await advance(C.steps[i]!);
     }
@@ -880,6 +981,8 @@ export async function runAgilitySession(
         if (cfg.usePotion !== undefined) opts.potion = cfg.usePotion;
         if (cfg.barcrawl !== undefined) opts.barcrawl = cfg.barcrawl;
         if (cfg.tradeTickets !== undefined) opts.tradeTickets = cfg.tradeTickets;
+        if (cfg.weave !== undefined) opts.weave = cfg.weave;
+        if (cfg.alchIds !== undefined) opts.alchIds = cfg.alchIds;
         if (cfg.stop !== undefined) opts.stop = cfg.stop;
 
         const result = await runAgility(s, opts);

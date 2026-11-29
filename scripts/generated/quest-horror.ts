@@ -167,7 +167,7 @@ try {
         for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
             await q.guard('junior');
             const n = npcId([NPC.junior]);
-            if (n && !q.dialogOpen()) await q.s.bot.attack(n as any);
+            if (n && !q.dialogOpen()) await q.attack(n);
             await q.waitUntil(() => !npcId([NPC.junior, 1344, 1345, 1346]), 6);
         }
         if (npcId([NPC.junior])) await q.fail('junior alive');
@@ -180,7 +180,7 @@ try {
         // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
         // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
         await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
-        let lastCast = -10, meleeOn = -1, casts = 0, absent = 0, recalls = 0;
+        let lastCast = -10, meleeOn = -1, lastMeleeAt = -10, casts = 0, absent = 0, recalls = 0;
         for (let k = 0; k < 900 && !questDone; k++) {
             await q.guard('mother');
             if (q.dialogOpen()) { await closeDlg(); continue; }
@@ -202,9 +202,13 @@ try {
             if (spell && q.T() - lastCast >= 5) {
                 lastCast = q.T(); casts++; meleeOn = -1;
                 await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
-            } else if (n.id === NPC.melee && meleeOn !== n.index) {
-                meleeOn = n.index;
-                await q.s.bot.attack(n as any);
+            } else if (n.id === NPC.melee) {
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                if (meleeOn !== n.index || (!engaged && q.T() - lastMeleeAt >= 4)) {
+                    meleeOn = n.index;
+                    lastMeleeAt = q.T();
+                    await q.attack(n);
+                }
             }
             await q.waitTicks(1);
         }

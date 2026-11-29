@@ -82,8 +82,15 @@ try {
             await q.fightReady(label);
             const n = pick();
             if (!n) { await q.waitTicks(2); continue; }
-            await q.s.bot.attack(n as any);
-            await q.waitUntil(() => done() || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index), ticks);
+            const alive = () => (q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index);
+            const rounds = Math.max(1, Math.ceil(ticks / 6));
+            for (let k = 0; k < rounds && !done() && alive(); k++) {
+                await q.fightReady(label);
+                const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === n.index) ?? n;
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
+                if (!engaged) await q.attack(cur);
+                await q.waitUntil(() => done() || !alive(), 6);
+            }
         }
         if (!done()) await q.fail(`kill ${label}`);
     };

@@ -428,8 +428,9 @@ export async function runRuneCarriers(
                 throw Error(`staged crafter must hold the ${a.name} altar below the target with an empty pack`);
             }
             const helpers = await openTogether(names.slice(1), async h => {
-                await waitTicks(h, 3);
-                if (!inside(h, a) || ess(h) !== 27 || held(h, a.talisman) !== 1) throw Error('staged carrier not observed');
+                if (!await waitUntil(h, () => Boolean(state(h).player) && inside(h, a) && ess(h) === 27 && held(h, a.talisman) === 1, { timeoutTicks: 3 })) {
+                    throw Error('staged carrier not observed');
+                }
             });
             crew.push(...helpers.map(h => ({ s: h, ready: true, deliveries: 0, refills: [] })));
             console.log('RUNE_CARRIER_READY ' + JSON.stringify({ altar: a.name, masterTick: s.tick(), actors: crew.map(h => ({ name: h.s.name, tick: h.s.tick(), remaining: cap - h.s.tick() })) }));
@@ -474,7 +475,7 @@ export async function runRuneCarriers(
             return { ok: logout, ...result, logout };
         }
         const donor = await open(names[1]!);
-        await waitTicks(donor, 3);
+        await waitUntil(donor, () => Boolean(state(donor).player) && donor.sdk.getInventory().length > 0, { timeoutTicks: 3 });
         assertRuneDonor(state(donor).player, donor.sdk.getInventory());
         if (stop() || cap - donor.tick() < 2300) throw Error('donor warmup leaves insufficient fresh route budget');
         const s = await open(names[0]!);
@@ -486,8 +487,7 @@ export async function runRuneCarriers(
             stop,
             async () => {
                 const helpers = await openTogether(names.slice(2), async h => {
-                    await waitTicks(h, 3);
-                    if (!inside(h) || ess(h) !== 27 || h.sdk.getInventory().filter(i => i.id === 1446).reduce((sum, i) => sum + i.count, 0) !== 1) {
+                    if (!await waitUntil(h, () => Boolean(state(h).player) && inside(h) && ess(h) === 27 && h.sdk.getInventory().filter(i => i.id === 1446).reduce((sum, i) => sum + i.count, 0) === 1, { timeoutTicks: 3 })) {
                         throw Error('staged carrier not observed');
                     }
                     if (stop() || cap - h.tick() < 2300) throw Error('helper warmup leaves insufficient fresh route budget');

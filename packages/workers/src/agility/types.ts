@@ -38,6 +38,8 @@ export interface AgilityOptions {
     potion: boolean;
     barcrawl?: number;
     tradeTickets?: boolean;
+    weave?: boolean;
+    alchIds?: readonly number[];
     stop?: () => boolean;
 }
 
@@ -102,6 +104,8 @@ export interface AgilityConfig {
     usePotion?: boolean;
     barcrawl?: number;
     tradeTickets?: boolean;
+    weave?: boolean;
+    alchIds?: readonly number[];
     saveName?: string;
     args?: readonly string[];
     env?: Readonly<Record<string, string | undefined>>;

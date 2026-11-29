@@ -1,5 +1,6 @@
 // Solo banked essence crafting across free altars and members Cosmic altar.
 import { existsSync } from 'node:fs';
+import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -329,20 +330,61 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const close = () => action('close-bank', () => s.bot.closeBank());
-    const withdraw = async (id: number, n: number) => {
-        const item = state()?.bank.items.find(i => i.id === id), stored = bankCount(id), held = count(id), generation = s.bankObservation?.()?.generation ?? 0;
-        if (!item || stored < n) throw Error(`next acquisition: item${id} needs${n}, bank has${stored}`);
-        await action(`withdraw:${id}:${n}`, () => s.bot.withdrawItem(item, n));
-        if (!await waitUntil(s, () => count(id) === held + n && bankCount(id) === stored - n && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
-            throw Error(`withdraw debit/credit unobserved item${id}`);
+    const hasFastBank = typeof s.direct === 'function';
+    const fastBankWait = (pred: () => boolean, timeout: number) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout });
+    const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
+        if (!reqs.length) return;
+        const snapshots = reqs.map(r => {
+            const item = state()?.bank.items.find(i => i.id === r.id), stored = bankCount(r.id), held = count(r.id);
+            if (!item || stored < r.amount) throw Error(`next acquisition: item${r.id} needs${r.amount}, bank has${stored}`);
+            return { ...r, item, stored, held };
+        });
+        if (!hasFastBank) {
+            for (const r of snapshots) {
+                const generation = s.bankObservation?.()?.generation ?? 0;
+                await action(`withdraw:${r.id}:${r.amount}`, () => s.bot.withdrawItem(r.item, r.amount));
+                if (!await waitUntil(s, () => count(r.id) === r.held + r.amount && bankCount(r.id) === r.stored - r.amount && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
+                    throw Error(`withdraw debit/credit unobserved item${r.id}`);
+                }
+            }
+            return;
+        }
+        const generation = s.bankObservation?.()?.generation ?? 0;
+        const res = await action(
+            snapshots.length === 1 ? `withdraw:${snapshots[0]!.id}:${snapshots[0]!.amount}` : `withdraw-batch:${snapshots.length}`,
+            () => withdrawBatchFast(s, reqs, fastBankWait, { timeoutTicks: 15 }),
+        );
+        if (!res.ok) throw Error(`withdraw debit/credit unobserved item${res.missing ?? snapshots[0]!.id}`);
+        if (!await waitUntil(
+            s,
+            () => (s.bankObservation?.()?.generation ?? 0) > generation
+                && snapshots.every(r => count(r.id) === r.held + r.amount && bankCount(r.id) === r.stored - r.amount),
+            { timeoutTicks: 10 },
+        )) {
+            const miss = snapshots.find(r => count(r.id) !== r.held + r.amount || bankCount(r.id) !== r.stored - r.amount) ?? snapshots[0]!;
+            throw Error(`withdraw debit/credit unobserved item${miss.id}`);
+        }
+    };
+    const withdraw = (id: number, n: number) => withdrawBatch([{ id, amount: n }]);
+    const depositIds = async (ids: number[]) => {
+        if (!ids.length) return;
+        if (!hasFastBank) {
+            for (const id of ids) {
+                check();
+                const item = inv().find(i => i.id === id);
+                if (item) await action(`deposit:${id}`, () => depositObserved(s, item));
+            }
+            return;
+        }
+        const generation = s.bankObservation?.()?.generation ?? 0;
+        const res = await action(`deposit-batch:${ids.length}`, () => depositBatchFast(s, ids.map(id => ({ id })), fastBankWait, { timeoutTicks: 15 }));
+        if (!res.ok || !await waitUntil(s, () => (s.bankObservation?.()?.generation ?? 0) > generation && ids.every(id => count(id) === 0), { timeoutTicks: 10 })) {
+            throw Error(`deposit unobserved items:${ids.join(',')}`);
         }
     };
     const secure = async () => {
-        for (const id of new Set(inv().map(i => i.id))) {
-            check();
-            const item = inv().find(i => i.id === id);
-            if (id !== chosen?.talisman && item) await action(`deposit:${id}`, () => depositObserved(s, item));
-        }
+        const ids = [...new Set(inv().map(i => i.id))].filter(id => id !== chosen?.talisman);
+        await depositIds(ids);
     };
     const craft = async (a: RuneAltar) => {
         check();
@@ -529,12 +571,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (!wornStaff() && count(DRAMEN_STAFF) < 1) {
                 await travel(DRAYNOR_BANK);
                 await open();
-                for (const id of new Set(inv().map(i => i.id))) {
-                    if (id !== COSMIC_ALTAR.talisman && id !== DRAMEN_STAFF) {
-                        const item = inv().find(i => i.id === id);
-                        if (item) await action(`deposit:${id}`, () => depositObserved(s, item));
-                    }
-                }
+                await depositIds([...new Set(inv().map(i => i.id))].filter(id => id !== COSMIC_ALTAR.talisman && id !== DRAMEN_STAFF));
                 if (bankCount(DRAMEN_STAFF) < 1) throw Error('next acquisition: dramen staff 772 required for cosmic altar');
                 await withdraw(DRAMEN_STAFF, 1);
                 await close();
@@ -589,10 +626,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             }
             if (!chosen) throw Error('next acquisition: no accessible altar talisman in pack or bank');
             console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosen.name, level: level(), xpPerEssence: chosen.xp }));
-            if (count(chosen.talisman) < 1) await withdraw(chosen.talisman, 1);
-            const n = Math.min(bankEssence, 28 - inv().length, production ? essenceTarget! - consumed : Infinity);
+            const needTal = count(chosen.talisman) < 1 ? 1 : 0;
+            const n = Math.min(bankEssence, 28 - inv().length - needTal, production ? essenceTarget! - consumed : Infinity);
             if (n < 1) throw Error('next acquisition: free pack slots for rune essence');
-            await withdraw(ESSENCE, n);
+            await withdrawBatch([...(needTal ? [{ id: chosen.talisman, amount: 1 }] : []), { id: ESSENCE, amount: n }]);
             await close();
             if (chosen.name === 'law') {
                 const banned = entranaContraband(inv(), state()?.equipment ?? []);

@@ -222,13 +222,14 @@ try {
     const kills = () => q.msgCount(/that's one ghast|that's two ghasts|that's all three ghasts/i);
     const visible = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && n.combatLevel > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
     const hidden = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && !(n.combatLevel > 0) && n.distance <= 6).sort((a: any, b: any) => a.distance - b.distance)[0];
-    for (let i = 0; i < 60 && kills() < 3; i++) {
+    for (let i = 0; i < 180 && kills() < 3; i++) {
         await q.guard('ghasts');
         const v = visible();
         if (v) {
             const k0 = kills();
-            await q.s.bot.attack(v as any);
-            await q.waitUntil(() => kills() > k0 || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === v.index && m.combatLevel > 0), 40);
+            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === v.index;
+            if (!engaged) await q.attack(v);
+            await q.waitUntil(() => kills() > k0 || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === v.index && m.combatLevel > 0), 8);
             continue;
         }
         const h = hidden();

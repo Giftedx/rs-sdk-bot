@@ -12,7 +12,7 @@ import {
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { agilityOptions } from './courses';
 import { agilityEstimate, evaluateAgilityPreflight, toAgilityWorkerOutcome } from './preflight';
-import { runAgility, runAgilitySession } from './runner';
+import { runAgility, runAgilitySession, weaveWhileRunning, type AgilityWeaveState } from './runner';
 import {
     type AgilityConfig,
     type AgilityExternalDeps,
@@ -124,5 +124,5 @@ export {
     type GateDeps,
     type Point,
 } from './entry';
-export { runAgility, runAgilitySession } from './runner';
+export { runAgility, runAgilitySession, weaveWhileRunning, type AgilityWeaveState } from './runner';
 export { agilityEstimate, evaluateAgilityPreflight, toAgilityWorkerOutcome } from './preflight';

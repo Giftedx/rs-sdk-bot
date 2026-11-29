@@ -40,10 +40,10 @@ export function pipelineOpeningReady(s: Pick<Publications, 'tick'>, boundary: Cr
 
 const eager = true;
 const inv = (s: Session) => s.sdk.getInventory();
-export const ess = (s: Session) => {
+export const ess = (s: Session, itemId = 1436) => {
     const items = inv(s);
     let n = 0;
-    for (let i = 0; i < items.length; i++) if (items[i]!.id === 1436) n += items[i]!.count;
+    for (let i = 0; i < items.length; i++) if (items[i]!.id === itemId) n += items[i]!.count;
     return n;
 };
 export const state = (s: Session) => s.sdk.getState()!;
@@ -92,6 +92,7 @@ export function exactCarrierOffer(
     giver: boolean,
     partner: string,
     amount: number,
+    itemId = 1436,
 ): boolean {
     if (!t.isOpen || t.partner?.toLowerCase() !== partner.toLowerCase()) return false;
     const offered = giver ? t.myOffer : t.theirOffer;
@@ -101,7 +102,7 @@ export function exactCarrierOffer(
     let total = 0;
     for (let i = 0; i < offered.length; i++) {
         const item = offered[i]!;
-        if (item.id !== 1436 || !Number.isSafeInteger(item.count) || item.count <= 0) return false;
+        if (item.id !== itemId || !Number.isSafeInteger(item.count) || item.count <= 0) return false;
         total += item.count;
     }
     return total === amount;
@@ -147,16 +148,18 @@ export async function transfer(
     amount = 27,
     craft?: { send: () => Promise<void>; complete: () => boolean },
     pipeline?: { boundary?: CraftBoundary },
+    itemIdOrOpts: number | { itemId?: number } = 1436,
 ): Promise<number> {
+    const itemId = typeof itemIdOrOpts === 'number' ? itemIdOrOpts : (itemIdOrOpts?.itemId ?? 1436);
     const opening = runeOpening(), confirmation = runeConfirmation();
     const refresh = createRuneTradeRefresh();
     const mutate = <T>(actor: Session, work: () => Promise<T>) => { refresh.dirty(actor); return work(); };
     const direct = (actor: Session, action: Parameters<Session['direct']>[0]) => mutate(actor, () => actor.direct(action));
     const accept = (actor: Session) => mutate(actor, () => actor.sdk.sendAcceptTrade());
-    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 27) throw Error('carrier transfer amount must be1..27');
+    if (!Number.isSafeInteger(amount) || amount < 1 || (itemId === 1436 && amount > 27)) throw Error('carrier transfer amount must be1..27');
     if (pipeline && (!craft || !pipeline.boundary)) throw Error('pipeline handoff needs the previous exact craft boundary and combined crafting');
     const at = s.tick();
-    if (!await waitUntil(s, () => ess(h) === amount && ess(s) === 0, { timeoutTicks: 10 })) throw Error('handoff stock unobserved');
+    if (!await waitUntil(s, () => ess(h, itemId) === amount && ess(s, itemId) === 0, { timeoutTicks: 10 })) throw Error('handoff stock unobserved');
     let opened = false, offerSent = false, last = '', requestPending = false, responseSent = false, levelupDismissed = false;
     let incomingCursor = 0, busyCursor = 0;
     const confirmed = new Set<Session>(), offerAccepted = new Set<Session>();
@@ -165,8 +168,8 @@ export async function transfer(
     let receiverEarly = false, receiverRetry = false;
     const earlyConfirmed = new Set<Session>();
     const acceptedCursors = new Map([[s, cursor(s)], [h, cursor(h)]]);
-    const credited = () => ess(s) === amount && ess(h) === 0;
-    const complete = () => (craft ? craftAt !== undefined && ess(s) === 0 && ess(h) === 0 && craft.complete() : credited());
+    const credited = () => ess(s, itemId) === amount && ess(h, itemId) === 0;
+    const complete = () => (craft ? craftAt !== undefined && ess(s, itemId) === 0 && ess(h, itemId) === 0 && craft.complete() : credited());
     const accepted = () => [s, h].every(a => messages(a).some(m => m.type === 0 && m.sender === '' && m.text === 'Accepted trade.' && (m.observationId ?? 0) > acceptedCursors.get(a)!));
     const tickWaits = new Map<Session, Promise<void>>();
     const nextTick = (actor: Session) => {
@@ -201,7 +204,7 @@ export async function transfer(
             modal: state(a).dialog?.isOpen,
             open: trade(a)?.isOpen,
             screen: trade(a)?.screen,
-            essence: ess(a),
+            essence: ess(a, itemId),
             messages: messages(a)
                 .filter(m => (m.observationId ?? 0) > Math.max(observationCursors.get(a)!, a === s ? incomingCursor : busyCursor))
                 .filter(m => m.type === 4 || (m.type === 0 && /busy at the moment\.|Sending trade offer/.test(m.text)))
@@ -213,7 +216,7 @@ export async function transfer(
     }) : () => {}));
     try {
         observe('begin');
-        while (s.tick() - at < 35 && (craft ? !complete() : ess(s) !== amount) && !stop()) {
+        while (s.tick() - at < 35 && (craft ? !complete() : ess(s, itemId) !== amount) && !stop()) {
             mark('event-loop-yield');
             await new Promise<void>(resolve => setImmediate(resolve));
             mark('ground-scans');
@@ -241,7 +244,7 @@ export async function transfer(
                             RUNE_ADVANCE_RE.test(c.text) || RUNE_CRAFT_UNLOCK_RE.test(c.text));
                         if ((dialog?.isOpen && !runeDialog) || state(h).dialog?.isOpen) throw Error('pipeline handoff preserves unrelated dialogs');
                         if (main && helper && si !== undefined && hi !== undefined && main.level === helper.level && Math.max(Math.abs(main.worldX - helper.worldX), Math.abs(main.worldZ - helper.worldZ)) <= 1) {
-                            if (ess(s) !== 0 || ess(h) !== amount) throw Error('pipeline opening stock changed');
+                            if (ess(s, itemId) !== 0 || ess(h, itemId) !== amount) throw Error('pipeline opening stock changed');
                             const send = (a: Session, playerIndex: number) => {
                                 if (stop()) throw Error('pipeline opening stopped');
                                 return direct(a, { type: 'interactPlayer', playerIndex, optionIndex: 4, reason: 'SDK' });
@@ -301,12 +304,12 @@ export async function transfer(
                 if (t.partner && t.partner.toLowerCase() !== (actor === s ? h.name : s.name).toLowerCase()) throw Error('unexpected carrier trade partner');
                 if (t.myAccepted || confirmed.has(actor)) continue;
                 const giver = actor === h ? t.myOffer : t.theirOffer, receiver = actor === h ? t.theirOffer : t.myOffer;
-                if (receiver?.length || (giver ?? []).some(i => i.id !== 1436) || (giver ?? []).reduce((n, i) => n + i.count, 0) > amount) throw Error('unexpected carrier trade stock');
+                if (receiver?.length || (giver ?? []).some(i => i.id !== itemId) || (giver ?? []).reduce((n, i) => n + i.count, 0) > amount) throw Error('unexpected carrier trade stock');
                 if (t.screen === 'confirm' && (giver ?? []).reduce((n, i) => n + i.count, 0) !== amount) throw Error('incomplete carrier confirmation');
                 if (t.screen === 'offer') {
                     if (offerAccepted.has(actor)) {
                         if (pipeline && actor === s && receiverEarly && !receiverRetry && trade(h)?.screen === 'offer' && trade(h)?.myAccepted
-                            && exactCarrierOffer(t, false, h.name, amount) && exactCarrierOffer(trade(h)!, true, s.name, amount)) {
+                            && exactCarrierOffer(t, false, h.name, amount, itemId) && exactCarrierOffer(trade(h)!, true, s.name, amount, itemId)) {
                             if (stop()) break;
                             const acceptedOffer = await accept(s);
                             if (!acceptedOffer.success) throw Error('carrier offer retry refused ' + acceptedOffer.message);
@@ -315,7 +318,7 @@ export async function transfer(
                         continue;
                     }
                     if (actor === h && (t.myOffer?.length ?? 0) === 0 && !offerSent) {
-                        const e = inv(h).find(i => i.id === 1436);
+                        const e = inv(h).find(i => i.id === itemId);
                         if (!e) continue;
                         const result = await mutate(h, () => h.sdk.sendOfferItem(e.slot, -1));
                         if (!result.success) throw Error('helper offer refused ' + result.message);
@@ -328,14 +331,14 @@ export async function transfer(
                         continue;
                     }
                     const offer = actor === s ? t.theirOffer : t.myOffer;
-                    if ((offer ?? []).some(i => i.id !== 1436)) throw Error('unexpected item in owned handoff');
+                    if ((offer ?? []).some(i => i.id !== itemId)) throw Error('unexpected item in owned handoff');
                     const total = (offer ?? []).reduce((n, i) => n + i.count, 0);
                     const helperTrade = trade(h);
                     const acknowledgedOwnedOffer = helperTrade?.isOpen && helperTrade.screen === 'offer' && helperTrade.myAccepted && offerAccepted.has(h);
                     const pendingOwnedOffer = actor === s && eager && offerSent && total === 0
                         && (helperTrade?.myOffer?.reduce((n, i) => n + i.count, 0) === amount || acknowledgedOwnedOffer || (!!pipeline && offerAccepted.has(h)));
                     if (!pendingOwnedOffer && total === 0) continue;
-                    if (!pendingOwnedOffer && total !== amount) throw Error('unexpected essence offer ' + total);
+                    if (!pendingOwnedOffer && total !== amount) throw Error((itemId === 1436 ? 'unexpected essence offer ' : 'unexpected item offer ') + total);
                     if (!t.myAccepted) {
                         const acceptedOffer = await accept(actor);
                         if (!acceptedOffer.success) throw Error('carrier offer acceptance refused ' + acceptedOffer.message);
@@ -349,8 +352,8 @@ export async function transfer(
                 }
             }
             const receiverTrade = trade(s), helperTrade = trade(h);
-            if (confirmation === 'causal' && amount === 27 && offerSent && offerAccepted.has(s) && offerAccepted.has(h)
-                && helperTrade?.isOpen && helperTrade.screen === 'offer' && helperTrade.myAccepted && exactCarrierOffer(helperTrade, true, s.name, amount)
+            if (confirmation === 'causal' && offerSent && offerAccepted.has(s) && offerAccepted.has(h)
+                && helperTrade?.isOpen && helperTrade.screen === 'offer' && helperTrade.myAccepted && exactCarrierOffer(helperTrade, true, s.name, amount, itemId)
                 && receiverTrade?.isOpen && receiverTrade.screen === 'offer' && receiverTrade.partner?.toLowerCase() === h.name.toLowerCase() && (receiverTrade.myOffer ?? []).length === 0) {
                 for (const peer of [s, h]) {
                     if (!earlyConfirmed.has(peer) && !confirmed.has(peer)) {
@@ -362,7 +365,7 @@ export async function transfer(
                 }
             }
             if (pipeline && offerAccepted.size === 2 && trade(s)?.screen === 'offer' && trade(h)?.screen === 'offer'
-                && exactCarrierOffer(trade(s)!, false, h.name, amount) && exactCarrierOffer(trade(h)!, true, s.name, amount)) {
+                && exactCarrierOffer(trade(s)!, false, h.name, amount, itemId) && exactCarrierOffer(trade(h)!, true, s.name, amount, itemId)) {
                 for (const actor of [s, h]) {
                     if (!earlyConfirmed.has(actor) && !confirmed.has(actor)) {
                         if (stop()) break;
@@ -403,10 +406,11 @@ export async function tickTransfer(
     craft: { send: () => Promise<void>; complete: () => boolean },
     stop: () => boolean = () => false,
     credited: () => void = () => {},
+    itemId = 1436,
 ): Promise<number> {
-    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 27) throw Error('carrier transfer amount must be1..27');
+    if (!Number.isSafeInteger(amount) || amount < 1 || (itemId === 1436 && amount > 27)) throw Error('carrier transfer amount must be1..27');
     const at = s.tick();
-    if (!await waitUntil(s, () => stop() || (ess(h) === amount && ess(s) === 0), { timeoutTicks: 10 }) || stop()) {
+    if (!await waitUntil(s, () => stop() || (ess(h, itemId) === amount && ess(s, itemId) === 0), { timeoutTicks: 10 }) || stop()) {
         throw Error('handoff stock unobserved');
     }
     let failure: unknown, offerSent = false, craftAt: number | undefined, finished = false;
@@ -421,7 +425,7 @@ export async function tickTransfer(
         let total = 0;
         for (let i = 0; i < items.length; i++) {
             const item = items[i]!;
-            if (item.id !== 1436) throw Error('unexpected item in owned handoff');
+            if (item.id !== itemId) throw Error('unexpected item in owned handoff');
             total += item.count;
         }
         return total;
@@ -450,13 +454,13 @@ export async function tickTransfer(
                 fire(s, { type: 'closeModal', reason: 'SDK' });
                 counts.closes++;
             }
-            if (ess(s) === amount && ess(h) === 0) {
+            if (ess(s, itemId) === amount && ess(h, itemId) === 0) {
                 craftAt = s.tick();
                 credited();
                 void craft.send().catch(fail);
                 return;
             }
-            if (ess(s) === 0) {
+            if (ess(s, itemId) === 0) {
                 const hi = index(s, h.name);
                 if (hi !== undefined) { fire(s, { type: 'interactPlayer', playerIndex: hi, optionIndex: 4, reason: 'SDK' }); counts.crafterRequests++; }
             }
@@ -475,7 +479,7 @@ export async function tickTransfer(
                 if (t.screen === 'offer') {
                     if (mine === 0) {
                         if (offerSent) return;
-                        const e = inv(h).find(i => i.id === 1436);
+                        const e = inv(h).find(i => i.id === itemId);
                         if (!e) throw Error('helper essence slot missing');
                         fire(h, { type: 'clickComponentWithOption', componentId: 3322, optionIndex: 4, slot: e.slot, reason: 'SDK' });
                         offerSent = true;
@@ -492,7 +496,7 @@ export async function tickTransfer(
                 }
                 return;
             }
-            if (ess(h) === amount) {
+            if (ess(h, itemId) === amount) {
                 const si = index(h, s.name);
                 if (si !== undefined) { fire(h, { type: 'interactPlayer', playerIndex: si, optionIndex: 4, reason: 'SDK' }); counts.helperRequests++; }
             }
@@ -509,7 +513,7 @@ export async function tickTransfer(
         }
         if (failure) throw failure;
         if (stop()) throw Error('carrier trade stopped');
-        if (ess(h) !== 0) throw Error('helper kept essence after the craft');
+        if (ess(h, itemId) !== 0) throw Error('helper kept essence after the craft');
         console.log('RC_TICK_TRADE ' + JSON.stringify({ crafter: s.name, helper: h.name, at, craftAt, ticks: craftAt! - at, ...counts }));
         return craftAt! - at;
     } finally {

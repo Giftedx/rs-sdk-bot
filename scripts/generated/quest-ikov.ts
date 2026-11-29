@@ -268,7 +268,8 @@ try {
         await q.walk('to warrior door', [{ x: FW_DOOR.x, z: FW_DOOR.z - 1, tol: 0 }]);
         await q.opLoc(loc(FW_DOOR), 1);
         await q.waitUntil(() => !!q.npc(/fire warrior/i), 12);
-        await q.waitTicks(4);
+        await q.waitUntil(() => z() <= 9868, 12);
+        await q.waitTicks(2);
         await prayer(true);
         const fw = () => q.npc(/fire warrior/i);
         for (let k = 0; k < 80 && fw(); k++) {
@@ -280,7 +281,11 @@ try {
             }
             const n = fw();
             if (!n) break;
-            await q.s.bot.attack(n as any);
+            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+            if (!engaged) {
+                if (n.distance > 7) await q.s.bot.walkTo(n.x, n.z, 6);
+                await q.attack(fw() ?? n);
+            }
             await q.waitUntil(() => !fw(), 6);
         }
         if (fw()) await q.fail('fire warrior alive');
@@ -333,7 +338,16 @@ try {
         await closeDlg();
         const n = q.npc(/^lucien$/i);
         if (!n) { await q.walk('lucien approach', [{ x: LUCIEN2.x, z: LUCIEN2.z, tol: 4 }]); continue; }
-        await q.s.bot.attack(n as any);
+        if (!inHouse() && n.reachable !== true) {
+            await q.walk('to lucien door', [{ x: LUCIEN_DOOR.x, z: LUCIEN_DOOR.z + 1, tol: 0 }]);
+            await q.step('lucien door', () => q.opLoc(q.findLoc((l: any) => l.id === LUCIEN_DOOR.id && l.x === LUCIEN_DOOR.x && l.z === LUCIEN_DOOR.z) ?? LUCIEN_DOOR, 1), () => inHouse(), 8, 4);
+        }
+        const cur = q.npc(/^lucien$/i) ?? n;
+        const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
+        if (!engaged) {
+            if (cur.distance > 2) await q.s.bot.walkTo(cur.x, cur.z, 2);
+            await q.attack(q.npc(/^lucien$/i) ?? cur);
+        }
         await q.waitUntil(() => questDone || !q.npc(/^lucien$/i), 8);
     }
     await q.converse([], () => questDone, 20);
