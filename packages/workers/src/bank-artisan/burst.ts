@@ -69,10 +69,11 @@ export function countInvId(inv: readonly InvRow[] | undefined, id: number): numb
 }
 
 // Dismisses open modal/level-up dialogs outside an active burst (before banking or loc interaction).
-export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts = 6): Promise<void> {
+export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts = 64): Promise<void> {
     for (let i = 0; i < maxAttempts && !(stop?.()); i++) {
         const st = s.sdk?.getState?.();
         if (!isDialogOpen(st)) return;
+        const sentTick = typeof s.tick === 'function' ? s.tick() : 0;
         if (typeof s.direct === 'function') {
             await reserveUserEvents(s, 1);
             await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
@@ -82,7 +83,12 @@ export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts =
         } else {
             return;
         }
-        await waitTicks(s, 1);
+        if (!isDialogOpen(s.sdk?.getState?.())) return;
+        if (typeof s.tick === 'function') {
+            await waitUntil(s, () => Boolean(stop?.()) || !isDialogOpen(s.sdk?.getState?.()) || s.tick() > sentTick, {
+                timeoutTicks: 2,
+            });
+        }
     }
 }
 

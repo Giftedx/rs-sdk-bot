@@ -77,6 +77,7 @@ function createRev289Sim(opts: SimOpts = {}) {
     let modalOpen = false;
     let delayedUntil = -1;
     let pendingLevelDialogs = 0;
+    let requestModalClose = false;
     let userEventsThisTick = 0;
     let droppedForCap = 0;
     let droppedForDelay = 0;
@@ -368,9 +369,13 @@ function createRev289Sim(opts: SimOpts = {}) {
             if (!tryConsumeUserEvent(action.type)) return { success: false, message: 'user_event_cap' };
             if (action.type === 'closeModal') {
                 closeModalCalls++;
-                dialogOpen = false;
-                modalOpen = false;
-                bankOpen = false;
+                // CloseModalHandler sets requestModalClose=true (cleared in processQueues); leave dialogOpen until tick.
+                if (dialogOpen) {
+                    requestModalClose = true;
+                } else {
+                    modalOpen = false;
+                    bankOpen = false;
+                }
                 return { success: true };
             }
             if (action.type === 'clickComponent') {
@@ -433,6 +438,12 @@ function createRev289Sim(opts: SimOpts = {}) {
     const timer = setInterval(() => {
         tick++;
         userEventsThisTick = 0;
+        if (requestModalClose) {
+            requestModalClose = false;
+            dialogOpen = false;
+            modalOpen = false;
+            bankOpen = false;
+        }
         // Simulate processEngineQueue() popping ADVANCESTAT level-up dialogs when unlocked.
         if (pendingLevelDialogs > 0 && !bankOpen && !dialogOpen && tick >= delayedUntil) {
             pendingLevelDialogs--;
@@ -482,8 +493,8 @@ describe('bank-artisan 5/tick bursting, level-up resilience, and fast banking', 
             expect(sim.bankCount(1607)).toBe(27);
             expect(sim.bankCount(1623)).toBe(0);
             expect(sim.skill('Crafting').level).toBeGreaterThan(25);
-            // 27 gems @ 5/tick = 6 crafting ticks + open/withdraw/close/deposit -> well under 25 ticks (old path was >80t).
-            expect(res.ticks).toBeLessThan(25);
+            // 27 gems @ 5/tick = 6 crafting ticks + bank + draining 18 25x-XP level-up dialogs -> under 40 ticks (vs >100t 1/tick).
+            expect(res.ticks).toBeLessThan(40);
             expect(sim.stats().droppedForCap).toBe(0);
             expect(sim.stats().droppedForDelay).toBe(0);
         } finally {
@@ -876,6 +887,64 @@ describe('bank-artisan 5/tick bursting, level-up resilience, and fast banking', 
             expect(sim.stats().droppedForCap).toBe(0);
         } finally {
             sim.close();
+        }
+    });
+
+    test('runInventoryBank drains 10+ queued 25x XP level-up dialogs and never overshoots targetLevel', async () => {
+        const dstone = inventoryRecipes().find(r => r.name === 'cut-dragonstone')!;
+        const dSim = createRev289Sim({
+            skills: { Crafting: { level: 55, xp: xpForLevel(55) } },
+            bank: [
+                { id: 1755, name: 'Chisel', count: 1 },
+                { id: 1631, name: 'Uncut dragonstone', count: 27 },
+            ],
+            onUseItemOnItem: (src, dst, h) => {
+                if (src.id === 1755 && dst.id === 1631 && h.removeInvSlot(dst.slot, 1)) {
+                    h.addInv(1615, 1, 'Dragonstone');
+                    h.addXp('Crafting', 107.5);
+                }
+            },
+        });
+        try {
+            const r = await runInventoryBank(dSim.s, dstone, { maximum: 27, cap: 120, members: true });
+            expect(r.ok).toBe(true);
+            expect(r.made).toBe(27);
+            expect(r.banked).toBe(27);
+            expect(dSim.bankCount(1615)).toBe(27);
+            expect(dSim.stats().closeModalCalls).toBeGreaterThanOrEqual(8);
+            expect(dSim.stats().droppedForCap).toBe(0);
+        } finally {
+            dSim.close();
+        }
+
+        const ranarr = inventoryRecipes().find(r => r.name === 'identify:ranarr_weed')!;
+        const targetXp = xpForLevel(30);
+        const startXp = targetXp - 2482;
+        const rSim = createRev289Sim({
+            skills: { Herblore: { level: 28, xp: startXp } },
+            bank: [{ id: ranarr.inputs[0]!.id, name: 'Grimy ranarr', count: 20 }],
+            onUseInventoryItem: (item, op, h) => {
+                if (item.id === ranarr.inputs[0]!.id && op === 1 && h.removeInvSlot(item.slot, 1)) {
+                    h.addInv(ranarr.product, 1, 'Ranarr weed');
+                    h.addXp('Herblore', 7.5);
+                }
+            },
+        });
+        try {
+            const r = await runInventoryBank(rSim.s, ranarr, {
+                maximum: 20,
+                cap: 80,
+                members: true,
+                targetLevel: 30,
+                levelOrder: true,
+            });
+            expect(r.ok).toBe(true);
+            expect(r.made).toBe(14);
+            expect(r.banked).toBe(14);
+            expect(rSim.skill('Herblore').level).toBeGreaterThanOrEqual(30);
+            expect(rSim.stats().droppedForCap).toBe(0);
+        } finally {
+            rSim.close();
         }
     });
 });

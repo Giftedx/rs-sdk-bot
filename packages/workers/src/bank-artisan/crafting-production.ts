@@ -19,7 +19,7 @@ import {
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
-import { CONTENT_DIR, isItemStackable, packMap } from './catalog';
+import { CONTENT_DIR, isItemStackable, packMap, xpForLevel } from './catalog';
 import { cookingRecipes, registerDefaultInventoryBankRunner, type CookRecipe } from './cooking';
 import { inventoryRecipeExp, inventoryRecipes, type InventoryRecipe } from './recipes';
 import { nearestBank, productionStopRequested, watchProductionLife } from './runtime';
@@ -241,7 +241,11 @@ export async function runInventoryBank(
         const ready = () => !!state()?.bank?.isOpen && !!s.bankObservation?.();
         if (ready()) return;
         if (state()?.dialog?.isOpen || state()?.interface?.isOpen) {
-            await s.direct({ type: 'closeModal', reason: 'production bank access' });
+            if (hasDirectChannel(s)) {
+                await dismissDialogs(s, stopped, 64);
+            } else {
+                await s.direct({ type: 'closeModal', reason: 'production bank access' });
+            }
             if (!await waitUntil(s, () => !state()?.dialog?.isOpen && !state()?.interface?.isOpen, { timeoutTicks: 8 })) {
                 throw Error('production blocking interface remains');
             }
@@ -293,12 +297,31 @@ export async function runInventoryBank(
         const over = () => stopped() || s.tick() - startTick >= o.cap;
         const levelNow = () => s.sdk.getSkill(r.skill)?.level ?? 0;
         const reached = () => o.targetLevel !== undefined && levelNow() >= o.targetLevel;
+        const xpTarget = o.targetLevel !== undefined ? xpForLevel(o.targetLevel) : undefined;
+        const rawExpTenths = inventoryRecipeExp(r.name);
+        let totalXpGained = 0;
+        let totalXpMade = 0;
         let made = 0;
         let banked = 0;
         let losses = 0;
         let attempts = 0;
         let failure = '';
         let spent = false;
+        const capForTargetLevel = (curXp: number): number => {
+            if (xpTarget === undefined || !r.xp) return USER_EVENT_CAP;
+            const xpRemaining = Math.max(0, xpTarget - curXp);
+            if (xpRemaining <= 0) return 0;
+            if (totalXpMade > 0 && totalXpGained > 0) {
+                const maxPerAction = Math.ceil((totalXpGained + 0.5) / totalXpMade);
+                return Math.min(USER_EVENT_CAP, Math.max(1, Math.floor(xpRemaining / maxPerAction)));
+            }
+            if (rawExpTenths !== undefined && rawExpTenths > 0) {
+                const maxPerAction25x = Math.ceil((rawExpTenths * 25) / 10);
+                return Math.min(USER_EVENT_CAP, Math.max(1, Math.floor(xpRemaining / maxPerAction25x)));
+            }
+            // Unknown 1x XP rate on first burst with targetLevel: measure 1 action before bursting.
+            return 1;
+        };
         const bankStockCount = (id: number) =>
             (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [])
                 .filter((i: { id: number }) => i.id === id)
@@ -406,7 +429,9 @@ export async function runInventoryBank(
 
                 let idleTicks = 0;
                 while (made < maximum && attempts < maxAttempts && !over() && !reached()) {
-                    const remCap = Math.min(USER_EVENT_CAP, Math.ceil((maximum - made) / units), maxAttempts - attempts);
+                    const targetCap = capForTargetLevel(s.sdk.getSkillXp(r.skill) ?? 0);
+                    if (targetCap <= 0) break;
+                    const remCap = Math.min(USER_EVENT_CAP, targetCap, Math.ceil((maximum - made) / units), maxAttempts - attempts);
                     const curInv = inv();
                     const snapBefore = read();
                     let dispatched = 0;
@@ -469,6 +494,10 @@ export async function runInventoryBank(
                         made += prodDelta;
                         losses += lossDelta;
                         attempts += totalActions;
+                        if (madeActions > 0 && snapAfter.xp > snapBefore.xp) {
+                            totalXpGained += snapAfter.xp - snapBefore.xp;
+                            totalXpMade += madeActions;
+                        }
                     } else {
                         idleTicks++;
                         if (idleTicks >= 6) throw Error('production action receipt none');
