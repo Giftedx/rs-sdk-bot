@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795938290387,
+ "at": 1795938311212,
  "jobs": [
   {
    "account": "Balls",
@@ -57,7 +57,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -101,7 +101,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -124,7 +124,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -143,7 +143,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "814"
+    "BATCH_UNITS": "1314"
    },
    "enabled": true,
    "repeat": false,
@@ -152,6 +152,31 @@
    "resources": [
     "ardougne-knights"
    ]
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magic_guild_elemental",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "158",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "158"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:562",
+   "role": "auto"
   },
   {
    "account": "bigpackage",
@@ -164,14 +189,14 @@
    "env": {
     "ITEM_ID": "44",
     "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "5",
+    "MAX_ITEMS": "7",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "5"
+    "BATCH_UNITS": "7"
    },
    "enabled": true,
    "repeat": false,
@@ -186,7 +211,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "120",
+    "BATCH_UNITS": "130",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -205,7 +230,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "120",
+    "BATCH_UNITS": "130",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -233,26 +258,10 @@
    "role": "auto"
   },
   {
-   "account": "meatntwoveg",
+   "account": "abracadickra",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-market.ts ITEM_ID=1273 \"ITEMS=Mithril pickaxe\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=5 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy nurmof 3000",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1436 BATCH_UNITS=801 -- mining essence"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1436",
-   "role": "auto"
-  },
-  {
-   "account": "quickhandjob",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-market.ts ITEM_ID=1595 \"ITEMS=Amulet mould\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy craftingshop2 3000",
-    "scripts/aio-market.ts ORDER_KEY=brain-2357-1-o0-p3459 ITEM_ID=2357 QUANTITY=1 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=3459 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-market.ts ITEM_ID=1603 ITEMS=Ruby MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=5 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy ardougnegemstall 3000",
     "scripts/aio-skiller.ts RECIPE=unstrung_ruby_amulet TARGET=1 BATCH=13 CAP=1500 RETURN_TICKS=100 RESERVE=0 DEMAND_ID=goal:supply_chain:ready:1679 BATCH_UNITS=1 STALL_TICKS=280 -- crafting jewellery-trip"
    ],
    "env": {
@@ -261,62 +270,29 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:supply_chain:ready:1679",
-   "role": "army"
+   "role": "auto"
   },
   {
-   "account": "unsheathed",
+   "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "crafting",
     "inventory",
-    "decant:super_attack"
+    "brew:unf_avantoe_potion"
    ],
    "env": {
-    "MAX_MAKE": "3",
-    "CAP": "1000",
+    "MAX_MAKE": "2",
+    "CAP": "1200",
     "MEMBERS": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:2436",
-    "BATCH_UNITS": "3",
+    "DEMAND_ID": "campaign:haggis:item:103",
+    "BATCH_UNITS": "2",
     "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "150"
+    "STALL_TICKS": "169"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:2436",
+   "goal": "campaign:haggis:item:103",
    "role": "army"
-  },
-  {
-   "account": "yewfirst",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=70 TARGET_COUNT=51 CAP=1000 STALL_TICKS=200 -- herblore potions",
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=13 PRODUCT_TARGET=13 BANK_PACK=1 -- druid",
-    "scripts/aio-skiller.ts MAX_MAKE=13 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:267 BATCH_UNITS=13 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:dwarf_weed"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:267",
-   "role": "army"
-  },
-  {
-   "account": "chaosinpants",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "ranged-gather"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Ranged",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:chaosinpants",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:chaosinpants",
-   "role": "auto"
   }
  ],
  "army": [
@@ -345,6 +321,7 @@
   "pocketpool",
   "pocketpython",
   "pocketrocket",
+  "quickhandjob",
   "sporrandip",
   "woodpecker"
  ],
