@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795931898092-2",
+ "account": "ballspinner",
+ "partner": "abracadickra",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire",
+ "requested": 11,
+ "claim": "3e35298a-89bb-4fce-ae0e-293bb40b66cb",
+ "count": 0,
+ "ok": false,
+ "at": 1795932506871,
+ "detail": "trade claimed"
+}
