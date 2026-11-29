@@ -1246,3 +1246,125 @@ test('runYewsGather preserves MAX_TRIPS=1 after initial Draynor forceToolCheck b
         walkSpy.mockRestore();
     }
 });
+
+test('runYewsGather yields on async closeModal after post-bank level-up dialog without stalling the event loop', async () => {
+    let tick = 0;
+    let gen = 1;
+    let bankOpen = false;
+    let wcXp = 0;
+    let dialogOpen = false;
+    let closePending = false;
+    let closeModalCalls = 0;
+    let interactCalls = 0;
+    let timerTicks = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        timerTicks++;
+        tick++;
+        if (closePending) {
+            closePending = false;
+            dialogOpen = false;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const grove = normalGrove();
+    const pos = { worldX: 3092, worldZ: 3243, level: 0, isDead: false, lifeId: 1, respawnCount: 0, combatLevel: 20 };
+    const pack: any[] = [{ id: 1351, name: 'Bronze axe', count: 1 }];
+    const bank: any[] = [{ id: 946, name: 'Knife', count: 1 }];
+    const tree = { id: 1276, name: 'Tree', x: grove.spot.x, z: grove.spot.z, distance: 1, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const s: any = {
+        name: 'WoodYewsModalYield',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        // Mirror LiteClient.closeBotModal: queue CLOSE_MODAL synchronously without clearing dialogOpen until the next tick.
+        direct: async (act: any) => {
+            if (act?.type === 'closeModal') {
+                closeModalCalls++;
+                closePending = true;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: pos,
+                inventory: pack,
+                equipment: [],
+                bank: { isOpen: bankOpen, items: bank },
+                nearbyLocs: [tree],
+                nearbyPlayers: [],
+                dialog: { isOpen: dialogOpen, options: [] },
+                interface: { isOpen: false },
+                modalOpen: dialogOpen,
+            }),
+            getInventory: () => pack,
+            getEquipment: () => [],
+            getSkill: (name: string) =>
+                name === 'Hitpoints' ? { level: 30, baseLevel: 30 } : name === 'Attack' ? { level: 20, baseLevel: 20 } : { level: 29, baseLevel: 29 },
+            getSkillXp: (name: string) => (name === 'Woodcutting' || name === 'woodcutting' ? wcXp : 0),
+            sendInteractLoc: async () => {
+                interactCalls++;
+                pack.push({ id: 1511, name: 'Logs', count: 1 });
+                wcXp += 625;
+                // First chop opens a level-up dialog on the same tick as the log gain.
+                if (interactCalls === 1) dialogOpen = true;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => {
+                bankOpen = true;
+                gen++;
+                return { success: true };
+            },
+            closeInterface: async () => {
+                bankOpen = false;
+                return { success: true };
+            },
+            depositItem: async (re: RegExp | string) => {
+                for (let i = pack.length - 1; i >= 0; i--) {
+                    const item = pack[i]!;
+                    const match = typeof re === 'string' ? item.name === re : re.test(item.name);
+                    if (!match) continue;
+                    pack.splice(i, 1);
+                    const row = bank.find(r => r.id === item.id);
+                    if (row) row.count += item.count;
+                    else bank.push({ ...item });
+                    gen++;
+                }
+                return { success: true };
+            },
+        },
+    };
+    const cargoSpy = spyOn(cargo, 'bankCargo').mockResolvedValue();
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w: any, targets: readonly { x: number; z: number }[]) => {
+        const t = targets[0];
+        if (t) {
+            pos.worldX = t.x;
+            pos.worldZ = t.z;
+        }
+        return { ok: true } as any;
+    });
+    try {
+        const cfg = normalizeGatherConfig({
+            skill: 'woodcutting',
+            method: 'yews',
+            args: ['200', '2'],
+            env: { REGION: 'draynor', TREE: 'normal', MAX_TRIPS: '1', BANK_AT: '2', CAP: '200' },
+        });
+        const r = await runYewsGather(s as Session, cfg, () => false);
+        expect(r.ok).toBe(true);
+        expect(r.summary).toMatchObject({ chops: 2, banked: 2, tree: 'normal' });
+        expect(closeModalCalls).toBe(1);
+        expect(interactCalls).toBe(2);
+        expect(timerTicks).toBeGreaterThanOrEqual(1);
+    } finally {
+        clearInterval(timer);
+        cargoSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
+});

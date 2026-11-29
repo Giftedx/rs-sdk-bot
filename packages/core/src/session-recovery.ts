@@ -3,7 +3,7 @@ import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {connectInProcess,clientTransportState,observeClientTransport,inProcessRuntimePaths,type Session} from './inprocess';
 import {formatLedger,startLedger} from './ledger';
-import {startStatus} from './status';
+import {noteStatusLine,startStatus} from './status';
 import {logoutSession,closeWithin,serverFromEnv} from './bot';
 import {isLocalServer} from './localserver';
 import {lifecycleRootForServer,resolveBotEnvPath} from './practice-paths';
@@ -295,7 +295,7 @@ async function cli(){
  // Only a controller-issued, native-qualified permit admits a nonlocal connection.
  await recoveryBoundary('remote-authority',()=>{if(!controlled&&!isLocalServer(request.server))throw Error('live authenticated recovery is not qualified; no connection attempted');});
  await recoveryBoundary('source',()=>{if(request.source!==cachedLaunchRevision(repo))throw Error('recovery source changed');});
- process.env.BOT_GOAL=RECOVERY_SCRIPT;process.env.BOT_ROLE='recovery';process.env.COORDINATOR_RUN_ID=request.runId;process.env.WORKER_RELEASE=request.source;delete process.env.WORKER_ENTRY;
+ process.env.BOT_GOAL=RECOVERY_SCRIPT;process.env.BOT_ROLE='recovery';process.env.COORDINATOR_RUN_ID=request.runId;process.env.FLEET_RUN_ID=request.runId;process.env.WORKER_RELEASE=request.source;delete process.env.WORKER_ENTRY;
  let guard=()=>assertRecoveryNotStopped(request.account,repo),admission:RecoveryConnectionAdmission|undefined,permitExpiresAt:number|undefined;
  let resolvedLifecycle=resolveRecoveryCliLifecycleRoot(request.server,repo,undefined,request.account);
  if(controlled){
@@ -320,6 +320,7 @@ async function cli(){
  const timer=startRecoverySessionTimer(permitExpiresAt);
  const lifecycleRoot=resolvedLifecycle.root;
  const recoveryLedgers=new WeakMap<Session,{led:ReturnType<typeof startLedger>;status:ReturnType<typeof startStatus>}>();
+ let lastLogout='not-attempted';
  const receipt=await recoveryBoundary('session',()=>recoverSession(request,{root:lifecycleRoot,guard,...(admission?{admission}:{}),
   connect:async()=>{
    const s=await connectInProcess({name:request.account,password,server:request.server,beforeConnect:guard,recoverSwarm:admission,...(resolvedLifecycle.overrideForConnect?{lifecycleRoot}:{})});
@@ -331,7 +332,7 @@ async function cli(){
    return s;
   },
   ready:recoveryReady,closeModal:recoveryCloseModal,
-  logout:s=>recoveryLogout(s),close:async s=>{const m=recoveryLedgers.get(s);if(m){recoveryLedgers.delete(s);console.log(`${formatLedger(m.led.stop())} bot=${request.account}`);m.status.stop();}const r=await closeWithin([s],5000);if(r.timedOut)throw Error('close timed out');}}));
+  logout:async s=>{const out=await recoveryLogout(s);lastLogout=out;return out;},close:async s=>{const m=recoveryLedgers.get(s);if(m){recoveryLedgers.delete(s);console.log(`${formatLedger(m.led.stop())} bot=${request.account}`);noteStatusLine(request.account,`RESULT ${lastLogout==='logged-out'?'ok':'fail'} session-recovery logout=${lastLogout}`);m.status.stop();}const r=await closeWithin([s],5000);if(r.timedOut)throw Error('close timed out');}}));
  clearTimeout(timer);await recoveryBoundary('output-receipt',()=>writeFileSync(join(out!,'receipt.json'),JSON.stringify(receipt,null,2),{flag:'wx'}));process.exitCode=receipt.state==='confirmed'?0:1;
 }
 if(import.meta.main)cli().catch(error=>{console.error('RECOVERY_HELD '+JSON.stringify(recoveryHeldDiagnostic(error)));process.exitCode=1;});
