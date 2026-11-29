@@ -204,7 +204,10 @@ async function runCombatPhase(skill: PvpCombatSkill): Promise<{
                         if (wantIds.length > 0) {
                             for (let k = 0; k < wantIds.length; k++) {
                                 const it = invItems.find(i => i.id === wantIds[k]);
-                                if (it) void att.direct({ type: 'equipItem', slot: it.slot, reason: 'SDK' });
+                                if (it) {
+                                    const op = it.optionsWithIndex?.find(o => /wield|wear|equip/i.test(o.text))?.opIndex ?? 2;
+                                    void att.direct({ type: 'useInventoryItem', slot: it.slot, optionIndex: op, reason: 'SDK' });
+                                }
                                 if ((k + 1) % 4 === 0 && k + 1 < wantIds.length) await waitTicks(att, 1);
                             }
                             await waitTicks(att, 1);

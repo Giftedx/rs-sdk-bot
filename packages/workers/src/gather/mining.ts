@@ -379,7 +379,7 @@ function createMiningSessionDriver(s: Session, stop: () => boolean): MiningDropD
         mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
         drop: async slot => (await s.sdk.sendDropItem(slot)).success,
         send: typeof s.direct === 'function'
-            ? async (acts: readonly { type: string; [k: string]: unknown }[]) => {
+            ? async acts => {
                   await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
               }
             : undefined,

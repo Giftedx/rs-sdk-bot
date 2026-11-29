@@ -297,7 +297,10 @@ async function measureMageArenaAndCharge(s: Session): Promise<{ arenaTicks: numb
         await tick(s);
     }
     const cape = inv(s).find(i => i.id === 2414);
-    if (cape) await s.direct({ type: 'equipItem', slot: cape.slot, reason: 'SDK' });
+    if (cape) {
+        const op = cape.optionsWithIndex?.find((o: { text: string; opIndex: number }) => /wield|wear|equip/i.test(o.text))?.opIndex ?? 2;
+        await s.direct({ type: 'useInventoryItem', slot: cape.slot, optionIndex: op, reason: 'SDK' });
+    }
     await walkPath(walker, [{ x: 2508, z: 4695, tol: 2 }], { maxTicks: 30 });
     while (s.tick() - t0 < 780 && countId(s, 2417) === 0) {
         const d = s.sdk.getDialog();
@@ -314,7 +317,11 @@ async function measureMageArenaAndCharge(s: Session): Promise<{ arenaTicks: numb
     // 2. Equip Zamorak staff (2417) + spam 5/tick Charge to 99
     const chargeStart = s.tick();
     const staff = inv(s).find(i => i.id === 2417);
-    if (staff) { await s.direct({ type: 'equipItem', slot: staff.slot, reason: 'SDK' }); await tick(s); }
+    if (staff) {
+        const op = staff.optionsWithIndex?.find((o: { text: string; opIndex: number }) => /wield|wear|equip/i.test(o.text))?.opIndex ?? 2;
+        await s.direct({ type: 'useInventoryItem', slot: staff.slot, optionIndex: op, reason: 'SDK' });
+        await tick(s);
+    }
     const charge = componentId('magic:charge');
     while (s.tick() - chargeStart < 200 && (level(s, 'Magic') < 99 || xp(s, 'Magic') < xpForLevel(99))) {
         await Promise.all(Array.from({ length: 5 }, () => s.direct({ type: 'clickComponent', componentId: charge, reason: 'SDK' })));

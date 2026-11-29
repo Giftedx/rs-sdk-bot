@@ -16,9 +16,14 @@ export type RouteQueryBody = { kind: string; [key: string]: unknown };
 export const serviceWanted = (env: Record<string, string | undefined> = process.env): boolean =>
     env.ROUTE_SERVICE === '1' || (env.ROUTE_SERVICE !== '0' && !!env.SWARM_LEASE_HOLDER);
 
+const hasActiveHost = (): boolean => {
+    const reg = (globalThis as { __rsBotHost?: unknown }).__rsBotHost;
+    return reg instanceof Map ? reg.size > 0 : Boolean(reg);
+};
+
 // Shared host pools and route-service clients must never run synchronous in-process WASM pathfinding on the main event loop.
 export const isHostedPool = (env: Record<string, string | undefined> = process.env): boolean =>
-    Boolean((globalThis as { __rsBotHost?: unknown }).__rsBotHost)
+    hasActiveHost()
     || env.RS_HOST_POOL === '1'
     || env.HOST_POOL === '1'
     || Boolean(executionContext.getStore()?.log);

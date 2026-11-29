@@ -110,7 +110,7 @@ if(import.meta.main){
     };
     const base=argv.length?'':git('merge-base','origin/master','HEAD').trim();
     const listed=argv.length?argv:[...git('diff','--name-only','--diff-filter=d',base).split('\n'),...git('ls-files','--others','--exclude-standard').split('\n')];
-    const seedFiles=tsFiles(listed).filter(f=>existsSync(resolve(root,f)));
+    const seedFiles=tsFiles(listed).filter(f=>!EXCLUDED_TS.has(f)&&existsSync(resolve(root,f)));
     if(!seedFiles.length){console.log('typecheck-narrow: no changed .ts file, nothing to check');process.exit(0);}
     const files=expandWithReverseImporters(seedFiles,root).filter(f=>existsSync(resolve(root,f)));
     // A worktree with no install uses the compiler of the main checkout.

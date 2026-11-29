@@ -1,7 +1,7 @@
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import type { BotAction } from '../../../../vendor/rs-sdk/sdk/types';
 import type { FleetTradeClaim } from '../fleet-trade-claim';
-import type { BankObservation, SessionCore } from '../session-types';
+import type { BankObservation, DirectAction, SessionCore } from '../session-types';
 import type { TickRecorder } from '../tick-record';
 
 export type { BankObservation, SessionCore } from '../session-types';
@@ -28,7 +28,7 @@ export interface Shim {
     bankObservation(): BankObservation | null;
     // Sends one action straight to the client, skipping the queue (used for logout, which must not wait
     // behind a slow or stuck action).
-    direct(action: BotAction): Promise<unknown>;
+    direct(action: DirectAction): Promise<unknown>;
     // Starts the per-tick run record (tick-record.ts) from the next publication; null stops it.
     record(recorder: TickRecorder | null): void;
 }

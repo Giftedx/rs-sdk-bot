@@ -110,7 +110,7 @@ export async function depositPack(s: Session, keep: (item: { id: number; name: s
         distinct.push(item);
     }
     if (distinct.length === 0) return 0;
-    const direct = (s as { direct?: (a: { type: string; [k: string]: unknown }) => Promise<unknown> }).direct;
+    const direct = typeof s.direct === 'function' ? s.direct : undefined;
     // Keep coins on depositObserved for coin-container tracing; batch multi-item non-coin packs via direct.
     if (typeof direct !== 'function' || distinct.length < 2) {
         let n = 0;

@@ -12,7 +12,7 @@ import {equipmentObserved} from './container-observation';
 import {readLogoutProof, resolveLifecycleRoot} from './session-lifecycle';
 import {observedDoorStates} from './door-policy';
 import {statusDirForServer} from './practice-paths';
-import { clearLoopBotPhase, createLiveLagSink, noteLoopPhase, startLoopWatchdog, watchStatusFile } from './loop-watchdog';
+import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
 import type { LedgerLiveSnapshot } from './ledger';
 
 // Live status for the dashboard (packages/dashboard): live bots write .practice/live/status/<name>.json
@@ -379,11 +379,29 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     (beat as { unref?(): void }).unref?.();
     // A main loop that blocks stops this heartbeat as well: the watchdog thread (loop-watchdog.ts) marks the row as
     // stalled and ends the process after LOOP_STALL_MS.
-    startLoopWatchdog(localServer ? {} : { onLag: createLiveLagSink({ server }) });
+    if (!isLoopWatchdogRunning()) {
+        startLoopWatchdog(localServer ? {} : { onLag: createLiveLagSink({ server }) });
+        startedWatchdogByStatus = isLoopWatchdogRunning();
+    }
     const unwatch = watchStatusFile(file);
     activeLines.add(lines);
-    return { stop: () => { clearInterval(beat); unwatch(); write(true); off(); inputs.stop(); for (const restore of restoredBotMethods) restore(); activeLines.delete(lines); } };
+    return {
+        stop: () => {
+            clearInterval(beat);
+            unwatch();
+            write(true);
+            off();
+            inputs.stop();
+            for (const restore of restoredBotMethods) restore();
+            activeLines.delete(lines);
+            if (activeLines.size === 0 && startedWatchdogByStatus) {
+                startedWatchdogByStatus = false;
+                stopLoopWatchdog();
+            }
+        },
+    };
 }
+let startedWatchdogByStatus = false;
 export const GROUND_STATUS_MAX = 50;
 // The SDK lists the ground items of the player's own level, nearest first.
 export function groundStatus(items: unknown, level: unknown): [number, number, number, number, number][] {

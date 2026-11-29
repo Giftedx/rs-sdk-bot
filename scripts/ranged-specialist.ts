@@ -409,7 +409,8 @@ async function dropItemsMatching(s: Session, pred: (i: InvItem) => boolean, stop
         if (drop.length === 0 || (maxRemain > 0 && inv.length <= maxRemain)) return;
         if (s.tick() >= deadline) throw Error(`failed to drop ${label}: ${drop.map(i => i.id).join(',')}`);
         await dismissContinueDialogs(s, stop, 2);
-        const batch = maxRemain > 0 ? drop.slice(0, Math.min(5, Math.max(1, inv.length - maxRemain))) : drop.slice(0, 5);
+        const batch = (maxRemain > 0 ? drop.slice(0, Math.min(5, Math.max(1, inv.length - maxRemain))) : drop.slice(0, 5))
+            .filter((i): i is InvItem & { slot: number } => i.slot !== undefined);
         await Promise.all(batch.map(i => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
         await waitTicks(s, 1);
     }
@@ -1374,7 +1375,7 @@ async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: strin
                 if (s.tick() >= boneDeadline) throw Error('stalled burying Dragon bones');
                 const before = countById(s.sdk.getInventory(), ITEM_IDS.bones);
                 const bone = (s.sdk.getInventory() as InvItem[]).find(i => i.id === ITEM_IDS.bones);
-                if (!bone) break;
+                if (!bone || bone.slot === undefined) break;
                 await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
                 await waitUntil(s, () => countById(s.sdk.getInventory(), ITEM_IDS.bones) < before || stop(), { timeoutTicks: 5 });
             }

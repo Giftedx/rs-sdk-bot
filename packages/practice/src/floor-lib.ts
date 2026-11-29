@@ -1,5 +1,6 @@
 // Shared session metering and bank-production helpers for floor probes and isolated practice rehearsals.
 import type { Session } from '../../core/src/inprocess';
+import type { DirectAction } from '../../core/src/session-types';
 import { waitTicks } from '../../core/src/ticks';
 
 export type Act = { type: string; [k: string]: unknown };
@@ -25,12 +26,12 @@ export function meter(s: Session, skill: string): Meter {
 const BANK_OP_RE = /^bank(Deposit|Withdraw)$/;
 
 export async function send(s: Session, m: Meter, a: Act): Promise<boolean> {
-    let r: any = await s.direct({ reason: 'SDK', ...a });
+    let r: any = await s.direct({ reason: 'SDK', ...a } as DirectAction);
     const isBankOp = BANK_OP_RE.test(a.type);
     for (let k = 0; k < 3 && r?.success === false && isBankOp; k++) {
         m.refused++;
         await waitTicks(s, 1);
-        r = await s.direct({ reason: 'SDK', ...a });
+        r = await s.direct({ reason: 'SDK', ...a } as DirectAction);
     }
     const ok = r?.success !== false;
     if (ok) { m.sent++; m.perTickSent.set(s.tick(), (m.perTickSent.get(s.tick()) ?? 0) + 1); } else m.refused++;

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { BotAction } from '../vendor/rs-sdk/sdk/types';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { finish } from '../packages/core/src/bot';
@@ -236,7 +237,7 @@ if (import.meta.main) {
                 clearModal: () => main.direct({ type: 'closeModal', reason: 'SDK' }).then(() => {}),
                 send: async acts => {
                     const st = main.sdk.getState();
-                    const all: Array<{ type: string; [k: string]: unknown }> = [];
+                    const all: BotAction[] = [];
                     if ((st?.dialog?.isOpen || st?.modalOpen) && !acts.some(a => a.type === 'closeModal') && acts.length < 5) {
                         all.push({ type: 'closeModal', reason: 'SDK' });
                     }

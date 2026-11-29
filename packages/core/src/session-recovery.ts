@@ -11,6 +11,7 @@ import {readLogoutProof,listAttemptsSince} from './session-lifecycle';
 import {cachedLaunchRevision} from './worker-release';
 import {waitUntil} from './ticks';
 import {leaveCombat} from './combat-end';
+import type {BotAction} from '../../../vendor/rs-sdk/sdk/types';
 
 // The logout of a recovery. The server takes no logout while a monster attacks the account, so an account under attack
 // leaves the fight first: leaveCombat walks it off the monsters' ground with auto-retaliate off, eats if it must, and
@@ -178,8 +179,8 @@ function observeModalClosed(s:Session,observe:()=>void,budgetMs:number){
 export async function recoveryCloseModal(s:Session,budgetMs=RECOVERY_MODAL_BUDGET_MS){
  // player_kit closes through its Accept button; CLOSE_MODAL leaves the design screen open.
  const state=s.sdk.getState();
- const action=state?.modalOpen&&state.modalInterface===3559
-  ?{type:'acceptCharacterDesign'}:{type:'closeModal',reason:'session recovery'};
+ const action:BotAction=state?.modalOpen&&state.modalInterface===3559
+  ?{type:'acceptCharacterDesign',reason:'session recovery'}:{type:'closeModal',reason:'session recovery'};
  const record=(phase:string,detail:object={})=>{
   try{console.log('RECOVERY_MODAL '+JSON.stringify({phase,action:action.type,at:Date.now(),...recoveryModalObservation(s),...detail}));}
   catch{/* Observation cannot change the cleanup result or session ownership. */}

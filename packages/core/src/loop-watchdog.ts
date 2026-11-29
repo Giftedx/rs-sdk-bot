@@ -409,6 +409,11 @@ function startNativeWatchdog(
     }
 }
 
+/** Returns true when a process-wide loop watchdog is currently running. */
+export function isLoopWatchdogRunning(): boolean {
+    return running !== null;
+}
+
 /** Starts the one watchdog of this process (a no-op when one runs or LOOP_STALL_MS is 0). */
 export function startLoopWatchdog(o: WatchdogOptions = {}): void {
     const stallMs = o.stallMs ?? loopStallMs();

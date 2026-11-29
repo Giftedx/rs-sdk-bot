@@ -10,7 +10,8 @@ import { getSpecialistCampaignSpec, isReservedSpecialistAccount } from '../packa
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { loadOwners } from '../packages/core/src/fleet';
 import { fresh, localFile, sha, type Binding, type SupplyRequirement } from '../packages/core/src/launch-evidence';
-import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, statusReadDirs } from '../packages/core/src/practice-paths';
+import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths, statusReadDirs } from '../packages/core/src/practice-paths';
+export { resolveSpecialistHiscoresRel };
 import { missionSignature } from '../packages/core/src/session-admission';
 import {
     evaluateSpecialist,
@@ -164,18 +165,6 @@ function bindRepoFile(root: string, relPath: string): Binding {
     return { path: relPath.replaceAll('\\', '/'), sha256: sha(bytes) };
 }
 
-const SPECIALIST_HISCORES_REL_PATHS = [
-    '.practice/live/specialist-launch/hiscores.json',
-    '.practice/specialist-launch/hiscores.json',
-] as const;
-
-export function resolveSpecialistHiscoresRel(root: string): string {
-    for (const rel of SPECIALIST_HISCORES_REL_PATHS) {
-        if (existsSync(join(root, rel))) return rel;
-    }
-    return SPECIALIST_HISCORES_REL_PATHS[0];
-}
-
 function writeJsonAtomic(filePath: string, data: unknown): void {
     writeAtomicFile(filePath, JSON.stringify(data, null, 2) + '\n', { ensureDir: true });
 }
@@ -201,7 +190,8 @@ export function validateHiscoreSnapshot(
     const snapshotRel = resolveSpecialistHiscoresRel(root);
     const snapshotAbs = join(root, snapshotRel);
     if (!existsSync(snapshotAbs)) {
-        throw Error(`missing hiscore snapshot at ${SPECIALIST_HISCORES_REL_PATHS[0]} (or legacy ${SPECIALIST_HISCORES_REL_PATHS[1]})`);
+        const [preferred, legacy] = specialistHiscoresRelPaths();
+        throw Error(`missing hiscore snapshot at ${preferred} (or legacy ${legacy})`);
     }
     const snapshot = JSON.parse(readFileSync(snapshotAbs, 'utf8')) as Record<string, unknown>;
     const takenAt = typeof snapshot.takenAt === 'string' ? Date.parse(snapshot.takenAt) : NaN;
@@ -1212,7 +1202,7 @@ export function runSpecialistLaunch(
     const runId = resolveRunId(root, account, parsed.runId, now);
 
     const launchDir = join(practiceRoot(root), 'specialist-launch');
-    const targetHiscoresRel = SPECIALIST_HISCORES_REL_PATHS[0];
+    const targetHiscoresRel = specialistHiscoresRelPaths()[0]!;
     if (!parsed.dryRun) {
         mkdirSync(launchDir, { recursive: true });
         mkdirSync(dirname(join(root, targetHiscoresRel)), { recursive: true });
