@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795936340051-1",
+ "account": "mightyrod",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 11,
+ "claim": "87e35722-c615-4a8a-805d-d785eb6102c8",
+ "count": 0,
+ "ok": false,
+ "at": 1795936696232,
+ "detail": "trade claimed"
+}

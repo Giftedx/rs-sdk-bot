@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795936388682,
+ "at": 1795936709172,
  "jobs": [
   {
    "account": "Balls",
@@ -48,9 +48,9 @@
    "account": "mineyourbiz",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 PRODUCT_TARGET=60 MAX_ORE=60 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1200 TARGET_COUNT=120 PRODUCT_TARGET=120 MAX_ORE=120 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=60 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=60 STALL_TICKS=280 -- smithing smelt 1600 steel"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=91 PRODUCT_TARGET=91 MAX_ORE=91 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1820 TARGET_COUNT=182 PRODUCT_TARGET=182 MAX_ORE=182 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=91 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=91 STALL_TICKS=280 -- smithing smelt 2220 steel"
    ],
    "env": {
     "ROUNDS": "1"
@@ -61,28 +61,48 @@
    "role": "army"
   },
   {
-   "account": "nockitoff",
+   "account": "swordswallow",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "TRAIN_SKILL": "Defence",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:swordswallow",
+    "BATCH_UNITS": "250",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:swordswallow",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
+   "account": "quickhandjob",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 PRODUCT_TARGET=60 MAX_ORE=60 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1200 TARGET_COUNT=120 PRODUCT_TARGET=120 MAX_ORE=120 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=60 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=60 STALL_TICKS=280 -- smithing smelt 1600 steel"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=53 PRODUCT_TARGET=53 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=53 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:257 BATCH_UNITS=53 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:ranarr_weed"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2353",
-   "role": "auto"
+   "goal": "goal:supply_chain:257",
+   "role": "army"
   },
   {
    "account": "moneyshot",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 PRODUCT_TARGET=60 MAX_ORE=60 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1200 TARGET_COUNT=120 PRODUCT_TARGET=120 MAX_ORE=120 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=60 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=60 STALL_TICKS=280 -- smithing smelt 1600 steel"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=91 PRODUCT_TARGET=91 MAX_ORE=91 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1820 TARGET_COUNT=182 PRODUCT_TARGET=182 MAX_ORE=182 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=91 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=91 STALL_TICKS=280 -- smithing smelt 2220 steel"
    ],
    "env": {
     "ROUNDS": "1"
@@ -96,8 +116,8 @@
    "account": "masterbaiter",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2180 TARGET_COUNT=218 PRODUCT_TARGET=240 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=240 MAX_MAKE=240 CAP=2320 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2820 TARGET_COUNT=282 PRODUCT_TARGET=300 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=300 MAX_MAKE=300 CAP=2800 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -108,22 +128,22 @@
    "role": "army"
   },
   {
-   "account": "woodenstaff",
+   "account": "tossthecaber",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 TARGET_COUNT=1 PRODUCT_TARGET=1 STALL_TICKS=150 -- crafting inventory identify:guam_leaf",
-    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1200 MEMBERS=1 DEMAND_ID=campaign:haggis:item:91 BATCH_UNITS=1 ORDER_MODE=best-effort STALL_TICKS=169 -- crafting inventory brew:unf_guam_potion"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- fishing fishcook",
+    "scripts/aio-fighter.ts TRAIN_SKILL=Defence TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:tossthecaber BATCH_UNITS=250 -- cow"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:91",
-   "role": "auto"
+   "goal": "goal:pk_army:tossthecaber",
+   "role": "army"
   },
   {
-   "account": "quickhandjob",
+   "account": "knightstick",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-market.ts ITEM_ID=563 \"ITEMS=Law rune\" MAX_ITEMS=13 STOCK_TARGET=13 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=5 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy magic_guild 3000",
@@ -139,7 +159,7 @@
    "role": "army"
   },
   {
-   "account": "knightstick",
+   "account": "dipstick",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "mining",
@@ -147,7 +167,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:1436",
-    "BATCH_UNITS": "2000"
+    "BATCH_UNITS": "1973"
    },
    "enabled": true,
    "repeat": false,
@@ -158,114 +178,42 @@
    ]
   },
   {
-   "account": "billionaire",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=13 PRODUCT_TARGET=13 BANK_PACK=1 -- druid",
-    "scripts/aio-fighter.ts DEMAND_ID=campaign:haggis:item:245 BATCH_UNITS=13 BANK_PACK=1 TARGET=chaos_wine -- druid chaos_wine TARGET=chaos_wine"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:245",
-   "role": "army"
-  },
-  {
-   "account": "sporranbulge",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "essence"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:1436",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1436",
-   "role": "helper",
-   "resources": [
-    "essence-mine"
-   ]
-  },
-  {
-   "account": "abracadickra",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:abracadickra",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:abracadickra",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "wellhung",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "essence"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:1436",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1436",
-   "role": "helper",
-   "resources": [
-    "essence-mine"
-   ]
-  },
-  {
    "account": "bigchopper",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1436 BATCH_UNITS=2000 -- mining essence"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1436",
-   "role": "army"
-  },
-  {
-   "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "cut-bow:unstrung_magic_shortbow"
+    "foraging",
+    "flax"
    ],
    "env": {
-    "MAX_MAKE": "1",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "DEMAND_ID": "goal:supply_chain:72",
-    "BATCH_UNITS": "1",
-    "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "150"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:72",
-   "role": "army"
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "seers-flax"
+   ]
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "flax"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "seers-flax"
+   ]
   }
  ],
  "army": [
@@ -281,10 +229,10 @@
   "UnderMyKilt",
   "ballspinner",
   "bigpackage",
-  "dipstick",
+  "billionaire",
+  "bowbeforeme",
   "fatstack",
   "fingerblastr",
-  "fingersmith",
   "hocuspokeus",
   "kiltlifter",
   "knightrider",

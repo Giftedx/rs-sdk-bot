@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795936177140-3",
+ "account": "pocketrocket",
+ "partner": "fingerblastr",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nails",
+ "requested": 12,
+ "claim": "14adc846-f082-4454-a984-9fc1f94622da",
+ "count": 0,
+ "ok": false,
+ "at": 1795936625487,
+ "detail": "trade claimed"
+}

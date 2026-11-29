@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795935792976-2",
  "account": "sausagefest",
  "partner": "hocuspokeus",
@@ -10,8 +10,22 @@
  "item": "Nails",
  "requested": 12,
  "claim": "ce9946d8-7c8e-4594-b867-2acf430b8a85",
- "count": 0,
- "ok": false,
- "at": 1795936351522,
- "detail": "trade claimed"
+ "count": 12,
+ "ok": true,
+ "at": 1795936396743,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 12
+ },
+ "bank": {
+  "count": 12,
+  "at": 1795936395980
+ },
+ "logout": {
+  "attemptId": "1795936351533-0000005960-0000000001",
+  "at": 1795936396735,
+  "sha256": "c214eb3182dcf24cc16654691550737ab59de8ca2503d44af9cd50648b819558"
+ },
+ "screen": true
 }
