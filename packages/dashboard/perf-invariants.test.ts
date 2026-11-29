@@ -14,7 +14,7 @@ import { isLocalServer } from '../core/src/localserver';
 import { createOperatorControl } from './operator-control';
 import { readReceipts } from './publish-commands';
 import { cached, cachedOwnerOf, createLiveAccountsScanner, shortPhase } from './server/config';
-import { createOpenFleetOrderReader } from './server/state/views';
+import { createOpenFleetOrderReader } from './fleet-order-reader';
 import { itemSources, npcDrops } from './gen-map-data';
 import { huntKinds, npcDefence, npcHunters } from './gen-npc-defence';
 import { npcBlocks, npcLoot } from './gen-npc-loot';
@@ -551,24 +551,27 @@ describe('dashboard perf invariants', () => {
         mkdirSync(join(dir, 'orders'), { recursive: true });
         mkdirSync(join(dir, 'receipts'), { recursive: true });
         let now = 1_700_000_000_000;
-        const settledId = 'ord-settled';
         const openId = 'ord-open';
-        writeFileSync(join(dir, 'orders', `${settledId}.json`), JSON.stringify({
-            id: settledId, server: 'rs-sdk-demo.fly.dev', from: 'local', to: 'cloud', item: 'Shark', count: 10, start: now - 60_000, end: now - 10_000,
-        }));
-        writeFileSync(join(dir, 'receipts', `${settledId}.from.json`), JSON.stringify({ order: settledId, role: 'from', ok: true, at: now - 5_000 }));
-        writeFileSync(join(dir, 'receipts', `${settledId}.to.json`), JSON.stringify({ order: settledId, role: 'to', ok: true, at: now - 5_000 }));
-        writeFileSync(join(dir, 'orders', `${openId}.json`), JSON.stringify({
+        const past = new Date(now - 5_000);
+        for (let i = 0; i < 20; i++) {
+            const id = `ord-settled-${i}`;
+            const of = join(dir, 'orders', `${id}.json`);
+            const rf = join(dir, 'receipts', `${id}.from.json`);
+            const rt = join(dir, 'receipts', `${id}.to.json`);
+            writeFileSync(of, JSON.stringify({
+                id, server: 'rs-sdk-demo.fly.dev', from: 'local', to: 'cloud', item: 'Shark', count: 10, start: now - 60_000, end: now - 10_000,
+            }));
+            writeFileSync(rf, JSON.stringify({ order: id, role: 'from', ok: true, at: now - 5_000 }));
+            writeFileSync(rt, JSON.stringify({ order: id, role: 'to', ok: true, at: now - 5_000 }));
+            utimesSync(of, past, past);
+            utimesSync(rf, past, past);
+            utimesSync(rt, past, past);
+        }
+        const openFile = join(dir, 'orders', `${openId}.json`);
+        writeFileSync(openFile, JSON.stringify({
             id: openId, server: 'rs-sdk-demo.fly.dev', from: 'local', to: 'cloud', item: 'Coal', count: 50, start: now - 1_000, end: now + 60_000,
         }));
-        // Backdate files >1s so stat cache applies cleanly.
-        const past = new Date(now - 5_000);
-        for (const p of [
-            join(dir, 'orders', `${settledId}.json`),
-            join(dir, 'orders', `${openId}.json`),
-            join(dir, 'receipts', `${settledId}.from.json`),
-            join(dir, 'receipts', `${settledId}.to.json`),
-        ]) utimesSync(p, past, past);
+        utimesSync(openFile, past, past);
 
         let statCalls = 0;
         const reader = createOpenFleetOrderReader(dir, {
@@ -582,12 +585,12 @@ describe('dashboard perf invariants', () => {
             expect(first.orders.map(o => o.id)).toEqual([openId]);
             expect(first.receipts).toHaveLength(0);
 
-            // Warm tick with no file changes skips re-statting the settled order and its receipts.
+            // Warm tick with no file changes stats only the open order plus folderScan's small rotating slice (far below 61 files).
             statCalls = 0;
             now += 15_000;
             const warm = reader.read(now);
             expect(warm.orders.map(o => o.id)).toEqual([openId]);
-            expect(statCalls).toBeLessThanOrEqual(2);
+            expect(statCalls).toBeLessThanOrEqual(10);
 
             // Advance past openId expiry with no receipts: remains returned as a compact expired-unsettled entry.
             now += 120_000;

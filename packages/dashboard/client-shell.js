@@ -2199,13 +2199,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   }
   // The Follow in 3D panel reads the followed player's lookup from /api/player when the panel opens, then again after a minute.
   // The state carries no lookups. Hosted, the shim answers from the roster alone, so the rank and worn lines stay empty there.
-  const followLookups=new Map(),FOLLOW_LOOKUP_MAX=64;
+  const followLookups=new Map();
   function followLookup(name){
     const key=name.toLowerCase(),hit=followLookups.get(key),now=Date.now();
     if(hit){followLookups.delete(key);followLookups.set(key,hit);}
     if(hit&&(hit.pending||now-hit.at<60000))return hit.data;
     const entry={at:now,pending:true,data:hit?.data??null};
-    while(followLookups.size>=FOLLOW_LOOKUP_MAX)followLookups.delete(followLookups.keys().next().value);
+    while(followLookups.size>=64)followLookups.delete(followLookups.keys().next().value);
     followLookups.set(key,entry);
     fetch('/api/player?name='+encodeURIComponent(name)).then(r=>r.ok?r.json():null).then(j=>{if(j&&!j.error)entry.data=j;}).catch(()=>{}).finally(()=>{entry.pending=false;entry.at=Date.now();if(window.atlasFollowOther===name)overlay();});
     return entry.data;
@@ -2357,10 +2357,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     clearTimeout(globeTimers.get(skill));globeTimers.set(skill,setTimeout(()=>{el.remove();globeTimers.delete(skill);},10000));
   }
   // The hosted page's stale bar already reports old data, and the 3D view keeps its own live world feed.
-  function screens(){const loading=hud.querySelector('#game-loading'),lost=hud.querySelector('#game-lost'),live=typeof mode!=='undefined'&&mode==='3d'&&typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&VIEWER.feed===true&&typeof window!=='undefined'&&window.atlasLiveRoster?.();if(loading&&S)loading.hidden=true;if(lost)lost.hidden=!(S&&!live&&!document.documentElement.classList.contains('fleet-stale')&&(typeof connected!=='undefined'&&!connected||typeof lastReceived!=='undefined'&&Date.now()-lastReceived>10000));}
+  function screens(){if(typeof document!=='undefined'&&document.hidden)return;const loading=hud.querySelector('#game-loading'),lost=hud.querySelector('#game-lost'),live=typeof mode!=='undefined'&&mode==='3d'&&typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&VIEWER.feed===true&&typeof window!=='undefined'&&window.atlasLiveRoster?.();if(loading&&S)loading.hidden=true;if(lost)lost.hidden=!(S&&!live&&!document.documentElement.classList.contains('fleet-stale')&&(typeof connected!=='undefined'&&!connected||typeof lastReceived!=='undefined'&&Date.now()-lastReceived>10000));}
+  setInterval(screens,2000);
   let pvpMemo=null;
   const runHudTick=()=>{const b=typeof account==='function'?account():null;if(!S||!b?.inWorld||!b.uptime)return;pvpMemo=new WeakMap();try{overlay();infoboxes();}finally{pvpMemo=null;}};
-  setInterval(()=>{if(!document.hidden)screens();},2000);
   setInterval(()=>{if(!document.hidden)runHudTick();},1000);
   document.addEventListener('visibilitychange',()=>{if(document.hidden||!S)return;screens();runHudTick();if(depletedNow.list.length){if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();overlaySync();}});
   // Map squares (map-squares/<mx>_<mz>.png, 4 px a tile): loaded as the view needs them, drawn when ready.
@@ -2477,10 +2477,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       if(c.dataset.frac!==frac){c.dataset.frac=frac;drawOrb(c);}
     }
   }
-  function refresh(){if(!S)return;pvpMemo=new WeakMap();try{followLinkedAccount();wallSync();writeLink();
+  function refresh(){if(!S)return;followLinkedAccount();wallSync();writeLink();
     const b=account(),name=b?.name??null;
     if(name!==questAccount){questAccount=name;questDetail=null;}
-    app.classList.toggle('public-view',!window.atlasOperator());if(body.firstElementChild?.hasAttribute('data-snapshot-loading'))renderSnapshotPlugin(selectedPlugin);syncNotifyControls();$('#client-more').hidden=!window.atlasOperator();hud.querySelector('.game-bank')?.refreshObservation?.();camUpdate();screens();minimap();xpDrops(b);overlay();chatFeed();idleNotifier(b);levelUps();deaths();moments();if(selectedPlugin==='xp')refreshXp();if(selectedPlugin==='gear'&&body.dataset.plugin==='gear'){const ga=body.querySelector('.gear-advisor');if(ga)put(ga,gearAdvisorInner());}if(selectedPlugin==='boards'&&body.dataset.plugin==='boards'){const head=body.querySelector('.progress-head');if(head)put(head,boardSummary()+progressPanel());const rw=body.querySelector('.rivals-wrap');if(rw&&!rw.contains(document.activeElement))put(rw,rivalsPanel());refreshHiscoreAccount();}const data=body.querySelector('.info-data');if(data)put(data,infoData());if(selectedPlugin==='ge')refreshGe();if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();infoboxes();pvpHud();titleDiag();focusPaint();warmPlaces();respawnSync();trackTrails();overlaySync();lootShots();welcomeCard();setText($('#chat-name'),(b?safeName(b.name):'Spectator')+':');
+    app.classList.toggle('public-view',!window.atlasOperator());pvpMemo=new WeakMap();try{if(body.firstElementChild?.hasAttribute('data-snapshot-loading'))renderSnapshotPlugin(selectedPlugin);syncNotifyControls();$('#client-more').hidden=!window.atlasOperator();hud.querySelector('.game-bank')?.refreshObservation?.();camUpdate();screens();minimap();xpDrops(b);overlay();chatFeed();idleNotifier(b);levelUps();deaths();moments();if(selectedPlugin==='xp')refreshXp();if(selectedPlugin==='gear'&&body.dataset.plugin==='gear'){const ga=body.querySelector('.gear-advisor');if(ga)put(ga,gearAdvisorInner());}if(selectedPlugin==='boards'&&body.dataset.plugin==='boards'){const head=body.querySelector('.progress-head');if(head)put(head,boardSummary()+progressPanel());const rw=body.querySelector('.rivals-wrap');if(rw&&!rw.contains(document.activeElement))put(rw,rivalsPanel());refreshHiscoreAccount();}const data=body.querySelector('.info-data');if(data)put(data,infoData());if(selectedPlugin==='ge')refreshGe();if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();infoboxes();pvpHud();titleDiag();focusPaint();warmPlaces();respawnSync();trackTrails();overlaySync();lootShots();welcomeCard();setText($('#chat-name'),(b?safeName(b.name):'Spectator')+':');
     const health=recordedHp(b),healthCurrent=currentHp(b);
     const orbBox=hud.querySelector('.game-orbs'),orbRows=!b?[]:[['hp','Hitpoints',health?.now,health?.max],['prayer','Prayer',level('Prayer')?.currentLevel,level('Prayer')?.level],['run','Run energy',b.runEnergy,100]].filter(o=>o[2]!=null),orbHtml=orbRows.map(([id,label,value,max])=>`<div class="game-orb orb-${id}" title="${label}: ${Math.floor(value)} / ${max}${id==='hp'?healthNote(b)+(typeof regenHpText==='function'?regenHpText(b,Date.now()):''):''}${id==='prayer'&&typeof prayerText==='function'?E(prayerText(b)):''}"><canvas class="orb-art" width="60" height="34" data-orb="${id}" data-frac="${value!=null&&max?Math.max(0,Math.min(1,value/max)):0}"></canvas><span class="orb-num" style="color:${id==='hp'&&!healthCurrent?'#b8b8b8':orbColour(value,max)}">${Math.floor(value)}</span></div>`).join('');if(orbBox._h!==orbHtml){orbBox._h=orbHtml;syncOrbs(orbBox,orbRows,b,healthCurrent);}if(!(selectedTab==='settings'&&$('#game-panel').contains(document.activeElement)))gamePanel();}finally{pvpMemo=null;}}
   const previousRender=render;render=function(){previousRender();refresh();};
@@ -2660,7 +2660,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       layout:wallPrefs.layout,back:'grid',main,focus:main,ordered:wallPrefs.order.length>0,ratio:wallPrefs.ratio,locked:new Set(wallPrefs.locked),shares:{grid:wallSharesOf(wallPrefs.shares.grid),columns:wallSharesOf(wallPrefs.shares.columns)},strip:wallPrefs.strip,custom:false,rects:null,move:null,moving:false,seen:new Set(),offline:new Set(),hover:null,click:null};
     clearInterval(tourTimer);tourTimer=null;focusRowsHtml='';flightTo=null;focus.classList.remove('flying');focusNote.classList.remove('flying');
     window.atlasOpponentClear?.();
-    if(hud.classList.contains('worldmap-open')){hud.classList.remove('worldmap-open');wallPost({atlasCloseWorldMap:true});}
+    if(hud.classList?.contains?.('worldmap-open')){hud.classList.remove('worldmap-open');wallPost({atlasCloseWorldMap:true});}
     // The layout goes first, so the views open in it.
     wallPost({multiChrome:false});
     wallPost({multiLayout:{mode:wall.layout,main,gap:WALL_GAP,...(wall.ratio!==WALL_RATIO?{ratio:wall.ratio}:{}),...wallSizes(wall.layout),color:WALL_GAP_COLOUR,animate:!wallStill()}});
