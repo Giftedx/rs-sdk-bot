@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795949206096,
+ "at": 1795949550579,
  "jobs": [
   {
    "account": "Balls",
@@ -46,99 +46,41 @@
   },
   {
    "account": "bigpackage",
-   "script": "scripts/aio-quester.ts",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:bigpackage:druid",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "90",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:bigpackage:druid",
-   "role": "army"
-  },
-  {
-   "account": "deeppockets",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:deeppockets:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:deeppockets:druid",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:mmtha0205:druid",
-   "role": "army"
-  },
-  {
-   "account": "pocketpool",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:pocketpool:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:pocketpool:druid",
-   "role": "army"
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "pocketrocket",
-   "script": "scripts/aio-quester.ts",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:pocketrocket:druid",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "90",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:pocketrocket:druid",
-   "role": "army"
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:woodpecker:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:woodpecker:druid",
-   "role": "army"
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "quickhandjob",
@@ -223,13 +165,16 @@
   "kiltlifter",
   "knightrider",
   "mineyourbiz",
+  "mmtha0205",
   "mmthv2350",
   "moneyshot",
   "oreelse",
   "pickpockdick",
+  "pocketpool",
   "pocketpython",
   "sausagefest",
   "sporrandip",
+  "woodpecker",
   "yewfirst"
  ],
  "builds": {
