@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795937630426,
+ "at": 1795937733028,
  "jobs": [
   {
    "account": "Balls",
@@ -46,6 +46,22 @@
   },
   {
    "account": "mineyourbiz",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=86 PRODUCT_TARGET=86 MAX_ORE=86 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1720 TARGET_COUNT=172 PRODUCT_TARGET=172 MAX_ORE=172 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=86 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=86 STALL_TICKS=280 -- smithing smelt 2120 steel"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2353",
+   "role": "army"
+  },
+  {
+   "account": "woodpecker",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=86 PRODUCT_TARGET=86 MAX_ORE=86 -- mining ore",
@@ -160,7 +176,7 @@
    "args": [
     "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=76 --",
     "scripts/aio-market.ts ITEM_ID=311 ITEMS=Harpoon MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=5 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy fishingshop2 3000",
-    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=298 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
+    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=292 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
    ],
    "env": {
     "ROUNDS": "1"
@@ -187,27 +203,6 @@
    "role": "army"
   },
   {
-   "account": "swordswallow",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "unicorn"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Defence",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:swordswallow",
-    "BATCH_UNITS": "250",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:swordswallow",
-   "role": "army",
-   "resources": [
-    "edgeville-unicorns"
-   ]
-  },
-  {
    "account": "woodenstaff",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -227,21 +222,6 @@
    "resources": [
     "chaos-druids"
    ]
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- fishing fishcook",
-    "scripts/aio-fighter.ts TRAIN_SKILL=Strength TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=20 BANK_PACK=1 -- trooper"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   },
   {
    "account": "oreelse",
@@ -303,7 +283,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:231",
-    "BATCH_UNITS": "20",
+    "BATCH_UNITS": "25",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -343,7 +323,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:231",
-    "BATCH_UNITS": "20",
+    "BATCH_UNITS": "25",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -358,8 +338,8 @@
    "account": "masterbaiter",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2780 TARGET_COUNT=278 PRODUCT_TARGET=298 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=298 MAX_MAKE=298 CAP=2784 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2700 TARGET_COUNT=270 PRODUCT_TARGET=292 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=292 MAX_MAKE=292 CAP=2736 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -425,6 +405,21 @@
    "resources": [
     "seers-flax"
    ]
+  },
+  {
+   "account": "sporranbulge",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=9 PRODUCT_TARGET=9 MAX_ORE=9 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=9 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=9 STALL_TICKS=280 -- smithing smelt 1500 iron"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2351",
+   "role": "helper"
   }
  ],
  "army": [
