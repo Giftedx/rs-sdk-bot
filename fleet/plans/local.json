@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795939719359,
+ "at": 1795939752957,
  "jobs": [
   {
    "account": "Balls",
@@ -129,7 +129,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "115",
+    "BATCH_UNITS": "110",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -148,13 +148,32 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "115",
+    "BATCH_UNITS": "110",
     "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:supply_chain:231",
    "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
+   "account": "backdoorman",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "110",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "helper",
    "resources": [
     "chaos-druids"
    ]
@@ -174,25 +193,6 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "helper"
-  },
-  {
-   "account": "backdoorman",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "115",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:231",
-   "role": "helper",
-   "resources": [
-    "chaos-druids"
-   ]
   },
   {
    "account": "quickhandjob",
