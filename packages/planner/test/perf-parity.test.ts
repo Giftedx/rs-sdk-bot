@@ -203,6 +203,8 @@ test('tool planners and squad demand helpers isolate mutations and preserve exac
     }
     expect(squadItemId('black_dragonhide_body')).toBe(2503);
     expect(squadItemId('cape of legends')).toBe(1052);
+    expect(squadItemId('rune scimitar')).toBe(1333);
+    expect(squadItemId('magic_shortbow')).toBe(861);
 
     expect(SPECIALIST_SPECS).toHaveLength(19);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(96);

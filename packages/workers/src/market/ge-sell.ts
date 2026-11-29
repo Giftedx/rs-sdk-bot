@@ -405,9 +405,5 @@ export async function runBankBidSale(
 }
 
 export function saleStopRequested(actor: string, exists: (path: string) => boolean = existsSync) {
-    return (
-        exists(resolve('.practice', 'stop-' + actor))
-        || exists(resolve('.practice', 'stop-all'))
-        || isStopFilePresent(actor, [], exists)
-    );
+    return isStopFilePresent(actor, [], exists);
 }

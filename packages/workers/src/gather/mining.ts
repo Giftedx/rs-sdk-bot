@@ -1,6 +1,7 @@
 // Consolidated mining module: native at-site rocks + rotation/knife, drop mining, progressive tiers,
 // Varrock/Lumbridge ore & clay, Aubury Rune Essence, Lava Maze escorted Runite, and ground-loot pickup.
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { validateBankRouteJob } from '../../../core/src/bank-trip';
@@ -595,8 +596,7 @@ export async function runProgressiveMining(
         const p = s.sdk.getState()?.player;
         return (
             stop() ||
-            existsSync('.practice/stop-all') ||
-            existsSync(`.practice/stop-${s.name}`) ||
+            isStopFilePresent(s.name) ||
             !p ||
             p.isDead ||
             p.lifeId !== life ||
@@ -2548,8 +2548,9 @@ export async function runEscortedOre(
     const fixtureHolds = process.env.LAVA_ESCORT_HOLDS;
     if (fixtureHolds !== undefined) requireEscort(local && fixtureFeed && fixtureHolds === holdState(), 'Loopback hold snapshot differs');
     const stop = () =>
-        (local && fixtureHolds !== undefined ? fixtureHolds !== holdState() : holdPaths.some(p => existsSync(p))) ||
-        [...names, 'lava-maze-escorted-ore'].some(n => existsSync(resolve(ROOT, '.practice/stop-' + n)));
+        (local && fixtureHolds !== undefined
+            ? fixtureHolds !== holdState()
+            : holdPaths.some(p => existsSync(p)) || names.some(n => isStopFilePresent(n, [resolve(ROOT, '.practice/stop-lava-maze-escorted-ore')])));
     const route = readEscortRoute();
     const own = new Set(names.map(n => n.toLowerCase()));
     const sessions: Session[] = [];
@@ -3233,7 +3234,6 @@ export async function runMiningCli(account: string, cfg: NormalizedGatherConfig)
     }
 
     let requestedStop = '';
-    const stopFile = `.practice/stop-${account}`;
     const s = await openBot(account, {
         onStop: async (_session, reason) => {
             requestedStop = reason;
@@ -3243,7 +3243,7 @@ export async function runMiningCli(account: string, cfg: NormalizedGatherConfig)
     void s.ended.then(() => {
         ended = true;
     });
-    const stop = () => ended || !!requestedStop || existsSync(stopFile) || existsSync('.practice/stop-all');
+    const stop = () => ended || !!requestedStop || isStopFilePresent(account);
     try {
         const outcome = await runMiningSession(s, cfg, stop);
         await finish([s], outcome.ok, outcome.resultLine ?? outcome.detail ?? '');

@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, isFleetState, type FleetState } from '../../brain/src/index';
 import { handNamed, ruleRoster } from '../../core/src/army-roster';
 import { FLEET_WORKTREE, loadOwners, mySide, nextLease, readLease, leaseHeldElsewhere, thisHost, type Lease } from '../../core/src/fleet';
-import { describeMoves, planTransfers, STRANDED_MS, type ClaimRow, type OwnerRow, type SideView } from '../../core/src/fleet-assign';
+import { describeMoves, exempt, planTransfers, STRANDED_MS, type ClaimRow, type OwnerRow, type SideView } from '../../core/src/fleet-assign';
 import { allLeaseLastSeen, fleetGitWindow } from '../../core/src/fleet-lease';
 import { transferFleetOwnersLocked, withFleetDataWrite } from '../../core/src/fleet-owner-claim';
 import { canonicalRows, readSnapshotFiles, type SnapshotFile } from '../../core/src/fleet-snapshots';
@@ -836,7 +836,29 @@ export function planAdoptionFromState(v: {
             }
         }
     }
-    return planTransfers({ ...v, claims: salvagedClaims, now });
+    const moves = planTransfers({ ...v, claims: salvagedClaims, now });
+    // Handback moves accounts away from v.side; keep handback isolated from adoption.
+    if (moves.some(m => m.from === v.side)) return moves;
+    // Salvage accounts stranded >= DEAD_SIDE_SALVAGE_MS on dead sides even when owned >= capacity.
+    const planned = new Set(moves.map(m => m.account));
+    const pausedOnSide = (n: string, s: string) =>
+        !!v.sides[s]?.stopped
+        || [...(v.sides[s]?.paused ?? []), ...(v.sides[s]?.died ?? [])].some(p => p.toLowerCase() === n.toLowerCase());
+    const extraSalvage = Object.keys(v.owners)
+        .filter(n => {
+            if (planned.has(n)) return false;
+            const o = v.owners[n]!;
+            if (o.side === v.side || o.reservation || exempt(n) || pausedOnSide(n, o.side) || !isDeadSide(o.side)) return false;
+            const c = salvagedClaims.get(n.toLowerCase());
+            if (c === null || c?.phase === 'held') return false;
+            return v.canLogin(n);
+        })
+        .sort((a, b) => Number(v.owners[b]!.home === v.side) - Number(v.owners[a]!.home === v.side) || a.localeCompare(b))
+        .map(n => {
+            const o = v.owners[n]!, home = o.home ?? o.side;
+            return { account: n, from: o.side, to: v.side, home: home === v.side ? null : home };
+        });
+    return [...moves, ...extraSalvage];
 }
 
 export function planAdoption(dir: string, side: string, capacity: number, base = root) {

@@ -1,4 +1,5 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
+import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -2071,10 +2072,10 @@ export async function runVillageFishing(
             original.tick() - start >= o.cap
         );
     };
-    const stopped = () => fatal() || (existsSync('.practice/stop-all') || (!!original.name && existsSync(`.practice/stop-${original.name}`)) || requestStop());
+    const stopped = () => fatal() || (isStopFilePresent(original.name) || requestStop());
     const guard = () => {
         if (fatal()) throw Error('village original life/owner/health/gear unavailable');
-        if (phase === 'produce' && (existsSync('.practice/stop-all') || (!!original.name && existsSync(`.practice/stop-${original.name}`)) || requestStop())) {
+        if (phase === 'produce' && (isStopFilePresent(original.name) || requestStop())) {
             phase = 'return';
             throw Error('village work stopped; owned return permitted');
         }
@@ -2665,7 +2666,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
     const slotOf = (re: RegExp) => inv().find(i => re.test(i.name))?.slot as number | undefined;
     const t0 = s.tick();
     const now = () => s.tick() - t0;
-    const stopFile = `.practice/stop-${s.name}`;
+    const isFileStopped = () => isStopFilePresent(s.name);
     const make1 = componentId('skill_multi3:make1_a');
 
     let died = false;
@@ -2808,7 +2809,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         });
     };
 
-    const over = () => stop() || died || (!!FINITE && finiteHurt) || now() >= TICKS || existsSync(stopFile);
+    const over = () => stop() || died || (!!FINITE && finiteHurt) || now() >= TICKS || isFileStopped();
 
     const walk = async (points: Pt[]): Promise<boolean> => {
         const w0 = s.tick();
@@ -3005,7 +3006,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             (st()?.nearbyPlayers ?? []).some((p: any) => who.test(p.name) && p.distance <= 12);
         const g0 = s.tick();
         try {
-            if (!near() && waitFor > 0) await waitUntil(s, () => near() || existsSync(stopFile), { timeoutTicks: waitFor });
+            if (!near() && waitFor > 0) await waitUntil(s, () => near() || isFileStopped(), { timeoutTicks: waitFor });
             if (!near()) return;
             const o = await s.bot.openBank();
             if (!o.success) {
@@ -3503,7 +3504,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         }
         if (died) end(false, 'died');
         if (FINITE && over()) end(false, finiteHurt ? 'finite damage/death guard' : 'finite tick/stop budget');
-        if (existsSync(stopFile)) end(false, 'stopped');
+        if (isFileStopped()) end(false, 'stopped');
         if (cookable().length > 0 || chain !== null) {
             const rawAtLimit = countItems(s, RAW_FISH);
             await go(TO_FIRE, 'final cooking checkpoint');

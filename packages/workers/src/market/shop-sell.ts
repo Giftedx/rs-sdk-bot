@@ -8,6 +8,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { listConfigFiles, parseConfigs, type ConfigBlock } from '../../../knowledge/src/config';
 import { contentRoot } from '../../../knowledge/src/paths';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
+import { isStopFilePresent } from '../stop';
 import { runMarketBankProfile } from './bank-runner';
 import type { ShopContract, ShopSaleOptions, ShopTripJob } from './types';
 import { watchProductionLife } from './walk';
@@ -334,5 +335,5 @@ export async function runShopTrip(s: Session, j: ShopTripJob, stop: () => boolea
 }
 
 export function shopTripStop(account: string, stopped = false, exists: (p: string) => boolean = existsSync) {
-    return stopped || [`.practice/stop-${account}`, '.practice/stop-all', '.practice/stop-microbot-shop-trip'].some(exists);
+    return stopped || isStopFilePresent(account, ['.practice/stop-microbot-shop-trip'], exists);
 }

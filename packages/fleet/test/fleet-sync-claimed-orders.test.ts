@@ -240,4 +240,20 @@ test('planAdoptionFromState salvages >48h dead-side accounts with stuck or unrea
         now,
     });
     expect(moves.map(m => m.account)).toEqual(['CorruptClaim', 'StuckTrade']);
+
+    // Dead-side salvage still rescues >48h stranded accounts even when local already owns >= capacity.
+    const overCapOwners: Record<string, { side: string; server: string }> = {
+        ...owners,
+    };
+    for (let i = 0; i < 35; i++) overCapOwners[`LocalBot${i}`] = { side: 'local', server: 'rs-sdk-demo.fly.dev' };
+    const overCapMoves = planAdoptionFromState({
+        side: 'local',
+        capacity: 29,
+        owners: overCapOwners,
+        sides,
+        claims,
+        canLogin: () => true,
+        now,
+    });
+    expect(overCapMoves.map(m => m.account)).toEqual(['CorruptClaim', 'StuckTrade']);
 });

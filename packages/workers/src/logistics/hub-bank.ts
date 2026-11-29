@@ -21,6 +21,7 @@ import {
     preparePayout,
     type PayoutItem,
 } from './trade-helpers';
+import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
 
 export { ourAccounts, parseTakeFromBankerArgs, payoutItems, preparePayout, type PayoutItem };
@@ -59,7 +60,7 @@ export async function runBanker(
     console.log('MILESTONE banking');
     mkdirSync(join(rootDir, '.practice'), { recursive: true });
     const stopFile = join(rootDir, '.practice', `stop-${s.name}`);
-    const isStopped = () => !!options.stop?.() || existsSync(stopFile);
+    const isStopped = () => !!options.stop?.() || isStopFilePresent(s.name, [join(rootDir, '.practice', 'stop-all'), stopFile]);
 
     const bankAll = async () => {
         const items = s.sdk.getInventory().filter(i => !keep?.test(i.name));

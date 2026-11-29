@@ -204,10 +204,7 @@ export function magicStopRequested(
     exists: (path: string) => boolean = existsSync,
     stopFile = process.env.STOP_FILE,
 ) {
-    return (
-        stopped ||
-        ['.practice/stop-' + actor, '.practice/stop-all', '.practice/stop-microbot-magic', stopFile].some(path => !!path && exists(path))
-    );
+    return stopped || isStopFilePresent(actor, ['.practice/stop-microbot-magic'], exists, stopFile);
 }
 
 export interface NpcMagicOptions {
@@ -942,7 +939,7 @@ export async function runSplashCli(
                 stopped = true;
             },
         });
-        const stop = () => stopped || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+        const stop = () => stopped || isStopFilePresent(account);
         const r = await runSplash(s, {
             target: Number(target),
             cap: Number(cap ?? 6000),

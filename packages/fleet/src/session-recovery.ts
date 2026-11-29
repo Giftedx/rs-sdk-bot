@@ -712,8 +712,11 @@ export function findCurrentNativeRecoveryQualification(
     let resolvedSource: string;
     let expectedCapabilityRev: string;
     try {
-        resolvedSource = source ?? cachedLaunchRevision(resolvedRoot);
-        expectedCapabilityRev = expectedCapRev ?? cachedReleaseFor(['scripts/session-check.ts'], resolvedRoot);
+        const closureRev = source === undefined || expectedCapRev === undefined
+            ? cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], resolvedRoot)
+            : '';
+        resolvedSource = source ?? closureRev;
+        expectedCapabilityRev = expectedCapRev ?? closureRev;
     } catch {
         return null;
     }
@@ -1146,7 +1149,8 @@ export async function executeControlledLiveRecovery(
         return { ok: false, deferred: true, detail: 'swarm controller unavailable or source mismatch for controlled recovery' };
     }
 
-    const qualification = findCurrentNativeRecoveryQualification(resolvedRoot, source, target.endedAt, nowFn());
+    const recoveryProofRev = recoveryClosureDigest(resolvedRoot);
+    const qualification = findCurrentNativeRecoveryQualification(resolvedRoot, recoveryProofRev, target.endedAt, nowFn(), recoveryProofRev);
     if (!qualification) {
         return {
             ok: false,

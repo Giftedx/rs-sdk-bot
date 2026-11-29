@@ -280,20 +280,20 @@ export async function runRunecraftCli(
         const s = await open(account, { onStop: async () => { stopped = true; } });
         try {
             if (env.RUNE_AIR_EXIT_DIAGNOSTIC) {
-                if (stopped || existsSync(`.practice/stop-${s.name}`)) throw Error('air diagnostic stopped');
+                if (stopped || isStopFilePresent(s.name)) throw Error('air diagnostic stopped');
                 const diagMode = env.RUNE_AIR_EXIT_DIAGNOSTIC;
                 if (!insideAirAltar(s.sdk.getState()?.player)) throw Error('air diagnostic requires observed altar entry');
                 if (diagMode === 'refused') {
                     const portal = s.sdk.findNearbyLoc(/^portal$/i, { withOption: /^use$/i });
                     if (!portal) throw Error('air diagnostic portal absent');
                     const reply = await s.bot.interactLoc(portal, /^unsupported-air-recovery-option$/);
-                    const ok = !stopped && !existsSync(`.practice/stop-${s.name}`) && !reply.success && reply.reason === 'no_matching_option' && insideAirAltar(s.sdk.getState()?.player);
+                    const ok = !stopped && !isStopFilePresent(s.name) && !reply.success && reply.reason === 'no_matching_option' && insideAirAltar(s.sdk.getState()?.player);
                     console.log('AIR_EXIT_REJECTION ' + JSON.stringify({ ok, reply, position: s.sdk.getState()?.player }));
                     await fin([s], ok, 'air rejected-option diagnostic');
                     return ok ? 0 : 1;
                 }
                 if (diagMode === 'exit') {
-                    await exitAirAltar(s, () => stopped || existsSync(`.practice/stop-${s.name}`));
+                    await exitAirAltar(s, () => stopped || isStopFilePresent(s.name));
                     await fin([s], true, 'air exit observation diagnostic');
                     return 0;
                 }
@@ -301,7 +301,7 @@ export async function runRunecraftCli(
             }
             if (env.RUNE_COOK_DIAGNOSTIC === '1') {
                 const { cookStarterChicken } = await import('../gather');
-                const r = await cookStarterChicken(s, () => stopped || existsSync(`.practice/stop-${s.name}`));
+                const r = await cookStarterChicken(s, () => stopped || isStopFilePresent(s.name));
                 console.log('RUNE_COOK_DIAGNOSTIC_RESULT ' + JSON.stringify(r));
                 await fin([s], true, JSON.stringify(r));
                 return 0;

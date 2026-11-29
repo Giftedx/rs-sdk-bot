@@ -8,7 +8,7 @@ import { LEAN_BUN_ENV, leanBunEnv } from '../../core/src/lean-bun-env';
 import { liveRoot } from '../../core/src/practice-paths';
 import { beginSessionAttempt } from '../../core/src/session-lifecycle';
 import { NATIVE_RECOVERY_CHECKS, RECOVERY_SCHEMA, RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
-import { cachedLaunchRevision, capabilityRevision } from '../../core/src/worker-release';
+import { cachedLaunchRevision, cachedReleaseFor } from '../../core/src/worker-release';
 import { clearHaggisBoardsCache, haggisActivities } from '../../planner/src/haggis';
 import { clearArtisanRecipeCache, inventoryRecipes } from '../../workers/src/bank-artisan/recipes';
 import { WORKER_FAMILIES } from '../../workers/src/contracts';
@@ -128,7 +128,7 @@ describe('control-plane memory and import-boundary invariants', () => {
         okAttempt.record('ended', 'logged-out');
 
         const source = cachedLaunchRevision(REPO);
-        const capRev = capabilityRevision(['scripts/session-check.ts'], REPO);
+        const capRev = cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], REPO);
         const delivDir = join(root, '.practice', 'deliveries', 'rec-self-pid');
         mkdirSync(delivDir, { recursive: true });
         const runnerDst = join(root, RECOVERY_SCRIPT);
@@ -144,7 +144,7 @@ describe('control-plane memory and import-boundary invariants', () => {
         writeFileSync(proofPath, JSON.stringify({
             ok: true,
             level: 'native-controller-recovery',
-            runtimeRevision: source,
+            runtimeRevision: capRev,
             runnerSha256: runnerSha,
             cases: [{ id: 'c1', ok: true, level: 'native-test', evidence: [{ path: 'ev.txt', sha256: evSha }] }],
             checks,

@@ -2,7 +2,8 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {listConfigFiles,parseConfigs,type ConfigBlock} from '../../knowledge/src/config';
 import {parsePack} from '../../knowledge/src/pack';
-import {contentRoot,knowledgeDir} from '../../knowledge/src/paths';
+import {contentRoot} from '../../knowledge/src/paths';
+import {gearByDebugname,loadSkillTools} from '../../knowledge/src/runtime-catalog';
 import {XP_RATE} from '../../knowledge/src/method-model';
 import {baseId,certId,objPack,objPackIds} from './obj-pack';
 import {objIdByDebugName} from './sustain';
@@ -49,10 +50,8 @@ export const longbowIds=lazy(()=>{
  return {unstrung,strung,string:objId('bow string')};
 });
 
-type GearRecord={id:number;debugname:string;tier?:number;special?:{energy:number};requires:{skills:Record<string,number>;quest?:string}};
-const gear=lazy(()=>new Map((JSON.parse(readFileSync(join(knowledgeDir(),'gear.json'),'utf8')) as GearRecord[]).map(g=>[g.debugname,g] as const)));
 const gearOf=(item:string)=>{
- const g=gear().get(debugName(item));
+ const g=gearByDebugname().get(debugName(item));
  if(!g)throw new Error(`content: no wearable "${item}"`);
  return g;
 };
@@ -69,11 +68,10 @@ export function ammoTier(item:string):number{
 }
 export const specialEnergy=(item:string):number|undefined=>gearOf(item).special?.energy;
 
-type ToolRecord={item:string;miningLevel?:number|null;paramLevelrequire?:number|null};
 const tools=lazy(()=>{
- const t=JSON.parse(readFileSync(join(knowledgeDir(),'skill-tools.json'),'utf8')) as {axes:ToolRecord[];pickaxes:ToolRecord[]};
- return new Map<string,{level:number}>([...t.axes.map(a=>[a.item,{level:a.paramLevelrequire??0}] as const),
-  ...t.pickaxes.map(p=>[p.item,{level:p.miningLevel??0}] as const)]);
+ const t=loadSkillTools();
+ return new Map<string,{level:number}>([...t.axes.filter(a=>a.item).map(a=>[a.item!,{level:a.paramLevelrequire??0}] as const),
+  ...t.pickaxes.filter(p=>p.item).map(p=>[p.item!,{level:p.miningLevel??0}] as const)]);
 });
 // The Mining or Woodcutting level that an axe or a pickaxe asks to use (a content level of 0 is level 1, the floor).
 export function toolLevel(item:string):number{

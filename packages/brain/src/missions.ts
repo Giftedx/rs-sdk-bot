@@ -40,14 +40,19 @@ export interface MissionShortfallsOptions {
     readonly itemValuesGp?: Readonly<Record<number, number>>;
 }
 
+function mustSquadItemId(key: string): number {
+    const id = squadItemId(key);
+    if (id === undefined) throw new Error(`Missing rev-289 squadItemId for "${key}"`);
+    return id;
+}
+
 const pkKit = (
     key: string,
-    fallbackId: number,
     itemName: string,
     countPerParticipant: number,
     slot: string,
 ): MissionKitTarget => ({
-    itemId: squadItemId(key) ?? fallbackId,
+    itemId: mustSquadItemId(key),
     itemName,
     countPerParticipant,
     slot,
@@ -55,52 +60,51 @@ const pkKit = (
 
 const pkCons = (
     key: string,
-    fallbackId: number,
     itemName: string,
     countPerParticipant: number,
     minReservePerParticipant: number,
 ): MissionConsumableTarget => ({
-    itemId: squadItemId(key) ?? fallbackId,
+    itemId: mustSquadItemId(key),
     itemName,
     countPerParticipant,
     minReservePerParticipant,
 });
 
 export const DEFAULT_PK_KIT_TARGETS: readonly MissionKitTarget[] = [
-    pkKit('rune scimitar', 1333, 'Rune scimitar', 1, 'weapon'),
-    pkKit('dragon dagger(p)', 1231, 'Dragon dagger(p)', 1, 'special_weapon'),
-    pkKit('magic_shortbow', 861, 'Magic shortbow', 1, 'ranged_weapon'),
-    pkKit('black_dragonhide_body', 2503, 'Dragonhide body', 1, 'body'),
-    pkKit('black_dragonhide_chaps', 2497, 'Dragonhide chaps', 1, 'legs'),
-    pkKit('black_dragon_vambraces', 2491, 'Dragon vambraces', 1, 'hands'),
-    pkKit('rune full helm', 1163, 'Rune full helm', 1, 'head'),
-    pkKit('rune platelegs', 1079, 'Rune platelegs', 1, 'melee_legs'),
-    pkKit('rune kiteshield', 1201, 'Rune kiteshield', 1, 'shield'),
-    pkKit('amulet of glory(4)', 1712, 'Amulet of glory(4)', 1, 'neck'),
-    pkKit('amulet of power', 1731, 'Amulet of power', 1, 'neck_backup'),
-    pkKit('amulet of strength', 1725, 'Amulet of strength', 1, 'neck_melee'),
-    pkKit('ring of recoil', 2550, 'Ring of recoil', 2, 'ring_combat'),
-    pkKit('ring of dueling(8)', 2552, 'Ring of dueling(8)', 1, 'ring'),
-    pkKit('staff of fire', 1387, 'Staff of fire', 1, 'magic_weapon'),
-    pkKit('climbing boots', 3105, 'Climbing boots', 1, 'feet'),
+    pkKit('rune scimitar', 'Rune scimitar', 1, 'weapon'),
+    pkKit('dragon dagger(p)', 'Dragon dagger(p)', 1, 'special_weapon'),
+    pkKit('magic_shortbow', 'Magic shortbow', 1, 'ranged_weapon'),
+    pkKit('black_dragonhide_body', 'Dragonhide body', 1, 'body'),
+    pkKit('black_dragonhide_chaps', 'Dragonhide chaps', 1, 'legs'),
+    pkKit('black_dragon_vambraces', 'Dragon vambraces', 1, 'hands'),
+    pkKit('rune full helm', 'Rune full helm', 1, 'head'),
+    pkKit('rune platelegs', 'Rune platelegs', 1, 'melee_legs'),
+    pkKit('rune kiteshield', 'Rune kiteshield', 1, 'shield'),
+    pkKit('amulet of glory(4)', 'Amulet of glory(4)', 1, 'neck'),
+    pkKit('amulet of power', 'Amulet of power', 1, 'neck_backup'),
+    pkKit('amulet of strength', 'Amulet of strength', 1, 'neck_melee'),
+    pkKit('ring of recoil', 'Ring of recoil', 2, 'ring_combat'),
+    pkKit('ring of dueling(8)', 'Ring of dueling(8)', 1, 'ring'),
+    pkKit('staff of fire', 'Staff of fire', 1, 'magic_weapon'),
+    pkKit('climbing boots', 'Climbing boots', 1, 'feet'),
 ];
 
 export const DEFAULT_PK_CONSUMABLES: readonly MissionConsumableTarget[] = [
-    pkCons('shark', 385, 'Shark', 40, 20),
-    pkCons('cooked karambwan', 3144, 'Cooked karambwan', 20, 8),
-    pkCons('prayer potion(4)', 2434, 'Prayer potion(4)', 6, 2),
-    pkCons('super attack(4)', 2436, 'Super attack(4)', 2, 1),
-    pkCons('super strength(4)', 2440, 'Super strength(4)', 2, 1),
-    pkCons('super defence(4)', 2442, 'Super defence(4)', 2, 1),
-    pkCons('ranging potion(4)', 2444, 'Ranging potion(4)', 2, 1),
-    pkCons('superantipoison(4)', 2448, 'Superantipoison(4)', 2, 1),
-    pkCons('rune arrow', 892, 'Rune arrow', 150, 50),
-    pkCons('air rune', 556, 'Air rune', 300, 100),
-    pkCons('water rune', 555, 'Water rune', 150, 50),
-    pkCons('earth rune', 557, 'Earth rune', 150, 50),
-    pkCons('nature rune', 561, 'Nature rune', 50, 20),
-    pkCons('law rune', 563, 'Law rune', 30, 10),
-    pkCons('cosmic rune', 564, 'Cosmic rune', 30, 10),
+    pkCons('shark', 'Shark', 40, 20),
+    pkCons('cooked karambwan', 'Cooked karambwan', 20, 8),
+    pkCons('prayer potion(4)', 'Prayer potion(4)', 6, 2),
+    pkCons('super attack(4)', 'Super attack(4)', 2, 1),
+    pkCons('super strength(4)', 'Super strength(4)', 2, 1),
+    pkCons('super defence(4)', 'Super defence(4)', 2, 1),
+    pkCons('ranging potion(4)', 'Ranging potion(4)', 2, 1),
+    pkCons('superantipoison(4)', 'Superantipoison(4)', 2, 1),
+    pkCons('rune arrow', 'Rune arrow', 150, 50),
+    pkCons('air rune', 'Air rune', 300, 100),
+    pkCons('water rune', 'Water rune', 150, 50),
+    pkCons('earth rune', 'Earth rune', 150, 50),
+    pkCons('nature rune', 'Nature rune', 50, 20),
+    pkCons('law rune', 'Law rune', 30, 10),
+    pkCons('cosmic rune', 'Cosmic rune', 30, 10),
 ];
 
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;

@@ -101,9 +101,10 @@ export const SQUAD_WAVE_BC = {
 } as const;
 
 let cachedSquadItemIds: Map<string, number> | undefined;
+let cachedSquadItemsByName: Map<string, number> | undefined;
 /** Canonical rev-289 item ID for a squad supply/gear key (matches debugname first, then exact lowercased item name). */
 export function squadItemId(key: string): number | undefined {
-    if (!cachedSquadItemIds) {
+    if (!cachedSquadItemIds || !cachedSquadItemsByName) {
         const byDebug = itemsByDebugname();
         const byName = new Map<string, number>();
         for (const it of loadItems()) {
@@ -121,15 +122,22 @@ export function squadItemId(key: string): number | undefined {
             ...Object.keys(SQUAD_WAVE_BC.hourlyPerTribrid),
             ...Object.values(SQUAD_POTION_ALIASES).flat().map(([n]) => n),
             ...Object.values(SQUAD_GEAR_ALIASES).flat(),
+            'rune scimitar',
+            'magic_shortbow',
         ]);
         for (const k of allKeys) {
             const target = k === 'food' ? 'shark' : k === 'arrow' ? 'rune arrow(p)' : k;
             const id = byDebug.get(target)?.id ?? byName.get(target.toLowerCase());
             if (id !== undefined) m.set(k, id);
         }
+        cachedSquadItemsByName = byName;
         cachedSquadItemIds = m;
     }
-    return cachedSquadItemIds.get(key);
+    const known = cachedSquadItemIds.get(key);
+    if (known !== undefined) return known;
+    const resolved = itemsByDebugname().get(key)?.id ?? cachedSquadItemsByName.get(key.toLowerCase());
+    if (resolved !== undefined) cachedSquadItemIds.set(key, resolved);
+    return resolved;
 }
 
 export function squadBurnBudget(tribrids = 10, hours = SQUAD_HOURS, opts: { comboFood?: boolean } = {}): Record<string, number> {

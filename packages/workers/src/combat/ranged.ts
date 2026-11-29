@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import type { BotWorldState, GroundItem, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { accountOf, finish, getWorld, openBot, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
@@ -2571,8 +2572,7 @@ export async function runRangedStarterCli(
     const root = resolve(import.meta.dir, '../../../..');
     const envPath = resolveBotEnvPath(account, root);
     const server = existsSync(envPath) ? serverFromEnv(readFileSync(envPath, 'utf8')) : 'localhost:8888';
-    const holds = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(server) ? [account] : ['all', account];
-    const stopped = () => holds.some(key => existsSync(resolve(root, '.practice', 'stop-' + key)));
+    const stopped = () => isStopFilePresent(account);
     if (stopped()) throw Error('starter launch held by stop file');
     const session = await openBot(account);
     const ok = await runRangedStarter(session, stopped, leaveStarter);
@@ -2590,7 +2590,7 @@ export async function runRangedCampCli(account: string, args: readonly string[] 
                 stopped = true;
             },
         });
-        const stop = () => stopped || existsSync('.practice/stop-microbot-camp') || existsSync('.practice/stop-all');
+        const stop = () => stopped || isStopFilePresent(account, ['.practice/stop-microbot-camp']);
         const r =
             env.STAGED === '1'
                 ? await runRangedCamp(s, BLUE_DRAGON, { cap: Number(args[0] ?? env.CAP ?? 3000), stop })

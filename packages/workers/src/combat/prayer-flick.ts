@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import type { BotActions as BotActionsType } from '../../../../vendor/rs-sdk/sdk/actions';
 import { PRAYER_LEVELS } from '../../../../vendor/rs-sdk/sdk/types';
@@ -628,12 +629,7 @@ export async function runPrayerFlickCli(args: readonly string[], env: Record<str
                     cap: Number(cap),
                     hpFloor: 70,
                     spell: 'wind_strike',
-                    stop: () =>
-                        stop ||
-                        existsSync('.practice/stop-all') ||
-                        existsSync(`.practice/stop-${actor}`) ||
-                        existsSync('.practice/stop-microbot-prayer-flick') ||
-                        (!!env.STOP_FILE && existsSync(env.STOP_FILE)),
+                    stop: () => stop || isStopFilePresent(actor, ['.practice/stop-microbot-prayer-flick'], existsSync, env.STOP_FILE),
                 },
                 async (owned, stopped, finishCombat) => {
                     const magic = await runNpcMagic(owned, nativeNpcSpell('wind_strike'), { npc: 7, casts: Number(casts), cap: Number(cap) - 30, members: true, stop: stopped });
@@ -673,7 +669,7 @@ export async function runPrayerFlickCli(args: readonly string[], env: Record<str
                 prayer: Number(prayer),
                 cap: Number(cap),
                 hpFloor: 40,
-                stop: () => stopped || existsSync('.practice/stop-all') || existsSync(`.practice/stop-${actor}`) || existsSync('.practice/stop-microbot-prayer-flick'),
+                stop: () => stopped || isStopFilePresent(actor, ['.practice/stop-microbot-prayer-flick']),
             },
             stopFn => runCows(s, { cap: Number(cap), maximum: Number(maximum), stop: stopFn }),
         );

@@ -931,6 +931,50 @@ export function activityWorkerEntries(catalog: ActivityCatalog, root: string): (
     };
 }
 
+/**
+ * Runs WorkerModule.preflight via dispatchAccountPlan before buildFleetState so any preflight-blocked
+ * plan is evicted from activeChains and recorded in idleReasons + heldAccounts instead of silently dropping at spawn.
+ */
+export function applyDispatchedPreflightBlocks(
+    fleetPlan: FleetPlan,
+    catalog: ActivityCatalog,
+    world: WorldSnapshot,
+): { fleetPlan: FleetPlan; dispatchedPlans: Record<string, DispatchedAccountPlan> } {
+    const dispatchedPlans: Record<string, DispatchedAccountPlan> = {};
+    let blockedCount = 0;
+    let nextAccountPlans: Record<string, AccountPlan> | undefined;
+    let nextHeldAccounts: Record<string, string> | undefined;
+
+    for (const [acctName, plan] of Object.entries(fleetPlan.accountPlans)) {
+        if (plan.steps.length === 0) continue;
+        const acct = world.accounts[acctName] ?? world.accounts[acctName.toLowerCase()];
+        const dispatched = dispatchAccountPlan(plan, { catalog, account: acct, world });
+        dispatchedPlans[acctName] = dispatched;
+        if (dispatched.preflight && !dispatched.preflight.ok) {
+            blockedCount++;
+            nextAccountPlans ??= { ...fleetPlan.accountPlans };
+            nextHeldAccounts ??= { ...(fleetPlan.heldAccounts ?? {}) };
+            const detail = dispatched.preflight.blockers.map(b => b.message ?? b.kind).filter(Boolean).join('; ') || 'preflight failed';
+            const reason = `worker preflight blocked: ${detail}`;
+            nextAccountPlans[acctName] = { ...plan, steps: [], idleReason: reason };
+            nextHeldAccounts[acctName] = reason;
+        }
+    }
+
+    if (blockedCount === 0) {
+        return { fleetPlan, dispatchedPlans };
+    }
+    return {
+        fleetPlan: {
+            ...fleetPlan,
+            accountPlans: nextAccountPlans!,
+            heldAccounts: nextHeldAccounts,
+            selectedSlots: Math.max(0, fleetPlan.selectedSlots - blockedCount),
+        },
+        dispatchedPlans,
+    };
+}
+
 export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const root = resolve(opts.root ?? repoRoot);
     const now = opts.now ?? Date.now();
@@ -1017,7 +1061,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         recoveryBudgetExhaustedAccounts: exhaustedRecoveryAccounts,
     });
 
-    const fleetPlan = applyActivityOverridesToPlan(scheduledPlan, {
+    const overriddenPlan = applyActivityOverridesToPlan(scheduledPlan, {
         world,
         overrides,
         catalog,
@@ -1033,6 +1077,8 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         runningTradeAccounts,
     });
 
+    const { fleetPlan, dispatchedPlans } = applyDispatchedPreflightBlocks(overriddenPlan, catalog, world);
+
     const fleetState = buildFleetState(fleetPlan, {
         world,
         goals: demands,
@@ -1046,14 +1092,6 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const stateErrors = validateFleetState(fleetState);
     if (stateErrors.length > 0) {
         throw new Error(`Brain cycle produced invalid FleetState: ${stateErrors.join('; ')}`);
-    }
-
-    const dispatchedPlans: Record<string, DispatchedAccountPlan> = {};
-    for (const [acctName, plan] of Object.entries(fleetPlan.accountPlans)) {
-        if (plan.steps.length > 0) {
-            const acct = world.accounts[acctName] ?? world.accounts[acctName.toLowerCase()];
-            dispatchedPlans[acctName] = dispatchAccountPlan(plan, { catalog, account: acct, world });
-        }
     }
 
     if (persist) {

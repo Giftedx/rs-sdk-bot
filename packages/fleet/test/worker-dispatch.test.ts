@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { AccountPlan, ActivityDefinition } from '../../brain/src/contracts';
 import { createActivityCatalog } from '../../brain/src/catalog';
+import { buildFleetState } from '../../brain/src/scheduler';
+import { applyDispatchedPreflightBlocks } from '../src/brain-runtime';
 import { resolveActivityWorkerRoute, type WorkerRouteStep } from '../../brain/src/worker-routing';
 import { parseStep } from '../../core/src/chain-step';
 import { WORKER_FAMILIES } from '../../workers/src/contracts';
@@ -295,4 +297,28 @@ test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.pr
 
     const outcome = await runWorkerModuleStep(dispatched.route.steps[0]!, {} as any, { account: lowAgilityAcct, world });
     expect(outcome.kind).not.toBe('target_met');
+
+    // applyDispatchedPreflightBlocks removes preflight-blocked plans from activeChains and records idleReasons + heldAccounts.
+    const gated = applyDispatchedPreflightBlocks(
+        {
+            schemaVersion: 1,
+            plannedAt: now,
+            side: 'local',
+            maxBots: 1,
+            retentionMarginRatio: 0,
+            recoveryQueue: [],
+            accountPlans: { AgiBot: plan },
+            transferOrders: [],
+            spotAllocations: {},
+            selectedSlots: 1,
+        },
+        createActivityCatalog(),
+        world,
+    );
+    expect(gated.fleetPlan.selectedSlots).toBe(0);
+    expect(gated.dispatchedPlans.AgiBot?.preflight?.ok).toBe(false);
+    const fleetState = buildFleetState(gated.fleetPlan, { world, goals: [] });
+    expect(fleetState.activeChains.AgiBot).toBeUndefined();
+    expect(fleetState.idleReasons.AgiBot).toContain('worker preflight blocked:');
+    expect(fleetState.heldAccounts?.AgiBot).toContain('worker preflight blocked:');
 });

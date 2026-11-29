@@ -6,6 +6,7 @@ import {watchProductionLife} from '../../../core/src/production-life';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {objPackIds} from '../../../core/src/obj-pack';
+import { isStopFilePresent } from '../stop';
 import {REPO_ROOT} from './types';
 type MonitorTeleportsDoc={wildernessZones:{from:{x:number;z:number;level:number};to:{x:number;z:number;level:number}}[];teleports:{id:string;wildernessMax:{level:number};charges:{id:number;next:string}[];to:{option:string;candidates:{x:number;z:number;level:number}[]}[]}[]};
 let cachedTeleportsDoc:MonitorTeleportsDoc|undefined;
@@ -14,7 +15,7 @@ function nativeItemIds():ReadonlyMap<string,number>{
  return objPackIds();
 }
 export function monitorStopRequested(name:string|undefined,stop:()=>boolean,fileExists:(path:string)=>boolean=existsSync,roleStop:string|undefined=process.env.STOP_FILE){
- return stop()||fileExists('.practice/stop-all')||!!name&&fileExists(`.practice/stop-${name}`)||!!roleStop&&fileExists(roleStop);
+ return stop()||isStopFilePresent(name,[],fileExists,roleStop);
 }
 export type MonitorItemAction={id?:number;name?:string;option:string;expectedDelta:Record<number,number>;teleport?:{destination:'Edgeville'|'Karamja'|'Draynor Village'|'Al Kharid'}};
 export type MonitorPolicy={radius:number;ignore:readonly string[];onlyNew:boolean;action:'stop'|'logout'|'item';itemAction?:MonitorItemAction;wildernessOnly?:boolean};

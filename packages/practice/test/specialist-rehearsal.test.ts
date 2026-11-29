@@ -312,13 +312,14 @@ test('parseAckEvidence aggregates capped/held stats and computeSuppliersDigest h
     expect(parseAckEvidence(ack)).toEqual({ackCapped: 1, ackHeldMs: 437, maxSingleHoldMs: 425});
 
     const repoRoot = resolve(import.meta.dir, '../../..');
+    const memo = new Map<string, unknown>();
     const supA = {save: {position: {x: 3222, z: 3222, level: 0}}, script: 'scripts/measure/bench-budget.ts', args: ['{ACTOR}'], env: {A: '1', B: '2'}};
     const supB = {save: {position: {x: 3222, z: 3222, level: 0}}, script: 'scripts/measure/bench-budget.ts', args: ['{ACTOR}'], env: {B: '2', A: '1'}};
-    const d1 = computeSuppliersDigest([supA], repoRoot, capabilityRevision, workerEntries);
-    const d2 = computeSuppliersDigest([supB], repoRoot, capabilityRevision, workerEntries);
+    const d1 = computeSuppliersDigest([supA], repoRoot, capabilityRevision, workerEntries, memo);
+    const d2 = computeSuppliersDigest([supB], repoRoot, capabilityRevision, workerEntries, memo);
     expect(d1.source).toBeTruthy();
     expect(d1.configHash).toBeTruthy();
     expect(d1).toEqual(d2);
-    const dChanged = computeSuppliersDigest([{...supA, args: ['{ACTOR}', 'EXTRA=1']}], repoRoot, capabilityRevision, workerEntries);
+    const dChanged = computeSuppliersDigest([{...supA, args: ['{ACTOR}', 'EXTRA=1']}], repoRoot, capabilityRevision, workerEntries, memo);
     expect(dChanged.configHash).not.toBe(d1.configHash);
 });

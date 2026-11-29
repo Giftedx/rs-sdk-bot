@@ -4,6 +4,7 @@
 // route after the bank uses.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { itemsByDebugname, itemsById } from '../../knowledge/src/runtime-catalog';
 import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
@@ -168,19 +169,8 @@ export function bankStock(name: string, opts: { server?: string; base?: string }
     return undefined;
 }
 
-let names: Map<number, string> | undefined, ids: Map<string, number> | undefined;
-function ensureItems(): void {
-    if (names && ids) return;
-    const raw = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string }[];
-    names = new Map();
-    ids = new Map();
-    for (const i of raw) {
-        names.set(i.id, i.debugname);
-        ids.set(i.debugname, i.id);
-    }
-}
-export const itemName = (id: number) => { ensureItems(); return names!.get(id); };
-export const itemIdOf = (name: string) => { ensureItems(); return ids!.get(name); };
+export const itemName = (id: number) => itemsById().get(id)?.debugname;
+export const itemIdOf = (name: string) => itemsByDebugname().get(name)?.id;
 
 type BankObservation={generation:number;items:{id:number;count:number}[]};
 type BankSession = { tick(): number; sdk: { getState(): any }; bankObservation?():BankObservation|null; bot: { openBank(): Promise<{ success: boolean; message?: string }>; withdrawItem(row: unknown, count: number): Promise<unknown>; closeBank(): Promise<unknown> } };

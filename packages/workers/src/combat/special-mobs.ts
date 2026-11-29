@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { MarketClient } from '../../../../vendor/rs-sdk/sdk/market';
@@ -326,11 +327,7 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
         || !equipmentObserved(client)
         || JSON.stringify(xpView()) !== xp;
     const guard = (cleanup = false) => {
-        const stopRequested =
-            requestStop()
-            || existsSync('.practice/stop-all')
-            || (!!s.name && existsSync(`.practice/stop-${s.name}`))
-            || (!!process.env.STOP_FILE && existsSync(process.env.STOP_FILE));
+        const stopRequested = requestStop() || isStopFilePresent(s.name);
         if (
             fatal()
             || s.tick() - start >= j.cap
@@ -2437,13 +2434,7 @@ export function validateShadeJob(j: ShadeJob) {
 }
 
 export function shadeStopRequested(name: string, stop: () => boolean = () => false, exists: (p: string) => boolean = existsSync) {
-    return (
-        stop()
-        || exists('.practice/stop-all')
-        || exists(`.practice/stop-${name}`)
-        || exists('.practice/stop-microbot-shade-trip')
-        || (!!process.env.STOP_FILE && exists(process.env.STOP_FILE))
-    );
+    return stop() || isStopFilePresent(name, ['.practice/stop-microbot-shade-trip'], exists);
 }
 
 export function shadeDeathReceipt(v: {
@@ -4052,7 +4043,7 @@ export async function runChompyCli(args: readonly string[]) {
             kills: Number(kills ?? 1),
             cap: Number(cap ?? 2000),
             maxBaits: Number(baits ?? 5),
-            stop: () => stopped || existsSync('.practice/stop-microbot-chompy'),
+            stop: () => stopped || isStopFilePresent(account, ['.practice/stop-microbot-chompy']),
         });
         console.log('CHOMPY_RESULT ' + JSON.stringify(r));
         await finish([s], r.ok, JSON.stringify(r));
@@ -4424,9 +4415,7 @@ export async function runChompyTrip(s: CombatSession, o: ChompyTripJob, requestS
             !life()
             || !prayerSafe()
             || requestStop()
-            || existsSync('.practice/stop-microbot-chompy')
-            || existsSync('.practice/stop-all')
-            || existsSync(`.practice/stop-${s.name}`)
+            || isStopFilePresent(s.name, ['.practice/stop-microbot-chompy'])
             || s.tick() - start >= o.cap;
         const energyReceipts: Awaited<ReturnType<typeof drinkChompyEnergy>>[] = [];
         let energyUncertain = false;
@@ -4945,7 +4934,7 @@ export async function runLootTrip(s: CombatSession, j: LootTripJob, stop: () => 
                     return r.units;
                 },
             },
-            () => stop() || existsSync('.practice/stop-all') || existsSync(`.practice/stop-${s.name}`),
+            () => stop() || isStopFilePresent(s.name),
         );
         const acquired: Record<number, number> = {};
         for (const r of receipts) for (const [id, v] of Object.entries(r.acquired)) acquired[Number(id)] = (acquired[Number(id)] ?? 0) + v;
@@ -4978,7 +4967,7 @@ export async function runLootTripCli(args: readonly string[], env: Record<string
     process.once('SIGTERM', () => {
         stopped = true;
     });
-    const stop = () => stopped || existsSync('.practice/stop-all') || existsSync(`.practice/stop-${name}`) || (!!env.STOP_FILE && existsSync(env.STOP_FILE));
+    const stop = () => stopped || isStopFilePresent(name, [], existsSync, env.STOP_FILE);
     let quotes: LootQuoteSnapshot | undefined;
     if (job.valuation) {
         if (job.valuation.source !== 'native-ge-last-trade') throw Error('unsupported loot valuation');

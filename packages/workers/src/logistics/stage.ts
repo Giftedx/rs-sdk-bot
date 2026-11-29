@@ -22,6 +22,7 @@ import { parseConfigs } from '../../../knowledge/src/config';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { FUND_AMOUNT, FUND_BELOW, FUND_RESERVE } from './trade-helpers';
+import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
 import { leaveRuneStarter } from './walk-helpers';
 
@@ -155,7 +156,7 @@ export function validateOwnedKit(value: unknown): OwnedKit {
 }
 
 export function loadoutStopRequested(actor: string, stop: () => boolean = () => false, exists: (p: string) => boolean = existsSync) {
-    return stop() || exists('.practice/stop-all') || exists(`.practice/stop-${actor}`) || !!process.env.STOP_FILE && exists(process.env.STOP_FILE);
+    return stop() || isStopFilePresent(actor, [], exists);
 }
 
 async function withdrawObservedUnnoted(s: Session, id: number, amount: number) {
@@ -846,7 +847,7 @@ export async function sortNativeBank(s: Session, o: { cap: number; maxMoves: num
     if (!player || player.lifeId === undefined || !equipmentObserved(client)) throw Error('bank sort life/gear unobserved');
     const canon = (rows: readonly { id: number; count: number; slot: number }[]) => JSON.stringify([...rows].sort((a, b) => a.slot - b.slot).map(i => [i.slot, i.id, i.count]));
     const x = player.worldX, z = player.worldZ, plane = player.level, name = player.name?.toLowerCase();
-    const stopped = () => stop() || existsSync('.practice/stop-all') || !!name && existsSync(`.practice/stop-${name}`);
+    const stopped = () => stop() || isStopFilePresent(name);
     const pack = canon(initial.inventory), gear = canon(initial.equipment), xp = JSON.stringify(initial.skills.map(i => i.experience)), life = watchBankSortLife(s, stopped), began = s.tick();
     const unsafe = () => {
         const st = s.sdk.getState();

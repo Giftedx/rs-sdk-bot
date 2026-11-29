@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import type { ItemInfo, LootTables } from './valuation';
 
 // One set of tables for all sessions of a process.
@@ -26,10 +27,15 @@ export const marketValue = (m: { price?: number | null; bid?: number | null; ask
     return Math.floor(Math.min(price, ask ?? Infinity, base === null ? Infinity : base * UNBID_BASE_MULT));
 };
 
-export function fileTables(root = resolve(import.meta.dir, '..', '..', '..', '..')): LootTables {
+const DEFAULT_LOOT_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
+
+export function fileTables(root = DEFAULT_LOOT_ROOT): LootTables {
     const items = new Map<number, ItemInfo>();
     try {
-        for (const i of JSON.parse(readFileSync(join(root, 'knowledge', 'items.json'), 'utf8')) as any[])
+        const rows = root === DEFAULT_LOOT_ROOT
+            ? loadItems()
+            : (JSON.parse(readFileSync(join(root, 'knowledge', 'items.json'), 'utf8')) as { id: number; name?: string; debugname?: string; cost?: number; tradeable?: boolean }[]);
+        for (const i of rows)
             items.set(i.id, { name: i.name ?? '', debugname: i.debugname ?? '', cost: i.cost ?? 0, tradeable: i.tradeable === true });
     } catch { /* no item file: every item is worth 0 */ }
     const byDebug = new Map([...items].map(([id, i]) => [i.debugname, id]));

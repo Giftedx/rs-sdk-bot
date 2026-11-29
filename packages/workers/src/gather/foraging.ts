@@ -1,6 +1,6 @@
 // Consolidated foraging module: flax, wool, feathers, ground spawns, Cooks' Guild grapes, and Taverley crystal chests.
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
@@ -459,10 +459,7 @@ export const featherRunOk = (gained: number, held: number, target: number): bool
 let cachedChickenSpawns: { x: number; z: number; level: number }[] | undefined;
 function chickenSpawns(): { x: number; z: number; level: number }[] {
     if (cachedChickenSpawns) return cachedChickenSpawns;
-    const rows = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/npcs.json'), 'utf8')) as {
-        name: string;
-        spawns?: { x: number; z: number; level: number }[];
-    }[];
+    const rows = loadNpcs();
     const out: { x: number; z: number; level: number }[] = [];
     for (let i = 0; i < rows.length; i++) {
         const n = rows[i]!;
@@ -893,7 +890,7 @@ export async function runCrystalChest(
     const initialLife = pos();
     let ended = false;
     void s.ended.then(() => { ended = true; });
-    const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || existsSync(`.practice/stop-${s.name}`) || s.tick() - start >= cap;
+    const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || isStopFilePresent(s.name) || s.tick() - start >= cap;
     const inv = () => s.sdk.getInventory();
     const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const bankCount = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);

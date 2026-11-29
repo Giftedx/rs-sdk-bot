@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
+import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import type { Tile } from '../world-types';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
@@ -80,7 +81,7 @@ let hunters: Hunter[] | undefined, roamers: Map<number, Roamer> | undefined;
 
 export function loadHunters(): Hunter[] {
     if (hunters) return hunters;
-    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as NpcCatalogRow[];
+    const npcs = loadNpcs();
     const table = npcHunters();
     hunters = [];
     for (const n of npcs) {
@@ -110,7 +111,7 @@ export function loadHunters(): Hunter[] {
 
 export function loadRoamers(): ReadonlyMap<number, Roamer> {
     if (roamers) return roamers;
-    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as NpcCatalogRow[];
+    const npcs = loadNpcs();
     const files = new Map<string, string[]>();
     roamers = new Map();
     for (const n of npcs) {

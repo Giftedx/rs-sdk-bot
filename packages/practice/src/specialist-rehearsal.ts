@@ -138,12 +138,13 @@ export type SupplierDigest = { count: number; source: string | null; configHash:
 export function computeSuppliersDigest(
     specs: readonly { save: unknown; script: string; args?: string[]; env?: Record<string, string> }[],
     rootDir: string,
-    hashClosure: (entries: string[], root: string) => string,
+    hashClosure: (entries: string[], root: string, memo?: Map<string, unknown>) => string,
     resolveEntries: (script: string, args: string[], root: string) => string[],
+    memo?: Map<string, unknown>,
 ): SupplierDigest {
     if (specs.length === 0) return {count: 0, source: null, configHash: null};
     const entries = [...new Set(specs.flatMap(s => resolveEntries(s.script, s.args ?? [], rootDir)))].sort();
-    const source = hashClosure(entries, rootDir);
+    const source = memo !== undefined ? hashClosure(entries, rootDir, memo) : hashClosure(entries, rootDir);
     const normalized = specs.map(s => ({
         script: s.script,
         args: s.args ?? [],

@@ -1,6 +1,6 @@
 // Core PK kit types, content item/cost memoization, base skill presets, and shared gear/supply blocks.
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { itemsById } from '../../../knowledge/src/runtime-catalog';
 import { objPackIds } from '../obj-pack';
 import { levelForXp, xpForLevel } from '../xp-curve';
 import type { FightOptions, Style } from '../pk-types';
@@ -14,10 +14,8 @@ export function itemId(name: string): number {
     return id;
 }
 
-let costs: Map<number, number> | undefined;
 export function costOf(id: number): number {
-    costs ??= new Map((JSON.parse(readFileSync(join(pkKitsRoot, 'knowledge/items.json'), 'utf8')) as { id: number; cost?: number }[]).map(i => [i.id, i.cost ?? 0]));
-    return costs.get(id) ?? 0;
+    return itemsById().get(id)?.cost ?? 0;
 }
 
 // Worn slots (vendor wearpos): 0 hat, 1 cape, 2 amulet, 3 weapon, 4 torso, 5 shield, 7 legs, 9 hands, 10 feet, 12 ring, 13 ammo.

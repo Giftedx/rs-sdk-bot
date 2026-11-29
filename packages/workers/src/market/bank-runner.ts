@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { objPack } from '../../../core/src/obj-pack';
 import {
     bankTravelTolerance,
@@ -64,7 +64,7 @@ export async function runMarketBankProfile(
         const st = s.sdk.getState()?.player;
         return ended || !first || !st || st.isDead || st.lifeId !== initialLife || (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= 0;
     };
-    const stop = () => dead() || requestStop() || existsSync(`.practice/stop-${s.name}`) || existsSync('.practice/stop-all')
+    const stop = () => dead() || requestStop() || isStopFilePresent(s.name)
         || s.tick() - start >= j.cap - j.returnTicks || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hp0;
     const returningStop = () => dead() || s.tick() - start >= j.cap;
     const observedBank = () => {

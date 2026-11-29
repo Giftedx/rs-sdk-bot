@@ -1,4 +1,5 @@
 // Unified WorkerModule implementation and role dispatcher for fleet logistics operations.
+import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Outcome } from '../../../core/src/act';
@@ -364,10 +365,7 @@ function playerTileOrNull(s: Session): WorkerTile | null {
 }
 
 function stopChecker(account: string): () => boolean {
-    const lower = account.toLowerCase();
-    return () => existsSync(join(REPO_ROOT, '.practice', 'stop-all'))
-        || existsSync(join(REPO_ROOT, '.practice', `stop-${account}`))
-        || existsSync(join(REPO_ROOT, '.practice', `stop-${lower}`));
+    return () => isStopFilePresent(account);
 }
 
 export async function runLogisticsRole(
@@ -388,8 +386,7 @@ export async function runLogisticsRole(
         if (/^RESULT (?:ok|fail)\b/.test(line)) lastResultLine = line;
     };
 
-    const isStopped = (name: string) => () =>
-        existsSync(join(REPO_ROOT, '.practice', 'stop-all')) || existsSync(join(REPO_ROOT, '.practice', `stop-${name}`));
+    const isStopped = (name: string) => () => isStopFilePresent(name);
 
     if (role === 'loadout-import') {
         console.log(JSON.stringify(importAioLoadout(args), null, 2));
