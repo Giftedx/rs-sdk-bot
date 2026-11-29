@@ -1,10 +1,10 @@
 import {writeFileSync,copyFileSync,existsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {randomUUID} from 'node:crypto';
-import {startStack,type StackOptions} from '../stack';
+import {type startStack,type StackOptions} from '../stack';
 import {canBind} from '../ports';
 import {rsSdkRoot} from '../paths';
 import {runBotName} from '../prove';
+import {createIsolatedProofStack,proofAccountEnv,proofEndpointsFor,selectProofEndpoints,type IsolatedProofStack,type ProofEndpoints} from '../order-proof-shared';
 import {killTree} from '../../../core/src/proc';
 import {readPracticeSave} from '../fleet-player-save';
 import {questSweepExpectedExit,type CaseRecord,type Save} from './fixtures';
@@ -12,20 +12,11 @@ import {questSweepExpectedExit,type CaseRecord,type Save} from './fixtures';
 const root=resolve(import.meta.dir,'../../../..');
 
 export function questSweepProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
- const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
- if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-  ||new Set(values).size!==4||!/^quest-sweep-[a-z0-9]{20}$/.test(instance))throw Error('owned practice endpoints required');
- const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
- return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-  WEB_MANAGEMENT_PORT:String(ports.management),NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+ return proofEndpointsFor('quest-sweep',ports,instance);
 }
-export type ProofEndpoints=ReturnType<typeof questSweepProofEndpoints>;
+export type {ProofEndpoints};
 export function selectQuestSweepProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
- for(let i=0;i<100;i++){
-  const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-  if(Object.values(ports).every(bind))return questSweepProofEndpoints(ports,'quest-sweep-'+randomUUID().replaceAll('-','').slice(0,20));
- }
- throw Error('owned practice ports unavailable');
+ return selectProofEndpoints('quest-sweep',bind,random);
 }
 export function selectFreshQuestSweepProofName(caseIndex:number,occupied:(name:string)=>boolean=name=>existsSync(join(rsSdkRoot(),'bots',name)),
  candidate:(attempt:number)=>string=()=>runBotName('qsw',caseIndex),maxCandidates=8){
@@ -36,20 +27,14 @@ export function selectFreshQuestSweepProofName(caseIndex:number,occupied:(name:s
  throw Error(`fresh quest-sweep practice account unavailable after ${maxCandidates} candidates`);
 }
 export function questSweepProofAccountEnv(text:string,p:ProofEndpoints){
- const servers=text.match(/^SERVER=.*$/gm)??[],gateways=text.match(/^GATEWAY_URL=.*$/gm)??[];
- if(servers.length!==1||!/^SERVER=localhost(?::8888)?\r?$/.test(servers[0]!)
-  ||gateways.length>1||gateways.some(line=>!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/.test(line)))throw Error('new practice account required');
- const local=text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`);
- return gateways.length?local.replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`):`${local.trimEnd()}\nGATEWAY_URL=${p.gateway}\n`;
+ return proofAccountEnv(text,p,{allowBareLocalhost:true});
 }
-export async function startQuestSweepProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack,tickMs=150){
- const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
- try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs,readyTimeoutMs:60000});}
- finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startQuestSweepProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>,tickMs=150):Promise<IsolatedProofStack>{
+ return createIsolatedProofStack('quest-sweep',{endpoints:p,tickMs,start});
 }
 export function questSweepChildConfiguration(name:string,quest:string,p:ProofEndpoints,inherited:NodeJS.ProcessEnv=process.env){
  return{cmd:['bun','scripts/aio-quester.ts',name,'sweep',quest],cwd:root,windowsHide:true,
-  env:{...inherited,...p.env,GATEWAY_URL:p.gateway,QUEST_SWEEP_OBSERVE_BANK:'',RANDOM_EVENTS:'0',LOOT_WATCH:'0'}};
+  env:{...inherited,...p.env,GATEWAY_URL:p.gateway,QUEST_SWEEP_OBSERVE_BANK:'',RANDOM_EVENTS:'0',LOOT_WATCH:'0'} as Record<string,string|undefined>};
 }
 
 type ProofChild={pid:number;stdout:ReadableStream<Uint8Array>;stderr:ReadableStream<Uint8Array>;exited:Promise<number>};

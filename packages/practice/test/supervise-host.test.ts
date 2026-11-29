@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { classify, keptHostLine, lastResults, superviseHost } from '../src/supervise-host';
+import { classify, deathAccounts, keptHostLine, lastResults, runNonPoolHost, superviseHost } from '../src/supervise-host';
 import { CLAIM_AUTHORITY_PAUSE_MS, HELD_CLAIM_TRIES, lineKeeper } from '../src/supervise';
 
 test('the host keeper holds the last RESULT and LEDGER line of each account and reads the same as the full output', () => {
@@ -579,4 +579,60 @@ test('runHostPool triggers GC hints when heapBytes exceeds softRssBytes even wit
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('keptHostLine captures DEATH at= lines and superviseHost ends non-ok dead accounts without retrying', async () => {
+    expect(keptHostLine('[alpha] DEATH at=3212,3462,0 wild=0 hp=0/10 by=Guard#3 taken=8 hits=3 script=aio-skiller.ts')).toBe('Dalpha');
+    expect(keptHostLine('[alpha]   | DEATH at=3212,3462,0 wild=0')).toBe('Dalpha');
+    expect(deathAccounts('[alpha] DEATH at=3212,3462,0\n[beta] RESULT ok')).toEqual(new Set(['alpha']));
+
+    let calls = 0;
+    const r = await superviseHost(['alpha', 'beta'], {
+        run: async () => {
+            calls++;
+            return { stdout: '[alpha] DEATH at=3212,3462,0\n[alpha] RESULT fail walk failed\n[beta] RESULT ok done=1', exitCode: 1 };
+        },
+        stopped: () => false,
+        pause: async () => {},
+        maxRestarts: 5,
+    });
+    expect(calls).toBe(1);
+    expect(r.ends).toEqual({ alpha: 'died', beta: 'done' });
+});
+
+test('runNonPoolHost attaches a stall watchdog that kills stalled host processes', async () => {
+    let fakeNow = 10_000;
+    const killed: number[] = [];
+    let resolveExit!: (code: number) => void;
+    const res = await runNonPoolHost(
+        { script: 'scripts/noop.ts', active: ['alpha'], hostOpts: [], env: {} },
+        {
+            stallMs: 50,
+            checkMs: 10,
+            now: () => {
+                fakeNow += 30;
+                return fakeNow;
+            },
+            newestStatus: () => 0,
+            kill: async pid => {
+                killed.push(pid);
+                resolveExit(137);
+            },
+            log: () => {},
+            spawn: () => ({
+                pid: 4242,
+                exitCode: null,
+                stdout: new ReadableStream({
+                    start(ctrl) {
+                        ctrl.enqueue(new TextEncoder().encode('[alpha] LEDGER ticks=5\n'));
+                        setTimeout(() => ctrl.close(), 40);
+                    },
+                }),
+                exited: new Promise<number>(r => { resolveExit = r; }),
+            }),
+        },
+    );
+    expect(killed).toEqual([4242]);
+    expect(res.stalled).toBe(true);
+    expect(res.exitCode).toBe(1);
 });

@@ -1,6 +1,6 @@
 // Firemaking line search: scan the level-0 map for west-running rows of tiles where a fire can be lit, then join rows
 // with short turns and rank the chains. Deterministic; reads only vendor data.
-// Usage: bun scripts/measure/fm-line-search.ts [--need 157] [--top 10] [--turn 4] [--json out.json]
+// Usage: bun tools/measure/fm-line-search.ts [--need 157] [--top 10] [--turn 4] [--json out.json]
 //
 // A tile is lightable when skill_firemaking/scripts/firemaking.rs2 ~area_allow_loc_add passes:
 //   - map_locaddunsafe is false: no ACTIVE loc covers the tile (engine ServerOps.ts MAP_LOCADDUNSAFE; LocType.ts
@@ -264,7 +264,7 @@ for (const z of zs) {
 }
 
 // ---- Short walk between the end of one row and the start of the next (BFS on walk flags, at most TURN steps,
-// 8-way steps). MEASURED on practice (scripts/measure/floor-fm-line.ts): with run on and the next op sent when the push
+// 8-way steps). MEASURED on practice (tools/measure/floor-fm-line.ts): with run on and the next op sent when the push
 // shows, a turn of up to 4 steps (2 ticks running) costs 0 ticks; 6 steps (3 ticks) cost 4 ticks (a fresh 3-tick attempt).
 // One step, rsmod rules: a diagonal needs both orthogonal steps open as well.
 const stepOk = (x: number, z: number, dx: number, dz: number) => {

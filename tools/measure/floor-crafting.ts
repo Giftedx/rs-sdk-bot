@@ -1,7 +1,7 @@
 // Crafting 1 -> 99 floor at a bank booth (preset floor_crafting, Draynor bank): chisel on uncut gems (uncut_gem.rs2,
 // no delay), up to 5 per tick, bands from floor-bands.ts CRAFTING. Opal, jade and red topaz can smash
 // (gem.dbrow success_rate), so the preset banks 2 extra of each.
-// Usage: bun scripts/measure/floor-crafting.ts <bot> [perLoad=27] [clear=close|click]
+// Usage: bun tools/measure/floor-crafting.ts <bot> [perLoad=27] [clear=close|click]
 // LADDER=diamond: diamonds from 43 to 99, no dragonstones (planner row craft-diamond, preset floor_crafting_diamond).
 import { openBot, finish } from '../../packages/core/src/bot';
 import { CRAFTING, CRAFTING_DIAMOND, ladder, objId, odds } from './floor-bands';

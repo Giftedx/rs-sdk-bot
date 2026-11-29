@@ -3,7 +3,7 @@
 // tinderbox, so it never banks. A dropped obj shows to other players only after objRevealTicks (100,
 // engine/util/WorldConfig.ts:115) and is gone after ^lootdrop_duration (200, lootdrop.constant:1).
 // Presets: firemaker floor_fmg (tinderbox at the row start), helper <bot>b floor_fmg_helper (logs in the pack).
-// Usage: FLOOR_HELPER=floor_fmg_helper bun scripts/measure/floor-run.ts scripts/measure/floor-fm-ground.ts floor_fmg 1 [x=3099] [z=3249]
+// Usage: FLOOR_HELPER=floor_fmg_helper bun tools/measure/floor-run.ts tools/measure/floor-fm-ground.ts floor_fmg 1 [x=3099] [z=3249]
 // The firemaker's clock starts at its first light; the helper's drop walk and the reveal wait are offline time in a
 // real run (the firemaker logs in after the reveal).
 import { openBot, finish } from '../../packages/core/src/bot';

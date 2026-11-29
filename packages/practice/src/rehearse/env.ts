@@ -25,18 +25,23 @@ export function rehearseLockstep(envVars: Record<string, string | undefined> = p
 export function rehearsalChildEnv(
     baseEnv: Record<string, string | undefined>,
     segEnv: Record<string, string> | undefined,
-    opts: {scored: boolean; role: 'worker' | 'supplier'; supplier?: string},
+    opts: {scored: boolean; role: 'worker' | 'supplier'; supplier?: string; ackFile?: string},
 ): Record<string, string | undefined> {
     const lockstep = rehearseLockstep(baseEnv);
     const out: Record<string, string | undefined> = opts.role === 'supplier'
         ? (opts.scored
-            ? {...baseEnv, ...segEnv, DEMO_OK: '', TICK_RECORD: '0', COORDINATOR_RUN_ID: ''}
+            ? {...baseEnv, ...segEnv, DEMO_OK: '', TICK_RECORD: '0', COORDINATOR_RUN_ID: '', SIM_TICK_MS: String(SPECIALIST_TICK_MS)}
             : {...baseEnv, RANDOM_EVENTS: '0', ...segEnv, DEMO_OK: ''})
         : (opts.scored
-            ? {...baseEnv, ...segEnv, ...(opts.supplier ? {PRACTICE_SUPPLIER: opts.supplier, PRACTICE_TANKS: opts.supplier} : {}), DEMO_OK: '', TICK_RECORD: '1', COORDINATOR_RUN_ID: ''}
+            ? {...baseEnv, ...segEnv, ...(opts.supplier ? {PRACTICE_SUPPLIER: opts.supplier, PRACTICE_TANKS: opts.supplier} : {}), DEMO_OK: '', TICK_RECORD: '1', COORDINATOR_RUN_ID: '', SIM_TICK_MS: String(SPECIALIST_TICK_MS)}
             : {...baseEnv, RANDOM_EVENTS: '0', ...segEnv, ...(opts.supplier ? {PRACTICE_SUPPLIER: opts.supplier, PRACTICE_TANKS: opts.supplier} : {}), DEMO_OK: ''});
-    if (lockstep) out.SIM_LOCKSTEP = '1';
-    else delete out.SIM_LOCKSTEP;
+    if (lockstep) {
+        out.SIM_LOCKSTEP = '1';
+        if (opts.ackFile) out.SIM_ACK_FILE = opts.ackFile;
+    } else {
+        delete out.SIM_LOCKSTEP;
+        delete out.SIM_ACK_FILE;
+    }
     return out;
 }
 
@@ -45,11 +50,13 @@ export function isolatedStackOptions(
     envVars: Record<string, string | undefined> = process.env,
 ): StackOptions {
     const env = scored ? {...ISOLATED_ENGINE_ENV, TRADE_LEDGER_FILE: scored.ledger, GE_ENABLED: 'false', GE_DATABASE: scored.market} : ISOLATED_ENGINE_ENV;
+    const rawSeed = envVars.SIM_SEED;
+    const seed = rawSeed !== undefined ? Number(rawSeed) : (scored ? 1 : undefined);
     return {
         tickMs: scored ? SPECIALIST_TICK_MS : Number(envVars.REHEARSE_TICK_MS ?? 150),
         xpRate: 25,
         gateway: false,
-        ...(rehearseLockstep(envVars) ? {lockstep: {ackMs: 30_000}} : {}),
+        ...(rehearseLockstep(envVars) ? {lockstep: {ackMs: 30_000, ...(seed !== undefined && Number.isFinite(seed) ? {seed} : {})}} : {}),
         ports: {engine: ISOLATED.engine, gateway: ISOLATED.gateway},
         readyTimeoutMs: 300_000,
         enginePreload: {module: resolve(import.meta.dir, '..', 'save-endpoint.ts'), env},

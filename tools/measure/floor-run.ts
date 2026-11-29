@@ -1,21 +1,20 @@
 // Runs one floor script N times on the LOCAL practice server, one bot at a time, each on a fresh account with a
-// preset. Usage: RANDOM_EVENTS=0 bun scripts/measure/floor-run.ts <script> <preset> <runs> [script args...]
+// preset. Usage: RANDOM_EVENTS=0 bun tools/measure/floor-run.ts <script> <preset> <runs> [script args...]
 // Prints each run's START / BAND / FLOOR / CYCLE / NOTE / WARN / RESULT lines.
 // FLOOR_HELPER=<preset> also prepares a helper account <bot>b with that preset (the script logs it in);
 // FLOOR_HELPER2=<preset> a second helper <bot>c.
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { realInProcessDeps, runBotName } from '../../packages/practice/src/prove';
+import { admitStart } from '../../scripts/measure/bench-start-check';
 
-// Shared-machine rule (watchdog): launch only while .practice/monitor.json shows practiceBots < 6 and freeGB >= 5.
+const root = resolve(import.meta.dir, '..', '..');
+
+// Shared admission check (packages/core/src/heavy-admission.ts + scripts/measure/bench-start-check.ts).
 async function waitForRoom(): Promise<void> {
-    const f = join(resolve(import.meta.dir, '..', '..'), '.practice', 'monitor.json');
-    for (;;) {
-        const m = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
-        if (!m || (m.practiceBots < 6 && m.freeGB >= 5)) return;
-        console.log(`NOTE waiting: practiceBots=${m.practiceBots} freeGB=${m.freeGB.toFixed(1)}`);
-        await Bun.sleep(30_000);
-    }
+    const refusal = await admitStart({ root, ports: [], engines: 1 }, 30 * 60_000, {
+        log: l => console.log(`NOTE ${l}`),
+    });
+    if (refusal) throw new Error(refusal);
 }
 
 const [script, preset, runsArg, ...rest] = process.argv.slice(2);

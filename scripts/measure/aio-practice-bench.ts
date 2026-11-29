@@ -31,16 +31,19 @@
 // localhost quirk: in this Windows sandbox `localhost` resolves to ::1 first
 // while the practice engine listens on IPv4 only, so fetch('http://localhost:8888/crc')
 // resets. Bench bots are therefore pinned to 127.0.0.1 after createBot.
-import {readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, statSync, watch} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, watch} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname, join, resolve} from 'node:path';
 import {FREE_FLOOR_GB} from '../../packages/core/src/memory';
-import {simBenchDir, simBotsDir} from '../../packages/core/src/practice-paths';
+import {simBenchDir} from '../../packages/core/src/practice-paths';
+import {killTree} from '../../packages/core/src/proc';
 import {fleet, freeGB, unitsThatFit} from '../../packages/core/src/heavy-admission';
 import {BENCH_CASE_GB, FLEET_STOP_EXIT, LIVE_MAX_ENGINES, START_REFUSED_EXIT, admitStart, fleetStop, liveBotProcs, readFleetFacts} from './bench-start-check';
 import {BUDGET_EXIT, BUDGET_MIN, budgetRefusal, estimateRun, parseAckStats, parseSimStat, readElapsed, readSince, recordElapsed} from './bench-budget';
+import {benchHarnessHash, computeCaseHashWith, resolveCaseEntries, runBenchCase} from './bench-exec';
 import type { BenchCase } from './aio-bench-cases';
+
+export { benchHarnessHash, resolveCaseEntries };
 
 const require = createRequire(import.meta.url);
 const lazy = <T>(id: string): T => require(id) as T;
@@ -186,6 +189,7 @@ if (import.meta.main) {
   if (has('--all')) env.BENCH_ALL = '1';
   if (has('--save-baseline')) env.BENCH_SAVE_BASELINE = '1';
   if (has('--no-keep')) env.BENCH_CACHE = '0';
+  if (has('--warm-reuse')) env.BENCH_WARM_REUSE = '1';
   if (env.RANGED_PROGRESSION_ENTRY) env.BENCH_CACHE = '0';
   if (has('--coverage')) env.BENCH_COVERAGE_ONLY = '1';
   const wallClock = has('--wall-clock') || env.BENCH_LOCKSTEP === '0';
@@ -232,151 +236,27 @@ const TRACE_DIR = process.env.BENCH_TRACE;
 // reads at run time (knowledge/, vendor content) is not in the hash: use BENCH_CACHE=0 after such a change.
 const CACHE = FRESH && LOCKSTEP && process.env.BENCH_CACHE !== '0';
 const CACHE_DIR = '.practice/sim/aio-bench/cache';
+const WARM_REUSE = FRESH && LOCKSTEP && process.env.BENCH_WARM_REUSE === '1';
 
-type FileImportEntry = { sig: string; deps: string[] };
-type FileDigestEntry = { sig: string; bytes: Buffer };
-const fileImportCache = new Map<string, FileImportEntry>();
-const fileDigestCache = new Map<string, FileDigestEntry>();
-const closureMemo = new Map<string, { sigs: [string, string][]; files: string[] }>();
-let harnessHashCache: { sigs: [string, string][]; digest: string } | undefined;
-let patchDigestCache: { sig: string; bytes: Buffer } | undefined;
-
-function statSig(absPath: string): string | null {
-  try {
-    const st = statSync(absPath);
-    return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return null;
-  }
-}
-
-function directImportDeps(absFile: string): string[] {
-  const sig = statSig(absFile);
-  if (!sig) {
-    fileImportCache.delete(absFile);
-    return [];
-  }
-  const cached = fileImportCache.get(absFile);
-  if (cached && cached.sig === sig) return cached.deps;
-  const text = readFileSync(absFile, 'utf8');
-  const bytes = Buffer.from(text, 'utf8');
-  fileDigestCache.set(absFile, { sig, bytes });
-  const deps: string[] = [];
-  const dir = dirname(absFile);
-  for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
-    const base = resolve(dir, m[1]!);
-    for (const candidate of [base, `${base}.ts`, join(base, 'index.ts')]) {
-      if (existsSync(candidate) && !candidate.endsWith(dirname(candidate))) {
-        if (/\.(ts|js|json)$/.test(candidate)) deps.push(candidate);
-        break;
-      }
-    }
-  }
-  fileImportCache.set(absFile, { sig, deps });
-  return deps;
-}
-
-function fileBytes(absFile: string): Buffer {
-  const sig = statSig(absFile) ?? '';
-  const cached = fileDigestCache.get(absFile);
-  if (cached && cached.sig === sig) return cached.bytes;
-  const bytes = readFileSync(absFile);
-  fileDigestCache.set(absFile, { sig, bytes });
-  return bytes;
-}
-
-function importClosure(entry: string, seen = new Set<string>()): Set<string> {
-  const file = resolve(root, entry);
-  if (seen.has(file) || !existsSync(file)) return seen;
-  const cached = closureMemo.get(file);
-  if (cached && cached.sigs.every(([f, s]) => statSig(f) === s)) {
-    for (const f of cached.files) seen.add(f);
-    return seen;
-  }
-  const ownSeen = new Set<string>();
-  const stack = [file];
-  while (stack.length) {
-    const cur = stack.pop()!;
-    if (ownSeen.has(cur) || !existsSync(cur)) continue;
-    ownSeen.add(cur);
-    for (const dep of directImportDeps(cur)) {
-      if (!ownSeen.has(dep)) stack.push(dep);
-    }
-  }
-  const files = [...ownSeen];
-  closureMemo.set(file, { sigs: files.map(f => [f, statSig(f) ?? '']), files });
-  for (const f of files) seen.add(f);
-  return seen;
-}
 // The start check and the run both ask for the hash of a case, so one run computes it once.
 const caseHashes = new Map<string, string>();
-function benchHarnessHash(): string {
-  if (harnessHashCache && harnessHashCache.sigs.every(([f, s]) => statSig(f) === s)) {
-    return harnessHashCache.digest;
-  }
-  const files = [...importClosure(import.meta.path)].sort();
-  const h = createHash('sha256');
-  const sigs: [string, string][] = [];
-  for (const file of files) {
-    sigs.push([file, statSig(file) ?? '']);
-    h.update(file.slice(root.length));
-    h.update(fileBytes(file));
-  }
-  const digest = h.digest('hex');
-  harnessHashCache = { sigs, digest };
-  return digest;
-}
 function caseHash(c: BenchCase): string {
   let hash = caseHashes.get(c.key);
   if (!hash) caseHashes.set(c.key, hash = computeCaseHash(c));
   return hash;
 }
-function resolveWorkerScript(category: string, scriptArgs: readonly string[]): string | undefined {
-  try {
-    if (category === 'skiller') return lazy<typeof import('../aio-skiller')>('../aio-skiller').resolveSkillerStep(scriptArgs[0]!, scriptArgs[1], scriptArgs.slice(2)).script;
-    if (category === 'fighter') return lazy<typeof import('../aio-fighter')>('../aio-fighter').resolveFighterStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    if (category === 'boss') return lazy<typeof import('../aio-boss')>('../aio-boss').resolveBossStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    if (category === 'pvp') return lazy<typeof import('../aio-pvp')>('../aio-pvp').resolvePvpStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    if (category === 'quester') return lazy<typeof import('../aio-quester')>('../aio-quester').resolveQuesterStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    if (category === 'market') return lazy<typeof import('../aio-market')>('../aio-market').resolveMarketStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    if (category === 'logistics') return lazy<typeof import('../aio-logistics')>('../aio-logistics').resolveLogisticsStep(scriptArgs[0]!, scriptArgs.slice(1)).script;
-    return getAioMod().resolveAioStep(category, scriptArgs).script;
-  } catch {
-    return undefined;
-  }
-}
-export function computeCaseHash(c: BenchCase): string {
-  let worker = c.script;
-  const category = /aio-([a-z]+)\.ts$/.exec(c.script)?.[1];
-  if (category && c.scriptArgs.length) {
-    worker = resolveWorkerScript(category, c.scriptArgs) ?? worker;
-  }
-  if (c.script === 'scripts/measure/specialist-bench.ts' && c.scriptArgs[1]) worker = c.scriptArgs[1];
+export function computeCaseHash(c: BenchCase, envOverride?: Readonly<Record<string, string | undefined>>): string {
   const { PRESETS } = getPresetsMod();
   const { BENCH_JOB_FILES } = getBenchCasesMod();
-  const h = createHash('sha256');
-  h.update(JSON.stringify({ seed: SEED, key: c.key, script: c.script, args: c.scriptArgs, preset: c.presetConfig ?? PRESETS[c.preset], runs: RUNS,
-    engineEnv: c.engineEnv, companions: c.companions?.map(k => ({suffix: k.suffix, preset: k.presetConfig ?? PRESETS[k.preset]})),
-    jobFiles: c.jobFiles, sharedJobFiles: BENCH_JOB_FILES, pass: c.pass.toString(), output: c.output?.toString(), timeoutMs: c.timeoutMs ?? TIMEOUT,
-    env: Object.entries(process.env).filter(([k]) => k.startsWith('Q_') || k === 'SIM_BUSY_MS' || SET_KEYS.includes(k)).sort() }));
-  h.update(benchHarnessHash());
-  const patchPath = resolve(root, 'patches/rs-sdk-working.patch');
-  const patchSig = statSig(patchPath) ?? '';
-  if (!patchDigestCache || patchDigestCache.sig !== patchSig) {
-    patchDigestCache = { sig: patchSig, bytes: readFileSync(patchPath) };
-  }
-  h.update(patchDigestCache.bytes);
-  const files = worker === c.script ? [...importClosure(c.script)].sort() : [...new Set([...importClosure(c.script), ...importClosure(worker)])].sort();
-  for (const file of files) { h.update(file.slice(root.length)); h.update(fileBytes(file)); }
-  return h.digest('hex').slice(0, 32);
-}
-
-function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
-  const text = readFileSync(envPath, 'utf8');
-  const next = text
-    .replace(/^SERVER=.*$/gm, `SERVER=127.0.0.1:${enginePort}`)
-    .replace(/^GATEWAY_URL=.*$/gm, 'GATEWAY_URL=ws://127.0.0.1:7780');
-  if (next !== text) writeFileSync(envPath, next);
+  return computeCaseHashWith(c, {
+    seed: SEED,
+    runs: RUNS,
+    timeout: TIMEOUT,
+    setKeys: SET_KEYS,
+    presets: PRESETS,
+    sharedJobFiles: BENCH_JOB_FILES,
+    env: envOverride,
+  });
 }
 
 function benchPlanners() {
@@ -430,7 +310,7 @@ function benchPlanners() {
 
 // The stored baseline: the tick count of each case at one seed, written by --save-baseline. A run prints each case
 // beside it, so a change shows as a tick difference with no file to compare by hand.
-const baselineFile = () => `.practice/aio-bench/baseline-seed${SEED}.json`;
+const baselineFile = () => join(simBenchDir(root), `baseline-seed${SEED}.json`);
 type Row = { case: string; ok: boolean; ledgerTicks: number[]; rivalTicks: number | null; output?: number | null; xp?: number | null; result: string | null };
 function report(rows: Row[]) {
   const baseline: Record<string, { ok: boolean; ticks: number | null; output?: number | null; xp?: number | null }> = existsSync(baselineFile()) ? JSON.parse(readFileSync(baselineFile(), 'utf8')) : {};
@@ -460,12 +340,13 @@ function report(rows: Row[]) {
   if (broke.length) console.log(`BROKEN against baseline: ${broke.join(', ')}`);
   if (process.env.BENCH_SAVE_BASELINE === '1') {
     for (const r of rows) baseline[r.case] = { ok: r.ok, ticks: ticks(r), ...(r.output != null ? { output: r.output } : {}), ...(r.xp != null ? { xp: r.xp } : {}) };
+    mkdirSync(dirname(baselineFile()), { recursive: true });
     writeFileSync(baselineFile(), JSON.stringify(Object.fromEntries(Object.entries(baseline).sort()), null, 1));
     console.log(`baseline saved: ${rows.length} cases in ${baselineFile()}`);
   }
 }
 
-// Where the wall time of a case went, per runCase invocation for AIO_BENCH_TIMING.
+// Where the wall time of a case went, per runBenchCase invocation for AIO_BENCH_TIMING.
 async function runCase(
   c: BenchCase,
   bot: string,
@@ -474,94 +355,8 @@ async function runCase(
   tracker?: ReturnType<typeof import('./bench-stop').runTracker>,
   rivalTicks?: (key: string) => number | undefined,
 ) {
-  const [{ proveInProcess }, { createBot }, { applyPreset, preparePresetDirectory, PRESETS }, { rsSdkRoot }] = await Promise.all([
-    import('../../packages/practice/src/prove'),
-    import('../../packages/practice/src/bots'),
-    import('../../packages/practice/src/presets'),
-    import('../../packages/practice/src/paths'),
-  ]);
-  const t0 = Date.now();
-  const phase = { prepareMs: 0, scriptMs: 0, cleanupMs: 0 };
-  const timed = async <T>(key: keyof typeof phase, work: () => Promise<T>): Promise<T> => { const t = Date.now(); try { return await work(); } finally { phase[key] += Date.now() - t; } };
-  const bulkReady = new Set<string>(), seenMains = new Set<string>();
-  // proveInProcess checks the START line against the named preset's tile, so a case fixture is registered under its own name.
-  const presetName = c.presetConfig ? `bench:${c.key}` : c.preset;
-  if (c.presetConfig) PRESETS[presetName] = c.presetConfig;
-  const r = await proveInProcess(
-    { bot, script: c.script, runs: RUNS, preset: presetName, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? TIMEOUT,
-      ...(c.companions ? { companions: c.companions.map(k => ({ suffix: k.suffix, preset: k.preset })) } : {}) },
-    {
-      prepare: (name, preset) => timed('prepareMs', async () => {
-        // A partner account is `<main><suffix>`; proveInProcess prepares the main account before its companions.
-        const partner = c.companions?.find(k => name.endsWith(k.suffix) && preset === k.preset && seenMains.has(name.slice(0, -k.suffix.length)));
-        if (!partner) seenMains.add(name);
-        const conf = partner ? partner.presetConfig ?? PRESETS[partner.preset] : c.presetConfig ?? PRESETS[preset!];
-        if (!conf) throw new Error(`unknown preset ${preset}`);
-        // A multi-account case: create account folders in parallel and generate every save in one process.
-        const everyConf = [conf, ...(c.companions ?? []).map(k => k.presetConfig ?? PRESETS[k.preset])];
-        // applyPreset writes the varps above 308 itself; a case that sets one keeps the one-account path.
-        const plain = everyConf.every(x => x && !Object.keys(x.varps ?? {}).some(k => Number(k) >= 309));
-        if (!partner && (c.companions?.length ?? 0) >= 2 && plain) {
-          const saveDir = preparePresetDirectory();
-          const all = [{ name, conf }, ...c.companions!.map(k => ({ name: name + k.suffix, conf: k.presetConfig ?? PRESETS[k.preset]! }))]
-            .map(a => ({ ...a, path: join(saveDir, `${a.name.toLowerCase()}.sav`) }));
-          const missing = all.filter(a => !existsSync(join(simBotsDir(root), a.name, 'bot.env')));
-          for (let i = 0; i < missing.length; i += 16) await Promise.all(missing.slice(i, i + 16).map(a => createBot(a.name)));
-          const code = `import { generateSave } from './sdk/test/utils/save-generator.ts';
-for (const a of JSON.parse(await Bun.file(process.env.BULK_FILE).text())) {
-  const path = await generateSave(a.name, a.conf);
-  if (path !== a.path || !await Bun.file(a.path).exists()) throw Error('unexpected preset save path: ' + path);
-}
-console.log('SAVES_DONE');`;
-          const bulk = resolve(simBenchDir(root), `bulk-${name}.json`);
-          mkdirSync(dirname(bulk), { recursive: true });
-          writeFileSync(bulk, JSON.stringify(all));
-          const made = Bun.spawnSync(['bun', '-e', code], { cwd: rsSdkRoot(), env: { ...process.env, BULK_FILE: bulk }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
-          rmSync(bulk, { force: true });
-          if (made.exitCode === 0 && made.stdout.toString().includes('SAVES_DONE')) for (const a of all) bulkReady.add(a.name);
-        }
-        const account = await createBot(name);
-        if (!bulkReady.has(name)) await applyPreset(name, conf);
-        pinLoopbackToIpv4(account.envPath, enginePort);
-      }),
-      run: (script, name, timeoutMs, args = []) => timed('scriptMs', async () => {
-        // A case can name the account of this run, a partner and the save file in its arguments and job files.
-        const fill = (text: string) => text.replaceAll('{bot}', name).replace(/\{bot:(\w+)\}/g, (_all, suffix) => name + suffix)
-          .replaceAll('{save}', `vendor/rs-sdk/server/engine/data/players/main/${name.toLowerCase()}.sav`);
-        for (const [path, value] of Object.entries(c.jobFiles ?? {})) { mkdirSync(dirname(fill(path)), { recursive: true }); writeFileSync(fill(path), fill(JSON.stringify(value, null, 1))); }
-        const proc = Bun.spawn(['bun', resolve(script), name, ...args.map(fill)], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...(ackFile ? { SIM_ACK_FILE: ackFile } : {}) } }); // Bun.spawn does not pass env set at run time unless given
-        // A stop for the fleet between the engine start and this spawn: the worker is ended at once.
-        tracker?.worker(proc);
-        // An AIO dispatcher owns a worker child; a timeout must stop the whole tree or the worker keeps its session.
-        const timer = setTimeout(() => {
-          if (process.platform === 'win32') Bun.spawn(['taskkill', '/PID', String(proc.pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true });
-          else proc.kill();
-        }, timeoutMs);
-        const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-        const exitCode = await proc.exited;
-        tracker?.done(proc);
-        clearTimeout(timer);
-        // The whole output of the last run of each case, for a failure the tail does not explain.
-        mkdirSync(OUTPUT_DIR, { recursive: true });
-        writeFileSync(join(OUTPUT_DIR, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
-        return { stdout: out + err, exitCode };
-      }),
-      cleanup: name => timed('cleanupMs', async () => {
-        rmSync(join(simBotsDir(root), name), { recursive: true, force: true });
-      }),
-    },
-  );
-  const elapsedMs = Date.now() - t0;
-  const ok = r.passes === RUNS;
-  const tail = r.results.map(x => x.tail).join('\n---\n');
-  const ledgerTicks = [...tail.matchAll(/^LEDGER ticks=(\d+)/gm)].map(x => Number(x[1]));
-  const xpGains = [...tail.matchAll(/^LEDGER .*? xpGain=(\d+)/gm)].map(x => Number(x[1]));
-  const result = tail.split(/\r?\n/).filter(l => /^RESULT /.test(l)).at(-1) ?? null;
-  const amount = c.output && result ? Number(c.output.exec(result)?.[1] ?? NaN) : NaN;
-  const row = { case: c.key, ok, passes: r.passes, runs: RUNS, elapsedMs, ledgerTicks, rivalTicks: rivalTicks?.(c.key) ?? null, output: Number.isFinite(amount) ? amount : null, xp: xpGains.at(-1) ?? null, result: result?.slice(0, 400) ?? null };
-  console.log(`AIO_BENCH_RESULT ${JSON.stringify(row)}`);
-  if (!ok) console.log(`--- tail ${c.key} ---\n${tail.slice(-1500)}\n--- end tail ---`);
-  return { row, phase };
+  const { PRESETS } = getPresetsMod();
+  return runBenchCase(c, bot, { enginePort, ackFile, tracker, rivalTicks, runs: RUNS, timeout: TIMEOUT, outputDir: OUTPUT_DIR, presets: PRESETS });
 }
 
 async function main() {
@@ -576,7 +371,7 @@ async function main() {
     import('./aio-bench-cases'),
     import('./fishing-bench-cases'),
   ]);
-  const tracker = runTracker(proc => { if (process.platform === 'win32') Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true }); else proc.kill(); });
+  const tracker = runTracker(proc => { void killTree(proc.pid); });
   const prevRandom = process.env.RANDOM_EVENTS, prevLoot = process.env.LOOT_WATCH, prevDeath = process.env.DEATH_RECOVERY, prevGuard = process.env.VALUE_GUARD, prevFlee = process.env.FLEE_GUARD;
   process.env.RANDOM_EVENTS = '0';
   // A ground-item pickup, a run back after a death, a refused drop or a flight would move a case's ticks: off unless the
@@ -588,12 +383,15 @@ async function main() {
   process.env.FLEE_GUARD = prevFlee === '1' ? '1' : '0';
   process.env.DEMO_OK = '';
 
-  mkdirSync(dirname(OUT), { recursive: true });
-  for (const [path, job] of Object.entries(BENCH_JOB_FILES)) writeFileSync(path, JSON.stringify(job, null, 2));
-
   const coverage = benchCoverage();
   console.log(`AIO_BENCH_COVERAGE ${JSON.stringify(coverage)}`);
   if (process.env.BENCH_COVERAGE_ONLY) return;
+
+  mkdirSync(dirname(OUT), { recursive: true });
+  for (const [path, job] of Object.entries(BENCH_JOB_FILES)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(job, null, 2));
+  }
   if (process.env.BENCH_SKIP_PLANNERS !== '1') benchPlanners();
 
   // BENCH_SMOKE=1 runs the short smoke set. BENCH_ALL=1 also runs the cases marked `known` (they cannot pass today).
@@ -601,11 +399,13 @@ async function main() {
   const cases = [...benchCases(), ...FISHING_BENCH_CASES].filter(c => (!ONLY || ONLY.test(c.key)) && (!smoke || smoke.has(c.key)) && (process.env.BENCH_ALL === '1' || !c.known));
   console.log(`AIO_BENCH start cases=${cases.length} runs=${RUNS} concurrency=${CONCURRENCY} timeoutMs=${TIMEOUT} ${LOCKSTEP ? `lockstep seed=${SEED}` : 'tickMs=150'} xpRate=25`);
   if (LOCKSTEP) process.env.SIM_LOCKSTEP = '1'; // bench bots inherit it and acknowledge each tick
-  // A fresh-engine slot owns ports SLOT_PORT+10k .. +3 and its own market database, beside the shared stack's 8888.
+  // A fresh-engine slot owns ports SLOT_PORT+10k .. +3 (and +4 when warm-reuse preload is enabled) and its own market database.
   const slotPort = (slot: number) => SLOT_PORT + slot * 10, instanceOf = (slot: number) => `aiobench-${slot}`;
-  const start = (label?: string, slot?: number, caseEnv: Record<string, string> = {}) => startStack({ tickMs: Number(process.env.BENCH_TICK_MS ?? 150), xpRate: 25, readyTimeoutMs: 120_000,
+  const saveEndpointPath = resolve(root, 'packages/practice/src/save-endpoint.ts');
+  const start = (label?: string, slot?: number, caseEnv: Record<string, string> = {}, warmSavePort?: number) => startStack({ tickMs: Number(process.env.BENCH_TICK_MS ?? 150), xpRate: 25, readyTimeoutMs: 120_000,
     ...(slot === undefined ? {} : { instance: instanceOf(slot), gateway: false as const, portWaitMs: 10_000, ports: { engine: slotPort(slot), gateway: slotPort(slot) + 1 },
-      engineEnv: { WEB_MANAGEMENT_PORT: String(slotPort(slot) + 2), NODE_PORT: String(slotPort(slot) + 3), GE_DATABASE: `data/market-aiobench-${slot}.sqlite`, ...caseEnv } }),
+      engineEnv: { WEB_MANAGEMENT_PORT: String(slotPort(slot) + 2), NODE_PORT: String(slotPort(slot) + 3), GE_DATABASE: join(simBenchDir(root), 'market', `market-aiobench-${slot}.sqlite`), ...caseEnv },
+      ...(warmSavePort !== undefined ? { enginePreload: { module: saveEndpointPath, env: { PRACTICE_SAVE_PORT: String(warmSavePort) } } } : {}) }),
     // ackMs: the engine waits this long for a bot that holds its tick. A route search holds it up to SIM_ROUTE_MS (180 s).
     ...(LOCKSTEP ? { lockstep: { seed: SEED, anchor: '^aiob', ackMs: 190_000, ...(TRACE_DIR && label ? { traceFile: resolve(TRACE_DIR, `${label.replace(/[^a-z0-9-]/gi, '_')}.trace`), actionFile: resolve(TRACE_DIR, `${label.replace(/[^a-z0-9-]/gi, '_')}.actions`) } : {}) } } : {}) });
   if (TRACE_DIR) mkdirSync(TRACE_DIR, { recursive: true });
@@ -637,6 +437,18 @@ async function main() {
   let stack = FRESH ? null : await start();
 
   const rows: Awaited<ReturnType<typeof runCase>>['row'][] = [];
+  let interrupted = false;
+  const onSignal = (sig: NodeJS.Signals) => {
+    if (interrupted) return;
+    interrupted = true;
+    void (async () => {
+      try { await tracker.stop(); } catch { /* ignore */ }
+      try { await stack?.stop(); } catch { /* ignore */ }
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    })();
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
   // Beside a live fleet the bench reads the free memory each 5 s. Under the floor and the swarm's reserve it ends its
   // workers and engines and exits: the memory goes back to the fleet within one read.
   const watch = setInterval(() => {
@@ -655,6 +467,14 @@ async function main() {
   try {
     let next = 0;
     const worker = async (slot: number) => {
+      let warm: { engine: NonNullable<Awaited<ReturnType<typeof start>>>; envKey: string; savePort: number } | null = null;
+      const releaseWarm = async () => {
+        if (!warm) return;
+        const cur = warm.engine;
+        warm = null;
+        await tracker.release(cur).catch(() => {});
+      };
+      try {
       for (;;) {
         const i = next++;
         const c = cases[i];
@@ -675,8 +495,23 @@ async function main() {
           } else {
             const engineAt = Date.now();
             if (FRESH) {
-              own = await tracker.engine(() => start(c.key, slot, c.engineEnv), () => stopStack(instanceOf(slot)));
-              if (!own) return; // the run stopped for the fleet while this engine started: the engine is ended, no account is made and no worker starts
+              const envKey = JSON.stringify(c.engineEnv ?? {});
+              const canWarm = WARM_REUSE && !TRACE_DIR;
+              if (canWarm && warm && warm.envKey === envKey) {
+                const resetOk = await fetch(`http://127.0.0.1:${warm.savePort}/reset`, { method: 'POST', signal: AbortSignal.timeout(10_000) })
+                  .then(r => r.ok)
+                  .catch(() => false);
+                if (resetOk) own = warm.engine;
+                else await releaseWarm();
+              } else if (warm) {
+                await releaseWarm();
+              }
+              if (!own) {
+                const savePort = canWarm ? slotPort(slot) + 4 : undefined;
+                own = await tracker.engine(() => start(c.key, slot, c.engineEnv, savePort), () => stopStack(instanceOf(slot)));
+                if (!own) return; // the run stopped for the fleet while this engine started: the engine is ended, no account is made and no worker starts
+                if (canWarm && savePort !== undefined) warm = { engine: own, envKey, savePort };
+              }
             }
             if (tracker.stopping) return;
             const engineStartMs = Date.now() - engineAt;
@@ -701,14 +536,22 @@ async function main() {
             rows.push(row);
           }
         }
-        catch (e) { const row = { case: c.key, ok: false, passes: 0, runs: RUNS, elapsedMs: 0, ledgerTicks: [], rivalTicks: null, output: null, xp: null, result: `bench error ${String((e as Error)?.message ?? e).slice(0, 300)}` }; console.log(`AIO_BENCH_RESULT ${JSON.stringify(row)}`); rows.push(row); }
-        if (own) await tracker.release(own);
+        catch (e) { await releaseWarm(); const row = { case: c.key, ok: false, passes: 0, runs: RUNS, elapsedMs: 0, ledgerTicks: [], rivalTicks: null, output: null, xp: null, result: `bench error ${String((e as Error)?.message ?? e).slice(0, 300)}` }; console.log(`AIO_BENCH_RESULT ${JSON.stringify(row)}`); rows.push(row); }
+        if (own && (!warm || own !== warm.engine)) await tracker.release(own);
         writeFileSync(OUT, JSON.stringify({ coverage, concurrency: CONCURRENCY, runs: RUNS, rows }, null, 2));
+      }
+      } finally {
+        await releaseWarm();
       }
     };
     await Promise.all(Array.from({ length: FRESH ? PARALLEL : CONCURRENCY }, (_, slot) => worker(FRESH ? SLOT_BASE + slot : slot)));
   } finally {
+    clearInterval(watch);
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    await tracker.stop();
     await stack?.stop();
+    for (const path of Object.keys(BENCH_JOB_FILES)) rmSync(path, { force: true });
     if (prevRandom === undefined) delete process.env.RANDOM_EVENTS;
     else process.env.RANDOM_EVENTS = prevRandom;
     if (prevLoot === undefined) delete process.env.LOOT_WATCH;

@@ -1,5 +1,5 @@
 // Herblore 3 -> 99 floor at a bank booth (preset floor_herblore, Draynor bank).
-// Usage: bun scripts/measure/floor-herblore.ts <bot> [perLoad=14] [clear=close|click]
+// Usage: bun tools/measure/floor-herblore.ts <bot> [perLoad=14] [clear=close|click]
 // LADDER=drops: the fixed potion mix of the planner row herb-drops (HERB_DROPS, preset floor_herb_drops).
 // Starts at Herblore 3: no supply method gives XP at 1-2 (identify needs 3, unfinished potions give 0 XP), so the
 // account needs Druidic Ritual or another quest first. 3-99: unfinished potion + secondary (brew_potion.rs2, no delay),

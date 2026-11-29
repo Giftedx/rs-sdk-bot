@@ -1,13 +1,14 @@
 // Harness entry only. Import and --verify never start services or log in.
 import {copyFileSync,readFileSync,writeFileSync,mkdirSync,existsSync,openSync,closeSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
-import {startStack,PROOF_TICK_MS,type StackOptions} from './stack';
+import {PROOF_TICK_MS,type startStack,type StackOptions} from './stack';
 import {canBind} from './ports';
 import {createBot} from './bots';
 import {applyPreset,type SaveConfig} from './presets';
 import {runBotName} from './prove';
+import {createIsolatedProofStack,proofAccountEnv,proofEndpointsFor,selectProofEndpoints,type IsolatedProofStack,type ProofEndpoints} from './order-proof-shared';
 import {killTree} from '../../core/src/proc';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
@@ -22,29 +23,16 @@ const serverFiles=[smithing+'scripts/smelting/smelting.rs2',smithing+'configs/sm
 // Delivery takes the practice turn and admits native startup at startupGb; this proof keeps the floor per child.
 export const ADMISSION={floorGb:FREE_FLOOR_GB,startupGb:PRACTICE_STARTUP_GB};
 export function ironProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
- const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
- if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-  ||new Set(values).size!==4||!/^iron-[a-z0-9-]{1,25}$/.test(instance))throw Error('owned practice endpoints required');
- const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
- return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-  WEB_MANAGEMENT_PORT:String(ports.management),NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+ return proofEndpointsFor('iron',ports,instance);
 }
-type ProofEndpoints=ReturnType<typeof ironProofEndpoints>;
 export function selectIronProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
- for(let i=0;i<100;i++){
-  const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-  if(Object.values(ports).every(bind))return ironProofEndpoints(ports,'iron-'+randomUUID().replaceAll('-','').slice(0,20));
- }
- throw Error('owned practice ports unavailable');
+ return selectProofEndpoints('iron',bind,random);
 }
 export function ironProofAccountEnv(text:string,p:ProofEndpoints){
- if(!/^SERVER=localhost:8888\r?$/m.test(text)||!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/m.test(text))throw Error('new practice account required');
- return text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`);
+ return proofAccountEnv(text,p);
 }
-export async function startIronProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack){
- const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
- try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs:PROOF_TICK_MS,xpRate:25,readyTimeoutMs:60000});}
- finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startIronProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>):Promise<IsolatedProofStack>{
+ return createIsolatedProofStack('iron',{endpoints:p,tickMs:PROOF_TICK_MS,xpRate:25,start});
 }
 const source=()=>({runtime:workerSourceRevision(),files:Object.fromEntries([...owned,...serverFiles].map(p=>[p,createHash('sha256').update(readFileSync(join(root,p))).digest('hex')]))});
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -138,7 +126,7 @@ const CASES:Record<Case,{preset:SaveConfig;cap:string;env:Record<string,string>;
 export function childConfiguration(name:string,id:Case,inherited:NodeJS.ProcessEnv=process.env,endpoints?:ProofEndpoints){
  const c=CASES[id];
  return{cmd:['bun','scripts/aio-skiller.ts',name,'artisan','smithing','smelt',c.cap,'iron'],cwd:root,windowsHide:true,
-  env:{...inherited,...endpoints?.env,...(endpoints?{GATEWAY_URL:endpoints.gateway}:{}),DEMO_OK:'',RANDOM_EVENTS:'0',...c.env}};
+  env:{...inherited,...endpoints?.env,...(endpoints?{GATEWAY_URL:endpoints.gateway}:{}),DEMO_OK:'',RANDOM_EVENTS:'0',...c.env} as Record<string,string|undefined>};
 }
 async function run(directory:string){
  if(!existsSync(join(root,'.practice/delivery-native.lock')))throw Error('practice turn required: run through delivery');
@@ -147,7 +135,7 @@ async function run(directory:string){
  // Exclusive delivery folder: do not overwrite previous before/ snapshots.
  if(existsSync(join(directory,'native.json'))||cases.some(id=>existsSync(join(directory,id))))throw Error('iron proof directory already used');
  const lock=join(root,'.practice/delivery-practice.lock'),fd=openSync(lock,'wx');writeFileSync(fd,JSON.stringify({pid:process.pid,directory,task:'iron-progress-order'}));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   const pin=source(),receipts=[],endpoints=selectIronProofEndpoints();
   stack=await startIronProofStack(endpoints);
@@ -156,7 +144,7 @@ async function run(directory:string){
    const dir=join(directory,id);mkdirSync(dir);
    const name=runBotName('knobiron',index+1),botDir=join(root,'vendor/rs-sdk/bots',name);
    if(existsSync(botDir))throw Error('isolated practice identity already exists');
-   const account=await createBot(name);
+   const account=await createBot(name);stack.trackAccount(name);
    writeFileSync(account.envPath,ironProofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
    const c=CASES[id],path=await applyPreset(name,c.preset);copyFileSync(path,join(dir,'before.sav'));
    const child=Bun.spawn({...childConfiguration(name,id,process.env,endpoints),windowsHide:true,stdout:Bun.file(join(dir,'worker.log')),stderr:Bun.file(join(dir,'worker.err'))});

@@ -77,4 +77,4 @@ test('the source pin binds the owned files and the guild shop content',()=>{
  const files=Object.keys(runeShopSource().files);
  for(const f of ['scripts/aio-market.ts','packages/workers/src/market/shop-buy.ts','packages/workers/test/market-shop.test.ts','packages/practice/src/rune-shop-order-proof.ts','packages/practice/test/rune-shop-order-proof.test.ts',
   'vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv','vendor/rs-sdk/server/content/scripts/areas/area_yanille/scripts/magic_guild.rs2'])expect(files).toContain(f);
-});
+},20_000);

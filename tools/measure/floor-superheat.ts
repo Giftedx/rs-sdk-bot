@@ -2,7 +2,7 @@
 // superheat.rs2: 53 Magic XP per cast, gold bar 22.5 Smithing XP x 2.5 with goldsmith gauntlets worn, then
 // p_delay(1), so the next cast is accepted 3 ticks later. Gold needs Smithing 40 (smelting.struct:63), so the
 // preset starts at Smithing 40 and Magic 43.
-// Usage: bun scripts/measure/floor-superheat.ts <bot> [mode=burst|every|three] [maxCasts=0]
+// Usage: bun tools/measure/floor-superheat.ts <bot> [mode=burst|every|three] [maxCasts=0]
 //   burst: 3 cast inputs per tick on 3 different ores (the first is taken; the delay drops the rest).
 // Runes (nature, fire) stay in the pack as stacks; 26 gold ores per bank trip.
 import { openBot, finish } from '../../packages/core/src/bot';

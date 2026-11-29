@@ -81,10 +81,26 @@ test('owned GE endpoints propagate through starts, account config and child guar
  expect(assertGeProofAccount(configured,p.env)).toBe(p.server);
  const starts:unknown[]=[];
  const start=async(opts:any)=>{starts.push({opts,env:{AGENT_PORT:process.env.AGENT_PORT,GATEWAY_URL:process.env.GATEWAY_URL,GE_DATABASE:process.env.GE_DATABASE}});return{logs:{engine:'',gateway:''},stop:async()=>{}};};
- const old=process.env.GE_DATABASE;
+ const oldEnv={AGENT_PORT:process.env.AGENT_PORT,GATEWAY_URL:process.env.GATEWAY_URL,GE_DATABASE:process.env.GE_DATABASE};
  await startGeProofStack(p,start);await startGeProofStack(p,start);
- expect(starts).toEqual(Array.from({length:2},()=>({opts:{ports:p.ports,instance:'ge-test',tickMs:150,readyTimeoutMs:60000},env:{AGENT_PORT:'27780',GATEWAY_URL:'http://127.0.0.1:27780',GE_DATABASE:p.env.GE_DATABASE}})));
- expect(process.env.GE_DATABASE).toBe(old);
+ expect(starts).toEqual(Array.from({length:2},()=>({
+  opts:{
+   ports:{engine:p.ports.engine,gateway:p.ports.gateway},
+   instance:'ge-test',
+   tickMs:150,
+   readyTimeoutMs:60000,
+   gateway:false,
+   engineEnv:{
+    WEB_MANAGEMENT_PORT:p.env.WEB_MANAGEMENT_PORT,
+    NODE_PORT:p.env.NODE_PORT,
+    GE_DATABASE:p.env.GE_DATABASE,
+    BUILD_LIVE_RELOAD:'false',
+    BUILD_STARTUP:'false',
+   },
+  },
+  env:oldEnv,
+ })));
+ expect(process.env.GE_DATABASE).toBe(oldEnv.GE_DATABASE);
  expect(()=>assertGeProofAccount(configured.replace(p.server,'rs-sdk-demo.fly.dev'),p.env)).toThrow('owned practice');
  expect(()=>assertGeProofAccount(configured.replace(p.server,'localhost:8888'),p.env)).toThrow('owned practice');
  expect(()=>assertGeProofAccount(configured,{...p.env,GE_PROOF_ENGINE:'https://example.com'})).toThrow();
@@ -95,8 +111,9 @@ test('owned management port propagates on initial start and stopped-stack restar
  const p=geProofEndpoints({engine:28888,gateway:27780,management:28898,tcp:28899},'ge-management');
  const previous=process.env.WEB_MANAGEMENT_PORT,events:string[]=[];
  process.env.WEB_MANAGEMENT_PORT='8898';
- const start=async()=>{
-  events.push(`start:${process.env.WEB_MANAGEMENT_PORT}`);
+ const start=async(opts:any)=>{
+  events.push(`start:${opts.engineEnv?.WEB_MANAGEMENT_PORT}`);
+  expect(process.env.WEB_MANAGEMENT_PORT).toBe('8898');
   return{logs:{engine:'',gateway:''},stop:async()=>{events.push('stop');}};
  };
  try{
@@ -119,8 +136,9 @@ test('owned TCP selection rejects an occupied fourth port and propagates NODE_PO
  expect(p.ports).toEqual({engine:20200,gateway:20201,management:20202,tcp:20203});
  const previous=process.env.NODE_PORT,events:string[]=[];
  process.env.NODE_PORT='43594';
- const start=async()=>{
-  events.push(`start:${process.env.NODE_PORT}`);
+ const start=async(opts:any)=>{
+  events.push(`start:${opts.engineEnv?.NODE_PORT}`);
+  expect(process.env.NODE_PORT).toBe('43594');
   return{logs:{engine:'',gateway:''},stop:async()=>{events.push('stop');}};
  };
  try{

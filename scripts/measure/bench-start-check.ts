@@ -165,17 +165,55 @@ export function parseProcs(text: string): Proc[] | null {
     }
     return out;
 }
+export function parsePosixEtimeMs(etime: string): number {
+    const trimmed = etime.trim();
+    const dash = trimmed.indexOf('-');
+    const days = dash >= 0 ? Number(trimmed.slice(0, dash)) : 0;
+    const hms = (dash >= 0 ? trimmed.slice(dash + 1) : trimmed).split(':').map(Number);
+    if (!Number.isFinite(days) || hms.some(n => !Number.isFinite(n)) || hms.length < 2 || hms.length > 3) return 0;
+    const [h, m, s] = hms.length === 3 ? [hms[0]!, hms[1]!, hms[2]!] : [0, hms[0]!, hms[1]!];
+    return (((days * 24 + h) * 60 + m) * 60 + s) * 1000;
+}
+
+export function parsePosixPs(text: string, nowMs = Date.now()): Proc[] | null {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const out: Proc[] = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+        const m = /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(\S+)\s*(.*)$/.exec(line);
+        if (!m) continue;
+        const pid = Number(m[1]), ppid = Number(m[2]);
+        if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid)) continue;
+        const elapsedMs = parsePosixEtimeMs(m[3]!);
+        const name = m[4]!.split('/').pop() ?? m[4]!;
+        out.push({ pid, ppid, name, startedAt: Math.max(0, nowMs - elapsedMs), commandLine: m[5]!.trim() });
+    }
+    return out;
+}
+
 const PROC_QUERY = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate,CommandLine | ForEach-Object { $at = 0; if ($_.CreationDate) { $at = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }; '{0}|{1}|{2}|{3}|{4}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $at, $_.CommandLine }; 'read'";
-// One read of the process table of Windows (about 1 s: one PowerShell start). null on another system, or when the
-// read fails or takes more than 10 s.
+// One read of the process table (PowerShell CIM on Windows, POSIX `ps` on Linux/macOS). null when unavailable or hung > 10 s.
 export async function readProcs(): Promise<Proc[] | null> {
-    if (process.platform !== 'win32') return null;
-    try {
-        const child = Bun.spawn(['powershell', '-NoProfile', '-NonInteractive', '-Command', PROC_QUERY], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
-        const hung = setTimeout(() => child.kill(), 10_000);
-        const text = await new Response(child.stdout).text().finally(() => clearTimeout(hung));
-        return (await child.exited) === 0 ? parseProcs(text) : null;
-    } catch { return null; }
+    if (process.platform === 'win32') {
+        try {
+            const child = Bun.spawn(['powershell', '-NoProfile', '-NonInteractive', '-Command', PROC_QUERY], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+            const hung = setTimeout(() => child.kill(), 10_000);
+            const text = await new Response(child.stdout).text().finally(() => clearTimeout(hung));
+            return (await child.exited) === 0 ? parseProcs(text) : null;
+        } catch { return null; }
+    }
+    for (const args of [
+        ['ps', '-ww', '-eo', 'pid=,ppid=,etime=,comm=,args='],
+        ['ps', '-eo', 'pid=,ppid=,etime=,comm=,args='],
+    ]) {
+        try {
+            const child = Bun.spawn(args, { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+            const hung = setTimeout(() => child.kill(), 10_000);
+            const text = await new Response(child.stdout).text().finally(() => clearTimeout(hung));
+            if ((await child.exited) === 0) return parsePosixPs(text);
+        } catch { /* try next ps form */ }
+    }
+    return null;
 }
 
 export type StartPlan = { root: string; ports: readonly number[]; engines: number };
@@ -195,7 +233,7 @@ export async function admitStart(plan: StartPlan, waitMs = 0, deps: { read?: (pl
         // memoryOnly (--force): the check for another job and for the ports is off; the memory rule beside a live fleet stays.
         const facts = await read(plan), problems = deps.memoryOnly ? (facts.fleet ? memoryProblems(facts) : []) : startProblems(facts);
         deps.seen?.(facts);
-        if (!facts.procs && !said && process.platform === 'win32') log('bench: the process list was not read, so the check for another heavy job did not run');
+        if (!facts.procs && !said) log('bench: the process list was not read, so the check for another heavy job did not run');
         if (!problems.length) return null;
         const left = deadline - now();
         if (left <= 0) return refusalLine(problems);

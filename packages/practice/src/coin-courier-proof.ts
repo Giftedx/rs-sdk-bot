@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, writeFileSync, copyFileSync, openSync, closeSync, unlinkSync,statSync,mkdirSync,lstatSync,readdirSync,symlinkSync,cpSync,rmSync } from 'node:fs';
 import { join, resolve,basename } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { freemem,tmpdir } from 'node:os';
 import { applyPreset } from './presets';
 import { runBotName } from './prove';
-import { startStack, PROOF_TICK_MS, type StackOptions } from './stack';
+import { PROOF_TICK_MS, type Stack, type startStack, type StackOptions } from './stack';
 import { canBind } from './ports';
 import { deliveryLockDir, practiceDir, rsSdkRoot } from './paths';
+import { createIsolatedProofStack, proofAccountEnv, proofEndpointsFor, selectProofEndpoints, type IsolatedProofStack, type ProofEndpoints } from './order-proof-shared';
 import { killTree } from '../../core/src/proc';
 import { simBotsDir } from '../../core/src/practice-paths';
 import { FREE_FLOOR_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
@@ -90,34 +91,21 @@ const unchangedRefusal = (before:Save,after:Save) => JSON.stringify(before.inven
     && JSON.stringify(before.skills)===JSON.stringify(after.skills);
 
 export function coinProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
-    const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
-    if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-        ||new Set(values).size!==4||!/^coin-[a-z0-9-]{1,25}$/.test(instance))throw Error('owned practice endpoints required');
-    const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
-    return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-        WEB_MANAGEMENT_PORT:String(ports.management),ENGINE_MANAGEMENT_URL:`http://127.0.0.1:${ports.management}`,NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+    return proofEndpointsFor('coin',ports,instance,{includeManagementUrl:true});
 }
-type ProofEndpoints=ReturnType<typeof coinProofEndpoints>;
 export function selectCoinProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
-    for(let i=0;i<100;i++){
-        const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-        if(Object.values(ports).every(bind))return coinProofEndpoints(ports,'coin-'+randomUUID().replaceAll('-','').slice(0,20));
-    }
-    throw Error('owned practice ports unavailable');
+    return selectProofEndpoints('coin',bind,random,{includeManagementUrl:true});
 }
 export function coinProofAccountEnv(text:string,p:ProofEndpoints){
-    if(!/^SERVER=localhost:8888\r?$/m.test(text)||!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/m.test(text))throw Error('new practice account required');
-    return text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`);
+    return proofAccountEnv(text,p);
 }
-export async function startCoinProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack){
-    const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
-    try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs:PROOF_TICK_MS,xpRate:25,readyTimeoutMs:60000});}
-    finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startCoinProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>):Promise<Stack>{
+    return createIsolatedProofStack('coin',{endpoints:p,tickMs:PROOF_TICK_MS,xpRate:25,includeManagementUrl:true,start});
 }
 export function coinChildConfiguration(args:string[],env:Record<string,string>,p:ProofEndpoints,inherited:NodeJS.ProcessEnv=process.env,workerRoot=root){
     return{cmd:['bun',...args],cwd:workerRoot,windowsHide:true,
         env:{...inherited,...env,...p.env,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0',
-            FLEET_SIDE:'local',FLEET_DIR:join(workerRoot,'fleet'),SWARM_PLAN:join(workerRoot,'swarm.json'),CLOUD_WATCH_ID:'',FLEET_VAULT_KEY:'',FLEET_SEED:'',COORDINATOR_RUN_ID:'',STANDING:'0',SWARM_LEASE_HOLDER:'',WORKER_RELEASE:'',BOT_GOAL:'practice coin courier'}};
+            FLEET_SIDE:'local',FLEET_DIR:join(workerRoot,'fleet'),SWARM_PLAN:join(workerRoot,'swarm.json'),CLOUD_WATCH_ID:'',FLEET_VAULT_KEY:'',FLEET_SEED:'',COORDINATOR_RUN_ID:'',STANDING:'0',SWARM_LEASE_HOLDER:'',WORKER_RELEASE:'',BOT_GOAL:'practice coin courier'} as Record<string,string|undefined>};
 }
 type RegistrationDeps={
     readEnv?:(path:string)=>string;
@@ -195,7 +183,7 @@ async function run(directory: string) {
     const endpoints = selectCoinProofEndpoints();
     const lock = join(deliveryLockDir(), 'delivery-practice.lock'), fd = openSync(lock, 'wx');
     writeFileSync(fd, JSON.stringify({ pid: process.pid, task: 'coin-courier', directory }));
-    let stack: Awaited<ReturnType<typeof startStack>> | undefined;
+    let stack: IsolatedProofStack | undefined;
     let workerRoot='';const revision=source();
     const command = async (args: string[], label: string, env: Record<string, string> = {}) => {
         if(!workerRoot||coinProofSource(workerRoot)!==revision)throw Error('coin proof worker source changed');
@@ -207,8 +195,9 @@ async function run(directory: string) {
     try {
         workerRoot=prepareCoinProofRoot(root,tmpdir());
         const amount = 45000,reserve=5000, names = [runBotName('cgive', 1), runBotName('ctake', 1)], saves: string[] = [];
-        stack = await startCoinProofStack(endpoints);
+        stack = await createIsolatedProofStack('coin',{endpoints,tickMs:PROOF_TICK_MS,xpRate:25,includeManagementUrl:true});
         for (const [i, name] of names.entries()) {
+            stack.trackAccount(name);
             if (existsSync(join(simBotsDir(workerRoot), name)) || existsSync(join(rsSdkRoot(), 'bots', name))) throw Error('practice name already exists');
             const create=['--eval',`import {readFileSync,writeFileSync} from 'node:fs';
 import {createBot} from './packages/practice/src/bots';

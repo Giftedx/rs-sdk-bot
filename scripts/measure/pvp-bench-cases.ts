@@ -1,0 +1,793 @@
+// PvP bench cases and fixtures (spar, gang, army, team, roam, hunt, escort, squad).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SaveConfig } from '../../packages/practice/src/presets';
+import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
+import { KITS } from '../pk-kits';
+import type { BenchCase } from './bench-case-types';
+import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
+import { run1Fidelity } from './pk-gang-run1';
+
+const armyEnv = () => [
+  'ARMY_PROFILE', 'ARMY_OPTS', 'OPEN_TOGETHER', 'VOLLEY', 'VOLLEY_TICKS', 'FREEZE_STAGGER', 'FREEZE_SHARE',
+  'BURST_HOLD', 'OPEN_FREEZE', 'OPEN_RANGE', 'OPEN_TICKS', 'LEADER_SPEC', 'STUN_SHARE', 'LEADER_CAP',
+  'TARGET_PROFILE', 'TARGET_OPTS', 'TARGET_SIGHT', 'TARGET_SIGHT_DELAY', 'ARMY_TRACE', 'FOLLOW_TARGET',
+  'PACE', 'OPEN_ON_RUN',
+].flatMap(k => (process.env[k] ? [`${k}=${process.env[k]}`] : []));
+
+const wearKit = (cfg: SaveConfig, kit?: string): SaveConfig =>
+  (kit ? { ...cfg, equipment: kitItems(kit).equipment, varps: { ...cfg.varps, ...kitVarps(kit) } } : cfg);
+
+export const sparFixture = (
+  x: number,
+  z = 3555,
+  o: { food?: number; glory?: boolean; teleport?: boolean; potions?: boolean; god?: boolean; noDragonSlayer?: boolean } = {},
+): SaveConfig => ({
+  position: { x, z, level: 0 },
+  skills: { Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic: 99, Prayer: 99, Hitpoints: 99 },
+  varps: o.god ? { 147: 6, 176: 10, 300: 1000, 267: 8, 270: 99 } : o.noDragonSlayer ? { 147: 6, 300: 1000 } : { 147: 6, 176: 10, 300: 1000 },
+  equipment: [[1163, 0], [o.god ? 2414 : 1052, 1], [1712, 2], [1231, 3], [1127, 4], [1201, 5], [1079, 7], [2577, 10], [892, 13]]
+    .map(([id, slot]) => ({ id: id!, count: id === 892 ? 300 : 1, slot: slot! })),
+  inventory: [
+    { id: o.god ? 2417 : 1401, count: 1 },
+    ...(o.god ? [{ id: 554, count: 400 }] : []),
+    { id: 861, count: 1 }, { id: 556, count: 500 }, { id: 565, count: 100 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 },
+    { id: 2434, count: 1 }, { id: 2434, count: 1 },
+    ...(o.glory ? [{ id: 1712, count: 1 }] : []),
+    ...(o.teleport ? [{ id: 563, count: 2 }, { id: 554, count: 2 }] : []),
+    ...(o.potions || o.god ? [{ id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] : []),
+    ...Array.from({ length: o.food ?? (o.god ? 14 : o.potions ? 15 : 18) }, () => ({ id: 385, count: 1 })),
+  ],
+});
+
+export const LEAGUE: readonly { kit: string; profile: string }[] = [
+  { kit: 'tribrid-pots', profile: 'base' },
+  { kit: 'tribrid-pots', profile: 'reader' },
+  { kit: 'tribrid-lean', profile: 'reader-mix' },
+  { kit: 'melee', profile: 'base' },
+  { kit: 'hybrid', profile: 'base' },
+  { kit: 'ranger', profile: 'base' },
+  { kit: 'mage', profile: 'base' },
+  { kit: 'tribrid-food', profile: 'spec-mid' },
+];
+
+export const BUILD_BRACKETS: Readonly<Record<string, readonly string[]>> = {
+  pure: ['pure-dds', 'pure-dds-msb', 'pure-r2h', 'pure-hally', 'pure-ranger', 'pure-mage', 'pure-tribrid', 'pure-pray'],
+  def: ['rune-pure', 'zerker', 'dragon', 'range-tank', 'mage-tank', 'pure-pray', 'pure-ranger', 'pure-dds-msb'],
+};
+
+export const BUILD_CASE_PAIRS = 14;
+
+const buildPairs = (
+  brackets: Readonly<Record<string, readonly string[]>>,
+  known: ReadonlySet<string> = new Set(),
+): readonly (readonly [string, string])[] => {
+  const bulk = (kit: string) => { const s = kitSkills(kit); return s.Defence! + s.Hitpoints! + 4 * KITS[kit]!.food; };
+  const pairs = new Map<string, [string, string]>();
+  for (const kits of Object.values(brackets)) {
+    kits.forEach((a, i) => kits.slice(i + 1).forEach(b => {
+      const key = [a, b].sort().join(':');
+      if (!known.has(key)) pairs.set(key, [a, b]);
+    }));
+  }
+  return [...pairs.values()]
+    .sort((x, y) => bulk(x[0]) + bulk(x[1]) - bulk(y[0]) - bulk(y[1]) || x.join().localeCompare(y.join()))
+    .map((pair, i) => (i % 2 ? [pair[1], pair[0]] as const : pair));
+};
+
+export const BUILD_PAIRS = buildPairs(BUILD_BRACKETS);
+
+export const BUILD_BRACKETS_2: Readonly<Record<string, readonly string[]>> = {
+  pure: ['pure-scim', 'pure-dlong', 'pure-knives', 'pure-pray31', 'pure-god', 'pure-pray', 'pure-dds-msb', 'pure-ranger'],
+  def: ['addy-pure', 'def50', 'tank-range', 'pure-max', 'dragon', 'zerker', 'rune-pure', 'pure-pray'],
+  low: ['baby-pure', 'low-ranger', 'low-mage', 'low-addy'],
+  top: ['tank-range', 'dragon', 'tribrid-pots', 'tribrid'],
+};
+
+export const BUILD_PAIRS_2 = buildPairs(BUILD_BRACKETS_2, new Set(BUILD_PAIRS.map(p => [...p].sort().join(':'))));
+
+export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
+  position: { x, z, level: 0 },
+  skills: kitSkills(kit),
+  varps: kitVarps(kit),
+  ...kitItems(kit),
+});
+
+export const GANG_EDGE = { x: 3087, z: 3522 };
+const EDGE_BANK = [{ id: 385, count: 200 }, { id: 2436, count: 8 }, { id: 2440, count: 8 }, { id: 2444, count: 8 }, { id: 2442, count: 8 }, { id: 2448, count: 8 }, { id: 886, count: 2000 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 163, count: 8 }, { id: 175, count: 8 }];
+const EDGE_BANK_SNARE = [...EDGE_BANK, { id: 557, count: 500 }, { id: 555, count: 500 }, { id: 561, count: 400 }];
+const EDGE_BANK_TRIBRID = [...EDGE_BANK_SNARE, { id: 892, count: 2000 }, { id: 893, count: 2000 }, { id: 3144, count: 100 }, { id: 2434, count: 20 }, { id: 2436, count: 20 }, { id: 2440, count: 20 }, { id: 2442, count: 20 }, { id: 2444, count: 20 }, { id: 2448, count: 20 }, { id: 1712, count: 4 }, { id: 2550, count: 10 }, { id: 565, count: 400 }, { id: 554, count: 1000 }];
+const EDGE_BANK_NOSPARE_ARROWS = EDGE_BANK_TRIBRID.filter(r => r.id !== 886 && r.id !== 892 && r.id !== 893);
+const GANG_BANK = [{ id: 385, count: 200 }];
+export const GANKER_POST = { x: 3078, z: 3640 };
+export const GANG_STACK = { x: 3135, z: 3602 };
+
+export const killReceiptsMatch = (s: string) => {
+  const m = s.match(/^RESULT .*\bkills=(\d+) killReceipts=(\d+) receiptDomain=(\w+)/m);
+  return !!m && m[1] === m[2] && m[3] === (m[1] === '0' ? 'none' : 'practice');
+};
+
+type Run1 = { members: { name: string; wear: { id: number; count: number; slot: number }[]; pack: { id: number; count: number }[] }[] };
+
+const ESCORT_WALKER: SaveConfig = {
+  position: { x: 2619, z: 3332, level: 0 },
+  skills: { Attack: 70, Strength: 99, Defence: 60, Hitpoints: 99, Prayer: 52 },
+  inventory: [],
+  equipment: [{ id: 1333, count: 1, slot: 3 }],
+  bank: [],
+};
+
+export const escortPass = (s: string) => {
+  const line = s.match(/^RESULT .*$/gm)?.at(-1) ?? '';
+  return /^RESULT ok escort gate=open /.test(line) && / walkerHits=0 /.test(line) && / walkerDied=false /.test(line) && / squadDied=0 /.test(line)
+    && /ESCORT clear after \d+ ticks/.test(s);
+};
+
+const SHARK = 385, LOBSTER = 379, MAGIC_SHORTBOW = 861, IRON_ARROW = 884, ANTIPOISON_3 = 175;
+const withPack = (c: BenchCase, n: number, change: (cfg: SaveConfig) => SaveConfig, members = n): BenchCase => ({
+  ...c,
+  presetConfig: change(c.presetConfig!),
+  companions: c.companions!.map((comp, i) => (i < Math.min(n, members) - 1 ? { ...comp, presetConfig: change(comp.presetConfig!) } : comp)),
+});
+const lobsters = (cfg: SaveConfig): SaveConfig => ({ ...cfg, inventory: cfg.inventory!.map(i => (i.id === SHARK ? { ...i, id: LOBSTER } : i)) });
+const noBow = (cfg: SaveConfig): SaveConfig => ({
+  ...cfg,
+  inventory: cfg.inventory!.map(i => (i.id === MAGIC_SHORTBOW ? { id: SHARK, count: 1 } : i)),
+  equipment: cfg.equipment?.filter(e => e.id !== IRON_ARROW),
+});
+const withPackFrom = (c: BenchCase, n: number, change: (cfg: SaveConfig) => SaveConfig, from: number): BenchCase => ({
+  ...c,
+  presetConfig: from <= 0 ? change(c.presetConfig!) : c.presetConfig,
+  companions: c.companions!.map((comp, i) => (i < n - 1 && i + 1 >= from ? { ...comp, presetConfig: change(comp.presetConfig!) } : comp)),
+});
+const noAntipoison = (cfg: SaveConfig): SaveConfig => ({ ...cfg, inventory: cfg.inventory!.filter(i => i.id !== ANTIPOISON_3) });
+const foodForAntipoison = (cfg: SaveConfig): SaveConfig => {
+  const inv = cfg.inventory!.filter(i => i.id !== ANTIPOISON_3);
+  return { ...cfg, inventory: [...inv, ...Array.from({ length: Math.max(0, Math.min(4, 28 - inv.length)) }, () => ({ id: SHARK, count: 1 }))] };
+};
+
+export const bait3Plus1Fixture = (x: number, z: number): SaveConfig => ({
+  position: { x, z, level: 0 },
+  skills: kitSkills('tribrid-snare-dhide'),
+  varps: { 147: 6, 172: 1, 300: 1000, 314: 80 },
+  equipment: [
+    { id: 2412, count: 1, slot: 1 },
+    { id: 1727, count: 1, slot: 2 },
+    { id: 1231, count: 1, slot: 3 },
+    { id: 2503, count: 1, slot: 4 },
+    { id: 2497, count: 1, slot: 7 },
+    { id: 1495, count: 1, slot: 9 },
+    { id: 3105, count: 1, slot: 10 },
+    { id: 2550, count: 1, slot: 12 },
+    { id: 892, count: 300, slot: 13 },
+  ],
+  inventory: [
+    { id: 861, count: 1 },
+    { id: 577, count: 1 },
+    { id: 2448, count: 1 },
+    { id: 557, count: 50 },
+    { id: 555, count: 50 },
+    { id: 561, count: 40 },
+    { id: 563, count: 2 },
+    { id: 556, count: 10 },
+    ...Array.from({ length: 4 }, () => ({ id: 3144, count: 1 })),
+    ...Array.from({ length: 15 }, () => ({ id: 385, count: 1 })),
+  ],
+});
+
+export const teamBait3Plus1Pass = (s: string): boolean => {
+  const line = s.match(/^RESULT ok team\b.*$/m)?.[0];
+  if (!line || /NEVER_SKULL VIOLATION/.test(s)) return false;
+  const wins = Number(/\bwins=(\d+)\b/.exec(line)?.[1] ?? 0);
+  const diedA = Number(/\bdiedA=(\d+)\b/.exec(line)?.[1] ?? -1);
+  const diedB = Number(/\bdiedB=(\d+)\b/.exec(line)?.[1] ?? 0);
+  const skulledA = Number(/\bskulledA=(\d+)\b/.exec(line)?.[1] ?? -1);
+  const weapons = Number(/\bweapons=(\d+)\b/.exec(line)?.[1] ?? 0);
+  return wins >= 1 && diedA === 0 && skulledA === 0 && diedB >= 20 && weapons >= 10;
+};
+
+const atBank = (c: BenchCase, post: { x: number; z: number }): BenchCase => {
+  const move = (cfg?: SaveConfig) => (cfg?.position && cfg.position.x === post.x + 2 && cfg.position.z === post.z ? { ...cfg, position: { x: 3094, z: 3491, level: 0 } } : cfg);
+  return {
+    ...c,
+    presetConfig: move(c.presetConfig),
+    scriptArgs: [...(c.scriptArgs ?? []), `SPAR_POST=${post.x + 2},${post.z}`],
+    companions: c.companions?.map(m => ({ ...m, presetConfig: move(m.presetConfig) })),
+  };
+};
+
+export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
+  const sparMatrix = (key: string, matchups: readonly (readonly [string, string])[], args: string[] = [], at: { x: number; z: number } = { x: 3094, z: 3555 }): BenchCase => {
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, matchups.length * 2 - 1).split('');
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(matchups[0]![0], at.x, at.z),
+      scriptArgs: ['spar', '{bot:b}', '900', ...letters.slice(1).map(l => `{bot:${l}}`), `SPAR_KITS=${matchups.map(m => m.join(':')).join(',')}`, ...args],
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(matchups[(i + 1) >> 1]![(i + 1) % 2]!, (i + 1) % 2 ? at.x + 2 : at.x, at.z) })),
+    };
+  };
+
+  const sparBatch = (key: string, pairs: number, a: SaveConfig, b: SaveConfig, args: string[] = []): BenchCase => {
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, pairs * 2 - 1).split('');
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['spar', '{bot:b}', '900', ...letters.slice(1).map(l => `{bot:${l}}`), ...args],
+      pass: ok, presetConfig: a, companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i % 2 ? a : b })),
+    };
+  };
+
+  const gangCase = (key: string, kit: string, gangKit: string, groups: number, at: { x: number; z: number }, args: string[] = [], size = 3, food?: number, bank?: { id: number; count: number }[]): BenchCase => {
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, groups * (size + 1) - 1).split('');
+    const ours = (i: number) => i % (size + 1) === 0;
+    const fixture = (): SaveConfig => {
+      const c = { ...kitFixture(kit, at.x + 2, at.z), ...(bank ? { bank } : {}) };
+      return food === undefined ? c : { ...c, inventory: [...c.inventory!.filter(i => i.id !== 385), ...Array.from({ length: food }, () => ({ id: 385, count: 1 }))] };
+    };
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: fixture(), output: /kills=(\d+)/,
+      scriptArgs: ['gang', ...letters.slice(0, size).map(l => `{bot:${l}}`), '900', ...letters.slice(size).map(l => `{bot:${l}}`), `SPAR_GANG=${size}`, `SPAR_KITS=${kit}:${gangKit}`, ...args],
+      companions: letters.map((suffix, i) => ({
+        suffix, preset: 'fresh_lumbridge',
+        presetConfig: ours(i + 1) ? fixture()
+          : { ...kitFixture(gangKit.split('+')[((i + 1) % (size + 1) - 1) % gangKit.split('+').length]!, at.x, at.z), ...(bank ? { bank: GANG_BANK } : {}) },
+      })),
+    };
+  };
+
+  const squadCase = (key: string, kit: string, gangKit: string, n: number, args: string[] = [], food?: number, start = { x: 3066, z: 3641 }, foodId = 385): BenchCase => {
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n + 2).split('');
+    const ours = (x: number, z: number): SaveConfig => {
+      const c = kitFixture(kit, x, z), pack = (count: number) => [...c.inventory!.filter(i => i.id !== 385), ...Array.from({ length: count }, () => ({ id: foodId, count: 1 }))];
+      return food !== undefined ? { ...c, bank: [...EDGE_BANK_SNARE, { id: 884, count: 2000 }], inventory: pack(food) } : foodId === 385 ? c : { ...c, inventory: pack(c.inventory!.filter(i => i.id === 385).length) };
+    };
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: s => ok(s) && killReceiptsMatch(s), presetConfig: ours(start.x + 1, start.z - 1), output: /kills=(\d+)/,
+      scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), 'SQUAD_GANG=3', 'MAX_MINUTES=6', 'STALL_TICKS=3000', ...args],
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < n - 1 ? ours(start.x + (i % 3), start.z) : kitFixture(gangKit, 3078, 3640) })),
+    };
+  };
+
+  const cloneFixture = (name: CloneName, mode: CloneMode, x: number, z: number, kit: 'ganker-dds-skull' | 'ganker-dds' = 'ganker-dds-skull'): SaveConfig => {
+    const spec = cloneSpec(name, mode), c = kitFixture(kit, x, z);
+    return { ...c, skills: { ...c.skills, ...spec.skills }, inventory: [...c.inventory!.filter(i => i.id !== 385), ...Array.from({ length: spec.sharks }, () => ({ id: 385, count: 1 }))], bank: GANG_BANK };
+  };
+
+  const cloneGang = (key: string, kit: string, names: readonly CloneName[], groups: number, args: string[], mode: CloneMode = 'seen', bank?: { id: number; count: number }[]): BenchCase => {
+    const size = names.length, c = gangCase(key, kit, 'ganker-dds-skull', groups, GANKER_POST, [`SPAR_B_PROFILES=${names.map(n => cloneProfileName(n, mode)).join('+')}`, ...args], size, undefined, bank);
+    return {
+      ...c, engineEnv: { ...c.engineEnv, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' },
+      scriptArgs: [...c.scriptArgs!, `SPAR_FEED=${key.replace(/[^a-z0-9-]/gi, '_')}`],
+      companions: c.companions!.map((comp, i) => ((i + 1) % (size + 1) === 0 ? comp : { ...comp, presetConfig: cloneFixture(names[(i + 1) % (size + 1) - 1]!, mode, GANKER_POST.x, GANKER_POST.z) })),
+    };
+  };
+
+  const cloneSquad = (key: string, kit: string, n: number, args: string[], mode: CloneMode = 'seen', start = { x: 3093, z: 3501 }, food?: number): BenchCase => {
+    const c = squadCase(key, kit, 'ganker-dds-skull', n, [`SPAR_B_OPTS=${JSON.stringify(pooledProfile(mode))}`, ...args], food, start);
+    return { ...c, companions: c.companions!.map((comp, i) => (i < n - 1 ? comp : { ...comp, presetConfig: cloneFixture(CLONE_NAMES[i - (n - 1)]!, mode, GANKER_POST.x, GANKER_POST.z) })) };
+  };
+
+  const cloneTribridSquad = (key: string, kit: string, n: number, args: string[] = [], mode: CloneMode = 'seen', start = { x: 3093, z: 3501 }, food?: number, bank: readonly { id: number; count: number }[] = EDGE_BANK_TRIBRID): BenchCase => {
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n + 2).split('');
+    const ours = (x: number, z: number): SaveConfig => {
+      const c = kitFixture(kit, x, z);
+      const inv = food !== undefined ? [...c.inventory!.filter(i => i.id !== 385 && i.id !== 3144), ...Array.from({ length: food }, () => ({ id: 385, count: 1 }))] : c.inventory!;
+      return { ...c, bank: [...bank], inventory: inv };
+    };
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge',
+      pass: s => ok(s) && killReceiptsMatch(s) && /\bdied=0\b/.test(s),
+      presetConfig: ours(start.x + 1, start.z - 1), output: /kills=(\d+)/,
+      scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), 'SQUAD_GANG=3', 'MAX_MINUTES=8', 'STALL_TICKS=3000', 'SQUAD_GANG_PROFILES=clone-goondelf+clone-ligma+clone-sugma', 'SPAR_B_OPTS={}', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', ...args],
+      companions: letters.map((suffix, i) => ({
+        suffix, preset: 'fresh_lumbridge',
+        presetConfig: i < n - 1 ? ours(start.x + (i % 3), start.z) : cloneFixture(CLONE_NAMES[i - (n - 1)]!, mode, GANKER_POST.x, GANKER_POST.z),
+      })),
+    };
+  };
+
+  const cloneTribridThreatCase = (key: string, kit: string, n: number, threatKit: string, threatCount: number, args: string[] = [], mode: CloneMode = 'seen'): BenchCase => {
+    const base = cloneTribridSquad(key, kit, n, args, mode);
+    const kits = threatKit.split('+');
+    const totalCompanions = n - 1 + 3 + threatCount;
+    const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, totalCompanions).split('');
+    const allKits = ['ganker-dds-skull', 'ganker-dds-skull', 'ganker-dds-skull', ...Array.from({ length: threatCount }, (_, i) => kits[i % kits.length]!)];
+    const cloneSuffix = mode === 'stand' || mode === 'retreat' ? `-${mode}` : '';
+    const profiles = [...CLONE_NAMES.map(name => `clone-${name}${cloneSuffix}`), ...Array.from({ length: threatCount }, () => 'attacker-fight')];
+    const rest = base.scriptArgs!.filter(x => !/^\{bot:/.test(x) && x !== 'squad' && !/^(SQUAD_GANG|SQUAD_GANG_PROFILES|SPAR_B_OPTS)=/.test(x));
+    return {
+      ...base,
+      companions: letters.map((suffix, i) => (
+        i < n - 1 + 3 ? { ...base.companions![i]!, suffix } : { suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(allKits[i - (n - 1)]!, 3088, 3665) }
+      )),
+      scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), `SQUAD_GANG=${3 + threatCount}`, 'SQUAD_TARGET_COUNT=3', `SQUAD_GANG_KIT=${allKits.join('+')}`, `SQUAD_GANG_PROFILES=${profiles.join('+')}`, `SQUAD_GANG_PREY=${['0', '1', '0', ...Array.from({ length: threatCount }, () => '1')].join(',')}`, 'SPAR_B_OPTS={}', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4', 'SQUAD_FREEZE_SHARE=1', 'TRIPS=2', 'FOLLOW=1', ...rest],
+    };
+  };
+
+  const run1Squad = (key: string, o: { prayer: boolean; prey?: string; mode?: CloneMode; args?: string[]; gang?: Record<string, unknown>; order?: number[]; unskulled?: boolean }): BenchCase => {
+    const run1 = JSON.parse(readFileSync(join(import.meta.dir, '..', 'pk-gang-record', 'run-1.json'), 'utf8')) as Run1, start = { x: 3093, z: 3501 }, base = 'live-walker-iron-rune-chain-bind';
+    const member = (i: number): SaveConfig => {
+      const m = run1.members[(o.order ?? [0, 1, 2, 3])[i]!]!, c = kitFixture(base, start.x + (i % 3), start.z);
+      return { ...c, skills: { ...c.skills, ...(o.prayer ? {} : { Prayer: 1 }) }, equipment: m.wear, inventory: m.pack.flatMap(p => (p.id === 385 || p.id === 379 ? Array.from({ length: p.count }, () => ({ id: p.id, count: 1 })) : [p])) };
+    };
+    const mode = o.mode ?? 'seen', n = (o.order ?? run1.members).length, letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n + 2).split('');
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: s => ok(s) && killReceiptsMatch(s), presetConfig: member(0), output: /kills=(\d+)/,
+      scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), 'SQUAD_GANG=3', 'MAX_MINUTES=8', 'STALL_TICKS=3000', 'SQUAD_GANG_HUNT=1', `SPAR_B_OPTS=${JSON.stringify({ ...pooledProfile(mode), ...(o.gang ?? {}) })}`, ...(o.prey ? [`SQUAD_GANG_PREY=${o.prey}`] : []), ...(o.args ?? [])],
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < n - 1 ? member(i + 1) : cloneFixture(CLONE_NAMES[i - (n - 1)]!, mode, GANKER_POST.x, GANKER_POST.z, o.unskulled ? 'ganker-dds' : 'ganker-dds-skull') })),
+    };
+  };
+
+  const attackerSquad = (key: string, kit: string, n: number, o: { prayer?: boolean; profile?: string; opts?: Record<string, unknown>; prey?: string; args?: string[]; order?: number[] } = {}): BenchCase => {
+    const c = run1Squad(key, { prayer: o.prayer ?? true, order: o.order, args: ['SQUAD_GANG=' + n, `SQUAD_GANG_KIT=${kit}`, `SQUAD_GANG_PROFILE=${o.profile ?? 'champion'}`, ...(o.prey ? [`SQUAD_GANG_PREY=${o.prey}`] : []), ...(o.args ?? [])] });
+    const kits = kit.split('+'), members = c.companions!.length - 3, letters = 'bcdefghijklmnopqrstuvwxyz'.slice(0, members + n).split('');
+    const companions = letters.map((suffix, i) => (i < members ? { ...c.companions![i]!, suffix } : { suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(kits[(i - members) % kits.length]!, GANKER_POST.x, GANKER_POST.z) }));
+    const rest = [...c.scriptArgs!.filter(x => !/^{bot:/.test(x) && x !== 'squad' && !/^SQUAD_GANG=/.test(x) && !/^SPAR_B_OPTS=/.test(x)), `SPAR_B_OPTS=${JSON.stringify(o.opts ?? {})}`];
+    return { ...c, pass: (s: string) => /^RESULT (ok|fail)( died)? squad/m.test(s), scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), `SQUAD_GANG=${n}`, ...rest], companions };
+  };
+
+  const threatCase = (key: string, kit: string, n: number, o: { radar: boolean; prayer: boolean; args?: string[] }): BenchCase => {
+    const base = run1Squad(key, { prayer: o.prayer, prey: '0,1,0' }), members = base.companions!.length - 3, kits = kit.split('+'), all = ['ganker-dds-skull', 'ganker-dds-skull', 'ganker-dds-skull', ...Array.from({ length: n }, (_, i) => kits[i % kits.length]!)];
+    const letters = 'bcdefghijklmnopqrstuvwxyz'.slice(0, members + 3 + n).split('');
+    const companions = letters.map((suffix, i) => (i < members ? { ...base.companions![i]!, suffix } : i < members + 3 ? { ...base.companions![i]!, suffix } : { suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(all[i - members]!, 3088, 3665) }));
+    const rest = base.scriptArgs!.filter(x => !/^\{bot:/.test(x) && x !== 'squad' && !/^(SQUAD_GANG|SPAR_B_OPTS|SQUAD_GANG_PREY)=/.test(x));
+    return {
+      ...base, pass: (s: string) => /^RESULT (ok|fail)( died)? squad/m.test(s), companions,
+      scriptArgs: ['squad', ...letters.map(l => `{bot:${l}}`), `SQUAD_GANG=${3 + n}`, 'SQUAD_TARGET_COUNT=3', `SQUAD_GANG_KIT=${all.join('+')}`, `SQUAD_GANG_PROFILES=${['clone-goondelf', 'clone-ligma', 'clone-sugma', ...Array.from({ length: n }, () => 'attacker-fight')].join('+')}`, `SQUAD_GANG_PREY=${['0', '1', '0', ...Array.from({ length: n }, () => '1')].join(',')}`, 'SPAR_B_OPTS={}', ...(o.radar ? ['SQUAD_THREAT=1'] : []), ...rest, ...(o.args ?? [])],
+    };
+  };
+
+  const escortCase = (key: string, n: number, stand: number, args: string[] = []): BenchCase => {
+    const base = cloneSquad(key, 'live-walker-iron-rune-chain-bind', n, ['SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']);
+    const members = [{ preset: base.preset, presetConfig: base.presetConfig }, ...base.companions!];
+    const letters = 'bcdefghijklmnopqrstuvwxyz'.slice(0, members.length).split('');
+    return {
+      key, engineEnv: base.engineEnv, script: 'scripts/measure/pk-squad-escort.ts', preset: 'fresh_lumbridge', presetConfig: ESCORT_WALKER, pass: escortPass,
+      output: /\benteredAt=(\d+)/, timeoutMs: 600_000, companions: members.map((m, i) => ({ suffix: letters[i]!, preset: m.preset, presetConfig: m.presetConfig })),
+      scriptArgs: [...letters.map(l => `{bot:${l}}`), ...base.scriptArgs.filter(a => !/^\{bot:/.test(a) && a !== 'squad' && !/^(MAX_MINUTES|STALL_TICKS)=/.test(a)), 'MAX_MINUTES=25', 'STALL_TICKS=0', `ESCORT_WALK_TICKS=${stand}`, 'ESCORT_WAIT_TICKS=1500', ...args],
+    };
+  };
+
+  const teamCase = (key: string, kitA: string, kitB: string, groups: number, at: { x: number; z: number }, size = 2, args: string[] = [], sizeB = size): BenchCase => {
+    const one = 'bcdefghijklmnopqrstuvwxyz0123456789'.split(''), two = one.flatMap(p => one.map(s => p + s));
+    const group = size + sizeB, letters = [...one, ...two].slice(0, groups * group - 1);
+    const sideA = (i: number) => i % group < size;
+    const kitOf = (kits: string, member: number) => { const list = kits.split('+'); return list[member % list.length]!; };
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(kitOf(kitA, 0), at.x + 2, at.z), output: /wins=(\d+)/,
+      scriptArgs: ['team', ...letters.map(l => `{bot:${l}}`), '900', `SPAR_TEAM=${size}`, ...(sizeB !== size ? [`SPAR_TEAM_B=${sizeB}`] : []), `SPAR_KITS=${kitA}:${kitB}`, ...args],
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: sideA(i + 1) ? kitFixture(kitOf(kitA, (i + 1) % group), at.x + 2, at.z) : kitFixture(kitOf(kitB, (i + 1) % group - size), at.x, at.z) })),
+    };
+  };
+
+  const teamBait3Plus1Case = (key: string, size: number, sizeB: number, at: { x: number; z: number } = GANG_STACK): BenchCase => {
+    const one = 'bcdefghijklmnopqrstuvwxyz0123456789'.split(''), two = one.flatMap(p => one.map(s => p + s));
+    const letters = [...one, ...two].slice(0, size + sizeB - 1);
+    return {
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, pass: teamBait3Plus1Pass, output: /weapons=(\d+)/,
+      presetConfig: bait3Plus1Fixture(at.x + 2, at.z),
+      scriptArgs: ['team', ...letters.map(l => `{bot:${l}}`), '900', `SPAR_TEAM=${size}`, `SPAR_TEAM_B=${sizeB}`, 'SPAR_KITS=gang-bait-3plus1:ganker-dds-skull', 'SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_B_OPTS={"protectItem":true}', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'NEVER_SKULL=1', 'SPAR_PICKUP=1', 'SPAR_PICKUP_RADIUS=6', 'SQUAD_DAGGER=1', 'SPAR_CAP=3000', 'STALL_TICKS=3000'],
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i + 1 < size ? bait3Plus1Fixture(at.x + 2, at.z) : kitFixture('ganker-dds-skull', at.x, at.z) })),
+    };
+  };
+
+  const sparCase = (key: string, a: SaveConfig, b: SaveConfig, args: string[] = []): BenchCase =>
+    ({ key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['spar', '{bot:b}', '900', ...args], pass: ok, presetConfig: a, companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: b }] });
+
+  return [
+    { key: 'pvp:monitor', script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['monitor', '50', '12', 'stop'], pass: ok },
+    { key: 'pvp:standby', script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['standby', 'stage'], pass: ok,
+      presetConfig: { position: { x: 3252, z: 3420, level: 0 }, skills: { Hitpoints: 11, Ranged: 7, Magic: 7 }, bank: [{ id: 841, count: 1 }, { id: 882, count: 8 }, { id: 556, count: 10 }, { id: 558, count: 5 }, { id: 1985, count: 1 }, { id: 1277, count: 1 }, { id: 1171, count: 1 }] } },
+    { key: 'pvp:stage-kit', script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['stage-kit', '2000', 'STALL_TICKS=6000'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, bank: [{ id: 995, count: 8352 }, { id: 1277, count: 1 }, { id: 1171, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 44, count: 3 }] } },
+    { key: 'pvp:special-swap', script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['special-swap', '35', '1000', '60'], pass: ok,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 99, Attack: 99 }, inventory: [{ id: 35, count: 1 }], varps: { 172: 1, 300: 1000 } } },
+    { key: 'pvp:microbot-pvp', script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['microbot-pvp', '{bot:b}', '.practice/sim/aio-bench/jobs/{bot}-pvp-plan.json'], pass: ok,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 99 }, varps: { 172: 1 } },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3223, z: 3218, level: 0 }, skills: { Hitpoints: 99 }, varps: { 172: 1 } } }],
+      jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-pvp-plan.json': { cap: 60, hpFloor: 10, steps: [{ kind: 'tank' }] } } },
+    sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
+    gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
+    gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
+    gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
+    { key: 'extra:hunt-death-rekit', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'hunt', '900', 'PK_KIT={"melee":[1205]}', 'PK_TRIP=[{"id":385,"count":1}]', 'HUNT_FOOD=3', 'MIN_FOOD=1', 'ESCAPE_AT=0', 'HUNT_EXIT=0', 'HUNT_MAX_DEATHS=9', 'TARGET_PROFILE=champion'],
+      pass: s => ok(s) && /\bhunt cap kills \d+ deaths [1-9]\d* rekits [1-9]\d*/.test(s), output: /deaths (\d+)/,
+      presetConfig: { ...sparFixture(3092, 3496), equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1205, count: 1, slot: 3 }], inventory: [], bank: [{ id: 385, count: 40 }, { id: 1163, count: 1 }, { id: 1205, count: 1 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540) }] },
+    { key: 'pvp:fight', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', 'fight', '{targets}', '600'],
+      pass: s => ok(s) && /"outcome":"kill"/.test(s) && /\bkill killReceipts=1 receiptDomain=practice\b/.test(s), presetConfig: sparFixture(3094, 3540), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3096, 3540, { food: 0 }) }] },
+    { key: 'extra:fight-kill-feed', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'fight', '{targets}', '600', 'KILL_FEED=1'],
+      pass: s => ok(s) && /\bkill killReceipts=1 receiptDomain=practice feedMatched=1\b/.test(s), presetConfig: sparFixture(3094, 3540), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3096, 3540, { food: 0 }) }] },
+    { key: 'pvp:hunt', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', 'hunt', '900'],
+      pass: s => ok(s) && /kills [1-9]/.test(s), output: /kills (\d+)/,
+      presetConfig: { ...sparFixture(3092, 3496), inventory: [], bank: [{ id: 1401, count: 1 }, { id: 861, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 }, { id: 2434, count: 4 }, { id: 1712, count: 2 }, { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { food: 0 }) }] },
+    { key: 'extra:hunt-defend', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', 'hunt', '900', 'TARGET_PROFILE=champion'],
+      pass: ok, output: /kills (\d+)/,
+      presetConfig: wearKit({ ...sparFixture(3092, 3496), inventory: [], bank: [{ id: 1401, count: 1 }, { id: 861, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 }, { id: 2434, count: 4 }, { id: 1712, count: 2 }, { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }] }, process.env.HUNTER_KIT),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { glory: true, ...(process.env.TARGET_STRONG === '1' ? { potions: true, food: 24 } : {}) }) }] },
+    { key: 'extra:hunt-pick', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b},{bot:c}', 'hunt', '900', 'TARGET_PROFILE=champion'],
+      pass: ok, output: /kills (\d+)/,
+      presetConfig: { ...sparFixture(3092, 3496), inventory: [], bank: [{ id: 1401, count: 1 }, { id: 861, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 }, { id: 2434, count: 4 }, { id: 1712, count: 2 }, { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { glory: true }) }, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: kitFixture('ganker-dds', 3098, 3543) }] },
+    { key: 'pvp:escort-ore', engineEnv: { WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['escort-ore', '{bot:b}', 'CAP=1800', 'MAX_ORE=1', 'EXPECTED_BANK_ORE=0'], pass: ok,
+      presetConfig: { position: { x: 3094, z: 3492, level: 0 }, skills: { Attack: 65, Defence: 10, Strength: 11, Hitpoints: 69, Ranged: 99, Prayer: 65, Magic: 50 },
+        inventory: [...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 590, count: 1 }], equipment: [{ id: 861, count: 1, slot: 3 }, { id: 1131, count: 1, slot: 4 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 47, Hitpoints: 33, Prayer: 43, Mining: 99 },
+        inventory: [...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 590, count: 1 }, { id: 1275, count: 1 }], equipment: [{ id: 544, count: 1, slot: 4 }, { id: 542, count: 1, slot: 7 }] } }] },
+    { key: 'pvp:army', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', 'MAX_MINUTES=0.5', 'MAX_WILD=10', 'FRIENDS='], pass: s => ok(s) && /PK army: [1-9]\d* kills/.test(s), output: /PK army: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3150, 3560, { food: 0 }) },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: sparFixture(3095, 3515) }, { suffix: 'd', preset: 'fresh_lumbridge', presetConfig: sparFixture(3093, 3515) }] },
+    { key: 'extra:army-route-defend', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'TARGET_PROFILE=champion', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3150, 3560, { food: 10, glory: true }) },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: sparFixture(3095, 3515) }, { suffix: 'd', preset: 'fresh_lumbridge', presetConfig: sparFixture(3093, 3515) }] },
+    { key: 'extra:army-route-defend-deep-spear', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: sparFixture(3162, 3745), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3166, 3784, { food: 10, glory: true }) },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: kitFixture('tribrid-snare-spear', 3163, 3745) }, { suffix: 'd', preset: 'fresh_lumbridge', presetConfig: kitFixture('tribrid-snare-spear', 3161, 3745) }] },
+    { key: 'extra:army-route-defend-deep', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: sparFixture(3162, 3745), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3166, 3784, { food: 10, glory: true }) },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: sparFixture(3163, 3745) }, { suffix: 'd', preset: 'fresh_lumbridge', presetConfig: sparFixture(3161, 3745) }] },
+    { key: 'extra:army-route-defend-deep-x5', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', '{bot:e}', '{bot:f}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: process.env.ARMY_AT === 'near' ? sparFixture(3168, 3784) : sparFixture(3162, 3745),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: process.env.TARGET_KIT ? kitFixture(process.env.TARGET_KIT, 3166, 3784) : sparFixture(3166, 3784, { food: 10, glory: true }) },
+        ...(['c', 'd', 'e', 'f'] as const).map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < Number(process.env.ARMY_SPEARS ?? 0)
+          ? kitFixture('tribrid-snare-spear', process.env.ARMY_AT === 'near' ? 3164 + (i % 2) : 3160 + i, process.env.ARMY_AT === 'near' ? 3782 + (i >> 1) : 3746)
+          : process.env.ARMY_AT === 'near' ? sparFixture(3164 + (i % 2), 3782 + (i >> 1)) : sparFixture(3160 + i, 3746) }))] },
+    { key: 'extra:army-route-spear-x5', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', '{bot:e}', '{bot:f}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', 'ARMY_PROFILE=army-alpha', 'OPEN_TOGETHER=1', 'OPEN_RANGE=1', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: process.env.ARMY_AT === 'near' ? sparFixture(3168, 3784) : sparFixture(3162, 3745),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: process.env.TARGET_KIT ? kitFixture(process.env.TARGET_KIT, 3166, 3784) : sparFixture(3166, 3784, { food: 10, glory: true }) },
+        ...(['c', 'd', 'e', 'f'] as const).map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < Number(process.env.ARMY_SPEARS ?? 4)
+          ? kitFixture('tribrid-snare-spear', process.env.ARMY_AT === 'near' ? 3164 + (i % 2) : 3160 + i, process.env.ARMY_AT === 'near' ? 3782 + (i >> 1) : 3746)
+          : process.env.ARMY_AT === 'near' ? sparFixture(3164 + (i % 2), 3782 + (i >> 1)) : sparFixture(3160 + i, 3746) }))] },
+    { key: 'extra:army-route-spear-pair-x5', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b},{bot:g}', 'army', '{bot:c}', '{bot:d}', '{bot:e}', '{bot:f}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', 'ARMY_PROFILE=army-alpha', 'OPEN_TOGETHER=1', 'OPEN_RANGE=1', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: process.env.ARMY_AT === 'near' ? sparFixture(3168, 3784) : sparFixture(3162, 3745),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: process.env.TARGET_KIT ? kitFixture(process.env.TARGET_KIT, 3166, 3784) : sparFixture(3166, 3784, { food: 10, glory: true }) },
+        { suffix: 'g', preset: 'fresh_lumbridge', presetConfig: sparFixture(3168, 3786, { food: 10, glory: true }) },
+        ...(['c', 'd', 'e', 'f'] as const).map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < Number(process.env.ARMY_SPEARS ?? 4)
+          ? kitFixture('tribrid-snare-spear', process.env.ARMY_AT === 'near' ? 3164 + (i % 2) : 3160 + i, process.env.ARMY_AT === 'near' ? 3782 + (i >> 1) : 3746)
+          : process.env.ARMY_AT === 'near' ? sparFixture(3164 + (i % 2), 3782 + (i >> 1)) : sparFixture(3160 + i, 3746) }))] },
+    { key: 'extra:army-route-spear-low-x5', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', '{bot:e}', '{bot:f}', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'TARGET_PROFILE=champion', 'ARMY_PROFILE=army-alpha', 'OPEN_TOGETHER=1', 'OPEN_RANGE=1', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: process.env.TARGET_KIT ? kitFixture(process.env.TARGET_KIT, 3150, 3560) : sparFixture(3150, 3560, { food: 10, glory: true }) },
+        ...(['c', 'd', 'e', 'f'] as const).map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < Number(process.env.ARMY_SPEARS ?? 4) ? kitFixture('tribrid-snare-spear', 3095 + i, 3515) : sparFixture(3095 + i, 3515) }))] },
+    { key: 'extra:army-route-spear-x4', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'army', '{bot:c}', '{bot:d}', '{bot:e}', 'MAX_MINUTES=1', 'MAX_WILD=36', 'FRIENDS=', 'TARGET_PROFILE=champion', 'ARMY_PROFILE=army-alpha', 'OPEN_TOGETHER=1', 'OPEN_RANGE=1', ...armyEnv()], pass: ok, output: /PK army: (\d+) kills/,
+      presetConfig: process.env.ARMY_AT === 'near' ? sparFixture(3168, 3784) : sparFixture(3162, 3745),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: process.env.TARGET_KIT ? kitFixture(process.env.TARGET_KIT, 3166, 3784) : sparFixture(3166, 3784, { food: 10, glory: true }) },
+        ...(['c', 'd', 'e'] as const).map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < Number(process.env.ARMY_SPEARS ?? 3)
+          ? kitFixture('tribrid-snare-spear', process.env.ARMY_AT === 'near' ? 3164 + (i % 2) : 3160 + i, process.env.ARMY_AT === 'near' ? 3782 + (i >> 1) : 3746)
+          : process.env.ARMY_AT === 'near' ? sparFixture(3164 + (i % 2), 3782 + (i >> 1)) : sparFixture(3160 + i, 3746) }))] },
+    { key: 'extra:roam-defend', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'roam', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'TARGET_PROFILE=champion', ...(process.env.ROAM_PROFILE ? [`ROAM_PROFILE=${process.env.ROAM_PROFILE}`] : [])], pass: ok, output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { glory: true }) }] },
+    { key: 'extra:roam-defend-low', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'roam', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'TARGET_PROFILE=champion'], pass: ok, output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515, { food: 4 }), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { glory: true }) }] },
+    { key: 'extra:roam-field', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b},{bot:c},{bot:d},{bot:e}', 'roam', 'MAX_MINUTES=5', 'MAX_TICKS=1000', 'MAX_WILD=20', 'FRIENDS=', ...['LOOT', 'LOOT_MIN', 'BANK_AT'].flatMap(k => (process.env[k] ? [`${k}=${process.env[k]}`] : []))], pass: ok, output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [[3094, 3580], [3150, 3560], [3240, 3650], [3140, 3650]].map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: sparFixture(x!, z!, { food: 0 }) })) },
+    { key: 'extra:roam-pick', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b},{bot:c}', 'roam', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'TARGET_PROFILE=champion', ...(process.env.ROAM_PROFILE ? [`ROAM_PROFILE=${process.env.ROAM_PROFILE}`] : [])], pass: ok, output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { glory: true }) }, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: kitFixture('ganker-dds', 3100, 3584) }] },
+    { key: 'extra:roam-pick-threat', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b},{bot:c}', 'roam', 'MAX_MINUTES=1', 'MAX_WILD=10', 'FRIENDS=', 'THREAT=1', 'TARGET_PROFILE=champion', ...(process.env.ROAM_PROFILE ? [`ROAM_PROFILE=${process.env.ROAM_PROFILE}`] : [])], pass: ok, output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { glory: true }) }, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: kitFixture('ganker-dds', 3100, 3584) }] },
+    { key: 'pvp:roam', engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', 'roam', 'MAX_MINUTES=0.3', 'MAX_WILD=10', 'FRIENDS='], pass: s => ok(s) && /PK hunt: [1-9]\d* kills/.test(s), output: /PK hunt: (\d+) kills/,
+      presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { food: 0 }) }] },
+    sparCase('extra:spar-no-slayer', sparFixture(3094, 3555, { noDragonSlayer: true }), sparFixture(3096, 3555, { noDragonSlayer: true })),
+    sparMatrix('extra:spar-kits-x8', [['tribrid', 'tribrid'], ['tribrid', 'tribrid-pots'], ['tribrid', 'melee'], ['tribrid', 'ranger'], ['tribrid', 'mage'], ['tribrid', 'tribrid-adamant'], ['tribrid', 'tribrid-mithril'], ['tribrid-pots', 'tribrid-pots']]),
+    ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),
+    sparMatrix('extra:spar-league-x8', LEAGUE.map(o => ['tribrid-pots', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
+    sparMatrix('extra:spar-duel-hybrid-tank-range-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tank-range', 'hybrid'] : ['hybrid', 'tank-range']) as [string, string]), [], { x: 3125, z: 3790 }),
+    sparMatrix('extra:spar-duel-snare-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-snare'] : ['tribrid-snare', 'hybrid']) as [string, string])),
+    sparMatrix('extra:spar-mirror-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'tribrid-snare'] as const)),
+    sparMatrix('extra:spar-league-snare-x8', LEAGUE.map(o => ['tribrid-snare', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
+    sparMatrix('extra:spar-rivals-x12', Array.from({ length: 12 }, (_, i) => ['tribrid-pots', ['melee', 'hybrid', 'ranger'][i % 3]!] as const)),
+    sparMatrix('extra:spar-ganker-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'ganker-dds'] as const), ['SPAR_B_PROFILES=ganker'], GANKER_POST),
+    sparMatrix('extra:spar-ganker-bare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'ganker-dds'] as const), ['SPAR_B_PROFILES=ganker-bare'], GANKER_POST),
+    gangCase('extra:gang-ganker-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker']),
+    gangCase('extra:army-tribrid-x4', 'tribrid-snare', 'tribrid-snare', 4, GANKER_POST),
+    gangCase('extra:army-tribrid-multi-x4', 'tribrid-snare', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
+    teamCase('pvp:team', 'tribrid-snare', 'tribrid-snare', 1, { x: 3150, z: 3560}, 2, ['SPAR_A=champion', 'SPAR_B=champion']),
+    teamCase('extra:team-2v2-multi-x4', 'tribrid-snare', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
+    teamCase('extra:team-2v2-spear-x4', 'tribrid-snare-spear', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
+    teamCase('extra:team-2v2-mixed-x4', 'tribrid-snare-spear+tribrid-snare', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
+    teamCase('extra:team-2v2-dragon-x4', 'tribrid-dragon-sara', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
+    teamCase('extra:team-3v3-spear-x3', 'tribrid-snare-spear+tribrid-dragon-sara+tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
+    teamCase('extra:team-3v3-dragon-x3', 'tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
+    teamCase('extra:team-3v3-multi-x3', 'tribrid-snare', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
+    teamCase('extra:team-3v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
+    teamCase('extra:team-3v3-gang-addy-x2', 'live-walker-iron-snare-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
+    teamCase('extra:team-2v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 2, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-3v3-gang-rune-multi-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3150, z: 3560 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    teamCase('extra:team-3v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    teamCase('extra:team-2v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 2, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-4v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-3v3-gang-addy-west-x2', 'live-walker-iron-snare-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    ...([['addy', 'live-walker-iron-snare-nopot'], ['bare', 'live-walker-iron-snare-bare'], ['b111', 'live-walker-iron-snare-rune-nopot-b111']] as const)
+      .map(([name, kit]) => teamCase(`extra:team-4v3-gang-${name}-west-x2`, kit, 'ganker-dds', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3)),
+    teamCase('extra:team-5v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 5, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-6v3-gang-rune-west-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3066, z: 3640 }, 6, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-9v3-gang-rune-west-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3066, z: 3640 }, 9, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    ...([6, 10] as const).map(n => teamCase(`extra:team-${n}v12-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200'], 12)),
+    ...([6, 10, 15, 20, 22, 24, 25] as const).map(n => teamCase(`extra:team-${n}v49-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=3000'], 49)),
+    ...([24, 25] as const).map(n => teamBait3Plus1Case(`extra:team-${n}v49-gang-bait-3plus1-x1`, n, 49, GANG_STACK)),
+    teamCase('extra:team-4v3-gang-skull-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    ...([1, 2, 4] as const).flatMap(n => [
+      teamCase(`extra:team-${n}v1-runner-single-x2`, 'tribrid-dragon-sara', 'runner', 2, { x: 3125, z: 3790 }, n, ['SPAR_A=champion', 'SPAR_B=base', 'SPAR_CAP=900'], 1),
+      teamCase(`extra:team-${n}v1-runner-multi-x2`, 'tribrid-dragon-sara', 'runner', 2, { x: 3010, z: 3864 }, n, ['SPAR_A=champion', 'SPAR_B=base', 'SPAR_CAP=900'], 1),
+    ]),
+    squadCase('pvp:squad', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4),
+    squadCase('extra:squad-4-gang-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4),
+    squadCase('extra:squad-6-gang-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 6),
+    squadCase('extra:squad-4-gang-trips-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['MAX_MINUTES=12'], 3),
+    squadCase('extra:squad-2-gang-trips-altar-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, ['MAX_MINUTES=8', 'TRIPS=2', 'SQUAD_TRIP_ALTAR=1', 'SQUAD_TRIP_PRAYER_FLOOR=1'], 3),
+    squadCase('extra:squad-2-gang-trips-east-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, ['MAX_MINUTES=8', 'TRIPS=2', 'SQUAD_GANG_HUNT=1', 'POST=3200,3620'], 3, { x: 3197, z: 3621 }),
+    squadCase('extra:squad-2-gang-trips-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, ['MAX_MINUTES=8', 'TRIPS=2'], 3),
+    squadCase('extra:squad-4-gang-single-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['POST=3075,3640', 'ALLOW_SINGLE=1']),
+    squadCase('extra:squad-4-gang-follow-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['POST=3150,3560', 'FOLLOW=1', 'MAX_MINUTES=8'], undefined, { x: 3149, z: 3561 }),
+    (() => {
+      const c = cloneSquad('extra:squad-4-scattered-follow-x1', 'live-walker-iron-rune-chain-bind', 4,
+        ['MAX_MINUTES=10', 'TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1'], 'seen', { x: 3093, z: 3501 }, 20);
+      const starts = [{ x: 2888, z: 3345, level: 0 }, { x: 3185, z: 3436, level: 0 }, { x: 3013, z: 3356, level: 0 }, { x: 3093, z: 3501, level: 0 }];
+      return { ...c, presetConfig: { ...c.presetConfig!, position: starts[0]! }, companions: c.companions!.map((comp, i) => (i < 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: starts[i + 1]! } } : comp)) };
+    })(),
+    squadCase('extra:squad-4-gang-walkin-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['MAX_MINUTES=8'], undefined, { x: 3093, z: 3501 }),
+    squadCase('extra:squad-4-gang-hunted-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1'], undefined, { x: 3093, z: 3501 }),
+    squadCase('extra:squad-4-gang-hunted-chain-x1', 'live-walker-iron-rune-chain-bare', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1'], undefined, { x: 3093, z: 3501 }),
+    squadCase('extra:squad-4-gang-hunted-chainbind-x1', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1'], undefined, { x: 3093, z: 3501 }),
+    squadCase('extra:squad-4-gang-chainbind-x1', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 4),
+    squadCase('extra:squad-4-gang-chainbind-lobster-x1', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 4, [], undefined, undefined, 379),
+    squadCase('extra:squad-4-gang-hunted-east-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'POST=3160,3540'], undefined, { x: 3160, z: 3512 }),
+    squadCase('extra:squad-4-gang-hunted-east13-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'POST=3200,3620'], undefined, { x: 3160, z: 3512 }),
+    squadCase('extra:squad-4-gang-hunted-east-chain-x1', 'live-walker-iron-rune-chain-bare', 'ganker-dds', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'POST=3160,3540'], undefined, { x: 3160, z: 3512 }),
+    squadCase('extra:squad-4-gangmax-hunted-chain-x1', 'live-walker-iron-rune-chain-bare', 'ganker-max', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1'], undefined, { x: 3093, z: 3501 }),
+    ...[4, 6, 9].map(n => squadCase(`extra:squad-${n}-gang-b111-x1`, 'live-walker-iron-snare-rune-nopot-b111', 'ganker-dds', n)),
+    squadCase('extra:squad-4-gang-skull-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 4),
+    teamCase('extra:team-3v3-gang-chain-west-x2', 'live-walker-iron-rune-chain', 'ganker-dds', 2, { x: 3066, z: 3640 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    teamCase('extra:team-3v3-gang-chainbind-west-x2', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 2, { x: 3066, z: 3640 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    teamCase('extra:team-4v3-gang-chain-west-x2', 'live-walker-iron-rune-chain', 'ganker-dds', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-4v3-gang-chainbare-west-x2', 'live-walker-iron-rune-chain-bare', 'ganker-dds', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-4v3-gang-chainbare-split-x2', 'live-walker-iron-rune-chain-bare', 'ganker-dds', 2, GANKER_POST, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200'], 3),
+    teamCase('extra:team-3v3-gang-rune-low-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
+    gangCase('extra:army-deep-x3', 'tribrid-snare', 'tribrid-snare', 2, { x: 3166, z: 3784 }, [], 3),
+    gangCase('extra:army-deep-x4', 'tribrid-snare', 'tribrid-snare', 2, { x: 3166, z: 3784 }, [], 4),
+    gangCase('extra:army-deep-x5', 'tribrid-snare', 'tribrid-snare', 2, { x: 3166, z: 3784 }, [], 5),
+    gangCase('extra:army-spear-multi-x4', 'tribrid-snare', 'tribrid-snare-spear+tribrid-snare+tribrid-snare', 4, { x: 3150, z: 3560 }),
+    gangCase('extra:gang-ganker-bare-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker-bare']),
+    ...(['hybrid', 'gang-hunter'] as const).map(kit => gangCase(`extra:gang-ganker-${kit}-x4`, kit, 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', ...(kit === 'gang-hunter' ? ['SPAR_A=gang-hunter'] : [])])),
+    ...(['tribrid-snare', 'hybrid', 'gang-hunter'] as const).map(kit => gangCase(`extra:gang-ganker-max-${kit}-x4`, kit, 'ganker-max', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_CAP=2400', ...(kit === 'gang-hunter' ? ['SPAR_A=gang-hunter'] : [])])),
+    ...(['ganker-dds', 'ganker-max'] as const).map(gangKit => gangCase(`extra:gang-${gangKit === 'ganker-max' ? 'ganker-max' : 'ganker'}-edge-x4`, 'edge-hunter', gangKit, 4, GANG_EDGE,
+      ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_A_OPTS={"escapeWalk":4}', 'SPAR_TRIPS=6', 'SPAR_CAP=6000'], 3, undefined, EDGE_BANK)),
+    gangCase('extra:gang-ganker-max-edge-trips-x4', 'edge-hunter', 'ganker-max', 4, GANG_EDGE, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_A_OPTS={"escapeWalk":4}', 'SPAR_TRIPS=6', 'SPAR_TRIP_FOOD=24', 'SPAR_CAP=6000'], 3, 8, EDGE_BANK),
+    ...(['edge-hunter'] as const).map(kit => gangCase(`extra:gang-ganker-max-${kit}-x2`, kit, 'ganker-max', 2, GANG_EDGE, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_A_OPTS={"escapeWalk":4}', 'SPAR_TRIPS=8', 'SPAR_TRIP_FOOD=24', 'SPAR_PRETRIP=1', 'SPAR_CAP=9000'], 3, undefined, EDGE_BANK)),
+    ...(['gang-hunter', 'gang-walker', 'live-walker'] as const).map(kit => gangCase(`extra:gang-ganker-max-${kit}-prepot-x2`, kit, 'ganker-max', 2, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK)),
+    ...(['gang-hunter', 'gang-walker', 'live-walker'] as const).map(kit => gangCase(`extra:gang-ganker-max-${kit}-prepot-near-x2`, kit, 'ganker-max', 2, GANG_EDGE, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK)),
+    gangCase('extra:gang-ganker-dds-live-walker-iron-prepot-x2', 'live-walker-iron', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK),
+    gangCase('extra:gang-ganker-max-live-walker-iron-prepot-x2', 'live-walker-iron', 'ganker-max', 2, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK),
+    gangCase('extra:gang-live-check-x2', 'live-walker-iron', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK),
+    gangCase('extra:gang-live-check-x1', 'live-walker-iron', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK),
+    ...(['', '-recoil', '-life'] as const).flatMap(ring => [
+      ...(ring ? [gangCase(`extra:gang-live-check${ring}-x1`, `live-walker-iron${ring}`, 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK)] : []),
+      gangCase(`extra:gang-live-check-noescape${ring}-x1`, `live-walker-iron${ring}`, 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_A_OPTS={"escapeAt":0}', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK),
+    ]),
+    gangCase('extra:gang-live-check-pray-x1', 'live-walker-iron-pray', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK),
+    cloneGang('extra:clone-live-check-x1', 'live-walker-iron', CLONE_NAMES, 1, ['SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 'seen', EDGE_BANK),
+    cloneGang('extra:clone-live-check-noanti-x1', 'live-walker-iron-snare-noanti', CLONE_NAMES, 1, ['SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=1000', 'SPAR_WAIT=400', 'STALL_TICKS=3000'], 'seen', EDGE_BANK_SNARE),
+    ...CLONE_NAMES.map(name => atBank(cloneGang(`extra:clone-solo-${name}-x2`, 'live-walker-iron-rune-chain-bare', [name], 2, ['SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 'seen', [...EDGE_BANK_SNARE, { id: 884, count: 2000 }]), GANKER_POST)),
+    cloneSquad('extra:clone-3v3-walkin-x1', 'live-walker-iron-rune-chain-bare', 3, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']),
+    cloneSquad('extra:clone-3v3-walkin-threat-x1', 'live-walker-iron-rune-chain-bare', 3, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_THREAT=1']),
+    cloneSquad('extra:clone-4v3-walkin-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']),
+    ...([3, 4, 5, 6] as const).flatMap(n => ([['chainbind', 'live-walker-iron-rune-chain-bind'], ['chainbare', 'live-walker-iron-rune-chain-bare'], ['rune', 'live-walker-iron-snare-rune-nopot'], ['dhide', 'tribrid-snare-dhide']] as const)
+      .map(([tag, kit]) => cloneSquad(`extra:clone-squad-${n}-${tag}-x1`, kit, n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']))),
+    escortCase('extra:escort-keep-5-x1', 5, 764),
+    ...([4, 6, 8, 10, 12, 16] as const).map(n => cloneTribridSquad(`extra:clone-tribrid-${n}-x1`, 'tribrid-snare', n, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4'])),
+    cloneTribridThreatCase('extra:clone-tribrid-threat-ranger-x1', 'tribrid-snare', 4, 'ranger', 1),
+    cloneTribridThreatCase('extra:clone-tribrid-threat-spear-radar-x1', 'tribrid-snare', 4, 'tribrid-spear-dds', 1),
+    cloneTribridThreatCase('extra:clone-tribrid-threat-team3-x1', 'tribrid-snare', 4, 'mage+ranger+tribrid-snare', 3),
+    cloneTribridThreatCase('extra:clone-tribrid-threat-team5-x1', 'tribrid-snare', 4, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5),
+    (() => {
+      const c = cloneTribridSquad('extra:clone-tribrid-scattered-follow-x1', 'tribrid-snare', 4,
+        ['MAX_MINUTES=10', 'TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4']);
+      const starts = [{ x: 2888, z: 3345, level: 0 }, { x: 3185, z: 3436, level: 0 }, { x: 3013, z: 3356, level: 0 }, { x: 3093, z: 3501, level: 0 }];
+      return { ...c, presetConfig: { ...c.presetConfig!, position: starts[0]! }, companions: c.companions!.map((comp, i) => (i < 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: starts[i + 1]! } } : comp)) };
+    })(),
+    (() => {
+      const base = cloneTribridSquad('extra:squad-4-singleway-split-x1', 'tribrid-snare', 4,
+        ['MAX_MINUTES=5', 'TRIPS=2', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4']);
+      return {
+        ...base,
+        pass: s => ok(s) && killReceiptsMatch(s) && /\bdied=0\b/.test(s) && /\bgangDied=[23]\b/.test(s),
+        scriptArgs: [...base.scriptArgs!.filter(a => a !== 'SQUAD_GANG_HUNT=1'), 'SQUAD_GANG_HUNT=0'],
+        companions: base.companions!.map((comp, i) => (
+          i === 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: { x: 3071, z: 3525, level: 0 } } }
+            : i > 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: { x: 3068 + (i - 4), z: 3640, level: 0 } } }
+              : comp
+        )),
+      };
+    })(),
+    (() => {
+      const base = cloneTribridSquad('extra:squad-2-trips-nospare-x1', 'tribrid-snare', 3,
+        ['MAX_MINUTES=14', 'TRIPS=6', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_GANG_KIT=tribrid-food', 'SQUAD_OPTS={"cureNow":true,"eatAt":88,"escapeAt":64,"escapeOutnumbered":null,"freeze":"flee","focusRunner":0.4,"chaseBelow":0.4,"freezeMagicCap":49,"dropForStrip":null,"specBelow":0.45}'],
+        'full', { x: 3066, z: 3641 }, 1, EDGE_BANK_NOSPARE_ARROWS);
+      const enemy = kitFixture('tribrid-food', GANKER_POST.x, GANKER_POST.z);
+      const enemyInv = [...enemy.inventory!.filter(i => i.id !== 385), ...Array.from({ length: 5 }, () => ({ id: 385, count: 1 }))];
+      return {
+        ...base,
+        pass: s => ok(s) && killReceiptsMatch(s) && /\bdied=0\b/.test(s) && /\btrips=([1-9]|\d{2,})\b/.test(s) && /\bgangDied=[23]\b/.test(s),
+        companions: base.companions!.map((comp, i) => (i >= 2 ? { ...comp, presetConfig: { ...enemy, inventory: enemyInv } } : comp)),
+      };
+    })(),
+    (() => {
+      const base = cloneTribridSquad('extra:squad-2-trips-combo-x1', 'tribrid-bis-hybrid', 3,
+        ['MAX_MINUTES=14', 'TRIPS=6', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_GANG_KIT=tribrid-food', 'SQUAD_OPTS={"cureNow":true,"eatAt":95,"escapeAt":88,"escapeOutnumbered":null,"freeze":"flee","focusRunner":0.4,"chaseBelow":0.4,"freezeMagicCap":49,"dropForStrip":null,"specBelow":0.45}'],
+        'full', { x: 3066, z: 3641 }, undefined, EDGE_BANK_TRIBRID);
+      const keepStartFood = (inv: readonly { id: number; count: number }[]) => [...inv.filter(i => i.id !== 385 && i.id !== 3144), { id: 3144, count: 1 }];
+      const enemy = kitFixture('tribrid-food', GANKER_POST.x, GANKER_POST.z);
+      const enemyInv = [...enemy.inventory!.filter(i => i.id !== 385), ...Array.from({ length: 18 }, () => ({ id: 385, count: 1 }))];
+      return {
+        ...base,
+        presetConfig: { ...base.presetConfig!, inventory: keepStartFood(base.presetConfig!.inventory!) },
+        pass: s => ok(s) && killReceiptsMatch(s) && /\bdied=0\b/.test(s) && /\btrips=([2-9]|\d{2,})\b/.test(s) && /\bgangDied=[23]\b/.test(s),
+        companions: base.companions!.map((comp, i) => (i < 2 ? { ...comp, presetConfig: { ...comp.presetConfig!, inventory: keepStartFood(comp.presetConfig!.inventory!) } } : { ...comp, presetConfig: { ...enemy, inventory: enemyInv } })),
+      };
+    })(),
+    ...(['rune', 'dhide', 'dragon', 'dragon-med-sharks', 'dragon-zerk', 'dragon-zerk-sharks', 'zerk-power-sharks', 'zerk-karam2', 'zerk-tele', 'zerk-glory-tele', 'zerk-tele-karam2', 'hybrid', 'hybrid-sharks', 'power-glory', 'dragon-power', 'hybrid-tele', 'swap', 'entangle', 'amulet-str', 'amulet-power', 'sara-cape', 'god-sara', 'god-guthix'] as const).map(v =>
+      cloneTribridSquad(`extra:clone-bis-${v}-x1`, `tribrid-bis-${v}`, 4, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4'])),
+    (() => {
+      const base = cloneTribridSquad('extra:clone-bis-spear1-x1', 'tribrid-bis-hybrid', 4, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_BURST_HOLD=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4']);
+      return { ...base, presetConfig: { ...kitFixture('tribrid-bis-spear', base.presetConfig!.position!.x, base.presetConfig!.position!.z), bank: base.presetConfig!.bank } };
+    })(),
+    ...(['rune', 'dhide', 'dragon', 'dragon-med-sharks', 'dragon-zerk', 'dragon-zerk-sharks', 'zerk-power-sharks', 'zerk-karam2', 'zerk-tele', 'zerk-glory-tele', 'zerk-tele-karam2', 'hybrid', 'hybrid-sharks', 'power-glory', 'dragon-power', 'hybrid-tele', 'swap', 'entangle', 'god-sara', 'god-guthix'] as const).map(v =>
+      cloneTribridThreatCase(`extra:clone-threat3-bis-${v}-x1`, `tribrid-bis-${v}`, 4, 'mage+ranger+tribrid-snare', 3)),
+    (() => {
+      const base = cloneTribridThreatCase('extra:clone-threat3-bis-spear1-x1', 'tribrid-bis-hybrid', 4, 'mage+ranger+tribrid-snare', 3, ['SQUAD_BURST_HOLD=1']);
+      return { ...base, presetConfig: { ...kitFixture('tribrid-bis-spear', base.presetConfig!.position!.x, base.presetConfig!.position!.z), bank: base.presetConfig!.bank } };
+    })(),
+    ...([4, 6, 8, 10, 12, 16] as const).map(n => cloneTribridSquad(`extra:clone-bis-clones-${n}-x1`, 'tribrid-bis-zerk-glory-tele', n, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4'])),
+    ...([4, 6, 8, 10, 12, 16] as const).map(n => cloneTribridThreatCase(`extra:clone-bis-team5-${n}-x1`, 'tribrid-bis-zerk-glory-tele', n, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5)),
+    ...([4, 8, 10, 12] as const).map(n => cloneTribridThreatCase(`extra:clone-bis-karam2-team5-${n}-x1`, 'tribrid-bis-zerk-tele-karam2', n, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5)),
+    cloneTribridThreatCase('extra:clone-bis-stand-team5-4-x1', 'tribrid-bis-zerk-tele-karam2', 4, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5, ['MAX_MINUTES=10'], 'stand'),
+    (() => {
+      const c = cloneTribridThreatCase('extra:clone-bis-karam2-scattered-team5-x1', 'tribrid-bis-zerk-tele-karam2', 4, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5, ['MAX_MINUTES=10']);
+      const starts = [{ x: 2888, z: 3345, level: 0 }, { x: 3185, z: 3436, level: 0 }, { x: 3013, z: 3356, level: 0 }, { x: 3093, z: 3501, level: 0 }];
+      return { ...c, presetConfig: { ...c.presetConfig!, position: starts[0]! }, companions: c.companions!.map((comp, i) => (i < 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: starts[i + 1]! } } : comp)) };
+    })(),
+    (() => {
+      const base = cloneTribridSquad('extra:clone-bis-split-single-x1', 'tribrid-bis-zerk-glory-tele', 4, ['MAX_MINUTES=6', 'TRIPS=2', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4']);
+      return { ...base, companions: base.companions!.map((comp, i) => i === base.companions!.length - 3 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: { x: 3071, z: 3525, level: 0 } } } : comp) };
+    })(),
+    (() => {
+      const base = cloneTribridThreatCase('extra:clone-bis-deep21-team5-4-x1', 'tribrid-bis-zerk-tele-karam2', 4, 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5, ['MAX_MINUTES=8', 'POST=3066,3685']);
+      return { ...base, companions: base.companions!.map((comp, i) => (i >= 3 && i < 6 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: { x: 3066, z: 3685, level: 0 } } } : i >= 6 ? { ...comp, presetConfig: { ...comp.presetConfig!, position: { x: 3060, z: 3695, level: 0 } } } : comp)) };
+    })(),
+    ...([4, 5] as const).flatMap(n => (['retreat', 'stand', 'lean', 'full'] as const).map(mode => cloneSquad(`extra:clone-squad-${n}-chainbind-${mode}-x1`, 'live-walker-iron-rune-chain-bind', n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1'], mode))),
+    ...([4, 5] as const).map(n => withPack(cloneSquad(`extra:clone-squad-${n}-chainbind-lobster-x1`, 'live-walker-iron-rune-chain-bind', n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), n, lobsters)),
+    withPack(cloneSquad('extra:clone-squad-4-chainbind-nobow2-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 4, noBow, 2),
+    withPack(cloneSquad('extra:clone-squad-4-chainbind-nobow-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 4, noBow),
+    run1Squad('extra:clone-run1-x1', { prayer: false, prey: '0,1,0' }),
+    { ...run1Squad('extra:clone-run1-fidelity-x1', { prayer: false, prey: '0,1,0' }), pass: (s: string) => ok(s) && killReceiptsMatch(s) && run1Fidelity(s) === null },
+    run1Squad('extra:clone-run1-prayer-x1', { prayer: true, prey: '0,1,0' }),
+    run1Squad('extra:clone-run1-pile-prayer-x1', { prayer: true, prey: '0,0,0' }),
+    run1Squad('extra:clone-run1-nearest-x1', { prayer: false }),
+    run1Squad('extra:clone-run1-unskulled-x1', { prayer: false, prey: '0,1,0', unskulled: true }),
+    run1Squad('extra:clone-run1-unskulled-prayer-x1', { prayer: true, prey: '0,1,0', unskulled: true }),
+    ...([
+      ['off', []], ['on', ['SQUAD_DAGGER=1']], ['nohold', ['SQUAD_DAGGER=1', 'SQUAD_DAGGER_HOLD=off']],
+      ...([[30, 300], [50, 300], [70, 300], [50, 200], [50, 400]] as const).map(([f, t]) => [`hold${f}-${t}`, ['SQUAD_DAGGER=1', `SQUAD_DAGGER_HOLD=${f / 100},${t}`]] as const),
+    ] as const).map(([name, args]) => run1Squad(`extra:clone-run1-dagger-${name}-x1`, { prayer: true, prey: '0,1,0', unskulled: true, args: ['SQUAD_GANG_OUT_GRACE=30', ...args] })),
+    ...([['off', []], ['on', ['SQUAD_DAGGER=1']], ['nohold', ['SQUAD_DAGGER=1', 'SQUAD_DAGGER_HOLD=off']], ['hold50-300', ['SQUAD_DAGGER=1', 'SQUAD_DAGGER_HOLD=0.5,300']]] as const)
+      .map(([name, args]) => run1Squad(`extra:clone-run1-drained-${name}-x1`, { prayer: true, prey: '0,1,0', unskulled: true, args: ['SQUAD_GANG_OUT_GRACE=30', 'SQUAD_GANG_PRAYER=20', ...args] })),
+    run1Squad('extra:clone-run1-faced-x1', { prayer: false, prey: '0,1,0', gang: { facedPrayer: true } }),
+    run1Squad('extra:clone-run1-faced-prayer-x1', { prayer: true, prey: '0,1,0', gang: { facedPrayer: true } }),
+    run1Squad('extra:clone-run1-tank-x1', { prayer: false, prey: '0,1,0', gang: { facedPrayer: true }, args: ['SQUAD_TANK=0,1'] }),
+    run1Squad('extra:clone-run1-tank-prayer-x1', { prayer: true, prey: '0,1,0', gang: { facedPrayer: true }, args: ['SQUAD_TANK=0,1'] }),
+    run1Squad('extra:clone-run1-order-x1', { prayer: false, prey: '0,1,0', order: [2, 3, 0, 1] }),
+    run1Squad('extra:clone-run1-order-prayer-x1', { prayer: true, prey: '0,1,0', order: [2, 3, 0, 1] }),
+    run1Squad('extra:clone-run1-rune-x1', { prayer: false, prey: '0,1,0', order: [2, 3, 2, 3] }),
+    run1Squad('extra:clone-run1-rune-prayer-x1', { prayer: true, prey: '0,1,0', order: [2, 3, 2, 3] }),
+    ...([['mage', 'mage', 1], ['ranger', 'ranger', 1], ['tribrid', 'tribrid-snare', 1], ['spear', 'tribrid-spear-dds', 1], ['team3', 'mage+ranger+tribrid-snare', 3], ['team5', 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5]] as const)
+      .flatMap(([tag, kit, n]) => ([['', true, {}, undefined], ['fight-', true, { escapeOutnumbered: null }, undefined], ['pile-', true, { escapeOutnumbered: null }, '1'], ['pile-noprayer-', false, { escapeOutnumbered: null }, '1']] as const)
+        .map(([v, prayer, opts, prey]) => attackerSquad(`extra:attack-${tag}-${v}x1`.replace('--', '-'), kit, n, { prayer, opts, prey }))),
+    ...([['team3', 'mage+ranger+tribrid-snare', 3], ['team5', 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5]] as const).flatMap(([tag, kit, n]) => [
+      attackerSquad(`extra:attack-${tag}-pile-single-x1`, kit, n, { opts: { escapeOutnumbered: null }, prey: '1', args: ['POST=3075,3640', 'ALLOW_SINGLE=1'] }),
+      attackerSquad(`extra:attack-${tag}-pile-six-x1`, kit, n, { opts: { escapeOutnumbered: null }, prey: '1', order: [0, 1, 2, 3, 2, 3] }),
+    ]),
+    ...([['mage', 'mage', 1], ['ranger', 'ranger', 1], ['spear', 'tribrid-spear-dds', 1], ['team3', 'mage+ranger+tribrid-snare', 3], ['team5', 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5]] as const)
+      .flatMap(([tag, kit, n]) => ([['off', false], ['radar', true]] as const).flatMap(([r, radar]) => ([['', true], ['noprayer-', false]] as const)
+        .map(([p, prayer]) => threatCase(`extra:threat-${tag}-${r}-${p}x1`, kit, n, { radar, prayer })))),
+    ...([['team3', 'mage+ranger+tribrid-snare', 3], ['team5', 'mage+ranger+tribrid-snare+tribrid-snare+mage', 5], ['ranger', 'ranger', 1]] as const)
+      .flatMap(([tag, kit, n]) => ([['base', []], ['odds0', ['SQUAD_THREAT_ODDS=0']], ['lose07', ['SQUAD_THREAT_LOSE=0.7']], ['lose11', ['SQUAD_THREAT_LOSE=1.1']], ['prot04', ['SQUAD_THREAT_PROTECT=0.4']],
+        ['prot08', ['SQUAD_THREAT_PROTECT=0.8']], ['pile05', ['SQUAD_THREAT_PILE=0.5']], ['pile09', ['SQUAD_THREAT_PILE=0.9']], ['food5', ['SQUAD_THREAT_THEIR_FOOD=5']], ['food20', ['SQUAD_THREAT_THEIR_FOOD=20']],
+        ['p04l07', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_LOSE=0.7']], ['p04l07pi09', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_LOSE=0.7', 'SQUAD_THREAT_PILE=0.9']], ['p03', ['SQUAD_THREAT_PROTECT=0.3']],
+        ['p04l05', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_LOSE=0.5']], ['p04', ['SQUAD_THREAT_PROTECT=0.4']], ['p04l12', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_LOSE=1.2']],
+        ['p04l15', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_LOSE=1.5']], ['p04s2', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_SINGLE=2']], ['p04s99', ['SQUAD_THREAT_PROTECT=0.4', 'SQUAD_THREAT_SINGLE=99']]] as const)
+        .map(([v, args]) => threatCase(`extra:threat-${tag}-fof-${v}-x1`, kit, n, { radar: true, prayer: true, args: [...args] }))),
+    run1Squad('extra:clone-run1-noeat-x1', { prayer: false, prey: '0,1,0', gang: { eatAt: 0 } }),
+    run1Squad('extra:clone-run1-nopray-x1', { prayer: false, prey: '0,1,0', gang: { prayerLag: [0, 0, 0, 0, 0, 0, 0, 0, 1] } }),
+    ...([['anti2', noAntipoison, 2], ['anti1', noAntipoison, 1], ['anti0', noAntipoison, 0], ['anti2-food', foodForAntipoison, 2], ['anti0-food', foodForAntipoison, 0]] as const)
+      .map(([tag, change, from]) => withPackFrom(cloneSquad(`extra:clone-squad-5-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 5, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 5, change, from)),
+    cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
+    cloneSquad('extra:clone-pilot-4-chainbare-nomarch-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
+    cloneSquad('extra:clone-pilot-4-chainbare-single-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0', 'POST=3075,3640', 'ALLOW_SINGLE=1']),
+    cloneSquad('extra:clone-squad-4-chainbind-single-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'POST=3075,3640', 'ALLOW_SINGLE=1']),
+    cloneSquad('extra:clone-squad-4-chainbind-east-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'POST=3160,3540'], 'seen', { x: 3160, z: 3512 }),
+    ...([['nofreeze', { freeze: false }], ['freezelow', { freeze: 'low' }], ['spec1', { specBelow: 1 }], ['eat50', { eatAt: 50 }], ['eat70', { eatAt: 70 }], ['melee', { rotation: ['melee'] }], ['ranged', { rotation: ['ranged'] }], ['nochase', { chaseBelow: 0 }], ['focus7', { focusRunner: 0.7 }]] as const)
+      .map(([tag, change]) => cloneSquad(`extra:clone-squad-4-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 4,
+        ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', `SQUAD_OPTS=${JSON.stringify({ cureNow: true, eatAt: 60, freeze: 'flee', focusRunner: 0.4, chaseBelow: 0.4, freezeMagicCap: 49, dropForStrip: null, specBelow: 0.45, ...change })}`])),
+    ...([['', 'live-walker-iron-rune-chain-bind', {}], ['spec1-', 'live-walker-iron-rune-chain-bind', { specBelow: 1 }], ['axe-', 'live-walker-iron-rune-chain-bind-axe', {}], ['axe-spec1-', 'live-walker-iron-rune-chain-bind-axe', { specBelow: 1 }]] as const)
+      .map(([tag, kit, change]) => cloneSquad(`extra:clone-squad-5-chainbind-${tag}special-x1`, kit, 5,
+        ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', ...(kit.endsWith('-axe') ? ['PK_AXE=1'] : []), `SQUAD_OPTS=${JSON.stringify({ cureNow: true, eatAt: 60, freeze: 'flee', focusRunner: 0.4, chaseBelow: 0.4, freezeMagicCap: 49, dropForStrip: null, specBelow: 0.45, ...change })}`])),
+    atBank(cloneGang('extra:clone-cycle-solo-x1', 'live-walker-iron-snare-rune-nopot', CLONE_NAMES, 1, ['SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=3000', 'SPAR_TRIPS=6', 'SPAR_PICKUP=1', 'SPAR_B_TRIPS=4', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000', 'SPAR_B_OPTS={"protectItem":false}'], 'seen', EDGE_BANK_SNARE), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-x1', 'live-walker-iron', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-x2', 'live-walker-iron', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-p-x2', 'live-walker-iron-p', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-psuper-x2', 'live-walker-iron-psuper', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-snarep-x2', 'live-walker-iron-snarep', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK_SNARE), GANKER_POST),
+    atBank(gangCase('extra:gang-live-fast-snare-x2', 'live-walker-iron-snare', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK_SNARE), GANKER_POST),
+    ...['nopot', 'noanti', 'bare', 'addy', 'rune', 'mith', 'addyp', 'addyp-nopot', 'p-nopot', 'helm-nopot', 'rune-nopot', 'runeshop-nopot', 'runeshop-cape-nopot'].map(v => atBank(gangCase(`extra:gang-live-cheap-${v}-x2`, `live-walker-iron-snare-${v}`, 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 3, undefined, EDGE_BANK_SNARE), GANKER_POST)),
+    atBank(gangCase('extra:gang-live-chain-solo-x2', 'live-walker-iron-rune-chain-bare', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 1, undefined, [...EDGE_BANK_SNARE, { id: 884, count: 2000 }]), GANKER_POST),
+    atBank(gangCase('extra:gang-live-blast-solo-x2', 'live-walker-iron-rune-chain-blast', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 1, undefined, [...EDGE_BANK_SNARE, { id: 884, count: 2000 }, { id: 554, count: 3000 }, { id: 560, count: 600 }, { id: 556, count: 3000 }]), GANKER_POST),
+    atBank(gangCase('extra:gang-live-chainbind-solo-x2', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 1, undefined, [...EDGE_BANK_SNARE, { id: 884, count: 2000 }]), GANKER_POST),
+    ...([[1, 'solo'], [2, 'duo']] as const).map(([size, name]) => atBank(gangCase(`extra:gang-live-cheap-rune-nopot-${name}-x2`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], size, undefined, EDGE_BANK_SNARE), GANKER_POST)),
+    atBank(gangCase('extra:gang-live-cheap-rune-nopot-solo-skull-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 2, GANKER_POST, ['SPAR_B=ganker-live', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=1200', 'SPAR_B_TRIPS=2', 'SPAR_B_FOLLOW=1', 'SPAR_B_REST=150', 'SPAR_WAIT=60', 'STALL_TICKS=3000'], 1, undefined, EDGE_BANK_SNARE), GANKER_POST),
+    gangCase('extra:gang-ganker-dds-live-walker-prepot-x2', 'live-walker', 'ganker-dds', 2, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK),
+    gangCase('extra:gang-ganker-max-gang-walker-sticky-near-x2', 'gang-walker', 'ganker-max', 2, GANG_EDGE, ['SPAR_B=ganker-sticky', 'SPAR_A=gang-hunter', 'SPAR_PRETRIP=1', 'SPAR_CAP=2400'], 3, undefined, EDGE_BANK),
+    { ...gangCase('extra:gang-ganker-escape-x4', 'runner', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A_OPTS={"escapeAt":60}']), pass: s => ok(s) && / escaped=4 /.test(s) },
+    { ...gangCase('extra:gang-ganker-escape-worn-x4', 'gang-hunter', 'ganker-max', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=gang-hunter'], 3, 3), pass: s => ok(s) && / escaped=4 /.test(s) },
+    ...(['staff', 'snare', 'auto'] as const).map((kit): BenchCase => ({
+      key: `extra:hunt-trip-${kit}`, engineEnv: sparEngine, script: 'scripts/measure/pk-hunt-trip.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}', '900', kit], pass: kit === 'auto' ? s => ok(s) && /HUNT trip bow/.test(s) : ok, output: /kills=(\d+)/,
+      presetConfig: { ...sparFixture(3092, 3496), inventory: [], bank: [{ id: 861, count: 1 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 }, { id: 2434, count: 4 }, { id: 1712, count: 2 },
+        { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }, ...(kit === 'staff' ? [{ id: 1401, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }] : [])] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { food: 0 }) }],
+    })),
+    ...['tribrid-pots', 'tribrid-snare', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls']
+      .map(kit => sparMatrix(`extra:spar-escape-${kit}-x8`, Array.from({ length: 8 }, () => [kit, 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 })),
+    sparMatrix('extra:spar-escape-tribrid-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 }),
+    sparMatrix('extra:spar-head-snare-sara-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-snare', 'tribrid-snare-sara'] : ['tribrid-snare-sara', 'tribrid-snare']) as [string, string])),
+    ...['tribrid-snare', 'tribrid-snare-addy', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls', 'hybrid']
+      .map(kit => sparMatrix(`extra:spar-rivals-${kit}-x12`, Array.from({ length: 12 }, (_, i) => [kit, ['melee', 'hybrid', 'ranger'][i % 3]!] as const))),
+    sparMatrix('extra:spar-league-lean-x8', LEAGUE.map(o => ['tribrid-lean', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
+    ...Object.keys(KITS).filter(kit => kit !== 'melee' && !KITS[kit]!.skills).map(kit => sparMatrix(`extra:spar-duel-${kit}-vs-melee-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['melee', kit] : [kit, 'melee']) as [string, string]))),
+    ...Object.keys(KITS).filter(kit => kit !== 'tribrid' && !KITS[kit]!.skills).map(kit => sparMatrix(`extra:spar-duel-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['tribrid', kit] : [kit, 'tribrid']) as [string, string]))),
+    ...(['pure-iban', 'pure-bolt'] as const).map(kit => sparMatrix(`extra:spar-${kit}-vs-skiller-x4`, Array.from({ length: 4 }, () => [kit, 'skiller'] as const), [], { x: 3125, z: 3790 })),
+    sparMatrix('extra:spar-pure-rock-vs-skiller-x4', Array.from({ length: 4 }, () => ['pure-rock', 'skiller'] as const), [], { x: 3055, z: 3872 }),
+    ...Array.from({ length: Math.ceil(BUILD_PAIRS.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds-${n + 1}`, BUILD_PAIRS.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
+    sparMatrix('extra:spar-head-tank-dragon-x14', Array.from({ length: 14 }, (_, i) => (i % 2 ? ['dragon', 'tank-range'] : ['tank-range', 'dragon']) as [string, string]), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 }),
+    ...Array.from({ length: Math.ceil(BUILD_PAIRS_2.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds2-${n + 1}`, BUILD_PAIRS_2.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
+    sparCase('extra:spar-gap', sparFixture(3088), sparFixture(3100)),
+    sparCase('extra:spar-trees', sparFixture(3099, 3536), sparFixture(3105, 3536)),
+    sparCase('extra:spar-escape', sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    { key: 'extra:spar-escape-full-pack', engineEnv: sparEngine, script: 'scripts/measure/pk-escape-proof.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}'], presetConfig: sparFixture(3094, 3700, { food: 19 }),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3096, 3700) }],
+      pass: s => ok(s) && /PK_ESCAPE_PROOF \{"ok":true,/.test(s), timeoutMs: 90_000 },
+    { key: 'extra:spar-spear-protected', engineEnv: sparEngine, script: 'scripts/measure/pk-spear-proof.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['{bot:b}'], presetConfig: (() => {
+        const fixture = kitFixture('tribrid-snare-spear', 3150, 3560);
+        return { ...fixture, inventory: fixture.inventory!.filter(i => ![2436, 2440, 2444].includes(i.id)) };
+      })(),
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...sparFixture(3151, 3560), varps: { ...sparFixture(3151, 3560).varps, 172: 1 } } }],
+      pass: s => ok(s) && /PK_SPEAR_PROOF \{"ok":true,/.test(s), timeoutMs: 90_000 },
+    sparBatch('extra:spar-escape-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    sparBatch('extra:spar-x8', 8, sparFixture(3094), sparFixture(3096)),
+    sparBatch('extra:spar-x16', 16, sparFixture(3094), sparFixture(3096), ['SPAR_PROCS=8']),
+    sparBatch('extra:spar-escape-spell-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),
+    sparBatch('extra:spar-escape-spell-pots-x8', 8, sparFixture(3125, 3790, { potions: true }), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),
+    sparBatch('extra:spar-escape-god-x8', 8, sparFixture(3125, 3790, { god: true }), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape-god']),
+    sparBatch('extra:spar-escape-spell-god-x8', 8, sparFixture(3125, 3790, { god: true }), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell-god']),
+    sparBatch('extra:spar-flee-x8', 8, sparFixture(3125, 3790, { food: 3, glory: true }), sparFixture(3127, 3790, { potions: true }), ['SPAR_SCENARIO=flee']),
+    sparBatch('extra:spar-escape-pots-x8', 8, sparFixture(3125, 3790, { potions: true }), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    sparCase('extra:spar-escape-pots', sparFixture(3125, 3790, { potions: true }), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    sparCase('extra:spar-escape-spell', sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),
+  ];
+}

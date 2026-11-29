@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../../core/src/specialist-launch';
-import { levelForXp } from '../../../planner/src/curve';
-import { LIBRARY_DIR, readLibrary, SKILLS, type SaveSummary } from '../save-library';
-import type { Segment, SupplierSpec, Where } from './types';
+import { checkExpect, itemCount } from '../expect-check';
+import { LIBRARY_DIR, readLibrary } from '../save-library';
+import type { Segment, SupplierSpec } from './types';
+
+export { checkExpect, itemCount };
 
 const FORBIDDEN_SPECIALIST_ENV = /PASSWORD|SECRET|TOKEN|HAGGIS_RUN|WORKER_|DEMO_OK|^BUN_|^COORDINATOR_|^TICK_RECORD|^REPLAY_ONLY|^PRACTICE_/i;
 const FORBIDDEN_SUPPLIER_ENV = /PASSWORD|SECRET|TOKEN|HAGGIS_RUN|WORKER_|DEMO_OK|^BUN_|^COORDINATOR_|^TICK_RECORD|^REPLAY_ONLY/i;
@@ -46,35 +48,6 @@ export function findSegment(id: string, dir = LIBRARY_DIR): Segment {
     const s = ((readLibrary(dir) as {segments?: Segment[]}).segments ?? []).find(s => s.id === id);
     if (!s) throw new Error(`no segment ${id} in ${join(dir, 'library.json')}`);
     return s;
-}
-
-export function itemCount(s: SaveSummary, id: string, where: Where = 'any'): number {
-    const from = where === 'any' ? [s.inventory, s.bank, s.worn] : [s[where]];
-    return from.reduce((n, c) => n + (c[id] ?? 0), 0);
-}
-
-export function checkExpect(s: SaveSummary, expect: Segment['expect']): Record<string, boolean> {
-    const unknown = Object.keys(expect).filter(k => !['skills', 'items', 'position'].includes(k));
-    if (unknown.length) throw new Error(`unknown expectation keys: ${unknown.join(', ')}`);
-    const out: Record<string, boolean> = {};
-    for (const [skill, min] of Object.entries(expect.skills ?? {})) {
-        if (!SKILLS.includes(skill as never)) throw new Error(`unknown skill ${skill}`);
-        const info = s.skills[skill];
-        out[`skill.${skill}>=${min}`] = Math.max(info?.level ?? 1, levelForXp(info?.xp ?? 0)) >= min;
-    }
-    for (const [id, e] of Object.entries(expect.items ?? {})) {
-        if (e.in !== undefined && e.in !== 'inventory' && e.in !== 'bank' && e.in !== 'worn' && e.in !== 'any') {
-            throw new Error(`unknown item expectation location ${String(e.in)} for ${id}`);
-        }
-        if (e.min !== undefined && (!Number.isSafeInteger(e.min) || e.min < 0)) throw new Error(`invalid min expectation for ${id}`);
-        if (e.max !== undefined && (!Number.isSafeInteger(e.max) || e.max < 0)) throw new Error(`invalid max expectation for ${id}`);
-        if (e.min !== undefined && e.max !== undefined && e.min > e.max) throw new Error(`min > max expectation for ${id}`);
-        const n = itemCount(s, id, e.in);
-        out[`item.${id}.${e.in ?? 'any'}`] = (e.min === undefined || n >= e.min) && (e.max === undefined || n <= e.max);
-    }
-    const p = expect.position;
-    if (p) out.position = s.position.level === p.level && Math.max(Math.abs(s.position.x - p.x), Math.abs(s.position.z - p.z)) <= p.radius;
-    return out;
 }
 
 // Engine ticks from the first poll that sees the account in the world to the first poll that sees it gone.

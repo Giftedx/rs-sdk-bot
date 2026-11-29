@@ -35,16 +35,27 @@ export interface StackOptions {
     // How long a busy port may take to come free before the start fails (default 0: fail at once). A bench slot starts
     // its next case as soon as the last engine's process ended, and the port can stay bound a moment longer.
     portWaitMs?: number;
+    // Keep an isolated GE_DATABASE file across stopStack() when the caller restarts the same instance mid-proof.
+    preserveDb?: boolean;
 }
 
+const OVERRIDABLE_DEFAULTS = new Set(['BUILD_LIVE_RELOAD', 'BUILD_STARTUP']);
+
 // The engine command line keeps MARKERS.engine, so safeKill still identifies the server.
-export function engineCommand(opts: StackOptions, port: number, platform: string = process.platform, fine: string | undefined = process.env.SIM_FINE_TIMERS): { cmd: string[]; env: Record<string, string> } {
+export function engineCommand(
+    opts: StackOptions,
+    port: number,
+    platform: string = process.platform,
+    fine: string | undefined = process.env.SIM_FINE_TIMERS,
+    actionTrace: boolean = process.env.PRACTICE_ACTION_TRACE === '1',
+): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
         NODE_XPRATE: String(opts.xpRate ?? 25),
         WEB_PORT: String(port),
-        // The coverage scoreboard reads this trace (patches/rs-sdk.md item 8).
-        ACTION_TRACE_FILE: join(practiceDir(), 'action-trace.log'),
+        BUILD_LIVE_RELOAD: 'false',
+        BUILD_STARTUP: 'false',
+        ...(actionTrace ? { ACTION_TRACE_FILE: join(practiceDir(), 'action-trace.log') } : {}),
     };
     if (opts.lockstep) {
         Object.assign(env, { SIM_LOCKSTEP: '1', SIM_DET: '1', SIM_ACK_MS: String(opts.lockstep.ackMs ?? 10_000), SIM_LOGIN_MS: '5000', SIM_STAT_FILE: simStatFile(opts.instance) });
@@ -54,7 +65,7 @@ export function engineCommand(opts: StackOptions, port: number, platform: string
         if (opts.lockstep.actionFile) env.SIM_ACTION_FILE = opts.lockstep.actionFile;
     }
     for (const [key, value] of Object.entries(opts.engineEnv ?? {})) {
-        if (key in env) throw new Error(`engineEnv cannot replace ${key}`);
+        if (key in env && !OVERRIDABLE_DEFAULTS.has(key)) throw new Error(`engineEnv cannot replace ${key}`);
         env[key] = value;
     }
     // On Windows lockstep, fine timers preload by default so 1 ms polls do not quantize to 15.6 ms;
@@ -63,7 +74,7 @@ export function engineCommand(opts: StackOptions, port: number, platform: string
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
-    for (const key of Object.keys(pre.env)) if (key in env) throw new Error(`engine preload cannot replace ${key}`);
+    for (const key of Object.keys(pre.env)) if (key in env && !OVERRIDABLE_DEFAULTS.has(key)) throw new Error(`engine preload cannot replace ${key}`);
     return { cmd: ['bun', ...timers, '--preload', pre.module, MARKERS.engine], env: { ...env, ...pre.env } };
 }
 const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-resolution.ts');
@@ -157,6 +168,20 @@ export function pidsFile(instance?: string): string {
     return join(practiceDir(), `pids${suffix(instance)}.json`);
 }
 
+function isolatedDbSidecar(instance?: string): string {
+    return join(practiceDir(), `db${suffix(instance)}.txt`);
+}
+
+export function cleanupMarketDb(dbPath?: string): void {
+    if (!dbPath || dbPath === ':memory:') return;
+    for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
+}
+
+function resolveIsolatedGeDb(engineCwd: string, rawDb: string | undefined, instance: string | undefined): string | undefined {
+    if (!instance || !rawDb || rawDb === ':memory:' || rawDb === 'data/market.sqlite') return undefined;
+    return resolve(engineCwd, rawDb);
+}
+
 export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     const ports = opts.ports ?? DEFAULT_PORTS;
     for (const port of opts.gateway === false ? [ports.engine] : [ports.engine, ports.gateway]) {
@@ -182,8 +207,17 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
 
     // Spawn the server files directly (package.json `quickstart` and `gateway` are plain `bun run <file>`),
     // so the saved PID is the server itself, not a wrapper whose child could outlive it.
+    const engineCwd = join(root, 'server', 'engine');
     const launch = engineCommand(opts, ports.engine);
-    const engine = spawn(join(root, 'server', 'engine'), launch.cmd, launch.env, logs.engine);
+    const isolatedDb = resolveIsolatedGeDb(engineCwd, launch.env.GE_DATABASE ?? process.env.GE_DATABASE, opts.instance);
+    const dbSidecar = isolatedDbSidecar(opts.instance);
+    if (isolatedDb && !opts.preserveDb) {
+        mkdirSync(dirname(dbSidecar), { recursive: true });
+        writeFileSync(dbSidecar, isolatedDb);
+    } else if (existsSync(dbSidecar)) {
+        rmSync(dbSidecar, { force: true });
+    }
+    const engine = spawn(engineCwd, launch.cmd, launch.env, logs.engine);
     const saved: Saved = { engine: { pid: engine.pid, marker: MARKERS.engine } };
     const pidFile = pidsFile(opts.instance);
     mkdirSync(dirname(pidFile), { recursive: true });
@@ -195,15 +229,20 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     } catch (e) {
         await killTree(engine.pid);
         rmSync(pidFile, { force: true });
+        rmSync(dbSidecar, { force: true });
+        cleanupMarketDb(isolatedDb);
         throw e;
     }
 
     if (opts.gateway === false) return { logs, stop: () => stopStack(opts.instance) };
 
-    const gateway = spawn(join(root, 'server', 'gateway'), ['bun', MARKERS.gateway], {
+    const gatewayEnv: Record<string, string> = {
         GATEWAY_HOSTNAME: '127.0.0.1',
         AGENT_PORT: String(ports.gateway),
-    }, logs.gateway);
+    };
+    if (launch.env.WEB_MANAGEMENT_PORT) gatewayEnv.WEB_MANAGEMENT_PORT = launch.env.WEB_MANAGEMENT_PORT;
+    if (launch.env.ENGINE_MANAGEMENT_URL) gatewayEnv.ENGINE_MANAGEMENT_URL = launch.env.ENGINE_MANAGEMENT_URL;
+    const gateway = spawn(join(root, 'server', 'gateway'), ['bun', MARKERS.gateway], gatewayEnv, logs.gateway);
     saved.gateway = { pid: gateway.pid, marker: MARKERS.gateway };
     writeFileSync(pidFile, JSON.stringify(saved));
     try {
@@ -212,6 +251,8 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
         await killTree(gateway.pid);
         await killTree(engine.pid);
         rmSync(pidFile, { force: true });
+        rmSync(dbSidecar, { force: true });
+        cleanupMarketDb(isolatedDb);
         throw e;
     }
 
@@ -220,10 +261,15 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
 
 export async function stopStack(instance?: string): Promise<void> {
     const file = pidsFile(instance);
-    if (!existsSync(file)) return;
-    const saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-    await Promise.all(Object.entries(saved).map(async ([name, p]) => {
-        if (!(await safeKill(p.pid, p.marker))) console.warn(`stop: ${name} pid ${p.pid} is not running ${p.marker}; left alone`);
-    }));
-    rmSync(file);
+    const dbSidecar = isolatedDbSidecar(instance);
+    const isolatedDb = existsSync(dbSidecar) ? readFileSync(dbSidecar, 'utf8').trim() : undefined;
+    if (existsSync(file)) {
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
+        await Promise.all(Object.entries(saved).map(async ([name, p]) => {
+            if (!(await safeKill(p.pid, p.marker))) console.warn(`stop: ${name} pid ${p.pid} is not running ${p.marker}; left alone`);
+        }));
+        rmSync(file, { force: true });
+    }
+    if (existsSync(dbSidecar)) rmSync(dbSidecar, { force: true });
+    cleanupMarketDb(isolatedDb);
 }

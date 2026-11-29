@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { practiceDir } from '../src/paths';
 import { ISOLATED_ENGINE_ENV } from '../src/rehearse';
-import { engineCommand, MARKERS, pidsFile, startStack, waitHttpReady, waitReady } from '../src/stack';
+import { engineCommand, MARKERS, pidsFile, startStack, stopStack, waitHttpReady, waitReady } from '../src/stack';
 
 test('quest proof carries private endpoints through stack, fresh account and real CLI without changing the parent', async () => {
     const { selectQuestSweepProofEndpoints, questSweepProofAccountEnv, startQuestSweepProofStack, questSweepChildConfiguration } = await import('../src/quest-sweep-proof');
@@ -20,11 +20,24 @@ test('quest proof carries private endpoints through stack, fresh account and rea
     let stops = 0;
     const owned = { logs: { engine: '', gateway: '' }, stop: async () => { stops++; } };
     const stack = await startQuestSweepProofStack(endpoints, async opts => {
-        expect(opts).toEqual({ ports: endpoints.ports, instance: endpoints.instance, tickMs: 150, readyTimeoutMs: 60000 });
-        for (const [k, v] of Object.entries(endpoints.env)) expect(process.env[k]).toBe(v);
+        expect(opts).toMatchObject({
+            ports: { engine: endpoints.ports.engine, gateway: endpoints.ports.gateway },
+            instance: endpoints.instance,
+            tickMs: 150,
+            readyTimeoutMs: 60000,
+            gateway: false,
+            engineEnv: {
+                WEB_MANAGEMENT_PORT: endpoints.env.WEB_MANAGEMENT_PORT,
+                NODE_PORT: endpoints.env.NODE_PORT,
+                GE_DATABASE: endpoints.env.GE_DATABASE,
+                BUILD_LIVE_RELOAD: 'false',
+                BUILD_STARTUP: 'false',
+            },
+        });
+        expect(Object.fromEntries(Object.keys(endpoints.env).map(k => [k, process.env[k]]))).toEqual(previous);
         return owned;
     });
-    expect(stack).toBe(owned);
+    expect(stack.logs).toEqual(owned.logs);
     expect(Object.fromEntries(Object.keys(endpoints.env).map(k => [k, process.env[k]]))).toEqual(previous);
     await stack.stop();
     expect(stops).toBe(1);
@@ -33,17 +46,25 @@ test('quest proof carries private endpoints through stack, fresh account and rea
     const child = questSweepChildConfiguration('qswfixture', 'sheep', endpoints, { GATEWAY_URL: 'ws://localhost:7780', WEB_MANAGEMENT_PORT: '8898', NODE_PORT: '43594' });
     expect(child.cmd).toEqual(['bun', 'scripts/aio-quester.ts', 'qswfixture', 'sweep', 'sheep']);
     expect(child.env).toMatchObject({ ...endpoints.env, GATEWAY_URL: endpoints.gateway, QUEST_SWEEP_OBSERVE_BANK: '', RANDOM_EVENTS: '0' });
-    expect(child.env.GE_DATABASE).toBe(`data/market-${endpoints.instance}.sqlite`);
+    expect(child.env.GE_DATABASE!.replace(/\\/g, '/')).toEndWith(`/.practice/sim/market/market-${endpoints.instance}.sqlite`);
     expect(child.windowsHide).toBe(true);
     let attempts = 0;
     expect(() => selectQuestSweepProofEndpoints(() => { attempts++; return false; }, () => 0)).toThrow('owned practice ports unavailable');
     expect(attempts).toBe(100);
 }, 10000);
 
-test('default engine launch has no preload; a diagnostic preload is explicit and keeps the marker', () => {
-    expect(engineCommand({}, 8888)).toEqual({ cmd: ['bun', MARKERS.engine], env: { NODE_TICKRATE: '150', NODE_XPRATE: '25', WEB_PORT: '8888', ACTION_TRACE_FILE: join(practiceDir(), 'action-trace.log') } });
+test('default engine launch disables live reload/startup build, gates ACTION_TRACE_FILE, and allows engineEnv override', () => {
+    expect(engineCommand({}, 8888, 'linux', undefined, false)).toEqual({
+        cmd: ['bun', MARKERS.engine],
+        env: { NODE_TICKRATE: '150', NODE_XPRATE: '25', WEB_PORT: '8888', BUILD_LIVE_RELOAD: 'false', BUILD_STARTUP: 'false' },
+    });
+    expect(engineCommand({}, 8888, 'linux', undefined, true).env.ACTION_TRACE_FILE).toBe(join(practiceDir(), 'action-trace.log'));
+    expect(engineCommand({ engineEnv: { BUILD_LIVE_RELOAD: 'true', BUILD_STARTUP: 'true' } }, 8888, 'linux', undefined, false).env).toMatchObject({
+        BUILD_LIVE_RELOAD: 'true',
+        BUILD_STARTUP: 'true',
+    });
     const module = join(import.meta.dir, '../src/shark-fishing-diagnostic.ts');
-    const r = engineCommand({ tickMs: 150, xpRate: 25, enginePreload: { module, env: { SHARK_FISHING_DIAGNOSTIC_OUT: 'x' } } }, 8888);
+    const r = engineCommand({ tickMs: 150, xpRate: 25, enginePreload: { module, env: { SHARK_FISHING_DIAGNOSTIC_OUT: 'x' } } }, 8888, 'linux', undefined, false);
     expect(r.cmd).toEqual(['bun', '--preload', module, MARKERS.engine]);
     expect(r.env.SHARK_FISHING_DIAGNOSTIC_OUT).toBe('x');
     expect(() => engineCommand({ enginePreload: { module: 'relative.ts', env: {} } }, 8888)).toThrow(/not found/);
@@ -166,4 +187,74 @@ test('waitReady detects a ready line written incrementally across chunks', async
         await proc.exited;
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('stopStack removes isolated GE_DATABASE sqlite, -wal, and -shm sidecar files', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stack-db-clean-'));
+    const instance = `test-db-${process.pid}`;
+    const db = join(dir, `market-${instance}.sqlite`);
+    const sidecar = join(practiceDir(), `db-${instance}.txt`);
+    const pidFile = pidsFile(instance);
+    mkdirSync(practiceDir(), { recursive: true });
+    writeFileSync(pidFile, JSON.stringify({}));
+    writeFileSync(sidecar, db);
+    for (const ext of ['', '-wal', '-shm']) writeFileSync(`${db}${ext}`, 'x');
+    try {
+        await stopStack(instance);
+        for (const ext of ['', '-wal', '-shm']) expect(existsSync(`${db}${ext}`)).toBe(false);
+        expect(existsSync(sidecar)).toBe(false);
+        expect(existsSync(pidFile)).toBe(false);
+    } finally {
+        rmSync(sidecar, { force: true });
+        rmSync(pidFile, { force: true });
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('createIsolatedProofStack passes engineEnv without process.env mutation, defaults gateway=false, and cleans up SQLite/saves on stop', async () => {
+    const { createIsolatedProofStack, proofEndpointsFor } = await import('../src/order-proof-shared');
+    const { simBotsDir } = await import('../../core/src/practice-paths');
+    const { playerSavePath } = await import('../src/save-library');
+    const p = proofEndpointsFor('iso', { engine: 23000, gateway: 23001, management: 23002, tcp: 23003 }, 'iso-unit-test');
+    const seenOpts: unknown[] = [];
+    let stops = 0;
+    const prevDb = process.env.GE_DATABASE;
+    const stack = await createIsolatedProofStack('iso', {
+        endpoints: p,
+        start: async opts => {
+            seenOpts.push(opts);
+            expect(process.env.GE_DATABASE).toBe(prevDb);
+            return { logs: { engine: '', gateway: '' }, stop: async () => { stops++; } };
+        },
+    });
+    expect(seenOpts).toEqual([{
+        ports: { engine: 23000, gateway: 23001 },
+        instance: 'iso-unit-test',
+        tickMs: 150,
+        readyTimeoutMs: 60_000,
+        gateway: false,
+        engineEnv: {
+            WEB_MANAGEMENT_PORT: '23002',
+            NODE_PORT: '23003',
+            GE_DATABASE: p.env.GE_DATABASE,
+            BUILD_LIVE_RELOAD: 'false',
+            BUILD_STARTUP: 'false',
+        },
+    }]);
+    expect(p.env.GE_DATABASE!.replace(/\\/g, '/')).toContain('/.practice/sim/market/market-iso-unit-test.sqlite');
+    const botName = `isot${process.pid.toString(36).slice(-5)}`;
+    const botDir = join(simBotsDir(join(import.meta.dir, '../../..')), botName);
+    const savFile = playerSavePath(botName);
+    mkdirSync(join(p.env.GE_DATABASE!, '..'), { recursive: true });
+    for (const ext of ['', '-wal', '-shm']) writeFileSync(`${p.env.GE_DATABASE}${ext}`, 'db');
+    mkdirSync(botDir, { recursive: true });
+    writeFileSync(join(botDir, 'bot.env'), 'SERVER=127.0.0.1:23000\n');
+    mkdirSync(join(savFile, '..'), { recursive: true });
+    writeFileSync(savFile, 'sav');
+    stack.trackAccount(botName);
+    await stack.stop();
+    expect(stops).toBe(1);
+    for (const ext of ['', '-wal', '-shm']) expect(existsSync(`${p.env.GE_DATABASE}${ext}`)).toBe(false);
+    expect(existsSync(botDir)).toBe(false);
+    expect(existsSync(savFile)).toBe(false);
 });

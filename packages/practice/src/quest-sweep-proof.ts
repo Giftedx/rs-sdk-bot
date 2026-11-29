@@ -2,7 +2,7 @@
 import {openSync,writeFileSync,rmSync,closeSync,mkdirSync,readFileSync,copyFileSync,existsSync,statSync,statfsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {freemem} from 'node:os';
-import type {startStack} from './stack';
+import type {IsolatedProofStack} from './order-proof-shared';
 import {applyPreset} from './presets';
 import {createBot} from './bots';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
@@ -53,7 +53,7 @@ async function run(dir:string,selected:readonly string[]=QUEST_SWEEP_PROOF_CASE_
  const cases:CaseRecord[]=[],source=workerSourceRevision();
  let endpoints:ProofEndpoints|undefined;
  const retain=()=>writeFileSync(join(dir,'native.json'),JSON.stringify({source,tickMs:QUEST_SWEEP_TICK_MS,xpRate:25,endpoints,cases},null,2));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   endpoints=selectQuestSweepProofEndpoints();
   stack=await startQuestSweepProofStack(endpoints,undefined,QUEST_SWEEP_TICK_MS);
@@ -61,7 +61,7 @@ async function run(dir:string,selected:readonly string[]=QUEST_SWEEP_PROOF_CASE_
    const before=join(dir,c.id+'-before.sav');
    if(existsSync(before))throw Error(`preserve before snapshot: ${before}`);
    const name=selectFreshQuestSweepProofName(cases.length);
-   const {envPath}=await createBot(name);
+   const {envPath}=await createBot(name);stack.trackAccount(name);
    if(c.id==='scorpion-barcrawl')c.bank=SCORPION_MELEE_BANK;
    if(c.id==='scorpion-ranged-barcrawl')c.bank=SCORPION_RANGED_BANK;
    writeFileSync(envPath,questSweepProofAccountEnv(readFileSync(envPath,'utf8'),endpoints));

@@ -3,7 +3,7 @@
 // next cook is accepted 3 ticks later; burns give 0 XP). Part 2, 35-99: hand-made wine at the booth, grapes on jugs
 // of water, 5 per tick (wine.rs2:6-20, no delay); each wine restarts the 20-tick fermenting timer, which then
 // ferments every unfermented wine in the pack and the bank (110 XP each, stat_random(48, 352)).
-// Usage: bun scripts/measure/floor-cooking.ts <bot> [x=3099] [z=3249]
+// Usage: bun tools/measure/floor-cooking.ts <bot> [x=3099] [z=3249]
 import { openBot, finish } from '../../packages/core/src/bot';
 import { COOKING, ladder, objId, odds } from './floor-bands';
 import { meter, send, tick, xp, level, inv, report, band, clearDialogs, bankProduction, nearestLoc, dialogOpen, type Job } from './floor-lib';
