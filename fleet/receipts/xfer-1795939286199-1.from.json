@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795939286199-1",
+ "account": "pocketrocket",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "ad1a37bb-7f68-4578-8a60-b829b9016188",
+ "count": 0,
+ "ok": false,
+ "at": 1795939309561,
+ "detail": "trade claimed"
+}

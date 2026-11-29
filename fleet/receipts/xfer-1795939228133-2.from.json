@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795939228133-2",
+ "account": "shaftsinker",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Adamant pickaxe",
+ "requested": 1,
+ "claim": "5896654f-ccc8-4a8c-b65d-2ef2162d178e",
+ "count": 0,
+ "ok": false,
+ "at": 1795939300043,
+ "detail": "trade claimed"
+}
