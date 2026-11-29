@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795914565247-1",
+ "account": "masterbaiter",
+ "partner": "bigchopper",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon dagger(p)",
+ "requested": 1,
+ "claim": "aad0b992-a7b7-4294-b945-3c33ae97bc83",
+ "count": 0,
+ "ok": false,
+ "at": 1795915295352,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Magic shortbow",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}
