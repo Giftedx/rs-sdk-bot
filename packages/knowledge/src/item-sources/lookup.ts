@@ -5,7 +5,7 @@ import { parseJm2 } from '../jm2';
 import { parsePack } from '../pack';
 import { contentRoot, knowledgeDir } from '../paths';
 import { inWilderness, json, read, sourceTiles, type MakeSource, type Place, type Rung, type Tile, type ToolRec } from './model';
-import { loadBowMakes, loadFood, loadNpcAndShopData, loadSmeltRecipes, loadTanning, type KnowledgeDbTable, type KnowledgeDrop, type KnowledgeItem, type KnowledgeNpc, type KnowledgeShop, type ShopOwnerSpec, type ToolsFile } from './recipes';
+import { loadBowMakes, loadFood, loadGrindMakes, loadNpcAndShopData, loadOrbChargeMakes, loadSmeltRecipes, loadTanning, loadUnfinishedPotionMakes, type KnowledgeDbTable, type KnowledgeDrop, type KnowledgeItem, type KnowledgeNpc, type KnowledgeShop, type ShopOwnerSpec, type ToolsFile } from './recipes';
 
 export interface ScriptAction { trigger: string; subject: string; src: string }
 
@@ -26,6 +26,7 @@ export interface SourceCatalog {
     food: Map<string, { heal: number; src: string }>;
     bowMakes: Map<string, MakeSource[]>;
     tanning: Map<string, MakeSource>;
+    extraMakes: Map<string, MakeSource>;
     needed: Map<string, Set<string>>;
     makers: Map<string, Rung[]>;
     actions: Map<string, ScriptAction[]>;
@@ -50,6 +51,7 @@ function collectNeededAndMakers(
     food: ReadonlyMap<string, { heal: number; src: string }>,
     bowMakes: ReadonlyMap<string, MakeSource[]>,
     tanning: ReadonlyMap<string, MakeSource>,
+    extraMakes: ReadonlyMap<string, MakeSource>,
 ) {
     const needed = new Map<string, Set<string>>();
     const need = (item: string | null | undefined, by: string) => {
@@ -77,7 +79,7 @@ function collectNeededAndMakers(
             for (const g of toolGroups(r)) for (const it of g) grew = need(it, `${r.id} (tool for ${item})`) || grew;
             for (const b of baitOf(r)) grew = need(b, `${r.id} (bait for ${item})`) || grew;
         }
-        for (const item of [...needed.keys()]) for (const m of [...(bowMakes.get(item) ?? []), ...(tanning.has(item) ? [tanning.get(item)!] : [])]) {
+        for (const item of [...needed.keys()]) for (const m of [...(bowMakes.get(item) ?? []), ...(tanning.has(item) ? [tanning.get(item)!] : []), ...(extraMakes.has(item) ? [extraMakes.get(item)!] : [])]) {
             for (const i of m.inputs) grew = need(i.item, `${m.src} (makes ${item})`) || grew;
             for (const g of m.tools) for (const it of g) grew = need(it, `${m.src} (tool for ${item})`) || grew;
         }
@@ -216,13 +218,18 @@ export function loadSourceCatalog(): SourceCatalog {
     const food = loadFood();
     const bowMakes = loadBowMakes(tablesByName, toolsFile);
     const tanning = loadTanning(npcsFor, npcPlace);
-    const { needed, makers } = collectNeededAndMakers(ladders, toolGroups, baitOf, inputsOf, food, bowMakes, tanning);
+    const extraMakes = new Map<string, MakeSource>([
+        ...loadUnfinishedPotionMakes(),
+        ...loadGrindMakes(),
+        ...loadOrbChargeMakes(),
+    ]);
+    const { needed, makers } = collectNeededAndMakers(ladders, toolGroups, baitOf, inputsOf, food, bowMakes, tanning, extraMakes);
     const actions = collectScriptActions(rs2, readCached, linesOf, needed, makers);
     const { objSpawns, locPlace } = collectMapSpawns(ladders, actions, needed, byName);
 
     return {
         byName, ladders, toolsFile, shops, drops, npcByName, tablesByName, stackable,
-        npcsInCategory, shopOwners, deathDrop, attackable, smelt, food, bowMakes, tanning,
+        npcsInCategory, shopOwners, deathDrop, attackable, smelt, food, bowMakes, tanning, extraMakes,
         needed, makers, actions, objSpawns,
         readCached, linesOf, npcPlace, locPlace, npcsFor, dbRow, inputsOf, recsFor, toolGroups, baitOf,
     };

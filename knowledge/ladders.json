@@ -3175,8 +3175,8 @@
      "feeds": [],
      "teleport": null
     },
-    "xpPerTick": null,
-    "rateMethod": null,
+    "xpPerTick": 15.7,
+    "rateMethod": "combat_cow_strength",
     "worker": "cow-progress-order",
     "workers": [
      "cow-progress-order"
@@ -3195,7 +3195,18 @@
     "src": "scripts/_unpack/225/all.npc:1966",
     "combat": 2,
     "spawns": 52,
-    "targetBasis": "named by a combat worker"
+    "targetBasis": "named by a combat worker",
+    "measuredRate": {
+     "method": "combat_cow_strength",
+     "skill": "strength",
+     "level": 1,
+     "xpPerTick": 15.7,
+     "runs": 4,
+     "tickMs": 400,
+     "source": "measured",
+     "evidence": "research/combat-measure.md Live cow training: 4 live runs scripts/gather-combat.ts Dipstick cow (1,662 ticks, 26,100 Strength XP)",
+     "note": "fresh account Strength 1 -> 46 at north cow field"
+    }
    },
    {
     "xpPerAction": 140,
@@ -4266,8 +4277,8 @@
      "feeds": [],
      "teleport": null
     },
-    "xpPerTick": null,
-    "rateMethod": null,
+    "xpPerTick": 5.1,
+    "rateMethod": "combat_cow_hitpoints",
     "worker": "cow-progress-order",
     "workers": [
      "cow-progress-order"
@@ -4286,7 +4297,18 @@
     "src": "scripts/_unpack/225/all.npc:1966",
     "combat": 2,
     "spawns": 52,
-    "targetBasis": "named by a combat worker"
+    "targetBasis": "named by a combat worker",
+    "measuredRate": {
+     "method": "combat_cow_hitpoints",
+     "skill": "hitpoints",
+     "level": 1,
+     "xpPerTick": 5.1,
+     "runs": 4,
+     "tickMs": 400,
+     "source": "measured",
+     "evidence": "research/combat-measure.md Live cow training: 4 live runs scripts/gather-combat.ts Dipstick cow (1,662 ticks, ~5.1 Hitpoints XP/tick)",
+     "note": "side Hitpoints XP during Strength 1 -> 46 cow training"
+    }
    },
    {
     "xpPerAction": 46.6,
@@ -56706,8 +56728,8 @@
      "feeds": [],
      "teleport": null
     },
-    "xpPerTick": null,
-    "rateMethod": null,
+    "xpPerTick": 32.9,
+    "rateMethod": "agility_gnome_course",
     "worker": "agility-order",
     "workers": [
      "agility-order"
@@ -56723,7 +56745,18 @@
     "kind": "course",
     "label": "Gnome Stronghold agility course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:179"
+    "src": "scripts/player/configs/skill_guide.dbrow:179",
+    "measuredRate": {
+     "method": "agility_gnome_course",
+     "skill": "agility",
+     "level": 1,
+     "xpPerTick": 32.9,
+     "runs": 3,
+     "tickMs": 150,
+     "source": "measured",
+     "evidence": "research/agility.md Gnome Stronghold course: 3/3 runs 10 laps in 658t from level 1 (21,625 XP, scripts/measure/agility-laps.ts)",
+     "note": "no fail rolls; 65.8 ticks per lap"
+    }
    },
    {
     "xpPerAction": null,
@@ -56860,8 +56893,8 @@
      "feeds": [],
      "teleport": null
     },
-    "xpPerTick": null,
-    "rateMethod": null,
+    "xpPerTick": 52.4,
+    "rateMethod": "agility_barbarian_course",
     "worker": "agility-order",
     "workers": [
      "agility-order"
@@ -56877,7 +56910,18 @@
     "kind": "course",
     "label": "Barbarian Outpost agility course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:183"
+    "src": "scripts/player/configs/skill_guide.dbrow:183",
+    "measuredRate": {
+     "method": "agility_barbarian_course",
+     "skill": "agility",
+     "level": 35,
+     "xpPerTick": 52.4,
+     "runs": 3,
+     "tickMs": 150,
+     "source": "measured",
+     "evidence": "research/agility.md Barbarian Outpost course (matrix 2): 3/3 runs at level 35: 52.4 / 31.8 / 49.4 XP/tick (scripts/measure/agility-laps.ts)",
+     "note": "10 laps or 800 ticks; level 70-90 reaches 54.0 XP/tick"
+    }
    },
    {
     "xpPerAction": null,
@@ -56938,8 +56982,8 @@
      "feeds": [],
      "teleport": null
     },
-    "xpPerTick": null,
-    "rateMethod": null,
+    "xpPerTick": 196,
+    "rateMethod": "agility_wilderness_course",
     "worker": "agility-order",
     "workers": [
      "agility-order"
@@ -56955,7 +56999,18 @@
     "kind": "course",
     "label": "Wilderness course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:185"
+    "src": "scripts/player/configs/skill_guide.dbrow:185",
+    "measuredRate": {
+     "method": "agility_wilderness_course",
+     "skill": "agility",
+     "level": 52,
+     "xpPerTick": 196,
+     "runs": 40,
+     "tickMs": 150,
+     "source": "measured",
+     "evidence": "research/agility.md Wilderness V2 + 88-99: 40 runs weighted 52-99 = 196.0 XP/tick (52: 172.8, 60: 186.1, 76: 192.3, 88: 202.0)",
+     "note": "scripts/measure/agility-laps.ts V2, band-weighted"
+    }
    }
   ],
   "thieving": [

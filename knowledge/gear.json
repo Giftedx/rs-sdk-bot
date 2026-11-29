@@ -5715,7 +5715,9 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {},
+   "quest": "Legends Quest",
+   "note": "Sold only in Legends Guild shop (requires Legends Quest)"
   },
   "members": true,
   "tradeable": false,

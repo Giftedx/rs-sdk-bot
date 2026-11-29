@@ -8,7 +8,8 @@ import { fleetStatusRows, ownerOfIn, readSnapshotFiles } from '../../core/src/fl
 import { statusReadDirs } from '../../core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { dirname, join, resolve } from 'node:path';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, schedule, scheduleOverall, SCENARIOS, TRICKS } from './haggis';
+import { loadItems } from '../../knowledge/src/runtime-catalog';
+import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, schedule, scheduleOverall, SCENARIOS, TRICKS } from './haggis';
 
 const root = resolve(import.meta.dir, '../../..');
 export type BillRow = { item: string; itemId?: number; need: number; owned: number; short: number; ids: number[]; holders: { account: string; count: number }[]; aliases?: string[] };
@@ -145,7 +146,7 @@ export function liveHelperStatuses(base = root, fleetDir = join(FLEET_DIR(), 'sn
         .filter(s => !RESERVED_SET.has(String(s.name).toLowerCase()));
 }
 
-export function overallSupplyDemand(snapshot = join(root, 'research/hiscores-live.json')) {
+export function overallSupplyDemand(snapshot = defaultHiscoresPath()) {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
     const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel() };
@@ -157,7 +158,7 @@ export function overallSupplyDemand(snapshot = join(root, 'research/hiscores-liv
 
 // The supplies that a fresh account consumes to win one skill board alone: the board goes first, every other board is
 // relaxed (scenario c, realistic), and the rows that start before its 99 count. Returns null when the board has no finish.
-export function boardSupplyDemand(snapshot = join(root, 'research/hiscores-live.json'), board: string) {
+export function boardSupplyDemand(snapshot = defaultHiscoresPath(), board: string) {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
     if (!boards.some(b => b.id === board && b.rule.kind === 'clock' && b.id !== 'overall')) throw new Error(`no clock board named ${board}`);
@@ -171,7 +172,7 @@ export function boardSupplyDemand(snapshot = join(root, 'research/hiscores-live.
 }
 
 // Non-Wilderness supply demand for the value special boards ('equipment' = 1,366,450 worn set; 'bank' = wealth stores).
-export function specialBoardSupplyDemand(snapshot = join(root, 'research/hiscores-live.json'), board: 'equipment' | 'bank') {
+export function specialBoardSupplyDemand(snapshot = defaultHiscoresPath(), board: 'equipment' | 'bank') {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
     const meta = boards.find(b => b.id === board && b.rule.kind === 'value');
@@ -189,14 +190,14 @@ if (import.meta.main) {
     const args = process.argv.slice(2), at = args.indexOf('--board');
     const board = at >= 0 ? args[at + 1] : undefined;
     if (at >= 0 && !board) throw new Error('--board needs a skill name');
-    const snapshot = args.find((a, i) => !a.startsWith('--') && i !== at + 1) ?? join(root, 'research/hiscores-live.json');
+    const snapshot = args.find((a, i) => !a.startsWith('--') && i !== at + 1) ?? defaultHiscoresPath();
     if (board) {
         const key = board.toLowerCase();
         const demand = key === 'equipment' || key === 'bank'
             ? specialBoardSupplyDemand(snapshot, key)
             : boardSupplyDemand(snapshot, key);
         if (!demand) throw new Error(`board ${board} has no modelled finish`);
-        const items = JSON.parse(readFileSync(join(root, 'knowledge/items.json'), 'utf8'));
+        const items = loadItems();
         const bill = supplyBill(demand.supplies, items, liveHelperStatuses());
         console.log(`${board} alone: realistic finish ${demand.finish} ticks; ${bill.length} supplies, ${bill.filter(r => r.short > 0).length} short`);
         console.log('');
@@ -207,7 +208,7 @@ if (import.meta.main) {
         process.exit(0);
     }
     const { overallFinish, supplies, snapshotAt } = overallSupplyDemand(snapshot);
-    const items = JSON.parse(readFileSync(join(root, 'knowledge/items.json'), 'utf8'));
+    const items = loadItems();
     const bill = supplyBill(supplies, items, liveHelperStatuses());
     const dir = join(root, '.practice/coordinator'); if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'supply-bill.json'), JSON.stringify({ at: Date.now(), snapshot, snapshotAt, scope: 'overall', overallFinish, rows: bill }, null, 1) + '\n');

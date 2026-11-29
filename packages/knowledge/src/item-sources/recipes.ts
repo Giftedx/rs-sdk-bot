@@ -1,15 +1,5 @@
 import { parseConfigs } from '../config';
-import {
-    DELTA_DEFAULT,
-    blocksOf,
-    cost,
-    read,
-    type MakeSource,
-    type Place,
-    type Rung,
-    type Tile,
-    type ToolRec,
-} from './model';
+import { DELTA_DEFAULT, blocksOf, cost, read, type MakeSource, type Place, type Rung, type Tile, type ToolRec } from './model';
 
 export interface KnowledgeItem { id: number; name: string; debugname: string; cost: number; members: boolean; tradeable: boolean }
 export interface KnowledgeShop { inv: string; stock: { item: string; count: number; restockTicks: number | null; src: string }[] }
@@ -44,13 +34,9 @@ export function loadNpcAndShopData(
             if (!list) { list = []; npcsInCategory.set(cat, list); }
             list.push(b.name);
         }
-        const params = new Map<string, { v: string; line: number }>();
-        (b.props.param ?? []).forEach((p, i) => {
-            const [k, ...v] = p.split(',');
-            params.set(k!, { v: v.join(','), line: b.propLines.param![i]! });
-        });
+        const params = blockParams(b);
         const dd = params.get('death_drop');
-        if (dd) deathDrop.set(b.name, { item: dd.v, src: `${b.file}:${dd.line}` });
+        if (dd) deathDrop.set(b.name, { item: dd.v, src: dd.src });
         if (b.props.op2?.[0] === 'Attack' && (npcByName.get(b.name)?.spawns.length ?? 0) > 0) attackable.add(b.name);
         const inv = params.get('owned_shop');
         if (!inv) continue;
@@ -60,7 +46,7 @@ export function loadNpcAndShopData(
         owners.push({
             npc: b.name,
             sell: sell ? Number(sell.v) : SELL_DEFAULT.v,
-            sellSrc: sell ? `${b.file}:${sell.line}` : SELL_DEFAULT.src,
+            sellSrc: sell ? sell.src : SELL_DEFAULT.src,
             delta: delta ? Number(delta.v) : DELTA_DEFAULT,
         });
     }
@@ -197,4 +183,67 @@ export function loadTanning(npcsFor: (name: string) => string[], npcPlace: (name
         });
     });
     return tanning;
+}
+
+function blockParams(b: { file: string; props: Record<string, string[]>; propLines: Record<string, number[]> }) {
+    const out = new Map<string, { v: string; src: string }>();
+    (b.props.param ?? []).forEach((x, i) => {
+        const [k, ...v] = x.split(',');
+        if (k) out.set(k, { v: v.join(','), src: `${b.file}:${b.propLines.param![i]}` });
+    });
+    return out;
+}
+
+export function loadUnfinishedPotionMakes(): Map<string, MakeSource> {
+    const file = 'scripts/skill_herblore/configs/brewing/brew_potion.struct';
+    const out = new Map<string, MakeSource>();
+    for (const b of parseConfigs(read(file), file)) {
+        if (!b.name.startsWith('unf_')) continue;
+        const p = blockParams(b);
+        const ing = p.get('brew_potion_ingredient')?.v, solv = p.get('brew_potion_solvent')?.v, mix = p.get('brew_potion_mixture');
+        if (!ing || !solv || !mix) continue;
+        out.set(mix.v, {
+            kind: 'make', rung: null, skill: 'herblore', level: Number(p.get('brew_potion_level')?.v ?? 1),
+            inputs: [{ item: ing, count: 1 }, { item: solv, count: 1 }], outputs: [mix.v], tools: [], src: mix.src, gate: null, blocked: null,
+            cost: cost({ helperTicksPerUnit: 0.2, ticksBasis: 'model', ticksNote: 'mix herb + vial of water at 5 actions/tick (brew_potion.rs2)', coinsNote: 'cost of clean herb and vial of water', risk: 0, riskBasis: 'content', riskNote: 'no combat' }),
+        });
+    }
+    return out;
+}
+
+export function loadGrindMakes(): Map<string, MakeSource> {
+    const file = 'scripts/skill_herblore/configs/grinding/grindables.obj';
+    const out = new Map<string, MakeSource>();
+    for (const b of parseConfigs(read(file), file)) {
+        const ref = blockParams(b).get('grindable_ingredient_refined');
+        if (!ref) continue;
+        out.set(ref.v.trim(), {
+            kind: 'make', rung: null, skill: 'herblore', level: 1,
+            inputs: [{ item: b.name, count: 1 }], outputs: [ref.v.trim()], tools: [['pestle_and_mortar']], src: ref.src, gate: null, blocked: null,
+            cost: cost({ helperTicksPerUnit: 1, ticksBasis: 'model', ticksNote: 'grind with pestle_and_mortar (no p_delay, grind_ingredient.rs2:27-36)', coinsNote: 'cost of unground ingredient', risk: 0, riskBasis: 'content', riskNote: 'no combat' }),
+        });
+    }
+    return out;
+}
+
+export function loadOrbChargeMakes(): Map<string, MakeSource> {
+    const file = 'scripts/skill_magic/configs/magic_spells.dbrow';
+    const out = new Map<string, MakeSource>();
+    for (const b of parseConfigs(read(file), file)) {
+        if (!/^magic_spell_charge_[a-z]+_orb$/.test(b.name)) continue;
+        const fields = new Map<string, { vals: string[]; src: string }>();
+        (b.props.data ?? []).forEach((d, i) => { const [col, ...rest] = d.split(','); if (col) fields.set(col, { vals: rest, src: `${b.file}:${b.propLines.data![i]}` }); });
+        const conv = fields.get('convertobj'), orb = conv?.vals[1];
+        if (!orb) continue;
+        const locType = fields.get('loc_type')?.vals[0] ?? '', runes = fields.get('runesrequired')?.vals ?? [];
+        const inputs: { item: string; count: number | null }[] = [{ item: conv!.vals[0] ?? 'stafforb', count: 1 }];
+        for (let i = 0; i + 1 < runes.length; i += 2) if (runes[i] && runes[i] !== 'null') inputs.push({ item: runes[i]!, count: Number(runes[i + 1]) });
+        const wildy = locType === 'obelisk_air' || locType === 'obelisk_earth';
+        out.set(orb, {
+            kind: 'make', rung: `magic/${b.name}`, skill: 'magic', level: Number(fields.get('levelrequired')?.vals[0] ?? 1),
+            inputs, outputs: [orb], tools: [], src: conv!.src, gate: null, blocked: null,
+            cost: cost({ helperTicksPerUnit: 3, ticksBasis: 'model', ticksNote: `p_delay(2) at ${locType || 'obelisk'} (charge_orb.rs2:44); travel not included`, coinsNote: 'cost of unpowered orb and runes', risk: wildy ? null : 0, riskBasis: wildy ? 'model' : 'content', riskNote: wildy ? `${locType} sits in Wilderness dungeon` : 'no combat at obelisk' }),
+        });
+    }
+    return out;
 }

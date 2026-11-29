@@ -176,3 +176,12 @@ test('every source cites content or a snapshot, and costs keep ticks, coins and 
         expect(Object.keys(s.cost)).toEqual(expect.arrayContaining(['helperTicksPerUnit', 'coinsPerUnit', 'risk', 'ticksBasis', 'coinsBasis', 'riskBasis']));
     }
 });
+
+test('unfinished potions, pestle grinding, and orb charging recipes emit deterministic static make sources', () => {
+    const guamVial = row('guamvial').sources.find((s): s is MakeSource => s.kind === 'make');
+    expect(guamVial).toMatchObject({ skill: 'herblore', level: 1, inputs: [{ item: 'guam_leaf', count: 1 }, { item: 'vial_water', count: 1 }] });
+    const scaleDust = row('dragon_scale_dust').sources.find((s): s is MakeSource => s.kind === 'make');
+    expect(scaleDust).toMatchObject({ skill: 'herblore', inputs: [{ item: 'blue_dragon_scale', count: 1 }], tools: [['pestle_and_mortar']] });
+    const airOrb = row('air_orb').sources.find((s): s is MakeSource => s.kind === 'make');
+    expect(airOrb).toMatchObject({ skill: 'magic', rung: 'magic/magic_spell_charge_air_orb' });
+});

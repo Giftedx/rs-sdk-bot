@@ -31,6 +31,37 @@ function pathTiles(a: Place, b: Place): CachedPathLeg | null {
     if (Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) > 900) return null;
     return cachedPath(a,b,pf.findLongPath(level,a.x,a.z,b.x,b.z,500),gates);
 }
+
+// Local door/web/raft transitions where rs-sdk findLongPath stops at a closed gate, slashable web, or island shore.
+const POCKET_BRIDGES: Record<string, { outside: Place; ticks: number; oneWayOut?: boolean }> = {
+    'deserted-keep-lever': { outside: { x: 3158, z: 3952, level: 0 }, ticks: 16 }, // Keep lever -> web at 3158,3951 -> outside
+    'mage-arena-lever': { outside: { x: 3096, z: 3957, level: 0 }, ticks: 6 },     // Mage Arena house -> two webs -> outside
+    'narnode': { outside: { x: 2465, z: 3491, level: 0 }, ticks: 4 },               // Grand Tree treedoorl/r -> outside
+    'shantay-pass': { outside: { x: 3304, z: 3118, level: 0 }, ticks: 4 },          // South of Shantay Pass -> north side
+    'baxtorian-falls': { outside: { x: 2527, z: 3413, level: 0 }, ticks: 4, oneWayOut: true }, // Falls island barrel exit
+};
+
+function resolveLeg(aId: string, bId: string, a: Place, b: Place): CachedPathLeg | null {
+    const direct = pathTiles(a, b);
+    if (direct !== null) return direct;
+    const ba = POCKET_BRIDGES[aId];
+    const bb = POCKET_BRIDGES[bId];
+    const start = ba ? ba.outside : a;
+    const end = bb && !bb.oneWayOut ? bb.outside : b;
+    if (start === a && end === b) return null;
+    const extraTicks = (start !== a && ba ? ba.ticks : 0) + (end !== b && bb ? bb.ticks : 0);
+    if (start.x === end.x && start.z === end.z && (start.level ?? 0) === (end.level ?? 0)) {
+        return { runTicks: extraTicks, tiles: 0 };
+    }
+    const mid = pathTiles(start, end);
+    if (mid === null) return null;
+    return {
+        runTicks: mid.runTicks + extraTicks,
+        tiles: mid.tiles,
+        ...(mid.gates?.length ? { gates: mid.gates } : {}),
+        ...(mid.locked ? { locked: mid.locked } : {}),
+    };
+}
 const island = (id: string) => (places[id] ?? banks[id])?.island?.id ?? '';
 const all = (id: string) => (places[id] ?? banks[id])!;
 
@@ -44,7 +75,7 @@ for (const [id, p] of Object.entries(places)) {
     for (const [b, bp] of Object.entries(banks)) {
         if ((bp.island?.id ?? '') !== (p.island?.id ?? '')) continue;
         if (Math.max(Math.abs(bp.x - p.x), Math.abs(bp.z - p.z)) > 300) continue;
-        const t = pathTiles(p, bp);
+        const t = resolveLeg(id, b, p, bp);
         if (t !== null && !t.locked && (!best || t.runTicks < best.runTicks)) best = { bank: b, runTicks: t.runTicks,...(t.gates?.length?{gates:t.gates}:{}) };
     }
     if (best) cache.nearestBank[id] = { ...best, method: 'path' };
@@ -59,7 +90,7 @@ for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) {
     if(i===j)continue;
     const a = ids[i]!, b = ids[j]!;
     if (island(a) !== island(b)) continue;
-    const t = pathTiles(all(a), all(b));
+    const t = resolveLeg(a, b, all(a), all(b));
     if (t === null) { miss++; continue; }
     cache.legs[`${a}>${b}`] = t;
     ok++;

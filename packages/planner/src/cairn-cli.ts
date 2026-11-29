@@ -2,7 +2,7 @@
 // Usage: bun packages/planner/src/cairn-cli.ts [path/to/hiscores.json]
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { haggisActivities, haggisTravel, loadSnapshot, scheduleOverall, TRICKS, type Placed } from './haggis';
+import { defaultHiscoresPath, haggisActivities, haggisTravel, loadSnapshot, scheduleOverall, TRICKS, type Placed } from './haggis';
 
 // `pricedWith`: the id of the step whose rows cover this step too (one row of ours for two steps of Cairn). The step
 // has no rows of its own, and its plan and record ticks count in the comparison of the other step.
@@ -57,7 +57,7 @@ export function deliveredCapabilities(statePath: string): Set<string> {
 
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..', '..', '..');
-    const snap = process.argv.slice(2).find(a => !a.startsWith('--')) ?? join(root, 'research', 'hiscores-live.json');
+    const snap = process.argv.slice(2).find(a => !a.startsWith('--')) ?? defaultHiscoresPath();
     const real = scheduleOverall(loadSnapshot(snap), haggisActivities(), { mode: 'realistic', tricks: new Set(TRICKS), travel: haggisTravel() });
     const finish = real.overallFinish ?? real.endTick;
     const prices = priceSteps(real.order, finish, CAIRN_ROUTE.steps, root);

@@ -69,10 +69,15 @@ let tables: {
     shopTiles: Map<string, Tile[]>;
 } | undefined;
 
+const KNOWLEDGE_FILES = {
+    gearSources: resolve(ROOT, 'knowledge', 'gear-sources.json'),
+    skills: resolve(ROOT, 'knowledge', 'skills.json'),
+    drops: resolve(ROOT, 'knowledge', 'drops.json'),
+} as const;
+
 function load() {
     if (tables) return tables;
-    const read = <T>(f: string) => JSON.parse(readFileSync(resolve(ROOT, 'knowledge', f), 'utf8')) as T;
-    const sources = read<GearSources>('gear-sources.json');
+    const sources = JSON.parse(readFileSync(KNOWLEDGE_FILES.gearSources, 'utf8')) as GearSources;
     const npcById = new Map<number, GearSources['npc'][number][]>();
     for (const n of sources.npc) {
         let list = npcById.get(n.id);
@@ -84,7 +89,7 @@ function load() {
     const clueById = new Map<number, GearSources['clue'][number]>();
     for (const c of sources.clue) if (!clueById.has(c.id)) clueById.set(c.id, c);
     const craft = new Map<string, SkillRow[]>();
-    for (const r of read<SkillRow[]>('skills.json')) for (const o of r.outputs) {
+    for (const r of JSON.parse(readFileSync(KNOWLEDGE_FILES.skills, 'utf8')) as SkillRow[]) for (const o of r.outputs) {
         let list = craft.get(o);
         if (!list) { list = []; craft.set(o, list); }
         list.push(r);
@@ -94,7 +99,7 @@ function load() {
         const cur = bestDrop.get(item);
         if (!cur || chance > cur.chance) bestDrop.set(item, { npc, chance });
     };
-    for (const t of read<DropTable[]>('drops.json')) {
+    for (const t of JSON.parse(readFileSync(KNOWLEDGE_FILES.drops, 'utf8')) as DropTable[]) {
         for (const a of t.always) add(a.item, t.trigger, 1);
         for (const r of t.rolls) {
             if (r.item) add(r.item, t.trigger, r.chance);

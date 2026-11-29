@@ -1,12 +1,10 @@
 // Prints the Haggis 24-board schedule for the three trick scenarios.
 // Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel]
-import { join, resolve } from 'node:path';
-import { bestSet as rawBestSet, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
+import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
 
 const args = process.argv.slice(2);
-const root = resolve(import.meta.dir, '..', '..', '..');
-const snap = args.find(a => !a.startsWith('--')) ?? join(root, 'research', 'hiscores-live.json');
+const snap = args.find(a => !a.startsWith('--')) ?? defaultHiscoresPath();
 const boards = loadSnapshot(snap);
 const activities = haggisActivities();
 // Travel legs are on unless --no-travel (to compare with the model before travel).
@@ -65,8 +63,8 @@ console.log('\n## Route comparison: Magic + Smithing (scenario a)\n');
 console.log('| Route | Mode | Smithing finish | Magic finish | Overall finish |');
 console.log('|---|---|---|---|---|');
 for (const option of ['separate', 'superheat', 'anvil']) for (const mode of ['floor', 'realistic'] as Mode[]) {
-    const opts: ScheduleOptions = { mode, tricks: new Set(), force: { 'magic-smithing': option } };
-    const r = schedule(boards, activities, opts).boards;
+    const opts: ScheduleOptions = { mode, tricks: new Set(TRICKS), force: { 'magic-smithing': option }, travel };
+    const r = scheduleOverall(boards, activities, opts).boards;
     const g = (id: string) => fmt(r.find(b => b.id === id)!.finish);
     console.log(`| ${option} | ${mode} | ${g('smithing')} | ${g('magic')} | ${g('overall')} |`);
 }
@@ -104,7 +102,7 @@ if (args.includes('--levers')) {
         const sig = `${mode}|${tricks ? 1 : 0}|` + LEVERS.map(l => (l.retired ? ownSet.has(l.id) : !dis.has(l.id)) ? '1' : '0').join('');
         const hit = leverCache.get(sig);
         if (hit) return hit;
-        const r = schedule(boards, activities, { mode, tricks: new Set(tricks ? TRICKS : []), disable: dis, owner: ownSet });
+        const r = scheduleOverall(boards, activities, { mode, tricks: new Set(tricks ? TRICKS : []), disable: dis, owner: ownSet, travel });
         const o = r.boards.find(b => b.id === 'overall')!;
         const wins = r.boards.filter(b => b.status === 'WIN' && b.deadline !== null).map(b => b.id);
         const res = { fin: o.finish ?? NaN, slack: o.slack ?? NaN, wins };

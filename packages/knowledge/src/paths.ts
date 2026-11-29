@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 
@@ -7,5 +7,7 @@ export function contentRoot(): string {
 }
 
 export function knowledgeDir(): string {
-    return join(repoRoot, 'knowledge');
+    const override = process.env.KNOWLEDGE_OUT_DIR;
+    if (override) return resolve(override);
+    return dirname(join(repoRoot, 'knowledge', 'items.json'));
 }

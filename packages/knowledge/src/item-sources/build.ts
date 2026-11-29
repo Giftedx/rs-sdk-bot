@@ -169,6 +169,7 @@ function buildStaticRows(): { stackable: ReadonlySet<string>; rows: StaticRow[] 
         }
         for (const m of catalog.bowMakes.get(item) ?? []) sources.push(m);
         if (catalog.tanning.has(item)) sources.push(catalog.tanning.get(item)!);
+        if (catalog.extraMakes.has(item)) sources.push(catalog.extraMakes.get(item)!);
         for (const a of catalog.actions.get(item) ?? []) {
             const places = a.trigger.includes('loc') && !a.subject.startsWith('_') ? [catalog.locPlace(a.subject)] : a.trigger.includes('npc') && !a.subject.startsWith('_') ? catalog.npcsFor(a.subject).map(catalog.npcPlace) : [];
             const quest = a.src.startsWith('scripts/quests/');
@@ -202,7 +203,7 @@ export function buildItemSources(opts: Options = {}): ItemSources[] {
     let cached = key !== null && staticCache?.key === key ? staticCache : undefined;
     if (!cached) {
         const built = key !== null
-            ? cachedValue('item-sources-static', 1, key, () => {
+            ? cachedValue('item-sources-static', 3, key, () => {
                 const b = buildStaticRows();
                 return { stackable: [...b.stackable], rows: b.rows };
             })

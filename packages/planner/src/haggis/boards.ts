@@ -1,8 +1,32 @@
 // Hiscore snapshot board parsing, skill supply ladders, haggis-boards.json activity loading, and QP specialist table adaptation.
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { xpForLevel } from '../curve';
 import { planSkill, type Method } from '../plan';
 import { BOARDS_FILE, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
+
+const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
+export const LIVE_HISCORES_FILE = join(REPO_ROOT, '.practice', 'live', 'specialist-launch', 'hiscores.json');
+export const FALLBACK_HISCORES_FILE = join(REPO_ROOT, 'research', 'hiscores-live.json');
+const HISCORE_STALE_MS = 24 * 3600_000;
+
+export function defaultHiscoresPath(opts: { warn?: (msg: string) => void } = {}): string {
+    if (existsSync(LIVE_HISCORES_FILE)) return LIVE_HISCORES_FILE;
+    if (existsSync(FALLBACK_HISCORES_FILE)) {
+        try {
+            const snap = JSON.parse(readFileSync(FALLBACK_HISCORES_FILE, 'utf8')) as { takenAt?: unknown };
+            const takenAt = typeof snap.takenAt === 'string' ? snap.takenAt : null;
+            const ageMs = takenAt ? Date.now() - Date.parse(takenAt) : NaN;
+            const ageLabel = Number.isFinite(ageMs) ? `${(ageMs / 3600_000).toFixed(1)}h old (${takenAt})` : 'unknown age';
+            if (!Number.isFinite(ageMs) || ageMs > HISCORE_STALE_MS) {
+                (opts.warn ?? console.warn)(`[planner] live hiscores missing at ${LIVE_HISCORES_FILE}; falling back to stale ${FALLBACK_HISCORES_FILE} (${ageLabel})`);
+            }
+        } catch {
+            (opts.warn ?? console.warn)(`[planner] live hiscores missing at ${LIVE_HISCORES_FILE}; falling back to ${FALLBACK_HISCORES_FILE}`);
+        }
+    }
+    return FALLBACK_HISCORES_FILE;
+}
 
 const SNAPSHOT_NAMES: ReadonlyMap<string, BoardId> = new Map([
     ...SKILLS.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
@@ -196,11 +220,25 @@ function cloneActivity(a: Activity): Activity {
     return {
         ...a,
         ...(a.supplies ? { supplies: a.supplies.map(s => ({ ...s })) } : {}),
+        ...(a.suppliesLadder ? { suppliesLadder: { ...a.suppliesLadder } } : {}),
         ...(a.patches ? { patches: a.patches.map(p => ({ ...p })) } : {}),
         ...(a.requires ? { requires: [...a.requires] } : {}),
         ...(a.serves ? { serves: [...a.serves] } : {}),
         ...(a.xp ? { xp: { ...a.xp } } : {}),
         ...(a.minLevel ? { minLevel: { ...a.minLevel } } : {}),
+    };
+}
+
+export function expandActivitySupplies(a: Activity): Activity {
+    if (!a.suppliesLadder) return a;
+    const { suppliesLadder, ...rest } = a;
+    const tierKey = suppliesLadder.tiers ?? suppliesLadder.skill;
+    const tiers = LADDERS[tierKey];
+    if (!tiers) throw new Error(`${a.id}: no tier table for ${tierKey}`);
+    const toLevel = a.train?.toLevel ?? suppliesLadder.toLevel ?? 99;
+    return {
+        ...rest,
+        supplies: [...cachedLadderSupplies(suppliesLadder.skill, tierKey, tiers, suppliesLadder.margin ?? 1, toLevel), ...(a.supplies ?? [])],
     };
 }
 
@@ -214,13 +252,8 @@ export function haggisUnsourceable(path = BOARDS_FILE): Unsourceable[] {
 export function haggisActivities(path = BOARDS_FILE): Activity[] {
     const entry = readBoardsJson(path);
     if (!entry.expandedActivities) {
-        entry.expandedActivities = entry.data.activities.map(({ suppliesLadder, ...a }) => {
-            if (!suppliesLadder) return a;
-            const tierKey = suppliesLadder.tiers ?? suppliesLadder.skill;
-            const tiers = LADDERS[tierKey];
-            if (!tiers) throw new Error(`${a.id}: no tier table for ${tierKey}`);
-            return { ...a, supplies: [...cachedLadderSupplies(suppliesLadder.skill, tierKey, tiers, suppliesLadder.margin ?? 1, suppliesLadder.toLevel ?? 99), ...(a.supplies ?? [])] };
-        });
+        // Keep suppliesLadder on the Activity so goalRequirementsFor() expands it after applyLevers() patches train.toLevel.
+        entry.expandedActivities = entry.data.activities.map(a => ({ ...a }));
     }
     return entry.expandedActivities.map(cloneActivity);
 }

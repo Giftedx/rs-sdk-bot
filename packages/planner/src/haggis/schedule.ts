@@ -292,7 +292,8 @@ function scheduleRoute(
     const chosen = chooseVariants(allActivities, opts, leversAlreadyApplied);
     const hasTouristTrapAgility = chosen.some(a => a.id === 'tourist-trap-agility');
     const sacDefence = sacrificed.has('defence');
-    const sacFletching = sacrificed.has('fletching') && !opts.disable?.has('stun-guests');
+    const sacFletching = sacrificed.has('fletching') && !sacrificed.has('thieving') && !opts.disable?.has('stun-guests');
+    const chosenById = new Map(chosen.map(a => [a.id, a]));
     const activities = chosen.map(a => {
         let next = a;
         if (sacDefence && next.id === 'agility-52' && next.requires?.includes('def-top')) {
@@ -300,6 +301,15 @@ function scheduleRoute(
         }
         if (sacFletching && (next.id === 'fletch' || next.id === 'fletch-arrows') && !next.inside) {
             next = { ...next, inside: 'thieve' };
+        }
+        if (next.inside !== undefined) {
+            const host = chosenById.get(next.inside);
+            const hostSacrificed = !!host && host.serves.length > 0 && host.serves.every(b => sacrificed.has(b));
+            const guestActive = next.serves.length > 0 && next.serves.some(b => !sacrificed.has(b));
+            if (hostSacrificed && guestActive) {
+                const { inside: _, ...standalone } = next;
+                next = standalone;
+            }
         }
         if (hasTouristTrapAgility && (next.id === 'agility-25' || next.id === 'grandtree')) {
             next = { ...next, serves: next.serves.filter(s => s !== 'agility') };
@@ -421,6 +431,8 @@ function scheduleRoute(
                 const r = reqs[j]!;
                 if (aEff < eff[r]!) { eff[r] = aEff; changed = true; }
             }
+            const host = insideIdx[i]!;
+            if (host >= 0 && aEff < eff[host]!) { eff[host] = aEff; changed = true; }
             const mls = minLevels[i]!;
             for (let j = 0; j < mls.length; j++) {
                 const ml = mls[j]!;
@@ -452,6 +464,8 @@ function scheduleRoute(
                     const r = reqs[j]!;
                     if (aEff < eff[r]!) { eff[r] = aEff; changed = true; }
                 }
+                const host = insideIdx[i]!;
+                if (host >= 0 && aEff < eff[host]!) { eff[host] = aEff; changed = true; }
             }
         }
     }
@@ -561,7 +575,7 @@ function scheduleRoute(
     const disableTeleports = !!opts.disable?.has('magic-teleports');
     const cache = legCache ?? legCacheFor(opts.travel);
     const bestLeg = (m: TravelModel, from: string, to: string, magicLvl: number) =>
-        bestHaggisLeg(m, from, to, magicLvl, doneAtMap, disableTeleports, cache);
+        bestHaggisLeg(m, from, to, magicLvl, doneAtMap, disableTeleports, cache, mode);
     // Keep doneAtMap synced only for the 4 quest keys bestHaggisLeg reads ('plague-city', 'trade-start', 'tree', 'grandtree').
     const doneAtMap = new Map<string, number>();
     const markDone = (idx: number, at: number) => {
@@ -606,7 +620,7 @@ function scheduleRoute(
         let inner = 0;
         let cur = to;
         for (const v of a.via ?? []) { inner += bestLeg(m, cur, v, magicLvl).ticks; cur = v; }
-        if (a.bankTrips) inner += bankTrips(m, to, a.bankTrips).ticks;
+        if (a.bankTrips) inner += Math.ceil(bankTrips(m, to, a.bankTrips).ticks * (mode === 'realistic' ? 1.05 : 1));
         here = a.endAt ?? cur;
         return { walk: l.ticks, inner, from, to, method: l.method };
     };
