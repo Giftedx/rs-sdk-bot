@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795936437815-1",
+ "account": "bowbeforeme",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Magic shortbow",
+ "requested": 1,
+ "claim": "4225439d-6141-4385-b275-ee405045d46a",
+ "count": 0,
+ "ok": false,
+ "at": 1795937045182,
+ "detail": "trade claimed"
+}
