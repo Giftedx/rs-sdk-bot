@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795933207686-7",
+ "account": "pocketrocket",
+ "partner": "fingerblastr",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Limpwurt root",
+ "requested": 13,
+ "claim": "3c1b3304-b061-46be-8328-3158675a6c9e",
+ "count": 0,
+ "ok": false,
+ "at": 1795933578387,
+ "detail": "trade claimed"
+}

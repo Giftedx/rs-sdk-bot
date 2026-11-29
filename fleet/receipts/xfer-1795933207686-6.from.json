@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795933207686-6",
+ "account": "moneyshot",
+ "partner": "chaosinpants",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 40,
+ "claim": "cd68981f-84d4-4d6f-9e0b-101a28b8fb47",
+ "count": 0,
+ "ok": false,
+ "at": 1795933527011,
+ "detail": "trade claimed"
+}
