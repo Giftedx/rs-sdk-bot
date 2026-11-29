@@ -7,8 +7,9 @@ import type { SessionCore } from './contracts';
 export const STOP_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 const DIR_CACHE_TTL_MS = 350;
+const STABLE_MTIME_AGE_MS = 100;
 const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin';
-type DirCacheEntry = { checkedAt: number; mtimeMs: number; files: ReadonlySet<string>; lowerFiles: ReadonlySet<string> };
+type DirCacheEntry = { checkedAt: number; mtimeMs: number; ctimeMs: number; files: ReadonlySet<string>; lowerFiles: ReadonlySet<string> };
 const dirCache = new Map<string, DirCacheEntry>();
 
 export function clearStopFileCache(): void {
@@ -22,13 +23,17 @@ function cachedExistsSync(target: string): boolean {
     const cached = dirCache.get(dir);
     try {
         const st = statSync(dir);
-        if (cached && cached.mtimeMs === st.mtimeMs && now - cached.checkedAt < DIR_CACHE_TTL_MS) {
+        if (now - st.mtimeMs < STABLE_MTIME_AGE_MS) {
+            dirCache.delete(dir);
+            return existsSync(target);
+        }
+        if (cached && cached.mtimeMs === st.mtimeMs && cached.ctimeMs === st.ctimeMs && now - cached.checkedAt < DIR_CACHE_TTL_MS) {
             return CASE_INSENSITIVE_FS ? cached.lowerFiles.has(file.toLowerCase()) : cached.files.has(file);
         }
         const entries = readdirSync(dir);
         const files = new Set(entries);
         const lowerFiles = CASE_INSENSITIVE_FS ? new Set(entries.map(e => e.toLowerCase())) : files;
-        dirCache.set(dir, { checkedAt: now, mtimeMs: st.mtimeMs, files, lowerFiles });
+        dirCache.set(dir, { checkedAt: now, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, files, lowerFiles });
         return CASE_INSENSITIVE_FS ? lowerFiles.has(file.toLowerCase()) : files.has(file);
     } catch {
         dirCache.delete(dir);

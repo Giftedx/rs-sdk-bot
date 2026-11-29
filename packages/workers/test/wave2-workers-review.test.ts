@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'node:fs';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { questDefinitions } from '../../core/src/quest-status';
@@ -696,7 +696,10 @@ describe('W-12: stop.ts directory/mtime cache & stop-all precedence', () => {
         process.chdir(dir);
         const readdirSpy = spyOn(fs, 'readdirSync');
         try {
-            mkdirSync(join(dir, '.practice'), { recursive: true });
+            const practiceDir = join(dir, '.practice');
+            mkdirSync(practiceDir, { recursive: true });
+            const past = new Date(Date.now() - 2000);
+            utimesSync(practiceDir, past, past);
             clearStopFileCache();
             readdirSpy.mockClear();
 
@@ -708,8 +711,12 @@ describe('W-12: stop.ts directory/mtime cache & stop-all precedence', () => {
             expect(isStopFilePresent('WorkerOne')).toBe(false);
             expect(readdirSpy.mock.calls.length).toBe(firstReads);
 
-            // Adding a stop file updates dir mtime (or clearStopFileCache resets), making it visible immediately.
-            writeFileSync(join(dir, '.practice', 'stop-workerone'), '');
+            // Adding a stop file makes it visible immediately; same-tick unlink+recreate never serves stale absence.
+            const stopOne = join(practiceDir, 'stop-workerone');
+            writeFileSync(stopOne, '');
+            expect(isStopFilePresent('WorkerOne')).toBe(true);
+            unlinkSync(stopOne);
+            writeFileSync(stopOne, '');
             expect(isStopFilePresent('WorkerOne')).toBe(true);
             expect(isStopFilePresent('WorkerTwo')).toBe(false);
 
