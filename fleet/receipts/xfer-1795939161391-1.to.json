@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795939161391-1",
+ "account": "knightstick",
+ "partner": "meatntwoveg",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "286549ee-c0b3-4bf3-a1b3-09b95ae36089",
+ "count": 0,
+ "ok": false,
+ "at": 1795939204307,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Shark",
+   "requested": 10,
+   "count": 0
+  }
+ ]
+}
