@@ -129,10 +129,16 @@ try {
             await q.guard(label);
             const n = pick();
             if (!n) { await q.waitTicks(2); continue; }
+            if (n.distance > 2) await q.s.bot.walkTo(n.x, n.z, 2);
             const alive = () => (q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index);
             for (let k = 0; k < 25 && alive(); k++) {
                 await q.guard(label);
-                await q.s.bot.attack(n as any);
+                const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === n.index) ?? n;
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
+                if (!engaged) {
+                    if (cur.distance > 2 && cur.reachable !== true) await q.s.bot.walkTo(cur.x, cur.z, 2);
+                    await q.attack(cur);
+                }
                 await q.waitUntil(() => !alive(), 6);
             }
             if (!alive()) return;

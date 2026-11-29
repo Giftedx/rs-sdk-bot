@@ -9,6 +9,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { openBot, finish, settle } from '../packages/core/src/bot';
+import { depositBatchFast, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { disembark, sail } from '../packages/core/src/boat';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -20,7 +21,7 @@ import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
-import { resumeStep } from '../packages/workers/src/agility';
+import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
 
 export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome';
 
@@ -540,7 +541,7 @@ async function walkNear(
             await drinkFirstMatching(s, [ITEMS.shark, ...ITEMS.chocolateCakeParts]);
         }
         await s.direct({ type: 'walkTo', x: target.x, z: target.z, running: true, reason: 'SDK' });
-        await waitTicks(s, 2);
+        await waitTicks(s, 1);
     }
     if (!at()) throw Error(`walkNear timeout at ${posOf(s)?.worldX},${posOf(s)?.worldZ} -> ${target.x},${target.z}`);
 }
@@ -624,7 +625,7 @@ class SupplierAgent {
                 if (!/^no progress:/.test(reason)) this.error = this.error ?? Error(`supplier stopped: ${reason}`);
             },
         });
-        await waitTicks(this.session, 2);
+        await waitUntil(this.session, () => !!this.session!.sdk.getState()?.player && Array.isArray(this.session!.sdk.getState()?.inventory), { timeoutTicks: 5 });
     }
 
     async giveBatch(runnerName: string, want: readonly SupplyEntry[], maxTicks = 220): Promise<void> {
@@ -663,40 +664,33 @@ class SupplierAgent {
             await clearDialogTick(s);
             const op = booth.optionsWithIndex?.find((o: any) => /use-quickly|bank/i.test(o.text))?.opIndex ?? 2;
             await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
-            await waitTicks(s, 2);
+            if (await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) break;
         }
         if (!s.sdk.getState()?.bank?.isOpen) throw Error('supplier failed to open bank');
-        await waitTicks(s, 1);
-        for (let round = 0; round < 6 && invOf(s).length > 0; round++) {
-            const seen = new Set<number>();
-            let ops = 0;
-            for (const it of invOf(s)) {
-                if (seen.has(it.id)) continue;
-                seen.add(it.id);
-                await s.direct({ type: 'bankDeposit', slot: it.slot, amount: -1, reason: 'SDK' });
-                if (++ops >= 4) break;
-            }
-            await waitTicks(s, 1);
+        const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+        const invIds = [...new Set(invOf(s).map(i => i.id))];
+        if (invIds.length) {
+            const dep = await depositBatchFast(s, invIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+            if (!dep.ok) throw Error('supplier deposit batch failed');
         }
-        let ops = 0;
+        const withdrawReqs: { id: number; amount: number }[] = [];
         for (const w of withdraw) {
             const b = ((s.sdk.getState() as any)?.bank?.items ?? []).find((i: any) => i.id === w.id);
             if (!b || b.count < w.count) throw Error(`supplier bank short on ${w.id} (have ${b?.count ?? 0} need ${w.count})`);
             if (b.count === w.count || (STACKABLE_IDS.has(w.id) && b.count <= w.count)) {
-                await s.direct({ type: 'bankWithdraw', slot: b.slot, amount: -1, reason: 'SDK' });
-                if (++ops % 4 === 0) await waitTicks(s, 1);
+                withdrawReqs.push({ id: w.id, amount: -1 });
+            } else if (w.count === 1 || w.count === 5 || w.count === 10) {
+                withdrawReqs.push({ id: w.id, amount: w.count });
             } else {
-                let rem = w.count;
-                for (const step of [10, 5, 1]) {
-                    while (rem >= step) {
-                        await s.direct({ type: 'bankWithdraw', slot: b.slot, amount: step, reason: 'SDK' });
-                        rem -= step;
-                        if (++ops % 4 === 0) await waitTicks(s, 1);
-                    }
-                }
+                withdrawReqs.push({ id: w.id, amount: w.count });
             }
         }
-        await waitUntil(s, () => withdraw.every(w => cntId(s, w.id) >= w.count), { timeoutTicks: 20 });
+        if (withdrawReqs.length) {
+            const wres = await withdrawBatchFast(s, withdrawReqs, waitBank, { timeoutTicks: 20 });
+            if (!wres.ok || !withdraw.every(w => cntId(s, w.id) >= w.count)) {
+                throw Error('supplier withdraw batch unobserved');
+            }
+        }
         await s.direct({ type: 'closeModal', reason: 'SDK' });
         await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
     }
@@ -837,10 +831,7 @@ async function pickpocketLumbridgeMen(s: Session, targetLevel = 14, maxTicks = 5
         const xp0 = skillXp(s, 'Thieving');
         const s0 = stunCount();
         await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' });
-        await waitTicks(s, 2);
-        for (let w = 0; w < 3 && skillXp(s, 'Thieving') === xp0 && stunCount() === s0; w++) {
-            await waitTicks(s, 1);
-        }
+        await waitUntil(s, () => skillXp(s, 'Thieving') > xp0 || stunCount() > s0, { timeoutTicks: 5 });
     }
 }
 
@@ -874,7 +865,7 @@ async function runImpCatcherAndEnchant(s: Session, cap: number): Promise<void> {
         if (p && p.level === 0 && cheb(p, { x: 3213, z: 3424 }) <= 8) break;
         await clearDialogTick(s);
         await s.direct({ type: 'clickComponent', componentId: teleComp, reason: 'SDK' });
-        await waitTicks(s, 2);
+        await waitUntil(s, () => { const p = posOf(s); return !!p && p.level === 0 && cheb(p, { x: 3213, z: 3424 }) <= 8; }, { timeoutTicks: 3 });
     }
 }
 
@@ -1044,8 +1035,9 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             if (!_usePrayer) return;
             const floor = Math.min(minFloor, skillLvl(s, 'Prayer'), 44);
             for (let t = 0; t < 4 && Math.min(q.st()?.prayers?.prayerPoints ?? floor, skillCur(s, 'Prayer')) < floor; t++) {
+                const p0 = q.st()?.prayers?.prayerPoints ?? 0;
                 if (!await drinkFirstMatching(s, ITEMS.prayerPot)) break;
-                await q.waitTicks(2);
+                await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) > p0, 3);
             }
         };
         const walkCamp = async (label: string, pts: { x: number; z: number; tol?: number }[], maxTicks = 90) => {
@@ -1065,7 +1057,8 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
                 for (let t = 0; t < 180 && inPrisonCell(); t++) {
                     await q.guard('cell window');
                     if ((q.st()?.prayers?.prayerPoints ?? 99) <= 10) {
-                        if (await drinkFirstMatching(s, ITEMS.prayerPot)) await q.waitTicks(2);
+                        const p0 = q.st()?.prayers?.prayerPoints ?? 0;
+                        if (await drinkFirstMatching(s, ITEMS.prayerPot)) await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) > p0, 3);
                     }
                     const d: any = q.s.sdk.getDialog();
                     if (d?.isOpen) {
@@ -1103,7 +1096,8 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             for (let retry = 0; retry < 40 && x() > 3272 && !inPrisonCell(); retry++) {
                 await q.guard('cell rock');
                 if ((q.st()?.prayers?.prayerPoints ?? 99) <= 10) {
-                    if (await drinkFirstMatching(s, ITEMS.prayerPot)) await q.waitTicks(2);
+                    const p0 = q.st()?.prayers?.prayerPoints ?? 0;
+                    if (await drinkFirstMatching(s, ITEMS.prayerPot)) await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) > p0, 3);
                 }
                 if (q.hp() <= 10 && hasQuestFood()) {
                     await q.waitUntil(() => q.hp() > 10 || !hasQuestFood(), 6);
@@ -1744,6 +1738,9 @@ async function train1To49Gnome(s: Session, stop?: () => boolean): Promise<void> 
         { id: 154, x: 2484, z: 3431 },
     ];
     let si = 0, lastXp = skillXp(s, 'Agility'), still = 0, lp = '';
+    const allowWeave = process.env.AGI_WEAVE !== '0';
+    const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
+    const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
     for (let t = 0; skillLvl(s, 'Agility') < 49 && t < 1800 && !stop?.(); t++) {
         await clearDialogTick(s);
         await maintainEnergy(s, 45);
@@ -1756,11 +1753,17 @@ async function train1To49Gnome(s: Session, stop?: () => boolean): Promise<void> 
             lastXp = skillXp(s, 'Agility');
             si = (si + 1) % steps.length;
             still = 0;
+            weave.needsReclick = false;
         }
-        if (gained > 0 || still >= 2) {
-            const st = steps[si]!;
-            await s.direct({ type: 'interactLoc', x: st.x, z: st.z, locId: st.id, optionIndex: 1, reason: 'SDK' });
-            still = 0;
+        const st = steps[si]!;
+        if (gained > 0 || still >= 1 || (weave.needsReclick && s.tick() >= weave.alchReadyAt)) {
+            if (!weave.needsReclick || s.tick() >= weave.alchReadyAt) {
+                weave.needsReclick = false;
+                await s.direct({ type: 'interactLoc', x: st.x, z: st.z, locId: st.id, optionIndex: 1, reason: 'SDK' });
+                still = 0;
+            }
+        } else if (allowWeave && still === 0 && (p?.animId ?? -1) === -1) {
+            await weaveWhileRunning(s, { id: st.id, x: st.x, z: st.z }, weave, { alchIds });
         }
         await waitTicks(s, 1);
     }
@@ -1825,6 +1828,9 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1;
     let lastPotTick = -10;
     let preClickedIdx = -1;
+    const allowWeave = process.env.AGI_WEAVE !== '0';
+    const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
+    const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
 
     const sipAgilityPot = async () => {
         if (!cfg.usePotion) return;
@@ -1919,6 +1925,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 prog = nextWildernessProgress(prog, WILDERNESS_STEPS[i]!.name);
                 i = (i + 1) % WILDERNESS_STEPS.length;
                 preClickedIdx = -1;
+                weave.needsReclick = false;
                 if (i === 0) {
                     await sipAgilityPot();
                     await maintainEnergy(s, 78);
@@ -1941,10 +1948,11 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             const step = WILDERNESS_STEPS[i]!;
             if (step.name === 'rocks') {
                 const atEnd = p.worldZ <= 3933 && p.worldZ < 9000;
-                if (atEnd && (prog !== 4 || still >= 3)) {
+                if (atEnd) {
                     prog = nextWildernessProgress(prog, 'rocks');
                     i = 0;
                     preClickedIdx = -1;
+                    weave.needsReclick = false;
                     stepXp = skillXp(s, 'Agility');
                     await sipAgilityPot();
                     await maintainEnergy(s, 78);
@@ -2026,7 +2034,22 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 continue;
             }
 
+            if (weave.needsReclick && s.tick() >= weave.alchReadyAt) {
+                weave.needsReclick = false;
+                await syncPrayer(i);
+                await maybeEat();
+                await clickStep(step);
+                still = 0;
+                continue;
+            }
+
+            if (allowWeave && still === 0 && (p.animId ?? -1) === -1 && !(i === 0 && cfg.alignPipe)) {
+                const targetStep = nearestLocForStep(step).c;
+                await weaveWhileRunning(s, { id: targetStep.id, x: targetStep.x, z: targetStep.z }, weave, { alchIds });
+            }
+
             if (still >= 1) {
+                weave.needsReclick = false;
                 await syncPrayer(i);
                 await maybeEat();
                 await clickStep(step);

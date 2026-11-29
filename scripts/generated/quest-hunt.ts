@@ -191,8 +191,14 @@ try {
         await q.guard('dig');
         const g = q.npc(/^gardener$/i);
         if (g && q.cheb(g.x, g.z) <= 11) {
-            await q.s.bot.attack(g as any);
-            await q.waitUntil(() => !q.npc(/^gardener$/i) || q.cheb(q.npc(/^gardener$/i).x, q.npc(/^gardener$/i).z) > 11, 40);
+            for (let k = 0; k < 12; k++) {
+                await q.guard('dig');
+                const gNow = q.npc(/^gardener$/i);
+                if (!gNow || q.cheb(gNow.x, gNow.z) > 11) break;
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === gNow.index;
+                if (!engaged) await q.attack(gNow);
+                if (await q.waitUntil(() => { const m = q.npc(/^gardener$/i); return !m || q.cheb(m.x, m.z) > 11; }, 6)) break;
+            }
             await q.waitUntil(() => !(q.pos() as any)?.combat?.inCombat, 20);
             if (!q.near(DIG.x, DIG.z, 0)) await q.dash('back to x', DIG.x, DIG.z, 0);
         }

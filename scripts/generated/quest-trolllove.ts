@@ -190,7 +190,7 @@ try {
             for (let k = 0; k < 10 && attacker(); k++) {
                 const a = attacker();
                 console.log(`WARN arrg talk: attacker ${a.name} at ${a.x},${a.z}`);
-                await q.s.bot.attack(a as any);
+                await q.attack(a);
                 await q.waitUntil(() => !attacker(), 6);
             }
             const n = q.npc(/^arrg$/i);
@@ -212,7 +212,7 @@ try {
             if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
             seen = true; gone = 0;
             if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
-            await q.s.bot.attack(n as any);
+            await q.attack(n);
             await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
         }
         if (gone < 3) await q.fail('arrg');

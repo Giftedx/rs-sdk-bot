@@ -1,6 +1,7 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { BankObservation, Session } from '../../../core/src/inprocess';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../../core/src/player-save';
@@ -365,6 +366,41 @@ export async function gatherQuestItems(
         if (questFlags(s.client)?.find((q) => q.name === spec.label)?.state === 'complete') throw Error('quest already complete');
         if (start && r.items.every((id) => cnt(id) === 1)) throw Error('items already in pack');
         const fromPack = options.fromPack === true && key === 'cook';
+        const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+        const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
+            if (!reqs.length) return;
+            if (!hasFastBankDirect(s)) {
+                for (const req of reqs) for (let k = 0; k < req.amount; k++) await withdraw(req.id);
+                return;
+            }
+            check();
+            const b = s.bankObservation?.();
+            if (!b) throw Error('bank observation unavailable');
+            const expectedById = new Map<number, number>();
+            const beforeById = new Map<number, number>();
+            const storedById = new Map<number, number>();
+            for (const req of reqs) {
+                if (!b.items.some((i) => i.id === req.id) || !s.sdk.getState()?.bank?.items.some((i) => i.id === req.id)) {
+                    throw Error(`bank item missing ${req.id}`);
+                }
+                if (!beforeById.has(req.id)) {
+                    beforeById.set(req.id, cnt(req.id));
+                    storedById.set(req.id, total(b.items, req.id));
+                }
+                expectedById.set(req.id, (expectedById.get(req.id) ?? 0) + req.amount);
+            }
+            const generation = b.generation;
+            const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+            if (!res.ok) throw Error(`withdraw batch failed`);
+            await observe(() => {
+                const a = s.bankObservation?.();
+                if (!a || a.generation <= generation) return false;
+                for (const [id, want] of expectedById) {
+                    if (cnt(id) !== beforeById.get(id)! + want || total(a.items, id) !== storedById.get(id)! - want) return false;
+                }
+                return true;
+            }, `withdraw batch ${reqs.map((r) => `${r.id}:${r.amount}`).join(',')}`);
+        };
         if (fromPack) {
             for (const [product, container] of [
                 [1927, 1925],
@@ -376,27 +412,38 @@ export async function gatherQuestItems(
             await bank();
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
-            for (const id of new Set(inv().map((i) => i.id))) {
+            const surplusIds = [...new Set(inv().map((i) => i.id))];
+            if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
-                const item = inv().find((i) => i.id === id);
-                if (item) await depositObserved(s, item);
+                const generation = s.bankObservation?.()?.generation ?? 0;
+                const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                if (!res.ok) throw Error('deposit surplus batch failed');
+                await observe(() => inv().length === 0 && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
+            } else {
+                for (const id of surplusIds) {
+                    check();
+                    const item = inv().find((i) => i.id === id);
+                    if (item) await depositObserved(s, item);
+                }
             }
-            for (const id of r.items) if (total(s.bankObservation?.()?.items, id) > 0) await withdraw(id);
-        }
-        if (key === 'hetty') {
-            if (total(s.bankObservation?.()?.items, 300) > 0) await withdraw(300);
-            if (!cnt(2146)) {
+            const reqs: { id: number; amount: number }[] = [];
+            for (const id of r.items) if (total(s.bankObservation?.()?.items, id) > 0) reqs.push({ id, amount: 1 });
+            if (key === 'hetty') {
+                if (total(s.bankObservation?.()?.items, 300) > 0) reqs.push({ id: 300, amount: 1 });
                 for (const id of [2142, 2132]) {
                     if (total(s.bankObservation?.()?.items, id) > 0) {
-                        await withdraw(id);
+                        reqs.push({ id, amount: 1 });
                         break;
                     }
                 }
             }
+            await withdrawBatch(reqs);
+        }
+        if (key === 'hetty') {
             const meat = !cnt(2146) && !cnt(2142) && !cnt(2132);
             const eye = !cnt(221);
             const budget = (meat ? 1 : 0) + (eye ? 3 : 0);
-            for (let n = 0; n < budget; n++) await withdraw(995);
+            if (budget > 0) await withdrawBatch([{ id: 995, amount: budget }]);
             await closeBank();
             const purchases: { id: number; coins: number }[] = [];
             const transitions: { from: number; to: number }[] = [];
@@ -560,10 +607,19 @@ export async function gatherQuestItems(
         }
         if (!fromPack && inv().some((i) => !(r.items as readonly number[]).includes(i.id))) {
             await bank();
-            for (const id of new Set(inv().filter((i) => !(r.items as readonly number[]).includes(i.id)).map((i) => i.id))) {
+            const extraIds = [...new Set(inv().filter((i) => !(r.items as readonly number[]).includes(i.id)).map((i) => i.id))];
+            if (extraIds.length && hasFastBankDirect(s)) {
                 check();
-                const item = inv().find((i) => i.id === id);
-                if (item) await depositObserved(s, item);
+                const generation = s.bankObservation?.()?.generation ?? 0;
+                const res = await depositBatchFast(s, extraIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                if (!res.ok) throw Error('deposit extra batch failed');
+                await observe(() => extraIds.every((id) => cnt(id) === 0) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit extra');
+            } else {
+                for (const id of extraIds) {
+                    check();
+                    const item = inv().find((i) => i.id === id);
+                    if (item) await depositObserved(s, item);
+                }
             }
             await closeBank();
         } else if ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275)) {

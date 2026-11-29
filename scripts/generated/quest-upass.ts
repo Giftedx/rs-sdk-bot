@@ -129,16 +129,16 @@ try {
                     const here = (m: any) => (q.st()?.nearbyNpcs ?? []).some((o: any) => o.index === m.index);
                     for (const other of others) {
                         const x0 = fightXp();
-                        await q.s.bot.attack(other);
+                        await q.attack(other);
                         await q.waitUntil(() => fightXp() > x0 || !here(other), 6);
                         if (fightXp() === x0 && here(other)) continue;
-                        for (let j = 0; j < 20 && here(other); j++) { await q.guard(label); await sip(); await q.s.bot.attack(other); await q.waitUntil(() => !here(other), 6); }
+                        for (let j = 0; j < 20 && here(other); j++) { await q.guard(label); await sip(); await q.attack(other); await q.waitUntil(() => !here(other), 6); }
                         break;
                     }
                     k--;
                     continue;
                 }
-                await q.s.bot.attack(n as any);
+                await q.attack(n);
                 await q.waitUntil(() => !alive(), 6);
             }
             // An NPC can drop off the list for a tick while it lives (proof run: Holthion left at 34 of 87 damage, no amulet

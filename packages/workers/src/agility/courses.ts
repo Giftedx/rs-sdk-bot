@@ -102,6 +102,8 @@ export function agilityOptions(
         progressTicks: integer(env.AGI_PROGRESS_TICKS, 150, 10000),
         entryTicks: integer(env.AGI_ENTRY_TICKS, 2000, 100000),
         potion: env.AGI_POTION === '1',
+        weave: env.AGI_WEAVE !== '0',
+        ...(env.AGI_ALCH_IDS ? { alchIds: env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) } : {}),
     };
 }
 

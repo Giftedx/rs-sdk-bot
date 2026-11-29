@@ -157,10 +157,9 @@ export function createShiloTransit(
                 const reply = await s.sdk.clickDialogByText(/^Yes, I am very nimble and agile!$/i.test(choice.text) ? /^Yes, I am very nimble and agile!$/i : /continue/i);
                 if (!reply.success) throw Error('Nature cart dialogue refused ' + JSON.stringify(reply));
             }
-            await waitTicks(s, 1);
+            if (!landed() && !stop()) await waitTicks(s, 1);
         }
         if (stop() || !landed()) throw Error('Nature Shilo landing unobserved ' + loc.id);
-        await waitTicks(s, 2);
         pending = false;
         console.log('NATURE_SHILO ' + JSON.stringify({ id: loc.id, land }));
     };
