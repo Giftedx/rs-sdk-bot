@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795914172229-1",
+ "account": "oreelse",
+ "partner": "bigchopper",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrow",
+ "requested": 75,
+ "claim": "89d07f53-aa15-4f8f-b302-13c724b8936c",
+ "count": 0,
+ "ok": false,
+ "at": 1795914243065,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Shark",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 1770,
+   "count": 0
+  },
+  {
+   "item": "Nature rune",
+   "requested": 105,
+   "count": 0
+  },
+  {
+   "item": "Water rune",
+   "requested": 15,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 567,
+   "count": 0
+  }
+ ]
+}
