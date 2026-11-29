@@ -13,20 +13,40 @@ import {isPortUnbound} from './now';
 
 export type Step={name:string;cmd:string[];env:Record<string,string>};
 
-// Each `- run: bun ...` or `- name:` + `run: bun ...` step with a one-line command, with its `env:` block.
+// Extract the `linux:` job block when parsing a full workflow (or `jobs:` section); bare step snippets pass through.
+function linuxJobLines(yml:string):string[]{
+    const lines=yml.split(/\r?\n/);
+    const hasJobs=lines.some(l=>/^jobs:\s*(?:#.*)?$/.test(l))||lines.some(l=>/^  [A-Za-z0-9_-]+:\s*(?:#.*)?$/.test(l));
+    if(!hasJobs)return lines;
+    const start=lines.findIndex(l=>/^  linux:\s*(?:#.*)?$/.test(l));
+    if(start<0)return [];
+    const out:string[]=[];
+    for(let i=start+1;i<lines.length;i++){
+        const l=lines[i]!;
+        if(/^(?:[A-Za-z0-9_-]+:|  [A-Za-z0-9_-]+:)\s*(?:#.*)?$/.test(l))break;
+        out.push(l);
+    }
+    return out;
+}
+
+// Each `- run: bun ...` or `- name:` + `run: bun ...` step in the `linux` job with a one-line command, with its `env:` block.
 export function gateSteps(yml:string):Step[]{
     const raw:{name?:string;run?:string;env:Record<string,string>}[]=[];let inEnv=false;
-    for(const full of yml.split(/\r?\n/)){
+    for(const full of linuxJobLines(yml)){
         const line=full.replace(/\s+#.*$/,''),item=/^\s*-\s+(\w+):\s*(.*)$/.exec(line),key=/^\s+(\w+):\s*(.*)$/.exec(line);
         if(item){raw.push({env:{}});inEnv=false;}
         const step=raw.at(-1),[k,v]=item?[item[1],item[2]]:key?[key[1],key[2]]:[null,null];
         if(!step||k===null)continue;
-        if(inEnv&&!item&&/^[A-Z_][A-Z0-9_]*$/.test(k)){step.env[k]=v!.trim();continue;}
+        if(inEnv&&!item&&/^[A-Z_][A-Z0-9_]*$/.test(k)){
+            const val=v!.trim();
+            if(!val.includes('${{'))step.env[k]=val;
+            continue;
+        }
         inEnv=k==='env';
         if(k==='name')step.name=v!.trim();
         if(k==='run')step.run=v!.trim();
     }
-    return raw.filter(s=>/^bun (run|test|tools\/(?:test-shards|check-no-diary)\.ts) \S/.test(s.run??'')).map(s=>({name:s.name??s.run!,cmd:testCmd(s.run!.split(/\s+/)),env:s.env}));
+    return raw.filter(s=>/^bun (?:run \S|test \S|tools\/(?:test-shards|check-no-diary|check-doc-links|check-rev289-parity)\.ts(?:\s|$))/.test(s.run??'')).map(s=>({name:s.name??s.run!,cmd:testCmd(s.run!.split(/\s+/)),env:s.env}));
 }
 // A CI step `bun tools/test-shards.ts [--part <i/n>] [--shards n] <folder>...` is the `bun test <folder>...` that it splits: the
 // gate runs every file of it, and `--part` of the gate (partSteps) splits it again.

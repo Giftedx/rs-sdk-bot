@@ -11,19 +11,19 @@ tables), checked against this server's code (`vendor/rs-sdk/server`), plus our o
 
 ### Current allocation review
 
-[Saved-state audit](../.practice/fleet-review/audit.json): 22 non-main live credential folders, 21 observed logins, five active earners against a 17-account cap; about 15 GiB free before practice. Counts exclude `_template`. These are observations, not exhaustive live skill/bank refreshes. No account is missing from the config. Eighteen template rows differ from current decisions: `swarm.json` wins; `fleet.ts apply` now refuses to overwrite an existing plan (exclusive creation); templates still need review before reuse.
+Saved-state audit (`.practice/fleet-review/audit.json`): 22 non-main live credential folders, 21 observed logins, five active earners against a 17-account cap; about 15 GiB free before practice. Counts exclude `_template`. These are observations, not exhaustive live skill/bank refreshes. No account is missing from the config. Eighteen template rows differ from current decisions: `swarm.json` wins; `fleet.ts apply` now refuses to overwrite an existing plan (exclusive creation); templates still need review before reuse.
 
 Seven of 19 supported skills have an observed helper 99: Thieving, Crafting, Fletching, Mining, Fishing, Cooking and Woodcutting. A 99 is completion of a level target, not a board win. No observed 99 in combat, Prayer, Magic, Ranged, Runecraft, Agility, Herblore, Smithing or Firemaking. Missing/stale observations are not verified level 1.
 
 | Allocation | Next useful work | What must pass |
 |---|---|---|
-| OreElse → Smithing | Convert existing copper/tin; then bars → useful gear | [Live eight-bar proof](../.practice/fleet-review/smith-live-proof.json): two batches level1→17,16 bars, exact assets; next qualify iron/gear |
+| OreElse → Smithing | Convert existing copper/tin; then bars → useful gear | Live eight-bar proof (`.practice/fleet-review/smith-live-proof.json`): two batches level1→17,16 bars, exact assets; next qualify iron/gear |
 | Bigchopper → Heroes partner | Quest unlocks instead of more oak | Current flags and saved-state quest entry; resolve Arrav timing |
 | Ballspinner / Shaftmaker | Jewelry, bows and ammo from stock | Item-level demand and production/transfer receipts |
 | Shaftsinker | Feed Runecraft specialist | Altar/quest access, owned handoff, whole-clock route |
 | Shaftshooter / Polevaulter | Fresh Ranged / Agility attempts | Local credentials only; first-login route and supplies unproved |
 | Mightyrod | Combat, bones, drops → Prayer/Herblore | Gear/delivery and survival first; preserve zero-kill block |
-| Swordinhand | Defence20 reached; alternate Arrav donor candidate | Two live cow batches preserved assets; [latest receipt](../.practice/combat-expansion/next/live-proof.json). Qualify Black Arm entry with Bigchopper |
+| Swordinhand | Defence20 reached; alternate Arrav donor candidate | Two live cow batches preserved assets; latest receipt (`.practice/combat-expansion/next/live-proof.json`). Qualify Black Arm entry with Bigchopper |
 | Five thieves + courier/cooks | Fund named gear, quest and supply budgets | Reconcile lots; unknown opening food costs remain unknown |
 
 Critical conflicts: main stays gated, but the proposed partner waits for its Arrav certificate from main. Prove an owned alternate donor or a staged early-main handoff; do not require an impossible fully finished partner before main starts. Equipment's local score ceiling ties leaders; strict first is unresolved. Main's current model misses the timed target by 8,950 ticks; specialist wins do not close this gap. GE is authorized again: refresh old purchase/sale proposals under the [market policy](supply-logistics.md#market-policy-current). Competition needs live evidence even after practice passes.

@@ -12,8 +12,10 @@ import {
     assertMatchesMasterWorkerRelease,
     companionJobs,
     parseSpecialistLaunchArgs,
+    resolveSpecialistHiscoresRel,
     runSpecialistLaunch,
     supplierKitFor,
+    validateHiscoreSnapshot,
     type SpawnSyncFn,
 } from './specialist-launch';
 
@@ -153,6 +155,7 @@ function writeHiscoresFixture(
         category?: number;
         leaderTicks?: number;
         takenAt?: number;
+        relPath?: string;
     } = {},
 ): void {
     const account = opts.account ?? 'tipmyshaft';
@@ -160,7 +163,7 @@ function writeHiscoresFixture(
     const category = opts.category ?? 10;
     const leaderTicks = opts.leaderTicks ?? 56;
     const takenAt = opts.takenAt ?? NOW - 30_000;
-    writeJsonRel(root, '.practice/specialist-launch/hiscores.json', {
+    writeJsonRel(root, opts.relPath ?? '.practice/live/specialist-launch/hiscores.json', {
         base: 'https://rs-sdk-demo.fly.dev',
         takenAt: new Date(takenAt).toISOString(),
         tickMs: 400,
@@ -246,6 +249,19 @@ describe('tools/specialist-launch CLI', () => {
         expect(() => parseSpecialistLaunchArgs(['tipmyshaft', '--run-id', 'BAD_RUN'])).toThrow(/--run-id/);
     });
 
+    test('resolveSpecialistHiscoresRel and validateHiscoreSnapshot prefer .practice/live and fall back to legacy', () => {
+        expect(resolveSpecialistHiscoresRel(tempRoot)).toBe('.practice/live/specialist-launch/hiscores.json');
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
+        expect(resolveSpecialistHiscoresRel(tempRoot)).toBe('.practice/specialist-launch/hiscores.json');
+        expect(validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW).snapshotPath).toBe('.practice/specialist-launch/hiscores.json');
+
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 50, relPath: '.practice/live/specialist-launch/hiscores.json' });
+        expect(resolveSpecialistHiscoresRel(tempRoot)).toBe('.practice/live/specialist-launch/hiscores.json');
+        const liveRes = validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW);
+        expect(liveRes.snapshotPath).toBe('.practice/live/specialist-launch/hiscores.json');
+        expect(liveRes.leader.ticks).toBe(50);
+    });
+
     test('end-to-end: refreshes hiscores, validates receipt against WORKER_RELEASE & 2% margin, builds staging, writes <acct>.json + .go.json', () => {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
         const receiptRel = writeFullRehearsalFixture(tempRoot, {
@@ -261,7 +277,8 @@ describe('tools/specialist-launch CLI', () => {
         let scoutCmd: string[] = [];
         const spawn: SpawnSyncFn = (cmd) => {
             scoutCmd = cmd;
-            writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56 });
+            writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/live/specialist-launch/hiscores.json' });
+            writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
             return { exitCode: 0, stdout: 'saved', stderr: '' };
         };
 
@@ -280,7 +297,7 @@ describe('tools/specialist-launch CLI', () => {
         expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
 
         // Full run refreshes hiscores with --fresh-account and writes .staging.json, .json, and .go.json.
-        rmSync(join(tempRoot, '.practice/specialist-launch/hiscores.json'));
+        rmSync(join(tempRoot, '.practice/live/specialist-launch/hiscores.json'));
         const res = runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst', '--run-id', 'launch-tip-1'], {
             root: tempRoot,
             now: NOW,
@@ -290,7 +307,7 @@ describe('tools/specialist-launch CLI', () => {
         expect(scoutCmd).toEqual([
             'bun',
             'packages/planner/src/scout-cli.ts',
-            '--out=.practice/specialist-launch/hiscores.json',
+            '--out=.practice/live/specialist-launch/hiscores.json',
             '--fresh-account=tipmyshaft',
         ]);
         expect(res.ok).toBe(true);
@@ -349,7 +366,7 @@ describe('tools/specialist-launch CLI', () => {
 
     test('rejects stale/mismatched WORKER_RELEASE context, insufficient 2% margin, and unbanked holder stock', () => {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
-        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56 });
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
         writeFullRehearsalFixture(tempRoot, {
             account: 'tipmyshaft',
             context: fx.context,
@@ -416,7 +433,7 @@ describe('tools/specialist-launch CLI', () => {
 
     test('--launch writes operator command and swarm.json job, and master diff check blocks dirty worker files', () => {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
-        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56 });
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
         writeFullRehearsalFixture(tempRoot, {
             account: 'tipmyshaft',
             context: fx.context,
@@ -528,7 +545,7 @@ describe('tools/specialist-launch CLI', () => {
 
     test('--tanks forwards comma-separated TANKS into swarm.json env and jobMissionHash for assertSpecialistLogin', () => {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
-        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56 });
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
         writeFullRehearsalFixture(tempRoot, {
             account: 'tipmyshaft',
             context: fx.context,
@@ -594,7 +611,7 @@ describe('tools/specialist-launch CLI', () => {
 
     test('--launch refuses a companion that another enabled swarm.json job holds, before any ticket', () => {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
-        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56 });
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
         writeFullRehearsalFixture(tempRoot, { account: 'tipmyshaft', context: fx.context, board: 'Fletching', planTicks: 54, boardTick: 54, requirements: fx.requirements });
         writeHolderStagingInputs(tempRoot, 'YewFirst', 'Dipstick', fx.requirements);
         writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [{ account: 'YewFirst', script: 'scripts/aio-skiller.ts', enabled: true }] });

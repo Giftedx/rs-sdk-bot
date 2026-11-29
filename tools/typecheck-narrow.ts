@@ -1,11 +1,10 @@
-// Type-checks the named files and the files that they import, not the whole project.
+// Type-checks the named files, their 1-hop reverse importers, and the files that they import, not the whole project.
 // Usage: bun tools/typecheck-narrow.ts [--heap MB] [file ...]
 //   No file: the .ts files that differ from the merge base with origin/master, and the untracked .ts files.
-//   --heap  the node heap limit in MB (default 2560). The limit is less when the memory above the floor is less
-//           (tools/heavy-admission.ts), and 768 MB at least.
-// The whole-project check stays `bun run typecheck`. Run it one time before a push.
-import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
-import {dirname,join,resolve} from 'node:path';
+//   --heap  memory cap hint in MB (default 2560), bounded by available memory above the floor (tools/heavy-admission.ts).
+// The whole-project check stays `bun run typecheck`. Run it on GitHub Actions CI.
+import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {dirname,join,posix,resolve} from 'node:path';
 import {floorGB,freeGB,heapThatFits,sizedNote} from './heavy-admission';
 
 const slash=(p:string)=>p.replace(/\\/g,'/');
@@ -13,6 +12,69 @@ const slash=(p:string)=>p.replace(/\\/g,'/');
 // The TypeScript files in a list of git paths. The SDK submodule has its own project, so its files are left out.
 export function tsFiles(lines:string[]):string[]{
     return [...new Set(lines.map(l=>slash(l.trim())).filter(l=>/\.tsx?$/.test(l)&&!l.startsWith('vendor/')))].sort();
+}
+
+const SCAN_ROOTS=['scripts','tools','packages','research'] as const;
+const EXCLUDED_TS=new Set([
+    'packages/dashboard/tools/export-item-icons.ts',
+    'packages/dashboard/tools/export-world-map.ts',
+]);
+const SKIP_DIRS=new Set(['node_modules','vendor','.git','.practice','.claude','.superpowers','archive']);
+
+/** Lists project TypeScript source files matching root tsconfig coverage. */
+export function projectTsFiles(root:string):string[]{
+    const out:string[]=[];
+    const walk=(absDir:string,relDir:string)=>{
+        if(!existsSync(absDir))return;
+        for(const e of readdirSync(absDir,{withFileTypes:true})){
+            if(SKIP_DIRS.has(e.name))continue;
+            const rel=relDir?`${relDir}/${e.name}`:e.name;
+            if(e.isDirectory()){
+                if(relDir==='research')continue;
+                walk(join(absDir,e.name),rel);
+            }else if(/\.tsx?$/.test(e.name)&&!EXCLUDED_TS.has(rel)){
+                out.push(rel);
+            }
+        }
+    };
+    for(const r of SCAN_ROOTS)walk(join(root,r),r);
+    return out.sort();
+}
+
+const RE_REL_SPEC=/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
+
+function resolveRelImport(fromFile:string,spec:string):string[]{
+    const base=posix.normalize(posix.join(posix.dirname(fromFile),spec)).replace(/\.(?:jsx?|tsx?)$/,'');
+    if(base.startsWith('../')||base==='..')return [];
+    return [base,`${base}.ts`,`${base}.tsx`,`${base}/index.ts`,`${base}/index.tsx`];
+}
+
+/** Finds project TypeScript files that directly import any file in `targetFiles` (1-hop reverse dependents). */
+export function reverseImporters(targetFiles:readonly string[],root:string,candidateFiles?:readonly string[]):string[]{
+    const targets=new Set(targetFiles.map(slash));
+    if(!targets.size)return [];
+    const candidates=candidateFiles??projectTsFiles(root);
+    const out:string[]=[];
+    for(const file of candidates){
+        const rel=slash(file);
+        if(targets.has(rel))continue;
+        let text:string;
+        try{text=readFileSync(resolve(root,rel),'utf8');}catch{continue;}
+        if(!text.includes('from')&&!text.includes('import'))continue;
+        RE_REL_SPEC.lastIndex=0;
+        let match:RegExpExecArray|null;
+        while((match=RE_REL_SPEC.exec(text))!==null){
+            const cands=resolveRelImport(rel,match[1]!);
+            if(cands.some(c=>targets.has(c))){out.push(rel);break;}
+        }
+    }
+    return out.sort();
+}
+
+/** Expands changed/named files with their 1-hop reverse importers. */
+export function expandWithReverseImporters(files:readonly string[],root:string,candidateFiles?:readonly string[]):string[]{
+    const base=tsFiles([...files]);
+    return [...new Set([...base,...reverseImporters(base,root,candidateFiles)])].sort();
 }
 
 // A project file that takes the compiler options of the root project and checks only `files`. The paths are absolute,
@@ -48,21 +110,20 @@ if(import.meta.main){
     };
     const base=argv.length?'':git('merge-base','origin/master','HEAD').trim();
     const listed=argv.length?argv:[...git('diff','--name-only','--diff-filter=d',base).split('\n'),...git('ls-files','--others','--exclude-standard').split('\n')];
-    const files=tsFiles(listed).filter(f=>existsSync(resolve(root,f)));
-    if(!files.length){console.log('typecheck-narrow: no changed .ts file, nothing to check');process.exit(0);}
+    const seedFiles=tsFiles(listed).filter(f=>existsSync(resolve(root,f)));
+    if(!seedFiles.length){console.log('typecheck-narrow: no changed .ts file, nothing to check');process.exit(0);}
+    const files=expandWithReverseImporters(seedFiles,root).filter(f=>existsSync(resolve(root,f)));
     // A worktree with no install uses the compiler of the main checkout.
     const modules=compilerModules(root,()=>dirname(resolve(root,git('rev-parse','--git-common-dir').trim())));
     if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
     const dir=join(root,'.practice','typecheck-narrow'),config=join(dir,'tsconfig.json');
     mkdirSync(dir,{recursive:true});
     writeFileSync(config,JSON.stringify(narrowConfig(root,files,join(modules,'@types'),join(dir,'tsconfig.tsbuildinfo')),null,1));
-    // The heap is a limit, not a use: a small check takes far less. The limit is the memory above the floor when that
-    // is less than the heap that was asked for (scripts/heavy-admission.ts). A check that needs more than the limit
-    // fails with a heap error.
+    // Check memory headroom against the floor (tools/heavy-admission.ts) before launching tsc under Bun.
     const free=freeGB(),floor=floorGB(root),limit=heapThatFits(heap,free,floor);
     if(limit<heap)console.log(sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor));
     const start=Date.now();
-    const run=Bun.spawnSync(['node',`--max-old-space-size=${limit}`,join(modules,'typescript','lib','tsc.js'),'-p',config,'--pretty','false'],{stdout:'inherit',stderr:'inherit',windowsHide:true});
-    console.log(`typecheck-narrow: ${files.length} files named, exit ${run.exitCode}, ${Math.round((Date.now()-start)/1000)} s`);
+    const run=Bun.spawnSync([process.execPath,join(modules,'typescript','lib','tsc.js'),'-p',config,'--pretty','false'],{stdout:'inherit',stderr:'inherit',windowsHide:true});
+    console.log(`typecheck-narrow: ${seedFiles.length} changed + ${files.length-seedFiles.length} reverse importers (${files.length} total), exit ${run.exitCode}, ${Math.round((Date.now()-start)/1000)} s`);
     process.exit(run.exitCode??1);
 }

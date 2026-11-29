@@ -8,7 +8,7 @@ Open the [Fleet System Map](docs/fleet-system-map.html) in a browser for the con
 
 ## Setup
 
-Prerequisites: Bun 1.3.x, Git for Windows (or any Git), Node is not required.
+Prerequisites: Bun 1.4.5 (`.bun-version`), Git for Windows (or any Git); Node is not required.
 
 ```
 git clone --recurse-submodules <this repo>
@@ -25,9 +25,12 @@ Already cloned without `--recurse-submodules`? Run `git submodule update --init`
 
 | Command | What it does |
 |---|---|
-| `bun run typecheck` | `tsc --noEmit` over `scripts/`, `packages/*/src`, `packages/*/test`, `tools/` |
-| `bun test ./scripts ./packages ./tools` | Unit tests; report the current pass/skip/fail counts |
-| `bun run check-pin` | Checks the `vendor/rs-sdk` checkout against `rs-sdk.pin` |
+| `bun tools/now.ts` | Prints host headroom, heavy jobs, controllers, fleet state, and checkout status |
+| `bun tools/typecheck-narrow.ts` | Narrow `< 3 min` TypeScript check on changed files and 1-hop reverse importers (full `bun run typecheck` runs on CI) |
+| `bun test <changed-files>` | Focused `< 3 min` unit tests (full `bun test ./scripts ./packages ./tools` runs via `gh workflow run CI --ref <branch>`) |
+| `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
+| `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
+| `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |
 | `bun packages/brain/src/shadow-cli.ts` | Full-fleet offline Fleet Brain shadow verification (zero live logins) |
 | `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
