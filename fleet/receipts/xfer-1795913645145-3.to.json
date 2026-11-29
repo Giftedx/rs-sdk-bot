@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795913645145-3",
+ "account": "mineyourbiz",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 2,
+ "claim": "db55a74a-a575-4b2b-9d16-70e17e9b9432",
+ "count": 0,
+ "ok": false,
+ "at": 1795914158782,
+ "detail": "trade claimed"
+}
