@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795929139063-1",
+ "role": "to",
+ "account": "oreelse",
+ "partner": "pocketrocket",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795929461650,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}

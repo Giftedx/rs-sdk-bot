@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795929414524-1",
+ "account": "ballspinner",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 3,
+ "claim": "1daa289c-3cee-4115-88f6-4116f3a002f9",
+ "count": 0,
+ "ok": false,
+ "at": 1795929661112,
+ "detail": "trade claimed"
+}
