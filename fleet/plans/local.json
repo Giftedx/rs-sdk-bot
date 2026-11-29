@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795952070078,
+ "at": 1795952893389,
  "jobs": [
   {
    "account": "Balls",
@@ -120,25 +120,20 @@
    "role": "army"
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-skiller.ts",
+   "account": "ballbag",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "magic",
-    "alch-train",
-    "90",
-    "3000"
+    "sweep",
+    "barcrawl"
    ],
    "env": {
-    "TRAIN_SKILL": "Magic",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "226",
-    "STALL_TICKS": "280"
+    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
+   "goal": "goal:quest_board:barcrawl",
+   "role": "helper"
   }
  ],
  "army": [

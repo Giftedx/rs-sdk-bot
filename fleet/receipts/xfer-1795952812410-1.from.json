@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795952812410-1",
+ "account": "spitroaster",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 162,
+ "claim": "59d9f17a-5c80-440c-8a00-facf283b4095",
+ "count": 0,
+ "ok": false,
+ "at": 1795952838276,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Fire rune",
+   "requested": 1130,
+   "count": 0
+  }
+ ]
+}
