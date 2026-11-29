@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795923404537-2",
+ "account": "abracadickra",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Emerald ring",
+ "requested": 1,
+ "claim": "cab31d8f-011d-4d95-a54b-7956bacaf70c",
+ "count": 0,
+ "ok": false,
+ "at": 1795923696891,
+ "detail": "trade claimed"
+}

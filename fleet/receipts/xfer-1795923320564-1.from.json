@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795923320564-1",
+ "account": "meatntwoveg",
+ "partner": "billionaire",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "3031fe08-0b67-4491-9a7d-6422cead98f0",
+ "count": 0,
+ "ok": false,
+ "at": 1795923590885,
+ "detail": "trade claimed"
+}
