@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795943659563,
+ "at": 1795947121542,
  "jobs": [
   {
    "account": "Balls",
@@ -103,6 +103,31 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
+  },
+  {
+   "account": "moneyshot",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "archeryshop2",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "837",
+    "ITEMS": "Crossbow",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:837",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:837",
+   "role": "army"
   }
  ],
  "army": [
@@ -130,7 +155,6 @@
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
-  "moneyshot",
   "oreelse",
   "pickpockdick",
   "pocketpool",
