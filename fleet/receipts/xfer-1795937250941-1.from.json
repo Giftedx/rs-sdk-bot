@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937250941-1",
+ "account": "pocketpool",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 6,
+ "claim": "d4016eeb-71d9-49d9-a774-bad17353ccbc",
+ "count": 0,
+ "ok": false,
+ "at": 1795937492429,
+ "detail": "trade claimed"
+}
