@@ -5,8 +5,8 @@ import { createShim, type ClientLike, type Session } from '../src/inprocess';
 import { openBot } from '../src/bot';
 import { waitTicks } from '../src/ticks';
 import { replayRecord } from '../src/replay';
-import { tickRecorder, stateDelta, applyDelta, createTickRecorder, pruneRecords, readRecord, recordRoot, scriptKey } from '../src/tick-record';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tickRecorder, stateDelta, applyDelta, createTickRecorder, pruneRecords, pruneRecordTree, readRecord, recordRoot, scriptKey } from '../src/tick-record';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
@@ -162,9 +162,9 @@ test('createTickRecorder retains all relog segments in one process including tim
         expect(new Set(files).size).toBe(30);
         const dir = join(recordRoot(root), scriptKey('scripts/thief.ts'));
         expect(readdirSync(dir).length).toBe(30);
-        pruneRecords(dir, 2, new Set(files.slice(0, 5)));
+        await pruneRecords(dir, 2, new Set(files.slice(0, 5)));
         expect(readdirSync(dir).length).toBe(7);
-        pruneRecords(dir, 2);
+        await pruneRecords(dir, 2);
         expect(readdirSync(dir).length).toBe(2);
     } finally {
         rmSync(root, { recursive: true, force: true });
@@ -210,8 +210,40 @@ test('replay comparison matches JSON semantics for array undefined/sparse/toJSON
             omittedByToJson: { toJSON: (k?: string) => (k === 'omittedByToJson' ? undefined : 'keep') },
             keyed: { toJSON: (k?: string) => k },
             count: new Number(5),
-        });
+        } as any);
     });
     expect(out.status).toBe('clean');
     expect(out.commands).toBe(1);
+});
+
+test('createTickRecorder defaults off for live servers unless TICK_RECORD=1 and pruneRecordTree enforces global byte/age caps', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'core-tick-live-'));
+    try {
+        expect(createTickRecorder({ account: 'LiveBot', server: 'rs-sdk-demo.fly.dev', script: 'scripts/a.ts', argv: [], startedAt: 1 }, { root, env: {} })).toBeNull();
+        const optIn = createTickRecorder({ account: 'LiveBot', server: 'rs-sdk-demo.fly.dev', script: 'scripts/a.ts', argv: [], startedAt: 2 }, { root, env: { TICK_RECORD: '1' } });
+        expect(optIn).not.toBeNull();
+        optIn!.end(1, 'logged-out');
+        await optIn!.flushed;
+
+        const dir = join(recordRoot(root), 'other');
+        mkdirSync(dir, { recursive: true });
+        const oldFile = join(dir, 'old-1.ticks.ndjson.gz');
+        const newerFile = join(dir, 'new-2.ticks.ndjson.gz');
+        const newestFile = join(dir, 'newest-3.ticks.ndjson.gz');
+        writeFileSync(oldFile, Buffer.alloc(64));
+        writeFileSync(newerFile, Buffer.alloc(64));
+        writeFileSync(newestFile, Buffer.alloc(64));
+        const now = Date.now() + 60_000;
+        utimesSync(oldFile, (now - 5 * 86_400_000) / 1000, (now - 5 * 86_400_000) / 1000);
+        utimesSync(newerFile, (now - 10_000) / 1000, (now - 10_000) / 1000);
+        utimesSync(newestFile, (now - 1_000) / 1000, (now - 1_000) / 1000);
+
+        const removed = await pruneRecordTree(recordRoot(root), { maxBytes: 80, maxAgeMs: 3 * 86_400_000, now, preserve: new Set([optIn!.file]) });
+        expect(removed).toBeGreaterThanOrEqual(2);
+        expect(existsSync(oldFile)).toBe(false);
+        expect(existsSync(newerFile)).toBe(false);
+        expect(existsSync(newestFile)).toBe(true);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

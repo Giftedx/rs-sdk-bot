@@ -11,9 +11,11 @@
 //   {k:'r',t,i,r}   result of command i
 //   {k:'cut',t,rawBytes}  raw size limit reached; nothing after this line
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
-import { createWriteStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, readFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { readdir, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { createGzip, gunzipSync } from 'node:zlib';
+import { isLocalServer } from './localserver';
 
 export const RECORD_VERSION = 1;
 // A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
@@ -21,10 +23,13 @@ export const RECORD_VERSION = 1;
 export const RECORD_MAX_RAW_BYTES = 512 * 2 ** 20;
 // Records kept per script. Replay reads the newest few; older ones are deleted when a new record starts.
 export const RECORD_KEEP = 24;
+export const RECORD_GLOBAL_MAX_BYTES = 256 * 2 ** 20;
+export const RECORD_MAX_AGE_MS = 3 * 24 * 3600_000;
 const SESSION_KEEP_MAX = 2_000;
 const sessionFiles = new Set<string>();
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const recordRoot = (root = repoRoot) => join(root, '.practice', 'ticks');
+let pruneChain: Promise<unknown> = Promise.resolve();
 
 export interface RecordMeta { account: string; server: string; script: string; argv: string[]; startedAt: number }
 export interface TickRecorder {
@@ -151,15 +156,17 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
 
 export const scriptKey = (script: string) => basename(script).replace(/\.[cm]?[jt]s$/, '');
 
-// One record per session. TICK_RECORD=0 turns recording off. Returns null when the folder cannot be written.
+// One record per session. Local/sim sessions record unless TICK_RECORD=0; live sessions stay off unless TICK_RECORD=1.
+// Returns null when disabled or when the folder cannot be written.
 // `flushed` resolves when the file is complete after end(); a process that exits before it loses the gzip trailer.
 export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?: Record<string, string | undefined> } = {}): (TickRecorder & { file: string; flushed: Promise<void> }) | null {
     const env = opts.env ?? process.env;
     if (env.TICK_RECORD === '0') return null;
+    if (!isLocalServer(meta.server) && env.TICK_RECORD !== '1') return null;
     try {
-        const dir = join(recordRoot(opts.root), scriptKey(meta.script));
+        const ticksRoot = recordRoot(opts.root);
+        const dir = join(ticksRoot, scriptKey(meta.script));
         mkdirSync(dir, { recursive: true });
-        pruneRecords(dir, RECORD_KEEP - 1, sessionFiles);
         let stamp = meta.startedAt;
         let file = join(dir, `${meta.account.toLowerCase()}-${stamp}.ticks.ndjson.gz`);
         while (existsSync(file)) {
@@ -171,7 +178,11 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
             if (oldest !== undefined) sessionFiles.delete(oldest);
         }
         sessionFiles.add(file);
-        const gzip = createGzip({ level: 6 });
+        pruneChain = pruneChain
+            .then(() => pruneRecords(dir, RECORD_KEEP - 1, sessionFiles))
+            .then(() => pruneRecordTree(ticksRoot, { preserve: sessionFiles }))
+            .catch(() => {});
+        const gzip = createGzip({ level: 1 });
         const out = createWriteStream(file);
         gzip.pipe(out);
         const flushed = new Promise<void>(done => { out.on('close', () => done()); out.on('error', () => done()); gzip.on('error', () => done()); });
@@ -184,15 +195,71 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
     }
 }
 
-export function pruneRecords(dir: string, keep: number, preserve?: ReadonlySet<string>) {
-    if (!existsSync(dir)) return;
-    const files: { f: string; at: number }[] = [];
-    for (const f of readdirSync(dir)) {
-        if (!f.endsWith('.ticks.ndjson.gz') || preserve?.has(join(dir, f))) continue;
-        try { files.push({ f, at: statSync(join(dir, f)).mtimeMs }); } catch { /* removed concurrently */ }
+export async function pruneRecords(dir: string, keep: number, preserve?: ReadonlySet<string>): Promise<void> {
+    let entries: string[];
+    try { entries = await readdir(dir); }
+    catch { return; }
+    const files: { file: string; at: number }[] = [];
+    for (const f of entries) {
+        const full = join(dir, f);
+        if (!f.endsWith('.ticks.ndjson.gz') || preserve?.has(full)) continue;
+        try { files.push({ file: full, at: (await stat(full)).mtimeMs }); } catch { /* removed concurrently */ }
     }
     files.sort((a, b) => b.at - a.at);
-    for (const { f } of files.slice(keep)) try { unlinkSync(join(dir, f)); } catch { /* in use or gone */ }
+    for (const { file } of files.slice(keep)) {
+        try { await unlink(file); } catch { /* in use or gone */ }
+    }
+}
+
+export async function pruneRecordTree(
+    rootDir: string,
+    opts: { maxBytes?: number; maxAgeMs?: number; preserve?: ReadonlySet<string>; now?: number } = {},
+): Promise<number> {
+    const maxBytes = opts.maxBytes ?? RECORD_GLOBAL_MAX_BYTES;
+    const maxAgeMs = opts.maxAgeMs ?? RECORD_MAX_AGE_MS;
+    const now = opts.now ?? Date.now();
+    let subdirs: string[];
+    try { subdirs = await readdir(rootDir); }
+    catch { return 0; }
+    const kept: { file: string; dir: string; mtimeMs: number; size: number }[] = [];
+    let removed = 0;
+    let totalBytes = 0;
+    for (const sub of subdirs) {
+        const dir = join(rootDir, sub);
+        let entries: string[];
+        try { entries = await readdir(dir); }
+        catch { continue; }
+        let remainingInDir = 0;
+        for (const name of entries) {
+            const file = join(dir, name);
+            if (!name.endsWith('.ticks.ndjson.gz')) { remainingInDir++; continue; }
+            if (opts.preserve?.has(file)) { remainingInDir++; continue; }
+            let st;
+            try { st = await stat(file); } catch { continue; }
+            if (maxAgeMs > 0 && now - st.mtimeMs >= maxAgeMs) {
+                try { await unlink(file); removed++; } catch { remainingInDir++; }
+                continue;
+            }
+            remainingInDir++;
+            totalBytes += st.size;
+            kept.push({ file, dir, mtimeMs: st.mtimeMs, size: st.size });
+        }
+        if (remainingInDir === 0) {
+            try { await rmdir(dir); } catch { /* non-empty or gone */ }
+        }
+    }
+    if (totalBytes > maxBytes) {
+        kept.sort((a, b) => a.mtimeMs - b.mtimeMs);
+        for (const item of kept) {
+            if (totalBytes <= maxBytes) break;
+            try {
+                await unlink(item.file);
+                totalBytes -= item.size;
+                removed++;
+            } catch { /* in use or gone */ }
+        }
+    }
+    return removed;
 }
 
 export function readRecord(file: string): any[] {

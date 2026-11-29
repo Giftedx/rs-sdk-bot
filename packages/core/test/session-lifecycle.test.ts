@@ -5,7 +5,11 @@ import { join,resolve } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { startInProcessSession, connectInProcess, type Session } from '../src/inprocess';
 import { watchUnexpectedEnd, logoutSession, awaitBotReady, settle } from '../src/bot';
-import { beginSessionAttempt, listAttemptsSince, readAttemptReceiptById, readLatestAttemptReceipt, readLogoutProof, listAttempts, accountDir, DEFAULT_LIFECYCLE_ROOT, lifecycleOwner, scanAttemptsNewestFirst } from '../src/session-lifecycle';
+import {
+    ATTEMPT_KEEP_CONFIRMED, beginSessionAttempt, listAttemptsSince, readAttemptReceiptById,
+    readLatestAttemptReceipt, readLogoutProof, readLogoutProofAsync, listAttempts, accountDir,
+    DEFAULT_LIFECYCLE_ROOT, lifecycleOwner, scanAttemptsNewestFirst,
+} from '../src/session-lifecycle';
 import { withPlanWrite } from '../src/plan-lock';
 import { acquireFleetTradeClaim, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { fleetGitWindow } from '../src/fleet-lease';
@@ -374,6 +378,29 @@ test('readAttemptReceiptById, listAttemptsSince, and scanAttemptsNewestFirst mat
             return entry.attemptId !== a2.attemptId;
         }, { root });
         expect(visited).toEqual([a3.attemptId, a2.attemptId]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('confirmed logged-out prunes superseded attempts down to ATTEMPT_KEEP_CONFIRMED and readLogoutProofAsync matches sync', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lifecycle-prune-'));
+    try {
+        let clock = 1_750_000_000_000;
+        const total = ATTEMPT_KEEP_CONFIRMED + 6;
+        let lastId = '';
+        for (let i = 0; i < total; i++) {
+            clock += 1_000;
+            const a = beginSessionAttempt({ account: 'Pruner', server: 'localhost:8888' }, { root, now: () => clock });
+            a.record('ended', 'logged-out');
+            lastId = a.attemptId;
+        }
+        const remaining = listAttempts('Pruner', 'localhost:8888', { root });
+        expect(remaining.length).toBe(ATTEMPT_KEEP_CONFIRMED);
+        expect(remaining.at(-1)!.attemptId).toBe(lastId);
+        const syncProof = readLogoutProof('Pruner', 'localhost:8888', { root });
+        const asyncProof = await readLogoutProofAsync('Pruner', 'localhost:8888', { root });
+        expect(asyncProof).toEqual(syncProof);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

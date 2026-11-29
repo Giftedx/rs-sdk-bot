@@ -11,39 +11,80 @@ declare const self: { onmessage?: ((e: MessageEvent<Start | Files>) => void) | n
 const BREADCRUMB_SEPARATOR = '\x1e';
 
 export function parseStallPhase(rawPhase: string): { phase: string; breadcrumbs: string[] } {
+    const parsed = parseStallPayload(rawPhase);
+    return { phase: parsed.phase, breadcrumbs: parsed.breadcrumbs };
+}
+
+type BotStallContext = { phase: string; breadcrumbs: string[] };
+
+export function parseStallPayload(rawPhase: string): {
+    phase: string;
+    breadcrumbs: string[];
+    activeBot?: string;
+    bots: Record<string, BotStallContext>;
+} {
     const sep = rawPhase.indexOf(BREADCRUMB_SEPARATOR);
-    if (sep < 0) return { phase: rawPhase.replace(/\s+/g, ' ').trim(), breadcrumbs: [] };
+    if (sep < 0) return { phase: rawPhase.replace(/\s+/g, ' ').trim(), breadcrumbs: [], bots: {} };
     const phase = rawPhase.slice(0, sep).replace(/\s+/g, ' ').trim();
     let breadcrumbs: string[] = [];
+    let activeBot: string | undefined;
+    const bots: Record<string, BotStallContext> = {};
     try {
-        const parsed = JSON.parse(rawPhase.slice(sep + 1));
-        if (Array.isArray(parsed)) breadcrumbs = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+        const parsed = JSON.parse(rawPhase.slice(sep + 1)) as unknown;
+        if (Array.isArray(parsed)) {
+            breadcrumbs = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+        } else if (parsed && typeof parsed === 'object') {
+            const obj = parsed as { b?: unknown; active?: unknown; bots?: unknown };
+            if (Array.isArray(obj.b)) breadcrumbs = obj.b.filter((x): x is string => typeof x === 'string' && x.length > 0);
+            if (typeof obj.active === 'string' && obj.active) activeBot = obj.active;
+            if (obj.bots && typeof obj.bots === 'object') {
+                for (const [k, v] of Object.entries(obj.bots as Record<string, { p?: unknown; b?: unknown }>)) {
+                    if (!v || typeof v.p !== 'string') continue;
+                    const bc = Array.isArray(v.b) ? v.b.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+                    bots[k.toLowerCase()] = { phase: v.p, breadcrumbs: bc };
+                }
+            }
+        }
     } catch { /* truncated trailing payload keeps phase intact */ }
-    return { phase, breadcrumbs };
+    return { phase, breadcrumbs, ...(activeBot ? { activeBot } : {}), bots };
 }
 
 export function reportStall(pid: number, blockedMs: number, rawPhase: string, files: readonly string[]): void {
-    const { phase, breadcrumbs } = parseStallPhase(rawPhase);
-    const result = `fail stalled: event loop blocked for ${Math.round(blockedMs / 1000)} s; last log line: ${phase || '-'}`;
+    const { phase, breadcrumbs, activeBot, bots } = parseStallPayload(rawPhase);
+    const secs = Math.round(blockedMs / 1000);
+    const resultFor = (p: string) => `fail stalled: event loop blocked for ${secs} s; last log line: ${p || '-'}`;
+    const result = resultFor(phase);
     // supervise.ts reads the bare RESULT line; supervise-host.ts reads one `[account] RESULT` line for each hosted
     // account (keptHostLine), named here by the account's status file.
-    const hosted = files.map(f => `[${basename(f, '.json')}] RESULT ${result}\n`).join('');
+    const hosted = files.map(f => {
+        const acct = basename(f, '.json');
+        const botPhase = bots[acct.toLowerCase()]?.phase ?? phase;
+        return `[${acct}] RESULT ${resultFor(botPhase)}\n`;
+    }).join('');
     const payload = {
         pid,
         blockedMs: Math.round(blockedMs),
         phase,
+        ...(activeBot ? { activeBot } : {}),
         ...(breadcrumbs.length > 0 ? { breadcrumbs } : {}),
+        ...(Object.keys(bots).length > 0 ? { bots: Object.fromEntries(Object.entries(bots).map(([k, v]) => [k, v.phase])) } : {}),
     };
     try { writeSync(1, `LOOP_STALL ${JSON.stringify(payload)}\nRESULT ${result}\n${hosted}`); } catch { /* stdout closed */ }
     for (const file of files) {
         try {
+            const acct = basename(file, '.json').toLowerCase();
+            const botCtx = bots[acct];
+            const botPhase = botCtx?.phase ?? phase;
+            const botCrumbs = botCtx && botCtx.breadcrumbs.length > 0 ? botCtx.breadcrumbs : breadcrumbs;
+            const botResult = resultFor(botPhase);
             const doc = JSON.parse(readFileSync(file, 'utf8'));
-            doc.result = result.slice(0, 300);
+            doc.result = botResult.slice(0, 300);
             doc.stalled = {
                 at: Date.now(),
                 blockedMs: Math.round(blockedMs),
-                phase,
-                ...(breadcrumbs.length > 0 ? { breadcrumbs } : {}),
+                phase: botPhase,
+                ...(activeBot ? { activeBot } : {}),
+                ...(botCrumbs.length > 0 ? { breadcrumbs: botCrumbs } : {}),
             };
             doc.at = Date.now();
             writeAtomicFile(file, JSON.stringify(doc));

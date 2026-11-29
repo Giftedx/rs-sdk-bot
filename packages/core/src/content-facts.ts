@@ -4,13 +4,14 @@ import {listConfigFiles,parseConfigs,type ConfigBlock} from '../../knowledge/src
 import {parsePack} from '../../knowledge/src/pack';
 import {contentRoot,knowledgeDir} from '../../knowledge/src/paths';
 import {XP_RATE} from '../../knowledge/src/method-model';
+import {baseId,certId,objPack,objPackIds} from './obj-pack';
 import {objIdByDebugName} from './sustain';
 
 // Game facts of the pinned revision-289 content, read once and cached: item and NPC ids, wear and use levels, spell
 // costs, prayer levels, bone XP and special attack numbers. A planner or a worker names a fact here by the name of the
 // content, so no second hand list can drift from the game. Item names are the display names that the planner writes
 // ('adamant scimitar'): the content name with spaces for underscores.
-export {XP_RATE};
+export {XP_RATE,baseId,certId,objPack,objPackIds};
 
 const content=()=>contentRoot();
 const text=(file:string)=>readFileSync(join(content(),file),'utf8');
@@ -18,7 +19,6 @@ const lazy=<T>(make:()=>T)=>{let v:T|undefined;return()=>(v??=make());};
 const blocks=(file:string):ConfigBlock[]=>parseConfigs(text(file),file);
 const debugName=(name:string)=>name.replace(/ /g,'_');
 
-const objPack=lazy(()=>parsePack(text('pack/obj.pack')));
 const npcPack=lazy(()=>parsePack(text('pack/npc.pack')));
 const idsOf=(pack:Map<number,string>)=>new Map([...pack].map(([id,name])=>[name,id] as const));
 const npcIds=lazy(()=>idsOf(npcPack()));

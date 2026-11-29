@@ -19,14 +19,15 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { sleepSync } from './atomic-file';
 import { hasStopFile } from './practice-paths';
+import { pidAlive } from './proc';
 
 // The fleet agent's pass is 10 minutes and its sync can wait for the network. 25 minutes is two passes and a margin.
 export const LEASE_STALE_MS = 25 * 60_000;
 // A process is at the gate for a few file operations. A ticket older than one minute is of a process that ended.
 export const GATE_STALE_MS = 60_000;
 
-const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
 const errno = (e: unknown) => (e as NodeJS.ErrnoException).code;
 const pidOf = (text: string) => { const pid = Number(text.trim()); return Number.isSafeInteger(pid) && pid > 0 ? pid : null; };
 // reused: true when the process that has `pid` now started after `savedAt`, the last heartbeat. Such a process got
@@ -95,7 +96,7 @@ function atGate<T>(file: string, pid: number, alive: (pid: number) => boolean, b
         return body();
     } finally { try { unlinkSync(join(dir, mine)); } catch { /* removed as old by a different process */ } }
 }
-const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const pause = sleepSync;
 // Processes that meet at the gate step back and try again after a short random time, GATE_TRIES times at most.
 // Null when a different live process was at the gate each time.
 export const GATE_TRIES = 8;

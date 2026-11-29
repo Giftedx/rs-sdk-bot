@@ -66,7 +66,7 @@ export type LowerBoundGraph = {
     levelXs: Int32Array[];
     levelZs: Int32Array[];
     cachedRadius?: number;
-    cachedByGoal?: Map<number, Float32Array>;
+    cachedByGoal?: Map<string, Float32Array>;
 };
 
 export function buildLowerBoundGraph(
@@ -120,7 +120,10 @@ export function buildLowerBoundGraph(
         incomingNodes[cursor[to]!] = edgeFrom[i]!;
         cursor[to] = cursor[to]! + 1;
     }
-    const levelNodes = byLvl.map(l => new Int32Array(l));
+    const levelNodes = byLvl.map(l => {
+        l.sort((a, b) => xs[a]! - xs[b]! || zs[a]! - zs[b]!);
+        return new Int32Array(l);
+    });
     const levelXs = byLvl.map(l => {
         const arr = new Int32Array(l.length);
         for (let k = 0; k < l.length; k++) arr[k] = xs[l[k]!]!;
@@ -151,18 +154,31 @@ export function buildLowerBoundGraph(
 // real walks, retaining lazy path measurements without pruning cheap detours.
 export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, goalTile: Tile, relaxedRadius: number): Float32Array {
     const baseN = graph.nodeCount;
-    if (goalBoundIdx < baseN) {
-        if (graph.cachedRadius !== relaxedRadius) {
-            graph.cachedRadius = relaxedRadius;
-            graph.cachedByGoal = new Map();
-        }
-        const hit = graph.cachedByGoal!.get(goalBoundIdx);
-        if (hit) return hit;
+    if (graph.cachedRadius !== relaxedRadius) {
+        graph.cachedRadius = relaxedRadius;
+        graph.cachedByGoal = new Map();
+    }
+    const cache = graph.cachedByGoal!;
+    const goalKey = tileKey(goalTile);
+    const hit = cache.get(goalKey);
+    if (hit) {
+        // Refresh LRU position.
+        cache.delete(goalKey);
+        cache.set(goalKey, hit);
+        if (goalBoundIdx < baseN || hit.length > baseN) return hit;
+        const extended = new Float32Array(baseN + 1);
+        extended.set(hit);
+        extended[baseN] = 0;
+        return extended;
     }
     const totalN = goalBoundIdx < baseN ? baseN : baseN + 1;
     const best = new Float32Array(totalN).fill(Infinity);
     best[goalBoundIdx] = 0;
     const settled = new Uint8Array(totalN);
+    // Only the goal and nodes improved by an incoming transport/travel edge (or larger portal radius)
+    // need to scan same-plane peers; walk-relaxed nodes cannot tighten same-plane lower bounds.
+    const improvedByEdge = new Uint8Array(totalN);
+    improvedByEdge[goalBoundIdx] = 1;
     const heapIdx = new Int32Array(totalN);
     const heapCost = new Float32Array(totalN);
     const heapPos = new Int32Array(totalN).fill(-1);
@@ -190,6 +206,7 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
     };
 
     const { xs, zs, levels, radii, incomingOffsets, incomingNodes, levelNodes, levelXs, levelZs } = graph;
+    const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
     while (heapSize > 0) {
         const u = heapIdx[0]!;
         const uCost = heapCost[0]!;
@@ -220,23 +237,50 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
         const tz = u < baseN ? zs[u]! : goalTile.z;
         const tLvl = u < baseN ? levels[u]! : goalTile.level;
         const tolerance = isGoal ? GOAL_TOL : Math.max(relaxedRadius, u < baseN ? radii[u]! : PORTAL_TOL);
-        if (tLvl >= 0 && tLvl < 4) {
+        if (tLvl >= 0 && tLvl < 4 && (improvedByEdge[u] === 1 || tolerance > baseMinTol)) {
             const peers = levelNodes[tLvl]!, pXs = levelXs[tLvl]!, pZs = levelZs[tLvl]!, len = peers.length;
-            for (let k = 0; k < len; k++) {
+            let kStart = 0;
+            let kEnd = len;
+            // After goal has seeded same-level bounds, bound the x-sorted scan by max remaining cost delta on that plane.
+            if (!isGoal && tLvl === goalTile.level) {
+                let maxRem = -1;
+                for (let k = 0; k < len; k++) {
+                    const i = peers[k]!;
+                    if (!settled[i]) {
+                        const rem = best[i]! - uCost;
+                        if (rem > maxRem) maxRem = rem;
+                    }
+                }
+                if (maxRem <= 0) { kStart = len; }
+                else if (Number.isFinite(maxRem)) {
+                    const reach = maxRem + tolerance;
+                    kStart = lowerBoundX(pXs, tx - reach);
+                    kEnd = upperBoundX(pXs, tx + reach);
+                }
+            }
+            for (let k = kStart; k < kEnd; k++) {
                 const i = peers[k]!;
                 if (settled[i] || best[i]! <= uCost) continue;
                 const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
                 const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
                 const d = (adx > adz ? adx : adz) - tolerance;
                 const nc = uCost + (d > 0 ? d : 0);
-                if (nc < best[i]!) { best[i] = nc; pushOrDecrease(i, nc); }
+                if (nc < best[i]!) {
+                    best[i] = nc;
+                    improvedByEdge[i] = 0;
+                    pushOrDecrease(i, nc);
+                }
             }
             if (goalBoundIdx >= baseN && goalTile.level === tLvl && !settled[goalBoundIdx]) {
                 const dx = goalTile.x - tx, dz = goalTile.z - tz;
                 const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
                 const d = (adx > adz ? adx : adz) - tolerance;
                 const nc = uCost + (d > 0 ? d : 0);
-                if (nc < best[goalBoundIdx]!) { best[goalBoundIdx] = nc; pushOrDecrease(goalBoundIdx, nc); }
+                if (nc < best[goalBoundIdx]!) {
+                    best[goalBoundIdx] = nc;
+                    improvedByEdge[goalBoundIdx] = 0;
+                    pushOrDecrease(goalBoundIdx, nc);
+                }
             }
         }
         if (u < baseN) {
@@ -244,15 +288,16 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
             const nextCost = uCost + TRANSPORT_COST;
             for (let k = start; k < end; k++) {
                 const idx = incomingNodes[k]!;
-                if (nextCost < best[idx]!) { best[idx] = nextCost; pushOrDecrease(idx, nextCost); }
+                if (nextCost < best[idx]!) {
+                    best[idx] = nextCost;
+                    improvedByEdge[idx] = 1;
+                    pushOrDecrease(idx, nextCost);
+                }
             }
         }
     }
-    if (goalBoundIdx < baseN) {
-        const cache = graph.cachedByGoal!;
-        if (cache.size >= LOWER_BOUND_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-        cache.set(goalBoundIdx, best);
-    }
+    if (cache.size >= LOWER_BOUND_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+    cache.set(goalKey, best);
     return best;
 }
 

@@ -1,6 +1,6 @@
 // Headless LiteClient memory slimming via synchronous Bun.plugin transforms and post-unpack fallback trims.
 // Keeps vendor/rs-sdk untouched while eliminating unused 3D rendering scratch tables, eager LruCache HashTables,
-// async Bun.file threadpool wakeups, unused config tables, IfType rope strings, and per-bot array duplication.
+// unused config tables, IfType rope strings, and per-bot array duplication.
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
 import { vendor } from './transport';
@@ -8,10 +8,14 @@ import { vendor } from './transport';
 const trimmedIfLists = new WeakSet<object>();
 let slimPluginInstalled = false;
 
-function replaceOrKeep(src: string, pairs: readonly [string, string][]): string {
+function replaceOrKeep(src: string, pairs: readonly [string, string][], label = 'unknown'): string {
     let out = src;
-    for (const [needle, repl] of pairs) {
-        if (!out.includes(needle)) return src;
+    for (let i = 0; i < pairs.length; i++) {
+        const [needle, repl] = pairs[i]!;
+        if (!out.includes(needle)) {
+            console.warn(`HEADLESS_SLIM_MISS ${JSON.stringify({ label, step: i, needle: needle.slice(0, 80) })}`);
+            return src;
+        }
         out = out.replace(needle, repl);
     }
     return out;
@@ -35,7 +39,7 @@ export function slimLruCacheSource(src: string): string {
             '    clear(): void {\n        while (true) {',
             '    clear(): void {\n        if (!this.table) return;\n        while (true) {',
         ],
-    ]);
+    ], 'LruCache.ts');
 }
 
 export function slimModelSource(src: string): string {
@@ -59,7 +63,7 @@ export function slimModelSource(src: string): string {
         ['    static tmpPriority10FaceDepth: Int32Array = new Int32Array(2000);', '    static tmpPriority10FaceDepth: Int32Array = new Int32Array(0);'],
         ['    static tmpPriority11FaceDepth: Int32Array = new Int32Array(2000);', '    static tmpPriority11FaceDepth: Int32Array = new Int32Array(0);'],
         ['    static tmpPriorityDepthSum: Int32Array = new Int32Array(12);', '    static tmpPriorityDepthSum: Int32Array = new Int32Array(0);'],
-    ]);
+    ], 'Model.ts');
 }
 
 export function slimPix3dSource(src: string): string {
@@ -81,27 +85,15 @@ export function slimPix3dSource(src: string): string {
             '        for (let i: number = 0; i < 2048; i++) {',
             '        for (let i: number = 0; i < this.sinTable.length; i++) {',
         ],
-    ]);
+    ], 'Pix3D.ts');
 }
 
 export function slimCacheSource(src: string): string {
     return replaceOrKeep(src, [
-        [
-            "import { mkdir } from 'node:fs/promises';",
-            "import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';",
-        ],
         ['    FloType.init(config);', '    // headless: FloType unused'],
         ['    IdkType.init(config);', '    // headless: IdkType unused'],
         ['    VarpType.init(config);', '    // headless: VarpType unused'],
-        [
-            '    const cached = Bun.file(path);\n    if (await cached.exists()) {\n        const data = new Uint8Array(await cached.arrayBuffer());',
-            '    if (existsSync(path)) {\n        const buf = readFileSync(path);\n        const data = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);',
-        ],
-        [
-            '    await mkdir(dirname(path), { recursive: true });\n    await Bun.write(path, data);',
-            '    mkdirSync(dirname(path), { recursive: true });\n    writeFileSync(path, data);',
-        ],
-    ]);
+    ], 'cache.ts');
 }
 
 export function slimIfTypeSource(src: string): string {
@@ -506,7 +498,7 @@ export function slimIfTypeSource(src: string): string {
             '        this.spriteCache = null;\n    }',
             '        internMap.clear();\n        this.spriteCache = null;\n    }',
         ],
-    ]);
+    ], 'IfType.ts');
 }
 
 export function slimSeqTypeSource(src: string): string {
@@ -551,7 +543,7 @@ export function slimSeqTypeSource(src: string): string {
             this.postanim_move = hadWalkmerge ? PostanimMove.MERGE : PostanimMove.DELAYMOVE;
         }`,
         ],
-    ]);
+    ], 'SeqType.ts');
 }
 
 export function slimSpotTypeSource(src: string): string {
@@ -564,11 +556,12 @@ export function slimSpotTypeSource(src: string): string {
             '            } else if (code >= 40 && code < 50) {\n                this.recol_s[code - 40] = dat.g2();\n            } else if (code >= 50 && code < 60) {\n                this.recol_d[code - 50] = dat.g2();',
             '            } else if (code >= 40 && code < 50) {\n                dat.pos += 2;\n            } else if (code >= 50 && code < 60) {\n                dat.pos += 2;',
         ],
-    ]);
+    ], 'SpotType.ts');
 }
 
 export function slimInterfacesSource(src: string): string {
     if (!src.includes('this.list = base.slice();') || !src.includes('export function captureBaseInterfaces()')) {
+        console.warn(`HEADLESS_SLIM_MISS ${JSON.stringify({ label: 'interfaces.ts', step: 0, needle: 'captureBaseInterfaces/base.slice' })}`);
         return src;
     }
     return `import IfType from '#/config/IfType.js';
@@ -697,7 +690,7 @@ export function slimLiteClientSource(src: string): string {
             '        for (let i = 0; i < 5000; i++) {\n            this.var[i] = 0;\n            this.varServ[i] = 0;\n        }',
             '        // Int32Array var/varServ are zero-initialized.',
         ],
-    ]);
+    ], 'LiteClient.ts');
 }
 
 export function slimReachSource(src: string): string {
@@ -722,7 +715,7 @@ export function slimReachSource(src: string): string {
             '                if (this.stamp[CollisionMap.index(sx, sz)] !== gen) continue;',
             '                if (SHARED_STAMP[CollisionMap.index(sx, sz)] !== gen) continue;',
         ],
-    ]);
+    ], 'reach.ts');
 }
 
 export function slimZoneSource(src: string): string {
@@ -743,7 +736,7 @@ export function slimZoneSource(src: string): string {
             '            if (inArea && pid !== c.selfSlot) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(id, count));\n            }',
             '            if (inArea && pid !== c.selfSlot) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(id, count));\n            }',
         ],
-    ]);
+    ], 'zone.ts');
 }
 
 export function slimIncomingSource(src: string): string {
@@ -787,7 +780,7 @@ export function slimIncomingSource(src: string): string {
     }
     c.groundObj = nextGround;`,
         ],
-    ]);
+    ], 'incoming.ts');
 }
 
 export function slimCollisionBuilderSource(src: string): string {
@@ -880,10 +873,10 @@ function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps:
             'for (const layer of [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR]) {',
             'for (let li = 0; li < LOC_LAYERS.length; li++) {\n                    const layer = LOC_LAYERS[li]!;',
         ],
-    ]);
+    ], 'CollisionBuilder.ts');
 }
 
-const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
+export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]datastruct[\\/]LruCache\.ts(?:\?.*)?$/, slimLruCacheSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Model\.ts(?:\?.*)?$/, slimModelSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Pix3D\.ts(?:\?.*)?$/, slimPix3dSource],
@@ -911,9 +904,14 @@ export function installHeadlessClientSlim(): void {
                 build.onLoad({ filter }, args => {
                     try {
                         const file = args.path.split('?')[0]!;
-                        const raw = readFileSync(file, 'utf8');
-                        return { contents: transform(raw.replace(/\r\n/g, '\n')), loader: 'ts' };
-                    } catch {
+                        const normalized = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+                        const contents = transform(normalized);
+                        if (contents === normalized) {
+                            console.warn(`HEADLESS_SLIM_NOOP ${JSON.stringify({ file })}`);
+                        }
+                        return { contents, loader: 'ts' };
+                    } catch (err) {
+                        console.warn(`HEADLESS_SLIM_ERROR ${JSON.stringify({ path: args.path, error: String(err) })}`);
                         return undefined;
                     }
                 });

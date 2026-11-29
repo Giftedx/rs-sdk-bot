@@ -1,5 +1,6 @@
 import type { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import type { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
+import type { BotAction } from '../../../vendor/rs-sdk/sdk/types';
 import type { SessionAttempt } from './session-lifecycle';
 import type { TickRecorder } from './tick-record';
 
@@ -15,7 +16,7 @@ export interface SessionCore {
     bot: BotActions;
     tick(): number;
     onTick(cb: () => void): () => void;
-    direct(action: { type: string; [k: string]: unknown }): Promise<unknown>;
+    direct(action: BotAction): Promise<unknown>;
     close(): Promise<void>;
     ended: Promise<{ reason: string }>;
     // The LiteClient itself, for packets the action layer has no action for (quest-mm.ts: OPHELD5 on a puzzle

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { BotAction } from '../../../../vendor/rs-sdk/sdk/types';
 import type { Session } from '../inprocess';
 import { unitValue, type LootTables } from '../loot';
 import {
@@ -146,7 +147,7 @@ export function createActionGate(opts: GateOptions): ActionGate {
     };
 
     if (gateOn) {
-        s.direct = (a: Act) => {
+        s.direct = (a: BotAction) => {
             if (passes(a)) { noteType(a); noteToolDrop(a); return rawDirect(a); }
             noteType(a);
             noteScript(a);
@@ -194,7 +195,7 @@ export function createActionGate(opts: GateOptions): ActionGate {
     const send = (a: Act) => {
         lastSendTick = s.tick();
         if (typeof a?.type === 'string' && a.type !== 'togglePrayer') lastType = 'random-event';
-        return Promise.resolve(rawDirect({ reason: 'random-event', ...a })).then((r: any) => {
+        return Promise.resolve(rawDirect({ reason: 'random-event', ...a } as BotAction)).then((r: any) => {
             if (r && r.success === false) { log(`EVENT ${activeName() ?? 'watcher'} send-failed t=${s.tick()} ${a.type}: ${r.message ?? ''}`); return false; }
             return true;
         }, () => false);

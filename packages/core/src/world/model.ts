@@ -56,6 +56,11 @@ export type PathLength = ((from: Tile, to: Tile, blocked: DoorBlock[], tol: numb
 export interface World {
     navigationGraph?(): { transports: readonly Transport[]; travel: readonly Travel[] };
     route(from: Tile, to: Tile, acct: Account, opts?: RouteOptions): { ok: true; legs: Leg[]; cost: number } | { ok: false; reason: 'no_route' | 'budget' };
+    // Fast relaxed lower-bound estimates (ticks) for candidate bank pruning in trip.ts.
+    lowerBounds?(from: Tile, to: Tile, acct: Account, richer?: Account): {
+        fromStart(bank: Tile, maxCost?: number): number;
+        toGoal(bank: Tile, maxCost?: number): number;
+    };
     // Set on the shared world (bot.ts getWorld): goTo plans in route-worker.ts so a long search never blocks the client.
     offThread?: boolean;
     // Door tiles this account cannot pass (doorBlocks), for the walker to block in the SDK pathfinder too.
@@ -84,7 +89,15 @@ export const tileKey = (t: Tile) => `${t.x},${t.z},${t.level}`;
 export const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 export const entryOf = (t: Transport) => t.entry ?? t.from;
 
+const RUNTIME_KNOWLEDGE_FILES: Record<string, string> = {
+    'transports.json': 'knowledge/transports.json',
+    'doors.json': 'knowledge/doors.json',
+    'npcs.json': 'knowledge/npcs.json',
+};
+
 /** Reads a JSON asset from the knowledge directory. */
 export function loadKnowledgeJson<T>(name: string): T {
-    return JSON.parse(readFileSync(join(worldRepoRoot, 'knowledge', name), 'utf8'));
+    const rel = RUNTIME_KNOWLEDGE_FILES[name];
+    if (!rel) throw Error(`unknown runtime knowledge asset: ${name}`);
+    return JSON.parse(readFileSync(join(worldRepoRoot, rel), 'utf8'));
 }

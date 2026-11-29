@@ -117,6 +117,14 @@ function bunfigPreloads(base: string, memo: ReleaseMemo): string[] {
     }
     return out;
 }
+const OFFLINE_KNOWLEDGE_FILES = new Set([
+    'knowledge/item-sources.json',
+    'knowledge/ubermouse/world.json',
+    'knowledge/dbtables.json',
+    'knowledge/actions.json',
+    'knowledge/ladders.json',
+]);
+
 export function releaseFiles(entries: readonly string[], base = root, memo: ReleaseMemo = new Map()): string[] {
     const files = new Set<string>(releaseRootFiles), queue: string[] = [];
     const add = (p: string) => { if (!files.has(p)) { files.add(p); queue.push(p); } };
@@ -132,7 +140,12 @@ export function releaseFiles(entries: readonly string[], base = root, memo: Rele
         if (!codeFile.test(file) || inRuntimeTree(file)) continue;
         const links = fileLinks(base, file, memo);
         links.files.forEach(add);
-        for (const dir of links.dirs) treeFiles(base, dir, memo).forEach(add);
+        for (const dir of links.dirs) {
+            const skipOffline = dir === 'knowledge' || dir.startsWith('knowledge/');
+            for (const p of treeFiles(base, dir, memo)) {
+                if (!(skipOffline && OFFLINE_KNOWLEDGE_FILES.has(p))) add(p);
+            }
+        }
     }
     return [...files].sort();
 }

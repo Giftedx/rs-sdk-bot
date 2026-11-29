@@ -41,11 +41,21 @@ export const HOST_POOL_BUN_ENV: Readonly<Record<string, string>> = {
     BUN_JSC_jitMemoryReservationSize: '16777216',
 };
 
+export const DEFAULT_HOST_POOL_MAX_BOTS = 4;
+export const MAX_HOST_POOL_BOTS = 8;
+
 const POOL_MIN_RAM_MB = 512;
 const POOL_BASE_RAM_MB = 256;
 const POOL_PER_BOT_RAM_MB = 128;
 const POOL_MAX_RAM_MB = 2048;
 const POOL_SOFT_RSS_RATIO = 0.75;
+
+/** Resolves the bounded per-host-pool bot count cap from env (default 4, capped at 8). */
+export function defaultHostPoolMaxBots(env: Record<string, string | undefined> = process.env): number {
+    const raw = Number(env.SWARM_HOST_MAX_BOTS ?? env.HOST_POOL_MAX_BOTS ?? DEFAULT_HOST_POOL_MAX_BOTS);
+    if (!Number.isFinite(raw) || raw < 1) return DEFAULT_HOST_POOL_MAX_BOTS;
+    return Math.min(MAX_HOST_POOL_BOTS, Math.floor(raw));
+}
 
 /** Target soft RSS watermark (bytes) where a host pool issues a non-blocking Bun.gc(false) hint while bots are active. */
 export function poolSoftRssBytes(maxBots: number): number {

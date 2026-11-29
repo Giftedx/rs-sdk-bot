@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sleepSync } from './atomic-file';
 import { isLocalServer } from './localserver';
 
 // Player-kill receipts. The fight loop (scripts/pk.ts fightPlayer) writes one file in the tick in which the server
@@ -73,7 +74,7 @@ function writeAtomic(path: string, text: string): void {
         try { renameSync(temporary, path); return; }
         catch (e: any) {
             if (!['EPERM', 'EACCES', 'EBUSY'].includes(e?.code) || attempt >= 20) { try { rmSync(temporary, { force: true }); } catch { /* keep the first error */ } throw e; }
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (attempt + 1));
+            sleepSync(10 * (attempt + 1));
         }
     }
 }

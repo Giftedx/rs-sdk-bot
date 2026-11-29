@@ -2,7 +2,7 @@ import {test,expect} from 'bun:test';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,standingPeer,crashResidue,LOST_SESSION_DROP_MS,forgetReleaseMemory} from '../src/worker-release';
+import {sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,isWorkerReleaseHold,standingPeer,crashResidue,LOST_SESSION_DROP_MS,PEER_STALE_MS,forgetReleaseMemory} from '../src/worker-release';
 test('the actual runtime source tree keeps controller tooling outside its import boundary',()=>{
  expect(()=>workerSourceRevision(resolve(import.meta.dir,'../../..'))).not.toThrow();
 });
@@ -495,5 +495,51 @@ test('assertLiveWorkerReleaseAsync batches all stale peer PIDs into one async lo
   });
   expect(calls).toBe(1);
   expect(seenPids).toEqual([51001, 51002]);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('assertLiveWorkerReleaseAsync drops dead-PID peer past PEER_STALE_MS without 170s block, and isWorkerReleaseHold matches prefixed holds', async () => {
+ const { beginSessionAttempt } = await import('../src/session-lifecycle');
+ const root = fixture(), server = 'rs-sdk-demo.fly.dev', now = 1_750_000_000_000;
+ try {
+  const pin = capabilityRevision(['scripts/worker.ts'], root), env = { WORKER_RELEASE: pin, WORKER_ENTRY: 'scripts/worker.ts' };
+  const lc = join(root, '.practice/live/session-lifecycle');
+  const statusDir = join(root, '.practice/live/status');
+  mkdirSync(statusDir, { recursive: true });
+  const attempt = beginSessionAttempt(
+   { account: 'DeadPeer', server },
+   { root: lc, now: () => now - PEER_STALE_MS - 10_000, owner: { pid: 999999, coordinatorRunId: null, workerRelease: null, script: 'scripts/worker.ts', role: null, participants: null } },
+  );
+  attempt.record('connected'); attempt.record('ready');
+  writeFileSync(join(statusDir, 'DeadPeer.json'), JSON.stringify({
+   name: 'DeadPeer', server, result: '', at: now - PEER_STALE_MS - 5_000, pid: 999999, workRevision: '0'.repeat(64), sessionAttemptId: attempt.attemptId,
+  }));
+  await expect(assertLiveWorkerReleaseAsync(server, env, root, {
+   now,
+   alive: () => false,
+  })).resolves.toBeUndefined();
+
+  expect(isWorkerReleaseHold('RESULT fail script threw: no worker progress: active legacy/different release')).toBe(true);
+  expect(isWorkerReleaseHold('[BotA] RESULT fail no worker progress: release peer state unknown')).toBe(true);
+  expect(isWorkerReleaseHold('RESULT fail normal network disconnect')).toBe(false);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('closure excludes offline knowledge datasets on folder scan unless explicitly named', () => {
+ const root = fixture();
+ try {
+  writeFileSync(join(root, 'knowledge/item-sources.json'), '{}');
+  writeFileSync(join(root, 'knowledge/dbtables.json'), '{}');
+  mkdirSync(join(root, 'knowledge/ubermouse'), { recursive: true });
+  writeFileSync(join(root, 'knowledge/ubermouse/world.json'), '{}');
+  writeFileSync(join(root, 'scripts/reader.ts'), "import {join} from 'node:path';export const r=(n:string)=>join(import.meta.dir,'..','knowledge',n);\n");
+  const folderFiles = releaseFiles(['scripts/reader.ts'], root);
+  expect(folderFiles).toContain('knowledge/npcs.json');
+  expect(folderFiles).not.toContain('knowledge/item-sources.json');
+  expect(folderFiles).not.toContain('knowledge/dbtables.json');
+  expect(folderFiles).not.toContain('knowledge/ubermouse/world.json');
+
+  writeFileSync(join(root, 'scripts/reader.ts'), "const p = new URL('../knowledge/item-sources.json', import.meta.url);\n");
+  expect(releaseFiles(['scripts/reader.ts'], root)).toContain('knowledge/item-sources.json');
  } finally { rmSync(root, { recursive: true, force: true }); }
 });

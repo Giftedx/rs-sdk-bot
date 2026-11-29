@@ -835,3 +835,23 @@ test('serveRoutes /plan honors priority=low and /health reports liveInFlight, li
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('routeServiceEnv strips FLEET_VAULT_KEY, FLEET_SEED, and token/secret/key vars while keeping non-secret runtime vars', () => {
+    const out = routeServiceEnv({
+        PATH: '/bin',
+        FLEET_VAULT_KEY: 'secret-vault-key',
+        FLEET_SEED: 'seed-phrase',
+        GITHUB_TOKEN: 'tok',
+        BOT_API_SECRET: 'sec',
+        CUSTOM_ACCESS_KEY: 'k',
+        WORKER_ENTRY: 'scripts/foo.ts',
+        TICKS: '100',
+    });
+    expect(out.FLEET_VAULT_KEY).toBeUndefined();
+    expect(out.FLEET_SEED).toBeUndefined();
+    expect(out.GITHUB_TOKEN).toBeUndefined();
+    expect(out.BOT_API_SECRET).toBeUndefined();
+    expect(out.CUSTOM_ACCESS_KEY).toBeUndefined();
+    expect(out.WORKER_ENTRY).toBe('scripts/foo.ts');
+    expect(out.TICKS).toBe('100');
+});
