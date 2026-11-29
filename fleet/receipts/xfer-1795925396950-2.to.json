@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795925396950-2",
+ "account": "bowbeforeme",
+ "partner": "bigchopper",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 3,
+ "claim": "21491af7-7ea8-42de-8b07-4611263111f5",
+ "count": 0,
+ "ok": false,
+ "at": 1795926164630,
+ "detail": "trade claimed"
+}
