@@ -157,29 +157,40 @@ export function goalReachable(
     const byArea = new Map<number, number[]>();
     for (let i = 0; i < ends.length; i++) {
         const seen = new Set<number>();
-        for (const a of ends[i]!.areas) for (const v of [a, ...squares.get(a) ?? []]) {
-            if (seen.has(v)) continue;
-            seen.add(v);
-            const list = byArea.get(v); if (list) list.push(i); else byArea.set(v, [i]);
+        for (const a of ends[i]!.areas) {
+            if (!seen.has(a)) {
+                seen.add(a);
+                const list = byArea.get(a); if (list) list.push(i); else byArea.set(a, [i]);
+            }
+            const sq = squares.get(a);
+            if (sq) for (let s = 0; s < sq.length; s++) {
+                const v = sq[s]!;
+                if (seen.has(v)) continue;
+                seen.add(v);
+                const list = byArea.get(v); if (list) list.push(i); else byArea.set(v, [i]);
+            }
         }
     }
+    const bucketKey = (lvl: number, bx: number, bz: number) => (lvl * 65536 + (bx + 32768)) * 65536 + (bz + 32768);
     for (const list of byArea.values()) {
-        const buckets = new Map<string, number[]>();
-        for (const i of list) {
-            const { t } = ends[i]!, k = `${t.level},${Math.floor(t.x / MAX_LEG)},${Math.floor(t.z / MAX_LEG)}`;
+        const buckets = new Map<number, number[]>();
+        for (let idx = 0; idx < list.length; idx++) {
+            const i = list[idx]!;
+            const { t } = ends[i]!, k = bucketKey(t.level, Math.floor(t.x / MAX_LEG), Math.floor(t.z / MAX_LEG));
             const b = buckets.get(k); if (b) b.push(i); else buckets.set(k, [i]);
         }
         // Two ends of one bucket are under MAX_LEG apart; one close pair joins two neighbouring buckets.
         for (const b of buckets.values()) for (let n = 1; n < b.length; n++) unite(b[0]!, b[n]!);
-        for (const [k, b] of buckets) {
-            const [lvl, bx, bz] = k.split(',').map(Number) as [number, number, number];
+        for (const b of buckets.values()) {
+            const bt = ends[b[0]!]!.t;
+            const lvl = bt.level, bx = Math.floor(bt.x / MAX_LEG), bz = Math.floor(bt.z / MAX_LEG);
             for (const [dx, dz] of [[1, -1], [1, 0], [1, 1], [0, 1]] as const) {
-                const other = buckets.get(`${lvl},${bx + dx},${bz + dz}`);
+                const other = buckets.get(bucketKey(lvl, bx + dx, bz + dz));
                 if (!other || findRoot(b[0]!) === findRoot(other[0]!)) continue;
-                pair: for (const i of b) {
-                    const ti = ends[i]!;
-                    for (const j of other) {
-                        const tj = ends[j]!;
+                pair: for (let bi = 0; bi < b.length; bi++) {
+                    const i = b[bi]!, ti = ends[i]!;
+                    for (let oi = 0; oi < other.length; oi++) {
+                        const j = other[oi]!, tj = ends[j]!;
                         if (Math.max(Math.abs(ti.t.x - tj.t.x), Math.abs(ti.t.z - tj.t.z)) <= MAX_LEG + ti.r + tj.r) { unite(i, j); break pair; }
                     }
                 }
@@ -287,9 +298,10 @@ export function routeOnGraph(
         const fastWalkKeyOk = totalNodes < 16384 && transports.length < 16384;
         const walkFn = (hasAreaOf && opts.pathLength.measurePrechecked) ? opts.pathLength.measurePrechecked : opts.pathLength;
         const measureLeg = (aIdx: number, aTile: Tile, bTile: Tile, tol: number, interaction?: InteractionTarget) => {
-            const f = () => (tol <= 1 || interaction ? walkFn : opts.pathLength)(aTile, bTile, blocked, tol, interaction);
+            const fn = tol <= 1 || interaction ? walkFn : opts.pathLength;
             const open = escapeOf(aIdx, aTile);
-            return open ? opts.pathLength.withOpened!(open, aTile, f) : f();
+            if (!open) return fn(aTile, bTile, blocked, tol, interaction);
+            return opts.pathLength.withOpened!(open, aTile, () => fn(aTile, bTile, blocked, tol, interaction));
         };
         const walk = (aIdx: number, aTile: Tile, bIdx: number, bTile: Tile, tol: number, interaction?: InteractionTarget, qId = -1) => {
             if (fastWalkKeyOk && tol >= 0 && tol < 64 && qId >= -1 && qId < 16383) {
@@ -350,19 +362,106 @@ export function routeOnGraph(
             // Forward lower bounds are exact for every non-root state (anywhere teleports leave only from rootIdx);
             // backward lower bounds are exact whenever no anywhere teleport is available for this account.
             const fAdmissible = !backward || !hasAnywhere;
-            heap.push({
-                nodeIdx: rootIdx, stateBase: rootIdx, id: rootId, fare: 0,
-                tile: startTile, g: 0, f: h(rootIdx), prev: -1, leg: null,
-            });
+            const entryPool: SearchEntry[] = [];
+            const releaseEntry = (entry: SearchEntry) => {
+                entry.leg = null;
+                entry.walkFromTile = undefined;
+                entry.walkToTile = undefined;
+                entry.interaction = undefined;
+                entry.approach = undefined;
+                entryPool.push(entry);
+            };
+            const pushEntry = (
+                nodeIdx: number, stateBase: number, id: number, fare: number, tile: Tile,
+                g: number, f: number, prev: number, leg: Leg | null,
+                walkFromIdx?: number, walkFromTile?: Tile, walkToIdx?: number, walkToTile?: Tile,
+                tol?: number, interaction?: InteractionTarget, qId?: number,
+                approach?: Transport, approachIdx?: number,
+            ) => {
+                let entry = entryPool.pop();
+                if (entry) {
+                    entry.nodeIdx = nodeIdx; entry.stateBase = stateBase; entry.id = id; entry.fare = fare;
+                    entry.tile = tile; entry.g = g; entry.f = f; entry.prev = prev; entry.leg = leg;
+                    entry.walkFromIdx = walkFromIdx; entry.walkFromTile = walkFromTile;
+                    entry.walkToIdx = walkToIdx; entry.walkToTile = walkToTile;
+                    entry.tol = tol; entry.interaction = interaction; entry.qId = qId;
+                    entry.approach = approach; entry.approachIdx = approachIdx;
+                } else {
+                    entry = {
+                        nodeIdx, stateBase, id, fare, tile, g, f, prev, leg,
+                        walkFromIdx, walkFromTile, walkToIdx, walkToTile,
+                        tol, interaction, qId, approach, approachIdx,
+                    };
+                }
+                heap.push(entry);
+            };
+            pushEntry(rootIdx, rootIdx, rootId, 0, startTile, 0, h(rootIdx), -1, null);
             const goalTol = opts.goalTolerance ?? GOAL_TOL;
+            const enqueueTransport = (e: SearchEntry, nextNodeIdx: number, nextStateBase: number, nextTile: Tile, leg: Leg, approach?: Transport, approachIdx?: number) => {
+                const id = makeId(nextStateBase, e.fare);
+                if (isDone(id)) return;
+                const g = e.g + TRANSPORT_COST;
+                const f = g + h(nextNodeIdx);
+                if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
+                if (!trackFares) {
+                    if (g >= bestResolvedFast![id]!) return;
+                    bestResolvedFast![id] = g;
+                }
+                pushEntry(nextNodeIdx, nextStateBase, id, e.fare, nextTile, g, f, e.id, leg, undefined, undefined, undefined, undefined, undefined, undefined, undefined, approach, approachIdx);
+            };
+            const enqueueWalk = (
+                e: SearchEntry,
+                nextNodeIdx: number, nextStateBase: number, nextTile: Tile,
+                targetIdx: number, targetTile: Tile, tol: number,
+                interaction?: InteractionTarget, qId = -1, appObj?: ApproachTransport, approach?: Transport,
+                preStartA?: number[] | null, preEndA?: number[] | null,
+            ) => {
+                if (nextStateBase === e.stateBase) return;
+                const wFromIdx = backward ? nextNodeIdx : e.nodeIdx;
+                const wFromTile = backward ? nextTile : e.tile;
+                if (wFromTile.level !== targetTile.level) return;
+                const dx = Math.abs(wFromTile.x - targetTile.x), dz = Math.abs(wFromTile.z - targetTile.z);
+                const dist = dx > dz ? dx : dz;
+                if (dist > MAX_LEG) return;
+                const id = makeId(nextStateBase, e.fare);
+                if (isDone(id)) return;
+                const rem = dist - tol;
+                const g = e.g + (rem > 0 ? rem : 0);
+                const f = g + h(nextNodeIdx);
+                if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
+                if (!trackFares && g >= bestResolvedFast![id]!) return;
+                if (hasAreaOf) {
+                    const sA = preStartA !== undefined ? preStartA : startAreasOf(wFromIdx);
+                    const eA = preEndA !== undefined ? preEndA : endAreasOf(targetIdx, tol, interaction, appObj);
+                    if (areasDisjoint(sA, eA)) return;
+                }
+                pushEntry(
+                    nextNodeIdx, nextStateBase, id, e.fare, nextTile, g, f, e.id, null,
+                    wFromIdx, wFromTile, targetIdx, targetTile, tol, interaction, qId,
+                    approach, approach ? qId : undefined,
+                );
+            };
+            const enqueueTravel = (e: SearchEntry, t: Travel, nextIdx: number, nextTile: Tile) => {
+                const fare = e.fare + (trackFares ? t.coins : 0);
+                const id = makeId(nextIdx, fare);
+                if (isDone(id)) return;
+                const g = e.g + t.cost;
+                const f = g + h(nextIdx);
+                if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
+                if (!trackFares && g >= bestResolvedFast![id]!) return;
+                const allowed = e.fare ? travelAllowed(t, { ...acct, coins: (acct.coins ?? 0) - e.fare }) : travelZeroOk.get(t)!;
+                if (!allowed) return;
+                if (!trackFares) bestResolvedFast![id] = g;
+                pushEntry(nextIdx, nextIdx, id, fare, nextTile, g, f, e.id, { kind: 'travel', travel: t, at: t.from, to: t.to });
+            };
             try {
                 while (heap.size) {
                     const e = heap.pop()!;
-                    if (e.g >= maxCost) continue;
-                    if (fAdmissible && e.stateBase !== rootIdx && e.f >= maxCost) return { ok: false, reason: 'no_route' };
-                    if (isDone(e.id) || dominated(e.stateBase, e.fare, e.g)) continue;
+                    if (e.g >= maxCost) { releaseEntry(e); continue; }
+                    if (fAdmissible && e.stateBase !== rootIdx && e.f >= maxCost) { releaseEntry(e); return { ok: false, reason: 'no_route' }; }
+                    if (isDone(e.id) || dominated(e.stateBase, e.fare, e.g)) { releaseEntry(e); continue; }
                     if (e.walkToTile) {
-                        if (!trackFares && e.g >= bestResolvedFast![e.id]!) continue;
+                        if (!trackFares && e.g >= bestResolvedFast![e.id]!) { releaseEntry(e); continue; }
                         // Both orientations measure the original FORWARD edge,
                         // under the same synchronous policy and shared cache.
                         const c = walk(e.walkFromIdx!, e.walkFromTile!, e.walkToIdx!, e.walkToTile, e.tol!, e.interaction, e.qId);
@@ -370,9 +469,9 @@ export function routeOnGraph(
                             const prevBest = trackFares ? bestMap!.get(e.prev)! : bestFast![e.prev]!;
                             const g = prevBest + c;
                             const f = g + h(e.nodeIdx);
-                            if (g >= maxCost || (fAdmissible && f >= maxCost)) { yield; continue; }
+                            if (g >= maxCost || (fAdmissible && f >= maxCost)) { releaseEntry(e); yield; continue; }
                             if (!trackFares) {
-                                if (g >= bestResolvedFast![e.id]!) { yield; continue; }
+                                if (g >= bestResolvedFast![e.id]!) { releaseEntry(e); yield; continue; }
                                 bestResolvedFast![e.id] = g;
                             }
                             e.leg = { kind: 'walk', to: e.walkToTile, tolerance: e.tol };
@@ -380,6 +479,8 @@ export function routeOnGraph(
                             e.g = g;
                             e.f = f;
                             heap.push(e);
+                        } else {
+                            releaseEntry(e);
                         }
                         yield;
                         continue;
@@ -406,72 +507,10 @@ export function routeOnGraph(
                             for (let k = e.id; k !== rootId;) { legs.push(legFast![k]!); k = prevFast![k]!; }
                         }
                         if (!backward) legs.reverse();
-                        return { ok: true, legs, cost: e.g };
+                        const cost = e.g;
+                        releaseEntry(e);
+                        return { ok: true, legs, cost };
                     }
-                    const enqueueTransport = (nextNodeIdx: number, nextStateBase: number, nextTile: Tile, leg: Leg, approach?: Transport, approachIdx?: number) => {
-                        const id = makeId(nextStateBase, e.fare);
-                        if (isDone(id)) return;
-                        const g = e.g + TRANSPORT_COST;
-                        const f = g + h(nextNodeIdx);
-                        if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
-                        if (!trackFares) {
-                            if (g >= bestResolvedFast![id]!) return;
-                            bestResolvedFast![id] = g;
-                        }
-                        heap.push({
-                            nodeIdx: nextNodeIdx, stateBase: nextStateBase, id, fare: e.fare,
-                            tile: nextTile, g, f, prev: e.id, leg, approach, approachIdx,
-                        });
-                    };
-                    const enqueueWalk = (
-                        nextNodeIdx: number, nextStateBase: number, nextTile: Tile,
-                        targetIdx: number, targetTile: Tile, tol: number,
-                        interaction?: InteractionTarget, qId = -1, appObj?: ApproachTransport, approach?: Transport,
-                        preStartA?: number[] | null, preEndA?: number[] | null,
-                    ) => {
-                        if (nextStateBase === e.stateBase) return;
-                        const wFromIdx = backward ? nextNodeIdx : e.nodeIdx;
-                        const wFromTile = backward ? nextTile : e.tile;
-                        if (wFromTile.level !== targetTile.level) return;
-                        const dx = Math.abs(wFromTile.x - targetTile.x), dz = Math.abs(wFromTile.z - targetTile.z);
-                        const dist = dx > dz ? dx : dz;
-                        if (dist > MAX_LEG) return;
-                        const id = makeId(nextStateBase, e.fare);
-                        if (isDone(id)) return;
-                        const rem = dist - tol;
-                        const g = e.g + (rem > 0 ? rem : 0);
-                        const f = g + h(nextNodeIdx);
-                        if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
-                        if (!trackFares && g >= bestResolvedFast![id]!) return;
-                        if (hasAreaOf) {
-                            const sA = preStartA !== undefined ? preStartA : startAreasOf(wFromIdx);
-                            const eA = preEndA !== undefined ? preEndA : endAreasOf(targetIdx, tol, interaction, appObj);
-                            if (areasDisjoint(sA, eA)) return;
-                        }
-                        heap.push({
-                            nodeIdx: nextNodeIdx, stateBase: nextStateBase, id, fare: e.fare,
-                            tile: nextTile, g, f, prev: e.id, leg: null,
-                            walkFromIdx: wFromIdx, walkFromTile: wFromTile,
-                            walkToIdx: targetIdx, walkToTile: targetTile, tol, interaction, qId, approach,
-                            approachIdx: approach ? qId : undefined,
-                        });
-                    };
-                    const enqueueTravel = (t: Travel, nextIdx: number, nextTile: Tile) => {
-                        const fare = e.fare + (trackFares ? t.coins : 0);
-                        const id = makeId(nextIdx, fare);
-                        if (isDone(id)) return;
-                        const g = e.g + t.cost;
-                        const f = g + h(nextIdx);
-                        if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
-                        if (!trackFares && g >= bestResolvedFast![id]!) return;
-                        const allowed = e.fare ? travelAllowed(t, { ...acct, coins: (acct.coins ?? 0) - e.fare }) : travelZeroOk.get(t)!;
-                        if (!allowed) return;
-                        if (!trackFares) bestResolvedFast![id] = g;
-                        heap.push({
-                            nodeIdx: nextIdx, stateBase: nextIdx, id, fare, tile: nextTile,
-                            g, f, prev: e.id, leg: { kind: 'travel', travel: t, at: t.from, to: t.to },
-                        });
-                    };
 
                     if (!e.approach) {
                         if (!backward) {
@@ -479,13 +518,13 @@ export function routeOnGraph(
                                 const trList = travelFromByIdx[e.nodeIdx]!;
                                 for (let i = 0; i < trList.length; i++) {
                                     const tr = trList[i]!;
-                                    enqueueTravel(tr.t, tr.toIdx, tr.t.to);
+                                    enqueueTravel(e, tr.t, tr.toIdx, tr.t.to);
                                 }
                             }
                             if (e.stateBase === rootIdx) {
                                 for (let i = 0; i < anywhereIndexed.length; i++) {
                                     const tr = anywhereIndexed[i]!;
-                                    enqueueTravel(tr.t, tr.toIdx, tr.t.to);
+                                    enqueueTravel(e, tr.t, tr.toIdx, tr.t.to);
                                 }
                             }
                         } else if (e.nodeIdx < W) {
@@ -494,7 +533,7 @@ export function routeOnGraph(
                             for (let i = 0; i < trList.length; i++) {
                                 const tr = trList[i]!;
                                 const destIdx = tr.fromIdx >= 0 ? tr.fromIdx : goalIdx;
-                                enqueueTravel(tr.t, destIdx, tr.t.from ?? finishTile);
+                                enqueueTravel(e, tr.t, destIdx, tr.t.from ?? finishTile);
                             }
                         }
                     }
@@ -506,9 +545,9 @@ export function routeOnGraph(
                             for (let i = 0; i < inc.length; i++) {
                                 const edge = inc[i]!;
                                 if (!allowedT[edge.index]) continue;
-                                enqueueTransport(edge.fromIdx, edge.fromIdx, edge.entryTile, edge.leg);
+                                enqueueTransport(e, edge.fromIdx, edge.fromIdx, edge.entryTile, edge.leg);
                                 if (!edge.t.entry && edge.t.interaction) {
-                                    enqueueTransport(transportFromIdx[edge.index]!, approachOffset + edge.index, edge.fromTile, edge.leg, edge.t, edge.index);
+                                    enqueueTransport(e, transportFromIdx[edge.index]!, approachOffset + edge.index, edge.fromTile, edge.leg, edge.t, edge.index);
                                 }
                             }
                         }
@@ -526,25 +565,26 @@ export function routeOnGraph(
                                 for (let k = lo; k < hi; k++) {
                                     if (Math.abs(zs[k]! - targetTile.z) > MAX_LEG) continue;
                                     const pIdx = ids[k]!;
-                                    enqueueWalk(pIdx, pIdx, waypoints[pIdx]!, targetIdx, targetTile, tol, q, qId, appObj, undefined, undefined, curEndA);
+                                    enqueueWalk(e, pIdx, pIdx, waypoints[pIdx]!, targetIdx, targetTile, tol, q, qId, appObj, undefined, undefined, curEndA);
                                 }
                             }
                             for (let d = 0; d < dynTiles.length; d++) {
                                 const pIdx = W + d;
-                                enqueueWalk(pIdx, pIdx, dynTiles[d]!, targetIdx, targetTile, tol, q, qId, appObj, undefined, undefined, curEndA);
+                                enqueueWalk(e, pIdx, pIdx, dynTiles[d]!, targetIdx, targetTile, tol, q, qId, appObj, undefined, undefined, curEndA);
                             }
                         }
                     } else {
                         if (e.approach) {
                             const appIdx = e.approachIdx!;
-                            enqueueTransport(transportToIdx[appIdx]!, transportToIdx[appIdx]!, e.approach.to, legByTransport[appIdx]!);
+                            enqueueTransport(e, transportToIdx[appIdx]!, transportToIdx[appIdx]!, e.approach.to, legByTransport[appIdx]!);
+                            releaseEntry(e);
                             continue;
                         }
                         if (e.nodeIdx < W) {
                             const out = outgoingByIdx[e.nodeIdx]!;
                             for (let i = 0; i < out.length; i++) {
                                 const edge = out[i]!;
-                                if (allowedT[edge.index]) enqueueTransport(edge.toIdx, edge.toIdx, edge.t.to, edge.leg);
+                                if (allowedT[edge.index]) enqueueTransport(e, edge.toIdx, edge.toIdx, edge.t.to, edge.leg);
                             }
                         }
                         const curStartA = hasAreaOf ? startAreasOf(e.nodeIdx) : undefined;
@@ -555,31 +595,33 @@ export function routeOnGraph(
                                 if (Math.abs(zs[k]! - e.tile.z) > MAX_LEG) continue;
                                 const tIdx = ids[k]!;
                                 const tol = tIdx === toIdx && !strictTo ? goalTol : 0;
-                                enqueueWalk(tIdx, tIdx, waypoints[tIdx]!, tIdx, waypoints[tIdx]!, tol, undefined, -1, undefined, undefined, curStartA);
+                                enqueueWalk(e, tIdx, tIdx, waypoints[tIdx]!, tIdx, waypoints[tIdx]!, tol, undefined, -1, undefined, undefined, curStartA);
                             }
                             if (toIdx < W && !strictTo && goalTol > 0 && walkableMask[toIdx] === 0 && waypoints[toIdx]!.level === eLvl) {
                                 const tTile = waypoints[toIdx]!;
-                                enqueueWalk(toIdx, toIdx, tTile, toIdx, tTile, goalTol, undefined, -1, undefined, undefined, curStartA);
+                                enqueueWalk(e, toIdx, toIdx, tTile, toIdx, tTile, goalTol, undefined, -1, undefined, undefined, curStartA);
                             }
                             const appList = approachesByLevel[eLvl]!, appXs = approachLevelXs[eLvl]!;
                             const aLo = lowerBoundX(appXs, e.tile.x - MAX_LEG), aHi = upperBoundX(appXs, e.tile.x + MAX_LEG);
                             for (let k = aLo; k < aHi; k++) {
                                 const app = appList[k]!;
                                 if (!allowedT[app.index] || Math.abs(app.t.from.z - e.tile.z) > MAX_LEG) continue;
-                                enqueueWalk(app.fromIdx, approachOffset + app.index, app.t.from, app.fromIdx, app.t.from, app.tol, app.q, app.index, app, app.t, curStartA);
+                                enqueueWalk(e, app.fromIdx, approachOffset + app.index, app.t.from, app.fromIdx, app.t.from, app.tol, app.q, app.index, app, app.t, curStartA);
                             }
                         }
                         for (let d = 0; d < dynTiles.length; d++) {
                             const tIdx = W + d, tTile = dynTiles[d]!;
                             const tol = tIdx === toIdx && !strictTo ? goalTol : 0;
                             if (tol === 0 && !isWalkable(tIdx)) continue;
-                            enqueueWalk(tIdx, tIdx, tTile, tIdx, tTile, tol, undefined, -1, undefined, undefined, curStartA);
+                            enqueueWalk(e, tIdx, tIdx, tTile, tIdx, tTile, tol, undefined, -1, undefined, undefined, curStartA);
                         }
                     }
+                    releaseEntry(e);
                 }
                 return { ok: false, reason: 'no_route' };
             } finally {
                 heap.clear();
+                entryPool.length = 0;
                 doneMap?.clear();
                 viaMap?.clear();
                 bestMap?.clear();

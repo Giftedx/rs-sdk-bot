@@ -96,6 +96,8 @@ export function usableService(info: ServiceInfo | null, rev: string, dataKey: st
 export function routeServiceEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
     const out = leanBunEnv({ ...env, BUN_JSC_useDFGJIT: '1' });
     delete out.BUN_JSC_forceRAMSize;
+    delete out.RS_HOST_POOL;
+    delete out.HOST_POOL;
     return out;
 }
 

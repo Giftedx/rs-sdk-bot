@@ -195,3 +195,38 @@ test('flee guard: after FLEE_GUARD safe fires onSafe, hold releases after grace 
     expect(res.success).toBe(true);
     f.w.stop();
 });
+
+test('flee guard skips local pathfinder WASM inside hosted pools (RS_HOST_POOL=1)', async () => {
+    const prevPool = process.env.RS_HOST_POOL;
+    process.env.RS_HOST_POOL = '1';
+    let t = 0, pfCalls = 0;
+    const listeners = new Set<() => void>(), sent: any[] = [];
+    const st: any = {
+        player: { worldX: 3212, worldZ: 3462, level: 0, hp: 2, maxHp: 10, animId: -1 }, inventory: [],
+        nearbyNpcs: [wizard(7, 9)], nearbyPlayers: [], groundItems: [],
+    };
+    const s: any = {
+        name: 'x', bot: {}, tick: () => t, sdk: { getState: () => ({ ...st, tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => { sent.push(a); return { success: true }; }, ended: new Promise(() => {}),
+    };
+    const pf = {
+        isTileWalkable: () => { pfCalls++; return true; },
+        findLongPath: () => { pfCalls++; return []; },
+    };
+    const w = watchRandomEvents(s, {
+        pf: pf as any, ifReader: null, danger: new Map([[13, 12]]), events: false, log: () => {},
+        flee: { hp: 0.3, onSafe: () => {} },
+    });
+    try {
+        t++;
+        for (const l of [...listeners]) l();
+        await new Promise(r => setTimeout(r, 0));
+        expect(pfCalls).toBe(0);
+        expect(sent.some(a => a.type === 'walkTo')).toBe(true);
+    } finally {
+        w.stop();
+        if (prevPool === undefined) delete process.env.RS_HOST_POOL;
+        else process.env.RS_HOST_POOL = prevPool;
+    }
+});

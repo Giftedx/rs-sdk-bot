@@ -361,10 +361,11 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
         if (now - lastGcCheckAt < gcCheckMs) return;
         lastGcCheckAt = now;
         const rss = readRss();
-        if (rss < softRssBytes || now - lastSoftGcAt < gcCooldownMs) return;
+        const heap = readHeap();
+        if (Math.max(rss, heap) < softRssBytes || now - lastSoftGcAt < gcCooldownMs) return;
         lastSoftGcAt = now;
         gcHint();
-        log(`HOST-POOL gc-hint rssMb=${Math.round(rss / 1_048_576)} heapMb=${Math.round(readHeap() / 1_048_576)} softMb=${Math.round(softRssBytes / 1_048_576)} active=${active.size}`);
+        log(`HOST-POOL gc-hint rssMb=${Math.round(rss / 1_048_576)} heapMb=${Math.round(heap / 1_048_576)} softMb=${Math.round(softRssBytes / 1_048_576)} active=${active.size}`);
     };
 
     const cancelPendingStart = (cmd: Extract<PoolCommand, { op: 'start' }>) => {
@@ -479,6 +480,13 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                 recordLoopPhase(`pool:done:${cmd.bot}`);
                 if (active.size === 0 && doneAt - lastIdleGcAt >= IDLE_GC_COOLDOWN_MS) {
                     lastIdleGcAt = doneAt;
+                    lastSoftGcAt = doneAt;
+                    gcHint();
+                } else if (
+                    softRssBytes > 0
+                    && doneAt - lastSoftGcAt >= gcCooldownMs
+                    && Math.max(readRss(), readHeap()) >= Math.round(softRssBytes * 0.6)
+                ) {
                     lastSoftGcAt = doneAt;
                     gcHint();
                 }

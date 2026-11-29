@@ -7,7 +7,7 @@ import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
 import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
 import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './filters';
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
-import { NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, hintLengths, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
+import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
 import { unwrapGuarded } from '../worker-execution';
 
@@ -194,7 +194,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const plainScope = (blocked: DoorBlock[]) => { const d = activeDanger(); return blocked.length === 0 && (!d || d.key === 'none'); };
     const labelScope = (prefix: string, blocked: DoorBlock[]) => {
         if (scopeLabels.has(prefix)) return;
-        if (plainScope(blocked)) return; // the map labels already hold for this scope
+        if (plainScope(blocked) || activeDanger()?.opened) return; // the map labels already hold for this scope, and opened escapes are transient
         const n = (scopeNulls.get(prefix) ?? 0) + 1;
         if (n < SCOPE_LABEL_NULLS) {
             if (!scopeNulls.has(prefix) && scopeNulls.size >= SCOPE_NULL_KEYS) scopeNulls.delete(scopeNulls.keys().next().value!);
@@ -511,20 +511,30 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // length; `<leg>|w|<changes in the grid>` any other result. A row of the prior store (leg-cache.ts) is read with
     // the whole-scope key it was written with and copied into the rows of the current scope.
     const lookupOrMeasure = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
-        const prefix = scopePrefix(blocked);
-        const ik = interaction ? `:${interactionKey(interaction)}` : '';
-        const leg = `${from.x},${from.z},${from.level}>${to.x},${to.z},${to.level}:${tol}${ik}`;
+        const leg = interaction
+            ? `${from.x},${from.z},${from.level}>${to.x},${to.z},${to.level}:${tol}:${interactionKey(interaction)}`
+            : `${from.x},${from.z},${from.level}>${to.x},${to.z},${to.level}:${tol}`;
         const changes = scopeTables(blocked), span = interaction ? Math.max(interaction.width, interaction.height) : 1;
         const store = getCache();
         const hint = store.get(`${leg}|h`);
-        if (typeof hint === 'number') for (const len of hintLengths(hint)) {
-            const v = store.get(`${leg}|${len}|${legKey(changes, from, to, len, span)}`);
-            if (v !== undefined) return v;
+        if (typeof hint === 'number') {
+            const newest = hint % HINT_MOD;
+            const v1 = store.get(`${leg}|${newest}|${legKey(changes, from, to, newest, span)}`);
+            if (v1 !== undefined) return v1;
+            const older = Math.floor(hint / HINT_MOD) - 1;
+            if (older >= 0 && older !== newest) {
+                const v2 = store.get(`${leg}|${older}|${legKey(changes, from, to, older, span)}`);
+                if (v2 !== undefined) return v2;
+            }
         }
         const gridKey = `${leg}|w|${windowKey(changes, from)}`;
         const flooded = store.get(gridKey);
-        if (flooded !== undefined) return flooded;
-        let v = store.prior?.(`${prefix}${leg}`), exact: boolean;
+        if (flooded !== undefined) {
+            if (flooded === null && !activeDanger()?.opened) labelScope(scopePrefix(blocked), blocked);
+            return flooded;
+        }
+        let prefix: string | undefined;
+        let v = store.prior?.(`${prefix ??= scopePrefix(blocked)}${leg}`), exact: boolean;
         // A prior length that ends on its goal: a non-null length of a leg with no tolerance or of a loc approach
         // under the waypoint limit (measureNow).
         if (v !== undefined) exact = v !== null && (tol === 0 && !interaction || !!interaction && v < WAYPOINT_LIMIT);
@@ -534,7 +544,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             const next = withHint(hint, v);
             if (next !== hint) store.set(`${leg}|h`, next);
         } else store.set(gridKey, v);
-        if (v === null) labelScope(prefix, blocked);
+        if (v === null) labelScope(prefix ??= scopePrefix(blocked), blocked);
         return v;
     };
     // True when the labels of the active scope (labelScope) put the two ends in areas no walk joins.

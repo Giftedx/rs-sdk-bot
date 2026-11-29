@@ -126,7 +126,8 @@ export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheO
         return Object.create(null);
     };
     const old = legacy(), fresh = new Map<string, number | null>();
-    const READ_MEMO_LIMIT = 4_096;
+    const READ_MEMO_LIMIT = 32_768;
+    const READ_MEMO_EVICT = 256;
     const readMemo = new Map<string, number | null>();
     type GetStmt = { get(namespace: string, key: string): { value: number | null } | null };
     let dbGetStmt: GetStmt | undefined;
@@ -179,8 +180,11 @@ export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheO
         if (readMemo.has(key)) {
             readMemo.delete(key);
         } else if (readMemo.size >= READ_MEMO_LIMIT) {
-            const oldest = readMemo.keys().next().value;
-            if (oldest !== undefined) readMemo.delete(oldest);
+            let evicted = 0;
+            for (const oldest of readMemo.keys()) {
+                readMemo.delete(oldest);
+                if (++evicted >= READ_MEMO_EVICT) break;
+            }
         }
         readMemo.set(key, value);
     };

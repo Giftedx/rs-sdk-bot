@@ -203,8 +203,9 @@ function runQuery(env: PfEnv, req: RouteQuery): unknown {
 }
 
 const isRouteQuery = (r: RouteWorkerRequest): r is RouteQuery & { id: number } => Boolean(r.kind && r.kind !== 'plan');
-const QUERY_GC_INTERVAL = 32;
-const PLAN_GC_INTERVAL = 16;
+const QUERY_GC_INTERVAL = 16;
+const PLAN_GC_INTERVAL = 2;
+const PLAN_GC_HEAP_BYTES = 360 * 1024 * 1024;
 let queryCount = 0;
 let planCount = 0;
 
@@ -240,7 +241,7 @@ self.onmessage = async e => {
         trace('search-ready');
         const sqliteBusyErrors = await drainBusyErrors();
         self.postMessage(sqliteBusyErrors > 0 ? { id, plan, sqliteBusyErrors } : { id, plan });
-        if (++planCount % PLAN_GC_INTERVAL === 0) {
+        if (++planCount % PLAN_GC_INTERVAL === 0 || process.memoryUsage().heapUsed > PLAN_GC_HEAP_BYTES) {
             (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc?.(false);
         }
     } catch (error) {

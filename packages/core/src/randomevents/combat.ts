@@ -1,5 +1,6 @@
 import { PLAIN_FOOD } from '../eat-guard';
 import { npcMaxHitEstimate } from '../hp-floor';
+import { isHostedPool } from '../route-query';
 import {
     FLEE_RANGE, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
@@ -31,7 +32,7 @@ export const SAFE_HOLD_TICKS = 10;
  */
 function pickFleeTile(ctx: WatcherContext, p: TileLevel, spawn: Tile, range: number, npcAt: Tile, skip: ReadonlySet<string>): Tile | null {
     const st = ctx.state();
-    const finder = ctx.getPf();
+    const finder = isHostedPool() ? null : ctx.getPf();
     const walkable = finder ? (finder as { isTileWalkable?: (level: number, x: number, z: number) => boolean }).isTileWalkable : undefined;
     const dangerMap = ctx.danger();
     const nearbyDanger: { x: number; z: number; r: number }[] = [];
