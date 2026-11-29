@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1795910055739-1",
  "account": "fatstack",
  "partner": "coincock",
@@ -12,13 +12,14 @@
  "claim": "abb5109e-af85-4339-a502-c5a8783f2ca3",
  "count": 0,
  "ok": false,
- "at": 1795910295187,
- "detail": "trade claimed",
+ "at": 1795910336022,
+ "detail": "[object WebSocket]",
  "lines": [
   {
    "item": "Coins",
    "requested": 17,
    "count": 0
   }
- ]
+ ],
+ "screen": false
 }
