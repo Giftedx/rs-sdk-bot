@@ -732,3 +732,33 @@ describe('infra fault status codes', () => {
             expect(kind(line), line).toBe('infra_fault');
     });
 });
+
+describe('gate-held worker exit guard (F-03)', () => {
+    test('CLAIM_HELD_RE and classifyRawWorkerExit match prefixed claim/release holds without quarantining', () => {
+        const cases = [
+            'RESULT fail script threw: Error: fleet account claim held by swarm',
+            'RESULT fail [bot] Error: fleet trade claim held for order xfer-1',
+            'RESULT fail herblore Error: fleet account claim held by swarm',
+            '[bot] RESULT fail herblore: Error: fleet trade claim held for order xfer-2',
+            'RESULT fail script threw: Error: no worker progress: release peer state unknown; verify offline before rollout',
+            'RESULT fail herblore Error: no worker progress: release source changed',
+        ];
+        const classifier = new OutcomeClassifier({ persist: false });
+        for (const line of cases) {
+            const out = classifyRawWorkerExit({
+                activityId: 'bank-artisan:herblore-potions',
+                account: 'HelperA',
+                exitCode: 1,
+                status: 'fail',
+                detail: line,
+                stdout: line,
+                ticksElapsed: 0,
+            });
+            expect(out.kind, line).toBe('session_unsettled');
+            const applied = classifier.applyOutcome(out, { now: NOW });
+            expect(applied.accountPenalized).toBe(false);
+            expect(applied.accountLifecycle).toBe('idle');
+        }
+        expect(classifier.quarantinedDefects(NOW)).toEqual([]);
+    });
+});

@@ -56,7 +56,8 @@ import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-ta
 import { RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { renameRetry } from '../../core/src/status';
 import { ownedAccounts } from '../../core/src/tradeguard';
-import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, workerEntries } from '../../core/src/worker-release';
+import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, workerEntries } from '../../core/src/worker-release';
+import { trimBrainResult, type BrainStatusSnapshot, type BrainWorkerRequest, type BrainWorkerResponse, type RetainedBrainResult } from './brain-worker-protocol';
 import { DRAIN_STOP_MS, DRAIN_STOP_TEXT, drainedFiles, pendingUpdateReader, type PendingUpdate } from './live-update/pending';
 import {
     captureRunBaseline,
@@ -68,7 +69,7 @@ import {
     type BrainCycleResult,
     type RunTelemetryBaseline,
 } from './brain-runtime';
-import { dispatchAccountPlan, type DispatchedAccountPlan } from './worker-dispatch';
+import { chainRoundsForSteps, dispatchAccountPlan, type DispatchedAccountPlan } from './worker-dispatch';
 import { courierDeliveryWaiting, deliveryResume, foodDeficit, selectFoodSource } from './courier-admission';
 import { InfraCircuitBreaker, classifyInfraFault } from './infra-circuit-breaker';
 import {
@@ -241,11 +242,12 @@ export function selectBrainDispatchStep(
     if (execSteps.length === 0) return { mode: 'none' };
 
     const isMultiStepChain = execSteps.length > 1;
+    const chainRounds = isMultiStepChain ? chainRoundsForSteps(execSteps, accountSteps.slice(0, execSteps.length)) : 1;
     const step: Step = isMultiStepChain
         ? {
               script: 'scripts/chain.ts',
               args: execSteps.map((s) => s.chainStepText),
-              env: { ROUNDS: '1' },
+              env: { ROUNDS: String(chainRounds) },
           }
         : execSteps[0]!.step;
 
@@ -304,6 +306,9 @@ export function brainJobFor(
 ): { selected: SelectedBrainDispatch; job?: Job } {
     const selected = selectBrainDispatchStep(dispatched, accountSteps);
     if (selected.mode !== 'worker') return { selected };
+    if (dispatched.preflight && !dispatched.preflight.ok) {
+        return { selected: { mode: 'none' } };
+    }
     const isFiniteBrainJob = selected.isMultiStepChain
         || selected.step.script === 'scripts/aio-market.ts'
         || selected.step.script === 'scripts/aio-quester.ts'
@@ -385,13 +390,13 @@ export function brainPlanHold(
     releaseOf?: (job: Job) => string | undefined,
     noOpHold?: (account: string, signature: string) => string | undefined,
     releasePauseWait?: (account: string) => number,
+    endedLower: Map<string, [string, EndRecord]> = endedMapByLower(ended),
 ): string | undefined {
     if (built.selected.mode === 'session_recovery') return BRAIN_RECOVERY_WAIT;
     if (!built.job) return undefined;
     const p = parseJob(built.job);
     if ('error' in p || p.accounts.length !== 1) return undefined;
     const jobSig = missionSignature(p.job);
-    const endedLower = endedMapByLower(ended);
     const jobRelease = releaseOf && needsReleaseCheck(p.accounts, endedLower, jobSig, () => true) ? releaseOf(p.job) : undefined;
     const why = startable(p.accounts, p.job.repeat, ended, statusAge, statusStarted, jobSig, undefined, () => true, jobRelease, releasePauseWait).blocked[p.accounts[0]!];
     if (why?.startsWith('ended: ') || why?.startsWith('paused: worker release backoff')) return why;
@@ -456,10 +461,12 @@ export function adoptedRunAlive(
 
 const ACCOUNT = /^[A-Za-z0-9_ -]{1,12}$/;
 // Measured standalone/pool process base is ~116-130 MB private (~76 MB WS); 0.25 GiB (~256 MB) gives ~2x headroom.
-export const START_BUDGET_GB = 0.25;
+export const START_BUDGET_MB = 250;
+export const START_BUDGET_GB = START_BUDGET_MB / 1000;
 // Measured marginal live session cost inside a shared host pool is ~1.4 MB private (~0.93 MB WS / ~0.53 MB heap);
 // 0.025 GiB (~25.6 MB) leaves >18x headroom while keeping the 4 GiB FREE_FLOOR_GB inviolate.
-export const POOL_ATTACH_BUDGET_GB = 0.025;
+export const POOL_ATTACH_BUDGET_MB = 25;
+export const POOL_ATTACH_BUDGET_GB = POOL_ATTACH_BUDGET_MB / 1000;
 export const POOL_MAX_BOTS = 4;
 export const POOL_MAX_LAUNCHES = 128;
 export const MAX_CONCURRENT_RECOVERIES = 3;
@@ -755,22 +762,48 @@ export function foodSupplyDemand(
     });
 }
 
-export function pendingStartupCount(runs: readonly { started: number; accounts: readonly string[]; host?: boolean; poolAttached?: boolean }[], now: number): number {
-    let pending = 0;
+export function pendingStartupStats(
+    runs: readonly { started: number; accounts: readonly string[]; host?: boolean; poolAttached?: boolean }[],
+    now: number,
+    extraStandalone = 0,
+): { pendingStarts: number; pendingReserveMB: number; pendingReserveGB: number; pendingStartupUnits: number } {
+    let pendingStarts = Math.max(0, Math.trunc(extraStandalone));
+    let pendingReserveMB = pendingStarts * START_BUDGET_MB;
     const seen = new Set<string>();
-    const attachUnits = POOL_ATTACH_BUDGET_GB / START_BUDGET_GB;
     for (const r of runs) {
         if (now - r.started >= 0 && now - r.started < START_RESERVE_MS) {
-            if (r.poolAttached) pending += attachUnits;
-            else if (r.host) pending += 1;
-            else for (const a of r.accounts) if (!seen.has(a.toLowerCase())) { seen.add(a.toLowerCase()); pending += 1; }
+            if (r.poolAttached) {
+                pendingStarts += 1;
+                pendingReserveMB += POOL_ATTACH_BUDGET_MB;
+            } else if (r.host) {
+                pendingStarts += 1;
+                pendingReserveMB += START_BUDGET_MB;
+            } else {
+                for (const a of r.accounts) {
+                    if (!seen.has(a.toLowerCase())) {
+                        seen.add(a.toLowerCase());
+                        pendingStarts += 1;
+                        pendingReserveMB += START_BUDGET_MB;
+                    }
+                }
+            }
         }
     }
-    return pending;
+    const roundedMB = Math.round(pendingReserveMB);
+    return {
+        pendingStarts,
+        pendingReserveMB: roundedMB,
+        pendingReserveGB: roundedMB / 1000,
+        pendingStartupUnits: Math.round((roundedMB / START_BUDGET_MB) * 1000) / 1000,
+    };
+}
+
+export function pendingStartupCount(runs: readonly { started: number; accounts: readonly string[]; host?: boolean; poolAttached?: boolean }[], now: number): number {
+    return pendingStartupStats(runs, now).pendingStartupUnits;
 }
 
 export function startReserve(p: { host: boolean; job: Job }, accounts: number, attachingToPool = false): number {
-    if (attachingToPool) return POOL_ATTACH_BUDGET_GB / START_BUDGET_GB;
+    if (attachingToPool) return POOL_ATTACH_BUDGET_MB / START_BUDGET_MB;
     return p.host || p.job.orchestrate ? 1 : accounts;
 }
 
@@ -780,14 +813,17 @@ export function admissionDecision(v: {
     starting: number;
     startingReserve?: number;
     pending: number;
+    pendingReserveMB?: number;
     freeGB: number;
     minFreeGB: number;
     maxBots: number;
 }) {
     const floorGB = Math.max(FREE_FLOOR_GB, v.minFreeGB);
-    const reserveGB = START_BUDGET_GB * (v.pending + (v.startingReserve ?? v.starting));
+    const pendingMB = v.pendingReserveMB ?? Math.round(v.pending * START_BUDGET_MB);
+    const startingMB = Math.round((v.startingReserve ?? v.starting) * START_BUDGET_MB);
+    const reserveGB = Math.round(pendingMB + startingMB) / 1000;
     const projectedFreeGB = v.freeGB - reserveGB;
-    const reason = Object.values(v).some(n => !Number.isFinite(n) || n < 0) ? 'invalid'
+    const reason = Object.values(v).some(n => n !== undefined && (!Number.isFinite(n) || n < 0)) ? 'invalid'
         : v.running + v.external + v.starting > v.maxBots ? 'maxBots'
         : projectedFreeGB < floorGB ? 'memory' : null;
     return { allowed: reason === null, reason, floorGB, reserveGB, projectedFreeGB };
@@ -1032,11 +1068,43 @@ export function completeJobCandidates(
     return { start: [], blocked };
 }
 
-export function missionSignature(job: Job): string {
-    return sharedMissionSignature(job);
+const VOLATILE_BRAIN_ENV_KEYS = new Set(['BATCH_UNITS', 'DEMAND_ID', 'BRAIN_DEMAND_ID']);
+
+function stripVolatileEnv(env: Record<string, string> | undefined): Record<string, string> | undefined {
+    if (!env) return undefined;
+    let changed = false;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(env)) {
+        if (VOLATILE_BRAIN_ENV_KEYS.has(k)) {
+            changed = true;
+            continue;
+        }
+        out[k] = v;
+    }
+    return changed ? out : env;
 }
 
-function endedMapByLower(ended: ReadonlyMap<string, EndRecord>): Map<string, [string, EndRecord]> {
+export function missionSignature(job: Job): string {
+    const env = stripVolatileEnv(job.env);
+    let envByAccountChanged = false;
+    let strippedByAccount: Record<string, Record<string, string>> | undefined;
+    if (job.envByAccount) {
+        strippedByAccount = {};
+        for (const [acct, acctEnv] of Object.entries(job.envByAccount)) {
+            const clean = stripVolatileEnv(acctEnv);
+            if (clean !== acctEnv) envByAccountChanged = true;
+            strippedByAccount[acct] = clean ?? {};
+        }
+    }
+    if (env === job.env && !envByAccountChanged) return sharedMissionSignature(job);
+    return sharedMissionSignature({
+        ...job,
+        ...(env !== undefined ? { env } : {}),
+        ...(envByAccountChanged && strippedByAccount ? { envByAccount: strippedByAccount } : {}),
+    });
+}
+
+export function endedMapByLower(ended: ReadonlyMap<string, EndRecord>): Map<string, [string, EndRecord]> {
     const byLower = new Map<string, [string, EndRecord]>();
     for (const [name, end] of ended) byLower.set(name.toLowerCase(), [name, end]);
     return byLower;
@@ -1911,18 +1979,37 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
 
     const knowledgeRoot = existsSync(join(root, 'knowledge', 'items.json')) ? root : repoRoot;
     const catalog = defaultActivityCatalog(knowledgeRoot);
+    const getCatalog = () => catalog;
     const rateStore = createRateStore({ catalog, root, persist: true });
     const classifier = new OutcomeClassifier({ rateStore, root, persist: true });
     const brainCycleMsRaw = Number(process.env.BRAIN_CYCLE_MS);
     const brainCycleMs = Number.isFinite(brainCycleMsRaw) && brainCycleMsRaw >= 1000 ? brainCycleMsRaw : DEFAULT_BRAIN_CYCLE_MS;
-    type RetainedBrainResult = {
-        readonly dispatchedPlans: BrainCycleResult['dispatchedPlans'];
-        readonly world: { readonly accounts: Record<string, Pick<BrainCycleResult['world']['accounts'][string], 'name' | 'role' | 'skills'>> };
-        readonly fleetPlan: { readonly accountPlans: Record<string, Pick<BrainCycleResult['fleetPlan']['accountPlans'][string], 'steps' | 'idleReason'>> };
-        readonly fleetState: {
-            readonly goals: readonly Pick<BrainCycleResult['fleetState']['goals'][number], 'id' | 'active' | 'remaining'>[];
-            readonly quarantinedDefects: BrainCycleResult['fleetState']['quarantinedDefects'];
-        };
+    const BRAIN_WORKER_HREF = new URL('./brain-cycle-worker.ts', import.meta.url).href;
+    let brainWorker: Worker | null = null;
+    let brainWorkerInFlight = false;
+    let brainWorkerSeq = 0;
+    const stopBrainWorker = () => {
+        if (!brainWorker) return;
+        try { void brainWorker.terminate(); } catch { /* ignore */ }
+        brainWorker = null;
+    };
+    process.on('exit', stopBrainWorker);
+    const deferredOutcomeTasks: (() => void)[] = [];
+    const enqueueOrRunOutcome = (fn: () => void) => {
+        if (brainWorkerInFlight) {
+            deferredOutcomeTasks.push(fn);
+        } else {
+            fn();
+        }
+    };
+    const flushDeferredOutcomes = (reloadOutcomeState: boolean) => {
+        if (reloadOutcomeState) {
+            try { classifier.load(); } catch { /* ignore */ }
+        }
+        while (deferredOutcomeTasks.length > 0) {
+            const task = deferredOutcomeTasks.shift()!;
+            try { task(); } catch { /* ignore */ }
+        }
     };
     let lastBrainResult: RetainedBrainResult | null = null;
     let lastBrainAt = 0;
@@ -2012,9 +2099,13 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             && s.server === LIVE_SERVER && Number.isFinite(s.started) ? s.started : undefined;
     };
     const botsRunning = () => [...runs.values()].reduce((n, r) => n + r.accounts.length, 0) + recoveryDispatch.activeList.length + inheritedRecoveries.length;
-    const pendingCount = () => pendingStartupCount([...runs.values()], Date.now())
-        + recoveryDispatch.activeList.filter(r => Date.now() - r.started < 30_000).length
-        + inheritedRecoveries.filter(r => Date.now() - r.started < 30_000).length;
+    const pendingStats = () => {
+        const now = Date.now();
+        const extra = recoveryDispatch.activeList.filter(r => now - r.started < 30_000).length
+            + inheritedRecoveries.filter(r => now - r.started < 30_000).length;
+        return pendingStartupStats([...runs.values()], now, extra);
+    };
+    const pendingCount = () => pendingStats().pendingStartupUnits;
 
     const runsFile = join(prac, 'swarm-runs.json');
     const adopted = new Set<Run>();
@@ -2164,17 +2255,19 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 ...(run.marketItemId !== undefined ? { marketItemId: run.marketItemId } : {}),
                                 ...(run.marketVenue ? { marketVenue: run.marketVenue } : {}),
                             });
-                            const outcomeRes = recordWorkerOutcome({
-                                root, catalog, rateStore, classifier, domain: 'live',
-                                ...(run.workerRelease ? { workerRelease: run.workerRelease } : {}),
-                                ...(run.workerEntries?.length ? { workerEntries: run.workerEntries } : {}),
-                                raw,
+                            enqueueOrRunOutcome(() => {
+                                const outcomeRes = recordWorkerOutcome({
+                                    root, catalog: getCatalog(), rateStore, classifier, domain: 'live',
+                                    ...(run.workerRelease ? { workerRelease: run.workerRelease } : {}),
+                                    ...(run.workerEntries?.length ? { workerEntries: run.workerEntries } : {}),
+                                    raw,
+                                });
+                                if (outcomeRes.outcome.kind === 'infra_fault' && !diedRun && !successfulEnd(own)) {
+                                    try {
+                                        if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') keepEnded = false;
+                                    } catch { /* keep ended on unreadable proof */ }
+                                }
                             });
-                            if (outcomeRes.outcome.kind === 'infra_fault' && !diedRun && !successfulEnd(own)) {
-                                try {
-                                    if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') keepEnded = false;
-                                } catch { /* keep ended on unreadable proof */ }
-                            }
                         } catch { /* outcome persistence errors never stop controller */ }
                     }
                     if (run.accounts.length === 1) {
@@ -2183,8 +2276,12 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                             // A recovery run has no activity, so no outcome above ends its stranded hold. The end tile
                             // of its RESULT line is where it stands now; the status file is the fallback.
                             const endTile = resultEndTile(lastResultLine) ?? (isPlainTile(endStatus?.pos) ? endStatus.pos : undefined);
-                            if (run.locationRecovery && locationRecoveryArrived(own, endTile) && classifier.clearLocationRecovery(account)) {
-                                console.log(`SWARM recovery done ${account} at ${endTile!.x},${endTile!.z},${endTile!.level}: stranded hold cleared`);
+                            if (run.locationRecovery && locationRecoveryArrived(own, endTile)) {
+                                enqueueOrRunOutcome(() => {
+                                    if (classifier.clearLocationRecovery(account)) {
+                                        console.log(`SWARM recovery done ${account} at ${endTile!.x},${endTile!.z},${endTile!.level}: stranded hold cleared`);
+                                    }
+                                });
                             }
                             const held = noOpGuard.note({
                                 account, signature: run.revision, job: run.label ?? run.revision.slice(0, 120), ok: successfulEnd(own),
@@ -2291,7 +2388,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         try {
             const entries = workerEntries(job.script, job.args ?? [], root);
             workEntries = entries;
-            workRelease = cachedReleaseFor(entries, root);
+            workRelease = requestAsyncRelease(entries) ?? cachedReleaseFor(entries, root, { ttlMs: 5_000 });
             assertLease();
             writeSync(out, jobLogStart(job));
             const sharedBotEnv: Record<string, string> = {
@@ -2361,14 +2458,30 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     });
 
     // The release a start of the job would pin (the run start's workRelease); undefined when its entries do not resolve.
+    const asyncReleaseCache = new Map<string, { value: string; at: number }>();
+    const asyncReleasePending = new Set<string>();
+    const requestAsyncRelease = (entries: readonly string[]): string | undefined => {
+        if (!entries.length) return undefined;
+        const key = entries.join('\0');
+        const hit = asyncReleaseCache.get(key);
+        const nowMs = Date.now();
+        if ((!hit || nowMs - hit.at >= 5_000) && !asyncReleasePending.has(key)) {
+            asyncReleasePending.add(key);
+            void cachedReleaseForAsync(entries, root, { ttlMs: 5_000 })
+                .then((rel) => { asyncReleaseCache.set(key, { value: rel, at: Date.now() }); })
+                .catch(() => { /* retry on next tick */ })
+                .finally(() => { asyncReleasePending.delete(key); });
+        }
+        return hit?.value;
+    };
     const tickReleaseCache = new Map<string, string | undefined>();
     const jobReleaseOf = (job: Job): string | undefined => {
         try {
             const entries = workerEntries(job.script, job.args ?? [], root);
             const key = entries.join('\0');
             if (tickReleaseCache.has(key)) return tickReleaseCache.get(key);
-            const rel = cachedReleaseFor(entries, root);
-            tickReleaseCache.set(key, rel);
+            const rel = requestAsyncRelease(entries);
+            if (rel !== undefined) tickReleaseCache.set(key, rel);
             return rel;
         } catch { return undefined; }
     };
@@ -2486,17 +2599,19 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 const nowMs = Date.now();
                 // Outcomes that the fleet agent queued (a trade with no route) go into this controller's classifier,
                 // which owns outcome-state.json.
-                const queued = drainWorkerOutcomeInbox(root, raw => {
-                    recordWorkerOutcome({ root, catalog, rateStore, classifier, domain: 'live', raw });
-                });
-                if (queued > 0) brainDirty = true;
+                if (!brainWorkerInFlight) {
+                    const queued = drainWorkerOutcomeInbox(root, raw => {
+                        recordWorkerOutcome({ root, catalog: getCatalog(), rateStore, classifier, domain: 'live', raw });
+                    });
+                    if (queued > 0) brainDirty = true;
+                }
                 const cmdDir = operatorCommandsDir(root);
                 let hasPendingCommands = false;
                 try {
                     hasPendingCommands = existsSync(cmdDir) && readdirSync(cmdDir).some(f => f.endsWith('.json'));
                 } catch { /* ignore */ }
 
-                if (brainCycleDue({
+                if (!brainWorkerInFlight && brainCycleDue({
                     hasCached: lastBrainResult !== null,
                     dirty: brainDirty,
                     now: nowMs,
@@ -2506,57 +2621,114 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     planMtime,
                     lastPlanMtime: lastBrainPlanMtime,
                 })) {
-                    const activeMap = new Map<string, AccountActiveJob>();
+                    const activeAccounts: [string, AccountActiveJob][] = [];
                     for (const run of runs.values()) {
                         for (const acct of run.accounts) {
-                            activeMap.set(acct.toLowerCase(), {
+                            activeAccounts.push([acct.toLowerCase(), {
                                 activityId: run.activityId ?? run.outcomeActivityId ?? 'hand:swarm',
                                 demandId: run.demandId ?? 'hand:swarm',
                                 startedAt: run.started,
-                            });
+                            }]);
                         }
                     }
-                    // Only an account with an end record, or a plan that starts with a recovery, can be held.
-                    const endedLower = endedMapByLower(ended);
-                    const heldPlan = (account: string, accountPlan: AccountPlan): string | undefined =>
-                        endedLower.has(account.toLowerCase()) || accountPlan.steps[0]?.stepKind === 'recover'
-                            ? brainPlanHold(brainJobFor(account, dispatchAccountPlan(accountPlan, { catalog }), accountPlan.steps), ended, statusAge, statusStarted, Date.now(), jobReleaseOf, noOpHold, releasePauseWait)
-                            : undefined;
-                    // A cycle that throws keeps the last result: without brain jobs in the plan, the stop pass
-                    // below would write SWARM_STOP.removed for every brain-dispatched worker.
-                    try {
-                        lastBrainResult = (() => {
+                    const statusSnapshots: Record<string, BrainStatusSnapshot> = {};
+                    if (tickStatusByLower) {
+                        for (const [lower, hit] of tickStatusByLower) {
+                            statusSnapshots[lower] = {
+                                ageMs: hit.data?.server === LIVE_SERVER ? Math.max(0, nowMs - hit.mtimeMs) : Infinity,
+                                startedAt: typeof hit.data?.startedAt === 'number' && Number.isFinite(hit.data.startedAt) ? hit.data.startedAt : undefined,
+                                fingerprint: statusFingerprint(hit.data),
+                            };
+                        }
+                    }
+                    const req: BrainWorkerRequest = {
+                        seq: ++brainWorkerSeq,
+                        root,
+                        side,
+                        server: LIVE_SERVER,
+                        maxBots: plan.maxBots,
+                        now: nowMs,
+                        planMtime,
+                        brainCycleMs,
+                        activeAccounts,
+                        endedEntries: [...ended.entries()],
+                        releasePauseStreaksEntries: [...releasePauseStreaks.entries()],
+                        brainDropAtEntries: [...brainDropAt.entries()],
+                        statusSnapshots,
+                        prewarmedReleases: [...asyncReleaseCache].map(([k, v]) => [k, v.value]),
+                        infraSnapshot: infraBreaker.snapshot(),
+                    };
+
+                    const ensureBrainWorker = (): Worker | null => {
+                        if (brainWorker) return brainWorker;
+                        try {
+                            const w = new Worker(BRAIN_WORKER_HREF);
+                            w.onmessage = (e: MessageEvent<BrainWorkerResponse>) => {
+                                brainWorkerInFlight = false;
+                                const msg = e.data;
+                                if (msg?.ok && msg.result) {
+                                    lastBrainResult = msg.result;
+                                    lastBrainAt = msg.nowMs;
+                                    lastBrainPlanMtime = msg.planMtime;
+                                    brainDirty = false;
+                                    for (const d of msg.clearedDeaths ?? []) clearDeath(d.account, d.death);
+                                    for (const [k, at] of brainDropAt) if (msg.nowMs - at >= 2 * brainCycleMs) brainDropAt.delete(k);
+                                    if (deferredOutcomeTasks.length > 0) {
+                                        flushDeferredOutcomes(Boolean(msg.outcomeStateModified));
+                                        brainDirty = true;
+                                    } else if (msg.outcomeStateModified) {
+                                        try { classifier.load(); } catch { /* ignore */ }
+                                    }
+                                } else {
+                                    console.log(`SWARM brain cycle failed, last plan kept: ${msg?.error ?? 'unknown worker error'}`);
+                                    flushDeferredOutcomes(false);
+                                }
+                            };
+                            w.onerror = (err: ErrorEvent) => {
+                                brainWorkerInFlight = false;
+                                console.log(`SWARM brain worker error, respawning next cycle: ${err.message}`);
+                                try { void w.terminate(); } catch { /* ignore */ }
+                                if (brainWorker === w) brainWorker = null;
+                                flushDeferredOutcomes(false);
+                            };
+                            brainWorker = w;
+                            return w;
+                        } catch {
+                            return null;
+                        }
+                    };
+
+                    const worker = ensureBrainWorker();
+                    if (worker) {
+                        brainWorkerInFlight = true;
+                        try {
+                            worker.postMessage(req);
+                        } catch (postError) {
+                            brainWorkerInFlight = false;
+                            stopBrainWorker();
+                            console.log(`SWARM brain worker post failed, last plan kept: ${String(postError)}`);
+                        }
+                    } else {
+                        const endedLower = endedMapByLower(ended);
+                        const heldPlan = (account: string, accountPlan: AccountPlan): string | undefined =>
+                            endedLower.has(account.toLowerCase()) || accountPlan.steps[0]?.stepKind === 'recover'
+                                ? brainPlanHold(brainJobFor(account, dispatchAccountPlan(accountPlan, { catalog: getCatalog() }), accountPlan.steps), ended, statusAge, statusStarted, Date.now(), jobReleaseOf, noOpHold, releasePauseWait, endedLower)
+                                : undefined;
+                        try {
                             const rawBrain = runBrainCycle({
                                 root, side, server: LIVE_SERVER, maxBots: plan.maxBots,
-                                catalog, rateStore, classifier, infraBreaker,
-                                activeAccounts: activeMap, persist: true, consumeCommands: true,
+                                catalog: getCatalog(), rateStore, classifier, infraBreaker,
+                                activeAccounts: new Map(activeAccounts), persist: true, consumeCommands: true,
                                 heldPlan, clearDeath, transferPartyHold,
                             });
-                            // Retain only the slim fields swarm.ts reads between ticks (drops banks/inventories/quests/diagnostics).
-                            const slimAccounts: Record<string, Pick<BrainCycleResult['world']['accounts'][string], 'name' | 'role' | 'skills'>> = {};
-                            for (const [k, a] of Object.entries(rawBrain.world.accounts)) {
-                                slimAccounts[k] = { name: a.name, role: a.role, skills: a.skills };
-                            }
-                            const slimPlans: Record<string, Pick<BrainCycleResult['fleetPlan']['accountPlans'][string], 'steps' | 'idleReason'>> = {};
-                            for (const [k, p] of Object.entries(rawBrain.fleetPlan.accountPlans)) {
-                                slimPlans[k] = { steps: p.steps, ...(p.idleReason !== undefined ? { idleReason: p.idleReason } : {}) };
-                            }
-                            return {
-                                dispatchedPlans: rawBrain.dispatchedPlans,
-                                world: { accounts: slimAccounts },
-                                fleetPlan: { accountPlans: slimPlans },
-                                fleetState: {
-                                    goals: rawBrain.fleetState.goals.map(g => ({ id: g.id, active: g.active, remaining: g.remaining })),
-                                    quarantinedDefects: rawBrain.fleetState.quarantinedDefects,
-                                },
-                            };
-                        })();
-                        lastBrainAt = nowMs;
-                        lastBrainPlanMtime = planMtime;
-                        brainDirty = false;
-                        for (const [k, at] of brainDropAt) if (nowMs - at >= 2 * brainCycleMs) brainDropAt.delete(k);
-                    } catch (error) {
-                        console.log(`SWARM brain cycle failed, last plan kept: ${String(error)}`);
+                            lastBrainResult = trimBrainResult(rawBrain);
+                            lastBrainAt = nowMs;
+                            lastBrainPlanMtime = planMtime;
+                            brainDirty = false;
+                            for (const [k, at] of brainDropAt) if (nowMs - at >= 2 * brainCycleMs) brainDropAt.delete(k);
+                        } catch (error) {
+                            console.log(`SWARM brain cycle failed, last plan kept: ${String(error)}`);
+                        }
                     }
                 }
 
@@ -2600,6 +2772,22 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         if (!brainJob) continue;
                         brainDispatchedAccounts.add(acctName.toLowerCase());
                         combinedJobs.push(brainJob);
+                    }
+                    for (const [acctName, acctPlan] of Object.entries(brainResult.fleetPlan.accountPlans)) {
+                        if (handAccountSet.has(acctName.toLowerCase())) continue;
+                        if (acctPlan.idleReason === 'recovery_budget_exhausted') {
+                            const acctState = brainResult.world.accounts[acctName.toLowerCase()];
+                            brainRecoveryRows.push({
+                                account: acctName,
+                                script: '',
+                                role: acctState?.role,
+                                goal: 'session recovery',
+                                enabled: false,
+                                repeat: false,
+                                state: 'paused: recovery_budget_exhausted',
+                                since: null,
+                            });
+                        }
                     }
                 }
             } catch (error) {
@@ -3043,16 +3231,20 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 if (drained.length > 0) {
                     for (const a of go) st[a] = `waiting: live update to ${pendingUpdate!.target.slice(0, 10)} drains ${drained.slice(0, 2).join(', ')}${drained.length > 2 ? ` and ${drained.length - 2} more` : ''}`;
                 } else if (go.length > 0) {
-                    const infraCheck = infraBreaker.canProceed();
+                    const proxyCheck = infraBreaker.canProceed('proxy');
+                    const drainCheck = infraBreaker.canProceed('server_drain');
+                    const infraCheck = !proxyCheck.allowed ? proxyCheck : drainCheck;
                     if (!infraCheck.allowed) {
                         for (const a of go) st[a] = `waiting: infra circuit backoff (${infraCheck.kind})`;
                     } else {
                         const held = recoverySlotReserve(heldSlot, { recovering: recoveryDispatch.activeList.length > 0, accounts: p.accounts, now: Date.now() });
                         const attachingToPool = canUseHostPool(p) && go.length === 1
                             && selectHostPool(pools.values(), poolActiveCount, poolSlotAlive, startSource) !== null;
+                        const pStats = pendingStats();
                         const admission = admissionDecision({
                             running: botsRunning(), external: externalCount(), starting: go.length + held,
-                            startingReserve: startReserve(p, go.length, attachingToPool), pending: pendingCount(),
+                            startingReserve: startReserve(p, go.length, attachingToPool),
+                            pending: pStats.pendingStartupUnits, pendingReserveMB: pStats.pendingReserveMB,
                             freeGB: freemem() / 2 ** 30, minFreeGB: plan.minFreeGB, maxBots: plan.maxBots,
                         });
                         if (!admission.allowed) {
@@ -3063,6 +3255,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                             }
                         } else if (!burstStartAllowed(startsThisTick)) {
                             for (const a of go) st[a] = 'waiting: start stagger';
+                        } else if (jobReleaseOf(job) === undefined) {
+                            for (const a of go) st[a] = 'waiting: resolving worker release';
                         } else {
                             try {
                                 start(p, go);
@@ -3092,13 +3286,16 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         startMs = performance.now() - startT0;
 
         const writeT0 = performance.now();
-        const pendingStartup = pendingCount();
+        const pending = pendingStats();
         const infraStatus = infraBreaker.canProceed();
         writeSwarmState({
             controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
             running: botsRunning(), recovery: recoveryDispatch.active ?? null, activeRecoveries: recoveryDispatch.activeList,
             recoverySlot: heldSlot.until > Date.now() ? heldSlot : null,
-            inheritedRecoveries, externalRunning: externalCount(), pendingStartup, pendingReserveGB: pendingStartup * START_BUDGET_GB,
+            inheritedRecoveries, externalRunning: externalCount(),
+            pendingStartup: pending.pendingStartupUnits,
+            pendingStarts: pending.pendingStarts,
+            pendingReserveGB: pending.pendingReserveGB,
             minFreeGB: Math.max(FREE_FLOOR_GB, plan.minFreeGB), maxBots: plan.maxBots,
             infraBreaker: infraStatus,
             tickStats: tickProfiler.summary(),
@@ -3112,6 +3309,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         }
         if (tickSample.summaryLine) console.log(tickSample.summaryLine);
         if (stopAll && runs.size === 0 && recoveryDispatch.activeList.length === 0 && !inheritedRecoveries.length) {
+            stopBrainWorker();
             console.log('SWARM stopped (stop-swarm)');
             process.exit(0);
         }
@@ -3126,7 +3324,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         writeSwarmState({
             controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
             running: botsRunning(), recovery: null, activeRecoveries: [], recoverySlot: null,
-            inheritedRecoveries: [], externalRunning: 0, pendingStartup: 0, pendingReserveGB: 0,
+            inheritedRecoveries: [], externalRunning: 0, pendingStartup: 0, pendingStarts: 0, pendingReserveGB: 0,
             minFreeGB: FREE_FLOOR_GB, maxBots: 0, infraBreaker: infraBreaker.canProceed(),
             tickStats: tickProfiler.summary(), jobs: [],
         });

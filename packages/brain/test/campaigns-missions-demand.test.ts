@@ -19,6 +19,7 @@ import {
     type AccountState,
     type ActivityDefinition,
     type Campaign,
+    type MarketQuotesMap,
     type Mission,
     type WorldSnapshot,
 } from '../src/index';
@@ -727,5 +728,47 @@ describe('Campaigns, Missions & DemandEngine', () => {
         const barDemand = stockedDemands.find((d) => d.id === 'goal:supply_chain:2363');
         expect(barDemand?.fulfilled).toBe(2);
         expect(barDemand?.remaining).toBe(1);
+    });
+
+    test('ready-campaign critical-path finishing tier separates small <=25 shortfalls across supply_chain hops ahead of bulk staging', () => {
+        const catalog = defaultActivityCatalog();
+        const readyRockSolid: Campaign = {
+            id: 'campaign:rocksolid',
+            account: 'rocksolid',
+            protectedClock: true,
+            board: 'Defence',
+            requiredSupplies: [{ itemId: 1319, itemName: 'Rune 2h sword', count: 1, stage: 'Defence' }],
+            stagingHolder: null,
+            rehearsalProof: { verified: true, ticks: 1800, contextSha256: 'abc', verifiedAt: NOW - 1000, reportPath: 'r.json' },
+            hiscoreMargin: { board: 'Defence', rivalTicks: 2600, ourTicks: 1800, marginTicks: 800, marginRatio: 0.3, meetsMargin: true, checkedAt: NOW - 1000 },
+            state: 'ready',
+            weight: 1.0,
+        };
+        const bulkHaggis: Campaign = {
+            id: 'campaign:haggis',
+            account: 'haggis',
+            protectedClock: true,
+            board: 'Overall',
+            requiredSupplies: [{ itemId: 2363, itemName: 'Runite bar', count: 150, stage: 'Overall' }],
+            stagingHolder: null,
+            rehearsalProof: null,
+            hiscoreMargin: null,
+            state: 'staging',
+            weight: 1.0,
+        };
+        const engine = createDemandEngine({ catalog, campaigns: [readyRockSolid, bulkHaggis] });
+        const quotes: MarketQuotesMap = {
+            1319: { ask: 50_000, sell: 0, trades: 0 },
+            2363: { ask: 15_000, sell: 0, trades: 0 },
+            451: { ask: 12_000, sell: 0, trades: 0 },
+            453: { ask: 150, sell: 1000, trades: 100 },
+        };
+        const snap = makeSnapshot({ HeroHelper: makeAccount('HeroHelper', { role: 'helper', quests: { hero: 'complete' } }) });
+        const demands = engine.activeDemands(snap, { marketQuotes: quotes });
+        const readyOre = demands.find((d) => d.id === 'goal:supply_chain:ready:451');
+        const bulkOre = demands.find((d) => d.id === 'goal:supply_chain:451');
+        expect(readyOre?.remaining).toBe(3);
+        expect(bulkOre?.remaining).toBe(150);
+        expect(readyOre!.valuePerHour ?? 0).toBeGreaterThan(bulkOre!.valuePerHour ?? 0);
     });
 });

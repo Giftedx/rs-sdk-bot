@@ -7,7 +7,7 @@ import { readFleetAccountClaim } from '../../core/src/fleet-trade-claim';
 import { lifecycleReadRoots, lifecycleRootForRead, liveRoot, readStopFile } from '../../core/src/practice-paths';
 import { missionSignature, successfulEnd } from '../../core/src/session-admission';
 import { listAttempts, readLogoutProof } from '../../core/src/session-lifecycle';
-import { capabilityRevision } from '../../core/src/worker-release';
+import { cachedReleaseFor } from '../../core/src/worker-release';
 import { assessRecoveryEligibility, clearSwarmStops, LIVE_SERVER } from './session-recovery';
 import { failedScript, loadEnded, persistentEnd, startable } from './swarm-stop';
 import { jobAccounts } from './trade-plan';
@@ -120,7 +120,7 @@ export function prepareBoundedInspection(base: string, plan: any, targets: Recov
         const producer = listAttempts(account, LIVE_SERVER, { root: lRoot }).find(a => a.attemptId === proof.attemptId);
         const target = targets.find(t => t.account === account)!;
         const job = staged.jobs.find((j: any) => j.account === account);
-        const source = capabilityRevision(['scripts/session-check.ts'], base);
+        const source = cachedReleaseFor(['scripts/session-check.ts'], base);
         const prior = {
             status: 'succeeded',
             runId: proof.ownerRun ?? null,

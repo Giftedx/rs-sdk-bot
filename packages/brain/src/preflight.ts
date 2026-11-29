@@ -1705,7 +1705,7 @@ export function activityPreflightFromConfig(
         readonly maxConcurrentAccounts?: number;
         readonly location?: WorkerTile;
         readonly protectedAllowed?: boolean;
-        readonly inputs?: readonly { readonly itemId: number; readonly countPerUnit: number; readonly reserve?: number; readonly unlessOwned?: readonly number[] }[];
+        readonly inputs?: readonly { readonly itemId: number; readonly countPerUnit: number; readonly reserve?: number; readonly minInputSurplus?: number; readonly unlessOwned?: readonly number[] }[];
         readonly config?: Readonly<Record<string, unknown>>;
     },
     world: WorkerWorldView,
@@ -1730,7 +1730,8 @@ export function activityPreflightFromConfig(
         const mutableItems: RequiredItemSpec[] = [...requiredItems];
         for (const io of activity.inputs) {
             if (io.unlessOwned?.some(id => accountOwnedItemCount(acct, id, { includeBank: true, requireTrustedBank: true }) > 0)) continue;
-            const count = Math.max(1, Math.ceil(io.countPerUnit * clampedBatch)) + Math.max(0, io.reserve ?? 0);
+            const surplus = Math.max(Math.max(1, Math.ceil(io.countPerUnit * clampedBatch)), Math.max(0, io.minInputSurplus ?? 0));
+            const count = surplus + Math.max(0, io.reserve ?? 0);
             mutableItems.push({ itemId: io.itemId, count });
         }
         requiredItems = mutableItems;

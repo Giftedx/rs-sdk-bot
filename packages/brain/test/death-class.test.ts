@@ -42,9 +42,11 @@ describe('death class defects', () => {
         expect(deathClassBlocks(d, { hitpoints: 1, defence: 1 }, T0 + DEATH_CLASS_TTL_MS + 1)).toBe(false);
     });
 
-    test('a death with no levels keeps the fleet-wide hold', () => {
+    test('a death with no levels keeps the fleet-wide hold except for exit_unknown or account-scoped market buys', () => {
         const d = death();
         expect(isFleetWideDefect(d, T0 + FLEET_DEATH_HOLD_MS * 5)).toBe(true);
+        expect(isFleetWideDefect({ ...d, faultSignature: 'exit_unknown', detail: 'exit unknown' }, T0 + 1000)).toBe(false);
+        expect(isFleetWideDefect({ ...d, activityId: 'market:shop-buy' }, T0 + 1000)).toBe(false);
     });
 
     test('the classifier records the class and keeps the stronger of two deaths', () => {

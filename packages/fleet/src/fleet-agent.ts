@@ -14,7 +14,7 @@ import { BIDS_FILE, MARKET_CACHE_MS, MARKET_FILE } from '../../core/src/market-c
 import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
 import { lastResult } from '../../core/src/run-child';
-import { capabilityRevision } from '../../core/src/worker-release';
+import { cachedReleaseFor } from '../../core/src/worker-release';
 import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
 import { InfraCircuitBreaker, classifyInfraFault, type InfraProceedCheck } from './infra-circuit-breaker';
 import { drainedFiles, readPendingUpdate } from './live-update/pending';
@@ -143,6 +143,8 @@ function readCachedJsonFile(
 }
 
 // Keep only unexpired or currently running orders and their receipts parsed in RAM; expired orders hold only a stat stamp.
+const ordersDirSigCache = new Map<string, { mtimeMs: number; count: number }>();
+
 export function readActiveOrdersAndReceipts(
     dir: string,
     now: number,
@@ -156,15 +158,22 @@ export function readActiveOrdersAndReceipts(
     const seenOrderFiles = new Set<string>();
     const seenOrders = new Set<string>();
     if (existsSync(ordersDir)) {
-        for (const f of readdirSync(ordersDir)) {
+        const dirMtime = (() => { try { return statSync(ordersDir).mtimeMs; } catch { return -1; } })();
+        const files = readdirSync(ordersDir);
+        const prevSig = ordersDirSigCache.get(ordersDir);
+        const dirUnchanged = !!prevSig && dirMtime > 0 && dirMtime === prevSig.mtimeMs && files.length === prevSig.count && nowWall - dirMtime > 1000;
+        for (const f of files) {
             if (!f.endsWith('.json')) continue;
             const full = join(ordersDir, f);
             seenOrderFiles.add(f);
             seenOrders.add(full);
-            let st;
-            try { st = statSync(full); } catch { continue; }
             const orderId = f.slice(0, -5);
             const expired = expiredOrderCache.get(f);
+            if (expired && !runningIds.has(orderId) && now >= expired.end && (dirUnchanged || nowWall - expired.mtimeMs > 60_000)) {
+                continue;
+            }
+            let st;
+            try { st = statSync(full); } catch { continue; }
             if (expired && !runningIds.has(orderId) && expired.mtimeMs === st.mtimeMs && expired.size === st.size && now >= expired.end) {
                 continue;
             }
@@ -182,6 +191,8 @@ export function readActiveOrdersAndReceipts(
             expiredOrderCache.delete(f);
             orders.push(raw);
         }
+        if (ordersDirSigCache.size >= 8) ordersDirSigCache.clear();
+        ordersDirSigCache.set(ordersDir, { mtimeMs: dirMtime, count: files.length });
     }
     for (const key of expiredOrderCache.keys()) if (!seenOrderFiles.has(key)) expiredOrderCache.delete(key);
     for (const key of activeOrderCache.keys()) if (!seenOrders.has(key)) activeOrderCache.delete(key);
@@ -247,7 +258,7 @@ const TRADE_SCRIPT = resolve(root, 'scripts', 'aio-logistics.ts');
 export function tradeEnvironment(
     dir: string,
     env: Record<string, string | undefined> = process.env,
-    release = capabilityRevision([TRADE_SCRIPT], root),
+    release = cachedReleaseFor([TRADE_SCRIPT], root),
 ) {
     return {
         ...env,
@@ -705,6 +716,8 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         const ownerStop = fleetOwnerStop(base);
         const pending = readPendingUpdate(base, now);
         const tradeDrained = pending ? drainedFiles(pending, [TRADE_ENTRY_REL], base) : [];
+        const tradeRelease = cachedReleaseFor([TRADE_SCRIPT], root);
+        const tradeEnv = () => tradeEnvironment(dir, process.env, tradeRelease);
         const pass = planTradePass({
             orders, receipts, side, owners, busy, running, runningOrders, now,
             halt: ownerStop ?? (stopping ? 'agent stopping' : !infraGate.allowed ? `infra circuit open (${infraGate.reason})` : null),
@@ -712,7 +725,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             stopHeld: account => tradeStop(base, account, now, false).held,
             wrote: (id, role) => existsSync(join(dir, 'receipts', `${id}.${role}.json`)),
             claimHeld: accounts => readTradeClaims(base, accounts),
-            admit: tradePreflight({ base, dir, now, env: () => tradeEnvironment(dir) }),
+            admit: tradePreflight({ base, dir, now, env: tradeEnv }),
         });
         for (const w of pass.waits) log(`FLEET_AGENT ${w.kind} ${w.account}: order ${w.order.id} waits (${w.why})`);
         // A due reload waits for the running trades, and new trades keep it waiting: each new trade runs the old
@@ -730,7 +743,12 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             log(`FLEET_AGENT end ${e.account}: order ${e.order} ends early (${e.why})`);
         }
         for (const t of starts) {
-            const stop = tradeStop(base, t.account, now);
+            const spawnNow = Date.now();
+            if (spawnNow >= t.order.end) {
+                log(`FLEET_AGENT skip ${t.account}: order ${t.order.id} expired before dispatch`);
+                continue;
+            }
+            const stop = tradeStop(base, t.account, spawnNow);
             if (stop.cleared) log(`FLEET_AGENT removed the swarm's own stop file for ${t.account}`);
             if (stop.held) { log(`FLEET_AGENT held ${t.account}: order ${t.order.id} waits (${stop.held})`); continue; }
             const accountKey = t.account.toLowerCase();
@@ -743,7 +761,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             log(`FLEET_AGENT start ${t.account} order ${t.order.id} orderStartToDispatchMs=${orderStartToDispatchMs}`);
             try {
                 const p = Bun.spawn([process.execPath, '--smol', TRADE_SCRIPT, t.account, 'fleet-trade', t.order.id], {
-                    cwd: base, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: leanBunEnv(tradeEnvironment(dir)),
+                    cwd: base, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: leanBunEnv(tradeEnv()),
                 });
                 void (async () => {
                     try {

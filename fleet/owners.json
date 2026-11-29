@@ -16,6 +16,10 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
+  "Balls": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
   "BowBeforeMe": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
@@ -25,6 +29,10 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "FishAndChips": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
+  "Haggis": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
@@ -84,7 +92,15 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
+  "Polevaulter": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
   "Shaftmaker": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
+  "Shaftshooter": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
@@ -97,6 +113,10 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "Wandwaver": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
+  "WeeQuickie": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },

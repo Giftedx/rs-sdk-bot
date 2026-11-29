@@ -73,6 +73,8 @@ export interface FleetSchedulerInput {
     readonly transferOrderTtlMs?: number;
     readonly stationedHubBankers?: Readonly<Partial<Record<HubBankId, string>>>;
     readonly xpRate?: number;
+    readonly runningTradeAccounts?: ReadonlySet<string>;
+    readonly recoveryBudgetExhaustedAccounts?: ReadonlySet<string>;
     // The controller's answer for one planned account: the reason it will not start the job of this plan (an ended
     // job, the standalone session recovery queue), or undefined when it will. Such a plan keeps its steps, so the
     // controller keeps the same job, but takes no slot, spot, market venue or demand share.
@@ -82,6 +84,9 @@ export interface FleetSchedulerInput {
     // Such an account is neither a donor nor a hub-trade recipient in this plan.
     readonly transferPartyHold?: (account: string) => string | undefined;
 }
+
+/** Default upper bound of queued in_trade accounts subtracted from maxBots when active trade runner telemetry is absent. */
+export const MAX_CONCURRENT_TRADE_SLOTS = 4;
 
 let cachedBaseItemPrices: Readonly<Record<number, number>> | undefined;
 
@@ -420,6 +425,15 @@ export function scheduleFleet(input: FleetSchedulerInput): FleetPlan {
         }
 
         if (acct.lifecycle === 'needs_logout_recovery' || acct.lifecycle === 'needs_location_recovery') {
+            if (acct.lifecycle === 'needs_logout_recovery' && input.recoveryBudgetExhaustedAccounts?.has(acct.name.toLowerCase())) {
+                accountPlans[acct.name] = {
+                    account: acct.name,
+                    steps: [],
+                    scorePerHour: 0,
+                    idleReason: 'recovery_budget_exhausted',
+                };
+                continue;
+            }
             recoveryCandidates.push(acct);
             continue;
         }
@@ -449,7 +463,10 @@ export function scheduleFleet(input: FleetSchedulerInput): FleetPlan {
     const circuitOpen = input.infraCircuitBreaker?.open === true
         && (input.infraCircuitBreaker.retryAt === undefined || now < input.infraCircuitBreaker.retryAt);
 
-    let remainingSlots = Math.max(0, maxBots - inTradeAccounts.length);
+    const reservedInTradeSlots = input.runningTradeAccounts !== undefined
+        ? inTradeAccounts.filter((acct) => input.runningTradeAccounts!.has(acct.name.toLowerCase())).length
+        : Math.min(inTradeAccounts.length, MAX_CONCURRENT_TRADE_SLOTS);
+    let remainingSlots = Math.max(0, maxBots - reservedInTradeSlots);
     const activeTransferParties = new Set<string>();
     for (const acct of inTradeAccounts) activeTransferParties.add(acct.name.toLowerCase());
     for (const existing of world.activeTransfers ?? []) {
@@ -1040,24 +1057,31 @@ export function scheduleFleet(input: FleetSchedulerInput): FleetPlan {
                         transfersOk = false;
                         break;
                     }
-                    // One trade moves every line from one donor: add this line to that donor's staged order.
-                    const sameDonor = stagedOrders.findIndex((ord) => ord.from.toLowerCase() === donorLower);
+                    // One trade moves every line from one donor: add or combine this line in that donor's staged order.
+                    const sameDonor = stagedOrders.findIndex((ord) => ord.from.toLowerCase() === donorLower && ord.hub === order.hub);
                     const merged = sameDonor >= 0 ? stagedOrders[sameDonor]! : undefined;
-                    if (merged && merged.items.length < MAX_ORDER_LINES && !merged.items.some((l) => l.itemId === step.itemId)) {
-                        const recentTimes = [merged.antiPingPong.donorRecentReceivedAt, recentAt]
-                            .filter((t): t is number => t !== undefined);
-                        stagedOrders[sameDonor] = {
-                            ...merged,
-                            items: [...merged.items, ...order.items],
-                            reason: `${merged.reason}; ${order.reason}`,
-                            antiPingPong: {
-                                ...merged.antiPingPong,
-                                ...(recentTimes.length > 0 ? { donorRecentReceivedAt: Math.max(...recentTimes) } : {}),
-                                donorHoldsDemandForItems: merged.antiPingPong.donorHoldsDemandForItems || donorHasDemand,
-                            },
-                        };
-                        updatedSteps[i] = { ...step, transferOrderId: merged.id };
-                        continue;
+                    if (merged) {
+                        const existingIdx = merged.items.findIndex((l) => l.itemId === step.itemId);
+                        if (existingIdx >= 0 || merged.items.length < MAX_ORDER_LINES) {
+                            const qty = step.stepKind === 'acquire' ? step.quantity : 1;
+                            const nextItems = existingIdx >= 0
+                                ? merged.items.map((l, idx) => idx === existingIdx ? { ...l, count: l.count + qty } : l)
+                                : [...merged.items, ...order.items];
+                            const recentTimes = [merged.antiPingPong.donorRecentReceivedAt, recentAt]
+                                .filter((t): t is number => t !== undefined);
+                            stagedOrders[sameDonor] = {
+                                ...merged,
+                                items: nextItems,
+                                reason: `${merged.reason}; ${order.reason}`,
+                                antiPingPong: {
+                                    ...merged.antiPingPong,
+                                    ...(recentTimes.length > 0 ? { donorRecentReceivedAt: Math.max(...recentTimes) } : {}),
+                                    donorHoldsDemandForItems: merged.antiPingPong.donorHoldsDemandForItems || donorHasDemand,
+                                },
+                            };
+                            updatedSteps[i] = { ...step, transferOrderId: merged.id };
+                            continue;
+                        }
                     }
                     stagedOrders.push(order);
                     updatedSteps[i] = { ...step, transferOrderId: orderId };
@@ -1164,7 +1188,7 @@ export function scheduleFleet(input: FleetSchedulerInput): FleetPlan {
     }
 
     const plansWithSteps = Object.values(accountPlans).filter((p) => p.steps.length > 0 && !(p.account in heldAccounts) && !isLogoutRecoveryPlan(p)).length;
-    const selectedSlots = Math.min(maxBots, inTradeAccounts.length + plansWithSteps + assignedIdleDonors.size);
+    const selectedSlots = Math.min(maxBots, reservedInTradeSlots + plansWithSteps + assignedIdleDonors.size);
 
     return {
         schemaVersion: 1,

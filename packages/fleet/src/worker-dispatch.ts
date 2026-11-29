@@ -11,7 +11,15 @@ import {
 } from '../../brain/src/index';
 import { formatStep, type Step } from '../../core/src/chain-step';
 import type { AccountPlan, PlannedStep } from '../../brain/src/contracts';
-import type { WorkerFamily, WorkerModule } from '../../workers/src/contracts';
+import type {
+    PreflightResult,
+    RunOutcome,
+    SessionCore,
+    WorkerAccountView,
+    WorkerFamily,
+    WorkerModule,
+    WorkerWorldView,
+} from '../../workers/src/contracts';
 import { SUPPORTED_AGILITY_COURSES } from '../../workers/src/agility/courses';
 import { normalizeAgilityConfig } from '../../workers/src/agility/types';
 import { ARTISAN_METHOD_MAP, VALID_ARTISAN_SKILLS, type ArtisanSkill } from '../../workers/src/bank-artisan/types';
@@ -109,6 +117,7 @@ export interface DispatchedAccountPlan {
     readonly combinedStep: Step | null;
     readonly argv: readonly string[];
     readonly warnings: readonly string[];
+    readonly preflight?: PreflightResult;
 }
 
 const VALID_SCRIPT_PATH = /^scripts\/[\w./-]+\.ts$/;
@@ -410,9 +419,188 @@ export function dispatchPlannedStep(
     return dispatchWorkerStep(route);
 }
 
+export const MIN_CHAIN_TARGET_TICKS = 1_000;
+export const MAX_CHAIN_ROUNDS = 5;
+
+export function chainRoundsForSteps(
+    execSteps: readonly Pick<DispatchedStepInvocation, 'stepKind' | 'family' | 'executionMode'>[],
+    plannedSteps: readonly (PlannedStep | { readonly estimatedTicks?: number })[] = [],
+): number {
+    if (execSteps.length === 0) return 1;
+    const allRepeatableWork = execSteps.every(
+        (s) => s.stepKind === 'work' && s.executionMode === 'worker' && s.family !== 'market' && s.family !== 'quest',
+    );
+    if (!allRepeatableWork) return 1;
+    const totalTicks = plannedSteps.reduce(
+        (sum, s) => sum + ('estimatedTicks' in s && typeof s.estimatedTicks === 'number' && Number.isFinite(s.estimatedTicks) && s.estimatedTicks > 0 ? s.estimatedTicks : 0),
+        0,
+    );
+    if (totalTicks <= 0 || totalTicks >= MIN_CHAIN_TARGET_TICKS) return 1;
+    return Math.max(1, Math.min(MAX_CHAIN_ROUNDS, Math.ceil(MIN_CHAIN_TARGET_TICKS / totalTicks)));
+}
+
+export interface DispatchPlanContext extends WorkerRoutingContext {
+    readonly account?: WorkerAccountView;
+    readonly world?: WorkerWorldView;
+}
+
+export function resolveWorkerModuleConfig(
+    route: WorkerRouteStep,
+    step: Step,
+): unknown | null {
+    if (route.executionMode !== 'worker') return null;
+    if (standaloneFromConfig(route)) return null;
+    const env = { ...step.env };
+    switch (route.family) {
+        case 'gather': {
+            const skill = String(route.config.skill ?? route.args[0] ?? '').toLowerCase();
+            const method = String(route.config.method ?? route.args[1] ?? '').toLowerCase();
+            if (!getValidGatherSkillSet().has(skill) || !method) return null;
+            return { skill: skill as GatherSkill, method, args: step.args.slice(2), env };
+        }
+        case 'bank-artisan': {
+            const skill = String(route.config.skill ?? route.args[0] ?? '').toLowerCase();
+            const method = String(route.config.method ?? route.args[1] ?? '').toLowerCase();
+            if (!getValidArtisanSkillSet().has(skill) || !method) return null;
+            return { skill: skill as ArtisanSkill, method, args: step.args.slice(2), env };
+        }
+        case 'agility': {
+            const course = typeof route.config.course === 'string' ? route.config.course : undefined;
+            const method = typeof route.config.method === 'string' ? route.config.method : undefined;
+            const targetLevel = Number.isFinite(Number(env.TARGET_LEVEL)) ? Number(env.TARGET_LEVEL) : undefined;
+            return {
+                ...(course ? { course } : {}),
+                ...(method ? { method } : {}),
+                ...(targetLevel !== undefined ? { targetLevel } : {}),
+                args: step.args.slice(2),
+                env,
+            };
+        }
+        case 'runecraft': {
+            const rawMode = String(route.config.method ?? route.args[1] ?? 'bank-craft');
+            if (!getRunecraftModeSet().has(rawMode)) return null;
+            const targetLevel = Number.isFinite(Number(env.TARGET_LEVEL)) ? Number(env.TARGET_LEVEL) : undefined;
+            return {
+                mode: rawMode as RunecraftMode,
+                ...(env.RUNE_ALTAR ? { altar: env.RUNE_ALTAR } : {}),
+                ...(targetLevel !== undefined ? { targetLevel } : {}),
+                args: step.args.slice(2),
+                env,
+            };
+        }
+        case 'combat': {
+            const mode = typeof route.config.boss === 'string'
+                ? route.config.boss.toLowerCase()
+                : typeof route.config.skill === 'string' && route.config.skill.toLowerCase() === 'magic'
+                    ? String(route.config.mode ?? 'magic-splash')
+                    : String(route.config.target ?? route.config.mode ?? route.args[0] ?? 'cow');
+            if (!COMBAT_MODE_SET.has(mode)) return null;
+            return { mode, account: route.account, args: step.args, env };
+        }
+        case 'logistics': {
+            const role = String(route.config.role ?? route.args[0] ?? '');
+            if (!findLogisticsRole(role)) return null;
+            return { role, account: route.account, args: step.args, env };
+        }
+        case 'pvp': {
+            const mode = String(route.config.mode ?? route.args[0] ?? '').toLowerCase();
+            if (!getPvpModeSet().has(mode)) return null;
+            return { mode, args: step.args, env };
+        }
+        default:
+            return null;
+    }
+}
+
+export function preflightWorkerModuleStep(
+    acct: WorkerAccountView,
+    route: WorkerRouteStep,
+    step: Step,
+    world: WorkerWorldView,
+): PreflightResult {
+    const cfg = resolveWorkerModuleConfig(route, step);
+    if (!cfg) return { ok: true, blockers: [] };
+    try {
+        const mod = resolveWorkerModule(route.family);
+        return mod.preflight(acct, cfg, world);
+    } catch {
+        return { ok: true, blockers: [] };
+    }
+}
+
+export function preflightAccountDispatch(
+    acct: WorkerAccountView,
+    dispatched: DispatchedAccountPlan,
+    world: WorkerWorldView,
+): PreflightResult {
+    const firstStep = dispatched.steps[0];
+    const firstRoute = dispatched.route.steps[0];
+    if (!firstStep || !firstRoute) return { ok: true, blockers: [] };
+    return preflightWorkerModuleStep(acct, firstRoute, firstStep.step, world);
+}
+
+export async function runWorkerModuleStep<Sess = any>(
+    route: WorkerRouteStep,
+    session: Sess,
+    opts?: { readonly account?: WorkerAccountView; readonly world?: WorkerWorldView },
+): Promise<RunOutcome> {
+    const dispatched = dispatchWorkerStep(route);
+    const cfg = resolveWorkerModuleConfig(route, dispatched.step);
+    const activityId = route.activityId ?? route.routeKey;
+    if (!cfg) {
+        return {
+            kind: 'worker_defect',
+            activityId,
+            account: route.account,
+            ticksElapsed: 0,
+            faultSignature: 'missing_module_config',
+            detail: `step "${route.routeKey}" requires subprocess script ${dispatched.step.script}`,
+        };
+    }
+    const mod = resolveWorkerModule(route.family);
+    if (opts?.account && opts?.world) {
+        const pre = mod.preflight(opts.account, cfg, opts.world);
+        if (!pre.ok) {
+            if (pre.missingItems && pre.missingItems.length > 0) {
+                return {
+                    kind: 'missing_supply',
+                    activityId,
+                    account: route.account,
+                    ticksElapsed: 0,
+                    missing: pre.missingItems.map((m) => ({
+                        itemId: m.itemId,
+                        required: m.count,
+                        available: 0,
+                        ...(m.itemName ? { itemName: m.itemName } : {}),
+                    })),
+                    summary: pre.blockers.map((b) => b.message).join('; '),
+                };
+            }
+            if (pre.blockers.some((b) => b.kind === 'unreachable_tile')) {
+                return {
+                    kind: 'location_stranded',
+                    activityId,
+                    account: route.account,
+                    ticksElapsed: 0,
+                    detail: pre.blockers.map((b) => b.message).join('; '),
+                };
+            }
+            return {
+                kind: 'worker_defect',
+                activityId,
+                account: route.account,
+                ticksElapsed: 0,
+                faultSignature: `preflight_${pre.blockers[0]?.kind ?? 'blocked'}`,
+                detail: pre.blockers.map((b) => b.message).join('; ') || 'worker preflight failed',
+            };
+        }
+    }
+    return await mod.run(session, cfg);
+}
+
 export function dispatchAccountPlan(
     plan: AccountPlan,
-    ctx?: WorkerRoutingContext,
+    ctx?: DispatchPlanContext,
 ): DispatchedAccountPlan {
     const route = resolveAccountWorkerPlan(plan, ctx);
     const steps = route.steps.map((s) => dispatchWorkerStep(s));
@@ -428,6 +616,11 @@ export function dispatchAccountPlan(
             warnings,
         };
     }
+    const firstRoute = route.steps[0];
+    const firstStep = steps[0];
+    const preflight = ctx?.account && ctx?.world && firstRoute && firstStep
+        ? preflightWorkerModuleStep(ctx.account, firstRoute, firstStep.step, ctx.world)
+        : undefined;
     if (steps.length === 1) {
         const single = steps[0]!;
         return {
@@ -438,12 +631,14 @@ export function dispatchAccountPlan(
             combinedStep: single.step,
             argv: single.argv,
             warnings,
+            ...(preflight !== undefined ? { preflight } : {}),
         };
     }
+    const rounds = chainRoundsForSteps(steps, plan.steps);
     const combinedStep: Step = {
         script: 'scripts/chain.ts',
         args: steps.map((s) => s.chainStepText),
-        env: { ROUNDS: '1' },
+        env: { ROUNDS: String(rounds) },
     };
     return {
         account: plan.account,
@@ -453,5 +648,6 @@ export function dispatchAccountPlan(
         combinedStep,
         argv: [combinedStep.script, plan.account, ...combinedStep.args],
         warnings,
+        ...(preflight !== undefined ? { preflight } : {}),
     };
 }

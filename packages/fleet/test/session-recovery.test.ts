@@ -19,6 +19,8 @@ import {
     readStandaloneHistory,
     recordStandaloneAttempt,
     passAhead,
+    RECOVERY_BUDGET_COOLDOWN_MS,
+    recoveryBudgetExhaustedAccounts,
     recoveryLeaseState,
     recoveryPassDir,
     refundStandaloneAttempts,
@@ -806,6 +808,25 @@ test('runStandaloneRecoveryPass executes eligible targets up to bounded maxConcu
         expect(ran.sort()).toEqual([...accounts].sort());
         expect(peakActive).toBeGreaterThanOrEqual(2);
         expect(peakActive).toBeLessThanOrEqual(3);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('recoveryBudgetExhaustedAccounts resets automatically when recoveryRelease advances or cooldown elapses', () => {
+    const dir = scratch();
+    try {
+        const endedAt = 1_800_000_000_000;
+        const ended = new Map([['bot1', { at: endedAt, reason: 'stopped' }]]);
+        const history = [
+            { at: endedAt + 1_000, account: 'bot1', endedAt, ok: false, recoveryRelease: 'rel-1', reason: 'fail-1' },
+            { at: endedAt + 2_000, account: 'bot1', endedAt, ok: false, recoveryRelease: 'rel-1', reason: 'fail-2' },
+        ];
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(true);
+        // Advancing recovery release resets budget immediately.
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-2', history, ended }).has('bot1')).toBe(false);
+        // Elapsing cooldown also resets budget automatically.
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 2_000 + RECOVERY_BUDGET_COOLDOWN_MS, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

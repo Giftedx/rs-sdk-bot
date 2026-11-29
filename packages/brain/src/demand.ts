@@ -39,6 +39,9 @@ export const TICKS_PER_HOUR = 3_600_000 / TICK_MS;
 export const DEFAULT_MIN_DEMAND_HOURS = 1 / 60;
 export const DEFAULT_COIN_RESERVE_FLOOR = 500_000;
 export const MAX_SUPPLY_CHAIN_HOPS = 6;
+export const READY_CAMPAIGN_FINISHING_SHORTFALL_MAX = 25;
+export const READY_CAMPAIGN_FINISHING_SCORE = 4_000;
+export const READY_CAMPAIGN_FINISHING_WEIGHT = 4.0;
 
 export const GOAL_BASE_WEIGHTS: Readonly<Record<GoalKind, number>> = {
     main_supply: 1.5,
@@ -804,6 +807,7 @@ export class DemandEngine {
         snapshot: WorldSnapshot,
         seedDemands: readonly GoalDemand[],
         marketQuotes: MarketQuotesMap,
+        finishingSeedIds: ReadonlySet<string> = new Set(),
     ): GoalDemand[] {
         const activeAccounts = Object.values(snapshot.accounts).filter(
             (a) =>
@@ -995,85 +999,131 @@ export class DemandEngine {
             valueScore: number;
             priorityWeight: number;
         }
-        let frontier = new Map<number, WaveNeed>();
-        const expandedItems = new Set<number>();
-        for (const d of seedDemands) {
-            if (!d.active || d.remaining <= 0 || d.target.kind !== 'item') continue;
-            const itemId = d.target.itemId;
-            expandedItems.add(itemId);
-            const prev = frontier.get(itemId);
-            frontier.set(itemId, {
-                needed: (prev?.needed ?? 0) + d.remaining,
-                goalKind: prev && this.goalWeights[prev.goalKind] >= this.goalWeights[d.goalKind] ? prev.goalKind : d.goalKind,
-                valueScore: Math.max(prev?.valueScore ?? 0, d.valueScore),
-                priorityWeight: Math.max(prev?.priorityWeight ?? 0, d.priorityWeight),
-            });
-        }
-
-        const totalsByItem = new Map<number, {
+        const expandTier = (
+            seeds: readonly GoalDemand[],
+            opts: { readonly finishingOnly: boolean; readonly valueDecay: number },
+        ): Map<number, {
             grossNeed: number;
             fulfilledFromStock: number;
             remainingCraft: number;
             goalKind: GoalKind;
             valueScore: number;
             priorityWeight: number;
-        }>();
-
-        for (let depth = 0; depth < MAX_SUPPLY_CHAIN_HOPS && frontier.size > 0; depth++) {
-            const nextRaw = new Map<number, WaveNeed>();
-            for (const [itemId, info] of frontier) {
-                const geUsed = consumeGeFor(itemId, info.needed);
-                const craftNeeded = Math.max(0, info.needed - geUsed);
-                if (craftNeeded <= 0) continue;
-
-                const producer = pickProducer(itemId);
-                if (!producer || !producer.inputs || producer.inputs.length === 0) continue;
-
-                const outPerUnit = producer.outputs?.find((o) => o.itemId === itemId)?.countPerUnit
-                    ?? producer.baselineRate.outputsPerUnit?.[itemId]
-                    ?? 1;
-                const batches = Math.ceil(craftNeeded / Math.max(0.01, outPerUnit));
-
-                for (const inp of producer.inputs) {
-                    if (expandedItems.has(inp.itemId) || inp.itemId === itemId) continue;
-                    const addNeed = Math.ceil(batches * inp.countPerUnit);
-                    if (addNeed <= 0) continue;
-                    const prev = nextRaw.get(inp.itemId);
-                    nextRaw.set(inp.itemId, {
-                        needed: (prev?.needed ?? 0) + addNeed,
-                        goalKind: prev && this.goalWeights[prev.goalKind] >= this.goalWeights[info.goalKind] ? prev.goalKind : info.goalKind,
-                        valueScore: Math.max(prev?.valueScore ?? 0, Math.max(10, Math.round(info.valueScore * 0.95))),
-                        priorityWeight: Math.max(prev?.priorityWeight ?? 0, info.priorityWeight),
-                    });
-                }
-            }
-
-            const nextFrontier = new Map<number, WaveNeed>();
-            for (const [inpId, info] of nextRaw) {
-                expandedItems.add(inpId);
-                const stockUsed = consumeStockFor(inpId, info.needed);
-                const afterStock = Math.max(0, info.needed - stockUsed);
-                const geUsed = consumeGeFor(inpId, afterStock);
-                const netCraft = Math.max(0, afterStock - geUsed);
-                if (netCraft <= 0) continue;
-                if (!this.catalog.findByOutputItem(inpId).some((a) => a.trust !== 'experimental')) continue;
-
-                const prevTotal = totalsByItem.get(inpId);
-                totalsByItem.set(inpId, {
-                    grossNeed: (prevTotal?.grossNeed ?? 0) + info.needed,
-                    fulfilledFromStock: (prevTotal?.fulfilledFromStock ?? 0) + stockUsed,
-                    remainingCraft: (prevTotal?.remainingCraft ?? 0) + netCraft,
-                    goalKind: prevTotal && this.goalWeights[prevTotal.goalKind] >= this.goalWeights[info.goalKind] ? prevTotal.goalKind : info.goalKind,
-                    valueScore: Math.max(prevTotal?.valueScore ?? 0, info.valueScore),
-                    priorityWeight: Math.max(prevTotal?.priorityWeight ?? 0, info.priorityWeight),
+        }> => {
+            let frontier = new Map<number, WaveNeed>();
+            const expandedItems = new Set<number>();
+            for (const d of seeds) {
+                if (!d.active || d.remaining <= 0 || d.target.kind !== 'item') continue;
+                const itemId = d.target.itemId;
+                expandedItems.add(itemId);
+                const prev = frontier.get(itemId);
+                frontier.set(itemId, {
+                    needed: (prev?.needed ?? 0) + d.remaining,
+                    goalKind: prev && this.goalWeights[prev.goalKind] >= this.goalWeights[d.goalKind] ? prev.goalKind : d.goalKind,
+                    valueScore: Math.max(prev?.valueScore ?? 0, d.valueScore),
+                    priorityWeight: Math.max(prev?.priorityWeight ?? 0, d.priorityWeight),
                 });
-                nextFrontier.set(inpId, { ...info, needed: netCraft });
             }
-            frontier = nextFrontier;
-        }
+
+            const totalsByItem = new Map<number, {
+                grossNeed: number;
+                fulfilledFromStock: number;
+                remainingCraft: number;
+                goalKind: GoalKind;
+                valueScore: number;
+                priorityWeight: number;
+            }>();
+
+            for (let depth = 0; depth < MAX_SUPPLY_CHAIN_HOPS && frontier.size > 0; depth++) {
+                const nextRaw = new Map<number, WaveNeed>();
+                for (const [itemId, info] of frontier) {
+                    const geUsed = consumeGeFor(itemId, info.needed);
+                    const craftNeeded = Math.max(0, info.needed - geUsed);
+                    if (craftNeeded <= 0) continue;
+
+                    const producer = pickProducer(itemId);
+                    if (!producer || !producer.inputs || producer.inputs.length === 0) continue;
+
+                    const outPerUnit = producer.outputs?.find((o) => o.itemId === itemId)?.countPerUnit
+                        ?? producer.baselineRate.outputsPerUnit?.[itemId]
+                        ?? 1;
+                    const batches = Math.ceil(craftNeeded / Math.max(0.01, outPerUnit));
+
+                    for (const inp of producer.inputs) {
+                        if (expandedItems.has(inp.itemId) || inp.itemId === itemId) continue;
+                        const addNeed = Math.ceil(batches * inp.countPerUnit);
+                        if (addNeed <= 0) continue;
+                        if (opts.finishingOnly && addNeed > READY_CAMPAIGN_FINISHING_SHORTFALL_MAX) continue;
+                        const prev = nextRaw.get(inp.itemId);
+                        nextRaw.set(inp.itemId, {
+                            needed: (prev?.needed ?? 0) + addNeed,
+                            goalKind: prev && this.goalWeights[prev.goalKind] >= this.goalWeights[info.goalKind] ? prev.goalKind : info.goalKind,
+                            valueScore: Math.max(prev?.valueScore ?? 0, Math.max(10, Math.round(info.valueScore * opts.valueDecay))),
+                            priorityWeight: Math.max(prev?.priorityWeight ?? 0, info.priorityWeight),
+                        });
+                    }
+                }
+
+                const nextFrontier = new Map<number, WaveNeed>();
+                for (const [inpId, info] of nextRaw) {
+                    expandedItems.add(inpId);
+                    const stockUsed = consumeStockFor(inpId, info.needed);
+                    const afterStock = Math.max(0, info.needed - stockUsed);
+                    const geUsed = consumeGeFor(inpId, afterStock);
+                    const netCraft = Math.max(0, afterStock - geUsed);
+                    if (netCraft <= 0) continue;
+                    if (!this.catalog.findByOutputItem(inpId).some((a) => a.trust !== 'experimental')) continue;
+                    if (opts.finishingOnly && netCraft > READY_CAMPAIGN_FINISHING_SHORTFALL_MAX) continue;
+
+                    const prevTotal = totalsByItem.get(inpId);
+                    totalsByItem.set(inpId, {
+                        grossNeed: (prevTotal?.grossNeed ?? 0) + info.needed,
+                        fulfilledFromStock: (prevTotal?.fulfilledFromStock ?? 0) + stockUsed,
+                        remainingCraft: (prevTotal?.remainingCraft ?? 0) + netCraft,
+                        goalKind: prevTotal && this.goalWeights[prevTotal.goalKind] >= this.goalWeights[info.goalKind] ? prevTotal.goalKind : info.goalKind,
+                        valueScore: Math.max(prevTotal?.valueScore ?? 0, info.valueScore),
+                        priorityWeight: Math.max(prevTotal?.priorityWeight ?? 0, info.priorityWeight),
+                    });
+                    nextFrontier.set(inpId, { ...info, needed: netCraft });
+                }
+                frontier = nextFrontier;
+            }
+            return totalsByItem;
+        };
+
+        const finishingSeeds = finishingSeedIds.size > 0
+            ? seedDemands.filter((d) => finishingSeedIds.has(d.id))
+            : [];
+        const bulkSeeds = finishingSeedIds.size > 0
+            ? seedDemands.filter((d) => !finishingSeedIds.has(d.id))
+            : seedDemands;
+        const finishingTotals = finishingSeeds.length > 0
+            ? expandTier(finishingSeeds, { finishingOnly: true, valueDecay: 0.98 })
+            : new Map();
+        const bulkTotals = expandTier(bulkSeeds, { finishingOnly: false, valueDecay: 0.95 });
 
         const out: GoalDemand[] = [];
-        for (const [itemId, info] of totalsByItem) {
+        for (const [itemId, info] of finishingTotals) {
+            if (info.remainingCraft <= 0) continue;
+            const itemName = itemsMap.get(itemId)?.name;
+            out.push({
+                id: `goal:supply_chain:ready:${itemId}`,
+                goalKind: info.goalKind,
+                sourceId: 'owner:supply_chain:ready',
+                valueScore: info.valueScore,
+                target: {
+                    kind: 'item',
+                    itemId,
+                    ...(itemName ? { itemName } : {}),
+                    count: Math.max(1, Math.ceil(info.grossNeed)),
+                },
+                fulfilled: info.fulfilledFromStock,
+                remaining: info.remainingCraft,
+                priorityWeight: info.priorityWeight,
+                active: true,
+            });
+        }
+        for (const [itemId, info] of bulkTotals) {
             if (info.remainingCraft <= 0) continue;
             const itemName = itemsMap.get(itemId)?.name;
             out.push({
@@ -1111,14 +1161,24 @@ export class DemandEngine {
         });
 
         const rawDemands: GoalDemand[] = [];
+        const finishingSeedIds = new Set<string>();
         for (const ce of campaignEvaluations) {
             for (const s of ce.shortfalls) {
                 const gw = this.goalWeights[s.goalKind];
                 if (!Number.isFinite(gw) || gw <= 0) continue;
+                const isReadyFinishing = ce.campaign.state === 'ready'
+                    && s.active
+                    && s.remaining > 0
+                    && s.remaining <= READY_CAMPAIGN_FINISHING_SHORTFALL_MAX;
+                if (isReadyFinishing) finishingSeedIds.add(s.id);
                 rawDemands.push({
                     ...s,
-                    valueScore: s.valueScore * gw,
-                    priorityWeight: s.priorityWeight * gw,
+                    valueScore: isReadyFinishing
+                        ? Math.max(s.valueScore * gw, READY_CAMPAIGN_FINISHING_SCORE * gw)
+                        : s.valueScore * gw,
+                    priorityWeight: isReadyFinishing
+                        ? Math.max(s.priorityWeight * gw, READY_CAMPAIGN_FINISHING_WEIGHT * gw)
+                        : s.priorityWeight * gw,
                 });
             }
         }
@@ -1141,7 +1201,7 @@ export class DemandEngine {
         rawDemands.push(...this.emitSkillDemands(snapshot));
         rawDemands.push(...this.emitCoinFundDemands(snapshot));
         if (opts.marketQuotes !== undefined) {
-            rawDemands.push(...this.emitSupplyChainDemands(snapshot, rawDemands, opts.marketQuotes));
+            rawDemands.push(...this.emitSupplyChainDemands(snapshot, rawDemands, opts.marketQuotes, finishingSeedIds));
         }
 
         const scored: GoalDemand[] = [];
