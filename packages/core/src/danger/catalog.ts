@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
-import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
+import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import type { Tile } from '../world-types';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');

@@ -284,8 +284,7 @@ async function run(directory:string){
    c.record('native-actual-cli',{oldPartialUnconfirmed:!!old?.receipt&&!old.receipt.events.some(e=>e.kind==='ended')});
   }
   const bindings=await runStockAndFinalizeGuards(ctx,{world,login,sealRequest,sealAck,authTrace},offline);
-  const checks=deriveChecks(cases);
-  const proofRevision=cachedReleaseFor(['scripts/session-check.ts',RECOVERY_SCRIPT],root);
+  const checks=deriveChecks(cases),proofRevision=cachedReleaseFor(['scripts/session-check.ts',RECOVERY_SCRIPT],root);
   const proof={ok:cases.every(c=>c.ok)&&Object.values(checks).every((c:any)=>c.ok)&&source===launchRevision()&&runnerSha256===hash(runner),
    level:'native-controller-recovery',at:Date.now(),runtimeRevision:proofRevision,runnerSha256,bindings,
    server:{host:HOST,relay:RELAY,loginPort:LOGIN_PORT,tickMs:150,takeoverWindowMs:TAKEOVER_WINDOW_MS,world:sha(JSON.stringify(worldConfig)),observer:hash(observer)},

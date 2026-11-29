@@ -1,4 +1,5 @@
-import {itemsById,loadDoors} from '../../knowledge/src/runtime-catalog';
+import { loadDoors } from '../../knowledge/src/catalog-doors';
+import { itemsById } from '../../knowledge/src/catalog-items';
 import type {Account,DoorBlock,Door} from './world-types';
 import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';

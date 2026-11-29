@@ -43,10 +43,6 @@ function checkCandidate(
 ): boolean {
     const check = exists === existsSync ? cachedExistsSync : exists;
     if (check(rel)) return true;
-    if (exists !== existsSync) {
-        const resolved = resolve(rel);
-        if (resolved !== rel && check(resolved)) return true;
-    }
     if (checkRepoRoot && !rel.startsWith('/') && !(rel.length >= 3 && rel.charCodeAt(1) === 58 && (rel.charCodeAt(2) === 92 || rel.charCodeAt(2) === 47))) {
         if (check(join(STOP_REPO_ROOT, rel))) return true;
     }

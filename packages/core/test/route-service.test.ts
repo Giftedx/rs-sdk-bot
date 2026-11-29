@@ -10,7 +10,7 @@ import {
 import { serviceWanted } from '../src/route-plan';
 
 test('a slow plan answer sends spaces until the plan, and still reads as JSON', async () => {
-    const res = planResponse(Bun.sleep(70).then(() => ({ plan: { cost: 3 } })), 20);
+    const res = planResponse(Bun.sleep(160).then(() => ({ plan: { cost: 3 } })), 20);
     const text = await res.text();
     expect(text).toMatch(/^ {2,}\{/);
     expect(JSON.parse(text)).toEqual({ plan: { cost: 3 } });

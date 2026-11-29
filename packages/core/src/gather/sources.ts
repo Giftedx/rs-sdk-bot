@@ -1,5 +1,5 @@
 // Static item, loc, NPC, mining, firemaking, use, combine and kill source tables for gathering.
-import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
+import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { wildernessLevel } from '../prayer-guard';
 
 export type Item = { id: number; count: number };

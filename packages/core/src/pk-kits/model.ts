@@ -1,6 +1,6 @@
 // Core PK kit types, content item/cost memoization, base skill presets, and shared gear/supply blocks.
 import { resolve } from 'node:path';
-import { itemsById } from '../../../knowledge/src/runtime-catalog';
+import { itemsById } from '../../../knowledge/src/catalog-items';
 import { objPackIds } from '../obj-pack';
 import { levelForXp, xpForLevel } from '../xp-curve';
 import type { FightOptions, Style } from '../pk-types';

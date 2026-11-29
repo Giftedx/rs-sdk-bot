@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { loadItems } from '../../../knowledge/src/runtime-catalog';
+import { loadItems } from '../../../knowledge/src/catalog-items';
 import type { ItemInfo, LootTables } from './valuation';
 
 // One set of tables for all sessions of a process.

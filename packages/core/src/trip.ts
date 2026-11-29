@@ -4,7 +4,7 @@
 // route after the bank uses.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { itemsByDebugname, itemsById } from '../../knowledge/src/runtime-catalog';
+import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
 import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';

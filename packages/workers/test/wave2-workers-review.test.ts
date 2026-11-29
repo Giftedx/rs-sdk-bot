@@ -716,7 +716,7 @@ describe('W-12: stop.ts directory/mtime cache & stop-all precedence', () => {
             writeFileSync(join(dir, '.practice', 'stop-all'), '');
             clearStopFileCache();
             expect(isStopFilePresent('WorkerTwo')).toBe(true);
-            expect(isStopFilePresent('WorkerTwo', [], p => p === join(process.cwd(), '.practice', 'stop-all'))).toBe(true);
+            expect(isStopFilePresent('WorkerTwo', [], p => p === '.practice/stop-all')).toBe(true);
         } finally {
             readdirSpy.mockRestore();
             process.chdir(prevCwd);
