@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795933452395-1",
+ "account": "meatntwoveg",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 1,
+ "claim": "9ccc9ebe-c54e-4703-b02d-ee28df2f6289",
+ "count": 0,
+ "ok": false,
+ "at": 1795933871353,
+ "detail": "trade claimed"
+}
