@@ -4,10 +4,21 @@ import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
+import {
+    KNIFE,
+    NORMAL_LOGS,
+    droppableSlotsWithProtectedLog,
+    dropSlotsBurst,
+    hasKnifeAndLogs,
+    knifeCut,
+    protectedLogSlot,
+    runWcKnifeCycle,
+} from './knife-reset';
 import { defaultApproach, defaultWalkTargetPersist, productionStopRequested } from './runtime';
 import { isStopFilePresent } from '../stop';
 import {
@@ -1567,7 +1578,10 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             }
         }
         await s.bot.depositItem(logRe, -1);
-        for (const item of s.sdk.getInventory()) {
+        const invAfterDeposit = s.sdk.getInventory();
+        const knifeKeepLog = resolveSetting(cfg, 'WC_KNIFE') !== '0' ? protectedLogSlot(invAfterDeposit, true) : undefined;
+        for (const item of invAfterDeposit) {
+            if (knifeKeepLog !== undefined && (item.id === KNIFE || item.slot === knifeKeepLog)) continue;
             if (!WC_KEEP_ITEM_RE.test(item.name)) {
                 await s.bot.depositItem(item.name, -1);
             }
@@ -1660,6 +1674,12 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         };
 
         let activeTree: { id: number; x: number; z: number } | undefined;
+        const knifeEnabled = resolveSetting(cfg, 'WC_KNIFE') !== '0';
+        const dropMode = resolveSetting(cfg, 'WC_DROP') === '1';
+        const buryEnabled = resolveSetting(cfg, 'WC_BURY') !== '0';
+        let lastWcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
+        let lastKnifeTreeKey = '';
+        let droppedLogs = 0;
         while (!over() && bankTrips < maxTrips) {
             const curLevels = readSkillLevels(s.sdk);
             if (crossedTierBoundary(toolLevels, curLevels, ['attack', 'woodcutting'], 'woodcutting-axe')) {
@@ -1668,13 +1688,25 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 await bank(true);
                 continue;
             }
-            const actual = banked + heldLogs();
+            const actual = banked + droppedLogs + heldLogs();
             if (actual > chops) progressTick = s.tick();
             chops = actual;
             const stallTicks = woodStallTicks(treeKind);
             if (s.tick() - progressTick > stallTicks) throw new Error(`no wood progress for ${stallTicks} ticks`);
+            const invForKnife = s.sdk.getInventory() ?? [];
+            const canDropLogs = dropMode && knifeEnabled && hasKnifeAndLogs(invForKnife) && typeof s.direct === 'function';
             if (heldLogs() >= bankAt || freeSpace() === 0) {
                 activeTree = undefined;
+                if (canDropLogs) {
+                    const dropSlots = droppableSlotsWithProtectedLog(invForKnife, i => logRe.test(i.name), true);
+                    if (dropSlots.length > 0) {
+                        droppedLogs += await dropSlotsBurst(a => s.direct(a), dropSlots, {
+                            step: () => waitTicks(s, 1),
+                            isStopped: over,
+                        });
+                        continue;
+                    }
+                }
                 await bank();
                 continue;
             }
@@ -1750,7 +1782,87 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 await waitTicks(s, 1);
                 continue;
             }
-            if (draynor) {
+            const invCur = s.sdk.getInventory() ?? [];
+            const useKnifeReset =
+                knifeEnabled &&
+                woodGroveArg !== 'native-processing' &&
+                typeof s.direct === 'function' &&
+                hasKnifeAndLogs(invCur) &&
+                !!knifeCut(invCur, componentId('skill_multi3:make1_a'));
+            if (useKnifeReset) {
+                const option = tree.optionsWithIndex.find(o => CHOP_DOWN_OP_RE.test(o.text) || CHOP_OP_RE.test(o.text));
+                if (!option) {
+                    activeTree = undefined;
+                    retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 15);
+                    await waitTicks(s, 1);
+                    continue;
+                }
+                const treeKey = `${tree.id}@${tree.x},${tree.z}`;
+                const dist = Math.abs(p.worldX - tree.x) + Math.abs(p.worldZ - tree.z);
+                if (dist !== 1) {
+                    lastKnifeTreeKey = '';
+                    activeTree = undefined;
+                    if (typeof s.sdk.sendInteractLoc === 'function') {
+                        const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
+                        if (!sent.success) {
+                            retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 15);
+                            await waitTicks(s, 1);
+                            continue;
+                        }
+                        await waitUntil(
+                            s,
+                            st => {
+                                if (over()) return true;
+                                const cur = st?.player;
+                                if (cur && Math.abs(cur.worldX - tree.x) + Math.abs(cur.worldZ - tree.z) === 1) return true;
+                                return !(st?.nearbyLocs ?? []).some((l: any) => l.id === tree.id && l.x === tree.x && l.z === tree.z);
+                            },
+                            { timeoutTicks: 15 },
+                        );
+                    } else {
+                        await s.direct({ type: 'walkTo', x: tree.x, z: tree.z, running: true, reason: 'SDK' });
+                        await waitTicks(s, 1);
+                    }
+                    continue;
+                }
+                const moved = treeKey !== lastKnifeTreeKey;
+                lastKnifeTreeKey = treeKey;
+                const curWcLv = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
+                const levelled = curWcLv > lastWcLevel;
+                lastWcLevel = curWcLv;
+                const xpBeforeCycle = s.sdk.getSkillXp('woodcutting') ?? 0;
+                const keepSlot = protectedLogSlot(invCur, true);
+                const dropSlot =
+                    dropMode || (local && freeSpace() <= 1)
+                        ? droppableSlotsWithProtectedLog(invCur, i => logRe.test(i.name), true).find(sl => sl !== keepSlot)
+                        : undefined;
+                const boneItem = buryEnabled && !levelled && !moved
+                    ? invCur.find(i => (i.optionsWithIndex ?? []).some(op => /^bury$/i.test(op.text)))
+                    : undefined;
+                const buryOp = boneItem?.optionsWithIndex?.find(op => /^bury$/i.test(op.text));
+                const cycleRes = await runWcKnifeCycle({
+                    inventory: invCur,
+                    tree: { x: tree.x, z: tree.z, locId: tree.id, optionIndex: option.opIndex },
+                    make1: componentId('skill_multi3:make1_a'),
+                    dropSlot,
+                    bury: boneItem && buryOp ? { slot: boneItem.slot, optionIndex: buryOp.opIndex } : undefined,
+                    levelled,
+                    moved,
+                    isDialogOpen: () => !!(s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen),
+                    send: async acts => {
+                        await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
+                    },
+                    waitTicks: ticks => waitTicks(s, ticks),
+                });
+                if (cycleRes.dropped) droppedLogs++;
+                const xpNow = s.sdk.getSkillXp('woodcutting') ?? 0;
+                if (xpNow > xpBeforeCycle || heldLogs() > before || cycleRes.dropped) {
+                    chops = banked + droppedLogs + heldLogs();
+                    progressTick = s.tick();
+                } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    await dismissModal();
+                }
+            } else if (draynor) {
                 const xp = s.sdk.getSkillXp('woodcutting') ?? 0;
                 const a = s.tick();
                 const option = tree.optionsWithIndex.find(o => CHOP_DOWN_OP_RE.test(o.text));
@@ -1900,19 +2012,92 @@ export async function runWcLoop(s: Session, callerStop: () => boolean = () => fa
     }
     let chops = 0;
     let stoppedEarly = false;
+    const knifeAllowed = process.env.WC_KNIFE !== '0';
+    let lastWcLv = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
+    let lastTreeKey = '';
+    const dropHeldLogs = async () => {
+        const curInv = s.sdk.getInventory() ?? [];
+        if (typeof s.direct === 'function') {
+            const slots = droppableSlotsWithProtectedLog(curInv, i => /logs/i.test(i.name ?? ''), knifeAllowed);
+            if (slots.length > 0) {
+                await dropSlotsBurst(a => s.direct(a), slots, { step: () => waitTicks(s, 1), isStopped });
+            }
+            return;
+        }
+        await s.bot.dropItem(/logs/i, 'all');
+    };
     for (let i = 0; i < 8; i++) {
         if (isStopped() || s.tick() - startTick >= cap) {
             stoppedEarly = true;
             break;
         }
-        const r = await s.bot.chopTree(/^tree$/i);
-        if (r.success) chops++;
-        else console.log(`chop ${i + 1} failed: ${r.message ?? ''}`);
+        const curInv = s.sdk.getInventory() ?? [];
+        const canKnife = knifeAllowed && typeof s.direct === 'function' && hasKnifeAndLogs(curInv);
+        const stNow = canKnife ? s.sdk.getState() : undefined;
+        const pNow = stNow?.player;
+        const tree = canKnife
+            ? (stNow?.nearbyLocs ?? [])
+                  .filter(l => /^tree$/i.test(l.name) && l.optionsWithIndex?.some(o => CHOP_DOWN_OP_RE.test(o.text) || CHOP_OP_RE.test(o.text)))
+                  .sort((a, b) => a.distance - b.distance)[0]
+            : undefined;
+        const treeOp = tree?.optionsWithIndex?.find(o => CHOP_DOWN_OP_RE.test(o.text) || CHOP_OP_RE.test(o.text));
+        if (canKnife && tree && treeOp && pNow) {
+            if (Math.abs(pNow.worldX - tree.x) + Math.abs(pNow.worldZ - tree.z) !== 1 && typeof s.sdk.sendInteractLoc === 'function') {
+                lastTreeKey = '';
+                await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, treeOp.opIndex);
+                await waitUntil(
+                    s,
+                    st => {
+                        if (isStopped()) return true;
+                        const cur = st?.player;
+                        return !!(cur && Math.abs(cur.worldX - tree.x) + Math.abs(cur.worldZ - tree.z) === 1);
+                    },
+                    { timeoutTicks: 10 },
+                );
+            }
+            const curInv2 = s.sdk.getInventory() ?? [];
+            const p2 = s.sdk.getState()?.player;
+            if (p2 && Math.abs(p2.worldX - tree.x) + Math.abs(p2.worldZ - tree.z) === 1 && hasKnifeAndLogs(curInv2)) {
+                const treeKey = `${tree.id}@${tree.x},${tree.z}`;
+                const moved = treeKey !== lastTreeKey;
+                lastTreeKey = treeKey;
+                const curLv = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
+                const levelled = curLv > lastWcLv;
+                lastWcLv = curLv;
+                const xpBefore = s.sdk.getSkillXp('Woodcutting') ?? 0;
+                const spare = droppableSlotsWithProtectedLog(curInv2, it => /logs/i.test(it.name ?? ''), true)[0];
+                const bone = !levelled && !moved ? curInv2.find(it => (it.optionsWithIndex ?? []).some(op => /^bury$/i.test(op.text))) : undefined;
+                const buryOp = bone?.optionsWithIndex?.find(op => /^bury$/i.test(op.text));
+                await runWcKnifeCycle({
+                    inventory: curInv2,
+                    tree: { x: tree.x, z: tree.z, locId: tree.id, optionIndex: treeOp.opIndex },
+                    make1: componentId('skill_multi3:make1_a'),
+                    dropSlot: spare,
+                    bury: bone && buryOp ? { slot: bone.slot, optionIndex: buryOp.opIndex } : undefined,
+                    levelled,
+                    moved,
+                    isDialogOpen: () => !!(s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen),
+                    send: async acts => {
+                        await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
+                    },
+                    waitTicks: ticks => waitTicks(s, ticks),
+                });
+                if ((s.sdk.getSkillXp('Woodcutting') ?? 0) > xpBefore || spare !== undefined) chops++;
+            } else {
+                const r = await s.bot.chopTree(/^tree$/i);
+                if (r.success) chops++;
+                else console.log(`chop ${i + 1} failed: ${r.message ?? ''}`);
+            }
+        } else {
+            const r = await s.bot.chopTree(/^tree$/i);
+            if (r.success) chops++;
+            else console.log(`chop ${i + 1} failed: ${r.message ?? ''}`);
+        }
         if (isStopped()) {
             stoppedEarly = true;
             break;
         }
-        await s.bot.dropItem(/logs/i, 'all');
+        await dropHeldLogs();
     }
     const xp1 = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const line = `RESULT chops=${chops} wcXpGained=${xp1 - xp0} seconds=${((Date.now() - t0) / 1000).toFixed(1)}`;

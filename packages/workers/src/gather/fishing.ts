@@ -20,8 +20,17 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { type PathDeps, type PathPoint, type PathTile, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
-import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
-import { type KnifeAction, knifeCut } from './knife-reset';
+import { type BotWorldState, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
+import {
+    KNIFE,
+    type KnifeAction,
+    NORMAL_LOGS,
+    USER_EVENT_CAP,
+    dropSlotsBurst,
+    hasKnifeAndLogs,
+    knifeCut,
+    protectedLogSlot,
+} from './knife-reset';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 
 const ROOT = resolve(import.meta.dir, '../../../..');
@@ -353,8 +362,14 @@ async function knifeFishing(
         let s = state();
         if (d.tick() - progress >= o.progressTicks) throw Error('fishing no progress');
         if (profile.bait && stateItemCount(s, profile.bait) < 1) throw Error('fishing bait exhausted');
-        const drop = k.drop ? s.inventory.find(i => outputs.has(i.id)) : undefined;
-        if (!drop && 28 - s.inventory.length < freeRequired) throw Error('fishing pack capacity before next native roll');
+        const keepLog = protectedLogSlot(s.inventory, true);
+        const dropLimit = reset === 'same' ? 1 : USER_EVENT_CAP - 1;
+        const dropItems = k.drop
+            ? s.inventory
+                  .filter(i => outputs.has(i.id) && i.id !== KNIFE && i.slot !== keepLog)
+                  .slice(0, dropLimit)
+            : [];
+        if (dropItems.length === 0 && 28 - s.inventory.length < freeRequired) throw Error('fishing pack capacity before next native roll');
         const spot = pickFishSpot(s, o.method, 15);
         if (!spot) {
             if (d.search) {
@@ -381,8 +396,8 @@ async function knifeFishing(
         }
         const cut = knifeCut(s.inventory, k.make1);
         if (!cut) throw Error('knife fishing needs a knife and logs');
-        const drops: FishAction[] = drop ? [{ type: 'dropItem', slot: drop.slot }] : [];
-        const n = drop && products.includes(drop.id) ? 1 : 0;
+        const drops: FishAction[] = dropItems.map(i => ({ type: 'dropItem', slot: i.slot }));
+        const n = dropItems.filter(i => products.includes(i.id)).length;
         const click: FishAction = { type: 'interactNpc', npcIndex: spot.index, optionIndex: profile.op };
         cycles++;
         const lv = s.skills.find(sk => sk.name === 'Fishing')?.baseLevel ?? 0;
@@ -399,13 +414,16 @@ async function knifeFishing(
             observe(0);
             await d.step();
         } else {
-            await send(cut);
+            // If a modal is already open before T (e.g., from stand() or a delayed engine queue), close it in T with cut (3 <= 5 inputs).
+            await send(s.dialog?.isOpen ? [close, ...cut] : cut);
             await d.step();
             observe(0);
             await send([...drops, close]);
             await d.step();
             s = observe(n);
-            if (s.nearbyNpcs.some(m => m.index === spot.index && m.x === spot.x && m.z === spot.z)) await send([click]);
+            if (s.nearbyNpcs.some(m => m.index === spot.index && m.x === spot.x && m.z === spot.z)) {
+                await send(s.dialog?.isOpen ? [close, click] : [click]);
+            }
             await d.step();
         }
         const e = observe(0);
@@ -448,7 +466,7 @@ export function createFishingDriver(s: Session, stopped: () => boolean): FishDri
         step: () => waitTicks(s, 1),
         closeDialog: () => s.direct({ type: 'closeModal', reason: 'SDK' }),
         send: async acts => {
-            for (const a of acts) await s.direct({ ...a, reason: 'SDK' });
+            await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
         },
         stand: async (spot: NearbyNpc) => {
             const p = s.sdk.getState()?.player;
@@ -1865,25 +1883,34 @@ export async function dropVillageOutput(s: Session, ids: readonly number[], maxi
     let slots = 0;
     while (slots < maximum) {
         if (stop()) throw Error('village drop stopped');
-        const row = s.sdk.getInventory().find(i => ids.includes(i.id));
-        if (!row) break;
+        const invNow = s.sdk.getInventory();
+        const keepLog = protectedLogSlot(invNow, true);
+        const batch = invNow
+            .filter(i => ids.includes(i.id) && i.id !== KNIFE && i.slot !== keepLog)
+            .slice(0, Math.min(USER_EVENT_CAP, maximum - slots));
+        if (batch.length === 0) break;
         const before = villagePack(s);
-        const id = row.id;
-        const count = row.count;
-        const slot = row.slot;
-        if (!Number.isSafeInteger(row.count) || row.count < 1 || row.optionsWithIndex.some(v => v.opIndex === 5 && !/^drop$/i.test(v.text))) {
-            throw Error('village fresh native drop unknown');
+        const tickDelta: Record<number, number> = {};
+        const entries: { id: number; count: number; slot: number }[] = [];
+        for (const row of batch) {
+            if (!Number.isSafeInteger(row.count) || row.count < 1 || row.optionsWithIndex.some(v => v.opIndex === 5 && !/^drop$/i.test(v.text))) {
+                throw Error('village fresh native drop unknown');
+            }
+            entries.push({ id: row.id, count: row.count, slot: row.slot });
+            tickDelta[row.id] = (tickDelta[row.id] ?? 0) - row.count;
         }
-        await s.direct({ type: 'dropItem', slot, reason: 'finite village owned catch output' });
+        await Promise.all(entries.map(row => s.direct({ type: 'dropItem', slot: row.slot, reason: 'finite village owned catch output' })));
         if (
-            !(await waitUntil(s, () => stop() || villagePackEffect(before, villagePack(s), { [id]: -count }), { timeoutTicks: 8 })) ||
+            !(await waitUntil(s, () => stop() || villagePackEffect(before, villagePack(s), tickDelta), { timeoutTicks: 8 })) ||
             stop() ||
-            !villagePackEffect(before, villagePack(s), { [id]: -count })
+            !villagePackEffect(before, villagePack(s), tickDelta)
         ) {
             throw Error('village drop effect unresolved');
         }
-        dropped[id] = (dropped[id] ?? 0) + count;
-        slots++;
+        for (const row of entries) {
+            dropped[row.id] = (dropped[row.id] ?? 0) + row.count;
+            slots++;
+        }
     }
     if (
         s.sdk.getInventory().some(i => ids.includes(i.id)) ||
@@ -3699,6 +3726,13 @@ export async function runBankedKarambwanFishing(
                 break;
             }
             const remainingTicks = Math.max(1, cap - used());
+            const fishKnifeOn = resolveSetting(cfg, 'FISH_KNIFE') !== '0';
+            const autoKarambwanjiKnife =
+                fishKnifeOn &&
+                FISH_KNIFE_RESET[method] !== null &&
+                hasKnifeAndLogs(inv())
+                    ? { make1: componentId('skill_multi3:make1_a'), drop: false }
+                    : undefined;
             try {
                 await runStagedFishing(createFishingDriver(s, over), {
                     method,
@@ -3707,6 +3741,7 @@ export async function runBankedKarambwanFishing(
                     maxAttempts: Math.max(40, tripAmount * 4),
                     progressTicks,
                     xpRate,
+                    knife: autoKarambwanjiKnife,
                 });
             } catch (fishErr) {
                 // Karambwan casts can miss and consume bait, and karambwanji packs can fill with shrimp/karambwanji; bank what was caught.
@@ -3720,9 +3755,12 @@ export async function runBankedKarambwanFishing(
             await travel(bankSpot, 'bank');
             await openBank();
             const beforeBank = held(primaryId);
+            const keepLogSlot = fishKnifeOn ? protectedLogSlot(inv(), true) : undefined;
             for (const id of new Set(inv().map(i => i.id))) {
                 if (method === 'karambwanji' && id === 303) continue;
                 if (method === 'karambwan' && (id === 3157 || id === 3159)) continue;
+                if (fishKnifeOn && id === KNIFE) continue;
+                if (keepLogSlot !== undefined && id === NORMAL_LOGS) continue;
                 const item = inv().find(i => i.id === id);
                 if (item) await depositObserved(s, item);
             }
@@ -3809,10 +3847,13 @@ export async function runFishingSession(s: Session, cfg: NormalizedGatherConfig,
             const start = s.tick();
             const entry = s.sdk.getState();
             const entryHp = entry ? fishingStateHp(entry) : 0;
-            const knife =
-                resolveSetting(cfg, 'FISH_KNIFE') === '1'
-                    ? { make1: componentId('skill_multi3:make1_a'), drop: resolveSetting(cfg, 'FISH_DROP') === '1' }
-                    : undefined;
+            const invInit = entry?.inventory ?? s.sdk.getInventory() ?? [];
+            const fishKnifeSetting = resolveSetting(cfg, 'FISH_KNIFE');
+            const fishDropSetting = resolveSetting(cfg, 'FISH_DROP');
+            const hasReset = rawMethod in FISH_KNIFE_RESET && !!FISH_KNIFE_RESET[rawMethod as FishMethod];
+            const useKnife = fishKnifeSetting !== '0' && hasReset && (fishKnifeSetting === '1' || hasKnifeAndLogs(invInit));
+            const autoDrop = fishDropSetting === '1' || (fishKnifeSetting !== '1' && fishDropSetting !== '0' && amount > Math.max(1, 28 - invInit.length));
+            const knife = useKnife ? { make1: componentId('skill_multi3:make1_a'), drop: autoDrop } : undefined;
             const catches: { tick: number; xp: number }[] = [];
             let seen = entry ? fishingStateXp(entry) : 0;
             const offRate = s.onTick(() => {

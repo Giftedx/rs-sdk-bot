@@ -1,17 +1,80 @@
-// 3-tick knife reset shared by gathering loops.
+// 3-tick knife reset and 5-per-tick drop burst helpers shared by gathering loops.
 // Cut logs sets %action_delay = clock + 2 when older than clock and queues a 2-tick weak action
 // (cut_logs.rs2). OpLoc/OpNpc/OpHeld clear that pending cut before execution while keeping %action_delay.
 export const KNIFE = 946;
 export const NORMAL_LOGS = 1511;
+export const USER_EVENT_CAP = 5;
 
 export type KnifeAction =
-    | { type: 'useItemOnItem'; sourceSlot: number; targetSlot: number }
-    | { type: 'clickComponent'; componentId: number }
-    | { type: 'closeModal' };
+    | { type: 'useItemOnItem'; sourceSlot: number; targetSlot: number; reason?: string }
+    | { type: 'clickComponent'; componentId: number; reason?: string }
+    | { type: 'closeModal'; reason?: string }
+    | { type: 'dropItem'; slot: number; reason?: string }
+    | { type: 'interactLoc'; x: number; z: number; locId: number; optionIndex: number; reason?: string }
+    | { type: 'useInventoryItem'; slot: number; optionIndex: number; reason?: string };
+
+export interface InvSlotItem {
+    id: number;
+    slot: number;
+    name?: string;
+}
 
 /** Compute updated `%action_delay` after queuing a knife cut in `tick`. */
 export function knifeDelay(delay: number, tick: number): number {
     return delay < tick ? tick + 2 : delay;
+}
+
+/** True when inventory holds at least one knife and one protected normal log. */
+export function hasKnifeAndLogs(inventory: readonly { id: number }[]): boolean {
+    return inventory.some(i => i.id === KNIFE) && inventory.some(i => i.id === NORMAL_LOGS);
+}
+
+/** Return the protected normal-log slot to keep when a knife is held. */
+export function protectedLogSlot(inventory: readonly { id: number; slot: number }[], protect = true): number | undefined {
+    if (!protect || !inventory.some(i => i.id === KNIFE)) return undefined;
+    return inventory.find(i => i.id === NORMAL_LOGS)?.slot;
+}
+
+/** Return droppable slots matching `shouldDrop`, preserving knife and one protected normal log. */
+export function droppableSlotsWithProtectedLog<T extends { id: number; slot: number }>(
+    inventory: readonly T[],
+    shouldDrop: (item: T) => boolean,
+    protectNormalLog?: boolean,
+): number[] {
+    const keepLogSlot = protectedLogSlot(inventory, protectNormalLog ?? true);
+    const slots: number[] = [];
+    for (const item of inventory) {
+        if (item.id === KNIFE) continue;
+        if (keepLogSlot !== undefined && item.slot === keepLogSlot) continue;
+        if (shouldDrop(item)) slots.push(item.slot);
+    }
+    return slots;
+}
+
+/** Send up to 5 `dropItem` packets per tick (within server USER_EVENT limit). */
+export async function dropSlotsBurst(
+    direct: (action: { type: 'dropItem'; slot: number; reason: string }) => Promise<unknown>,
+    slots: readonly number[],
+    options: {
+        perTick?: number;
+        step?: () => Promise<void>;
+        isStopped?: () => boolean;
+        reason?: string;
+    } = {},
+): Promise<number> {
+    if (slots.length === 0) return 0;
+    const perTick = Math.max(1, Math.min(USER_EVENT_CAP, Math.trunc(options.perTick ?? USER_EVENT_CAP)));
+    const reason = options.reason ?? 'SDK';
+    let dropped = 0;
+    for (let i = 0; i < slots.length; i += perTick) {
+        if (options.isStopped?.()) break;
+        const batch = slots.slice(i, i + perTick);
+        await Promise.all(batch.map(slot => direct({ type: 'dropItem', slot, reason })));
+        dropped += batch.length;
+        if (!options.step || i + perTick >= slots.length) break;
+        await options.step();
+    }
+    return dropped;
 }
 
 /** Build the knife-on-logs + Make 1 action pair, or undefined when knife or normal logs are missing. */
@@ -26,4 +89,72 @@ export function knifeCut(
         { type: 'useItemOnItem', sourceSlot: knife, targetSlot: log },
         { type: 'clickComponent', componentId: make1 },
     ];
+}
+
+export interface WcKnifeCycleParams {
+    inventory: readonly InvSlotItem[];
+    tree: { x: number; z: number; locId: number; optionIndex: number };
+    make1: number;
+    dropSlot?: number;
+    bury?: { slot: number; optionIndex: number };
+    levelled?: boolean;
+    moved?: boolean;
+    isDialogOpen: () => boolean;
+    send: (actions: KnifeAction[]) => Promise<void>;
+    waitTicks: (ticks: number) => Promise<void>;
+}
+
+/**
+ * Execute one 3-tick woodcutting knife-reset cycle with T+1 `closeModal` level-up protection
+ * and optional bone burying in the knife tick (skipped on move or level-up ticks).
+ */
+export async function runWcKnifeCycle(p: WcKnifeCycleParams): Promise<{
+    mode: 'bury' | 'standard';
+    dropped: boolean;
+    modalClosed: boolean;
+}> {
+    const cut = knifeCut(p.inventory, p.make1);
+    if (!cut) throw Error('wc knife reset needs knife and normal logs');
+    const keepLog = protectedLogSlot(p.inventory, true);
+    const safeDropSlot =
+        p.dropSlot !== undefined &&
+        p.dropSlot !== keepLog &&
+        p.inventory.find(i => i.slot === p.dropSlot)?.id !== KNIFE
+            ? p.dropSlot
+            : undefined;
+    const prefix: KnifeAction[] = safeDropSlot !== undefined ? [{ type: 'dropItem', slot: safeDropSlot }] : [];
+    // Bury runs in the knife tick only when steady (not moved and not just levelled) so its delay does not hold a level-up modal into T+2.
+    if (p.bury && !p.moved && !p.levelled) {
+        await p.send([...prefix, ...cut, { type: 'useInventoryItem', slot: p.bury.slot, optionIndex: p.bury.optionIndex }]);
+        await p.waitTicks(2);
+        let modalClosed = false;
+        const interact: KnifeAction = {
+            type: 'interactLoc',
+            x: p.tree.x,
+            z: p.tree.z,
+            locId: p.tree.locId,
+            optionIndex: p.tree.optionIndex,
+        };
+        if (p.isDialogOpen()) {
+            await p.send([{ type: 'closeModal' }, interact]);
+            modalClosed = true;
+        } else {
+            await p.send([interact]);
+        }
+        await p.waitTicks(1);
+        return { mode: 'bury', dropped: safeDropSlot !== undefined, modalClosed };
+    }
+    await p.send([
+        ...prefix,
+        ...cut,
+        { type: 'interactLoc', x: p.tree.x, z: p.tree.z, locId: p.tree.locId, optionIndex: p.tree.optionIndex },
+    ]);
+    await p.waitTicks(1);
+    let modalClosed = false;
+    if (p.isDialogOpen() || p.levelled) {
+        await p.send([{ type: 'closeModal' }]);
+        modalClosed = true;
+    }
+    await p.waitTicks(2);
+    return { mode: 'standard', dropped: safeDropSlot !== undefined, modalClosed };
 }

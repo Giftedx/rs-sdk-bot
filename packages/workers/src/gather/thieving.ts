@@ -3,7 +3,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { accountOf, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
+import {
+    depositBatchFast,
+    ensureBankOpen,
+    validateBankRouteJob,
+    withdrawBatchFast,
+    type BankProfile,
+    type BankRouteJob,
+} from '../../../core/src/bank-trip';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -16,6 +23,7 @@ import { ownedAccounts } from '../../../core/src/tradeguard';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { parseConfigs } from '../../../knowledge/src/config';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
+import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { defaultWalkTargetPersist, productionStopRequested, watchProductionLife } from './runtime';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
@@ -271,6 +279,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             }
             const b = read();
             const c = cursor();
+            const sendTick = s.tick();
             attempts++;
             if (!(await s.sdk.sendInteractNpc(npc.index, 3)).success) throw Error('pickpocket dispatch refused');
             const event = () => {
@@ -281,26 +290,35 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             };
             await wait(() => event() !== 'none', 12);
             const e = event();
-            if (e === 'failure') await wait(() => hp() === b.hp - p.damage, 5);
-            else if (e === 'success') await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
+            let stunDamageTick = sendTick;
+            if (e === 'failure') {
+                await wait(() => hp() === b.hp - p.damage, 5);
+                stunDamageTick = s.tick();
+            } else if (e === 'success') {
+                await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
+            }
             const effect = pocketEffect(p, b, read(), e, o.xpRate);
+            const waitExactTick = async (targetTick: number) => {
+                const rem = targetTick - s.tick();
+                if (rem > 0) await wait(() => over() || s.tick() >= targetTick, rem);
+            };
             if (effect === 'success') {
                 successes++;
                 noProgress = 0;
-                await rest(2);
+                await waitExactTick(sendTick + 2);
             } else if (effect === 'failure') {
                 failures++;
                 if (++noProgress >= o.maxNoProgress) {
                     stop = 'no useful progress';
                     break;
                 }
-                await rest(p.stunTicks + 2);
+                await waitExactTick(stunDamageTick + p.stunTicks);
             } else if (effect === 'none') {
                 if (++noProgress >= Math.min(3, o.maxNoProgress)) {
                     stop = 'no effect';
                     break;
                 }
-                await rest(2);
+                await waitExactTick(sendTick + 2);
             } else {
                 throw Error('pickpocket XP/loot/stun/health receipt mismatch');
             }
@@ -669,10 +687,14 @@ export async function runPickpocketTrips(
                     verifiedSuccesses += r.successes;
                     verifiedFailures += r.failures;
                     made += r.successes;
-                    const settleAt = at + (r.failures ? p.stunTicks + 2 : 2);
-                    while (s.tick() < settleAt) {
-                        if (cleanupStop()) throw Error('pickpocket native stun/action settlement stopped');
-                        await waitTicks(s, 1);
+                    const damageTick = state()?.player?.combat.lastDamageTick;
+                    const failSettleAt = damageTick !== undefined && damageTick >= at ? damageTick + p.stunTicks : at + 3 + p.stunTicks;
+                    const settleAt = r.failures ? failSettleAt : at + 2;
+                    if (s.tick() < settleAt) {
+                        await waitUntil(s, () => cleanupStop() || s.tick() >= settleAt, {
+                            timeoutTicks: Math.max(1, settleAt - s.tick()),
+                        });
+                        if (cleanupStop() && s.tick() < settleAt) throw Error('pickpocket native stun/action settlement stopped');
                     }
                     if (r.failures) {
                         if (state()?.player?.combat.targetType !== 'none' || state()?.nearbyPlayers.length !== 0) {
@@ -2011,6 +2033,220 @@ class GoldfarmEnd extends Error {
     }
 }
 
+const STUN_BONE_IDS = new Set([526, 528, 530, 532, 534, 536]);
+const STUN_RUNE_IDS = new Set([554, 555, 556, 557, 561, 564]);
+const STUN_STAFF_RUNE: Readonly<Record<number, readonly number[]>> = {
+    554: [1387, 1393, 1401],
+    555: [1383, 1395, 1403],
+    556: [1381, 1397, 1405],
+    557: [1385, 1399, 1407],
+};
+const STUN_ENCHANT_OUTPUT_IDS = new Set([1704, 1712, 1725, 1727, 1729, 1731, 2550, 2552, 2568, 2570, 2572]);
+const STUN_ARROWTIP_LEVELS: readonly { id: number; level: number }[] = [
+    { id: 39, level: 1 },
+    { id: 40, level: 15 },
+    { id: 41, level: 30 },
+    { id: 42, level: 45 },
+    { id: 43, level: 60 },
+    { id: 44, level: 75 },
+];
+const STUN_DARTTIP_LEVELS: readonly { id: number; level: number }[] = [
+    { id: 819, level: 1 },
+    { id: 820, level: 22 },
+    { id: 821, level: 37 },
+    { id: 822, level: 52 },
+    { id: 823, level: 67 },
+    { id: 824, level: 81 },
+];
+const STUN_FLETCH_OUTPUT_IDS = new Set([806, 807, 808, 809, 810, 811, 882, 884, 886, 888, 890, 892]);
+
+export const STUN_ENCHANT_SPECS: Readonly<
+    Record<number, { level: number; spell: number; runes: readonly { id: number; count: number }[] }>
+> = {
+    1637: { level: 7, spell: Spells.ENCHANT_LVL1, runes: [{ id: 564, count: 1 }, { id: 555, count: 1 }] },
+    1656: { level: 7, spell: Spells.ENCHANT_LVL1, runes: [{ id: 564, count: 1 }, { id: 555, count: 1 }] },
+    1694: { level: 7, spell: Spells.ENCHANT_LVL1, runes: [{ id: 564, count: 1 }, { id: 555, count: 1 }] },
+    1639: { level: 27, spell: Spells.ENCHANT_LVL2, runes: [{ id: 564, count: 1 }, { id: 556, count: 3 }] },
+    1696: { level: 27, spell: Spells.ENCHANT_LVL2, runes: [{ id: 564, count: 1 }, { id: 556, count: 3 }] },
+    1641: { level: 49, spell: Spells.ENCHANT_LVL3, runes: [{ id: 564, count: 1 }, { id: 554, count: 5 }] },
+    1698: { level: 49, spell: Spells.ENCHANT_LVL3, runes: [{ id: 564, count: 1 }, { id: 554, count: 5 }] },
+    1643: { level: 57, spell: Spells.ENCHANT_LVL4, runes: [{ id: 564, count: 1 }, { id: 557, count: 10 }] },
+    1700: { level: 57, spell: Spells.ENCHANT_LVL4, runes: [{ id: 564, count: 1 }, { id: 557, count: 10 }] },
+    1645: { level: 68, spell: Spells.ENCHANT_LVL5, runes: [{ id: 564, count: 1 }, { id: 557, count: 15 }, { id: 555, count: 15 }] },
+    1702: { level: 68, spell: Spells.ENCHANT_LVL5, runes: [{ id: 564, count: 1 }, { id: 557, count: 15 }, { id: 555, count: 15 }] },
+};
+
+export function parseThievingAlchIds(cfg: NormalizedGatherConfig): ReadonlySet<number> {
+    const out = new Set<number>();
+    const rawIds = resolveSetting(cfg, 'THIEVING_ALCH_IDS');
+    if (rawIds) {
+        for (const tok of rawIds.split(',')) {
+            const n = Number(tok.trim());
+            if (Number.isSafeInteger(n) && n > 0) out.add(n);
+        }
+    }
+    const rawItem = resolveSetting(cfg, 'THIEVING_ALCH_ITEM') ?? resolveSetting(cfg, 'ALCH_ITEM');
+    if (rawItem) {
+        for (const tok of rawItem.split(',')) {
+            const s = tok.trim();
+            if (!s) continue;
+            if (/^\d+$/.test(s)) {
+                out.add(Number(s));
+            } else {
+                const id = objIdByDebugName(s);
+                if (id !== undefined) out.add(id);
+            }
+        }
+    }
+    return out;
+}
+
+export function isStunMultiplexSupply(
+    item: { id: number; name?: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+    extraAlchIds: ReadonlySet<number> = new Set(),
+): boolean {
+    if (STUN_BONE_IDS.has(item.id) || item.optionsWithIndex?.some(op => /^bury$/i.test(op.text))) return true;
+    if (STUN_RUNE_IDS.has(item.id)) return true;
+    if (item.id === 52 || item.id === 53 || item.id === 314) return true;
+    if (STUN_ARROWTIP_LEVELS.some(t => t.id === item.id) || STUN_DARTTIP_LEVELS.some(t => t.id === item.id)) return true;
+    if (STUN_FLETCH_OUTPUT_IDS.has(item.id)) return true;
+    if (item.id in STUN_ENCHANT_SPECS || STUN_ENCHANT_OUTPUT_IDS.has(item.id)) return true;
+    if (extraAlchIds.has(item.id)) return true;
+    return false;
+}
+
+function hasRunesOrStaff(
+    inv: readonly { id: number; count: number }[],
+    eq: readonly { id: number }[],
+    reqs: readonly { id: number; count: number }[],
+): boolean {
+    for (const r of reqs) {
+        const staves = STUN_STAFF_RUNE[r.id];
+        if (staves && eq.some(e => staves.includes(e.id))) continue;
+        const held = inv.filter(i => i.id === r.id).reduce((sum, i) => sum + i.count, 0);
+        if (held < r.count) return false;
+    }
+    return true;
+}
+
+export function toInstantBankWithdrawRequests(id: number, want: number, bankCount: number): { id: number; amount: number }[] {
+    let rem = Math.min(want, bankCount);
+    if (rem <= 0) return [];
+    if (rem >= bankCount) return [{ id, amount: -1 }];
+    const reqs: { id: number; amount: number }[] = [];
+    while (rem >= 10) {
+        reqs.push({ id, amount: 10 });
+        rem -= 10;
+    }
+    while (rem >= 5) {
+        reqs.push({ id, amount: 5 });
+        rem -= 5;
+    }
+    while (rem >= 1) {
+        reqs.push({ id, amount: 1 });
+        rem -= 1;
+    }
+    return reqs;
+}
+
+export async function runStunMultiplexAction(
+    s: Session,
+    opts: {
+        stunUntil: number;
+        hp: () => number;
+        eatAt: () => number;
+        hasFood: () => boolean;
+        eat: () => Promise<unknown>;
+        extraAlchIds: ReadonlySet<number>;
+        stop: () => boolean;
+    },
+): Promise<'eat' | 'alch' | 'enchant' | 'bury' | 'fletch' | 'modal' | 'none'> {
+    const remaining = opts.stunUntil - s.tick();
+    if (remaining <= 0 || opts.stop()) return 'none';
+    const st = s.sdk.getState();
+    if (st?.dialog?.isOpen || st?.modalOpen) {
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        await waitUntil(s, () => opts.stop() || s.tick() >= opts.stunUntil || (!s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.modalOpen), {
+            timeoutTicks: 1,
+        });
+        return 'modal';
+    }
+    if (opts.hasFood() && opts.hp() <= opts.eatAt()) {
+        await opts.eat();
+        return 'eat';
+    }
+    if (typeof s.direct !== 'function') return 'none';
+    const inv = s.sdk.getInventory() ?? [];
+    const eq = s.sdk.getEquipment?.() ?? [];
+    const magic = s.sdk.getSkill('Magic')?.level ?? s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+    // highlvl_alchemy sets p_delay(3) (4 ticks), so only cast when >= 4 stun ticks remain.
+    if (remaining >= 4 && opts.extraAlchIds.size > 0 && magic >= 55 && hasRunesOrStaff(inv, eq, [{ id: 561, count: 1 }, { id: 554, count: 5 }])) {
+        const target = inv.find(i => opts.extraAlchIds.has(i.id));
+        if (target) {
+            await s.direct({ type: 'spellOnItem', slot: target.slot, spellComponent: Spells.HIGH_ALCHEMY, reason: 'SDK' });
+            const ticks = Math.min(4, Math.max(1, opts.stunUntil - s.tick()));
+            await waitTicks(s, ticks);
+            return 'alch';
+        }
+    }
+    // enchant sets p_delay(1) (2 ticks), so only cast when >= 2 stun ticks remain.
+    if (remaining >= 2) {
+        for (const item of inv) {
+            const spec = STUN_ENCHANT_SPECS[item.id];
+            if (spec && magic >= spec.level && hasRunesOrStaff(inv, eq, spec.runes)) {
+                await s.direct({ type: 'spellOnItem', slot: item.slot, spellComponent: spec.spell, reason: 'SDK' });
+                const ticks = Math.min(2, Math.max(1, opts.stunUntil - s.tick()));
+                await waitTicks(s, ticks);
+                return 'enchant';
+            }
+        }
+    }
+    // Bury uses 2 ticks (p_delay(0)); guard with remaining >= 2 so pickpocketing never misses a tick.
+    if (remaining >= 2) {
+        const bone = inv.find(i => STUN_BONE_IDS.has(i.id) || i.optionsWithIndex?.some(op => /^bury$/i.test(op.text)));
+        if (bone) {
+            const opIdx = bone.optionsWithIndex?.find(op => /^bury$/i.test(op.text))?.opIndex ?? 1;
+            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: opIdx, reason: 'SDK' });
+            const ticks = Math.min(2, Math.max(1, opts.stunUntil - s.tick()));
+            await waitTicks(s, ticks);
+            return 'bury';
+        }
+    }
+    // Zero-delay arrows, headless arrows, and darts execute immediately in 1 tick with no p_delay.
+    const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
+    const headless = inv.find(i => i.id === 53);
+    if (headless) {
+        const tip = inv.find(i => {
+            const spec = STUN_ARROWTIP_LEVELS.find(t => t.id === i.id);
+            return spec && fletch >= spec.level;
+        });
+        if (tip) {
+            await s.direct({ type: 'useItemOnItem', sourceSlot: headless.slot, targetSlot: tip.slot, reason: 'SDK' });
+            await waitTicks(s, 1);
+            return 'fletch';
+        }
+    }
+    const feather = inv.find(i => i.id === 314);
+    if (feather) {
+        const shaft = inv.find(i => i.id === 52);
+        if (shaft) {
+            await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: shaft.slot, reason: 'SDK' });
+            await waitTicks(s, 1);
+            return 'fletch';
+        }
+        const dartTip = inv.find(i => {
+            const spec = STUN_DARTTIP_LEVELS.find(t => t.id === i.id);
+            return spec && fletch >= spec.level;
+        });
+        if (dartTip) {
+            await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: dartTip.slot, reason: 'SDK' });
+            await waitTicks(s, 1);
+            return 'fletch';
+        }
+    }
+    return 'none';
+}
+
 export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
     const spotArg = cfg.spot ?? resolveSetting(cfg, 'KNIGHT_SPOT') ?? '';
     const spotMatch = spotArg.match(/^(\d+),(\d+)$/);
@@ -2198,45 +2434,92 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         walkTicks += s.tick() - w0;
     };
 
+    const stunMuxEnabled = resolveSetting(cfg, 'THIEVING_STUN_MUX') !== '0';
+    const stunAlchIds = parseThievingAlchIds(cfg);
     const refill = async () => {
         bankTrips++;
         await walk(BANK_SPOT, 2);
         const b0 = s.tick();
         try {
-            const o = await s.bot.openBank();
-            if (!o.success) {
-                lastFail = `bank:${o.message}`;
+            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+            const fastBank = typeof s.direct === 'function';
+            let opened = false;
+            if (fastBank) {
+                const res = await ensureBankOpen(s as any);
+                opened = res.ok;
+                if (!opened) lastFail = `bank:${res.message ?? 'open failed'}`;
+            } else {
+                const o = await s.bot.openBank();
+                opened = o.success;
+                if (!opened) lastFail = `bank:${o.message}`;
+            }
+            if (!opened) {
                 if (++bankFails >= 3) bankEmpty = true;
                 return;
             }
             const c = coins();
-            if (c > 0) {
-                const d = await s.bot.depositItem(COINS_RE, -1);
-                if (d.success) banked += d.amountDeposited ?? c;
-                else lastFail = `deposit coins:${d.message}`;
-            }
-            for (const n of notes()) {
-                const d = await s.bot.depositItem(n, -1);
-                if (!d.success) lastFail = `deposit notes:${d.message}`;
+            const noteItems = notes();
+            if (fastBank) {
+                const depReqs: { id: number; amount?: number }[] = [];
+                const coinItem = c > 0 ? inv().find(i => COINS_RE.test(i.name)) : undefined;
+                if (coinItem) depReqs.push({ id: coinItem.id, amount: -1 });
+                for (const id of new Set(noteItems.map(n => n.id as number))) depReqs.push({ id, amount: -1 });
+                if (depReqs.length > 0) {
+                    const beforeCoins = coins();
+                    await depositBatchFast(s as any, depReqs, waitBank);
+                    banked += Math.max(0, beforeCoins - coins());
+                }
+            } else {
+                if (c > 0) {
+                    const d = await s.bot.depositItem(COINS_RE, -1);
+                    if (d.success) banked += d.amountDeposited ?? c;
+                    else lastFail = `deposit coins:${d.message}`;
+                }
+                for (const n of noteItems) {
+                    const d = await s.bot.depositItem(n, -1);
+                    if (!d.success) lastFail = `deposit notes:${d.message}`;
+                }
             }
             if (28 - inv().length - KEEP_FREE <= 0) {
-                await depositPack(s, i => /^coins$/i.test(i.name) || FOOD_ORDER.some(re => re.test(i.name)));
+                await depositPack(
+                    s,
+                    i => /^coins$/i.test(i.name) || FOOD_ORDER.some(re => re.test(i.name)) || (stunMuxEnabled && isStunMultiplexSupply(i, stunAlchIds)),
+                );
             }
             const food0 = inv().length;
-            for (const re of BANK_FOOD_PATTERNS) {
-                const inBank = s.sdk.findBankItem(re);
-                const room = 28 - inv().length - KEEP_FREE;
-                if (!inBank || inBank.count <= 0 || room <= 0) continue;
-                const w = await s.bot.withdrawItem(inBank, Math.min(room, inBank.count));
-                if (!w.success) lastFail = `withdraw:${w.message}`;
+            if (fastBank) {
+                let remRoom = Math.max(0, 28 - inv().length - KEEP_FREE);
+                const wReqs: { id: number; amount: number }[] = [];
+                for (const re of BANK_FOOD_PATTERNS) {
+                    const inBank = s.sdk.findBankItem(re);
+                    if (!inBank || inBank.count <= 0 || remRoom <= 0) continue;
+                    const want = Math.min(remRoom, inBank.count);
+                    wReqs.push(...toInstantBankWithdrawRequests(inBank.id, want, inBank.count));
+                    remRoom -= want;
+                }
+                if (wReqs.length > 0) await withdrawBatchFast(s as any, wReqs, waitBank);
+            } else {
+                for (const re of BANK_FOOD_PATTERNS) {
+                    const inBank = s.sdk.findBankItem(re);
+                    const room = 28 - inv().length - KEEP_FREE;
+                    if (!inBank || inBank.count <= 0 || room <= 0) continue;
+                    const w = await s.bot.withdrawItem(inBank, Math.min(room, inBank.count));
+                    if (!w.success) lastFail = `withdraw:${w.message}`;
+                }
             }
             const left = BANK_FOOD_PATTERNS.reduce((n, re) => n + (s.sdk.findBankItem(re)?.count ?? 0), 0);
             bankEmpty = left === 0;
             const bankCoins = s.sdk.findBankItem(COINS_RE);
             if (bankEmpty && !FOOD_ONLY_TRADE && coins() < 300 && bankCoins && bankCoins.count > 0) {
                 const n = Math.min(300 - coins(), bankCoins.count);
-                const w = await s.bot.withdrawItem(bankCoins, n);
-                if (w.success) banked -= w.amountWithdrawn ?? n;
+                if (fastBank) {
+                    const beforeCoins = coins();
+                    await withdrawBatchFast(s as any, [{ id: bankCoins.id, amount: n }], waitBank);
+                    banked -= Math.max(0, coins() - beforeCoins);
+                } else {
+                    const w = await s.bot.withdrawItem(bankCoins, n);
+                    if (w.success) banked -= w.amountWithdrawn ?? n;
+                }
             }
             console.log(`BANK trip=${bankTrips} banked=${banked} bigFood=${bigFood()} bankFood=${left} t=${now()}`);
             emptyTrips = c > 0 || inv().length > food0 ? 0 : emptyTrips + 1;
@@ -2265,11 +2548,28 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         return lastTradeOk;
     };
 
-    const onStun = async () => {
-        if (food() > 0 && hp() <= eatAt()) {
+    const stunMuxStop = () => died || stop() || now() >= TICKS || existsSync(stopFile);
+    const stepStun = async (): Promise<boolean> => {
+        if (stunMuxEnabled) {
+            const act = await runStunMultiplexAction(s, {
+                stunUntil,
+                hp,
+                eatAt,
+                hasFood: () => food() > 0,
+                eat,
+                extraAlchIds: stunAlchIds,
+                stop: stunMuxStop,
+            });
+            if (act !== 'none') return true;
+        } else if (food() > 0 && hp() <= eatAt()) {
             await eat();
-            return;
+            return true;
         }
+        return false;
+    };
+
+    const onStun = async () => {
+        if (await stepStun()) return;
         await waitTicks(s, 1);
     };
 
@@ -2279,13 +2579,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await waitUntil(s, () => died || stop() || (!st()?.dialog?.isOpen && !st()?.modalOpen), { timeoutTicks: 2 });
         }
         if (s.tick() < stunUntil) {
-            if (food() > 0 && hp() <= eatAt()) {
-                await eat();
-                return;
-            }
+            if (await stepStun()) return;
             await waitUntil(
                 s,
-                () => died || stop() || now() >= TICKS || existsSync(stopFile) || s.tick() >= stunUntil || (food() > 0 && hp() <= eatAt()),
+                () => stunMuxStop() || s.tick() >= stunUntil || (food() > 0 && hp() <= eatAt()),
                 { timeoutTicks: Math.max(1, stunUntil - s.tick()) },
             );
             return;
@@ -2832,15 +3129,34 @@ export async function runGoldfarmStableSession(
         }
     };
 
+    const stunMuxEnabled = resolveSetting(cfg, 'THIEVING_STUN_MUX') !== '0';
+    const stunAlchIds = parseThievingAlchIds(cfg);
+    const isJunkItem = (i: any) =>
+        !COINS_RE.test(i.name) &&
+        !isFoodItem(i) &&
+        !notes().some(n => n.slot === i.slot) &&
+        !(stunMuxEnabled && isStunMultiplexSupply(i, stunAlchIds));
     const refill = async (bankOnly = false) => {
         bankTrips++;
         await walk(BANK_SPOT, 2);
         const b0 = s.tick();
         try {
-            const o = await s.bot.openBank();
-            if (!o.success) {
-                lastFail = `bank:${o.message}`;
-                if (bankOnly) throw Error(`no recovery bank progress: ${o.message}`);
+            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+            const fastBank = typeof s.direct === 'function';
+            let opened = false;
+            let openMsg = '';
+            if (fastBank) {
+                const o = await ensureBankOpen(s as any);
+                opened = o.ok;
+                openMsg = o.message ?? '';
+            } else {
+                const o = await s.bot.openBank();
+                opened = o.success;
+                openMsg = o.message ?? '';
+            }
+            if (!opened) {
+                lastFail = `bank:${openMsg}`;
+                if (bankOnly) throw Error(`no recovery bank progress: ${openMsg}`);
                 if (++bankFails >= 3) bankEmpty = true;
                 return;
             }
@@ -2855,18 +3171,43 @@ export async function runGoldfarmStableSession(
                 await s.bot.closeBank();
                 return;
             }
-            for (const n of notes()) await depositObserved(s, n);
-            const junk = inv().filter(i => !COINS_RE.test(i.name) && !isFoodItem(i) && !notes().some(n => n.slot === i.slot));
-            for (const item of [...new Set(junk.map(i => i.name as string))]) {
-                const d = await s.bot.depositItem(new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), -1);
-                if (d.success) console.log(`BANKED unneeded item: ${item}`);
-            }
-            for (const re of WITHDRAW_FOOD) {
-                const inBank = s.sdk.findBankItem(re);
-                const room = 28 - inv().length - KEEP_FREE;
-                if (!inBank || inBank.count <= 0 || room <= 0) continue;
-                const w = await s.bot.withdrawItem(inBank, Math.min(room, inBank.count));
-                if (!w.success) lastFail = `withdraw:${w.message}`;
+            const noteItems = notes();
+            const junk = inv().filter(isJunkItem);
+            if (fastBank) {
+                const depReqs: { id: number; amount?: number }[] = [];
+                for (const id of new Set([...noteItems.map(n => n.id as number), ...junk.map(j => j.id as number)])) {
+                    depReqs.push({ id, amount: -1 });
+                }
+                if (depReqs.length > 0) {
+                    const beforeIds = new Set(junk.map(j => j.id as number));
+                    const d = await depositBatchFast(s as any, depReqs, waitBank);
+                    for (const id of beforeIds) {
+                        if ((d.deposited[id] ?? 0) > 0) console.log(`BANKED unneeded item: id=${id}`);
+                    }
+                }
+                let remRoom = Math.max(0, 28 - inv().length - KEEP_FREE);
+                const wReqs: { id: number; amount: number }[] = [];
+                for (const re of WITHDRAW_FOOD) {
+                    const inBank = s.sdk.findBankItem(re);
+                    if (!inBank || inBank.count <= 0 || remRoom <= 0) continue;
+                    const want = Math.min(remRoom, inBank.count);
+                    wReqs.push(...toInstantBankWithdrawRequests(inBank.id, want, inBank.count));
+                    remRoom -= want;
+                }
+                if (wReqs.length > 0) await withdrawBatchFast(s as any, wReqs, waitBank);
+            } else {
+                for (const n of noteItems) await depositObserved(s, n);
+                for (const item of [...new Set(junk.map(i => i.name as string))]) {
+                    const d = await s.bot.depositItem(new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), -1);
+                    if (d.success) console.log(`BANKED unneeded item: ${item}`);
+                }
+                for (const re of WITHDRAW_FOOD) {
+                    const inBank = s.sdk.findBankItem(re);
+                    const room = 28 - inv().length - KEEP_FREE;
+                    if (!inBank || inBank.count <= 0 || room <= 0) continue;
+                    const w = await s.bot.withdrawItem(inBank, Math.min(room, inBank.count));
+                    if (!w.success) lastFail = `withdraw:${w.message}`;
+                }
             }
             const totalBankFood = WITHDRAW_FOOD.reduce((n, re) => n + (s.sdk.findBankItem(re)?.count ?? 0), 0);
             knownBankFood = totalBankFood;
@@ -2898,11 +3239,28 @@ export async function runGoldfarmStableSession(
     };
 
     const replenishFood = () => replenishFarmFood(refill, foodCount, quickCourierCheck);
-    const onStun = async () => {
-        if (foodCount() > 0 && hp() <= eatAt()) {
+    const stunMuxStop = () => stoppingPicks || died || stop() || existsSync(stopFile);
+    const stepStun = async (): Promise<boolean> => {
+        if (stunMuxEnabled) {
+            const act = await runStunMultiplexAction(s, {
+                stunUntil,
+                hp,
+                eatAt,
+                hasFood: () => foodCount() > 0,
+                eat,
+                extraAlchIds: stunAlchIds,
+                stop: stunMuxStop,
+            });
+            if (act !== 'none') return true;
+        } else if (foodCount() > 0 && hp() <= eatAt()) {
             await eat();
-            return;
+            return true;
         }
+        return false;
+    };
+
+    const onStun = async () => {
+        if (await stepStun()) return;
         await waitTicks(s, 1);
     };
 
@@ -2922,13 +3280,10 @@ export async function runGoldfarmStableSession(
             return;
         }
         if (s.tick() < stunUntil) {
-            if (foodCount() > 0 && hp() <= eatAt()) {
-                await eat();
-                return;
-            }
+            if (await stepStun()) return;
             await waitUntil(
                 s,
-                () => stoppingPicks || died || stop() || existsSync(stopFile) || s.tick() >= stunUntil || (foodCount() > 0 && hp() <= eatAt()),
+                () => stunMuxStop() || s.tick() >= stunUntil || (foodCount() > 0 && hp() <= eatAt()),
                 { timeoutTicks: Math.max(1, stunUntil - s.tick()) },
             );
             return;
@@ -3106,7 +3461,7 @@ export async function runGoldfarmStableSession(
         const startProblem = farmStartProblem(pos(), s.sdk.getSkill('Thieving')?.baseLevel ?? 0);
         if (startProblem) return await finalize(false, startProblem);
         lastPickTick = s.tick();
-        const hasJunk = () => inv().some(i => !COINS_RE.test(i.name) && !isFoodItem(i) && !notes().some(n => n.slot === i.slot));
+        const hasJunk = () => inv().some(isJunkItem);
         if (hasJunk() || foodCount() < 2 || notes().length > 0) {
             await refill();
             if (foodCount() < 2) await replenishFood();

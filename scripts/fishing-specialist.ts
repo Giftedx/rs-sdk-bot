@@ -5,6 +5,7 @@ import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import type { NearbyNpc } from '../vendor/rs-sdk/sdk/types';
 import { runStagedFishing } from '../packages/workers/src/gather/fishing';
+import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { LUMBRIDGE_FM_PATH, FM_LIGHT_OPOBJ, OBJ_TINDERBOX, OBJ_OAK_LOGS } from './firemaking-specialist';
 import {
@@ -54,7 +55,7 @@ async function dropNonTinderboxTutorialItems(main: Session, stop: () => boolean)
             return true;
         });
         if (dropList.length === 0) return;
-        await Promise.all(dropList.slice(0, 5).map(it => main.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' })));
+        await dropSlotsBurst(a => main.direct(a), dropList.map(it => it.slot), { perTick: 5 });
         if (dropList.length > 5) await waitTicks(main, 1);
     }
 }
@@ -243,7 +244,7 @@ if (import.meta.main) {
             },
             stand,
         };
-        const knife = { make1: SKILL_MULTI3_MAKE1_A, drop: true };
+        const knife = process.env.FISH_KNIFE === '0' ? undefined : { make1: SKILL_MULTI3_MAKE1_A, drop: true };
 
         const flyStart = main.tick() - t0;
         if ((main.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 99) {

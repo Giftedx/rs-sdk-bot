@@ -4,6 +4,7 @@ import { componentId } from '../packages/core/src/logout';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
+import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
 import {
     openHelperAndMain,
     skipTutorialFast,
@@ -376,9 +377,9 @@ function droppableWcSlots(s: Session): number[] {
 async function dropExcessOaks(s: Session, maxKeep = 22): Promise<boolean> {
     const inv = s.sdk.getInventory();
     if (inv.length < maxKeep) return false;
-    const dropSlots = droppableWcSlots(s).slice(0, 4);
+    const dropSlots = droppableWcSlots(s);
     if (dropSlots.length === 0) return false;
-    await Promise.all(dropSlots.map(slot => s.direct({ type: 'dropItem', slot, reason: 'SDK' })));
+    await dropSlotsBurst(a => s.direct(a), dropSlots, { perTick: 5 });
     return true;
 }
 
