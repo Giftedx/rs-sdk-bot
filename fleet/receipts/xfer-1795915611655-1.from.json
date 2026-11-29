@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795915611655-1",
+ "account": "bonetopick",
+ "partner": "fishandchips",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "ad19506f-9068-4629-922f-119850f95c40",
+ "count": 0,
+ "ok": false,
+ "at": 1795915922594,
+ "detail": "trade claimed"
+}
