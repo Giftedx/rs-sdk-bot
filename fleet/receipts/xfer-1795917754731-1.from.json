@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795917754731-1",
+ "account": "dropmyload",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 296,
+ "claim": "9b2f8d4c-051d-4669-8926-5978316d4dd4",
+ "count": 0,
+ "ok": false,
+ "at": 1795918316599,
+ "detail": "trade claimed"
+}
