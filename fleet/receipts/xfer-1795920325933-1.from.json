@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795920325933-1",
+ "account": "meatntwoveg",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 167,
+ "claim": "95db92a2-30db-4e6d-9de8-5bb2c82eec32",
+ "count": 0,
+ "ok": false,
+ "at": 1795920567762,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Fire rune",
+   "requested": 827,
+   "count": 0
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795919774835-2",
+ "role": "to",
+ "account": "unsheathed",
+ "partner": "sausagefest",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795920494186,
+ "detail": "Error: account logout is not confirmed: unsheathed ended stopped"
+}

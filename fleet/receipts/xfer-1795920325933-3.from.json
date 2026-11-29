@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795920325933-3",
+ "account": "billionaire",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 3,
+ "claim": "34806b49-51a3-46e5-9e93-1efd70a4bbcb",
+ "count": 0,
+ "ok": false,
+ "at": 1795920453009,
+ "detail": "trade claimed"
+}
