@@ -3,6 +3,8 @@ import { basename, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parsePracticeSave, waitPracticeSave } from './fleet-player-save';
 import { practiceDir, rsSdkRoot } from './paths';
+import { checkExpect, type ExpectSpec } from './expect-check';
+import { playerSavePath, summarize } from './save-library';
 
 export interface SaveSnapshot {
     bot: string;
@@ -77,4 +79,47 @@ export async function snapshotPracticeSave(bot: string, phase: 'before' | 'after
     } else capture();
     if (!latest) throw new Error('independent proof save unavailable');
     return latest;
+}
+
+export type ExpectedSaveOutcome = ExpectSpec;
+
+export function verifyExpectedSave(
+    bot: string,
+    raw: Buffer,
+    expected: ExpectedSaveOutcome,
+    opts: { beforeSha256?: string; sourcePath?: string } = {},
+): OutcomeEvidence {
+    const sha256 = createHash('sha256').update(raw).digest('hex');
+    const sourcePath = opts.sourcePath ?? playerSavePath(bot);
+    if (opts.beforeSha256 && opts.beforeSha256 === sha256) {
+        return { ok: false, detail: 'save has no independent state change' };
+    }
+    const { version: _version, ...summary } = summarize(raw);
+    const checks = checkExpect(summary, expected);
+    const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+    if (failed.length) {
+        return {
+            ok: false,
+            detail: `expectation failed for ${bot} (${basename(sourcePath)}): ${failed.join(', ')}`,
+        };
+    }
+    return {
+        ok: true,
+        detail: `verified ${Object.keys(checks).length} save expectation(s) on ${bot} (${sha256.slice(0, 12)})`,
+    };
+}
+
+export async function verifyPostLogoutOutcome(
+    bot: string,
+    expected: ExpectedSaveOutcome,
+    before?: SaveSnapshot,
+): Promise<OutcomeEvidence> {
+    const after = await snapshotPracticeSave(bot, 'after', before ? s => s.sha256 !== before.sha256 : undefined);
+    const raw = readFileSync(after.sourcePath);
+    const res = verifyExpectedSave(bot, raw, expected, { beforeSha256: before?.sha256, sourcePath: after.sourcePath });
+    return {
+        ...res,
+        ...(before ? { before: receipt(before) } : {}),
+        after: receipt(after),
+    };
 }

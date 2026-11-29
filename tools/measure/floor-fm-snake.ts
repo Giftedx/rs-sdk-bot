@@ -5,8 +5,8 @@
 // player onto the next tile: west along a row, south at the fence, east along the next row, and so on.
 // Player drops show to others after 100 ticks (WorldConfig.ts:115) and last 300 (drop.rs2:22).
 // Presets: firemaker floor_fms (tinderbox, at the snake start), helpers <bot>b and <bot>c floor_fmr_helper (Draynor
-// bank, logs banked). Usage: FLOOR_HELPER=floor_fmr_helper FLOOR_HELPER2=floor_fmr_helper bun scripts/measure/floor-run.ts
-// scripts/measure/floor-fm-snake.ts floor_fms 3
+// bank, logs banked). Usage: FLOOR_HELPER=floor_fmr_helper FLOOR_HELPER2=floor_fmr_helper bun tools/measure/floor-run.ts
+// tools/measure/floor-fm-snake.ts floor_fms 3
 // The firemaker's clock starts at its first light (in a real run it logs in when the first logs show).
 import { openBot, finish } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';

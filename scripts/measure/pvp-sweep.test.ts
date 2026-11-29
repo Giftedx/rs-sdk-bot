@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { benchCases } from './aio-bench-cases';
 import { parseMatrixArgs } from './pk-spar-matrix';
-import { DEFAULT_PATTERN, packBatches, parseSweepArgs, QUICK_CASES, quickPattern, runWithTimeout, shardBatches } from './pvp-sweep';
+import { buildSweepBenchArgs, DEFAULT_PATTERN, packBatches, parseSweepArgs, QUICK_CASES, quickPattern, runWithTimeout, shardBatches } from './pvp-sweep';
 
 test('packBatches keeps each engine of a batch within the budget, longest cases first', () => {
     const cases = [100, 90, 80, 70, 60, 50, 40, 30].map((ms, i) => ({ key: `c${i}`, ms }));
@@ -44,9 +44,22 @@ test('parseSweepArgs consumes flag values so --budget 3.5 or --shard 2/4 are nev
     expect(b.shard).toEqual({ index: 4, total: 4 });
 
     expect(parseSweepArgs(['--quick']).pattern.source).toBe(quickPattern().source);
+    expect(parseSweepArgs([]).noKeep).toBe(false);
+    expect(parseSweepArgs(['--no-keep', '--warm-reuse']).noKeep).toBe(true);
+    expect(parseSweepArgs(['--no-keep', '--warm-reuse']).warmReuse).toBe(true);
     expect(parseSweepArgs(['--shard', '0/4']).shardError).toContain('--shard');
     expect(parseSweepArgs(['--shard', '5/4']).shardError).toContain('--shard');
     expect(parseSweepArgs(['--shard', 'bad']).shardError).toContain('--shard');
+
+    const defaultCmd = buildSweepBenchArgs('^pvp:$', { engines: 4 });
+    expect(defaultCmd).toContain('--over-budget');
+    expect(defaultCmd).not.toContain('--no-keep');
+    expect(defaultCmd).not.toContain('--warm-reuse');
+
+    const optInCmd = buildSweepBenchArgs('^pvp:$', { engines: 4, seed: 's1', noKeep: true, warmReuse: true });
+    expect(optInCmd).toContain('--no-keep');
+    expect(optInCmd).toContain('--warm-reuse');
+    expect(optInCmd).toContain('--seed');
 });
 
 test('shardBatches partitions packed batches round-robin with full disjoint coverage', () => {

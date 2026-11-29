@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BENCH_ENGINE_GB, admitStart, heavyScript, otherHeavyJobs, ownJob, parseProcs, refusalLine, startProblems, type Proc, type StartFacts } from './bench-start-check';
+import { BENCH_ENGINE_GB, admitStart, heavyScript, otherHeavyJobs, ownJob, parsePosixEtimeMs, parsePosixPs, parseProcs, refusalLine, startProblems, type Proc, type StartFacts } from './bench-start-check';
 
 const BUN = 'C:\\Users\\dev\\.bun\\bin\\bun.exe';
 const proc = (pid: number, ppid: number, startedAt: number, commandLine: string, name = 'bun.exe'): Proc => ({ pid, ppid, name, startedAt, commandLine });
@@ -107,6 +107,24 @@ describe('parseProcs', () => {
     test('a list with no last `read` line is not a list', () => {
         expect(parseProcs('1|0|bun.exe|5|bun a.ts')).toBeNull();
         expect(parseProcs('')).toBeNull();
+    });
+});
+
+describe('parsePosixPs', () => {
+    test('parses etime formats and POSIX ps rows for heavy-job detection', () => {
+        expect(parsePosixEtimeMs('02:30')).toBe(150_000);
+        expect(parsePosixEtimeMs('01:02:03')).toBe(3_723_000);
+        expect(parsePosixEtimeMs('2-00:01:00')).toBe(172_860_000);
+        const ps = [
+            '  100     1    00:10 bun   /usr/local/bin/bun scripts/measure/aio-practice-bench.ts ^pvp: --parallel 4',
+            '  200   100    00:05 bun   /usr/local/bin/bun scripts/ci-gate.ts --post',
+        ].join('\n');
+        const rows = parsePosixPs(ps, 1_000_000)!;
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toEqual({ pid: 100, ppid: 1, name: 'bun', startedAt: 990_000, commandLine: '/usr/local/bin/bun scripts/measure/aio-practice-bench.ts ^pvp: --parallel 4' });
+        expect(heavyScript(rows[0]!)).toBe('aio-practice-bench.ts');
+        expect(heavyScript(rows[1]!)).toBe('ci-gate.ts');
+        expect(parsePosixPs('')).toBeNull();
     });
 });
 

@@ -3,14 +3,15 @@
 // Saved-state consumer: the same command with --verify reads the retained .sav files and logs only.
 import {readFileSync,writeFileSync,copyFileSync,existsSync,openSync,closeSync,unlinkSync,statSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
-import {startStack,type StackOptions} from './stack';
+import {type startStack,type StackOptions} from './stack';
 import {canBind} from './ports';
 import {deliveryLockDir} from './paths';
 import {createBot} from './bots';
 import {applyPreset,type SaveConfig} from './presets';
 import {runBotName} from './prove';
+import {createIsolatedProofStack,proofAccountEnv,proofEndpointsFor,selectProofEndpoints,type IsolatedProofStack,type ProofEndpoints} from './order-proof-shared';
 import {killTree} from '../../core/src/proc';
 import {resolveBotEnvPath,simBotsDir} from '../../core/src/practice-paths';
 import {workerSourceRevision} from '../../core/src/worker-release';
@@ -68,38 +69,25 @@ export const CASES=[
 const CHILD_ENV={RANDOM_EVENTS:'0',MAX_CASTS:'200',CAP:'1500'};
 
 export function magicProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
-    const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
-    if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-        ||new Set(values).size!==4||!/^magic-[a-z0-9-]{1,25}$/.test(instance))throw Error('owned practice endpoints required');
-    const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
-    return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-        WEB_MANAGEMENT_PORT:String(ports.management),ENGINE_MANAGEMENT_URL:`http://127.0.0.1:${ports.management}`,NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+    return proofEndpointsFor('magic',ports,instance,{includeManagementUrl:true});
 }
-type ProofEndpoints=ReturnType<typeof magicProofEndpoints>;
 export function magicSavedEndpoints(meta:{endpoints?:{ports:ProofEndpoints['ports'];instance:string};server?:string;gateway?:string}){
     const p=magicProofEndpoints(meta.endpoints?.ports!,meta.endpoints?.instance??'');
     if(meta.server!==p.server||meta.gateway!==p.gateway)throw Error('saved owned practice endpoint mismatch');
     return p;
 }
 export function selectMagicProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
-    for(let i=0;i<100;i++){
-        const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-        if(Object.values(ports).every(bind))return magicProofEndpoints(ports,'magic-'+randomUUID().replaceAll('-','').slice(0,20));
-    }
-    throw Error('owned practice ports unavailable');
+    return selectProofEndpoints('magic',bind,random,{includeManagementUrl:true});
 }
 export function magicProofAccountEnv(text:string,p:ProofEndpoints){
-    if(!/^SERVER=localhost:8888\r?$/m.test(text)||!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/m.test(text))throw Error('new practice account required');
-    return text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`);
+    return proofAccountEnv(text,p);
 }
-export async function startMagicProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack){
-    const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
-    try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs:CONFIG.tickMs,xpRate:CONFIG.xpRate,readyTimeoutMs:60000});}
-    finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startMagicProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>):Promise<IsolatedProofStack>{
+    return createIsolatedProofStack('magic',{endpoints:p,tickMs:CONFIG.tickMs,xpRate:CONFIG.xpRate,includeManagementUrl:true,start});
 }
 export function magicChildConfiguration(args:string[],env:Record<string,string>,p:ProofEndpoints,inherited:NodeJS.ProcessEnv=process.env){
     return{cmd:['bun',...args],cwd:resolve(import.meta.dir,'../../..'),windowsHide:true,
-        env:{...inherited,...env,...p.env,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0'}};
+        env:{...inherited,...env,...p.env,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0'} as Record<string,string|undefined>};
 }
 // The shared registration CLI admits only default ports. Keep its session owner
 // and tick wait, with the exact generated profile bound to this proof's endpoints. The session is the observe entry
@@ -321,7 +309,7 @@ async function run(directory:string){
  if(freemem()/2**30<ADMISSION.startupGb)throw Error(`insufficient practice startup reserve: ${ADMISSION.startupGb} GiB free required`);
  const lock=join(root,'.practice/delivery-practice.lock'),fd=openSync(lock,'wx');
  writeFileSync(fd,JSON.stringify({pid:process.pid,directory,task:'magic-order'}));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   const endpoints=selectMagicProofEndpoints();
   const source=sources(),records:CaseRecord[]=[],accounts=new Map<Fixture,{name:string;path:string}>();
@@ -330,7 +318,7 @@ async function run(directory:string){
    const known=accounts.get(fixture);if(known)return known;
    const name=runBotName('flmage',accounts.size+1);
    if(existsSync(join(simBotsDir(root),name))||existsSync(join(root,'vendor/rs-sdk/bots',name)))throw Error('fresh account required');
-   const created=await createBot(name);
+   const created=await createBot(name);stack?.trackAccount(name);
    writeFileSync(created.envPath,magicProofAccountEnv(readFileSync(created.envPath,'utf8'),endpoints));
    const a={name,path:await applyPreset(name,FIXTURES[fixture])};
    if(fixture==='varrock'||fixture==='fallback'||fixture.startsWith('alchemy')){

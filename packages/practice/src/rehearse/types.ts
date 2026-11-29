@@ -62,7 +62,19 @@ export interface RehearsalReport {
     specialist?: {receipt: Binding; candidate: Binding};
 }
 
-export type ScoredRun = {account: string; board: string; source: string; mission: string; ledger: string; engineLog: string};
+export type ScoredRun = {
+    account: string;
+    board: string;
+    source: string;
+    mission: string;
+    ledger: string;
+    engineLog: string;
+    ackFile?: string;
+    lockstep?: boolean;
+    seed?: number | null;
+    supplierSource?: string | null;
+    supplierConfigHash?: string | null;
+};
 
 export interface HelperProcHandle {
     readonly pid: number;

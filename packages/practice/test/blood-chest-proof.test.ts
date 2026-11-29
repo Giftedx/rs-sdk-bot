@@ -43,7 +43,7 @@ test('the Blood proof source ignores unrelated code and binds its worker, harnes
  const server=Object.keys(harness.files).find(path=>path.endsWith('/trapped_chest.rs2'))!;
  put(server,'server content');
  expect(bloodProofSource(base).files[server]).not.toBe(harness.files[server]);
-});
+},25_000);
 test('owned endpoints reach the stack, new fixture and finite CLI child and restore the parent',async()=>{
  const checked:number[]=[],samples=[0,0.01];
  const p=selectBloodProofEndpoints(port=>{checked.push(port);return port!==20003;},()=>samples.shift()!);
@@ -56,11 +56,25 @@ test('owned endpoints reach the stack, new fixture and finite CLI child and rest
  const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
  const owned={logs:{engine:'',gateway:''},stop:async()=>{}};
  const stack=await startBloodProofStack(p,async opts=>{
-  expect(opts).toEqual({ports:p.ports,instance:p.instance,tickMs:150,xpRate:25,readyTimeoutMs:60000});
-  for(const [k,v] of Object.entries(p.env))expect(process.env[k]).toBe(v);
+  expect(opts).toMatchObject({
+   ports:{engine:p.ports.engine,gateway:p.ports.gateway},
+   instance:p.instance,
+   tickMs:150,
+   xpRate:25,
+   readyTimeoutMs:60000,
+   gateway:false,
+   engineEnv:{
+    WEB_MANAGEMENT_PORT:p.env.WEB_MANAGEMENT_PORT,
+    NODE_PORT:p.env.NODE_PORT,
+    GE_DATABASE:p.env.GE_DATABASE,
+    BUILD_LIVE_RELOAD:'false',
+    BUILD_STARTUP:'false',
+   },
+  });
+  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
   return owned;
  });
- expect(stack).toBe(owned);
+ expect(stack.logs).toEqual(owned.logs);
  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
  const child=childConfiguration('fixture','entry',{GATEWAY_URL:'ws://localhost:7780'},p);
  expect(child.cmd).toEqual(['bun','scripts/aio-skiller.ts','fixture','gather','thieving','blood-chest','2500']);

@@ -11,6 +11,7 @@ import {applyPreset,type SaveConfig} from './presets';
 import {runBotName} from './prove';
 import {killTree} from '../../core/src/proc';
 import {bloodProofEndpoints,selectBloodProofEndpoints,bloodProofAccountEnv,startBloodProofStack} from './blood-chest-proof';
+import type {IsolatedProofStack} from './order-proof-shared';
 import {capabilityRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
@@ -122,7 +123,7 @@ async function run(directory:string){
  // Exclusive delivery folder: do not overwrite previous before/ snapshots.
  if(existsSync(join(directory,'native.json'))||cases.some(id=>existsSync(join(directory,id))))throw Error('rune shop proof directory already used');
  const lock=join(root,'.practice/delivery-practice.lock'),fd=openSync(lock,'wx');writeFileSync(fd,JSON.stringify({pid:process.pid,directory,task:'rune-shop-order'}));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   const pin=runeShopSource(),receipts:any[]=[],endpoints=selectBloodProofEndpoints();
   stack=await startBloodProofStack(endpoints);
@@ -131,7 +132,7 @@ async function run(directory:string){
    const dir=join(directory,id);mkdirSync(dir);
    const name=runBotName('flrune',index+1),botDir=join(root,'vendor/rs-sdk/bots',name);
    if(existsSync(botDir))throw Error('isolated practice identity already exists');
-   const account=await createBot(name);
+   const account=await createBot(name);stack.trackAccount(name);
    writeFileSync(account.envPath,bloodProofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
    const path=await applyPreset(name,runeShopFixture(id));
    copyFileSync(path,join(dir,'before.sav'));

@@ -1,15 +1,16 @@
 // Harness entry only. Import and --verify do not start services or log in.
 import {copyFileSync,readFileSync,writeFileSync,mkdirSync,existsSync,openSync,closeSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
-import {startStack,type StackOptions} from './stack';
+import {type startStack,type StackOptions} from './stack';
 // The tick of this proof: 75 ms. At 75 ms the game outcome equals the one at 150 ms (hosted rounds 44446240837, 44447190266 and 44447293486: same results, items and XP; only wall seconds differ), at half the wall time.
 const TICK_MS=75;
 import {canBind} from './ports';
 import {createBot} from './bots';
 import {applyPreset,type SaveConfig} from './presets';
 import {runBotName} from './prove';
+import {createIsolatedProofStack,proofAccountEnv,proofEndpointsFor,selectProofEndpoints,type IsolatedProofStack,type ProofEndpoints} from './order-proof-shared';
 import {killTree} from '../../core/src/proc';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
@@ -49,34 +50,21 @@ export function prayerFixture(kind:Kind):SaveConfig{
   equipment:[{id:552,count:1,slot:2},{id:841,count:1,slot:3},{id:884,count:58,slot:13}]};
 }
 export function prayerProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
- const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
- if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-  ||new Set(values).size!==4||!/^prayer-[a-z0-9-]{1,25}$/.test(instance))throw Error('owned practice endpoints required');
- const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
- return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-  WEB_MANAGEMENT_PORT:String(ports.management),NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+ return proofEndpointsFor('prayer',ports,instance);
 }
-type ProofEndpoints=ReturnType<typeof prayerProofEndpoints>;
 export function selectPrayerProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
- for(let i=0;i<100;i++){
-  const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-  if(Object.values(ports).every(bind))return prayerProofEndpoints(ports,'prayer-'+randomUUID().replaceAll('-','').slice(0,20));
- }
- throw Error('owned practice ports unavailable');
+ return selectProofEndpoints('prayer',bind,random);
 }
 export function prayerProofAccountEnv(text:string,p:ProofEndpoints){
- if(!/^SERVER=localhost:8888\r?$/m.test(text)||!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/m.test(text))throw Error('new practice account required');
- return text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`);
+ return proofAccountEnv(text,p);
 }
-export async function startPrayerProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack){
- const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
- try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs:TICK_MS,xpRate:25,readyTimeoutMs:60000});}
- finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startPrayerProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>):Promise<IsolatedProofStack>{
+ return createIsolatedProofStack('prayer',{endpoints:p,tickMs:TICK_MS,xpRate:25,start});
 }
 export function childConfiguration(name:string,inherited:NodeJS.ProcessEnv=process.env,endpoints?:ProofEndpoints){
  return{cmd:['bun','scripts/aio-skiller.ts',name,'artisan','prayer','bury',String(TARGET)],cwd:root,windowsHide:true,
   env:{...inherited,...endpoints?.env,...(endpoints?{GATEWAY_URL:endpoints.gateway}:{}),DEMO_OK:'',RANDOM_EVENTS:'0',CAP:'5000',MAX_BURY:'600',BONE_ID:String(BONE),BONE_RESERVE:String(RESERVE),BURY_HELD:'0',TARGET_LEVEL:String(TARGET),
-   PROGRESSION_CONSUMER:JSON.stringify({skills:{Prayer:TARGET},bank:{[BONE]:RESERVE}})}};
+   PROGRESSION_CONSUMER:JSON.stringify({skills:{Prayer:TARGET},bank:{[BONE]:RESERVE}})} as Record<string,string|undefined>};
 }
 const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
 const ids=(a:Save,b:Save)=>new Set([...Object.values(a.inventories).flat(),...Object.values(b.inventories).flat()].map(i=>i.id));
@@ -147,7 +135,7 @@ async function run(directory:string){
  if(existsSync(join(directory,'native.json'))||cases.some(k=>existsSync(join(directory,k))))throw Error('prayer proof directory already used; preserve before snapshots');
  const lock=join(root,'.practice/delivery-practice.lock'),fd=openSync(lock,'wx');
  writeFileSync(fd,JSON.stringify({pid:process.pid,directory,task:'prayer-order'}));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   const source=sources(),receipts:any[]=[],endpoints=selectPrayerProofEndpoints();
   stack=await startPrayerProofStack(endpoints);
@@ -156,7 +144,7 @@ async function run(directory:string){
    const dir=join(directory,id);mkdirSync(dir);
    const name=runBotName('flpray',index+1),botDir=join(root,'vendor/rs-sdk/bots',name);
    if(existsSync(botDir))throw Error('isolated practice identity already exists');
-   const account=await createBot(name);
+   const account=await createBot(name);stack.trackAccount(name);
    writeFileSync(account.envPath,prayerProofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
    const path=await applyPreset(name,prayerFixture(id));setPracticeSkills(path,ENTRY_SKILLS);
    copyFileSync(path,join(dir,'before.sav'));

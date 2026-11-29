@@ -111,6 +111,49 @@ test('save endpoint: tick, online state and in-memory save without logout', asyn
     expect(get('/kick/smith').status).toBe(404);
 });
 
+test('warm-reset endpoint resets idle world ticks, queues, NPCs, map, and RNG, and refuses when busy', async () => {
+    const { handleSaveRequest, resetPracticeWorld } = await import('../src/save-endpoint');
+    let cleared = 0, removed = 0, reloaded = 0, mapped = 0, reseeded = 0;
+    const npc = { nid: 7, isActive: true, cleanup() { removed++; } };
+    const npcs = Object.assign([npc], { remove() { removed++; } });
+    const list = { clear() { cleared++; } };
+    const world: any = {
+        currentTick: 120,
+        simAnchorTick: 15,
+        simLate: 2,
+        shutdownTick: 200,
+        players: [undefined, { username: 'bot1' }],
+        loginRequests: new Map(),
+        logoutRequests: new Map(),
+        newPlayers: new Set(),
+        queue: list,
+        npcEventQueue: list,
+        objDelayedQueue: list,
+        locObjTracker: list,
+        zonesTracking: new Set(['z1']),
+        npcs,
+        removeNpc() { npc.isActive = false; removed++; },
+        reload() { reloaded++; },
+        gameMap: { init() { mapped++; } },
+        getPlayerByUsername: () => undefined,
+    };
+    const postReset = () => handleSaveRequest(world, new Request('http://127.0.0.1/reset', { method: 'POST' }), w => resetPracticeWorld(w, {
+        recreateMap: () => ({ init() { mapped++; } }),
+        reseed: () => { reseeded++; },
+    }));
+    expect(postReset().status).toBe(409);
+    world.players = [];
+    const res = postReset();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, tick: 0 });
+    expect(world.currentTick).toBe(0);
+    expect(world.simAnchorTick).toBe(0);
+    expect(world.simLate).toBe(0);
+    expect(world.shutdownTick).toBe(-1);
+    expect(world.zonesTracking.size).toBe(0);
+    expect([cleared, removed, reloaded, mapped, reseeded]).toEqual([4, 3, 1, 1, 1]);
+});
+
 test('rehearsal expectation checks skills, items by container and position', () => {
     const s = summarize(smith());
     expect(checkExpect(s, {skills: {Smithing: 50}, items: {2351: {min: 1, in: 'inventory'}, 440: {min: 202}}, position: {x: 3275, z: 3186, level: 0, radius: 1}}))

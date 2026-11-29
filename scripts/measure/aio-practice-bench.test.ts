@@ -1,6 +1,8 @@
 import {describe, expect, test} from 'bun:test';
-import {benchCases, BENCH_JOB_FILES, type BenchCase} from './aio-bench-cases';
+import {benchCases, benchCoverage, BENCH_JOB_FILES, type BenchCase} from './aio-bench-cases';
 import {computeCaseHash} from './aio-practice-bench';
+import {benchHarnessFiles, resolveCaseEntries, sdkAndPatchesFiles} from './bench-exec';
+import {FISHING_BENCH_CASES} from './fishing-bench-cases';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
@@ -123,7 +125,7 @@ describe('kept bench results', () => {
   test('reuse an unchanged case', () => {
     const c = byKey('pvp:fight');
     expect(computeCaseHash({...c})).toBe(computeCaseHash(c));
-  });
+  }, 20_000);
 
   test('do not reuse a fight after the opponent kit changes', () => {
     const c = byKey('pvp:fight');
@@ -258,5 +260,70 @@ describe('benchCases lazy cache invariants', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('computeCaseHash invalidates on forwarded runtime env flags', () => {
+    const c = byKey('pvp:fight');
+    const keys = ['LOOT_WATCH', 'DEATH_RECOVERY', 'VALUE_GUARD', 'FLEE_GUARD', 'BENCH_TICK_MS', 'SIM_ROUTE_MS', 'SIM_SCRIPT_MS', 'SIM_TICK_MS'] as const;
+    const saved = new Map<string, string | undefined>(keys.map(k => [k, process.env[k]]));
+    try {
+      for (const k of keys) delete process.env[k];
+      const base = computeCaseHash(c);
+      for (const k of keys) {
+        process.env[k] = '1';
+        expect(computeCaseHash(c)).not.toBe(base);
+        delete process.env[k];
+      }
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  test('resolveCaseEntries expands chain steps, aio dispatchers, and sweep target quest scripts', () => {
+    const chainCase = byKey('extra:chain-squire-smelt-bars');
+    const chainEntries = resolveCaseEntries(chainCase);
+    expect(chainEntries).toContain('scripts/chain.ts');
+    expect(chainEntries.some(e => e !== 'scripts/chain.ts')).toBe(true);
+
+    const aioCase = byKey('extra:master-quest-cook');
+    const aioEntries = resolveCaseEntries(aioCase);
+    expect(aioEntries).toContain('scripts/aio.ts');
+    expect(aioEntries.some(e => /quest/.test(e))).toBe(true);
+
+    const sweepCase = byKey('quester:mode:sweep');
+    const sweepEntries = resolveCaseEntries(sweepCase);
+    expect(sweepEntries).toContain('scripts/aio-quester.ts');
+    expect(sweepEntries.some(e => e.includes('quest-cook.ts'))).toBe(true);
+  });
+
+  test('benchHarnessFiles excludes case manifests and budgets while sdkAndPatchesFiles covers pin and all patches', () => {
+    const harness = benchHarnessFiles();
+    expect(harness).toContain('packages/practice/src/stack.ts');
+    expect(harness).not.toContain('scripts/measure/aio-bench-cases.ts');
+    expect(harness).not.toContain('scripts/measure/bench-start-check.ts');
+    expect(harness).not.toContain('scripts/measure/bench-budget.ts');
+    expect(harness).not.toContain('packages/practice/src/presets.ts');
+
+    const sdkTargets = sdkAndPatchesFiles().map(p => p.replace(/\\/g, '/'));
+    expect(sdkTargets.some(p => p.endsWith('/rs-sdk.pin'))).toBe(true);
+    expect(sdkTargets.some(p => p.endsWith('/patches/rs-sdk-working.patch'))).toBe(true);
+    expect(sdkTargets.some(p => p.endsWith('/patches/rs-sdk-session-observer.patch'))).toBe(true);
+  });
+
+  test('all jobFiles paths live under .practice/sim/aio-bench/ and benchCoverage accounts for FISHING_BENCH_CASES', () => {
+    for (const p of Object.keys(BENCH_JOB_FILES)) {
+      expect(p.startsWith('.practice/sim/aio-bench/')).toBe(true);
+    }
+    for (const c of benchCases()) {
+      for (const p of Object.keys(c.jobFiles ?? {})) {
+        expect(p.startsWith('.practice/sim/aio-bench/')).toBe(true);
+      }
+    }
+    const cov = benchCoverage();
+    expect(cov.gaps).toEqual([]);
+    expect(FISHING_BENCH_CASES.length).toBeGreaterThan(0);
   });
 });

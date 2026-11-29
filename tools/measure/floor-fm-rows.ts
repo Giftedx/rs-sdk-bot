@@ -5,7 +5,7 @@
 // is free again two rows later. Player drops show to others after 100 ticks (WorldConfig.ts:115) and last 300
 // (drop.rs2:22), so the helper stays 20-55 logs ahead of the firemaker.
 // Presets: firemaker floor_fmr (tinderbox, Draynor bank), helper <bot>b floor_fmr_helper (Draynor bank, logs banked).
-// Usage: FLOOR_HELPER=floor_fmr_helper bun scripts/measure/floor-run.ts scripts/measure/floor-fm-rows.ts floor_fmr 3
+// Usage: FLOOR_HELPER=floor_fmr_helper bun tools/measure/floor-run.ts tools/measure/floor-fm-rows.ts floor_fmr 3
 // The firemaker's clock starts at its first light (in a real run it logs in when the first logs show).
 import { openBot, finish } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';

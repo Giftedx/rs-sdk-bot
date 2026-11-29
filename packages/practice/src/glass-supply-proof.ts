@@ -1,13 +1,13 @@
 // Harness entry only. --verify reads saved evidence and never opens an account.
 import {copyFileSync,readFileSync,writeFileSync,mkdirSync,existsSync,openSync,closeSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
-import {startStack,PROOF_TICK_MS} from './stack';
-import {canBind} from './ports';
+import {PROOF_TICK_MS} from './stack';
 import {createBot} from './bots';
 import {applyPreset,type SaveConfig} from './presets';
 import {runBotName} from './prove';
+import {createIsolatedProofStack,proofAccountEnv,type IsolatedProofStack} from './order-proof-shared';
 import {killTree} from '../../core/src/proc';
 import {capabilityRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
@@ -85,21 +85,16 @@ async function run(directory:string){
  if(freemem()/2**30<PRACTICE_STARTUP_GB)throw Error('glass practice startup headroom unavailable');
  mkdirSync(directory,{recursive:true});if(existsSync(join(directory,'native.json'))||glassCases.some(id=>existsSync(join(directory,id))))throw Error('glass proof directory already used; preserve snapshots');
  const lock=join(root,'.practice/delivery-practice.lock'),fd=openSync(lock,'wx');writeFileSync(fd,JSON.stringify({pid:process.pid,directory,task:'glass-supply-order'}));
- let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+ let stack:IsolatedProofStack|undefined;
  try{
   const pin=glassProofSource(),receipts=[];
-  let base=0;for(let i=0;i<100;i++){const candidate=20000+Math.floor(Math.random()*20000);if([0,1,2,3].every(n=>canBind(candidate+n))){base=candidate;break;}}if(!base)throw Error('isolated practice endpoints unavailable');
-  const ports={engine:base,gateway:base+1,management:base+2,tcp:base+3},instance='glass-'+randomUUID().replaceAll('-','').slice(0,20);
-  const env={AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,WEB_MANAGEMENT_PORT:String(ports.management),NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`};
-  const previous=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
-  try{Object.assign(process.env,env);stack=await startStack({ports,instance,tickMs:PROOF_TICK_MS,xpRate:XP_RATE,readyTimeoutMs:60000});}
-  finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+  stack=await createIsolatedProofStack('glass',{tickMs:PROOF_TICK_MS,xpRate:XP_RATE});
+  const {endpoints}=stack,{ports,instance,env}=endpoints;
   for(const [index,id] of glassCases.entries()){
    if(freemem()/2**30<FREE_FLOOR_GB)throw Error('glass practice free memory floor');
    const dir=join(directory,id);mkdirSync(dir);const name=runBotName('gls',index+1),botDir=join(root,'vendor/rs-sdk/bots',name);
-   if(existsSync(botDir))throw Error('fresh practice identity required');const account=await createBot(name);
-   const text=readFileSync(account.envPath,'utf8');if(!/^SERVER=localhost:8888\r?$/m.test(text))throw Error('local fixture required');
-   writeFileSync(account.envPath,text.replace(/^SERVER=.*$/gm,`SERVER=127.0.0.1:${ports.engine}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=ws://127.0.0.1:${ports.gateway}`));
+   if(existsSync(botDir))throw Error('fresh practice identity required');const account=await createBot(name);stack.trackAccount(name);
+   writeFileSync(account.envPath,proofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
    const path=await applyPreset(name,glassProofPreset(id));copyFileSync(path,join(dir,'before.sav'));
    const child=Bun.spawn({...glassChildConfiguration(name,id,{...process.env,...env}),windowsHide:true,stdout:Bun.file(join(dir,'worker.log')),stderr:Bun.file(join(dir,'worker.err'))});
    let timedOut=false,termination:Promise<void>|undefined;const timer=setTimeout(()=>{timedOut=true;termination=killTree(child.pid)},id==='refusal'?90000:660000);

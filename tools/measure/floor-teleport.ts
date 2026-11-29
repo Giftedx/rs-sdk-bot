@@ -1,7 +1,7 @@
 // Magic teleport ladder (planner row magic-teleport, MAGIC_TELEPORT_TIERS in packages/planner/src/haggis.ts):
 // wind strike 1-25 on a chicken, then the best teleport the level allows (Varrock 25, Lumbridge 31, Falador 37,
 // Camelot 45), staff of air worn so air runes are free. No bank trips.
-// Usage: RANDOM_EVENTS=0 bun scripts/measure/floor-teleport.ts <bot> [capTicks=3000] [stopLevel=99]
+// Usage: RANDOM_EVENTS=0 bun tools/measure/floor-teleport.ts <bot> [capTicks=3000] [stopLevel=99]
 // Presets: floor_tele1 (Magic 1 at the Lumbridge chicken pen), floor_tele25, floor_tele45, floor_tele80.
 // Mechanism (code-read): teleport.rs2:9-48 runs only when p_finduid succeeds (not while the player is delayed),
 // then player_teleport_normal p_delay(1) + p_delay(0) and the jump. A click sent while delayed is a no-op, so the

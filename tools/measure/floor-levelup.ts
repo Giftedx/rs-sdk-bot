@@ -1,6 +1,6 @@
 // Level-up dialog cost (INDEX C5). Preset gems_dragonstone: Crafting 55, chisel, 27 uncut dragonstones.
 // Cuts all 27 (5 per tick, s.direct), then clears the queued level-up pages and reports the ticks.
-// Usage: bun scripts/measure/floor-levelup.ts <bot> <mode>
+// Usage: bun tools/measure/floor-levelup.ts <bot> <mode>
 //   close  : CLOSE_MODAL every tick until the dialog stayed shut for 3 ticks (Player.closeModal drops the paused page)
 //   click  : one continue click per tick while a page shows (the client allows one resume per page)
 //   during : 4 cuts + 1 CLOSE_MODAL per tick while cutting, then 'close'

@@ -1,5 +1,5 @@
 // Woodcutting ladder by delayed-click 3-tick (planner row woodcut). Rune axe, knife, 15 normal logs (a buffer; a log is used only on a mistimed cycle).
-// Usage: RANDOM_EVENTS=0 bun scripts/measure/floor-woodcut.ts <bot> [capTicks=3000] [stopLevel=99]
+// Usage: RANDOM_EVENTS=0 bun tools/measure/floor-woodcut.ts <bot> [capTicks=3000] [stopLevel=99]
 // Env: WILLOW_AT = level to move from oaks to willows (default 72), TREE = force one tree (tree|oak|willow).
 // Presets: floor_wc1, floor_wc45, floor_wc72, floor_wc85 (packages/practice/src/presets.ts).
 // Mechanism (code-read, vendor/rs-sdk/server/content/scripts/):

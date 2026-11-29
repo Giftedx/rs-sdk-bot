@@ -1,5 +1,5 @@
 // Fishing 3-tick ladder for the planner row fish (Sea Slug to 74, then this). Per-level timing, one drop per cycle.
-// Usage: RANDOM_EVENTS=0 bun scripts/measure/floor-fish.ts <bot> <fly|cage|harpoon> [capTicks=3000] [stopLevel=99]
+// Usage: RANDOM_EVENTS=0 bun tools/measure/floor-fish.ts <bot> <fly|cage|harpoon> [capTicks=3000] [stopLevel=99]
 // Presets: floor_fish_fly74 / floor_fish_fly85 (Lumbridge river, fly rod, feathers, knife, logs),
 //   floor_fish_cage74 / floor_fish_harpoon74 (Musa Point, knife, logs).
 // Mechanism (code-read, vendor/rs-sdk/server/content/scripts/skill_fishing/scripts/fishing_spots/):

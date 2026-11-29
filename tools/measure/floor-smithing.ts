@@ -1,5 +1,5 @@
 // Smithing 1 -> 99 floor at Varrock west bank + the smithy anvils (preset floor_smithing).
-// Usage: bun scripts/measure/floor-smithing.ts <bot>
+// Usage: bun tools/measure/floor-smithing.ts <bot>
 // Bands from floor-bands.ts SMITHING (5-bar platebodies from 18). Cycle: clear level-up pages, booth (Use-quickly),
 // deposit products, withdraw up to 27 bars, close; use a bar on the anvil (the client walks there), Make 5/10 on the
 // smithing interface (smithing.rs2:1-18, smithing_anvil p_delay(1) + p_delay(2) per item), repeat per product.

@@ -6,6 +6,7 @@ import { practiceBotsRoot, rsSdkRoot } from './paths';
 import { startLite, stopLite } from './lite';
 import { applyPreset, PRESETS } from './presets';
 import { snapshotPracticeSave, verifyInitialOutcome, verifyOutcome, type OutcomeEvidence, type PracticeOutcome, type SaveSnapshot } from './prove-outcome';
+import { playerSavePath } from './save-library';
 
 export interface ProveReport {
     runs: number;
@@ -96,6 +97,7 @@ export const realDeps: ProveDeps = {
     async cleanup(bot) {
         await stopLite(bot);
         rmSync(join(rsSdkRoot(), 'bots', bot), { recursive: true, force: true });
+        rmSync(playerSavePath(bot), { force: true });
     },
 };
 
@@ -136,6 +138,7 @@ export const realInProcessDeps: InProcessDeps = {
     run: (script, bot, timeoutMs, args = []) => runBun([resolve(script), bot, ...args], timeoutMs, REPO_ROOT),
     async cleanup(bot) {
         rmSync(join(practiceBotsRoot(), bot), { recursive: true, force: true });
+        rmSync(playerSavePath(bot), { force: true });
     },
 };
 

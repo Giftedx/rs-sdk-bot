@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,copyFileSync,existsSync,openSync,closeSync,un
 import {join,resolve,sep} from 'node:path';
 import {freemem} from 'node:os';
 import {Database} from 'bun:sqlite';
-import {stopStack,pidsFile,type startStack} from './stack';
+import {stopStack,cleanupMarketDb,pidsFile,type startStack} from './stack';
 import {createBot} from './bots';
 import {applyPreset} from './presets';
 import {runBotName} from './prove';
@@ -18,7 +18,7 @@ import {waitUntil} from '../../core/src/ticks';
 import {orderPaths,orderQuantity,orderEscrow,orderAccounting,bankTotals,type ItemOrder} from '../../workers/src/market';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 import {runShopSupplyNative,verifyShopSupply} from './shop-supply-order-proof';
-import {geProofEndpoints,selectGeProofEndpoints,assertGeProofAccount,geProofAccountEnv,startGeProofStack,waitFreeMemory,type ProofEndpoints} from './order-proof-shared';
+import {geProofEndpoints,selectGeProofEndpoints,assertGeProofAccount,geProofAccountEnv,startGeProofStack,waitFreeMemory,proofFloorGB,cleanupProofAccount,type ProofEndpoints} from './order-proof-shared';
 export {geProofEndpoints,selectGeProofEndpoints,assertGeProofAccount,geProofAccountEnv,startGeProofStack,type ProofEndpoints};
 
 // Native bulk GE order: an owned seller lists noted grapes, then the actual worker buys the exact
@@ -186,8 +186,8 @@ export function syncPracticeCheckpoint(db:Database,actor:string,pocketPath:strin
  })();
 }
 function practiceMarket(endpoints:ProofEndpoints){
- const engine=resolve(rsSdkRoot(),'server','engine'),path=resolve(engine,endpoints.env.GE_DATABASE);
- if(!path.startsWith(engine+sep)||!existsSync(path))throw Error(`owned practice market database unresolved: ${path}`);
+ const repoRoot=resolve(import.meta.dir,'../../..'),engine=resolve(rsSdkRoot(),'server','engine'),path=resolve(engine,endpoints.env.GE_DATABASE!);
+ if(!path.startsWith(repoRoot+sep)||!existsSync(path))throw Error(`owned practice market database unresolved: ${path}`);
  return path;
 }
 
@@ -209,7 +209,8 @@ async function run(directory:string){
  writeFileSync(fd,JSON.stringify({pid:process.pid,task:'ge-bulk-order',directory,at:Date.now()}));
  let stack:Awaited<ReturnType<typeof startStack>>|undefined;
  const command=async(args:string[],env:Record<string,string>,label:string,timeoutMs=150000):Promise<Run>=>{
-  if(await waitFreeMemory(FREE_FLOOR_GB)<FREE_FLOOR_GB)throw Error('practice free memory below floor');
+  const floor=proofFloorGB(FREE_FLOOR_GB);
+  if(await waitFreeMemory(floor)<floor)throw Error('practice free memory below floor');
   const actor=args[0]==='scripts/aio-market.ts'?args[1]:args[2];
   if(!actor||!actors.has(actor))throw Error('owned practice actor required');
   assertGeProofAccount(readFileSync(resolveBotEnvPath(actor),'utf8'),owned.env);
@@ -220,7 +221,7 @@ async function run(directory:string){
   return{code:expired?-1:code,log:readFileSync(out,'utf8')+readFileSync(err,'utf8')};
  };
  try{
-  stack=await startGeProofStack(owned);
+  stack=await startGeProofStack(owned,undefined,{preserveDb:true});
   const root=directory;
   for(const remote of [false,true]){
   directory=remote?join(root,'north'):root;mkdirSync(directory,{recursive:true});
@@ -297,7 +298,7 @@ async function run(directory:string){
   writeFileSync(join(directory,'native.json'),JSON.stringify({...metadata,at:Date.now(),source,buyer,lawKey,earthKey,buyCode:buy.code,topupCode:topup.code,againCode:again.code,refuseCode:refuse.code,'sell-lawCode':sellLaw.code,'sell-earthCode':sellEarth.code},null,2));
   return verify(root);
  }finally{
-  try{await (stack?stack.stop():stopStack(owned.instance));}finally{closeSync(fd);unlinkSync(lock);}
+  try{await (stack?stack.stop():stopStack(owned.instance));}finally{cleanupMarketDb(owned.env.GE_DATABASE);for(const a of actors)cleanupProofAccount(a);closeSync(fd);unlinkSync(lock);}
  }
 }
 
