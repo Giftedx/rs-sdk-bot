@@ -1,6 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { accountOf, sessionDied } from '../../../core/src/bot';
-import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -137,7 +137,7 @@ export async function reserveInputSlots(s: Session, inputs: readonly Item[], kee
         return n;
     };
     const required = slots();
-    if (typeof s.direct === 'function') {
+    if (hasFastBankDirect(s)) {
         let freeNow = 28 - pack().length;
         const plan: { id: number; held: number; stored: number }[] = [];
         for (const id of new Set(pack().map((i) => i.id))) {
@@ -209,7 +209,7 @@ export async function lightAtBank(s: Session, lights: readonly LightStep[], keep
         if (short > 0) withdrawReqs.push({ id: l.unlit, amount: short });
     }
     if (withdrawReqs.length) {
-        if (typeof s.direct === 'function') {
+        if (hasFastBankDirect(s)) {
             for (const req of withdrawReqs) {
                 if (!(s.sdk.getState()?.bank?.items ?? []).some((i) => i.id === req.id)) return `light: bank row ${req.id} vanished`;
             }
@@ -249,7 +249,7 @@ export async function lightAtBank(s: Session, lights: readonly LightStep[], keep
     await waitUntil(s, () => bank().length > 0, { timeoutTicks: 10 });
     let banked = false;
     if (tinderFromBank && !keepTinderbox) {
-        if (typeof s.direct === 'function') {
+        if (hasFastBankDirect(s)) {
             const res = await depositBatchFast(s, [{ id: TINDERBOX, amount: -1 }], (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }), { timeoutTicks: 10 });
             banked = res.ok && countItems(pack(), TINDERBOX) === 0;
         } else {

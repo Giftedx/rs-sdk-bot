@@ -1,7 +1,7 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
-import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { BankObservation, Session } from '../../../core/src/inprocess';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../../core/src/player-save';
@@ -369,7 +369,7 @@ export async function gatherQuestItems(
         const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
         const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
             if (!reqs.length) return;
-            if (typeof s.direct !== 'function') {
+            if (!hasFastBankDirect(s)) {
                 for (const req of reqs) for (let k = 0; k < req.amount; k++) await withdraw(req.id);
                 return;
             }
@@ -413,7 +413,7 @@ export async function gatherQuestItems(
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
             const surplusIds = [...new Set(inv().map((i) => i.id))];
-            if (surplusIds.length && typeof s.direct === 'function') {
+            if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
                 const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
@@ -608,7 +608,7 @@ export async function gatherQuestItems(
         if (!fromPack && inv().some((i) => !(r.items as readonly number[]).includes(i.id))) {
             await bank();
             const extraIds = [...new Set(inv().filter((i) => !(r.items as readonly number[]).includes(i.id)).map((i) => i.id))];
-            if (extraIds.length && typeof s.direct === 'function') {
+            if (extraIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
                 const res = await depositBatchFast(s, extraIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });

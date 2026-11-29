@@ -1,6 +1,6 @@
 // Solo banked essence crafting across free altars and members Cosmic altar.
 import { existsSync } from 'node:fs';
-import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -330,7 +330,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const close = () => action('close-bank', () => s.bot.closeBank());
-    const hasFastBank = typeof s.direct === 'function';
+    const hasFastBank = hasFastBankDirect(s);
     const fastBankWait = (pred: () => boolean, timeout: number) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout });
     const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
         if (!reqs.length) return;

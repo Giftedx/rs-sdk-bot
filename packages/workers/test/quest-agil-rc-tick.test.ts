@@ -106,11 +106,18 @@ describe('quest-lib reactive dialogue and IF_SETTEXT hardening', () => {
             direct: async () => ({ success: true }),
         };
 
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of cbs) cb();
+        }, 2);
+        cleanups.push(() => clearInterval(timer));
+
         const q = await openQuest({ session, burst: false, keepAlive: true });
         cleanups.push(() => { void q.dispose(); });
 
-        // Reactive openQuest completes at tick 0 when player, inventory, and HP are already populated.
+        // Reactive openQuest settles on the first post-login tick (1 tick instead of fixed 3 ticks).
         expect(q.T()).toBe(0);
+        expect(tick).toBe(1);
 
         // Simulate a talk plan sent so the sendPlan IF_SETTEXT window is active.
         dialogOpenFlag = true;
@@ -142,11 +149,6 @@ describe('quest-lib reactive dialogue and IF_SETTEXT hardening', () => {
         expect(q.dialogOpen()).toBe(false);
 
         finishedTalk = true;
-        const timer = setInterval(() => {
-            tick++;
-            for (const cb of cbs) cb();
-        }, 2);
-        cleanups.push(() => clearInterval(timer));
         await talkPromise;
     });
 

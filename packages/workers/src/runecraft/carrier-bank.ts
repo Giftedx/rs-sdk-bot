@@ -1,5 +1,5 @@
 // Carrier banking, restocking, altar exit/entry, and continuation staging loops.
-import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
@@ -99,7 +99,7 @@ export async function restock(s: Session, a: RuneCarrierAltar = BODY_CARRIER_ALT
         throw Error('fresh bank unavailable');
     }
     check(s);
-    const hasFast = typeof s.direct === 'function';
+    const hasFast = hasFastBankDirect(s);
     const bankWait = (pred: () => boolean, timeout: number) => waitUntil(s, () => stopped || pred(), { timeoutTicks: timeout });
     const toDeposit = [...new Set(s.sdk.getInventory().filter(i => i.id !== tal || count(s, tal) !== 1).map(i => i.id))];
     if (toDeposit.length > 0) {
@@ -207,7 +207,7 @@ export async function bankCarrier(s: Session): Promise<CarrierAssets> {
     const before = carrierAssets([...s.sdk.getInventory(), ...s.bankObservation()!.items]);
     const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
     if (ids.length > 0) {
-        if (typeof s.direct === 'function') {
+        if (hasFastBankDirect(s)) {
             const depGen = s.bankObservation()!.generation ?? 0;
             const dep = await depositBatchFast(s, ids.map(id => ({ id })), (pred, timeout) => waitUntil(s, () => stopped || pred(), { timeoutTicks: timeout }), { timeoutTicks: 15 });
             if (!dep.ok || !await waitUntil(s, () => stopped || (s.sdk.getInventory().length === 0 && (s.bankObservation!()?.generation ?? 0) > depGen), { timeoutTicks: 15 })) {
@@ -233,7 +233,7 @@ export async function withdrawCarrier(s: Session, id: number, n: number): Promis
     const held = count(s, id), stock = s.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? 0;
     const item = state(s).bank.items.find(i => i.id === id);
     if (!Number.isSafeInteger(n) || n < 1 || stock < n || !item) throw Error(`continuation supply shortage item${id} needs${n} has${stock}`);
-    if (typeof s.direct === 'function') {
+    if (hasFastBankDirect(s)) {
         const w = await withdrawBatchFast(s, [{ id, amount: n }], (pred, timeout) => waitUntil(s, () => stopped || pred(), { timeoutTicks: timeout }), { timeoutTicks: 15 });
         if (!w.ok || !await waitUntil(s, () => stopped || (count(s, id) === held + n && (s.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === stock - n), { timeoutTicks: 15 })) {
             throw Error('continuation withdrawal mismatch');
@@ -253,7 +253,7 @@ export async function closeCarrierBank(s: Session): Promise<void> {
 
 export async function stageCarrier(s: Session, n: number, fromBank = false): Promise<void> {
     if (!fromBank) await bankCarrier(s);
-    if (n > 0 && typeof s.direct === 'function') {
+    if (n > 0 && hasFastBankDirect(s)) {
         check(s);
         const bankItems = s.bankObservation!()?.items ?? [];
         const talHeld = count(s, 1446), essHeld = count(s, 1436);

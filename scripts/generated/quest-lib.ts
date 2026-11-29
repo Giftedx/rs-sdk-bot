@@ -425,9 +425,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     holdSessionEater(s.sdk);
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
+    const enterTick = s.tick();
     await waitUntil(s, () => {
         const p = s.sdk.getState()?.player;
-        return !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(s.sdk.getState()?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
+        return s.tick() > enterTick && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(s.sdk.getState()?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
     }, { timeoutTicks: 3 });
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;

@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
-import { depositBatchFast, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -814,7 +814,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const depositIds = async (ids: readonly number[], label: string): Promise<string | null> => {
                     const reqs = [...new Set(ids)].filter((id) => pack().some((i) => i.id === id)).map((id) => ({ id, amount: -1 }));
                     if (!reqs.length) return null;
-                    if (typeof s.direct === 'function') {
+                    if (hasFastBankDirect(s)) {
                         const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
                         if (!res.ok) {
                             const missing = reqs.find((r) => countItems(pack(), r.id) > 0)?.id ?? reqs[0]!.id;
@@ -837,7 +837,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (extraErr) return extraErr;
                     if (quest === 'ikov') {
                         const meals = ikovExcessMeals(pack(), food);
-                        if (meals.length && typeof s.direct === 'function') {
+                        if (meals.length && hasFastBankDirect(s)) {
                             const reqs = meals.map(({ id, deposit }) => ({ id, amount: deposit }));
                             const before = new Map(meals.map(({ id }) => [id, countItems(pack(), id)]));
                             const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
@@ -1041,7 +1041,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 staysCount(pack(), (id) => keep(id) && !leftover(id)),
             );
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
-            if (planDeposits.length && typeof s.direct === 'function') {
+            if (planDeposits.length && hasFastBankDirect(s)) {
                 const res = await depositBatchFast(s, planDeposits.map((d) => ({ id: d.id, amount: d.count })), waitBank, { timeoutTicks: 10 });
                 for (const d of planDeposits) {
                     console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: res.ok, deposited: res.deposited[d.id] ?? 0, free: 28 - (st()?.inventory?.length ?? 0) })}`);
@@ -1073,7 +1073,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(capacity);
             }
-            if (p.withdraw.length && typeof s.direct === 'function') {
+            if (p.withdraw.length && hasFastBankDirect(s)) {
                 const expectedById = new Map<number, number>();
                 const beforeById = new Map<number, number>();
                 const bankBeforeById = new Map<number, number>();
