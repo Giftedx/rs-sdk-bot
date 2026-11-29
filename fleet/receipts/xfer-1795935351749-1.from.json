@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795935351749-1",
+ "account": "hocuspokeus",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Uncut sapphire",
+ "requested": 2,
+ "claim": "de8987e7-b365-4d1d-aa24-4303af12f07c",
+ "count": 0,
+ "ok": false,
+ "at": 1795935739945,
+ "detail": "trade claimed"
+}
