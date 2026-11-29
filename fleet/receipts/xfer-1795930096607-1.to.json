@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795930096607-1",
+ "account": "spitroaster",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "c036e1e3-0701-4d73-a933-72f321729738",
+ "count": 0,
+ "ok": false,
+ "at": 1795930506697,
+ "detail": "trade claimed"
+}
