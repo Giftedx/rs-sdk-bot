@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795926607049-6",
+ "role": "from",
+ "account": "pocketrocket",
+ "partner": "shaftsinker",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795927512355,
+ "detail": "Error: fleet trade: outside order window"
+}

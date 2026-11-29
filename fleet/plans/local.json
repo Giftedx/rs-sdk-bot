@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795927384999,
+ "at": 1795927592516,
  "jobs": [
   {
    "account": "Balls",
@@ -48,46 +48,37 @@
    "account": "mightyrod",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1970 TARGET_COUNT=197 PRODUCT_TARGET=197 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=197 MAX_MAKE=197 CAP=1976 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=35 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:263 BATCH_UNITS=35 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:kwuarm"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:379",
+   "goal": "goal:supply_chain:263",
    "role": "army"
   },
   {
    "account": "fishandchips",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1970 TARGET_COUNT=197 PRODUCT_TARGET=197 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=197 MAX_MAKE=197 CAP=1976 STALL_TICKS=255 -- cooking food"
+    "fishing",
+    "shark"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:385",
+    "BATCH_UNITS": "242",
+    "MAX_COOKED": "100",
+    "SHARK_COUNT": "100"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "auto"
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1970 TARGET_COUNT=197 PRODUCT_TARGET=197 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=197 MAX_MAKE=197 CAP=1976 STALL_TICKS=255 -- cooking food"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "army"
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "auto",
+   "resources": [
+    "catherby-sharks"
+   ]
   },
   {
    "account": "wandwaver",
@@ -121,19 +112,19 @@
    "role": "army"
   },
   {
-   "account": "billionaire",
+   "account": "fingerblastr",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:231",
-    "BATCH_UNITS": "20",
+    "DEMAND_ID": "mission:mission:pk-squad:item:563",
+    "BATCH_UNITS": "32",
     "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:231",
+   "goal": "mission:mission:pk-squad:item:563",
    "role": "army",
    "resources": [
     "chaos-druids"
@@ -197,6 +188,38 @@
    "role": "army"
   },
   {
+   "account": "woodenstaff",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
+   "account": "yewgotwood",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
    "account": "bonetopick",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -213,21 +236,36 @@
    "role": "auto"
   },
   {
-   "account": "woodpecker",
+   "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "crafting",
-    "jewellery"
+    "glass"
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000",
-    "STALL_TICKS": "280"
+    "STALL_TICKS": "312"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
+  },
+  {
+   "account": "billionaire",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank",
+    "scripts/aio-skiller.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- foraging spawn"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
   },
   {
    "account": "dipstick",
@@ -248,42 +286,19 @@
    "role": "army"
   },
   {
-   "account": "oreelse",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "jewellery-trip"
-   ],
-   "env": {
-    "RECIPE": "diamond_ring",
-    "TARGET": "1",
-    "BATCH": "13",
-    "CAP": "1500",
-    "RETURN_TICKS": "100",
-    "RESERVE": "0",
-    "DEMAND_ID": "campaign:haggis:item:1643",
-    "BATCH_UNITS": "1",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1643",
-   "role": "army"
-  },
-  {
-   "account": "bigchopper",
+   "account": "masterbaiter",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "magic",
     "items",
     "enchant:sapphire_ring",
     "-",
-    "3",
+    "2",
     "1200"
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:2550",
-    "BATCH_UNITS": "3",
+    "BATCH_UNITS": "2",
     "STALL_TICKS": "224"
    },
    "enabled": true,
@@ -292,20 +307,53 @@
    "role": "army"
   },
   {
-   "account": "yewgotwood",
-   "script": "scripts/aio-skiller.ts",
+   "account": "pocketpool",
+   "script": "scripts/chain.ts",
    "args": [
-    "foraging",
-    "feathers"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=81 PRODUCT_TARGET=81 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=81 CAP=1000 DEMAND_ID=goal:supply_chain:1603 BATCH_UNITS=81 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-ruby"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto"
+   "goal": "goal:supply_chain:1603",
+   "role": "army"
+  },
+  {
+   "account": "deeppockets",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "giant"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:564",
+    "BATCH_UNITS": "1270",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:564",
+   "role": "army",
+   "resources": [
+    "hill-giants"
+   ]
+  },
+  {
+   "account": "ballspinner",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ITEM_ID=1597 \"ITEMS=Necklace mould\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy craftingshop2 3000",
+    "scripts/aio-skiller.ts RECIPE=sapphire_necklace TARGET=1 BATCH=13 CAP=1500 RETURN_TICKS=100 RESERVE=0 DEMAND_ID=goal:supply_chain:1656 BATCH_UNITS=1 STALL_TICKS=280 -- crafting jewellery-trip"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1656",
+   "role": "army"
   }
  ],
  "army": [
@@ -319,9 +367,7 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
-  "ballspinner",
   "bigpackage",
-  "bowbeforeme",
   "fatstack",
   "fingersmith",
   "hocuspokeus",
@@ -330,13 +376,14 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
+  "oreelse",
   "pickpockdick",
-  "pocketpool",
   "pocketpython",
   "pocketrocket",
   "quickhandjob",
   "sausagefest",
   "sporrandip",
+  "woodpecker",
   "yewfirst"
  ],
  "builds": {
