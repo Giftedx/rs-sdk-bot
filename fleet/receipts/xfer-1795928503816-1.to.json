@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1795928503816-1",
  "account": "unsheathed",
  "partner": "ballspinner",
@@ -12,13 +12,14 @@
  "claim": "21f25620-e559-4eef-b98d-792f177c2ef1",
  "count": 0,
  "ok": false,
- "at": 1795928847571,
- "detail": "trade claimed",
+ "at": 1795928888843,
+ "detail": "[object WebSocket]",
  "lines": [
   {
    "item": "Coins",
    "requested": 19,
    "count": 0
   }
- ]
+ ],
+ "screen": false
 }

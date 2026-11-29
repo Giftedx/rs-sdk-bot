@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795928899830-1",
+ "account": "fishandchips",
+ "partner": "yewgotwood",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "a153a5da-4fc8-49fd-8e6a-0123081f10a8",
+ "count": 0,
+ "ok": false,
+ "at": 1795929166316,
+ "detail": "trade claimed"
+}
