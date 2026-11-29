@@ -35,15 +35,17 @@ test('hostPoolBunEnv enables concurrent GC, DFG JIT, 16 MiB JIT cache, 4 libuv t
     expect(HOST_POOL_BUN_ENV.BUN_JSC_useConcurrentGC).toBe('1');
     expect(HOST_POOL_BUN_ENV.BUN_JSC_numberOfGCMarkers).toBe('2');
 
-    expect(poolSoftRssBytes(4)).toBe(384 * 1024 * 1024);
-    expect(poolSoftRssBytes(6)).toBe(480 * 1024 * 1024);
-    expect(poolSoftRssBytes(8)).toBe(576 * 1024 * 1024);
-    expect(poolSoftRssBytes(16)).toBe(960 * 1024 * 1024);
+    expect(poolSoftRssBytes(4)).toBe(576 * 1024 * 1024);
+    expect(poolSoftRssBytes(6)).toBe(768 * 1024 * 1024);
+    expect(poolSoftRssBytes(8)).toBe(960 * 1024 * 1024);
+    expect(poolSoftRssBytes(16)).toBe(1536 * 1024 * 1024);
 
+    const pool4 = hostPoolBunEnv({}, 4);
+    expect(pool4.BUN_JSC_forceRAMSize).toBe(String(768 * 1024 * 1024));
     const pool8 = hostPoolBunEnv({}, 8);
-    expect(pool8.BUN_JSC_forceRAMSize).toBe(String(768 * 1024 * 1024));
+    expect(pool8.BUN_JSC_forceRAMSize).toBe(String(1280 * 1024 * 1024));
     const pool16 = hostPoolBunEnv({}, 16);
-    expect(pool16.BUN_JSC_forceRAMSize).toBe(String(1280 * 1024 * 1024));
+    expect(pool16.BUN_JSC_forceRAMSize).toBe(String(2048 * 1024 * 1024));
 
     const override = hostPoolBunEnv({ BUN_JSC_forceRAMSize: '999', UV_THREADPOOL_SIZE: '8' }, 16);
     expect(override.BUN_JSC_forceRAMSize).toBe('999');

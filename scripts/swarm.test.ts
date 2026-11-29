@@ -94,15 +94,25 @@ test('an exact scoped repair clears one failure without clearing other failures 
     } finally {rmSync(dir,{recursive:true,force:true});}
 });
 
-test('invalid end-state files fail closed at startup and preserve the raw failed file', () => {
+test('invalid end-state files fail closed at startup and legacy duplicate-case entries dedupe to latest', () => {
     const dir=mkdtempSync(join(tmpdir(),'swarm-repair-bad-')),file=join(dir,'ends.json');
     try {
         const ended=new Map([['Worker',{at:100,reason:'died'}]]);
-        for(const raw of ['{','[]','null','{"Worker":{"at":100}}','{"Worker":{"at":-1,"reason":"done"}}','{"Worker":{"at":100,"reason":"done"},"worker":{"at":101,"reason":"done"}}']){
+        for(const raw of ['{','[]','null','{"Worker":{"at":100}}','{"Worker":{"at":-1,"reason":"done"}}']){
             writeFileSync(file,raw);
             expect(readFileSync(file,'utf8')).toBe(raw);
             expect(()=>loadEnded(file)).toThrow();
         }
+        // Duplicate-case legacy records dedupe to the newest timestamp regardless of key order.
+        writeFileSync(file,'{"Spitroaster":{"at":100,"reason":"blocked"},"spitroaster":{"at":200,"reason":"done"}}');
+        const newerSecond=loadEnded(file);
+        expect([...newerSecond.entries()]).toEqual([['spitroaster',{at:200,reason:'done'}]]);
+        writeFileSync(file,'{"Spitroaster":{"at":300,"reason":"died"},"spitroaster":{"at":200,"reason":"done"}}');
+        const newerFirst=loadEnded(file);
+        expect([...newerFirst.entries()]).toEqual([['Spitroaster',{at:300,reason:'died'}]]);
+        // persistEnded also normalizes duplicate-case maps on write.
+        persistEnded(file,new Map([['Spitroaster',{at:100,reason:'blocked'}],['spitroaster',{at:250,reason:'done'}]]));
+        expect([...loadEnded(file).entries()]).toEqual([['spitroaster',{at:250,reason:'done'}]]);
         rmSync(file);
         expect(ended.get('Worker')?.reason).toBe('died');
         expect(loadEnded(file).size).toBe(0);
@@ -1264,7 +1274,7 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
         { id: 'dense', pid: 5, started: 1, source: 'rev-2', launches: 5, draining: false },
         { id: 'maxed-launches', pid: 6, started: 1, source: 'rev-2', launches: POOL_MAX_LAUNCHES, draining: false },
     ];
-    const activeByPool: Record<string, number> = { 'stale-src': 3, draining: 2, full: POOL_MAX_BOTS, sparse: 1, dense: 5, 'maxed-launches': 6 };
+    const activeByPool: Record<string, number> = { 'stale-src': 3, draining: 2, full: POOL_MAX_BOTS, sparse: 1, dense: POOL_MAX_BOTS - 1, 'maxed-launches': 6 };
     const picked = selectHostPool(slots, id => activeByPool[id] ?? 0, () => true, 'rev-2');
     expect(picked?.id).toBe('dense');
     expect(selectHostPool(slots, id => activeByPool[id] ?? 0, () => true, 'rev-3')).toBeNull();

@@ -7,6 +7,7 @@ import { statusReadDirs } from '../practice-paths';
 import { processMatchesRecent, safeKill } from '../proc';
 import { listAttempts, readLogoutProof } from '../session-lifecycle';
 import { bindRecoveryChild, current, issueRecoveryPermit } from './authority';
+import { cachedProcessStarts } from './lease';
 import {
     RECOVERY_SCRIPT, json, recoveryLifecycleRoot, recoveryPermitPaths, repoRoot, same, sha,
     type ControlledRecoveryRequest, type RecoveryPermitChecks,
@@ -111,7 +112,23 @@ export function finishRecoveryPermit(r: ControlledRecoveryRequest, exitCode: num
 // judges the heartbeat at the issue read when its bytes are unchanged (assertFleetResolved); changed bytes are read anew.
 export function launchObservations(options: RecoveryPermitChecks): RecoveryPermitChecks {
     const lookup = options.matches ?? processMatchesRecent, seen = new Map<string, boolean>();
-    return { ...options, fleetReads: new Map(), matches: (pid, marker) => { const key = pid + '\0' + marker; let hit = seen.get(key); if (hit === undefined) { hit = lookup(pid, marker); seen.set(key, hit); } return hit; } };
+    const sourceLookup = options.source;
+    let sourceCached: { value: string } | undefined;
+    const capabilityLookup = options.capability;
+    const capabilityCache = new Map<unknown, string | undefined>();
+    return {
+        ...options,
+        fleetReads: new Map(),
+        processStarts: options.processStarts ?? (pids => cachedProcessStarts(pids)),
+        matches: (pid, marker) => { const key = pid + '\0' + marker; let hit = seen.get(key); if (hit === undefined) { hit = lookup(pid, marker); seen.set(key, hit); } return hit; },
+        ...(sourceLookup ? { source: () => (sourceCached ??= { value: sourceLookup() }).value } : {}),
+        ...(capabilityLookup ? {
+            capability: (cap: unknown) => {
+                if (!capabilityCache.has(cap)) capabilityCache.set(cap, capabilityLookup(cap));
+                return capabilityCache.get(cap);
+            },
+        } : {}),
+    };
 }
 
 export function launchPermittedRecovery(r: ControlledRecoveryRequest, base: string, options: RecoveryPermitChecks = {}) {

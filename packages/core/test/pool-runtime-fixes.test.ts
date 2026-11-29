@@ -12,7 +12,8 @@ import { bindHostedScope, currentHostedScope } from '../src/bot';
 import { clearCargoCache, courierWaiting } from '../src/cargo';
 import { createBufferedLogWriter } from '../src/host';
 import { stopLoopWatchdog } from '../src/loop-watchdog';
-import { pidStartedAfterAsync, processStartTimesAsync } from '../src/proc';
+import { clearRecentCommandLines, pidStartedAfterAsync, PROCESS_MATCH_CACHE_MS, processStartTimesAsync, recentCommandLine } from '../src/proc';
+import { launchObservations } from '../src/session-recovery-permit';
 import { clearShopShelfCache, readShopShelves, recordShopShelfAsync, shelfKey } from '../src/shop-shelf';
 import { startStatus } from '../src/status';
 import {
@@ -310,4 +311,35 @@ test('cachedReleaseForAsync clears single-flight entry on rejection without emit
     } finally {
         process.off('unhandledRejection', onUnhandled);
     }
+});
+
+test('recentCommandLine caches PID lookups within PROCESS_MATCH_CACHE_MS and launchObservations memoizes source/capability/processStarts', () => {
+    clearRecentCommandLines();
+    let reads = 0;
+    const reader = (pid: number) => {
+        reads++;
+        return `bun session-recovery.ts --pid=${pid}`;
+    };
+    const t0 = 500_000;
+    expect(recentCommandLine(42424, t0, reader)).toBe('bun session-recovery.ts --pid=42424');
+    expect(recentCommandLine(42424, t0 + 1_000, reader)).toBe('bun session-recovery.ts --pid=42424');
+    expect(recentCommandLine(42424, t0 + PROCESS_MATCH_CACHE_MS - 1, reader)).toBe('bun session-recovery.ts --pid=42424');
+    expect(reads).toBe(1);
+    expect(recentCommandLine(42424, t0 + PROCESS_MATCH_CACHE_MS, reader)).toBe('bun session-recovery.ts --pid=42424');
+    expect(reads).toBe(2);
+    clearRecentCommandLines();
+
+    let sourceCalls = 0;
+    let capCalls = 0;
+    const obs = launchObservations({
+        source: () => { sourceCalls++; return 'a'.repeat(64); },
+        capability: cap => { capCalls++; return `rev:${String(cap)}`; },
+    });
+    expect(obs.source!()).toBe('a'.repeat(64));
+    expect(obs.source!()).toBe('a'.repeat(64));
+    expect(sourceCalls).toBe(1);
+    expect(obs.capability!('skiller')).toBe('rev:skiller');
+    expect(obs.capability!('skiller')).toBe('rev:skiller');
+    expect(capCalls).toBe(1);
+    expect(typeof obs.processStarts).toBe('function');
 });
