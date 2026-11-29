@@ -25,9 +25,9 @@ import {
     FIRE_PER,
     HIGH_LEVEL,
     itemStackable,
-    KNOWLEDGE_DIR,
     packMap,
     readSkillLevels,
+    REPO_ROOT,
     xpForLevel,
 } from './catalog';
 import {
@@ -931,7 +931,7 @@ let cachedOrbGlory: { item: string; id: number; charges: number; next: string; n
 export function orbGloryList() {
     if (cachedOrbGlory) return cachedOrbGlory;
     const objPack = packMap('obj');
-    const entry = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'teleports.json'), 'utf8')).teleports.find((t: any) => t.id === 'jewellery:amulet_of_glory');
+    const entry = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge/teleports.json'), 'utf8')).teleports.find((t: any) => t.id === 'jewellery:amulet_of_glory');
     cachedOrbGlory = (entry.charges as { item: string; id: number; charges: number; next: string }[]).map(g => {
         const next = objPack.get(g.next);
         if (next === undefined) throw Error('native Glory charge chain absent');

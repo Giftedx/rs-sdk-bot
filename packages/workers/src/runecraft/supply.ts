@@ -1,5 +1,5 @@
 // Fresh-account Runecraft supply chain (starter exit, chicken food, Rune Mysteries, essence mining, air crafting).
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -150,7 +150,7 @@ export async function runRuneSupply(
             ? 'session-ended'
             : options.stop?.()
                 ? 'operator'
-                : existsSync(`.practice/stop-${s.name}`)
+                : isStopFilePresent(s.name)
                     ? 'stop-file'
                     : s.tick() - start >= cap
                         ? 'tick-cap'

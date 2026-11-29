@@ -4,6 +4,7 @@ import type { BankProfile } from '../../../core/src/bank-trip';
 import { settle } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import { inProcessSdkConfig, type Session } from '../../../core/src/inprocess';
+import { baseId, objPack } from '../../../core/src/obj-pack';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
@@ -268,8 +269,8 @@ export async function runBuyList(s: Session, r: BuyListRequest, requestStop: () 
             }
             parent.outcomes[i] = outcome(settled);
             if (parent.outcomes[i]!.acquired !== e.quantity) {
-                parent.aborted = true;
-                failure = 'finite buy child partially filled';
+                failure ||= 'finite buy child partially filled';
+                if (r.abortOnPartial) parent.aborted = true;
             }
             save();
             if (parent.aborted) break;
@@ -857,23 +858,13 @@ let bankSellerItems: NativeItem[] | undefined;
 export function bankSellerCatalogue() {
     if (bankSellerItems) return bankSellerItems;
     const normal = getGeItemCatalogue() as readonly NativeItem[];
-    const byName = new Map(normal.map(i => [i.debugname, i]));
+    const byId = new Map(normal.map(i => [i.id, i]));
     bankSellerItems = [...normal];
-    const text = readFileSync(new URL('../../../../vendor/rs-sdk/server/content/pack/obj.pack', import.meta.url), 'utf8');
-    let pos = 0;
-    while (pos < text.length) {
-        let end = text.indexOf('\n', pos);
-        if (end < 0) end = text.length;
-        const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const eq = text.indexOf('=', pos);
-        if (eq > pos && eq + 6 < lineEnd && text.startsWith('cert_', eq + 1)) {
-            const id = Number(text.slice(pos, eq));
-            if (Number.isInteger(id) && id >= 0) {
-                const base = byName.get(text.slice(eq + 6, lineEnd));
-                if (base) bankSellerItems.push({ ...base, id, baseId: base.id });
-            }
-        }
-        pos = end + 1;
+    for (const [id] of objPack()) {
+        const unnoted = baseId(id);
+        if (unnoted === id) continue;
+        const base = byId.get(unnoted);
+        if (base) bankSellerItems.push({ ...base, id, baseId: base.id });
     }
     return bankSellerItems;
 }

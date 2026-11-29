@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { accountEscrowCoins, accountOwnedItemCount, accountReserveFor, availableCoinsAfterReserves, preflightFail, preflightOk, reserveAdjustedStock, type PreflightBlocker, type PreflightResult, type RateEstimate, type RunOutcome, type SessionCore, type WorkerAccountView, type WorkerModule, type WorkerTile, type WorkerWorldView } from '../contracts';
 import type { Session } from '../../../core/src/inprocess';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { routeFares, type Account as WorldAccount } from '../../../core/src/world';
 import {
     GE_VARROCK_BANK,
@@ -1174,5 +1175,5 @@ export const marketModule: WorkerModule<MarketConfig> = {
     protectedAllowed: false,
     preflight: preflightMarket,
     estimate: estimateMarket,
-    run: runMarketWorker,
+    run: async (session, cfg) => emitRunOutcome(await runMarketWorker(session, cfg)),
 };

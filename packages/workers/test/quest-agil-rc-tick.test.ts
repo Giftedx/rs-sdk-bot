@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { BotAction } from '../../../vendor/rs-sdk/sdk/types';
 import type { Session } from '../../core/src/inprocess';
 import { weaveWhileRunning, type AgilityWeaveState } from '../src/agility/runner';
 import { withdrawCarrier } from '../src/runecraft/carrier-bank';
@@ -199,8 +200,9 @@ describe('agility zero-tick-waste running weave', () => {
         equipment?: { id: number; count: number; slot: number }[];
         animId?: number;
         dialogOpen?: boolean;
+        directSuccess?: boolean;
     }) {
-        const actions: unknown[] = [];
+        const actions: BotAction[] = [];
         const session = {
             sdk: {
                 getState: () => ({
@@ -214,9 +216,15 @@ describe('agility zero-tick-waste running weave', () => {
                 }),
             },
             tick: () => opts.tick,
-            direct: async (action: unknown) => {
+            direct: async (action: BotAction) => {
+                if (action.type === 'spellOnItem') {
+                    const raw = action as Record<string, unknown>;
+                    if ('itemSlot' in raw || typeof action.slot !== 'number' || typeof action.spellComponent !== 'number') {
+                        throw new Error(`Invalid spellOnItem BotAction keys: ${JSON.stringify(raw)}`);
+                    }
+                }
                 actions.push(action);
-                return { success: true };
+                return { success: opts.directSuccess ?? true, message: '' };
             },
         } as unknown as Session;
         return { session, actions };
@@ -249,7 +257,7 @@ describe('agility zero-tick-waste running weave', () => {
         });
     });
 
-    test('skips weaving within dist <= 2 and enforces High Alch distance >= 9 and 4-tick cooldown', async () => {
+    test('skips weaving within dist <= 2 and enforces High Alch distance >= 9 and 5-tick cooldown', async () => {
         const step = { id: 2288, x: 3004, z: 3937 };
         const near = makeAgilitySession({
             tick: 10,
@@ -266,6 +274,22 @@ describe('agility zero-tick-waste running weave', () => {
         expect(await weaveWhileRunning(near.session, step, weave, { alchIds: [1319], fletch: false })).toBe(false);
         expect(near.actions).toHaveLength(0);
 
+        const rejected = makeAgilitySession({
+            tick: 20,
+            px: 2995,
+            pz: 3937,
+            magic: 55,
+            inv: [
+                { id: 561, count: 10, slot: 0 },
+                { id: 554, count: 50, slot: 1 },
+                { id: 1319, count: 5, slot: 2 },
+            ],
+            directSuccess: false,
+        });
+        expect(await weaveWhileRunning(rejected.session, step, weave, { alchIds: [1319], fletch: false })).toBe(false);
+        expect(weave.alchs).toBe(0);
+        expect(weave.alchReadyAt).toBe(0);
+
         const far = makeAgilitySession({
             tick: 20,
             px: 2995,
@@ -279,12 +303,13 @@ describe('agility zero-tick-waste running weave', () => {
         });
         expect(await weaveWhileRunning(far.session, step, weave, { alchIds: [1319], fletch: false })).toBe(true);
         expect(weave.alchs).toBe(1);
-        expect(weave.alchReadyAt).toBe(24);
+        expect(weave.alchReadyAt).toBe(25);
         expect(weave.needsReclick).toBe(true);
         expect(far.actions).toHaveLength(1);
-        expect((far.actions[0] as any).type).toBe('spellOnItem');
+        expect(far.actions[0]!.type).toBe('spellOnItem');
+        expect((far.actions[0] as Extract<BotAction, { type: 'spellOnItem' }>).slot).toBe(2);
 
-        // Cooldown prevents re-casting before tick 24.
+        // Cooldown prevents re-casting before tick 25.
         expect(await weaveWhileRunning(far.session, step, weave, { alchIds: [1319], fletch: false })).toBe(false);
     });
 });

@@ -394,7 +394,7 @@ else{
  }));
  const {runOwnedItem}=await import('../src/market');
  type Row={id:number;name:string;count:number;slot:number};
- async function fixture(filled:number,phase?:ItemOrder['phase'],applied=false,options:{fillWait?:number;noCollection?:boolean;noDeposit?:boolean;exactBudget?:boolean;lowHp?:boolean;noFood?:boolean;noHeal?:boolean;guardEats?:boolean;replayBankState?:boolean;prepared?:boolean;partialThenFull?:boolean;expireAfterCollect?:boolean;uncertain?:boolean;throwPlacementBefore?:boolean;throwPlacementAfter?:boolean;throwCollectionBefore?:boolean;throwCollectionAfter?:boolean;shortCash?:boolean;ownedStock?:boolean;topUp?:{owned:number;expected?:number};
+ async function fixture(filled:number,phase?:ItemOrder['phase'],applied=false,options:{fillWait?:number;cap?:number;offerQuantityMismatch?:boolean;noCollection?:boolean;noDeposit?:boolean;exactBudget?:boolean;lowHp?:boolean;noFood?:boolean;noHeal?:boolean;guardEats?:boolean;replayBankState?:boolean;prepared?:boolean;partialThenFull?:boolean;expireAfterCollect?:boolean;uncertain?:boolean;throwPlacementBefore?:boolean;throwPlacementAfter?:boolean;throwCollectionBefore?:boolean;throwCollectionAfter?:boolean;shortCash?:boolean;ownedStock?:boolean;topUp?:{owned:number;expected?:number};
   rest?:boolean;startResting?:boolean;startDrift?:number;startAt?:{x:number;z:number};pastDeadline?:boolean;between?:(h:{bank:Row[];offers:()=>GEOffer[];setOffers:(o:GEOffer[])=>void;setNow:(t:number)=>void;deadline:number})=>void}={}){
   const dir=mkdtempSync(join(tmpdir(),'ge-worker-')),path=join(dir,'journal.json');
   const originalNow=Date.now;let now=originalNow();Date.now=()=>now;
@@ -424,6 +424,7 @@ else{
    if(phase==='settled'){j.acquired=filled;j.refund=1500-filled*3;offers=[];state.bank.items=[row(995,1600-filled*3),...(filled?[row(1987,filled)]:[])];}
    if(options.startResting)j.resting=true;
    if(options.startDrift)state.bank.items[0]!.count+=options.startDrift;
+   if(options.offerQuantityMismatch&&offers[0])offers[0]={...offers[0],quantity:offers[0].quantity-1};
    writeFileSync(path,JSON.stringify(j));
   }
   if(options.startAt)Object.assign(state.player,{worldX:options.startAt.x,worldZ:options.startAt.z});
@@ -444,7 +445,7 @@ else{
    bankObservation:()=>options.replayBankState?null:({generation,items:state.bank.items.map(i=>({...i})),at:Date.now()})};
   const timer=setInterval(()=>{tick++;for(const cb of [...callbacks])cb();},1);
   try{
-   const run=()=>runOwnedItem(session as any,req,path,()=>false,false,options.fillWait??0,undefined,{leaveOpen:options.rest});
+   const run=()=>runOwnedItem(session as any,req,path,()=>false,false,options.fillWait??0,undefined,{leaveOpen:options.rest,...(options.cap!==undefined?{cap:options.cap}:{})});
    const first=await run();
    options.between?.({bank:state.bank.items,offers:()=>offers,setOffers:o=>{offers=o;},setNow:t=>{now=t;},deadline:req.deadline});
    const before=JSON.stringify(state.bank.items),second=await run();
@@ -572,10 +573,10 @@ else{
  test('worker: a new order away from the market does not travel after its deadline',async()=>{
   await expect(fixture(300,undefined,false,{startAt:{x:3165,z:3487},pastDeadline:true})).rejects.toThrow('market trip health/stop/tick budget');
  });
- test('worker: coin drift on an open offer that did not rest still refuses before any mutation',async()=>{
+ test('worker: coin drift on a crashed non-resting open offer rebases when live offer identity matches',async()=>{
   const r=await fixture(120,'open',false,{startDrift:50});
-  expect(r.first.ok).toBe(false);expect(r.first.failure).toContain('private order/escrow identity changed');
-  expect(r.cancels).toBe(0);expect(r.collections).toBe(0);expect(r.placements).toBe(0);
+  expect(r.first).toMatchObject({ok:true,phase:'settled',acquired:300,spent:900,conserved:true,banked:true,finalCoins:750,finalItems:300});
+  expect(r.journal.drift[0]).toMatchObject({coins:50,items:0});
  });
  test('worker: drift on a resting journal is rebased, then the partial fill settles and the remainder is bought',async()=>{
   const r=await fixture(120,'open',false,{startDrift:50,startResting:true});
@@ -584,6 +585,16 @@ else{
  });
  test('worker: a zero reserve permits spending the exact funded budget with no coin row left',async()=>{
   const r=await fixture(300,undefined,false,{exactBudget:true});expect(r.first).toMatchObject({ok:true,conserved:true,finalCoins:0,reserveKept:true,spent:900});expect(r.second.ok).toBe(true);
+ });
+ test('worker: caller cap > 600 honors larger fillWait budget instead of capping at 580 ticks',async()=>{
+  const r=await fixture(300,undefined,false,{fillWait:610,cap:900});
+  expect(r.first.ok).toBe(true);
+ });
+ test('worker: live open offer quantity mismatch refuses without rebasing drift',async()=>{
+  const r=await fixture(120,'open',false,{startDrift:50,offerQuantityMismatch:true});
+  expect(r.first.ok).toBe(false);
+  expect(r.first.failure).toMatch(/private (progress order|order\/escrow) identity/);
+  expect(r.journal.drift).toBeUndefined();
  });
 }
 

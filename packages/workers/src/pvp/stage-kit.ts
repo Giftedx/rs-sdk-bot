@@ -1,6 +1,6 @@
 // Finite non-combat prerequisite: owned Catherby kit, two Wydin cheese, Varrock East bank.
 // Usage: bun scripts/pvp-kit-stage.ts <account> [CAP=1800]. No training or Wilderness entry.
-import {existsSync} from 'node:fs';
+import {isStopFilePresent} from '../stop';
 import {openBot,finish,accountOf} from '../../../core/src/bot';
 import type {Session} from '../../../core/src/inprocess';
 import {waitTicks,waitUntil} from '../../../core/src/ticks';
@@ -40,7 +40,7 @@ export async function runKitStage(s:Session,cap=1800,stop=()=>false){
  const unsafe=()=>{
   const q=p();hpMin=Math.min(hpMin,q?.hp??0);
   return ended||!q||q.hp!==hpStart||q.isDead||(q.respawnCount??0)!==(born.respawnCount??0)||
-   born.lifeId!==undefined&&q.lifeId!==born.lifeId||q.worldZ>=3520||q.level!==0&&!decks.some(t=>q.level===t.level+1&&Math.max(Math.abs(q.worldX-t.x),Math.abs(q.worldZ-t.z))<=12)||s.tick()-start-planTicks()>=cap||stop()||existsSync('.practice/stop-'+s.name);
+   born.lifeId!==undefined&&q.lifeId!==born.lifeId||q.worldZ>=3520||q.level!==0&&!decks.some(t=>q.level===t.level+1&&Math.max(Math.abs(q.worldX-t.x),Math.abs(q.worldZ-t.z))<=12)||s.tick()-start-planTicks()>=cap||stop()||isStopFilePresent(s.name);
  };
  const check=()=>{if(unsafe())throw Error('kit stage health/life/route/deadline/stop gate');};
  const off=s.onTick(()=>{if(unsafe())cancel.abort('kit stage safety gate');});

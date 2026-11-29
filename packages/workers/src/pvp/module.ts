@@ -15,6 +15,7 @@ import {
     type WorkerWorldView,
 } from '../contracts';
 import type { Session } from '../../../core/src/inprocess';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { PVP_MODES_LIST, type PvpConfig, type PvpMode } from './types';
 
 const PVP_MODES_SET = new Set<string>(PVP_MODES_LIST);
@@ -335,8 +336,8 @@ export const pvpModule: WorkerModule<PvpConfig> = {
     protectedAllowed: false,
     preflight: preflightPvp,
     estimate: estimatePvp,
-    run: (session: SessionCore, cfg: PvpConfig) => {
+    run: async (session: SessionCore, cfg: PvpConfig) => {
         void (session as unknown as Session);
-        return runPvp(session, cfg);
+        return emitRunOutcome(await runPvp(session, cfg));
     },
 };

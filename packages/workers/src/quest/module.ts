@@ -15,6 +15,7 @@ import {
 } from '../contracts';
 import type { Session } from '../../../core/src/inprocess';
 import { watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { QUEST_NAMES, questShortfall } from './chain';
 import { assessQuestReadiness, listGeneratedQuestScripts, resolveQuestScript } from './modes';
 import { REPO_ROOT, type QuestConfig } from './types';
@@ -423,7 +424,7 @@ export const questModule: WorkerModule<QuestConfig> = {
     protectedAllowed: false,
     preflight: preflightQuest,
     estimate: estimateQuest,
-    run: runQuest,
+    run: async (session, cfg) => emitRunOutcome(await runQuest(session, cfg)),
 };
 
 export function questCatalogSummary() {

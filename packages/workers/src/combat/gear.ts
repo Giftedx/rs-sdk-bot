@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { BONUSES, type Bonus, type Gear, type Skill } from '../../../knowledge/src/gear';
 import { canWear, loadGear } from '../../../knowledge/src/gear-query';
-import type { Shop } from '../../../knowledge/src/shops';
+import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
+import { SHOP_GATES } from '../../../knowledge/src/shops';
 import type { SessionCore as Session } from '../contracts';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
@@ -109,41 +108,6 @@ const GOD_ALIGN_BY_ID: Readonly<Record<number, 'saradomin' | 'zamorak' | 'guthix
     2417: 'zamorak',
 };
 
-const SHOP_GATES: Readonly<Record<string, Pick<ShopSource, 'requiresQuest' | 'requiresSkill' | 'requiresQuestPoints'>>> = {
-    runeplateshop: { requiresQuest: 'Dragon Slayer' },
-    dragonswordshop: { requiresQuest: 'Lost City' },
-    dragonaxeshop: { requiresQuest: "Hero's Quest" },
-    legendsguildshop: { requiresQuest: 'Legends Quest' },
-    generallegends: { requiresQuest: 'Legends Quest' },
-    viking_weapons_shop: { requiresQuest: 'The Fremennik Trials' },
-    viking_clothes_shop: { requiresQuest: 'The Fremennik Trials' },
-    regicide_general_shop: { requiresQuest: 'Regicide' },
-    regicide_general_shop_2: { requiresQuest: 'Regicide' },
-    ranging_guild_bowshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_armourshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_tribalshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    magicguildshop: { requiresSkill: { skill: 'magic', level: 66 } },
-    magearena_staffshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    magearena_runeshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    championshop: { requiresQuestPoints: 32 },
-    runiteshop: { requiresQuestPoints: 32 },
-    lathastrainingstore: { requiresQuest: 'Biohazard' },
-    mm_magic_shop: { requiresQuest: 'Monkey Madness' },
-    mm_scimitar_shop: { requiresQuest: 'Monkey Madness' },
-};
-
-const REV289_REQUIREMENT_FIXES: Readonly<Record<number, { skills?: Partial<Record<Skill, number>>; quest?: string }>> = {
-    3749: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3751: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3753: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3755: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3748: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3757: { skills: { attack: 30 }, quest: 'The Fremennik Trials' },
-    3758: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3122: { skills: { defence: 50, strength: 50 } },
-    1052: { quest: 'Legends Quest' },
-};
-
 const EXCLUDED_DEBUG_RE = /^macro_|^xmas_yoyoworn$|^ikov_bootsoflightnessworn$|^death_spikedboots$|^flowers_waterfall|^trollromance_rare_flower$/;
 const STANDARD_ARROW_RE = /^(bronze|iron|steel|mithril|adamant|rune)_arrow(_p)?$/;
 const STANDARD_BOW_RE = /^(shortbow|longbow|oak_shortbow|oak_longbow|willow_shortbow|willow_longbow|maple_shortbow|maple_longbow|yew_shortbow|yew_longbow|magic_shortbow|magic_longbow)$/;
@@ -155,7 +119,6 @@ const RANGED_NAME_RE = /bow|dart|knife|javelin|thrown/i;
 const STAFF_NAME_RE = /\b(?:staff|battlestaff)\b/i;
 const GLORY_NAME_RE = /^Amulet of glory/i;
 const BOLT_NAME_RE = /\bbolt/i;
-const ROOT = resolve(import.meta.dir, '../../../..');
 
 interface SkillToolRow {
     id: number;
@@ -170,7 +133,6 @@ let cachedGearById: Map<number, Gear> | undefined;
 let cachedGearByName: Map<string, number> | undefined;
 let cachedElementalStaves: Gear[] | undefined;
 let cachedShopsById: Map<number, ShopSource[]> | undefined;
-let cachedSkillTools: { axes: SkillToolRow[]; pickaxes: SkillToolRow[] } | undefined;
 const unlockCache = new Map<GearUnlockKind | 'all', Readonly<Partial<Record<GearSkillName, readonly number[]>>>>();
 
 function lazyArray<T>(build: () => readonly T[]): readonly T[] {
@@ -222,28 +184,12 @@ function lazyArray<T>(build: () => readonly T[]): readonly T[] {
 }
 
 export function skillTools(): { axes: SkillToolRow[]; pickaxes: SkillToolRow[] } {
-    return cachedSkillTools ??= JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'skill-tools.json'), 'utf8')) as {
-        axes: SkillToolRow[];
-        pickaxes: SkillToolRow[];
-    };
+    return loadSkillTools() as { axes: SkillToolRow[]; pickaxes: SkillToolRow[] };
 }
 
 export function gearCatalog(): readonly Gear[] {
     if (cachedGear) return cachedGear;
-    cachedGear = loadGear()
-        .filter(g => !g.staffOnly && !EXCLUDED_DEBUG_RE.test(g.debugname))
-        .map(g => {
-            const fix = REV289_REQUIREMENT_FIXES[g.id];
-            if (!fix) return g;
-            return {
-                ...g,
-                requires: {
-                    ...g.requires,
-                    skills: { ...g.requires.skills, ...fix.skills },
-                    ...(fix.quest ? { quest: fix.quest } : {}),
-                },
-            };
-        });
+    cachedGear = loadGear().filter(g => !g.staffOnly && !EXCLUDED_DEBUG_RE.test(g.debugname));
     cachedGearById = new Map(cachedGear.map(g => [g.id, g]));
     return cachedGear;
 }
@@ -275,9 +221,8 @@ export function gearIdByName(name: string | number): number | undefined {
 
 export function shopCatalog(): ReadonlyMap<number, readonly ShopSource[]> {
     if (cachedShopsById) return cachedShopsById;
-    const items = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string; cost?: number }[];
-    const shops = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'shops.json'), 'utf8')) as Shop[];
-    const byDebug = new Map(items.map(i => [i.debugname, i]));
+    const byDebug = itemsByDebugname();
+    const shops = loadShops();
     const out = new Map<number, ShopSource[]>();
     for (const shop of shops) {
         if (/^(skill_guide_|smithing_|crafting_make_)|_free$/.test(shop.inv)) continue;

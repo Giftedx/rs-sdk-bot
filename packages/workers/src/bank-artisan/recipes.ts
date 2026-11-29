@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { objId } from '../../../core/src/content-facts';
 import { parseConfigs } from '../../../knowledge/src/config';
-import { clearArtisanCatalogCache, CONTENT_DIR, KNOWLEDGE_DIR, packMap, parsePackNameToId } from './catalog';
+import { clearArtisanCatalogCache, CONTENT_DIR, itemByDebugName, packMap, parsePackNameToId } from './catalog';
 
 // ---- Cooking recipes ----
 
@@ -455,19 +455,8 @@ const magicBlocksOf = (file: string) => {
     return b;
 };
 
-let itemCostsMapCache: Map<string, number> | undefined;
-function itemCostsByDebug(): Map<string, number> {
-    if (!itemCostsMapCache) {
-        const rows = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'items.json'), 'utf8')) as { debugname: string; cost?: number }[];
-        itemCostsMapCache = new Map();
-        for (let i = 0; i < rows.length; i++) {
-            const row = rows[i]!;
-            if (!itemCostsMapCache.has(row.debugname) && row.cost !== undefined) {
-                itemCostsMapCache.set(row.debugname, row.cost);
-            }
-        }
-    }
-    return itemCostsMapCache;
+function itemCostsByDebug(): { get(debugname: string): number | undefined } {
+    return { get: (debugname: string) => itemByDebugName(debugname)?.cost };
 }
 
 export interface ItemMagicRecipe {
@@ -741,7 +730,6 @@ export function clearArtisanRecipeCache(): void {
     cachedJewelleryRecipes = undefined;
     magicTextsCache.clear();
     magicParsedBlocksCache.clear();
-    itemCostsMapCache = undefined;
     itemMagicRecipeCache.clear();
     nativeTeleportCache.clear();
     smeltRecipeCache.clear();

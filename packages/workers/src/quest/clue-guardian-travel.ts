@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { elementalRuneCost, type NativeTeleport } from '../../../core/src/magic-data';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { clientReach } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -79,20 +80,7 @@ let cachedEmptyCrossbowSpec: { item: number; range: number; cooldown: number; qu
 export function guardianEmptyCrossbowSpec() {
     if (cachedEmptyCrossbowSpec) return { ...cachedEmptyCrossbowSpec };
     const path = resolve(REPO_ROOT, 'vendor/rs-sdk/server/content') + '/';
-    const objPackText = readFileSync(path + 'pack/obj.pack', 'utf8');
-    let id = NaN;
-    let pos = 0;
-    const needle = '=crossbow';
-    while (pos < objPackText.length) {
-        let end = objPackText.indexOf('\n', pos);
-        if (end < 0) end = objPackText.length;
-        const lineEnd = end > pos && objPackText.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        if (lineEnd - pos > needle.length && objPackText.endsWith(needle, lineEnd)) {
-            id = Number(objPackText.slice(pos, lineEnd - needle.length));
-            break;
-        }
-        pos = end + 1;
-    }
+    const id = objPackIds().get('crossbow') ?? NaN;
     const block = readFileSync(path + 'scripts/skill_combat/configs/ranged/crossbows.obj', 'utf8').split('[crossbow]')[1]?.split('\n[')[0]?.replace(/\r/g, '') ?? '';
     const field = (key: string) => Number(block.match(new RegExp('^param=' + key + ',([0-9]+)$', 'm'))?.[1]);
     const quiver = Number(readFileSync(path + 'scripts/player/configs/equip.constant', 'utf8').match(/\^wearpos_quiver\s*=\s*(\d+)/)?.[1]);

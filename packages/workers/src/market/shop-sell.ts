@@ -1,18 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { waitUntil } from '../../../core/src/ticks';
 import { listConfigFiles, parseConfigs, type ConfigBlock } from '../../../knowledge/src/config';
 import { contentRoot } from '../../../knowledge/src/paths';
+import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { runMarketBankProfile } from './bank-runner';
 import type { ShopContract, ShopSaleOptions, ShopTripJob } from './types';
 import { watchProductionLife } from './walk';
 
 export type { ShopContract, ShopSaleOptions, ShopTripJob };
-
-const KNOWLEDGE_NPCS = resolve(import.meta.dir, '../../../../knowledge/npcs.json');
 
 function parsePackMaps(text: string): { byName: Map<string, number>; byId: Map<number, string> } {
     const byName = new Map<string, number>();
@@ -41,12 +41,8 @@ function nativeData() {
     const configs = (ext: string) => listConfigFiles(ext).flatMap(file => parseConfigs(readFileSync(join(root, file), 'utf8'), file));
     const blocks = (ext: string) => new Map(configs(ext).map(v => [v.name, v]));
     const npcPack = parsePackMaps(readFileSync(join(root, 'pack', 'npc.pack'), 'utf8')).byName;
-    const objPacks = parsePackMaps(readFileSync(join(root, 'pack', 'obj.pack'), 'utf8'));
-    const spawnRows = JSON.parse(readFileSync(KNOWLEDGE_NPCS, 'utf8')) as {
-        id: number;
-        debugname: string;
-        spawns: { x: number; z: number; level: number }[];
-    }[];
+    const objPacks = { byName: objPackIds(), byId: objPack() };
+    const spawnRows = loadNpcs();
     const spawnsByKey = new Map<string, { x: number; z: number; level: number }[]>();
     for (let i = 0; i < spawnRows.length; i++) {
         const row = spawnRows[i]!;

@@ -28,6 +28,7 @@ import { laterProcessHolds, processStartTimes } from '../../../core/src/proc';
 import { liveLogoutRef } from '../../../core/src/session-admission';
 import { fleetStateFile } from '../../../core/src/practice-paths';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { pidAlive } from '../../../core/src/session-takeover';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { ARDY_BANK, DRAYNOR_BANK, type CourierTile } from './courier-banks';
@@ -1028,7 +1029,7 @@ let tradeItemsIndex: TradeItemIndex | undefined;
 
 function getTradeItemsIndex(): TradeItemIndex {
     if (tradeItemsIndex) return tradeItemsIndex;
-    const raw = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as { id: number; name: string; tradeable: boolean }[];
+    const raw = loadItems();
     const byId = new Map<number, number[]>();
     const byName = new Map<string, number[]>();
     for (let i = 0; i < raw.length; i++) {
@@ -1112,9 +1113,11 @@ function receiverSpace(s: Session, offer: readonly Pick<TradeItem, 'id' | 'count
     return { required, free: 28 - pack.length };
 }
 
+export const PARTNER_NO_SHOW_TICKS = 75;
+
 export async function performFleetTransfer(s: Session, order: Order, role: TradeRole, progress: FleetTradeProgress, {
-    now = Date.now, wait = waitUntil, deposit = depositObserved, gone = () => false,
-}: { now?: () => number; wait?: typeof waitUntil; deposit?: typeof depositObserved; gone?: () => boolean } = {}) {
+    now = Date.now, wait = waitUntil, deposit = depositObserved, gone = () => false, arrivalTimeoutTicks = PARTNER_NO_SHOW_TICKS,
+}: { now?: () => number; wait?: typeof waitUntil; deposit?: typeof depositObserved; gone?: () => boolean; arrivalTimeoutTicks?: number } = {}) {
     const left = () => order.end - now();
     const partner = role === 'from' ? order.to : order.from, peer = exactItem(partner);
     if (left() <= 0) throw Error('order window ended before trade');
@@ -1154,8 +1157,21 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
         && lines.every(l => offer.filter(o => matchesLine(o, l)).reduce((n, o) => n + o.count, 0) === l.count);
     let result: TradeResult | undefined, capacityDetail: string | undefined;
     if (left() <= 0) throw Error('order window ended before trade');
+    let noShow = false;
     await withTradeWaitPhase(s, async () => {
         const useFast = hasFastTradeDirect(s);
+        let waitStartTick = typeof s.tick === 'function' ? s.tick() : undefined;
+        let waitStartMs = now();
+        const partnerMissing = () => typeof s.sdk.findNearbyPlayer === 'function' && !s.sdk.findNearbyPlayer(peer);
+        const arrivalTimedOut = () => {
+            if (!partnerMissing()) {
+                waitStartTick = typeof s.tick === 'function' ? s.tick() : undefined;
+                waitStartMs = now();
+                return false;
+            }
+            if (waitStartTick !== undefined && typeof s.tick === 'function' && s.tick() - waitStartTick >= arrivalTimeoutTicks) return true;
+            return now() - waitStartMs >= arrivalTimeoutTicks * 600;
+        };
         if (role === 'from') {
             progress.uncertain = true;
             const served = useFast
@@ -1169,14 +1185,15 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
                     timeoutMs: left(),
                     tradeTimeoutMs: Math.min(60_000, left()),
                     onTrade: trade => { result = trade; },
-                    until: () => result !== undefined || gone(),
+                    until: () => result !== undefined || gone() || (noShow = arrivalTimedOut()),
                     now,
                 })
                 : await s.bot.serveTrades({
                     from: peer, give: lines.map(l => ({ item: l.re, amount: l.count })), accept: offer => offer.length === 0,
-                    maxTrades: 1, timeout: left(), onTrade: trade => { result = trade; }, until: () => result !== undefined || gone(),
+                    maxTrades: 1, timeout: left(), onTrade: trade => { result = trade; }, until: () => result !== undefined || gone() || (noShow = arrivalTimedOut()),
                 });
             if (!result && (served.reason === 'timeout' || served.reason === 'until') && !served.trades.length && still()) progress.uncertain = false;
+            if (!result && noShow && !progress.uncertain) throw Error(`partner_no_show: partner did not arrive within ${arrivalTimeoutTicks} ticks`);
             if (!result && gone() && !progress.uncertain) throw Error('partner failed: no trade');
         } else {
             let ended = false;
@@ -1185,11 +1202,26 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
                 if (gone()) throw Error('partner failed: no trade');
                 // Avoid sending trade requests and pacing when the partner is not yet visible on screen.
                 if (typeof s.sdk.findNearbyPlayer === 'function' && !s.sdk.findNearbyPlayer(peer)) {
-                    await wait(s, () => ended || gone() || left() <= 0 || !!s.sdk.findNearbyPlayer(peer), { timeoutTicks: useFast ? 20 : 10 });
+                    if (arrivalTimedOut()) {
+                        progress.uncertain = false;
+                        throw Error(`partner_no_show: partner did not arrive within ${arrivalTimeoutTicks} ticks`);
+                    }
+                    const remTicks = waitStartTick !== undefined && typeof s.tick === 'function'
+                        ? Math.max(1, arrivalTimeoutTicks - (s.tick() - waitStartTick))
+                        : (useFast ? 20 : 10);
+                    await wait(s, () => ended || gone() || left() <= 0 || !!s.sdk.findNearbyPlayer(peer), { timeoutTicks: Math.min(useFast ? 20 : 10, remTicks) });
                     if (ended || left() <= 0) break;
                     if (gone()) throw Error('partner failed: no trade');
-                    if (!s.sdk.findNearbyPlayer(peer)) continue;
+                    if (!s.sdk.findNearbyPlayer(peer)) {
+                        if (arrivalTimedOut()) {
+                            progress.uncertain = false;
+                            throw Error(`partner_no_show: partner did not arrive within ${arrivalTimeoutTicks} ticks`);
+                        }
+                        continue;
+                    }
                 }
+                waitStartTick = typeof s.tick === 'function' ? s.tick() : undefined;
+                waitStartMs = now();
                 progress.uncertain = true;
                 const acceptPolicy = (offer: readonly { id?: number; name: string; count: number }[]) => {
                     capacityDetail = undefined;

@@ -4,6 +4,7 @@ import { finish, openBot } from '../../../core/src/bot';
 import { objId } from '../../../core/src/content-facts';
 import { waitTicks } from '../../../core/src/ticks';
 import { watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import type {
     PreflightResult,
     RateEstimate,
@@ -822,7 +823,7 @@ export const combatWorkerModule: WorkerModule<CombatConfig, WorkerAccountView, W
         return combatEstimate(acct, cfg, world);
     },
     async run(session: CombatSession, cfg: CombatConfig): Promise<RunOutcome> {
-        return runCombatModuleSession(session, cfg);
+        return emitRunOutcome(await runCombatModuleSession(session, cfg));
     },
 };
 

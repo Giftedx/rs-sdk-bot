@@ -10,6 +10,7 @@ import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { knownBankRecords } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { fireRunesFor } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
@@ -974,7 +975,7 @@ let itemsByDebugCache: Map<string, number> | undefined;
 
 function loadItemsById(): Map<number, CatalogItem> {
     if (itemsByIdCache) return itemsByIdCache;
-    const rows = JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as CatalogItem[];
+    const rows = loadItems();
     const byId = new Map<number, CatalogItem>();
     for (const i of rows) {
         byId.set(i.id, {

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { itemsByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import type { BotWorldState, GroundItem, NearbyNpc, NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -1052,19 +1053,11 @@ export interface MagicRecipe {
 }
 
 type SurvivabilityItemMeta = { id: number; debugname: string; cost?: number; tradeable?: boolean };
-let cachedItemsByDebug: Map<string, SurvivabilityItemMeta> | undefined;
-let cachedItemsById: Map<number, SurvivabilityItemMeta> | undefined;
+let cachedItemsByDebug: ReadonlyMap<string, SurvivabilityItemMeta> | undefined;
+let cachedItemsById: ReadonlyMap<number, SurvivabilityItemMeta> | undefined;
 function ensureSurvivabilityItems() {
-    if (!cachedItemsByDebug || !cachedItemsById) {
-        const rows = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/items.json'), 'utf8')) as SurvivabilityItemMeta[];
-        cachedItemsByDebug = new Map();
-        cachedItemsById = new Map();
-        for (let i = 0; i < rows.length; i++) {
-            const row = rows[i]!;
-            if (!cachedItemsByDebug.has(row.debugname)) cachedItemsByDebug.set(row.debugname, row);
-            if (!cachedItemsById.has(row.id)) cachedItemsById.set(row.id, row);
-        }
-    }
+    cachedItemsByDebug ??= itemsByDebugname();
+    cachedItemsById ??= itemsById();
 }
 
 const magicTexts = new Map<string, string>();

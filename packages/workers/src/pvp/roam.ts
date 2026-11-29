@@ -8,8 +8,9 @@
 //        [FRIENDS=name,name] (the accounts never to attack, in place of the owned and listed accounts; FRIENDS= is none)
 // The account starts south of the Wilderness with its gear worn and food in its inventory.
 // Stop files: .practice/stop-<account>, .practice/stop-pk-hunt (shared with scripts/pk-hunt.ts).
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isStopFilePresent } from '../stop';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { lootCapacity } from '../../../core/src/loot-policy';
@@ -493,7 +494,7 @@ const arg = (args: string[], key: string, d: string) => args.find(a => a.startsW
 export async function runPkRoamCli(argv: readonly string[], existingSession?: Session): Promise<number> {
     const [name, ...args] = argv;
     if (!name) throw new Error('usage: bun scripts/pk-roam.ts <account> [MAX_MINUTES=20] [MAX_WILD=30] [EAT_AT=50] [FLEE_AT=30] [SPELL=AUTO] [RANGED=regex] [LOOT=1] [FREEZE=1] [LOOT_MIN=20000] [BANK_AT=30000] [MAX_TICKS=n] [FRIENDS=name,name]');
-    const stop = () => existsSync('.practice/stop-' + name) || existsSync('.practice/stop-pk-hunt');
+    const stop = () => isStopFilePresent(name, ['.practice/stop-pk-hunt']);
     if (stop()) throw new Error('PK stop file present');
     const ranged = arg(args, 'RANGED', '');
     const cfg: Cfg = {

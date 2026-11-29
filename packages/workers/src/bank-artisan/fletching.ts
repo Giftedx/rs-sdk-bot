@@ -952,7 +952,7 @@ export function nativeArrowDetail(r: Awaited<ReturnType<typeof runNativeArrows>>
     const json = JSON.stringify(r);
     if (r.ok) return json;
     if (r.stop === 'input-insufficient' && r.made === 0 && r.actions === 0) {
-        return `native arrows missing owned inputs: MAX_MAKE ${o.maximum} needs ${r.profile.tipName} above ${o.tipReserve} (bank ${r.tipBank}) and Headless arrow above ${o.headlessReserve} (bank ${r.headlessBank}); ` + json;
+        return `native arrows missing owned inputs: MAX_MAKE ${o.maximum} needs ${r.profile.tipName} >= ${o.tipReserve + 15} (reserve ${o.tipReserve} + 15, bank ${r.tipBank}) and Headless arrow >= ${o.headlessReserve + 15} (reserve ${o.headlessReserve} + 15, bank ${r.headlessBank}); ` + json;
     }
     return `native arrows incomplete: stop=${r.stop} made=${r.made}/${o.maximum} failure=${r.failure}; ` + json;
 }
