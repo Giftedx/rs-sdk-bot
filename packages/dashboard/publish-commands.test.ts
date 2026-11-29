@@ -160,6 +160,47 @@ describe('owner requests',()=>{
   expect(lines[8]).toBe('| 8 | "map / fly between bots" | NOT STARTED | Sent from the hosted dashboard | Triage: name the goal, the useful output and its consumer |');
   expect(lines[9]).toBe('');
   expect(lines.at(-2)).toBe('| 9 | "old" | DONE |');
+  expect(existsSync(join(root,'research','owner-requests.md.tmp'))).toBe(false);
+  expect(existsSync(join(root,'.practice','live','plan-write-lock.json'))).toBe(false);
   rmSync(root,{recursive:true,force:true});
+ });
+});
+
+describe('unified D-03 / D-05 command protections and rollback',()=>{
+ test('authorizeCommand and applyCommand reject protected campaigns and roll back stop files on enqueue conflict',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'fleet-prot-'));
+  try{
+   mkdirSync(join(root,'.practice','live','operator-commands'),{recursive:true});
+   writeFileSync(join(root,'.practice','live','fleet-state.json'),JSON.stringify({
+    schemaVersion:1,emittedAt:NOW,side:'local',server:'localhost:8888',maxBots:4,
+    accounts:{DeadOne:{name:'DeadOne',lifecycle:'dead'}},
+    activeChains:{},idleReasons:{},goals:[],
+    campaigns:[{id:'campaign:flagship',account:'Worker',protectedClock:true,state:'staging'},{id:'campaign:open',account:'Worker',protectedClock:false,state:'staging'}],
+    missions:[],pendingTransfers:[],quarantinedDefects:[],
+   }));
+
+   const haggisCmd=validateCommand({id:ID,action:'set-campaign-state',campaignId:'campaign:haggis',state:'paused',at:NOW});
+   expect(authorizeCommand(haggisCmd,owner,gate())).toEqual({ok:false,reason:'protected campaign cannot be modified from the dashboard'});
+   expect((await applyCommand(haggisCmd,{root,now:NOW})).status).toBe('refused');
+
+   const protCmd=validateCommand({id:ID2,action:'set-campaign-state',campaignId:'campaign:flagship',state:'paused',at:NOW});
+   expect((await applyCommand(protCmd,{root,now:NOW})).status).toBe('refused');
+
+   const openCmd=validateCommand({id:ID3,action:'set-campaign-state',campaignId:'campaign:open',state:'paused',at:NOW});
+   expect((await applyCommand(openCmd,{root,now:NOW})).status).toBe('campaign-state-submitted');
+
+   // Conflict on command ID rolls back the stop file instead of leaving a stray file.
+   const conflictPause=validateCommand({id:ID3,action:'account-pause',account:'DeadOne',at:NOW});
+   expect((await applyCommand(conflictPause,{root,now:NOW})).status).toBe('refused');
+   expect(existsSync(join(root,'.practice','stop-DeadOne'))).toBe(false);
+
+   // clear-dead works without a stop file when Brain marks lifecycle === 'dead'.
+   const clearId='3f2e4a6c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+   const clearCmd=validateCommand({id:clearId,action:'clear-dead',account:'DeadOne',at:NOW});
+   expect((await applyCommand(clearCmd,{root,now:NOW})).status).toBe('dead-cleared');
+   expect(JSON.parse(readFileSync(join(root,'.practice','live','operator-commands',`${clearId}.json`),'utf8'))).toMatchObject({kind:'resume_account',account:'DeadOne',clearDead:true});
+  }finally{
+   rmSync(root,{recursive:true,force:true});
+  }
  });
 });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { VIEWER_FEATURES, VIEWER_MANIFEST_SHA256, checkViewerBundle, viewerEntry } from '../viewer';
-import { dropSourceMaps, earlyCacheScript, hostedIndex, hostedScript, hostedStyle, nameHash } from './export-viewer';
+import { dropSourceMaps, earlyCacheScript, hostedIndex, hostedScript, hostedStyle, nameHash, saltedNameHash } from './export-viewer';
 
 test('the hosted viewer keeps no source map beside a script or a style', () => {
     const viewer = mkdtempSync(join(tmpdir(), 'viewer-maps-'));
@@ -147,4 +147,9 @@ test('script public paths follow where the page and the worker are served; fonts
 });
 test('the name hash matches the bridge and ignores case', () => {
     expect(nameHash('HiddenActor')).toBe('afac05c6');expect(nameHash('hiddenactor')).toBe('afac05c6');
+    const s1 = saltedNameHash('HiddenActor', '0123456789abcdef0123456789abcdef');
+    const s2 = saltedNameHash('hiddenactor', 'fedcba9876543210fedcba9876543210');
+    expect(s1).toMatch(/^s:[0-9a-f]{32}:[0-9a-f]{32}$/);
+    expect(s1).not.toBe(s2);
+    expect(s1).toBe(saltedNameHash('hiddenactor', '0123456789abcdef0123456789abcdef'));
 });

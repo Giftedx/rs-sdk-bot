@@ -410,20 +410,23 @@ test('a roster change frame reaches the viewer as it is and the page as a full r
  expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players).toEqual([['Worker',3205,3206,1,50],['Joiner',3101,3102,0,4]]);
 });
 test('a hash-listed player who joins in a change frame is renamed before the viewer reads it',async()=>{
- const b=browser(['h:afac05c6'],'http://localhost:3102/sub/api/hidden-names');
- class Socket {listeners:Function[]=[];handler:any=null;constructor(..._args:any[]){}addEventListener(t:string,fn:Function){if(t==='message')this.listeners.push(fn);}
-  get onmessage(){return this.handler;}set onmessage(fn:any){this.handler=fn;}
-  message(m:any){const e={data:JSON.stringify(m),origin:'wss://x'};for(const f of this.listeners)f(e);this.handler?.(e);}}
- b.host.WebSocket=Socket;b.host.MessageEvent=class {data:string;origin:string;constructor(_t:string,init:any){this.data=init.data;this.origin=init.origin;}};
- installViewerBridge(b.host);await (await b.host.fetch('http://localhost:3102/sub/api/hidden-names')).json();
- const socket:any=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed'),seen:string[]=[];socket.onmessage=(e:any)=>seen.push(e.data);
- b.frame();b.frame();b.geometry();b.present();b.frame();
- socket.message({t:'roster',k:10,p:[[8,'Worker',1,1,0,3]],npcs:0});
- socket.message({t:'roster',k:20,d:1,lv:[],j:[[7,'HiddenActor',2,2,0,3]],m:[],npcs:0});
- socket.message({t:'tick',k:21,p:[{i:7,ch:'hi hiddenactor'}]});
- expect(JSON.parse(seen[1]!).j[0][1]).toBe('Hidden');expect(seen.join('')).not.toMatch(/hiddenactor/i);
- expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players).toEqual([['Worker',1,1,0,3],['⟦MAIN⟧',2,2,0,3]]);
- expect(JSON.stringify(b.messages)).not.toMatch(/hiddenactor/i);
+ const { saltedNameHash } = await import('./tools/export-viewer');
+ for (const entry of ['h:afac05c6', saltedNameHash('HiddenActor', '0123456789abcdef0123456789abcdef')]) {
+  const b=browser([entry],'http://localhost:3102/sub/api/hidden-names');
+  class Socket {listeners:Function[]=[];handler:any=null;constructor(..._args:any[]){}addEventListener(t:string,fn:Function){if(t==='message')this.listeners.push(fn);}
+   get onmessage(){return this.handler;}set onmessage(fn:any){this.handler=fn;}
+   message(m:any){const e={data:JSON.stringify(m),origin:'wss://x'};for(const f of this.listeners)f(e);this.handler?.(e);}}
+  b.host.WebSocket=Socket;b.host.MessageEvent=class {data:string;origin:string;constructor(_t:string,init:any){this.data=init.data;this.origin=init.origin;}};
+  installViewerBridge(b.host);await (await b.host.fetch('http://localhost:3102/sub/api/hidden-names')).json();
+  const socket:any=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed'),seen:string[]=[];socket.onmessage=(e:any)=>seen.push(e.data);
+  b.frame();b.frame();b.geometry();b.present();b.frame();
+  socket.message({t:'roster',k:10,p:[[8,'Worker',1,1,0,3]],npcs:0});
+  socket.message({t:'roster',k:20,d:1,lv:[],j:[[7,'HiddenActor',2,2,0,3]],m:[],npcs:0});
+  socket.message({t:'tick',k:21,p:[{i:7,ch:'hi hiddenactor'}]});
+  expect(JSON.parse(seen[1]!).j[0][1]).toBe('Hidden');expect(seen.join('')).not.toMatch(/hiddenactor/i);
+  expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players).toEqual([['Worker',1,1,0,3],['⟦MAIN⟧',2,2,0,3]]);
+  expect(JSON.stringify(b.messages)).not.toMatch(/hiddenactor/i);
+ }
 });
 test('a hidden tab gets no roster from the feed: the bridge sends none and keeps its rows for the next change',async()=>{
  const b=browser();class Socket {listeners=new Map<string,Function[]>();constructor(..._args:any[]){}addEventListener(t:string,fn:Function){this.listeners.set(t,[...(this.listeners.get(t)||[]),fn]);}message(m:any){for(const f of this.listeners.get('message')||[])f({data:JSON.stringify(m),origin:'wss://x'});}}

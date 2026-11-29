@@ -16,7 +16,7 @@ import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {expandQuests} from './quest-pack';
-import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,pushDue,withoutClocksHashValue} from './publish-relay';
+import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,MAIN_MARK,pushDue,withoutClocksHashValue} from './publish-relay';
 import {expectedLootPrices} from './item-prices';
 import {FLEET_WORKTREE,loadOwners} from '../core/src/fleet';
 import {leanBunEnv} from '../core/src/lean-bun-env';
@@ -30,8 +30,6 @@ const REPO=process.env.FLEET_COMMAND_REPO??'';
 const DIR=resolve(process.env.FLEET_COMMAND_DIR??join(prac,'fleet-command'));
 const CYCLE_MS=Math.max(15,Number(process.env.CYCLE_S)||60)*1000,PUBLIC_MS=Math.max(60,Number(process.env.PUBLIC_EVERY_S)||600)*1000;
 const DASH=`http://127.0.0.1:${Number(process.env.DASH_PORT??3100)}`;
-// The local console accepts these from its own page; actions in ACTIONS go through applyCommand directly.
-const CONSOLE_ACTIONS=new Set(['pause','resume','account-release','set-campaign-state','set-mission-state']);
 
 // The daemon writes each line to its log file itself: output inherited through a detached child's stdout can stop
 // reaching the file when a watchdog pass started the daemon.
@@ -164,8 +162,24 @@ async function ensureClone(){
  }
  return main;
 }
+export async function isRepoPrivate(repo:string,api:Api=gh):Promise<boolean>{
+ if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))return false;
+ try{
+  const r=await api('api',`repos/${repo}`);
+  if(!r.ok)return false;
+  const parsed=JSON.parse(r.out) as {private?:unknown};
+  return parsed?.private===true;
+ }catch{
+  return false;
+ }
+}
 // Keep the private control branch at one commit so old control snapshots leave its history.
-export async function pushSingleCommit(dir:string,branch:string,message:string):Promise<string>{
+export async function pushSingleCommit(dir:string,branch:string,message:string,opts?:{repo?:string;api?:Api}):Promise<string>{
+ if(branch==='data'){
+  if(!opts?.repo||!(await isRepoPrivate(opts.repo,opts.api??gh))){
+   throw Error(`refusing to push private control branch "${branch}" without verified private repository metadata`);
+  }
+ }
  clearStaleGitIndexLock(dir);
  await git(dir,'add','-A');
  const hasHead=(await git(dir,'rev-parse','--verify','HEAD')).ok;
@@ -213,12 +227,7 @@ async function pullMain(main:string){clearStaleGitIndexLock(main);const r=await 
 
 // ---------- commands: files under commands/ on main; the GitHub API names the login that committed each ----------
 const COMMAND_FILE=/^[a-f0-9-]{36}\.json$/;
-async function replayToConsole(body:string,nonce:string){
- const r=await dash('/api/control',{method:'POST',headers:{'content-type':'application/json',origin:DASH,'x-atlas-control':nonce},body},60_000);
- const result:any=await r.json().catch(()=>({error:`HTTP ${r.status}`}));
- return r.ok?{status:String(result.status??'accepted'),note:result.taskId?`task ${result.taskId}`:null}:{status:'refused',note:String(result.error??`HTTP ${r.status}`).slice(0,200)};
-}
-async function pollCommands(now:number,nonce:string|null):Promise<number>{
+async function pollCommands(now:number,_nonce:string|null):Promise<number>{
  // Command files arrive with the pull of main, so the API (one rate limit shared with the signed-in page) is asked only
  // when the clone holds one. An empty commands/ folder is not in Git: most cycles ask nothing.
  const pulled=join(DIR,'repo','commands');
@@ -245,19 +254,12 @@ async function pollCommands(now:number,nonce:string|null):Promise<number>{
    const committedAt=Date.parse(commits?.[0]?.commit?.committer?.date??'');
    if(existsSync(receiptPath(root,raw.id)))outcome={status:'already-applied',note:null};
    else{
-    const fleet=(ACTIONS as readonly string[]).includes(raw.action),console_=CONSOLE_ACTIONS.has(raw.action);
-    if(!fleet&&!console_)throw Error(`unknown action ${String(raw.action).slice(0,40)}`);
-    const cmd=fleet?validateCommand(raw):{id:raw.id,action:raw.action,at:raw.at,account:typeof raw.account==='string'?raw.account:undefined};
+    if(!(ACTIONS as readonly string[]).includes(raw.action))throw Error(`unknown action ${String(raw.action).slice(0,40)}`);
+    const cmd=validateCommand(raw);
     const gate=authorizeCommand({...cmd,at:Number.isFinite(committedAt)?committedAt:cmd.at} as any,{via:'github-commit',login},{owner,now:Date.now(),owned,main:MAIN_ACCOUNT,applied:id=>existsSync(receiptPath(root,id)),maxAgeMs:MAX_AGE_MS});
     accepted={id:raw.id,action:raw.action,account:cmd.account??null,at:raw.at,login};
     if(!gate.ok)outcome={status:'refused',note:gate.reason};
-    else if(fleet)outcome=await applyCommand(cmd as any,{root,now});
-    else if(!nonce)outcome={status:'refused',note:'the local dashboard gave no command session'};
-    else{
-     // The console writes its own receipt under the same id; strip the hosted page's extra fields first.
-     const {at:_at,by:_by,...envelope}=raw;
-     outcome=await replayToConsole(JSON.stringify(envelope),nonce);
-    }
+    else outcome=await applyCommand(cmd,{root,now});
     if(!existsSync(receiptPath(root,raw.id)))writeReceipt(root,{id:raw.id,action:raw.action,account:cmd.account??null,at:now,requestedAt:raw.at,by:login,status:outcome.status,note:outcome.note,source:'remote'});
     applied++;log(`PUBLISH command ${raw.action} ${cmd.account??''} by ${login}: ${outcome.status}${outcome.note?' ('+outcome.note+')':''}`);
    }
@@ -290,6 +292,7 @@ export function verifyStaticBundle(
 ):BundleAudit{
  const missing:string[]=[],leaks:string[]=[],assets=new Set<string>();
  const secretRe=secretAccount?new RegExp(`\\b${secretAccount.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`,'i'):null;
+ const markRe=new RegExp(MAIN_MARK.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
  const existCache=new Map<string,boolean>();
  const hasFile=(rel:string)=>{
   let ok=existCache.get(rel);
@@ -318,11 +321,10 @@ export function verifyStaticBundle(
    const rel=sub?`${sub}/${ent.name}`:ent.name;
    if(ent.isDirectory()){if(ent.name!=='.git'&&ent.name!=='map-squares'&&ent.name!=='tools')walk(rel);continue;}
    const skipDevJson=options.allowDevFiles===true&&rel==='haggis-plan.json';
-   if((rel==='public.json'||rel.endsWith('.json'))&&rel!=='client-assets/npcs.json'&&!skipDevJson){
-    if(secretRe){
-     const raw=readFileSync(join(dir,rel),'utf8');
-     if(secretRe.test(raw))leaks.push(rel);
-    }
+   const isDataFile=rel==='public.json'||rel==='api/our-names'||rel==='api/hidden-names'||rel.endsWith('.json');
+   if(isDataFile&&rel!=='client-assets/npcs.json'&&!skipDevJson){
+    const raw=readFileSync(join(dir,rel),'utf8');
+    if((secretRe&&secretRe.test(raw))||markRe.test(raw))leaks.push(rel);
    }
    if(!STATIC_TEXT_EXT.test(ent.name))continue;
    checkedFiles++;
@@ -375,7 +377,7 @@ export function verifyStaticBundle(
   if(existsSync(join(dir,'client-assets/spellbook.json'))){
    const sb=JSON.parse(readFileSync(join(dir,'client-assets/spellbook.json'),'utf8'));
    const utilMatch=shell.match(/const util=\[([\s\S]*?)\]\.map\(/);
-   const util:string[]=utilMatch?(Function(`return [${utilMatch[1]}]`)() as any[]).map((x:any)=>String(x[0])):[];
+   const util:string[]=utilMatch?[...utilMatch[1]!.matchAll(/\[\s*(['"])([^'"\\\r\n]+)\1\s*,\s*\d+\s*,/g)].map(m=>m[2]!):[];
    const slug=(n:string)=>n.toLowerCase().replace(/\blvl-(\d+)\b/g,'level-$1').replace(/\bjewelry\b/g,'jewellery').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
    const spriteOnly=new Set(['charge-air-orb','fire-wave','vulnerability','enfeeble','stun']);
    for(const sp of [...(sb.combat||[]).map((x:any)=>x[0]),...util,...(sb.spells||[]).map((x:any)=>x[0])]){
@@ -479,7 +481,12 @@ async function cycle(){
  writeAtomic(join(DIR,'out','control.json'),control);
  if(REPO){
   const controlStable=withoutClocksHashValue(controlObj);
-  if(pushDue(control,lastControl,now,controlStable)){writeAtomic(join(DIR,'data','control.json'),control);note+=` data=${await pushSingleCommit(join(DIR,'data'),'data','fleet control state')}`;lastControl={stable:controlStable,at:now};}else note+=' data=unchanged';
+  if(pushDue(control,lastControl,now,controlStable)){
+   if(!(await isRepoPrivate(REPO)))throw Error(`refusing to write or push control.json: ${REPO} is not verified private`);
+   writeAtomic(join(DIR,'data','control.json'),control);
+   note+=` data=${await pushSingleCommit(join(DIR,'data'),'data','fleet control state',{repo:REPO})}`;
+   lastControl={stable:controlStable,at:now};
+  }else note+=' data=unchanged';
  }
  controlObj=null;control=null;
  Bun.gc(true);

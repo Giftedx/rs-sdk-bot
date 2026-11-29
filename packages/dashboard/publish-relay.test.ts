@@ -324,3 +324,29 @@ test('an account with no status time and no skills (credentials only, never logg
  const p=publicView({bots:[{name:'Fresh',at:0,skills:[],role:'unknown'},{name:'Worker',at:5,skills:[]},{name:'Seen',at:0,skills:[],inWorld:true}]});
  expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Seen']);
 });
+
+test('Haggis or MAIN_MARK at #1 on boards or inside goals never leaks into publicView',()=>{
+ const p=publicView({
+  bots:[
+   {name:'Worker',goal:`help ${MAIN_MARK} smithing`,currentGoal:`supply ${MAIN_MARK} (10)`},
+   {name:MAIN_MARK,skills:[{name:'Overall',level:1881,xp:99_999}]},
+  ],
+  results:[{at:1,name:'Worker',ok:true,goal:`deliver to ${MAIN_MARK}: 50 sharks`}],
+  boards:[
+   {board:'Overall',top:{name:MAIN_MARK,level:1881,time:'10h',ticks:90_000},best:{name:'Worker',rank:2,level:1200,time:'12h'},gap:{kind:'level',ahead:false,text:'-681 lvl',close:0.5},kind:'skill'},
+   {board:'Attack',top:{name:'Haggis',level:99,time:'5h',ticks:45_000},best:{name:'Worker',rank:2,level:90,time:'6h'},gap:{kind:'level',ahead:false,text:'-9 lvl',close:0.7},kind:'skill'},
+   {board:'Mining',top:{name:'Rival1',level:99,time:'4h',ticks:36_000},best:{name:'Worker',rank:2,level:95,time:'5h'},gap:{kind:'level',ahead:false,text:'-4 lvl',close:0.7},kind:'skill'},
+  ],
+ });
+ expect(p.boards[0]).toMatchObject({board:'Overall',top:null,gap:null});
+ expect(p.boards[1]).toMatchObject({board:'Attack',top:null,gap:null});
+ expect(p.boards[2].top).toMatchObject({name:'Rival1',level:99});
+ expect(p.bots[0].goal).toBe('help smithing');
+ expect(p.bots[0].currentGoal).toBe('supply');
+ expect(p.results[0].text).toBe('deliver to');
+ const serialized=JSON.stringify(p);
+ expect(serialized).not.toContain(MAIN_MARK);
+ expect(serialized).not.toMatch(/\bHaggis\b/i);
+ // A residual MAIN_MARK in an unfiltered whitelisted field still fails closed.
+ expect(()=>publicView({bots:[],farms:[{label:MAIN_MARK,names:['Worker']}]})).toThrow('nothing published');
+});

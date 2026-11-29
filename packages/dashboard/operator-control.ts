@@ -1,15 +1,24 @@
 // Operator requests write validated Brain OperatorCommands to .practice/live/operator-commands/
-// and manage owned account/side stop files and swarm.json under the .practice/live lock.
-import { existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
+// and manage owned account/side stop files and swarm.json via the unified executor in publish-commands.ts.
+import { existsSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ACCOUNT_ROLES, GOAL_KINDS, type AccountRole, type OperatorCommand, type CampaignState, type MissionState } from '../brain/src/contracts';
+import { GOAL_KINDS } from '../brain/src/contracts';
 import type { ActivityCatalog } from '../brain/src/catalog';
 import { controllerStates } from '../core/src/controllers';
 import { atomicJson } from '../core/src/plan-lock';
 import { findStopFile, listStopEntries, liveRoot, operatorCommandsDir, practiceRoot } from '../core/src/practice-paths';
-import { appendOwnerRequest, applyCommand, enqueueBrainCommand, existingStopFiles, validateCommand, REQUEST_MAX, HOLD_PREFIX, ID_RE } from './publish-commands';
+import {
+ ACCOUNT_ACTIONS,
+ ACTIONS,
+ applyCommand,
+ HOLD_PREFIX,
+ ID_RE,
+ OVERRIDE_ROLES,
+ validateCommand,
+ type Action,
+} from './publish-commands';
 import { MAIN_ACCOUNT } from './publish-relay';
 
 const require = createRequire(import.meta.url);
@@ -17,23 +26,22 @@ function loadActivityCatalog(root: string): ActivityCatalog {
  return (require('../brain/src/catalog') as typeof import('../brain/src/catalog')).defaultActivityCatalog(root);
 }
 
-const OVERRIDE_ROLES = ACCOUNT_ROLES.filter((role): role is Exclude<AccountRole, 'main'> => role !== 'main');
 const TERMINAL_AUDIT_STATUSES = new Set(['refused', 'failed', 'rejected', 'not-applied']);
 const COMMAND_AUDIT_ACTIONS = new Set([
-    'override-account', 'clear-defect', 'set-campaign-state', 'set-mission-state',
-    'pause', 'resume', 'side-pause', 'side-resume',
-    'swarm-pause', 'swarm-resume', 'account-pause', 'account-release',
+ 'override-account', 'clear-defect', 'set-campaign-state', 'set-mission-state',
+ 'pause', 'resume', 'side-pause', 'side-resume',
+ 'swarm-pause', 'swarm-resume', 'account-pause', 'account-release', 'account-resume', 'clear-dead',
 ]);
 const catalogViewCache = new WeakMap<ActivityCatalog, {
-    id: string;
-    goal: string;
-    workerId: string;
-    family: string;
-    kind: string;
-    skill?: string;
-    questSlug?: string;
-    spotId?: string;
-    trust: string;
+ id: string;
+ goal: string;
+ workerId: string;
+ family: string;
+ kind: string;
+ skill?: string;
+ questSlug?: string;
+ spotId?: string;
+ trust: string;
 }[]>();
 
 export function createOperatorControl(options: { root: string; readOnly?: boolean; nonce?: string; alive?: (pid: number) => boolean }) {
@@ -125,11 +133,6 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
   return cached;
  }
 
- function enqueueCommand(cmd: OperatorCommand) {
-  const err = enqueueBrainCommand(root, cmd);
-  if (err) throw Error(err === 'command identity conflicts with existing operator command' ? 'Command identity conflicts with existing operator command' : err);
- }
-
  function metadata() {
   let brainRunning = false;
   try {
@@ -174,10 +177,12 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
        const rejectedDoc = read(rejectedPath);
        status = 'rejected';
        resolved = true;
-       if (!rawNote) {
-        if (typeof rejectedDoc?.error === 'string' && rejectedDoc.error.trim()) rawNote = rejectedDoc.error;
-        else if (Array.isArray(rejectedDoc?.errors) && rejectedDoc.errors.length) rawNote = rejectedDoc.errors.map(String).join('; ');
-       }
+       const rejNote = typeof rejectedDoc?.error === 'string' && rejectedDoc.error.trim()
+        ? rejectedDoc.error
+        : Array.isArray(rejectedDoc?.errors) && rejectedDoc.errors.length
+         ? rejectedDoc.errors.map(String).join('; ')
+         : '';
+       if (rejNote) rawNote = rejNote;
       } catch {
        if (existsSync(rejectedPath)) {
         status = 'rejected';
@@ -222,11 +227,10 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
   try {
    const bytes = await req.text();
    if (bytes.length > 32768) throw Error('Command exceeds 32 KiB');
-   const input = JSON.parse(bytes), id = input.id;
+   const input = JSON.parse(bytes), id = input?.id;
    if (typeof id !== 'string' || !ID_RE.test(id)) throw Error('Command identity required');
    const action = input.action;
-   const allowed = ['pause', 'resume', 'side-pause', 'side-resume', 'swarm-pause', 'swarm-resume', 'account-pause', 'account-release', 'override-account', 'clear-defect', 'set-campaign-state', 'set-mission-state', 'job-disable', 'job-enable', 'request'];
-   if (!allowed.includes(action)) throw Error('Unknown operator command');
+   if (!(ACTIONS as readonly string[]).includes(action)) throw Error('Unknown operator command');
    mkdirSync(audit, { recursive: true });
    const receipt = join(audit, id + '.json');
    if (existsSync(receipt)) {
@@ -235,124 +239,11 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
     return Response.json(prior);
    }
    const now = Date.now();
-   let status: string | undefined;
-   if (action === 'account-pause' || action === 'account-release') {
-    const account = resolveOwned(input.account);
-    const file = join(practiceRoot(root), 'stop-' + account);
-    if (action === 'account-pause') {
-     if (findStopFile(account, root)) {
-      status = 'already-held';
-     } else {
-      mkdirSync(practiceRoot(root), { recursive: true });
-      writeFileSync(file, HOLD_PREFIX + id, { flag: 'wx' });
-      try {
-       enqueueCommand({ schemaVersion: 1, id, issuedAt: now, issuedBy: 'dashboard', kind: 'pause_account', account, reason: HOLD_PREFIX + id });
-      } catch (err) {
-       try { unlinkSync(file); } catch { /* ignore rollback error */ }
-       throw err;
-      }
-      status = 'stop-requested';
-     }
-    } else {
-     const existing = existingStopFiles(root, account);
-     if (!existing.length || existing.some(p => !readFileSync(p, 'utf8').startsWith(HOLD_PREFIX))) {
-      throw Error('This hold belongs elsewhere; inspect it before changing it');
-     }
-     enqueueCommand({ schemaVersion: 1, id, issuedAt: now, issuedBy: 'dashboard', kind: 'resume_account', account, ...(input.clearDead === true ? { clearDead: true } : {}) });
-     for (const p of existing) unlinkSync(p);
-     status = 'dashboard-hold-released';
-    }
-   } else if (action === 'pause' || action === 'resume' || ['swarm-pause', 'swarm-resume', 'side-pause', 'side-resume', 'job-disable', 'job-enable'].includes(action)) {
-    const mapped = action === 'pause' ? 'side-pause' : action === 'resume' ? 'side-resume' : action;
-    const account = input.account != null ? resolveOwned(input.account) : undefined;
-    const cmd = validateCommand({ id, action: mapped, at: now, ...(account !== undefined ? { account } : {}) });
-    const out = await applyCommand(cmd, { root, now });
-    if (out.status === 'refused') throw Error(out.note ?? 'Refused');
-    status = out.status;
-   } else if (action === 'override-account') {
-    const account = resolveOwned(input.account);
-    const activityId = input.activityId;
-    if (activityId !== undefined && activityId !== null) {
-     if (typeof activityId !== 'string' || !activityId.trim()) throw Error('Invalid activityId');
-     if (!loadActivityCatalog(root).has(activityId)) throw Error(`Unknown activity "${activityId}"`);
-    }
-    let role: Exclude<AccountRole, 'main'> | undefined;
-    if (input.role !== undefined && input.role !== null && input.role !== '') {
-     if (typeof input.role !== 'string' || !(OVERRIDE_ROLES as readonly string[]).includes(input.role)) {
-      throw Error(`Invalid role "${String(input.role)}"`);
-     }
-     role = input.role as Exclude<AccountRole, 'main'>;
-    }
-    if (input.durationMin !== undefined && (typeof input.durationMin !== 'number' || !Number.isFinite(input.durationMin) || input.durationMin <= 0 || input.durationMin > 1440)) {
-     throw Error('override-account durationMin must be 1..1440');
-    }
-    const mins = input.durationMin ?? 30;
-    enqueueCommand({
-     schemaVersion: 1,
-     id,
-     issuedAt: now,
-     issuedBy: 'dashboard',
-     kind: 'override_account',
-     account,
-     ...(activityId !== undefined ? { activityId } : {}),
-     ...(role ? { role } : {}),
-     expiresAt: now + mins * 60_000,
-     ...(typeof input.reason === 'string' && input.reason.trim() ? { reason: input.reason.trim().slice(0, 200) } : {}),
-    });
-    status = 'submitted';
-   } else if (action === 'clear-defect') {
-    if (typeof input.activityId !== 'string' || !input.activityId.trim()) throw Error('Activity ID is required');
-    if (input.defectId !== undefined && (typeof input.defectId !== 'string' || !input.defectId.trim())) {
-     throw Error('clear-defect defectId invalid');
-    }
-    if (input.faultSignature !== undefined && (typeof input.faultSignature !== 'string' || !input.faultSignature.trim())) {
-     throw Error('clear-defect faultSignature invalid');
-    }
-    enqueueCommand({
-     schemaVersion: 1,
-     id,
-     issuedAt: now,
-     issuedBy: 'dashboard',
-     kind: 'clear_defect',
-     activityId: input.activityId.trim(),
-     ...(typeof input.defectId === 'string' ? { defectId: input.defectId.trim() } : {}),
-     ...(typeof input.faultSignature === 'string' ? { faultSignature: input.faultSignature.trim() } : {}),
-     ...(typeof input.reason === 'string' && input.reason.trim() ? { reason: input.reason.trim().slice(0, 200) } : {}),
-    });
-    status = 'submitted';
-   } else if (action === 'set-campaign-state') {
-    enqueueCommand({
-     schemaVersion: 1,
-     id,
-     issuedAt: now,
-     issuedBy: 'dashboard',
-     kind: 'set_campaign_state',
-     campaignId: String(input.campaignId ?? ''),
-     state: input.state as CampaignState,
-     ...(typeof input.reason === 'string' && input.reason.trim() ? { reason: input.reason.trim().slice(0, 200) } : {}),
-    });
-    status = 'submitted';
-   } else if (action === 'set-mission-state') {
-    enqueueCommand({
-     schemaVersion: 1,
-     id,
-     issuedAt: now,
-     issuedBy: 'dashboard',
-     kind: 'set_mission_state',
-     missionId: String(input.missionId ?? ''),
-     state: input.state as MissionState,
-     ...(typeof input.reason === 'string' && input.reason.trim() ? { reason: input.reason.trim().slice(0, 200) } : {}),
-    });
-    status = 'submitted';
-   } else if (action === 'request') {
-    if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > REQUEST_MAX) {
-     throw Error(`A request needs text of up to ${REQUEST_MAX} characters`);
-    }
-    appendOwnerRequest(root, input.text);
-    status = 'request-recorded';
-   }
-
-   const result = { id, action, at: now, status: status ?? 'submitted', input: bytes };
+   const account = ACCOUNT_ACTIONS.has(action as Action) || input.account != null ? resolveOwned(input.account) : undefined;
+   const cmd = validateCommand({ ...input, at: now, ...(account !== undefined ? { account } : {}) });
+   const out = await applyCommand(cmd, { root, now });
+   if (out.status === 'refused') throw Error(out.note ?? 'Refused');
+   const result = { id, action, at: now, status: out.status, ...(out.note ? { note: out.note } : {}), input: bytes };
    atomicJson(receipt, result);
    return Response.json(result);
   } catch (error) {

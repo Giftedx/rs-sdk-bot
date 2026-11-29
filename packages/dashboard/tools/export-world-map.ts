@@ -61,7 +61,25 @@ for (let mz = squares.z0; mz <= squares.z1; mz++) for (let mx = squares.x0; mx <
         const scene = sceneBuilder.buildScene(mx * 64 - BORDER, mz * 64 - BORDER, size, size, false, LocLoadType.NO_MODELS);
         pixels = renderer.renderMinimapHd(scene, 0, true);
     } catch (e) { empty++; console.log(`square ${mx},${mz}: ${String(e).slice(0, 80)}`); }
-    if (pixels && UNDERGROUND && isBlank(pixels)) { pixels = null; empty++; }
+    if (pixels && isBlank(pixels)) {
+        empty++;
+        if (UNDERGROUND || (pixels[BORDER * PX * size * PX + BORDER * PX]! & 0xffffff) === 0) pixels = null;
+        else {
+            // Non-void uniform surface tile (e.g., solid ocean): keep for stitched worldmap.png, skip blank tile PNG.
+            for (let ty = 0; ty < 64; ty++) for (let tx = 0; tx < 64; tx++) {
+                const worldX = mx * 64 + tx, worldZ = mz * 64 + ty;
+                if (worldX < MAP.x0 || worldX >= MAP.x0 + TILES_X || worldZ < MAP.z0 || worldZ >= MAP.z0 + TILES_Z) continue;
+                for (let py = 0; py < PX; py++) for (let px = 0; px < PX; px++) {
+                    const sx = (tx + BORDER) * PX + px, sy = (size - 1 - (ty + BORDER)) * PX + py;
+                    const rgb = pixels[sy * size * PX + sx]!;
+                    const dx = (worldX - MAP.x0) * PX + px, dy = (MAP.z0 + TILES_Z - 1 - worldZ) * PX + py;
+                    const o = (dy * width + dx) * 4;
+                    rgba[o] = (rgb >> 16) & 0xff; rgba[o + 1] = (rgb >> 8) & 0xff; rgba[o + 2] = rgb & 0xff; rgba[o + 3] = 0xff;
+                }
+            }
+            pixels = null;
+        }
+    }
     if (pixels) {
         // The square alone, north at the top (the renderer's rows run north to south).
         for (let y = 0; y < 64 * PX; y++) { sq[y * (64 * PX * 3 + 1)] = 0; for (let x = 0; x < 64 * PX; x++) { const rgb = pixels[(y + BORDER * PX) * size * PX + x + BORDER * PX]!; const p = y * (64 * PX * 3 + 1) + 1 + x * 3; sq[p] = (rgb >> 16) & 0xff; sq[p + 1] = (rgb >> 8) & 0xff; sq[p + 2] = rgb & 0xff; } }

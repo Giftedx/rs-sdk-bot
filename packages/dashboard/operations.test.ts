@@ -482,3 +482,32 @@ test('a public fleet row keeps its whole job line in a title',()=>{
   ({atlasJobName:String},{results:[]},null,()=>['','observed'],()=>null,()=>288,String,String,String,String,()=>'/skill.png',String)({name:'BraveHardon',operation:'observed',inWorld:true,currentGoal:job});
  expect(row).toContain('<span class="fl-sub" title="Total 288 · '+job+'">');
 });
+
+test('Idle / Blockers and Specialist Campaigns Readiness panels render dead controls, defects and campaign gates',()=>{
+ const code=operations.slice(operations.indexOf(' function idleBlockersCard('),operations.indexOf(' // Job end states'));
+ const api=new Function('E','badge','safeName','tasks',`${code};return {idleBlockersCard,campaignsReadinessCard};`)(
+  escapeText,(s:string,l:string)=>`[${s}:${l}]`,String,()=>[{id:'def-1',goal:'defect',status:'failed',capability:'mine_iron',account:'Worker',why:'stuck'}]
+ );
+ const idleHtml=api.idleBlockersCard({
+  available:true,
+  lifecycles:{dead:['DeadBot']},
+  systemHolds:[{account:'Worker',kind:'cooldown',reason:'trade wait'}],
+  heldAccounts:[{account:'Helper2',reason:'awaiting supply'}],
+  idleReasons:{Helper3:'no route'},
+  noRoutes:{count:1},
+  pendingTransfers:{count:1},
+  infraFaults:3,
+  infraOpen:false,
+ });
+ expect(idleHtml).toContain('Idle / Blockers');
+ expect(idleHtml).toContain('data-op="clear-dead" data-value="DeadBot"');
+ expect(idleHtml).toContain('data-op="clear-defect" data-value="mine_iron"');
+ expect(idleHtml).toContain('3 infra faults');
+ const campHtml=api.campaignsReadinessCard({
+  campaigns:[{id:'c1',board:'Cooking',account:'CookSpec',state:'staging',protectedClock:true,rehearsalVerified:true,marginMet:true,marginTicks:80,stagingHolder:'Stage1',suppliesCount:4}],
+ });
+ expect(campHtml).toContain('Specialist Campaigns Readiness');
+ expect(campHtml).toContain('Protected clock');
+ expect(campHtml).toContain('rehearsal OK');
+ expect(campHtml).toContain('margin OK (+80t)');
+});

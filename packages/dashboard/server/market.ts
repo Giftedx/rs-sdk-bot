@@ -20,9 +20,15 @@ const prices = new Map<string, number>();
 const priceCatalogue = compactItemsCatalog() as PriceCatalogItem[];
 let itemPrices: ItemPrices = buildItemPrices([], priceCatalogue);
 const marketById = new Map<number, { name: string; ask: number | null; bid: number | null; stock: number; vwap: number | null; base: number | null }>();
-// Key supplies for the main run: the ids in research/market-2026-10-23.json.
-const KEY_SUPPLY_FILE = join(root, 'research', 'market-2026-10-23.json');
-const keySupplyIds = () => cached<number[]>(KEY_SUPPLY_FILE, t => Object.values(JSON.parse(t).items ?? {}).map((x: any) => Number(x.id)).filter(n => !isNaN(n)), []);
+// Key supplies for the main run: prefer live market ids if available, else the extracted dashboard id set.
+const LIVE_MARKET_FILE = join(root, 'research', 'market-live.json');
+const KEY_SUPPLY_FILE = join(dashboardDir, 'key-supply-ids.json');
+const readSupplyIds = (t: string): number[] => {
+    const parsed = JSON.parse(t);
+    const list = Array.isArray(parsed) ? parsed : Object.values(parsed?.items ?? {}).map((x: any) => Number(x?.id));
+    return list.map(Number).filter(n => !isNaN(n));
+};
+const keySupplyIds = () => cached<number[]>(existsSync(LIVE_MARKET_FILE) ? LIVE_MARKET_FILE : KEY_SUPPLY_FILE, readSupplyIds, []);
 // Finder loot estimates need prices even when no account currently holds the expected drop.
 const npcLootPrices = () => cached<(PriceIdentity | string)[]>(join(dashboardDir, 'client-assets', 'npc-loot.json'), text => expectedLootPrices(JSON.parse(text)), []);
 let pricesAt = 0;

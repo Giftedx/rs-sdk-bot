@@ -73,12 +73,36 @@ export function installViewerBridge(host:any) {
     // A hosted page must not hold the hidden name itself: its list carries "h:<FNV-1a of the lower-case name>" entries.
     // The bridge then renames a matching roster player to HIDDEN_ALIAS before the viewer reads the message, and gives
     // the viewer that alias to hide. Names keep the one character set the list allows, so a plain loop hashes them.
-    const HIDDEN_ALIAS='Hidden',hiddenHashes=new Set<string>(),learned=new Set<string>();
+    const HIDDEN_ALIAS='Hidden',hiddenHashes=new Set<string>(),saltedHashes:{salt:string;hash:string}[]=[],learned=new Set<string>();
     // Feed messages wait until the name filter has loaded, so a roster that arrives first is filtered too.
     let filterLoaded=false;const held:(()=>void)[]=[];
     const fnv=(value:string)=>{let h=0x811c9dc5;for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16).padStart(8,'0');};
-    const learnHidden=(rows:any)=>{if(!hiddenHashes.size||!Array.isArray(rows))return;for(const p of rows)if(Array.isArray(p)&&typeof p[1]==='string'&&/^[A-Za-z0-9_ -]{1,12}$/.test(p[1])&&hiddenHashes.has(fnv(p[1].toLowerCase()))){const lc=p[1].toLowerCase();learned.add(lc);hiddenNames.add(lc);}};
-    const isHiddenName=(name:string)=>{const lc=name.toLowerCase();return hiddenNames.has(lc)||(hiddenHashes.size>0&&hiddenHashes.has(fnv(lc)));};
+    const sha256=(bytes:Uint8Array)=>{
+        const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+        const H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+        const l=bytes.length,total=Math.ceil((l+9)/64)*64,m=new Uint8Array(total);m.set(bytes);m[l]=0x80;
+        const dv=new DataView(m.buffer);dv.setUint32(total-4,(l*8)>>>0);dv.setUint32(total-8,Math.floor(l*8/0x100000000));
+        const r=(x:number,n:number)=>(x>>>n)|(x<<(32-n)),w=new Int32Array(64);
+        for(let i=0;i<total;i+=64){
+            for(let j=0;j<16;j++)w[j]=dv.getInt32(i+j*4);
+            for(let j=16;j<64;j++){const s0=r(w[j-15]!,7)^r(w[j-15]!,18)^(w[j-15]!>>>3),s1=r(w[j-2]!,17)^r(w[j-2]!,19)^(w[j-2]!>>>10);w[j]=(w[j-16]!+s0+w[j-7]!+s1)|0;}
+            let [a,b,c,d,e,f,g,h]=H as [number,number,number,number,number,number,number,number];
+            for(let j=0;j<64;j++){const S1=r(e,6)^r(e,11)^r(e,25),ch=(e&f)^(~e&g),t1=(h+S1+ch+K[j]!+w[j]!)|0,S0=r(a,2)^r(a,13)^r(a,22),maj=(a&b)^(a&c)^(b&c),t2=(S0+maj)|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;}
+            H[0]=(H[0]!+a)|0;H[1]=(H[1]!+b)|0;H[2]=(H[2]!+c)|0;H[3]=(H[3]!+d)|0;H[4]=(H[4]!+e)|0;H[5]=(H[5]!+f)|0;H[6]=(H[6]!+g)|0;H[7]=(H[7]!+h)|0;
+        }
+        const out=new Uint8Array(32),ov=new DataView(out.buffer);for(let i=0;i<8;i++)ov.setUint32(i*4,H[i]!);return out;
+    };
+    const enc=(s:string)=>new Uint8Array([...s].map(ch=>ch.charCodeAt(0)&255));
+    const hmacSha256Hex=(salt:string,msg:string)=>{
+        const kb=enc(salt),k=kb.length>64?sha256(kb):kb,kp=new Uint8Array(64);kp.set(k);
+        const op=new Uint8Array(64),ip=new Uint8Array(64);for(let i=0;i<64;i++){op[i]=kp[i]!^0x5c;ip[i]=kp[i]!^0x36;}
+        const inner=new Uint8Array(64+msg.length);inner.set(ip);inner.set(enc(msg),64);
+        const outer=new Uint8Array(96);outer.set(op);outer.set(sha256(inner),64);
+        return [...sha256(outer)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    };
+    const matchesHash=(lc:string)=>hiddenHashes.has(fnv(lc))||saltedHashes.some(e=>hmacSha256Hex(e.salt,lc).slice(0,32)===e.hash);
+    const learnHidden=(rows:any)=>{if((!hiddenHashes.size&&!saltedHashes.length)||!Array.isArray(rows))return;for(const p of rows)if(Array.isArray(p)&&typeof p[1]==='string'&&/^[A-Za-z0-9_ -]{1,12}$/.test(p[1])&&matchesHash(p[1].toLowerCase())){const lc=p[1].toLowerCase();learned.add(lc);hiddenNames.add(lc);}};
+    const isHiddenName=(name:string)=>{const lc=name.toLowerCase();return hiddenNames.has(lc)||((hiddenHashes.size>0||saltedHashes.length>0)&&matchesHash(lc));};
     const undo:(()=>void)[]=[];
     // The loading text names the step still open: the private-name filter, or the first drawn frame.
     const emit=(detail=!privacyReady?'Loading the 3D world… applying the name filter.':!renderReady?'Loading the 3D world… drawing the first frame.':'3D world ready.')=>{
@@ -116,15 +140,15 @@ export function installViewerBridge(host:any) {
         response.json=async()=>{
             try{
                 const list=await json();
-                if(!Array.isArray(list)||list.length<1||list.length>64||list.some(n=>typeof n!=='string'||!/^(?:[A-Za-z0-9_ -]{1,12}|h:[0-9a-f]{8})$/.test(n)))throw new Error('invalid name filter');
-                const names=list.filter(n=>!n.startsWith('h:'));
-                for(const n of list)if(n.startsWith('h:'))hiddenHashes.add(n.slice(2));
+                if(!Array.isArray(list)||list.length<1||list.length>64||list.some(n=>typeof n!=='string'||!/^(?:[A-Za-z0-9_ -]{1,12}|h:[0-9a-f]{8}|s:[0-9a-f]{16,64}:[0-9a-f]{16,64})$/.test(n)))throw new Error('invalid name filter');
+                const names=list.filter(n=>!n.startsWith('h:')&&!n.startsWith('s:'));
+                for(const n of list){if(n.startsWith('h:'))hiddenHashes.add(n.slice(2));else if(n.startsWith('s:')){const [,salt,hash]=n.split(':');if(salt&&hash)saltedHashes.push({salt,hash});}}
                 hiddenNames=new Set([...names.map(n=>n.toLowerCase()),...learned]);
                 filterLoaded=true;for(const deliver of held.splice(0))deliver();
                 // embed.ts applies its hidden Set in the promise continuation.
                 // Two animation turns follow that actual .json() consumption.
                 host.requestAnimationFrame(()=>host.requestAnimationFrame(()=>{if(!failed){privacyReady=true;emit();}}));
-                return hiddenHashes.size?[...names,HIDDEN_ALIAS]:list;
+                return (hiddenHashes.size||saltedHashes.length)?[...names,HIDDEN_ALIAS]:list;
             }catch(e){fail('Private name filter was not applied; the viewer stays hidden.');throw e;}
         };
         return response;
@@ -225,7 +249,7 @@ export function installViewerBridge(host:any) {
                 };
                 // A hash-listed name enters in a full roster (p) or in a change (j).
                 const rename=(event:any)=>{
-                    if(!hiddenHashes.size||typeof event?.data!=='string')return event;
+                    if((!hiddenHashes.size&&!saltedHashes.length)||typeof event?.data!=='string')return event;
                     let data:string=event.data;
                     if(data.includes('"roster"'))try{const m=JSON.parse(data);if(m.t==='roster'){learnHidden(m.p);learnHidden(m.j);}}catch{/* not JSON: left as it is */}
                     for(const name of learned)data=data.replace(new RegExp('\\b'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','gi'),HIDDEN_ALIAS);
@@ -305,7 +329,7 @@ export function installViewerBridge(host:any) {
                         learnHidden(message.p);
                         for(const p of message.p)if(Array.isArray(p)&&typeof p[0]==='number'&&typeof p[1]==='string')names.set(p[0],p[1]);
                         // The page's own data can be minutes old; each roster is the full list of players online now.
-                        const sendRoster=()=>host.parent.postMessage({atlasRoster:{players:message.p.filter((p:any)=>Array.isArray(p)&&typeof p[1]==='string'&&[p[2],p[3],p[4],p[5]].every(Number.isFinite)).map((p:any)=>[hiddenHashes.has(fnv(p[1].toLowerCase()))?'⟦MAIN⟧':mask(p[1]),p[2],p[3],p[4],p[5]])}},host.location.origin);
+                        const sendRoster=()=>host.parent.postMessage({atlasRoster:{players:message.p.filter((p:any)=>Array.isArray(p)&&typeof p[1]==='string'&&[p[2],p[3],p[4],p[5]].every(Number.isFinite)).map((p:any)=>[isHiddenName(p[1])?'⟦MAIN⟧':mask(p[1]),p[2],p[3],p[4],p[5]])}},host.location.origin);
                         if(host.parent!==host&&!failed){if(privacyReady&&renderReady)sendRoster();else{heldRoster=sendRoster;heldRosterAt=Date.now();}}
                     }
                     if(message.t==='tick'&&mainFeed===this)trackDepleted(message);
