@@ -1,0 +1,54 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795918770496-1",
+ "account": "billionaire",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 13,
+ "claim": "2732cd16-472d-4a3b-855f-f74cb5ec7578",
+ "count": 0,
+ "ok": false,
+ "at": 1795919052399,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 13,
+   "count": 0
+  },
+  {
+   "item": "Logs",
+   "requested": 4,
+   "count": 0
+  },
+  {
+   "item": "Copper ore",
+   "requested": 4,
+   "count": 0
+  },
+  {
+   "item": "Iron ore",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Small fishing net",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Knife",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Feather",
+   "requested": 9,
+   "count": 0
+  }
+ ]
+}
