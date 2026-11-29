@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1795986990323-1",
+ "account": "masterbaiter",
+ "partner": "mmsmk1232",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "f8580626-8f5d-4c92-8996-dec1ae525e4c",
+ "count": 0,
+ "ok": false,
+ "at": 1795987034944,
+ "detail": "Error: route to 2617, 3333: precondition bank stop at 2809,3441: withdraw outcome unknown 556:0/5",
+ "logout": {
+  "attemptId": "1795987020663-0000027576-0000000001",
+  "at": 1795987034930,
+  "sha256": "16c2073832f5558da67758e6e8a6cc7c81f1e17adf2f2e13cb8390140b362684"
+ },
+ "screen": false
+}

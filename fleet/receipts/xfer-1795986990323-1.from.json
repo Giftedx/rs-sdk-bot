@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1795986990323-1",
+ "account": "mmsmk1232",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "a4061cf4-2317-48eb-9e5a-a1af4e4ee065",
+ "count": 0,
+ "ok": false,
+ "at": 1795987035743,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1795987019786
+ },
+ "logout": {
+  "attemptId": "1795987011430-0000028128-0000000001",
+  "at": 1795987035727,
+  "sha256": "88e6a4801f1040f3146f6b2af5b7e1b6ae49cbc13451d01d3927ab269e2a89d8"
+ },
+ "screen": false
+}
