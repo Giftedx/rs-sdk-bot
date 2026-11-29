@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795918746829-1",
  "account": "sausagefest",
  "partner": "fatstack",
@@ -12,6 +12,16 @@
  "claim": "dfaebacb-79b4-4938-b1ac-86af51f6736b",
  "count": 0,
  "ok": false,
- "at": 1795919183491,
- "detail": "trade claimed"
+ "at": 1795919253489,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1795919192357
+ },
+ "logout": {
+  "attemptId": "1795919183500-0000016116-0000000001",
+  "at": 1795919253481,
+  "sha256": "97703c7eb7fe3c6dab15ec6b5cfafae5945b18ad0246b3206bea832ec0004070"
+ },
+ "screen": false
 }

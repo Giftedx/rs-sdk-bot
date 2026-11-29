@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795919086118-1",
+ "account": "fishandchips",
+ "partner": "knightrider",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Chisel",
+ "requested": 1,
+ "claim": "c79ff2d6-1dbf-42d2-907d-59cff6100216",
+ "count": 0,
+ "ok": false,
+ "at": 1795919622482,
+ "detail": "trade claimed"
+}
