@@ -1,3 +1,6 @@
+import { USER_EVENT_CAP } from './tick-burst';
+import { waitUntil } from './ticks';
+
 export type Tile={x:number;z:number;level:number};
 export type FishingProtection={prayer:14;potionsPerUnit:1|2|3;maximumDoses:number;antifire?:true};
 export type Heat='range'|'fire';
@@ -98,7 +101,7 @@ export function planBankTripSchedule(options:{
 // Server reads up to 5 USER_EVENT inputs per tick (NetworkPlayer.ts:70). Bank slots never shift while open
 // (bank.rs2: ~reorganize_inv runs only on openbank/closebank) and inventory slots never shift on deposit, so up to
 // BANK_BATCH_MAX preset-button (1, 5, 10, -1/All) withdrawals or deposits execute in a single tick with zero sleeps.
-export const BANK_BATCH_MAX = 5;
+export const BANK_BATCH_MAX = USER_EVENT_CAP;
 export const isInstantBankAmount = (amount: number): boolean => amount === 1 || amount === 5 || amount === 10 || amount === -1;
 
 export interface FastBankSession {
@@ -106,16 +109,43 @@ export interface FastBankSession {
  sdk: { getState(): any };
  onTick(cb: () => void): () => void;
  direct(action: { type: string; [k: string]: unknown }): Promise<unknown>;
+ bankObservation?: () => { generation: number; at?: number; items: { id: number; name?: string; count: number }[] } | null;
  bot?: { openBank?(): Promise<{ success: boolean; message?: string }>; closeBank?(): Promise<unknown> };
  ended?: Promise<{ reason: string }>;
 }
 
+export function hasFastBankDirect(s: unknown): boolean {
+ if (!s || typeof s !== 'object') return false;
+ const f = s as Partial<FastBankSession>;
+ return typeof f.direct === 'function' && typeof f.onTick === 'function' && typeof f.tick === 'function' && typeof f.sdk?.getState === 'function';
+}
+
+export function fastBankWaitUntil(s: FastBankSession): (pred: () => boolean, timeoutTicks: number) => Promise<boolean> {
+ return (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks });
+}
+
 // Ensures the bank interface is open without redundant openBank() calls when already open.
-export async function ensureBankOpen(s: FastBankSession): Promise<{ ok: boolean; opened: boolean; message?: string }> {
- if (s.sdk.getState()?.bank?.isOpen) return { ok: true, opened: false };
+export async function ensureBankOpen(
+ s: FastBankSession,
+ options: { waitUntilFn?: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>; timeoutTicks?: number; requireObservation?: boolean } = {},
+): Promise<{ ok: boolean; opened: boolean; message?: string }> {
+ const waitFn = options.waitUntilFn ?? fastBankWaitUntil(s);
+ const timeoutTicks = options.timeoutTicks ?? 12;
+ const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
+ if (s.sdk.getState()?.bank?.isOpen) {
+  if (!requireObs || s.bankObservation?.()) return { ok: true, opened: false };
+  const okObs = await waitFn(() => !!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.(), timeoutTicks);
+  if (okObs) return { ok: true, opened: false };
+ }
  if (typeof s.bot?.openBank !== 'function') return { ok: false, opened: false, message: 'openBank unavailable' };
+ const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
  const r = await s.bot.openBank();
- return { ok: r.success === true, opened: r.success === true, ...(r.message ? { message: r.message } : {}) };
+ if (r.success !== true) return { ok: false, opened: false, ...(r.message ? { message: r.message } : {}) };
+ if (requireObs) {
+  const okObs = await waitFn(() => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > genBefore, timeoutTicks);
+  if (!okObs) return { ok: false, opened: true, message: 'bank observation unavailable' };
+ }
+ return { ok: true, opened: true };
 }
 
 function countById(rows: readonly { id: number; count: number }[] | undefined, id: number): number {
@@ -133,14 +163,21 @@ function countById(rows: readonly { id: number; count: number }[] | undefined, i
 export async function withdrawBatchFast(
  s: FastBankSession,
  requests: readonly { id: number; amount: number }[],
- waitUntilFn: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>,
- options: { timeoutTicks?: number } = {},
+ waitUntilFn: (pred: () => boolean, timeoutTicks: number) => Promise<boolean> = fastBankWaitUntil(s),
+ options: { timeoutTicks?: number; requireObservation?: boolean; asNote?: boolean } = {},
 ): Promise<{ ok: boolean; withdrawn: Record<number, number>; ticks: number; missing?: number }> {
  const start = s.tick(), timeoutTicks = options.timeoutTicks ?? 6;
+ const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
+ const wantNote = options.asNote === true;
  const withdrawn: Record<number, number> = {};
  if (!requests.length) return { ok: true, withdrawn, ticks: 0 };
  const state0 = s.sdk.getState();
  if (!state0?.bank?.isOpen) return { ok: false, withdrawn, ticks: s.tick() - start };
+ if (typeof state0.bank.noteMode === 'boolean' && state0.bank.noteMode !== wantNote) {
+  await s.direct({ type: 'clickComponent', componentId: wantNote ? 5386 : 5387, reason: 'SDK' }).catch(() => undefined);
+  const synced = await waitUntilFn(() => s.sdk.getState()?.bank?.noteMode === wantNote, timeoutTicks);
+  if (!synced) return { ok: false, withdrawn, ticks: s.tick() - start };
+ }
  const indexBank = (items: readonly { slot: number; id: number; count: number }[]) => {
   const map = new Map<number, { slot: number; id: number; count: number }>();
   for (let k = 0; k < items.length; k++) {
@@ -157,8 +194,11 @@ export async function withdrawBatchFast(
  while (i < requests.length) {
   const liveState = s.sdk.getState();
   if (!liveState?.bank?.isOpen) return { ok: false, withdrawn, ticks: s.tick() - start };
+  const obsBefore = requireObs ? s.bankObservation?.() : null;
+  if (requireObs && !obsBefore) return { ok: false, withdrawn, ticks: s.tick() - start };
+  const genBefore = obsBefore?.generation ?? -1;
   const byId = indexBank(liveState.bank.items ?? []);
-  const batch: { id: number; slot: number; amount: number; before: number; expectedMin: number }[] = [];
+  const batch: { id: number; slot: number; amount: number; before: number; expectedMin: number; bankBefore: number }[] = [];
   const curInv = liveState.inventory;
   if (isInstantBankAmount(requests[i]!.amount)) {
    const seenIds = new Set<number>();
@@ -167,24 +207,29 @@ export async function withdrawBatchFast(
     const row = byId.get(req.id);
     if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
     const before = countById(curInv, req.id);
+    const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
     const expectedMin = req.amount === -1 ? 1 : Math.min(req.amount, row.count);
     seenIds.add(req.id);
-    batch.push({ id: req.id, slot: row.slot, amount: req.amount, before, expectedMin });
+    batch.push({ id: req.id, slot: row.slot, amount: req.amount, before, expectedMin, bankBefore });
     i++;
    }
   } else {
    const req = requests[i]!;
    const row = byId.get(req.id);
    if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
-   batch.push({ id: req.id, slot: row.slot, amount: req.amount, before: countById(curInv, req.id), expectedMin: Math.min(req.amount, row.count) });
+   const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
+   batch.push({ id: req.id, slot: row.slot, amount: req.amount, before: countById(curInv, req.id), expectedMin: Math.min(req.amount, row.count), bankBefore });
    i++;
   }
   await Promise.all(batch.map(b => s.direct({ type: 'bankWithdraw', slot: b.slot, amount: b.amount, reason: 'SDK' }).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
    const inv = s.sdk.getState()?.inventory;
+   const obs = requireObs ? s.bankObservation?.() : null;
+   if (requireObs && (!obs || obs.generation <= genBefore)) return false;
    for (let k = 0; k < batch.length; k++) {
     const b = batch[k]!;
     if (countById(inv, b.id) < b.before + b.expectedMin) return false;
+    if (obs && countById(obs.items, b.id) > b.bankBefore - b.expectedMin) return false;
    }
    return true;
   }, timeoutTicks);
@@ -199,15 +244,19 @@ export async function withdrawBatchFast(
 export async function depositBatchFast(
  s: FastBankSession,
  requests: readonly { id: number; amount?: number }[],
- waitUntilFn: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>,
- options: { timeoutTicks?: number } = {},
+ waitUntilFn: (pred: () => boolean, timeoutTicks: number) => Promise<boolean> = fastBankWaitUntil(s),
+ options: { timeoutTicks?: number; requireObservation?: boolean } = {},
 ): Promise<{ ok: boolean; deposited: Record<number, number>; ticks: number }> {
  const start = s.tick(), timeoutTicks = options.timeoutTicks ?? 6;
+ const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
  const deposited: Record<number, number> = {};
  if (!requests.length) return { ok: true, deposited, ticks: 0 };
  if (!s.sdk.getState()?.bank?.isOpen) return { ok: false, deposited, ticks: s.tick() - start };
  let i = 0;
  while (i < requests.length) {
+  const obsBefore = requireObs ? s.bankObservation?.() : null;
+  if (requireObs && !obsBefore) return { ok: false, deposited, ticks: s.tick() - start };
+  const genBefore = obsBefore?.generation ?? -1;
   const curInv: { slot: number; id: number; count: number }[] = s.sdk.getState()?.inventory ?? [];
   const slotById = new Map<number, number>();
   for (let k = 0; k < curInv.length; k++) if (!slotById.has(curInv[k]!.id)) slotById.set(curInv[k]!.id, curInv[k]!.slot);
@@ -230,6 +279,8 @@ export async function depositBatchFast(
   await Promise.all(batch.map(b => s.direct({ type: 'bankDeposit', slot: b.slot, amount: b.amount, reason: 'SDK' }).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
    const inv = s.sdk.getState()?.inventory;
+   const obs = requireObs ? s.bankObservation?.() : null;
+   if (requireObs && (!obs || obs.generation <= genBefore)) return false;
    for (let k = 0; k < batch.length; k++) {
     const b = batch[k]!;
     const expectedAfter = b.amount === -1 ? 0 : Math.max(0, b.before - b.amount);

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, countItems, getWorld, sessionDied } from '../../../core/src/bot';
 import { pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { bankCargo, courierWaiting, exactItem } from '../../../core/src/cargo';
@@ -644,24 +645,43 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         const pBank = pos();
         const nearBank = arrived || (!!pBank && pBank.level === 0 && Math.max(Math.abs(pBank.worldX - spot.x), Math.abs(pBank.worldZ - spot.z)) <= 6);
         if (!nearBank) return;
-        const b = await s.bot.openBank();
-        if (!b.success) {
+        const b = hasFastBankDirect(s)
+            ? await ensureBankOpen(s)
+            : await (async () => { const r = await s.bot.openBank(); return { ok: r.success, opened: r.success, message: r.message }; })();
+        if (!b.ok) {
             console.log(`WARN openBank: ${b.message}`);
-            if (!over() && !isRandomEventBlocked(b)) await waitTicks(s, 1);
+            if (!over() && !isRandomEventBlocked(b as { message?: string })) await waitTicks(s, 1);
             return;
         }
         const desiredFloat = Math.min(FLOAT, COIN_RESERVE + MAX_SPEND - spentTotal);
         if (loadFloat && (guarded ? coins() < desiredFloat : coins() < 1000) && desiredFloat > coins()) {
-            await s.bot.withdrawItem(/^coins$/i, desiredFloat - coins());
+            const take = desiredFloat - coins();
+            if (hasFastBankDirect(s) && isInstantBankAmount(take)) {
+                await withdrawBatchFast(s, [{ id: 995, amount: take }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+            } else {
+                await s.bot.withdrawItem(/^coins$/i, take);
+            }
         }
-        for (const id of new Set(s.sdk.getInventory().filter(i => conf.items.some(t => t.re.test(i.name))).map(i => i.id))) {
-            const item = s.sdk.getInventory().find(i => i.id === id);
-            if (item) {
-                const quantity = () => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-                const before = quantity();
-                await s.bot.depositItem(item, -1);
-                bankedTotal += Math.max(0, before - quantity());
-                if (quantity() > 0) throw new Error(`shop deposit incomplete: ${item.name}`);
+        const depositIds = [...new Set(s.sdk.getInventory().filter(i => conf.items.some(t => t.re.test(i.name))).map(i => i.id))];
+        if (depositIds.length > 1 && hasFastBankDirect(s)) {
+            const beforeById = new Map(depositIds.map(id => [id, s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0)]));
+            const res = await depositBatchFast(s, depositIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+            for (const id of depositIds) {
+                const left = s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                bankedTotal += Math.max(0, beforeById.get(id)! - left);
+                if (left > 0) throw new Error(`shop deposit incomplete: ${id}`);
+            }
+            if (!res.ok) throw new Error('shop batch deposit incomplete');
+        } else {
+            for (const id of depositIds) {
+                const item = s.sdk.getInventory().find(i => i.id === id);
+                if (item) {
+                    const quantity = () => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                    const before = quantity();
+                    await s.bot.depositItem(item, -1);
+                    bankedTotal += Math.max(0, before - quantity());
+                    if (quantity() > 0) throw new Error(`shop deposit incomplete: ${item.name}`);
+                }
             }
         }
         await bankCargo(s, conf.items.map(i => i.re));
@@ -688,8 +708,11 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
             const far = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - p.worldX), Math.abs(t.z - p.worldZ));
             const b = knownBanks().filter(t => t.level === 0).sort((m, n) => far(m) - far(n))[0];
             if (b) await walk(b.x, b.z, 2);
-            if ((await s.bot.openBank()).success) {
-                await s.bot.withdrawItem(realm.wear, 1);
+            const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success };
+            if (opened.ok) {
+                const wearRow = s.sdk.getState()?.bank?.items?.find((i: any) => realm.wear.test(i.name));
+                if (wearRow && hasFastBankDirect(s)) await withdrawBatchFast(s, [{ id: wearRow.id, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+                else await s.bot.withdrawItem(realm.wear, 1);
                 await s.bot.closeInterface();
             }
         }
@@ -727,8 +750,11 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         const has = () => s.sdk.getInventory().some(i => toll.item.test(i.name));
         if (!has()) {
             await walk(conf.bankSpot.x, conf.bankSpot.z, 2);
-            if ((await s.bot.openBank()).success) {
-                await s.bot.withdrawItem(toll.item, 1);
+            const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success };
+            if (opened.ok) {
+                const tollRow = s.sdk.getState()?.bank?.items?.find((i: any) => toll.item.test(i.name));
+                if (tollRow && hasFastBankDirect(s)) await withdrawBatchFast(s, [{ id: tollRow.id, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+                else await s.bot.withdrawItem(toll.item, 1);
                 await s.bot.closeInterface();
             }
         }
@@ -1112,6 +1138,11 @@ export function retainedEarthBank(read: () => { items: readonly { id: number; co
 export async function openEarthBankObserved(s: Session) {
     const previous = s.bankObservation?.();
     if (s.sdk.getState()?.bank.isOpen && previous) return;
+    if (hasFastBankDirect(s)) {
+        const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 15, requireObservation: true });
+        if (!opened.ok) throw Error('earth refill bank unobserved');
+        return;
+    }
     const generation = previous?.generation ?? 0;
     if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 15 })) {
         throw Error('earth refill bank unobserved');
@@ -1230,6 +1261,11 @@ export async function runEarthRefill(
         const before = held(id);
         const stored = banked(id);
         if (!item || stored < n) throw Error('earth refill missing owned item ' + id);
+        if (hasFastBankDirect(s) && isInstantBankAmount(n)) {
+            const res = await withdrawBatchFast(s, [{ id, amount: n }], fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true, asNote: false });
+            if (!res.ok || held(id) !== before + n || banked(id) !== stored - n) throw Error('earth refill withdrawal unobserved');
+            return;
+        }
         await s.bot.withdrawItem(item, n);
         if (!await waitUntil(s, () => held(id) === before + n && banked(id) === stored - n, { timeoutTicks: 10 })) {
             throw Error('earth refill withdrawal unobserved');
@@ -1443,6 +1479,12 @@ export async function runOwnedSword(
             return;
         }
         await s.bot.dismissBlockingUI();
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 15, requireObservation: true });
+            if (!opened.ok || terminal()) throw new Error('sword bank readiness unobserved');
+            capture();
+            return;
+        }
         const gen = s.bankObservation?.()?.generation ?? 0;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen || terminal(), { timeoutTicks: 15 }) || terminal()) {
             throw new Error('sword bank readiness unobserved');
@@ -1520,18 +1562,29 @@ export async function runOwnedSword(
                 for (const [x, z] of SWORD_ROUTE.slice(0, routeReached).reverse()) await walk(x, z, 1, true);
                 await walk(SWORD_BANK.x, SWORD_BANK.z, 2, true);
                 await open();
-                for (const id of [itemId, 995]) {
-                    const item = inv().find(i => i.id === id);
-                    if (!item) continue;
-                    const n = held(id);
-                    const before = bankCount(id);
-                    const gen = s.bankObservation?.()?.generation ?? 0;
-                    if (!(await s.bot.depositItem(item, -1)).success
-                        || !await waitUntil(s, () => (held(id) === 0 && (s.bankObservation?.()?.generation ?? 0) > gen) || terminal(), { timeoutTicks: 10 }) || terminal()) {
+                const depIds = [itemId, 995].filter(id => inv().some(i => i.id === id));
+                if (depIds.length > 1 && hasFastBankDirect(s)) {
+                    const beforeCounts = new Map(depIds.map(id => [id, held(id)]));
+                    const beforeBank = new Map(depIds.map(id => [id, bankCount(id)]));
+                    const res = await depositBatchFast(s, depIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true });
+                    capture();
+                    if (!res.ok || terminal() || depIds.some(id => held(id) !== 0 || bankCount(id) !== beforeBank.get(id)! + beforeCounts.get(id)!)) {
                         throw new Error('sword/cash final deposit unobserved');
                     }
-                    capture();
-                    if (bankCount(id) !== before + n) throw new Error('sword/cash bank delta mismatch');
+                } else {
+                    for (const id of depIds) {
+                        const item = inv().find(i => i.id === id);
+                        if (!item) continue;
+                        const n = held(id);
+                        const before = bankCount(id);
+                        const gen = s.bankObservation?.()?.generation ?? 0;
+                        if (!(await s.bot.depositItem(item, -1)).success
+                            || !await waitUntil(s, () => (held(id) === 0 && (s.bankObservation?.()?.generation ?? 0) > gen) || terminal(), { timeoutTicks: 10 }) || terminal()) {
+                            throw new Error('sword/cash final deposit unobserved');
+                        }
+                        capture();
+                        if (bankCount(id) !== before + n) throw new Error('sword/cash bank delta mismatch');
+                    }
                 }
                 capture();
                 banked = bankCount(itemId) - (original.get(itemId) ?? 0);
@@ -1599,7 +1652,8 @@ export async function runOwnedSwordFromEast(
     const terminal = () => !!o.stop?.() || ended;
     const over = () => terminal() || damaged || s.tick() - start >= o.cap;
     try {
-        if (!(await s.bot.openBank()).success) throw Error('Eastbank preparation bank failed');
+        const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success };
+        if (!opened.ok) throw Error('Eastbank preparation bank failed');
         const coins = s.sdk.getInventory().find(i => i.id === 995);
         let deposited = 0;
         if (coins) deposited = await depositObserved(s, coins);

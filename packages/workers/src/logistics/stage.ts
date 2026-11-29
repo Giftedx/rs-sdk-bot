@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { serverFromEnv } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
@@ -185,6 +186,11 @@ async function withdrawObservedUnnoted(s: Session, id: number, amount: number) {
     if (!summary || !item || summary.count < amount || item.count < amount || summary.count !== item.count) {
         throw new Error(`owned bank item/count unknown ${id}:${amount}`);
     }
+    if (hasFastBankDirect(s) && isInstantBankAmount(amount)) {
+        const res = await withdrawBatchFast(s, [{ id, amount }], fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true, asNote: false });
+        if (!res.ok || count() !== before + amount) throw new Error(`owned withdrawal unobserved ${id}:${amount}`);
+        return;
+    }
     if (!(await s.bot.withdrawItem(item, amount, { asNote: false })).success || !await waitUntil(s, () => count() === before + amount, { timeoutTicks: 10 })) {
         throw new Error(`owned withdrawal unobserved ${id}:${amount}`);
     }
@@ -263,7 +269,17 @@ export async function runOwnedLoadout(s: Session, value: unknown, requestStop: (
         uncertain = false;
     };
     const deposit = async (cleanup = false) => {
-        for (const id of new Set(inv().map(i => i.id))) {
+        const ids = [...new Set(inv().map(i => i.id))];
+        if (ids.length > 1 && hasFastBankDirect(s) && !ids.includes(995)) {
+            guard(cleanup);
+            await move(
+                () => depositBatchFast(s, ids.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true }),
+                () => ids.every(id => held(id) === 0) && conserved(),
+                cleanup,
+            );
+            return;
+        }
+        for (const id of ids) {
             guard(cleanup);
             const row = inv().find(i => i.id === id)!;
             await move(() => depositObserved(s, row), () => held(id) === 0 && conserved(), cleanup);
@@ -1144,8 +1160,13 @@ export async function bootstrapSupplyActor(
     const toMen = async () => { await walk([...BOOTSTRAP_NORTH.slice(0, -1)].reverse()); await walk(BOOTSTRAP_MEN); };
     const openBank = async () => {
         check();
-        requireThat((await s.bot.openBank()).success, 'bank open failed');
-        requireThat(await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 12 }), 'complete bank packet absent');
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 12, requireObservation: true });
+            requireThat(opened.ok, 'bank open failed');
+        } else {
+            requireThat((await s.bot.openBank()).success, 'bank open failed');
+            requireThat(await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 12 }), 'complete bank packet absent');
+        }
         check();
         return s.bankObservation!()!;
     };

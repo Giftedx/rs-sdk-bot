@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
@@ -308,6 +309,13 @@ export async function runBankBidSale(
         return total;
     };
     const openFreshBank = async () => {
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 12, requireObservation: true });
+            if (!opened.ok) throw Error('fresh sale bank unavailable');
+            const obs = s.bankObservation?.();
+            if (!obs) throw Error('fresh sale bank observation missing');
+            return obs;
+        }
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success
             || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 12 })) {
@@ -342,7 +350,14 @@ export async function runBankBidSale(
             return { ok: false, journal: old, error: 'bank sale surplus short', banked: false };
         }
         if (packCount > r.quantity || (packCount > 0 && packCount < r.quantity && s.sdk.getInventory().some(i => i.id === r.item))) {
-            for (const row of [...s.sdk.getInventory().filter(matchItem)]) await deposit(row);
+            const matching = s.sdk.getInventory().filter(matchItem);
+            if (!deps.deposit && hasFastBankDirect(s) && matching.length > 0) {
+                const ids = [...new Set(matching.map(i => i.id))];
+                const res = await depositBatchFast(s, ids.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true });
+                if (!res.ok) throw Error('bank sale deposit failed');
+            } else {
+                for (const row of [...matching]) await deposit(row);
+            }
         }
         const need = Math.max(0, r.quantity - held(r.item));
         if (need > 0) {

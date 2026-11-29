@@ -2,6 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COOKED_FOOD, cookedFoodRestock, selectCookedFoodSource } from '../../../core/src/bank-demand';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { disembark as disembarkBoat, sail as sailBoat } from '../../../core/src/boat';
 import { accountOf, assertServerAllowed, countItems, finish, getWorld, openBot, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { cargoDir, exactItem, type Cargo } from '../../../core/src/cargo';
@@ -30,7 +31,9 @@ import {
     absentTakerWatch, giverReadyFile, heldItems, itemDefinition, markGiverReady, NORTH_BANK, NORTH_TO_SOUTH, noteCourierOwned, noteCourierPreflight, noteIdOf,
     onKaramja, outboundStart, parseCoins, parseFanin, parseFanout, partnerFailed, performFleetTransfer, pickOrder,
     prepareCoinSlot, releaseWatch, requestCourierFunding, runOrderWork, SARIM, separateTroutNotes,
-    waitForGiver, watchTradeScreen, withTradeWaitPhase, type CoinState, type FleetTradeProgress,
+    waitForGiver, watchTradeScreen, withTradeWaitPhase,
+    fastServeTrade, fastTradeSession, hasFastTradeDirect, partnerStatusInactive,
+    type CoinState, type FleetTradeProgress,
 } from './trade-helpers';
 import { REPO_ROOT } from './types';
 import { walkTarget } from './walk';
@@ -81,7 +84,11 @@ export async function moveCoins(c: ReturnType<typeof parseCoins>, sessions: Sess
     const withdraw = async (s: Session, amount: number, target: CoinState) => {
         guard();
         const generation = s.bankObservation!()!.generation;
-        await s.bot.withdrawItem(exactItem('Coins'), amount);
+        if (hasFastBankDirect(s) && isInstantBankAmount(amount)) {
+            await withdrawBatchFast(s, [{ id: 995, amount }], fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true, asNote: false });
+        } else {
+            await s.bot.withdrawItem(exactItem('Coins'), amount);
+        }
         await observe(s, () => { const b = s.bankObservation?.(); return !!b && b.generation > generation && coins(b.items) === target.bank && coins(s.sdk.getInventory()) === target.pack; }, 'exact coin withdrawal unobserved');
     };
     await withdraw(donor, c.amount, { bank: before[0]!.bank - c.amount, pack: before[0]!.pack + c.amount });
@@ -112,12 +119,16 @@ export async function moveCoins(c: ReturnType<typeof parseCoins>, sessions: Sess
     const childResults: unknown[] = [];
     const transfers = await Promise.allSettled([
         withTradeWaitPhase(donor, () => handoff.sendHandoff(donor, c.receiver, server, [{ id: 995, count: c.amount }], async () => {
-            const result = await donor.bot.serveTrades({ from: exactItem(c.receiver), give: [{ item: exactItem('Coins'), amount: c.amount }], accept: offer => offer.length === 0, maxTrades: 1, timeout: c.requestMs });
+            const result = hasFastTradeDirect(donor)
+                ? await fastServeTrade(donor, { from: exactItem(c.receiver), give: [{ item: exactItem('Coins'), amount: c.amount }], accept: offer => offer.length === 0, maxTrades: 1, timeoutMs: c.requestMs, tradeTimeoutMs: c.requestMs, proactive: true, proactiveAfterTicks: 0 })
+                : await donor.bot.serveTrades({ from: exactItem(c.receiver), give: [{ item: exactItem('Coins'), amount: c.amount }], accept: offer => offer.length === 0, maxTrades: 1, timeout: c.requestMs });
             childResults.push(result);
             console.log('COIN_TRADE ' + JSON.stringify({ account: donor.name, result }));
         })),
         withTradeWaitPhase(receiver, () => handoff.receiveHandoff(receiver, c.donor, server, async () => {
-            const result = await receiver.bot.trade(exactItem(c.donor), { accept: offer => offer.length === 1 && offer[0]!.id === 995 && offer[0]!.count === c.amount, requestTimeout: c.requestMs, timeout: c.requestMs });
+            const result = hasFastTradeDirect(receiver)
+                ? await fastTradeSession(receiver, exactItem(c.donor), { accept: offer => offer.length === 1 && offer[0]!.id === 995 && offer[0]!.count === c.amount, requestTimeoutMs: c.requestMs, timeoutMs: c.requestMs, retryOnBusy: true, reRequestTicks: 2, busyRetryTicks: 1 })
+                : await receiver.bot.trade(exactItem(c.donor), { accept: offer => offer.length === 1 && offer[0]!.id === 995 && offer[0]!.count === c.amount, requestTimeout: c.requestMs, timeout: c.requestMs });
             childResults.push(result);
             console.log('COIN_TRADE ' + JSON.stringify({ account: receiver.name, result }));
         })),
@@ -328,11 +339,15 @@ export async function itemFaninMain(args: string[], env: Record<string, string |
                         const handoff = createHandoff([stack.id], join(dir, 'item-fanin', `${order}-${name}`));
                         const transfers = await Promise.allSettled([
                             withTradeWaitPhase(donor, () => handoff.sendHandoff(donor!, f.receiver, server, [{ id: stack.id, count }], async () => {
-                                const r = await donor!.bot.serveTrades({ from: exactItem(f.receiver), give: [{ item: exactItem(f.item), amount: count }], accept: offer => offer.length === 0, maxTrades: 1, timeout: 60_000 });
+                                const r = hasFastTradeDirect(donor)
+                                    ? await fastServeTrade(donor!, { from: exactItem(f.receiver), give: [{ item: exactItem(f.item), amount: count }], accept: offer => offer.length === 0, maxTrades: 1, timeoutMs: 60_000, tradeTimeoutMs: 60_000, proactive: true, proactiveAfterTicks: 0 })
+                                    : await donor!.bot.serveTrades({ from: exactItem(f.receiver), give: [{ item: exactItem(f.item), amount: count }], accept: offer => offer.length === 0, maxTrades: 1, timeout: 60_000 });
                                 console.log('FANIN_TRADE ' + JSON.stringify({ account: name, result: r }));
                             })),
                             handoff.receiveHandoff(rx, name, server, async () => {
-                                const r = await rx.bot.trade(exactItem(name), { accept: offer => offer.length === 1 && offer[0]!.id === stack.id && offer[0]!.count === count, requestTimeout: 60_000, timeout: 60_000 });
+                                const r = hasFastTradeDirect(rx)
+                                    ? await fastTradeSession(rx, exactItem(name), { accept: offer => offer.length === 1 && offer[0]!.id === stack.id && offer[0]!.count === count, requestTimeoutMs: 60_000, timeoutMs: 60_000, retryOnBusy: true, reRequestTicks: 2, busyRetryTicks: 1 })
+                                    : await rx.bot.trade(exactItem(name), { accept: offer => offer.length === 1 && offer[0]!.id === stack.id && offer[0]!.count === count, requestTimeout: 60_000, timeout: 60_000 });
                                 console.log('FANIN_TRADE ' + JSON.stringify({ account: f.receiver, result: r }));
                             }),
                         ]);
@@ -410,9 +425,13 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
         };
         const tradeNearby = async (targetBot: string, role: 'collect' | 'deposit'): Promise<number> => {
             if (!currentOwned().has(targetBot.toLowerCase())) throw Error('note courier trade partner is not authenticated on its server');
+            const partnerGone = () => over() || partnerStatusInactive(targetBot, server, REPO_ROOT);
             if (role === 'deposit' && courierCargo(inv(), reserve).blocked.includes('Trout: need-bank-separation')) {
                 const readyBank = async () => {
                     if (s.sdk.getState()?.bank?.isOpen && s.bankObservation?.()) return true;
+                    if (hasFastBankDirect(s)) {
+                        return (await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 20, requireObservation: true })).ok;
+                    }
                     const generation = s.bankObservation?.()?.generation ?? 0;
                     if (!(await s.bot.openBank()).success) return false;
                     return waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 20 });
@@ -427,13 +446,25 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                     },
                     openBank: readyBank,
                     closeBank: async () => (await s.bot.closeBank()).success,
-                    deposit: async item => { const current = inv().find(i => i.id === 333 && i.slot === item.slot); return !!current && (await s.bot.depositItem(current, -1)).success; },
-                    withdraw: async (item, count) => { const current = s.sdk.getState()?.bank?.items.find(i => i.id === 333 && i.slot === item.slot); return !!current && (await s.bot.withdrawItem(current, count, { asNote: false })).success; },
+                    deposit: async item => {
+                        if (hasFastBankDirect(s)) return (await depositBatchFast(s, [{ id: item.id, amount: -1 }], fastBankWaitUntil(s), { timeoutTicks: 10 })).ok;
+                        const current = inv().find(i => i.id === 333 && i.slot === item.slot);
+                        return !!current && (await s.bot.depositItem(current, -1)).success;
+                    },
+                    withdraw: async (item, count) => {
+                        if (hasFastBankDirect(s) && isInstantBankAmount(count)) {
+                            return (await withdrawBatchFast(s, [{ id: item.id, amount: count }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false })).ok;
+                        }
+                        const current = s.sdk.getState()?.bank?.items.find(i => i.id === 333 && i.slot === item.slot);
+                        return !!current && (await s.bot.withdrawItem(current, count, { asNote: false })).success;
+                    },
                     observed: predicate => waitUntil(s, predicate, { timeoutTicks: 20 }),
                     tradeNotes: async count => withTradeWaitPhase(s, async () => {
-                        await waitUntil(s, () => !!s.sdk.findNearbyPlayer(exactItem(targetBot)) || over(), { timeoutTicks: 180 });
-                        if (over() || !s.sdk.findNearbyPlayer(exactItem(targetBot))) return { success: false, given: 0 };
-                        const result = await s.bot.trade(exactItem(targetBot), { give: [{ item: exactItem('Trout'), amount: count }], accept: items => items.length === 0, timeout: 30000 });
+                        await waitUntil(s, () => !!s.sdk.findNearbyPlayer(exactItem(targetBot)) || partnerGone(), { timeoutTicks: 40 });
+                        if (partnerGone() || !s.sdk.findNearbyPlayer(exactItem(targetBot))) return { success: false, given: 0 };
+                        const result = hasFastTradeDirect(s)
+                            ? await fastTradeSession(s, exactItem(targetBot), { give: [{ item: exactItem('Trout'), amount: count }], accept: items => items.length === 0, requestTimeoutMs: 12_000, timeoutMs: 25_000, until: partnerGone })
+                            : await s.bot.trade(exactItem(targetBot), { give: [{ item: exactItem('Trout'), amount: count }], accept: items => items.length === 0, timeout: 30000 });
                         return { success: result.success && result.gave.every(i => i.id === 334), given: result.gave.filter(i => i.id === 334).reduce((n, i) => n + i.count, 0) };
                     }),
                 });
@@ -442,21 +473,26 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                 return notes;
             }
             return withTradeWaitPhase(s, async () => {
-                if (role === 'collect') await waitUntil(s, () => !!s.sdk.findNearbyPlayer(exactItem(targetBot)) || over(), { timeoutTicks: 180 });
+                if (role === 'collect') await waitUntil(s, () => !!s.sdk.findNearbyPlayer(exactItem(targetBot)) || partnerGone(), { timeoutTicks: 40 });
+                if (partnerGone()) return 0;
                 const target = s.sdk.findNearbyPlayer(exactItem(targetBot));
                 if (!target) return 0;
                 console.log(`TRADE target ${targetBot} spotted, role=${role}`);
                 if (role === 'deposit') {
                     const giveItems = delivery().map(i => ({ item: exactItem(i.name), amount: i.count }));
                     if (giveItems.length === 0) return 0;
-                    const res = await s.bot.trade(exactItem(targetBot), { give: giveItems, timeout: 30000 });
+                    const res = hasFastTradeDirect(s)
+                        ? await fastTradeSession(s, exactItem(targetBot), { give: giveItems, requestTimeoutMs: 12_000, timeoutMs: 25_000, until: partnerGone })
+                        : await s.bot.trade(exactItem(targetBot), { give: giveItems, timeout: 30000 });
                     if (res.success) {
                         tradesCompleted++;
                         console.log(`MILESTONE handed to ${targetBot}: ${res.gave.map(g => `${g.count} ${g.name}`).join(', ')}`);
                         return res.gave.reduce((n, g) => n + g.count, 0);
                     }
                 } else {
-                    const res = await s.bot.trade(exactItem(targetBot), { give: [], timeout: 30000, requestTimeout: 90000, retryOnBusy: true, accept: items => items.length > 0 });
+                    const res = hasFastTradeDirect(s)
+                        ? await fastTradeSession(s, exactItem(targetBot), { give: [], requestTimeoutMs: 12_000, timeoutMs: 25_000, retryOnBusy: true, accept: items => items.length > 0, until: partnerGone })
+                        : await s.bot.trade(exactItem(targetBot), { give: [], timeout: 30000, requestTimeout: 90000, retryOnBusy: true, accept: items => items.length > 0 });
                     if (res.success) {
                         tradesCompleted++;
                         const receivedCount = res.received.reduce((n, g) => n + g.count, 0);
@@ -497,7 +533,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
             if (carried.items.length || carried.blocked.includes('Trout: need-bank-separation')) {
                 if (!(await walk(ARDY_BANK.x, ARDY_BANK.z, 2))) throw new Error('cannot reach owned banker');
                 const deposited = await tradeNearby(bankerName, 'deposit');
-                if (!deposited) { await waitTicks(s, 15); continue; }
+                if (!deposited) { await waitTicks(s, 3); continue; }
                 cycles++;
                 console.log(`MILESTONE delivered=${deposited} deliveries=${cycles} collected=${itemsCollected}`);
                 if (over()) break;
@@ -505,7 +541,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                 delivery();
             }
             const cargo = sources()[0];
-            if (!cargo) { await waitTicks(s, 25); continue; }
+            if (!cargo) { await waitTicks(s, 5); continue; }
             const request = join(cargoDir, `request-${cargo.name}.json`);
             writeFileSync(request, JSON.stringify({ worker: cargo.name, courier: courierName, server, at: Date.now() }));
             console.log(`MILESTONE pickup ${cargo.name} items=${cargo.items.map(i => `${i.count} ${i.name}`).join(', ')}`);
@@ -733,13 +769,25 @@ export async function runFoodCourier(account: string, env: Record<string, string
         if (!resume) await timed(n => waitTicksAt += n, () => withTradeWaitPhase(s, async () => {
             console.log(`MILESTONE collecting ${FROM}`);
             const deadline = s.tick() + (HOME_ONLY ? 0 : WAIT);
-            while (fishNotes() <= before && s.tick() < deadline && !died) {
+            while (fishNotes() <= before && s.tick() < deadline && !died && !partnerStatusInactive(FROM, courierServer, REPO_ROOT)) {
                 await handoffHelper.awaitCollectionOffer(s, FROM, courierServer, Math.max(1, deadline - s.tick()));
                 const give = countItems(s, FEATHER) > 0 ? [{ item: FEATHER, amount: -1 }] : [];
-                const collection = await handoffHelper.collectHandoff(s, FROM, courierServer, () =>
-                    s.bot.serveTrades({ from: who, maxTrades: 1, give, timeout: Math.max(1000, (deadline - s.tick()) * 400) }));
+                const collection = await handoffHelper.collectHandoff(s, FROM, courierServer, () => {
+                    if (hasFastTradeDirect(s)) {
+                        return fastServeTrade(s, {
+                            from: who,
+                            maxTrades: 1,
+                            give,
+                            proactive: true,
+                            proactiveAfterTicks: 2,
+                            timeoutMs: Math.max(1000, (deadline - s.tick()) * 600),
+                            until: () => died || s.tick() >= deadline || partnerStatusInactive(FROM, courierServer, REPO_ROOT),
+                        });
+                    }
+                    return s.bot.serveTrades({ from: who, maxTrades: 1, give, timeout: Math.max(1000, (deadline - s.tick()) * 400) });
+                });
                 received += collection.received;
-                const r = collection.result;
+                const r = collection.result as { reason?: string; message?: string };
                 if (fishNotes() <= before) { console.log(`TRADE ${r.reason} ${r.message}`); await waitTicks(s, 1); }
             }
         }));
@@ -787,16 +835,21 @@ export async function runFoodCourier(account: string, env: Record<string, string
                 const n0 = fishNotes(), isNorth = /^mightyrod$/i.test(f);
                 if (isNorth) await walk([[2644, 3293, 2], [NORTH_BANK.x, NORTH_BANK.z, 2]]);
                 else if (!(await walk([[ARDY_BANK.x, ARDY_BANK.z, 2]]))) await fail('delivery bank rendezvous');
-                const meetBank = isNorth ? NORTH_BANK : ARDY_BANK, meetDeadline = s.tick() + 180;
+                const meetBank = isNorth ? NORTH_BANK : ARDY_BANK, meetDeadline = s.tick() + 45;
                 const ready = () => deliveryRecipientAtBank(pos(), s.sdk.getState()?.nearbyPlayers ?? [], f, meetBank);
+                const farmerGone = () => died || over() || partnerStatusInactive(f, courierServer, REPO_ROOT, { near: { ...meetBank, maxDist: 16 } });
                 for (let tryN = 0; tryN < 3 && fishNotes() === n0 && !died; tryN++) {
                     if (!(await walk([[meetBank.x, meetBank.z, 2]]))) break;
                     const delivered = await withTradeWaitPhase(s, async () => {
-                        if (!ready() && s.tick() < meetDeadline) await waitUntil(s, () => ready() || died || over(), { timeoutTicks: meetDeadline - s.tick() });
-                        if (!ready() || died || over()) return null;
+                        if (!ready() && !farmerGone() && s.tick() < meetDeadline) {
+                            await waitUntil(s, () => ready() || farmerGone(), { timeoutTicks: Math.max(1, meetDeadline - s.tick()) });
+                        }
+                        if (!ready() || farmerGone()) return null;
                         const expected = give.map(g => ({ id: notes().find(i => g.item.test(i.name))!.id, count: g.amount }));
                         return handoffHelper.sendHandoff(s, f, courierServer, expected, () =>
-                            s.bot.trade(new RegExp(`^${f}$`, 'i'), { give, timeout: 60_000, requestTimeout: 30_000, retryOnBusy: false }));
+                            hasFastTradeDirect(s)
+                                ? fastTradeSession(s, new RegExp(`^${f}$`, 'i'), { give, requestTimeoutMs: 12_000, timeoutMs: 25_000, until: farmerGone })
+                                : s.bot.trade(new RegExp(`^${f}$`, 'i'), { give, timeout: 60_000, requestTimeout: 30_000, retryOnBusy: false }));
                     });
                     if (delivered === null) { console.log(`WARN rendezvous ${f} not at delivery bank`); break; }
                     handed += delivered;
@@ -977,7 +1030,10 @@ export async function prepareFleetSender(
         .filter(l => l.need || l.wrongId);
     if (!prep.length) return;
 
-    if (!(await s.bot.openBank()).success || !await wait(s, () => !!s.bankObservation?.(), { timeoutTicks: 20 })) {
+    if (hasFastBankDirect(s)) {
+        const opened = await ensureBankOpen(s, { waitUntilFn: (pred, timeoutTicks) => wait(s, pred, { timeoutTicks }), timeoutTicks: 20, requireObservation: true });
+        if (!opened.ok) throw Error('bank did not open');
+    } else if (!(await s.bot.openBank()).success || !await wait(s, () => !!s.bankObservation?.(), { timeoutTicks: 20 })) {
         throw Error('bank did not open');
     }
 
@@ -1071,7 +1127,11 @@ export async function prepareFleetSender(
         }
 
         progress.uncertain = true;
-        await s.bot.withdrawItem(target, amount, { asNote });
+        if (!asNote && hasFastBankDirect(s) && isInstantBankAmount(amount)) {
+            await withdrawBatchFast(s, [{ id: target.id, amount }], (pred, timeoutTicks) => wait(s, pred, { timeoutTicks }), { timeoutTicks: 10, requireObservation: true, asNote: false });
+        } else {
+            await s.bot.withdrawItem(target, amount, { asNote });
+        }
         const confirmed = () => {
             const after = s.bankObservation?.();
             const remaining = after?.items.filter(r => r.id === row.id).reduce((n, r) => n + r.count, 0);

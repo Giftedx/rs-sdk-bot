@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { COOKED_FOOD_BASE_IDS, foodStock, hasDelivery, hasPayout, selectCookedFoodSource, type DemandNear } from '../../../core/src/bank-demand';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { countItems, serverFromEnv } from '../../../core/src/bot';
 import { cargoAccountServer, exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
@@ -36,10 +37,26 @@ import { withExecutionDeadline } from '../../../../vendor/rs-sdk/sdk/execution-c
 import type { TradeItem, TradeResult } from '../../../../vendor/rs-sdk/sdk/types';
 import { meetingTiles } from './location';
 import { ACCOUNT_NAME_RE, parseCoins, parseFanin, parseFanout, parseHandoff } from './preflight';
+import {
+    TRADE_CONFIRM_ACCEPT,
+    TRADE_MAIN_ACCEPT,
+    TRADE_OFFER_INV,
+    fastDualTrade,
+    fastServeTrade,
+    fastTradeSession,
+    hasFastTradeDirect,
+} from './trade-fast';
 import { REPO_ROOT } from './types';
 
 export {
+    TRADE_CONFIRM_ACCEPT,
+    TRADE_MAIN_ACCEPT,
+    TRADE_OFFER_INV,
     clearPreloginFailure,
+    fastDualTrade,
+    fastServeTrade,
+    fastTradeSession,
+    hasFastTradeDirect,
     orderLines,
     parseCoins,
     parseFanin,
@@ -63,6 +80,32 @@ export async function withTradeWaitPhase<T>(s: object, fn: () => Promise<T>): Pr
         return await fn();
     } finally {
         setLedgerPhase(s, prev);
+    }
+}
+
+export function partnerStatusInactive(
+    name: string,
+    server: string,
+    rootDir = REPO_ROOT,
+    options: { maxAgeMs?: number; near?: { x: number; z: number; level?: number; maxDist: number } } = {},
+): boolean {
+    if (existsSync(join(rootDir, '.practice', `stop-${name}`))) return true;
+    const file = join(rootDir, '.practice', 'status', `${name}.json`);
+    if (!existsSync(file)) return false;
+    try {
+        const st = JSON.parse(readFileSync(file, 'utf8'));
+        if (typeof st?.name === 'string' && st.name.toLowerCase() !== name.toLowerCase()) return false;
+        if (typeof st?.server === 'string' && st.server.toLowerCase() !== server.toLowerCase()) return false;
+        if (st?.result) return true;
+        if (Number.isFinite(st?.at) && Date.now() - st.at > (options.maxAgeMs ?? 45_000)) return true;
+        if (options.near && st?.pos && Number.isFinite(st.pos.x) && Number.isFinite(st.pos.z)) {
+            const levelOk = (options.near.level ?? 0) === (st.pos.level ?? 0);
+            const dist = Math.max(Math.abs(st.pos.x - options.near.x), Math.abs(st.pos.z - options.near.z));
+            if (!levelOk || dist > options.near.maxDist) return true;
+        }
+        return false;
+    } catch {
+        return false;
     }
 }
 
@@ -467,9 +510,26 @@ export async function preparePayout(s: Session, raw: unknown, notes = false, kee
     const count = (name: string) => inv().filter(i => i.name.toLowerCase() === name.toLowerCase()).reduce((n, i) => n + i.count, 0);
     const original = new Map<number, number>();
     for (const i of inv()) original.set(i.id, (original.get(i.id) ?? 0) + i.count);
-    const opened = await s.bot.openBank();
-    if (!opened.success) throw new Error(`no payout progress: bank open failed ${opened.message}`);
+    const opened = hasFastBankDirect(s)
+        ? await ensureBankOpen(s)
+        : await (async () => { const r = await s.bot.openBank(); return { ok: r.success, opened: r.success, message: r.message }; })();
+    if (!opened.ok) throw new Error(`no payout progress: bank open failed ${opened.message}`);
     try {
+        if (!notes && hasFastBankDirect(s) && want.every(w => isInstantBankAmount(w.count))) {
+            const resolved = want.map(w => {
+                const row = (s.sdk.getState()?.bank?.items ?? []).find((i: any) => exactItem(w.name).test(i.name));
+                return { w, row, before: count(w.name) };
+            });
+            if (resolved.every(r => !!r.row)) {
+                const res = await withdrawBatchFast(s, resolved.map(r => ({ id: r.row!.id, amount: r.w.count })), fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+                if (!res.ok) throw new Error('no payout progress: fast batch withdrawal incomplete');
+                for (const r of resolved) {
+                    const actual = count(r.w.name) - r.before;
+                    if (actual !== r.w.count) throw new Error(`no payout progress: withdrawal incomplete ${r.w.name} requested=${r.w.count} actual=${actual}`);
+                }
+                return { want, notes, withdrawn: want.reduce((n, w) => n + w.count, 0) };
+            }
+        }
         for (const w of want) {
             const before = count(w.name);
             if (notes) await s.bot.withdrawItem(exactItem(w.name), w.count, { asNote: true });
@@ -634,7 +694,9 @@ export async function serviceCourierFunding(s: Session, courier: string, server:
         writeFundingReceipt(p.dir, { ...base, state: 'prepared', at: Date.now() });
         const before = coinCount(s);
         dispatched = true;
-        const result = await withTradeWaitPhase(s, () => s.bot.serveTrades({ from: new RegExp(`^${courier}$`, 'i'), give: [{ item: /^coins$/i, amount: FUND_AMOUNT }], maxTrades: 1, timeout: 60000 }));
+        const result = await withTradeWaitPhase(s, () => hasFastTradeDirect(s)
+            ? fastServeTrade(s, { from: new RegExp(`^${courier}$`, 'i'), give: [{ item: /^coins$/i, amount: FUND_AMOUNT }], maxTrades: 1, timeoutMs: 60000, proactive: true, proactiveAfterTicks: 2 })
+            : s.bot.serveTrades({ from: new RegExp(`^${courier}$`, 'i'), give: [{ item: /^coins$/i, amount: FUND_AMOUNT }], maxTrades: 1, timeout: 60000 }));
         const confirmed = result.trades.some(t => t.success && t.gave.filter(i => /^coins$/i.test(i.name)).reduce((n, i) => n + i.count, 0) === FUND_AMOUNT);
         if (confirmed) await waitUntil(s, () => coinCount(s) === before - FUND_AMOUNT, { timeoutTicks: 8 });
         const debit = before - coinCount(s);
@@ -678,12 +740,20 @@ export async function requestCourierFunding(s: Session, funder: string, server: 
             && Math.max(Math.abs(p.x - FUND_BANK.x), Math.abs(p.z - FUND_BANK.z)) <= 6);
         const progress = () => { try { return readFundingJSON(fundingReceiptPath(p.dir, token)) as FundingReceipt; } catch { return undefined; } };
         const terminal = () => ['paid', 'declined', 'failed', 'unknown'].includes(progress()?.state ?? '');
-        await withTradeWaitPhase(s, () => waitUntil(s, () => !!near() && progress()?.state === 'prepared' || terminal(), { timeoutTicks: 150 }));
+        const funderGone = () => {
+            try {
+                const st = fundingStatus(funder, o);
+                return !!st?.result || !Number.isFinite(st?.at) || Date.now() - st.at >= 45_000;
+            } catch { return false; }
+        };
+        await withTradeWaitPhase(s, () => waitUntil(s, () => (!!near() && progress()?.state === 'prepared') || terminal() || funderGone(), { timeoutTicks: 60 }));
         let r: FundingReceipt | undefined;
         try { r = readFundingJSON(fundingReceiptPath(p.dir, token)); } catch { /* ignore */ }
         if (r && ['declined', 'failed', 'unknown'].includes(r.state)) return { received: 0, reason: r.state };
         if (!near() || r?.state !== 'prepared') return { received: 0, reason: 'funder not ready' };
-        const trade = await withTradeWaitPhase(s, () => s.bot.trade(new RegExp(`^${funder}$`, 'i'), { want: [{ item: /^coins$/i, amount: FUND_AMOUNT }], timeout: 60000, requestTimeout: 30000, retryOnBusy: true }));
+        const trade = await withTradeWaitPhase(s, () => hasFastTradeDirect(s)
+            ? fastTradeSession(s, new RegExp(`^${funder}$`, 'i'), { want: [{ item: /^coins$/i, amount: FUND_AMOUNT }], timeoutMs: 30000, requestTimeoutMs: 15000, retryOnBusy: true })
+            : s.bot.trade(new RegExp(`^${funder}$`, 'i'), { want: [{ item: /^coins$/i, amount: FUND_AMOUNT }], timeout: 60000, requestTimeout: 30000, retryOnBusy: true }));
         if (trade.success) await waitUntil(s, () => coinCount(s) - before === FUND_AMOUNT, { timeoutTicks: 8 });
         const got = coinCount(s) - before;
         if (trade.success && got === FUND_AMOUNT) {
@@ -1085,12 +1155,27 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
     let result: TradeResult | undefined, capacityDetail: string | undefined;
     if (left() <= 0) throw Error('order window ended before trade');
     await withTradeWaitPhase(s, async () => {
+        const useFast = hasFastTradeDirect(s);
         if (role === 'from') {
             progress.uncertain = true;
-            const served = await s.bot.serveTrades({
-                from: peer, give: lines.map(l => ({ item: l.re, amount: l.count })), accept: offer => offer.length === 0,
-                maxTrades: 1, timeout: left(), onTrade: trade => { result = trade; }, until: () => result !== undefined || gone(),
-            });
+            const served = useFast
+                ? await fastServeTrade(s, {
+                    from: peer,
+                    give: lines.map(l => ({ item: l.re, amount: l.count })),
+                    accept: offer => offer.length === 0,
+                    maxTrades: 1,
+                    proactive: true,
+                    proactiveAfterTicks: 2,
+                    timeoutMs: left(),
+                    tradeTimeoutMs: Math.min(60_000, left()),
+                    onTrade: trade => { result = trade; },
+                    until: () => result !== undefined || gone(),
+                    now,
+                })
+                : await s.bot.serveTrades({
+                    from: peer, give: lines.map(l => ({ item: l.re, amount: l.count })), accept: offer => offer.length === 0,
+                    maxTrades: 1, timeout: left(), onTrade: trade => { result = trade; }, until: () => result !== undefined || gone(),
+                });
             if (!result && (served.reason === 'timeout' || served.reason === 'until') && !served.trades.length && still()) progress.uncertain = false;
             if (!result && gone() && !progress.uncertain) throw Error('partner failed: no trade');
         } else {
@@ -1100,29 +1185,47 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
                 if (gone()) throw Error('partner failed: no trade');
                 // Avoid sending trade requests and pacing when the partner is not yet visible on screen.
                 if (typeof s.sdk.findNearbyPlayer === 'function' && !s.sdk.findNearbyPlayer(peer)) {
-                    await wait(s, () => ended || gone() || left() <= 0 || !!s.sdk.findNearbyPlayer(peer), { timeoutTicks: 10 });
+                    await wait(s, () => ended || gone() || left() <= 0 || !!s.sdk.findNearbyPlayer(peer), { timeoutTicks: useFast ? 20 : 10 });
                     if (ended || left() <= 0) break;
                     if (gone()) throw Error('partner failed: no trade');
                     if (!s.sdk.findNearbyPlayer(peer)) continue;
                 }
                 progress.uncertain = true;
-                result = await s.bot.trade(peer, {
-                    accept: offer => {
-                        capacityDetail = undefined;
-                        if (!offer.length || !exactOffer(offer)) return false;
-                        try {
-                            const { required, free } = receiverSpace(s, offer);
-                            if (free >= required) return true;
-                            capacityDetail = `receiver capacity: ${free} free, ${required} required`;
-                        } catch (error) { capacityDetail = String(error); }
-                        return false;
-                    },
-                    requestTimeout: Math.min(TRADE_REQUEST_TIMEOUT_MS, left()), timeout: Math.min(60_000, left()),
-                });
-                if (!requestRefusal(result) || !still()) break;
+                const acceptPolicy = (offer: readonly { id?: number; name: string; count: number }[]) => {
+                    capacityDetail = undefined;
+                    if (!offer.length || !exactOffer(offer)) return false;
+                    try {
+                        const { required, free } = receiverSpace(s, offer as any);
+                        if (free >= required) return true;
+                        capacityDetail = `receiver capacity: ${free} free, ${required} required`;
+                    } catch (error) { capacityDetail = String(error); }
+                    return false;
+                };
+                result = useFast
+                    ? await fastTradeSession(s, peer, {
+                        accept: acceptPolicy,
+                        requestTimeoutMs: Math.min(TRADE_REQUEST_TIMEOUT_MS, left()),
+                        timeoutMs: Math.min(60_000, left()),
+                        reRequestTicks: 3,
+                        busyRetryTicks: 2,
+                        until: () => gone() || ended || left() <= 0,
+                        now,
+                    })
+                    : await s.bot.trade(peer, {
+                        accept: acceptPolicy,
+                        requestTimeout: Math.min(TRADE_REQUEST_TIMEOUT_MS, left()), timeout: Math.min(60_000, left()),
+                    });
+                if (gone() && !result?.success && still()) {
+                    progress.uncertain = false;
+                    throw Error('partner failed: no trade');
+                }
+                if (!result || !requestRefusal(result) || !still()) break;
                 progress.uncertain = false;
-                const tile = (order.meet ?? meetingTiles({ x: 3185, z: 3436 })!)[1];
-                if (!ended && left() > 0) await s.bot.walkTo(tile.x + (round % 2 === 0 ? 1 : 0), tile.z, 0);
+                const nearby = typeof s.sdk.findNearbyPlayer === 'function' ? s.sdk.findNearbyPlayer(peer) : null;
+                if (!useFast || !nearby || nearby.distance > 1 || round % 4 === 3) {
+                    const tile = (order.meet ?? meetingTiles({ x: 3185, z: 3436 })!)[1];
+                    if (!ended && left() > 0 && !gone()) await s.bot.walkTo(tile.x + (round % 2 === 0 ? 1 : 0), tile.z, 0);
+                }
             }
         }
     });

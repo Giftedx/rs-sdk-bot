@@ -1,6 +1,7 @@
 // Stationed hub banking, banker payouts/receipts, supply holder staging, and wine-stock preservation.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { countItems, serverFromEnv } from '../../../core/src/bot';
 import { exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
@@ -12,6 +13,9 @@ import { payoutOrder } from './admission';
 import { parseTakeFromBankerArgs } from './preflight';
 import {
     courierDeliveryWaiting,
+    fastServeTrade,
+    fastTradeSession,
+    hasFastTradeDirect,
     ourAccounts,
     payoutItems,
     preparePayout,
@@ -58,21 +62,30 @@ export async function runBanker(
     const isStopped = () => !!options.stop?.() || existsSync(stopFile);
 
     const bankAll = async () => {
-        const names = [...new Set(s.sdk.getInventory().map(i => i.name))].filter(item => !keep?.test(item));
+        const items = s.sdk.getInventory().filter(i => !keep?.test(i.name));
+        const names = [...new Set(items.map(i => i.name))];
         if (!names.length) return;
-        const o = await s.bot.openBank();
-        if (!o.success) {
-            console.log(`WARN openBank ${o.message}`);
+        const opened = hasFastBankDirect(s)
+            ? await ensureBankOpen(s)
+            : await (async () => { const r = await s.bot.openBank(); return { ok: r.success, opened: r.success, message: r.message }; })();
+        if (!opened.ok) {
+            console.log(`WARN openBank ${opened.message}`);
             return;
         }
-        for (const item of names) {
-            const exact = exactItem(item);
-            const r = order
-                ? { success: (await depositObserved(s, s.sdk.getInventory().find(i => i.name === item)!)) > 0, message: '' }
-                : await s.bot.depositItem(exact, -1);
-            if (!r.success) console.log(`WARN deposit ${item}: ${r?.message}`);
+        if (!order && hasFastBankDirect(s)) {
+            const ids = [...new Set(items.map(i => i.id))];
+            const res = await depositBatchFast(s, ids.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+            if (!res.ok) console.log('WARN batch deposit incomplete');
+        } else {
+            for (const item of names) {
+                const exact = exactItem(item);
+                const r = order
+                    ? { success: (await depositObserved(s, s.sdk.getInventory().find(i => i.name === item)!)) > 0, message: '' }
+                    : await s.bot.depositItem(exact, -1);
+                if (!r.success) console.log(`WARN deposit ${item}: ${r?.message}`);
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
         await s.bot.closeBank();
     };
 
@@ -112,12 +125,22 @@ export async function runBanker(
         try {
             let r: Awaited<ReturnType<typeof s.bot.serveTrades>> | undefined;
             const serve = async () => {
-                r = await s.bot.serveTrades({
-                    from: exactItem(bot),
-                    give: want.map(w => ({ item: exactItem(w.name), amount: w.count })),
-                    maxTrades: 1,
-                    timeout: order ? 60000 : 120000,
-                });
+                r = hasFastTradeDirect(s)
+                    ? await fastServeTrade(s, {
+                        from: exactItem(bot),
+                        give: want.map(w => ({ item: exactItem(w.name), amount: w.count })),
+                        maxTrades: 1,
+                        proactive: true,
+                        proactiveAfterTicks: 2,
+                        timeoutMs: order ? 60000 : 120000,
+                        until: isStopped,
+                    })
+                    : await s.bot.serveTrades({
+                        from: exactItem(bot),
+                        give: want.map(w => ({ item: exactItem(w.name), amount: w.count })),
+                        maxTrades: 1,
+                        timeout: order ? 60000 : 120000,
+                    });
                 return r;
             };
             if (order) {
@@ -151,12 +174,19 @@ export async function runBanker(
         const from = new RegExp(`^(${accounts().filter(n => n.toLowerCase() !== s.name.toLowerCase() && !pending.has(n.toLowerCase())).join('|')})$`, 'i');
         const hasRequest = () => existsSync(reqDir) && readdirSync(reqDir).some(f => f.endsWith('.json') && accounts().some(n => n.toLowerCase() === f.slice(0, -5).toLowerCase()));
         if (demandMode && !courierDeliveryWaiting(couriers) && !hasRequest()) break;
-        const r = await s.bot.serveTrades({
-            from,
-            maxTrades: 1,
-            timeout: demandMode ? 30_000 : 120_000,
-            until: () => hasRequest() || isStopped() || (demandMode && !courierDeliveryWaiting(couriers)),
-        });
+        const r = hasFastTradeDirect(s)
+            ? await fastServeTrade(s, {
+                from,
+                maxTrades: 1,
+                timeoutMs: demandMode ? 30_000 : 120_000,
+                until: () => hasRequest() || isStopped() || (demandMode && !courierDeliveryWaiting(couriers)),
+            })
+            : await s.bot.serveTrades({
+                from,
+                maxTrades: 1,
+                timeout: demandMode ? 30_000 : 120_000,
+                until: () => hasRequest() || isStopped() || (demandMode && !courierDeliveryWaiting(couriers)),
+            });
         for (const t of r.trades.filter(tr => !tr.success)) console.log(`WARN donor trade failed: ${t.partner ?? '?'} ${t.reason ?? ''} ${t.message}`);
         for (const t of r.trades.filter(tr => tr.success)) {
             trades++;
@@ -198,22 +228,30 @@ export async function runGiveToBanker(
     }
     const wantCoins = only?.find(g => /^coins$/i.test(g.name))?.count ?? 0;
     if (only && wantCoins > 0 && countItems(s, /^coins$/i) < wantCoins) {
-        const o = await s.bot.openBank();
-        if (o.success) {
-            await s.bot.withdrawItem(/^coins$/i, wantCoins - countItems(s, /^coins$/i));
+        const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success, message: undefined };
+        if (opened.ok) {
+            const need = wantCoins - countItems(s, /^coins$/i);
+            if (hasFastBankDirect(s) && isInstantBankAmount(need)) {
+                await withdrawBatchFast(s, [{ id: 995, amount: need }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+            } else {
+                await s.bot.withdrawItem(/^coins$/i, need);
+            }
             await s.bot.closeBank();
         } else {
-            console.log(`WARN openBank ${o.message}`);
+            console.log(`WARN openBank ${opened.message}`);
         }
     }
     if (!only) {
-        const o = await s.bot.openBank();
-        if (o.success) {
+        const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success, message: undefined };
+        if (opened.ok) {
             const banked = (s.sdk.getState()?.bank?.items ?? []).find((i: any) => /^coins$/i.test(i.name));
-            if (banked) await s.bot.withdrawItem(/^coins$/i, -1);
+            if (banked) {
+                if (hasFastBankDirect(s)) await withdrawBatchFast(s, [{ id: banked.id, amount: -1 }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+                else await s.bot.withdrawItem(/^coins$/i, -1);
+            }
             await s.bot.closeBank();
         } else {
-            console.log(`WARN openBank ${o.message}`);
+            console.log(`WARN openBank ${opened.message}`);
         }
     }
     const giveable = () => s.sdk.getInventory().filter(i => !keep?.test(i.name));
@@ -222,10 +260,10 @@ export async function runGiveToBanker(
     for (let i = 0; i < 6 && giveable().length && !(only && trades > 0); i++) {
         const before = giveable().length;
         const names = [...new Set(giveable().map(item => item.name))];
-        const r = await s.bot.trade(exactItem(banker), {
-            give: only ? only.map(g => ({ item: exactItem(g.name), amount: g.count })) : names.map(n => ({ item: exactItem(n), amount: -1 })),
-            timeout: 60_000,
-        });
+        const giveList = only ? only.map(g => ({ item: exactItem(g.name), amount: g.count })) : names.map(n => ({ item: exactItem(n), amount: -1 }));
+        const r = hasFastTradeDirect(s)
+            ? await fastTradeSession(s, exactItem(banker), { give: giveList, timeoutMs: 60_000, requestTimeoutMs: 15_000 })
+            : await s.bot.trade(exactItem(banker), { give: giveList, timeout: 60_000 });
         if (!r.success) {
             console.log(`WARN trade ${r.reason} ${r.message}`);
             await waitTicks(s, 5);
@@ -270,21 +308,27 @@ export async function runTakeFromBanker(
         let ok = false;
         if (order) {
             await order.receipt.awaitCollectionOffer(s, banker, server, 150, undefined, requested);
+            const wantList = items.map(i => ({ item: exactItem(i.name), amount: i.count }));
             const collected = await order.receipt.collectHandoff(
                 s,
                 banker,
                 server,
-                () => s.bot.trade(exactItem(banker), { want: items.map(i => ({ item: exactItem(i.name), amount: i.count })), timeout: 60000 }),
+                () => hasFastTradeDirect(s)
+                    ? fastTradeSession(s, exactItem(banker), { want: wantList, timeoutMs: 60000, requestTimeoutMs: 15000 })
+                    : s.bot.trade(exactItem(banker), { want: wantList, timeout: 60000 }),
             );
             ok = items.length === 1 && collected.received === items[0]!.count && countItems(s, exactItem(items[0]!.name)) - before[0]! === items[0]!.count;
             if (!ok) throw Error('payout prerequisite: exact collection unproved');
         } else {
+            const wantList = items.map(it => ({ item: exactItem(it.name), amount: it.count }));
             for (let i = 0; i < 8 && !ok; i++) {
-                const r = await s.bot.trade(exactItem(banker), { want: items.map(it => ({ item: exactItem(it.name), amount: it.count })), timeout: 90_000 });
+                const r = hasFastTradeDirect(s)
+                    ? await fastTradeSession(s, exactItem(banker), { want: wantList, timeoutMs: 60_000, requestTimeoutMs: 15_000 })
+                    : await s.bot.trade(exactItem(banker), { want: wantList, timeout: 90_000 });
                 ok = r.success;
                 if (!ok) {
                     console.log(`WARN trade ${r.reason} ${r.message}`);
-                    await waitTicks(s, 5);
+                    await waitTicks(s, 3);
                 }
             }
         }
@@ -340,12 +384,23 @@ export async function runSupplyHolder(
         if (!isNearBank()) return;
         const unnotedCount = inv().filter(i => supplyPattern.test(i.name) && !i.name.includes('(noted)')).length;
         if (unnotedCount >= BATCH_SIZE) return;
-        const b = await s.bot.openBank();
-        if (!b.success) return;
-        for (const item of inv()) if (!supplyPattern.test(item.name)) await s.bot.depositItem(item.name, -1);
+        const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success };
+        if (!opened.ok) return;
+        const depIds = [...new Set(inv().filter(item => !supplyPattern.test(item.name)).map(item => item.id))];
+        if (depIds.length && hasFastBankDirect(s)) {
+            await depositBatchFast(s, depIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+        } else {
+            for (const item of inv()) if (!supplyPattern.test(item.name)) await s.bot.depositItem(item.name, -1);
+        }
         const withdrawCount = BATCH_SIZE - unnotedCount;
-        if (withdrawCount > 0) await s.bot.withdrawItem(supplyPattern, withdrawCount);
-        await waitTicks(s, 1);
+        if (withdrawCount > 0) {
+            const bankRow = (s.sdk.getState()?.bank?.items ?? []).find((i: any) => supplyPattern.test(i.name));
+            if (bankRow && hasFastBankDirect(s) && isInstantBankAmount(withdrawCount)) {
+                await withdrawBatchFast(s, [{ id: bankRow.id, amount: withdrawCount }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+            } else {
+                await s.bot.withdrawItem(supplyPattern, withdrawCount);
+            }
+        }
         await s.bot.closeInterface();
     };
 
@@ -361,7 +416,9 @@ export async function runSupplyHolder(
             console.log(`SPECIALIST ${specialistName} spotted! Serving trade immediately...`);
             const stageItems = inv().filter(i => supplyPattern.test(i.name));
             const giveList = stageItems.slice(0, BATCH_SIZE).map(i => ({ item: exactItem(i.name), amount: i.count }));
-            const tradeRes = await s.bot.trade(new RegExp(`^${specialistName}$`, 'i'), { give: giveList, timeout: 30000 });
+            const tradeRes = hasFastTradeDirect(s)
+                ? await fastTradeSession(s, new RegExp(`^${specialistName}$`, 'i'), { give: giveList, timeoutMs: 30000, requestTimeoutMs: 12000, until: over })
+                : await s.bot.trade(new RegExp(`^${specialistName}$`, 'i'), { give: giveList, timeout: 30000 });
             if (tradeRes.success) {
                 specialistTrades++;
                 const countGave = tradeRes.gave.reduce((acc, g) => acc + g.count, 0);
@@ -375,7 +432,9 @@ export async function runSupplyHolder(
 
         if (courierNearby) {
             console.log(`COURIER ${courierName} spotted! Receiving cargo...`);
-            const serveRes = await s.bot.serveTrades({ from: new RegExp(`^${courierName}$`, 'i'), maxTrades: 1, timeout: 30000 });
+            const serveRes = hasFastTradeDirect(s)
+                ? await fastServeTrade(s, { from: new RegExp(`^${courierName}$`, 'i'), maxTrades: 1, timeoutMs: 30000, until: over })
+                : await s.bot.serveTrades({ from: new RegExp(`^${courierName}$`, 'i'), maxTrades: 1, timeout: 30000 });
             if (serveRes.success && serveRes.trades.some(t => t.success)) {
                 courierTrades++;
                 const receivedTrade = serveRes.trades.find(t => t.success)!;
@@ -383,9 +442,11 @@ export async function runSupplyHolder(
                 itemsStored += countGot;
                 console.log(`MILESTONE received ${countGot} items from ${courierName}! totalStored=${itemsStored}`);
                 if (isNearBank()) {
-                    const b = await s.bot.openBank();
-                    if (b.success) {
-                        for (const item of inv()) if (!supplyPattern.test(item.name)) await s.bot.depositItem(item.name, -1);
+                    const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success };
+                    if (opened.ok) {
+                        const depIds = [...new Set(inv().filter(item => !supplyPattern.test(item.name)).map(item => item.id))];
+                        if (depIds.length && hasFastBankDirect(s)) await depositBatchFast(s, depIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+                        else for (const item of inv()) if (!supplyPattern.test(item.name)) await s.bot.depositItem(item.name, -1);
                         await s.bot.closeInterface();
                     }
                 }
@@ -394,7 +455,11 @@ export async function runSupplyHolder(
             }
         }
 
-        await s.bot.serveTrades({ from: new RegExp(`^(${specialistName}|${courierName})$`, 'i'), maxTrades: 1, timeout: 5000 });
+        if (hasFastTradeDirect(s)) {
+            await fastServeTrade(s, { from: new RegExp(`^(${specialistName}|${courierName})$`, 'i'), maxTrades: 1, timeoutMs: 5000, until: over });
+        } else {
+            await s.bot.serveTrades({ from: new RegExp(`^(${specialistName}|${courierName})$`, 'i'), maxTrades: 1, timeout: 5000 });
+        }
         await waitTicks(s, 2);
     }
 
@@ -466,6 +531,12 @@ export async function runPreservedWine(s: Session, o: WineStockOptions, stop: ()
     const open = async () => {
         guard();
         if (s.sdk.getState()?.bank.isOpen && s.bankObservation?.()) return;
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 10, requireObservation: true });
+            if (!opened.ok) throw Error('preserved wine fresh bank unavailable');
+            guard();
+            return;
+        }
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
             throw Error('preserved wine fresh bank unavailable');
@@ -485,15 +556,43 @@ export async function runPreservedWine(s: Session, o: WineStockOptions, stop: ()
 
         while (made < o.maximum && !stopped() && s.tick() - start < o.cap) {
             await open();
-            for (const inputId of recipeInputs) {
+            const missingInputs = recipeInputs
+                .map(inputId => ({ inputId, missing: 1 - held(inputId) }))
+                .filter(x => x.missing > 0);
+            if (missingInputs.length > 1 && hasFastBankDirect(s)) {
                 guard();
-                const missing = 1 - held(inputId);
-                if (missing <= 0) continue;
-                const target = s.sdk.getState()?.bank.items.find(i => i.id === inputId), old = stored(inputId), count = held(inputId), generation = s.bankObservation!()!.generation;
-                if (!target || old - missing < reserve) throw Error('preserved wine input reserve unavailable');
-                await s.bot.withdrawItem(target, missing, { asNote: false });
-                if (!await waitUntil(s, () => held(inputId) === count + missing && stored(inputId) === old - missing && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 8 })) {
+                const snap = missingInputs.map(({ inputId, missing }) => {
+                    const target = s.sdk.getState()?.bank.items.find(i => i.id === inputId);
+                    const old = stored(inputId), count = held(inputId);
+                    if (!target || old - missing < reserve) throw Error('preserved wine input reserve unavailable');
+                    return { inputId, missing, old, count };
+                });
+                const generation = s.bankObservation!()!.generation;
+                const res = await withdrawBatchFast(s, snap.map(x => ({ id: x.inputId, amount: x.missing })), fastBankWaitUntil(s), { timeoutTicks: 8, requireObservation: true, asNote: false });
+                const allUntouched = !res.ok && (s.bankObservation?.()?.generation ?? -1) === generation
+                    && snap.every(x => held(x.inputId) === x.count && stored(x.inputId) === x.old);
+                if (allUntouched) {
+                    for (const { inputId, missing } of missingInputs) {
+                        guard();
+                        const target = s.sdk.getState()?.bank.items.find(i => i.id === inputId), old = stored(inputId), count = held(inputId), gen = s.bankObservation!()!.generation;
+                        if (!target || old - missing < reserve) throw Error('preserved wine input reserve unavailable');
+                        await s.bot.withdrawItem(target, missing, { asNote: false });
+                        if (!await waitUntil(s, () => held(inputId) === count + missing && stored(inputId) === old - missing && (s.bankObservation?.()?.generation ?? -1) > gen, { timeoutTicks: 8 })) {
+                            throw Error('preserved wine paired input withdrawal unobserved');
+                        }
+                    }
+                } else if (!res.ok || (s.bankObservation?.()?.generation ?? -1) <= generation || snap.some(x => held(x.inputId) !== x.count + x.missing || stored(x.inputId) !== x.old - x.missing)) {
                     throw Error('preserved wine paired input withdrawal unobserved');
+                }
+            } else {
+                for (const { inputId, missing } of missingInputs) {
+                    guard();
+                    const target = s.sdk.getState()?.bank.items.find(i => i.id === inputId), old = stored(inputId), count = held(inputId), generation = s.bankObservation!()!.generation;
+                    if (!target || old - missing < reserve) throw Error('preserved wine input reserve unavailable');
+                    await s.bot.withdrawItem(target, missing, { asNote: false });
+                    if (!await waitUntil(s, () => held(inputId) === count + missing && stored(inputId) === old - missing && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 8 })) {
+                        throw Error('preserved wine paired input withdrawal unobserved');
+                    }
                 }
             }
             guard();

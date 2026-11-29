@@ -1,6 +1,7 @@
 // Specialist & gathering supply staging, withdrawal, trade handoff, and kit validation.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -1045,8 +1046,14 @@ async function openFreshBank(s: Session) {
         await s.bot.closeBank();
         await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
     }
-    const gen = s.bankObservation?.()?.generation ?? 0;
     await s.bot.dismissBlockingUI();
+    if (hasFastBankDirect(s)) {
+        const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 20, requireObservation: true });
+        const obs = s.bankObservation?.();
+        if (!opened.ok || !obs) throw Error(opened.message ?? 'fresh bank observation unavailable');
+        return obs;
+    }
+    const gen = s.bankObservation?.()?.generation ?? 0;
     const res = await s.bot.openBank();
     if (!res.success) throw Error(`openBank failed: ${res.message ?? res.reason}`);
     const ok = await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, { timeoutTicks: 20 });
@@ -1056,6 +1063,14 @@ async function openFreshBank(s: Session) {
 }
 
 async function depositAllInventory(s: Session): Promise<void> {
+    if (hasFastBankDirect(s)) {
+        const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        if (ids.length) {
+            const res = await depositBatchFast(s, ids.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+            if (!res.ok) throw Error('deposit failed during batch inventory clear');
+        }
+        return;
+    }
     while (s.sdk.getInventory().length > 0) {
         const first = s.sdk.getInventory()[0];
         if (!first) break;
@@ -1070,6 +1085,8 @@ export async function withdrawExactKit(s: Session, kit: readonly KitSpecItem[], 
     await openFreshBank(s);
     await depositAllInventory(s);
     const concreteKit = resolveConcreteKit(kit, s.sdk.getState()?.bank?.items ?? []);
+    const instantSpecs: { spec: KitSpecItem; baseId: number; before: number }[] = [];
+    const customSpecs: { spec: KitSpecItem; baseId: number; asNote: boolean }[] = [];
     for (const spec of concreteKit) {
         const baseId = resolveBaseId(spec.id);
         const bankRow = s.sdk.getState()?.bank?.items.find(i => i.id === spec.id || i.id === baseId);
@@ -1077,8 +1094,27 @@ export async function withdrawExactKit(s: Session, kit: readonly KitSpecItem[], 
             await s.bot.closeBank().catch(() => {});
             throw Error(`missing bank stock for ${spec.name} (${spec.id}): need ${spec.count}, have ${bankRow?.count ?? 0}`);
         }
-        const before = countById(s.sdk.getInventory(), spec.id);
         const asNote = isNotedId(spec.id) || (allowNoted && !spec.stackable && spec.count > 1);
+        if (!asNote && hasFastBankDirect(s) && isInstantBankAmount(spec.count)) {
+            instantSpecs.push({ spec, baseId, before: countById(s.sdk.getInventory(), spec.id) });
+        } else {
+            customSpecs.push({ spec, baseId, asNote });
+        }
+    }
+    if (instantSpecs.length) {
+        const res = await withdrawBatchFast(s as any, instantSpecs.map(x => ({ id: x.spec.id, amount: x.spec.count })), fastBankWaitUntil(s as any), { timeoutTicks: 12, asNote: false });
+        if (!res.ok || instantSpecs.some(x => countById(s.sdk.getInventory(), x.spec.id) !== x.before + x.spec.count)) {
+            await s.bot.closeBank().catch(() => {});
+            throw Error('withdraw failed for instant specialist kit batch');
+        }
+    }
+    for (const { spec, baseId, asNote } of customSpecs) {
+        const bankRow = s.sdk.getState()?.bank?.items.find(i => i.id === spec.id || i.id === baseId);
+        if (!bankRow || bankRow.count < spec.count) {
+            await s.bot.closeBank().catch(() => {});
+            throw Error(`missing bank stock for ${spec.name} (${spec.id}): need ${spec.count}, have ${bankRow?.count ?? 0}`);
+        }
+        const before = countById(s.sdk.getInventory(), spec.id);
         const w = await s.bot.withdrawItem(bankRow, spec.count, { asNote });
         if (!w.success || !await waitUntil(s, () => countById(s.sdk.getInventory(), spec.id) === before + spec.count, { timeoutTicks: 12 })) {
             await s.bot.closeBank().catch(() => {});
@@ -1222,19 +1258,26 @@ async function fallbackRestockAtBank(
     await moveTo(s, { x: bankTile.x, z: bankTile.z, level: bankTile.level ?? 0 }, 2, stop);
     if (done() || s.tick() >= deadline) return false;
     await openFreshBank(s);
-    const seenUnwanted = new Set<number>();
-    for (const item of s.sdk.getInventory()) {
-        if (item.id === itemId || keepIds.has(item.id) || seenUnwanted.has(item.id)) continue;
-        seenUnwanted.add(item.id);
-        const current = s.sdk.getInventory().find(i => i.id === item.id);
-        if (current) await s.bot.depositItem(current, -1);
+    const unwantedIds = [...new Set(s.sdk.getInventory().filter(item => item.id !== itemId && !keepIds.has(item.id)).map(item => item.id))];
+    if (unwantedIds.length && hasFastBankDirect(s)) {
+        await depositBatchFast(s, unwantedIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+    } else {
+        for (const id of unwantedIds) {
+            const current = s.sdk.getInventory().find(i => i.id === id);
+            if (current) await s.bot.depositItem(current, -1);
+        }
     }
     const need = targetCount - countById(s.sdk.getInventory(), itemId);
     if (need > 0) {
         const bankRow = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === itemId);
         if (bankRow && bankRow.count >= 1) {
-            await s.bot.withdrawItem(bankRow, Math.min(need, bankRow.count), { asNote: false });
-            await waitUntil(s, () => countById(s.sdk.getInventory(), itemId) >= targetCount, { timeoutTicks: 10 });
+            const take = Math.min(need, bankRow.count);
+            if (hasFastBankDirect(s) && isInstantBankAmount(take)) {
+                await withdrawBatchFast(s, [{ id: itemId, amount: take }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
+            } else {
+                await s.bot.withdrawItem(bankRow, take, { asNote: false });
+                await waitUntil(s, () => countById(s.sdk.getInventory(), itemId) >= targetCount, { timeoutTicks: 10 });
+            }
         }
     }
     await s.bot.closeBank().catch(() => {});
@@ -1431,8 +1474,11 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
                             if ((bankObs.items.find(i => i.id === SPECIALIST_ITEM_IDS.body_talisman)?.count ?? 0) < 1) { await s.bot.closeBank().catch(() => {}); break; }
                             const taliItem = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === SPECIALIST_ITEM_IDS.body_talisman);
                             if (taliItem) {
-                                await s.bot.withdrawItem(taliItem, 1, { asNote: false });
-                                await waitUntil(s, () => countById(s.sdk.getInventory(), SPECIALIST_ITEM_IDS.body_talisman) >= 1, { timeoutTicks: 8 });
+                                if (hasFastBankDirect(s)) await withdrawBatchFast(s, [{ id: SPECIALIST_ITEM_IDS.body_talisman, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+                                else {
+                                    await s.bot.withdrawItem(taliItem, 1, { asNote: false });
+                                    await waitUntil(s, () => countById(s.sdk.getInventory(), SPECIALIST_ITEM_IDS.body_talisman) >= 1, { timeoutTicks: 8 });
+                                }
                             }
                             await s.bot.closeBank().catch(() => {});
                         }

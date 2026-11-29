@@ -4,6 +4,7 @@
 // route after the bank uses.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
 import { staffCovers } from './travel';
@@ -171,8 +172,13 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
             const prior=s.bankObservation?.(),alreadyCurrent=current(),wasCurrent=!!alreadyCurrent,generation=prior?.generation??-1;
             opening=true;
             if(!wasCurrent){
-                const opened=await s.bot.openBank();
-                if(!opened.success)return {ok:false,detail:`bank did not open: ${opened.message??''}`};
+                if(hasFastBankDirect(s)){
+                    const opened=await ensureBankOpen(s as any);
+                    if(!opened.ok)return {ok:false,detail:`bank did not open: ${opened.message??''}`};
+                }else{
+                    const opened=await s.bot.openBank();
+                    if(!opened.success)return {ok:false,detail:`bank did not open: ${opened.message??''}`};
+                }
             }
             const fresh=()=>{const observation=current();return observation&&(wasCurrent||observation.generation>generation)?observation:null;};
             for(let i=0;i<10&&!fresh()&&!stopped();i++)await waitTicks(1);
@@ -187,7 +193,31 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
             const rawBankItems:any[]=s.sdk.getState()?.bank?.items??[];
             for(let i=0;i<rawBankItems.length;i++){const row=rawBankItems[i];if(row&&!bankRows.has(row.id))bankRows.set(row.id,row);}
             for(const id of required.keys())if(!bankRows.has(id))return {ok:false,detail:'bank withdrawal rows unavailable',unknown:true};
-            for(const[id,n]of required){
+            const instantReqs:[number,number][]=[],customReqs:[number,number][]=[];
+            for(const entry of required){
+                if(hasFastBankDirect(s)&&isInstantBankAmount(entry[1]))instantReqs.push(entry);
+                else customReqs.push(entry);
+            }
+            if(instantReqs.length){
+                if(stopped())return {ok:false,detail:'bank stop stopped'};
+                const before=current();
+                if(!before)return {ok:false,detail:'bank observation unavailable before withdrawal',unknown:true};
+                const snap=instantReqs.map(([id,n])=>({id,n,packBefore:held(id),bankBefore:stored(before,id)}));
+                for(const r of snap)if(r.bankBefore<r.n)return {ok:false,detail:'bank stock changed before withdrawal '+r.id,shortfalls:{[r.id]:r.n-r.bankBefore}};
+                const beforeGeneration=before.generation;
+                dispatched=true;
+                await withdrawBatchFast(s as any,snap.map(r=>({id:r.id,amount:r.n})),(pred,limit)=>new Promise<boolean>(async resolve=>{
+                    if(pred())return resolve(true);
+                    for(let k=0;k<limit&&!stopped();k++){await waitTicks(1);if(pred())return resolve(true);}
+                    resolve(pred());
+                }),{timeoutTicks:5,requireObservation:true});
+                const after=current();
+                for(const r of snap){
+                    const ok=!!after&&after.generation>beforeGeneration&&held(r.id)===r.packBefore+r.n&&stored(after,r.id)===r.bankBefore-r.n;
+                    if(!ok)return {ok:false,detail:`withdraw outcome unknown ${r.id}:${held(r.id)-r.packBefore}/${r.n}`,unknown:true};
+                }
+            }
+            for(const[id,n]of customReqs){
                 if(stopped())return {ok:false,detail:'bank stop stopped'};
                 const liveItems:any[]=s.sdk.getState()?.bank?.items??[];
                 let row=bankRows.get(id);
