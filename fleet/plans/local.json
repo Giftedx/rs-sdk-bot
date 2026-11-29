@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795949970027,
+ "at": 1795949992217,
  "jobs": [
   {
    "account": "Balls",
@@ -45,6 +45,31 @@
    "role": "pvp"
   },
   {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magic_guild",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1387",
+    "ITEMS": "Staff of fire",
+    "MAX_ITEMS": "2",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1387",
+    "BATCH_UNITS": "2"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1387",
+   "role": "auto"
+  },
+  {
    "account": "deeppockets",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -81,31 +106,6 @@
    "resources": [
     "chaos-druids"
    ]
-  },
-  {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magic_guild",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "1387",
-    "ITEMS": "Staff of fire",
-    "MAX_ITEMS": "2",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:1387",
-    "BATCH_UNITS": "2"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1387",
-   "role": "auto"
   },
   {
    "account": "quickhandjob",
