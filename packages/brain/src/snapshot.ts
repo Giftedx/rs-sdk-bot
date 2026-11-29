@@ -149,6 +149,7 @@ export interface SnapshotAccountDiagnostic {
     readonly reason: string;
     readonly logoutState: LogoutProof['state'] | 'not_applicable';
     readonly bankTrusted: boolean;
+    readonly running?: boolean;
     readonly ownerStopPath?: string;
 }
 
@@ -553,6 +554,10 @@ interface DirOrderCache {
     // packed: "<mtimeMs>\t<size>\t<0|1>\t<at>\t<account>\t<server>\t<orderId|\x00>"
     readonly receiptSummary: Map<string, string>;
     readonly recentReceipt: Map<string, { mtimeMs: number; size: number; value: Receipt }>;
+    ordersDirMtime: number;
+    ordersCount: number;
+    receiptsDirMtime: number;
+    receiptsCount: number;
 }
 
 const packExpiredOrder = (mtimeMs: number, size: number, end: number, server: string | null): string =>
@@ -578,6 +583,10 @@ function getDirOrderCache(dirKey: string): DirOrderCache {
             recent: new Map(),
             receiptSummary: new Map(),
             recentReceipt: new Map(),
+            ordersDirMtime: -1,
+            ordersCount: -1,
+            receiptsDirMtime: -1,
+            receiptsCount: -1,
         };
         dirOrderCaches.set(dirKey, entry);
     }
@@ -689,6 +698,8 @@ function readOrdersAndReceipts(
     }
 
     const dirCache = getDirOrderCache(resolve(fleetDir));
+    const ordersDirUnchanged = ordSig.mtimeMs > 0 && ordSig.count === dirCache.ordersCount && ordSig.mtimeMs === dirCache.ordersDirMtime && nowWall - ordSig.mtimeMs > 1000;
+    const receiptsDirUnchanged = recSig.mtimeMs > 0 && recSig.count === dirCache.receiptsCount && recSig.mtimeMs === dirCache.receiptsDirMtime && nowWall - recSig.mtimeMs > 1000;
     const relevantOrders: Order[] = [];
     const relevantOrderIds = new Set<string>();
     const seenOrderFiles = new Set<string>();
@@ -697,9 +708,21 @@ function readOrdersAndReceipts(
     for (const f of ordSig.files) {
         seenOrderFiles.add(f);
         const full = join(ordersDir, f);
+        const rawStamp = dirCache.expired.get(f);
+        if (rawStamp !== undefined) {
+            const p0 = rawStamp.indexOf('\t');
+            const p1 = rawStamp.indexOf('\t', p0 + 1);
+            const p2 = rawStamp.indexOf('\t', p1 + 1);
+            const stampMtime = Number(rawStamp.slice(0, p0));
+            const end = Number(rawStamp.slice(p1 + 1, p2));
+            const stampServer = rawStamp.slice(p2 + 1) || null;
+            const stampExpired = end === -1 || (stampServer !== null && stampServer !== server) || (now >= end && now - end >= TRANSFER_FAILURE_LOOKBACK_MS);
+            if (stampExpired && (ordersDirUnchanged || nowWall - stampMtime > 60_000)) {
+                continue;
+            }
+        }
         let st: { mtimeMs: number; size: number };
         try { st = statSync(full); } catch { continue; }
-        const rawStamp = dirCache.expired.get(f);
         if (rawStamp !== undefined && nowWall - st.mtimeMs > 1000) {
             const p0 = rawStamp.indexOf('\t');
             const p1 = rawStamp.indexOf('\t', p0 + 1);
@@ -744,8 +767,6 @@ function readOrdersAndReceipts(
     for (const f of recSig.files) {
         seenReceiptFiles.add(f);
         const full = join(receiptsDir, f);
-        let st: { mtimeMs: number; size: number };
-        try { st = statSync(full); } catch { continue; }
         const dot = f.lastIndexOf('.', f.length - 6);
         const prefixOrderId = dot > 0 ? f.slice(0, dot) : null;
         const packed = dirCache.receiptSummary.get(f);
@@ -756,24 +777,45 @@ function readOrdersAndReceipts(
         let rServer: string | null = null;
         let rOrderId: string | undefined;
         let cacheHit = false;
-        if (packed !== undefined && nowWall - st.mtimeMs > 1000) {
+        let st: { mtimeMs: number; size: number } | undefined;
+        if (packed !== undefined) {
             const p0 = packed.indexOf('\t');
             const p1 = packed.indexOf('\t', p0 + 1);
-            if (Number(packed.slice(0, p0)) === st.mtimeMs && Number(packed.slice(p0 + 1, p1)) === st.size) {
-                const p2 = packed.indexOf('\t', p1 + 1);
-                const p3 = packed.indexOf('\t', p2 + 1);
-                const p4 = packed.indexOf('\t', p3 + 1);
-                const p5 = packed.indexOf('\t', p4 + 1);
+            const p2 = packed.indexOf('\t', p1 + 1);
+            const p3 = packed.indexOf('\t', p2 + 1);
+            const p4 = packed.indexOf('\t', p3 + 1);
+            const p5 = packed.indexOf('\t', p4 + 1);
+            const packedMtime = Number(packed.slice(0, p0));
+            const packedSize = Number(packed.slice(p0 + 1, p1));
+            const ordPart = packed.slice(p5 + 1);
+            const packedOrderId = ordPart === '\x00' ? undefined : ordPart;
+            const effectivePackedOrderId = packedOrderId !== undefined ? packedOrderId : prefixOrderId;
+            const isRelevant = Boolean(effectivePackedOrderId && relevantOrderIds.has(effectivePackedOrderId));
+            if (!isRelevant && (receiptsDirUnchanged || nowWall - packedMtime > 60_000)) {
                 rIsSettled = packed.charCodeAt(p1 + 1) === 49;
                 rAt = Number(packed.slice(p2 + 1, p3));
                 rAccount = packed.slice(p3 + 1, p4) || null;
                 rServer = packed.slice(p4 + 1, p5) || null;
-                const ordPart = packed.slice(p5 + 1);
-                rOrderId = ordPart === '\x00' ? undefined : ordPart;
+                rOrderId = packedOrderId;
                 cacheHit = true;
+            } else {
+                try { st = statSync(full); } catch { continue; }
+                if (nowWall - st.mtimeMs > 1000 && packedMtime === st.mtimeMs && packedSize === st.size) {
+                    rIsSettled = packed.charCodeAt(p1 + 1) === 49;
+                    rAt = Number(packed.slice(p2 + 1, p3));
+                    rAccount = packed.slice(p3 + 1, p4) || null;
+                    rServer = packed.slice(p4 + 1, p5) || null;
+                    rOrderId = packedOrderId;
+                    cacheHit = true;
+                }
             }
+        } else {
+            try { st = statSync(full); } catch { continue; }
         }
         if (!cacheHit) {
+            if (!st) {
+                try { st = statSync(full); } catch { continue; }
+            }
             parsed = safeReadJson<Receipt>(full);
             if (!parsed || typeof parsed.id !== 'string') {
                 dirCache.receiptSummary.set(f, packReceiptSummary(st.mtimeMs, st.size, false, 0, null, null, ''));
@@ -798,6 +840,9 @@ function readOrdersAndReceipts(
         }
         const effectiveOrderId = parsed ? parsed.id : (rOrderId !== undefined ? rOrderId : prefixOrderId);
         if (effectiveOrderId && relevantOrderIds.has(effectiveOrderId)) {
+            if (!st) {
+                try { st = statSync(full); } catch { continue; }
+            }
             const r = parsed ?? readReceiptStatCached(dirCache, f, full, st, nowWall);
             if (r && relevantOrderIds.has(r.id)) {
                 activeReceiptFiles.add(f);
@@ -809,6 +854,10 @@ function readOrdersAndReceipts(
     }
     for (const key of dirCache.receiptSummary.keys()) if (!seenReceiptFiles.has(key)) dirCache.receiptSummary.delete(key);
     for (const key of dirCache.recentReceipt.keys()) if (!activeReceiptFiles.has(key)) dirCache.recentReceipt.delete(key);
+    dirCache.ordersDirMtime = ordSig.mtimeMs;
+    dirCache.ordersCount = ordSig.count;
+    dirCache.receiptsDirMtime = recSig.mtimeMs;
+    dirCache.receiptsCount = recSig.count;
 
     const activeOrders: TransferOrder[] = [];
     const inTradeAccounts = new Set<string>();
@@ -1395,6 +1444,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
                                 : lifecycle,
             logoutState: isLocalSide ? proof.state : 'not_applicable',
             bankTrusted: bank.trusted,
+            ...(isRunning ? { running: true } : {}),
             ...(ownerStopPath ? { ownerStopPath } : {}),
         };
     }

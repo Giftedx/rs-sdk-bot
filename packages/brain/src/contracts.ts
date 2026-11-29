@@ -271,6 +271,8 @@ export interface ActivityIO {
     readonly countPerUnit: number;
     // Inputs only: units the worker leaves in the bank and never uses. Preflight needs this many on top of the batch.
     readonly reserve?: number;
+    // Inputs only: minimum usable surplus (above reserve) the worker's bank preflight requires even for small batches.
+    readonly minInputSurplus?: number;
     // Inputs only: items that replace this input, such as a fire staff for fire runes. An account that owns one
     // needs none of this input.
     readonly unlessOwned?: readonly number[];
@@ -1476,6 +1478,7 @@ export function validateActivityDefinition(v: unknown): string[] {
                 if (
                     !isPlainRecord(io) || !isNonNegInt(io.itemId) || !isFinitePos(io.countPerUnit)
                     || (io.reserve !== undefined && (field === 'outputs' || !isNonNegInt(io.reserve)))
+                    || (io.minInputSurplus !== undefined && (field === 'outputs' || !isNonNegInt(io.minInputSurplus)))
                 ) {
                     errors.push(`${field}[${i}] invalid`);
                 }

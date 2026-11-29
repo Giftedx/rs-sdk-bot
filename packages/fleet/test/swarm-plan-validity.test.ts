@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { brainPlannedJobs } from '../src/fleet-sync';
 import { brainCycleDue, clearAutoStop, DEFAULT_BRAIN_CYCLE_MS, isAutoStopText, selectBrainDispatchStep } from '../src/swarm';
+import { executeBrainWorkerRequest } from '../src/brain-cycle-worker';
+import { InfraCircuitBreaker } from '../src/infra-circuit-breaker';
 import { dispatchAccountPlan } from '../src/worker-dispatch';
 import { FLEET_STATE_SCHEMA_VERSION, type AccountPlan, type FleetState } from '../../brain/src/contracts';
 
@@ -248,6 +250,52 @@ describe('root swarm.json validity and Brain throttle helpers', () => {
             expect(jobs[0].role).toBe('army');
             // Multi-step plan truncated before fleet_trade runs quest:waterfall now, so it must not claim combat:fire-giant's spotId.
             expect(jobs[0].resources).toBeUndefined();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('executeBrainWorkerRequest runs off-thread brain cycle payload cleanly and returns slim double-buffer result', () => {
+        const root = mkdtempSync(join(tmpdir(), 'fleet-brain-worker-'));
+        try {
+            const now = 1_800_000_000_000;
+            const liveDir = join(root, '.practice', 'live');
+            mkdirSync(join(liveDir, 'status'), { recursive: true });
+            mkdirSync(join(root, 'fleet'), { recursive: true });
+            writeFileSync(join(root, 'fleet', 'owners.json'), JSON.stringify({
+                accounts: { WorkerBot: { side: 'local', server: 'rs-sdk-demo.fly.dev' } },
+            }));
+            writeFileSync(join(liveDir, 'status', 'WorkerBot.json'), JSON.stringify({
+                name: 'WorkerBot',
+                server: 'rs-sdk-demo.fly.dev',
+                at: now - 10_000,
+                result: 'done',
+                pos: { x: 3222, z: 3218, level: 0 },
+                skills: [{ name: 'Attack', level: 1, xp: 0 }],
+                bankAt: now - 10_000,
+                bank: [{ id: 995, name: 'Coins', count: 1_000 }],
+            }));
+            const res = executeBrainWorkerRequest({
+                seq: 7,
+                root,
+                side: 'local',
+                server: 'rs-sdk-demo.fly.dev',
+                maxBots: 2,
+                now,
+                planMtime: now,
+                brainCycleMs: DEFAULT_BRAIN_CYCLE_MS,
+                activeAccounts: [],
+                endedEntries: [],
+                releasePauseStreaksEntries: [],
+                brainDropAtEntries: [],
+                statusSnapshots: {},
+                prewarmedReleases: [],
+                infraSnapshot: new InfraCircuitBreaker({ now: () => now }).snapshot(),
+            });
+            expect(res.ok).toBe(true);
+            expect(res.seq).toBe(7);
+            expect(res.result?.world.accounts.workerbot?.name).toBe('WorkerBot');
+            expect(existsSync(join(liveDir, 'fleet-state.json'))).toBe(true);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }

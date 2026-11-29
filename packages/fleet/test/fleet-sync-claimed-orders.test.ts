@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FleetTradeClaim } from '../../core/src/fleet-trade-claim';
-import { claimedOrderDeletions, droppedTradeClaims, fleetDataReader, keepClaimedOrders, strandedTradePairs } from '../src/fleet-sync';
+import { claimedOrderDeletions, DEAD_SIDE_SALVAGE_MS, droppedTradeClaims, fleetDataReader, keepClaimedOrders, ORDER_RETENTION_MS, planAdoptionFromState, pruneExpiredOrdersAndReceipts, strandedTradePairs } from '../src/fleet-sync';
 
 const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'core.autocrlf=false', ...args],
     { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
@@ -180,4 +180,64 @@ test('both parties of an order whose workers died while prepared are freed toget
     expect(pairs([giver, taker], files({ [`receipts/${stuck.id}.to.json`]: null }))).toEqual([]);
     // The order is gone from fleet data.
     expect(pairs([giver, taker], files({ [`orders/${stuck.id}.json`]: null }))).toEqual([]);
+});
+
+test('pruneExpiredOrdersAndReceipts removes >24h expired orders and receipts while skipping held claims and unreadable claim lists', () => {
+    const dir = fleetRepo();
+    try {
+        const now = 2_000_000_000;
+        const oldEnd = now - ORDER_RETENTION_MS - 1_000;
+        const freshEnd = now - 60_000;
+        put(dir, 'orders/ord-old.json', { ...order, id: 'ord-old', end: oldEnd });
+        put(dir, 'orders/ord-held.json', { ...order, id: 'ord-held', end: oldEnd });
+        put(dir, 'orders/ord-fresh.json', { ...order, id: 'ord-fresh', end: freshEnd });
+        put(dir, 'receipts/ord-old.from.json', { ...receipt, id: 'ord-old', state: 'settled', at: oldEnd });
+        put(dir, 'receipts/ord-orphan-old.from.json', { ...receipt, id: 'ord-orphan-old', state: 'settled', at: oldEnd });
+        put(dir, 'receipts/ord-held.from.json', { ...receipt, id: 'ord-held', state: 'settled', at: oldEnd });
+        put(dir, 'receipts/ord-fresh.from.json', { ...receipt, id: 'ord-fresh', state: 'settled', at: freshEnd });
+
+        expect(pruneExpiredOrdersAndReceipts(dir, null, { now })).toEqual({ orders: 0, receipts: 0 });
+        expect(existsSync(join(dir, 'fleet', 'orders', 'ord-old.json'))).toBe(true);
+
+        const res = pruneExpiredOrdersAndReceipts(dir, [claim('ord-held')], { now });
+        expect(res).toEqual({ orders: 1, receipts: 2 });
+        expect(existsSync(join(dir, 'fleet', 'orders', 'ord-old.json'))).toBe(false);
+        expect(existsSync(join(dir, 'fleet', 'receipts', 'ord-old.from.json'))).toBe(false);
+        expect(existsSync(join(dir, 'fleet', 'receipts', 'ord-orphan-old.from.json'))).toBe(false);
+        expect(existsSync(join(dir, 'fleet', 'orders', 'ord-held.json'))).toBe(true);
+        expect(existsSync(join(dir, 'fleet', 'receipts', 'ord-held.from.json'))).toBe(true);
+        expect(existsSync(join(dir, 'fleet', 'orders', 'ord-fresh.json'))).toBe(true);
+        expect(existsSync(join(dir, 'fleet', 'receipts', 'ord-fresh.from.json'))).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('planAdoptionFromState salvages >48h dead-side accounts with stuck or unreadable claims while keeping <48h holds and exempt accounts', () => {
+    const now = 2_000_000_000;
+    const owners = {
+        Haggis: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' },
+        StuckTrade: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' },
+        CorruptClaim: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' },
+        PausedBot: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' },
+        RecentSideBot: { side: 'claude-cloud', server: 'rs-sdk-demo.fly.dev' },
+    };
+    const sides = {
+        local: { seen: now },
+        cloud: { seen: now - DEAD_SIDE_SALVAGE_MS - 1_000, paused: ['pausedbot'] },
+        'claude-cloud': { seen: now - DEAD_SIDE_SALVAGE_MS + 60_000 },
+    };
+    const claims = new Map<string, any>([
+        ['stucktrade', { phase: 'held', side: 'cloud', at: now - DEAD_SIDE_SALVAGE_MS - 1_000 }],
+        ['corruptclaim', null],
+        ['recentsidebot', { phase: 'held', side: 'claude-cloud', at: now - DEAD_SIDE_SALVAGE_MS - 1_000 }],
+    ]);
+    const moves = planAdoptionFromState({
+        side: 'local',
+        capacity: 10,
+        owners,
+        sides,
+        claims,
+        canLogin: () => true,
+        now,
+    });
+    expect(moves.map(m => m.account)).toEqual(['CorruptClaim', 'StuckTrade']);
 });

@@ -25,7 +25,9 @@ import {
     extractWorkerOutcomeInput,
     gateHeldRunEnd,
     isSafeOperatorCommandId,
+    listDeadAccounts,
     materializeBrainTransferOrders,
+    queueBatchClearDead,
     readAccountOverrides,
     recordWorkerOutcome,
     runBrainCycle,
@@ -1510,5 +1512,101 @@ describe('packages/fleet/src/brain-runtime', () => {
         expect(clearedAlpha?.lifecycle).not.toBe('dead');
         expect(JSON.parse(readFileSync(join(liveRoot(root), 'pvp-deaths.json'), 'utf8'))).toEqual([]);
         expect(JSON.parse(readFileSync(join(liveRoot(root), 'swarm-deaths.json'), 'utf8'))).toEqual({});
+    });
+
+    test('materializeBrainTransferOrders consolidates distinct items sharing (from, to, hub) into one multi-line order', () => {
+        const root = makeTempRoot();
+        const fleetDir = join(root, 'fleet');
+        const now = 1_800_000_000_000;
+        const world: WorldSnapshot = {
+            schemaVersion: 1,
+            at: now,
+            side: 'local',
+            server: 'rs-sdk-demo.fly.dev',
+            accounts: {
+                alphabot: {
+                    name: 'AlphaBot',
+                    side: 'local',
+                    role: 'helper',
+                    protectedClock: false,
+                    lifecycle: 'idle',
+                    skills: {},
+                    quests: {},
+                    pos: { x: 3185, z: 3436, level: 0 },
+                    inventory: {},
+                    equipment: {},
+                    bank: { items: { 385: 50, 536: 10 }, observedAt: now, trusted: true },
+                },
+                betabot: {
+                    name: 'BetaBot',
+                    side: 'local',
+                    role: 'auto',
+                    protectedClock: false,
+                    lifecycle: 'idle',
+                    skills: {},
+                    quests: {},
+                    pos: { x: 3185, z: 3436, level: 0 },
+                    inventory: {},
+                    equipment: {},
+                    bank: { items: {}, observedAt: now, trusted: true },
+                },
+            },
+        };
+        const baseOrder = {
+            demandId: 'd:1',
+            server: 'rs-sdk-demo.fly.dev',
+            from: 'AlphaBot',
+            to: 'BetaBot',
+            hub: 'varrock_west' as const,
+            createdAt: now,
+            expiresAt: now + 900_000,
+            state: 'planned' as const,
+            bothIdleVerified: true,
+            donorLogoutConfirmedAt: now - 5_000,
+            recipientLogoutConfirmedAt: now - 5_000,
+            antiPingPong: { donorHoldsDemandForItems: false, cooldownWindowMs: 600_000 },
+        };
+        const res = materializeBrainTransferOrders([
+            { ...baseOrder, id: 'xfer-hub-1', items: [{ itemId: 385, itemName: 'Shark', count: 20 }], reason: 'food' },
+            { ...baseOrder, id: 'xfer-hub-2', items: [{ itemId: 536, itemName: 'Dragon bones', count: 10 }], reason: 'bones' },
+        ], { fleetDir, side: 'local', world, now });
+        expect(res.written).toEqual(['xfer-hub-1']);
+        expect(res.skipped).toEqual(['xfer-hub-2']);
+        const written = JSON.parse(readFileSync(join(fleetDir, 'orders', 'xfer-hub-1.json'), 'utf8'));
+        expect(written.itemId).toBe(385);
+        expect(written.extra).toEqual([{ item: 'Dragon bones', count: 10, itemId: 536 }]);
+    });
+
+    test('listDeadAccounts and queueBatchClearDead triage deaths and rehabilitate helpers while skipping protected accounts', () => {
+        const root = makeTempRoot();
+        const now = 1_800_000_000_000;
+        mkdirSync(liveRoot(root), { recursive: true });
+        writeFileSync(
+            join(liveRoot(root), 'swarm-deaths.json'),
+            JSON.stringify({
+                AlphaBot: { at: now, reason: 'died after 1 runs' },
+                Haggis: { at: now, reason: 'died after 1 runs' },
+            }),
+        );
+        const triaged = listDeadAccounts({ root, now });
+        expect(triaged.map((t) => `${t.account}:${t.protectedAccount}`)).toEqual([
+            'AlphaBot:false',
+            'Haggis:true',
+        ]);
+
+        const queued = queueBatchClearDead({ root, now });
+        expect(queued.queued).toEqual(['AlphaBot']);
+        expect(queued.skippedProtected).toEqual(['Haggis']);
+
+        const res = runBrainCycle({
+            root,
+            fleetDir: join(root, 'fleet'),
+            now: now + 1000,
+            side: 'local',
+            persist: true,
+            marketQuotes: {},
+        });
+        expect(res.appliedCommands.some((c) => c.applied)).toBe(true);
+        expect(listDeadAccounts({ root, now: now + 1000 }).map((d) => d.account)).toEqual(['Haggis']);
     });
 });

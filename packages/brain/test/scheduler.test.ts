@@ -1360,3 +1360,61 @@ test('a hub trade never names an account the controller holds out of trades, as 
         expect(cookerSteps.some((s) => (s.stepKind === 'acquire' || s.stepKind === 'gear_upgrade') && s.source === 'hub_banker')).toBe(false);
     }
 });
+
+test('queued in_trade backlog does not starve maxBots when only running trade workers count (F-02)', () => {
+    const accounts: Record<string, AccountState> = {};
+    for (let i = 0; i < 21; i++) {
+        accounts[`Trade${i}`] = makeAcct({ name: `Trade${i}`, lifecycle: 'in_trade' });
+    }
+    for (let i = 0; i < 10; i++) {
+        accounts[`Idle${i}`] = makeAcct({ name: `Idle${i}`, lifecycle: 'idle' });
+    }
+    const world: WorldSnapshot = {
+        schemaVersion: 1,
+        at: NOW,
+        side: 'local',
+        server: 'rs-sdk-demo.fly.dev',
+        accounts,
+    };
+    const demands: GoalDemand[] = [
+        { id: 'd:coins', goalKind: 'coin_fund', valueScore: 100, valuePerHour: 100, target: { kind: 'coins', amount: 100_000_000 }, fulfilled: 0, remaining: 100_000_000, priorityWeight: 1, active: true },
+    ];
+    const unspottedCoinAct: ActivityDefinition = {
+        ...ACTIVITIES[0]!,
+        id: 'gather:coin-job',
+        spotId: undefined,
+        maxConcurrentAccounts: undefined,
+        baselineRate: { xpPerTick: 10, unitsPerTick: 1, gpPerTick: 50, setupTicks: 5, minBatchUnits: 1, confidence: 'live' },
+    };
+    // With 1 running trade out of 21 queued in_trade accounts and maxBots=11, all 10 idle accounts get planned.
+    const plan = scheduleFleet({
+        world,
+        activities: [unspottedCoinAct],
+        demands,
+        maxBots: 11,
+        runningTradeAccounts: new Set(['trade0']),
+    });
+    const plannedIdle = Object.keys(plan.accountPlans).filter((name) => name.startsWith('Idle') && (plan.accountPlans[name]?.steps.length ?? 0) > 0);
+    expect(plannedIdle.length).toBe(10);
+});
+
+test('scheduleFleet surfaces recovery_budget_exhausted in idleReasons instead of activeChains', () => {
+    const acct = makeAcct({ name: 'StuckBot', lifecycle: 'needs_logout_recovery' });
+    const world: WorldSnapshot = {
+        schemaVersion: 1,
+        at: NOW,
+        side: 'local',
+        server: 'rs-sdk-demo.fly.dev',
+        accounts: { stuckbot: acct },
+    };
+    const plan = scheduleFleet({
+        world,
+        activities: [],
+        demands: [],
+        maxBots: 5,
+        recoveryBudgetExhaustedAccounts: new Set(['stuckbot']),
+    });
+    const state = buildFleetState(plan, { world, goals: [] });
+    expect(state.activeChains.StuckBot).toBeUndefined();
+    expect(state.idleReasons.StuckBot).toBe('recovery_budget_exhausted');
+});

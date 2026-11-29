@@ -256,8 +256,18 @@ const SUCCESS_MARKER_RE = /\b(?:target.?met|completed?|done)\b/i;
 // life: such a record keeps its quarantine. An abort can also come from a tick budget, so it counts only in
 // STOP_RESULT_RE, which needs a supervisor end that a stop wrote.
 const STOP_FAILURE_RE = /\bstop file\b|\bstop requested\b/;
+const WORKER_RELEASE_PREFIX_HOLD_RE = /^(?:\[[^\]]+\]\s+)?RESULT fail\b(?:\s+(?:\[[^\]]+\]|script threw:|[a-z0-9_-]+:?))*\s+(?:Error:\s*)?no worker progress: (?:release (?:pin missing|source changed|peer state unknown|build in progress|update pending)|active legacy\/different release)\b/i;
 // A result line that a gate wrote: a release hold, a held claim or a stop. Such a line is no worker defect.
-export const isGateHeldResult = (result: string) => isWorkerReleaseHold(result) || isClaimHeldResult(result) || STOP_FAILURE_RE.test(result);
+export const isGateHeldResult = (result: string): boolean => {
+    for (const line of result.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (isWorkerReleaseHold(trimmed) || WORKER_RELEASE_PREFIX_HOLD_RE.test(trimmed) || isClaimHeldResult(trimmed) || STOP_FAILURE_RE.test(trimmed)) {
+            return true;
+        }
+    }
+    return false;
+};
 
 function detectInfraSource(text: string): InfraFaultSource | undefined {
     if (INFRA_PROXY_RE.test(text)) {
@@ -367,6 +377,18 @@ export function classifyRawWorkerExit(input: RawWorkerExitInput): RunOutcome {
             faultSignature: HP_FLOOR_SIGNATURE,
             ...(nonEmpty(input.logPath) ? { logPath: nonEmpty(input.logPath) } : {}),
             ...(nonEmpty(input.tickRecordPath) ? { tickRecordPath: nonEmpty(input.tickRecordPath) } : {}),
+            ...(detail ? { detail } : {}),
+        };
+        return out;
+    }
+
+    const gateHeldSource = [input.detail, input.error, input.reason, input.summary, input.stdout]
+        .find((s): s is string => typeof s === 'string' && s.trim().length > 0 && isGateHeldResult(s));
+    if (gateHeldSource) {
+        const out: SessionUnsettledOutcome = {
+            kind: 'session_unsettled',
+            ...base,
+            reason: `gate_held: ${gateHeldSource.split(/\r?\n/, 1)[0]!.trim().slice(0, 160)}`,
             ...(detail ? { detail } : {}),
         };
         return out;
@@ -1022,6 +1044,22 @@ export class OutcomeClassifier {
 
             case 'session_unsettled': {
                 const overlay = this.pruneAccountOverlay(outcome.account, now);
+                const isDead = overlay.lifecycleOverride === 'dead';
+                const gateHeldReason = outcome.reason?.startsWith('gate_held:')
+                    || isGateHeldResult(outcome.reason ?? '')
+                    || isGateHeldResult(outcome.detail ?? '');
+                if (gateHeldReason) {
+                    return {
+                        outcome,
+                        account: outcome.account,
+                        activityId: outcome.activityId,
+                        accountLifecycle: isDead ? 'dead' : 'idle',
+                        accountPenalized: false,
+                        unlockFollowUp: false,
+                        clearedTransientRecovery: false,
+                        summary: nonEmpty(outcome.reason) ?? nonEmpty(outcome.detail) ?? 'gate held',
+                    };
+                }
                 const hold = createExpiringHold({
                     kind: 'retry_backoff',
                     key: 'session_unsettled',
@@ -1029,7 +1067,6 @@ export class OutcomeClassifier {
                     now,
                     ttlMs: this.defaultRecoveryHoldTtlMs,
                 });
-                const isDead = overlay.lifecycleOverride === 'dead';
                 const lifecycle: AccountLifecycle = isDead ? 'dead' : 'needs_logout_recovery';
                 this.accountOverlays.set(outcome.account.toLowerCase(), {
                     lifecycleOverride: lifecycle,
