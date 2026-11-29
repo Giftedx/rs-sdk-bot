@@ -85,8 +85,20 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
     const vendor=join(root,'vendor','rs-sdk'),patch=join(root,'patches','rs-sdk-working.patch');
     const main=dirname(resolve(root,run(root,['git','rev-parse','--git-common-dir']).stdout.toString().trim()));
 
+    const pinnedTree=run(root,['git','ls-tree','HEAD','vendor/rs-sdk']);
+    const pinnedSha=pinnedTree.exitCode===0?pinnedTree.stdout.toString().trim().split(/\s+/)[2]??null:null;
+
     // 1. The SDK submodule. The main checkout's copy is a local source of the objects, when it is a full clone.
-    if(existsSync(join(vendor,'package.json')))step('submodule','present');
+    if(existsSync(join(vendor,'package.json'))){
+        const headRes=pinnedSha?run(vendor,['git','rev-parse','HEAD']):null;
+        const actualSha=headRes&&headRes.exitCode===0?headRes.stdout.toString().trim():null;
+        if(pinnedSha&&actualSha&&actualSha!==pinnedSha){
+            if(!flags.has('--reset-vendor')){step('submodule',`MISMATCH: vendor/rs-sdk is at ${actualSha.slice(0,12)}, expected ${pinnedSha.slice(0,12)}. Run again with --reset-vendor to reset.`);failed=true;}
+            else if(dry)step('submodule',`would reset vendor/rs-sdk from ${actualSha.slice(0,12)} to ${pinnedSha.slice(0,12)}`);
+            else if(ok(vendor,['git','checkout','--detach',pinnedSha]))step('submodule',`reset to ${pinnedSha.slice(0,12)}`);
+            else act('submodule',root,['git','submodule','update','--init','vendor/rs-sdk']);
+        }else step('submodule','present');
+    }
     else{
         const reference=join(main,'vendor','rs-sdk');
         const withReference=resolve(main)!==resolve(root)&&existsSync(join(reference,'package.json'))&&!dry&&ok(root,['git','submodule','update','--init','--reference',reference,'vendor/rs-sdk']);
@@ -119,7 +131,7 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
     ];
     for(const [name,cwd,cmd] of installs){
         if(existsSync(join(cwd,'node_modules')))step(name,'present');
-        else if(!existsSync(cwd))step(name,dry?'would install after the submodule step':'FAILED: '+cwd+' is missing');
+        else if(!existsSync(cwd)){step(name,dry?'would install after the submodule step':'FAILED: '+cwd+' is missing');if(!dry)failed=true;}
         else act(name,cwd,cmd);
     }
 

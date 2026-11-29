@@ -3,10 +3,18 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { stripSensitiveEnv } from './base-env';
 import { leanBunEnv } from './lean-bun-env';
+import { pidAlive } from './proc';
+import { cachedReleaseFor, cachedReleaseForAsync, forgetReleaseMemory } from './worker-release';
+
+export { pidAlive };
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const SERVICE_FILE = join(repoRoot, '.practice', 'cache', 'route-service.json');
+const ROUTE_WORKER_ENTRY = 'packages/core/src/route-worker.ts';
+const REV_MEMO_TTL_MS = 5_000;
+const EXTRA_STRIPPED_ENV = new Set(['BUN_JSC_forceRAMSize', 'RS_HOST_POOL', 'HOST_POOL']);
 
 export type ServiceInfo = { pid: number; port: number; rev: string; dataKey: string; workers: number; started: number };
 
@@ -58,27 +66,50 @@ export function readCheckoutRevDirect(root: string): string | null {
     }
 }
 
-// The commit of this checkout. A service of another commit plans with other code, so a bot does not use it.
-const revMemoByRoot = new Map<string, string>();
-export function clearCheckoutRevMemo(): void { revMemoByRoot.clear(); }
+// The commit or route-worker compatibility key of this checkout. Never cached permanently so live-update advances
+// do not strand long-lived host processes on stale memos.
+const revMemoByRoot = new Map<string, { rev: string; at: number }>();
+export function clearCheckoutRevMemo(): void {
+    revMemoByRoot.clear();
+    forgetReleaseMemory();
+}
 export function checkoutRev(root = repoRoot): string {
     const key = resolve(root);
+    const now = Date.now();
     const cached = revMemoByRoot.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && now - cached.at < REV_MEMO_TTL_MS) return cached.rev;
     const direct = readCheckoutRevDirect(root);
     if (direct !== null) {
-        revMemoByRoot.set(key, direct);
+        revMemoByRoot.set(key, { rev: direct, at: now });
         return direct;
     }
     const r = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true, timeout: 3_000 });
     const rev = r.status === 0 ? r.stdout.trim() : '';
-    revMemoByRoot.set(key, rev);
+    revMemoByRoot.set(key, { rev, at: now });
     return rev;
 }
 
-export const pidAlive = (pid: number): boolean => {
-    try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException)?.code === 'EPERM'; }
-};
+export function routeServiceRev(root = repoRoot, opts: { ttlMs?: number; refresh?: boolean } = {}): string {
+    const resolved = resolve(root);
+    if (opts.refresh) forgetReleaseMemory();
+    if (!existsSync(join(resolved, ROUTE_WORKER_ENTRY))) return checkoutRev(root);
+    try {
+        return cachedReleaseFor([ROUTE_WORKER_ENTRY], resolved, { ttlMs: opts.ttlMs ?? REV_MEMO_TTL_MS });
+    } catch {
+        return checkoutRev(root);
+    }
+}
+
+export async function routeServiceRevAsync(root = repoRoot, opts: { ttlMs?: number; refresh?: boolean } = {}): Promise<string> {
+    const resolved = resolve(root);
+    if (opts.refresh) forgetReleaseMemory();
+    if (!existsSync(join(resolved, ROUTE_WORKER_ENTRY))) return checkoutRev(root);
+    try {
+        return await cachedReleaseForAsync([ROUTE_WORKER_ENTRY], resolved, { ttlMs: opts.ttlMs ?? REV_MEMO_TTL_MS });
+    } catch {
+        return checkoutRev(root);
+    }
+}
 
 export function readServiceInfo(file = SERVICE_FILE): ServiceInfo | null {
     try {
@@ -92,12 +123,11 @@ export function usableService(info: ServiceInfo | null, rev: string, dataKey: st
     return info && rev && info.rev === rev && info.dataKey === dataKey && alive(info.pid) ? info : null;
 }
 
-// Route service runs lean GC/WASM thread settings while keeping DFG JIT enabled and avoiding a low bot RAM cap.
+// Route service runs lean GC/WASM thread settings while keeping DFG JIT enabled and avoiding a low bot RAM cap,
+// and never inherits host credential/vault/token secrets.
 export function routeServiceEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
-    const out = leanBunEnv({ ...env, BUN_JSC_useDFGJIT: '1' });
-    delete out.BUN_JSC_forceRAMSize;
-    delete out.RS_HOST_POOL;
-    delete out.HOST_POOL;
+    const out = leanBunEnv(stripSensitiveEnv({ ...env, BUN_JSC_useDFGJIT: '1' }));
+    for (const key of EXTRA_STRIPPED_ENV) delete out[key];
     return out;
 }
 

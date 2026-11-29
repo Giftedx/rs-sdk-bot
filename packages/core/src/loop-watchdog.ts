@@ -5,9 +5,12 @@
 // 64 KiB OS thread (loop-watchdog-native.c via bun:ffi cc) avoids committing a ~26-31 MB second JSC Worker VM per
 // process, invoking loop-watchdog-worker.ts --report only if a stall actually occurs. Other platforms or fallback
 // runs use the Worker thread.
+import { mkdirSync } from 'node:fs';
+import { appendFile, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loopLagFile } from './practice-paths';
 
 const PHASE_BYTES = 1024;
 const FILES_BYTES = 8192;
@@ -54,6 +57,8 @@ export interface LoopLagReport {
     heapMb: number;
     lastPhase: string;
     breadcrumbs: string[];
+    activeBot?: string;
+    botPhases?: Record<string, string>;
 }
 
 export type WatchdogOptions = {
@@ -100,7 +105,11 @@ type RunningState = {
 let running: RunningState | null = null;
 let nativeLib: NativeLib | null | undefined;
 let lastLine = '';
+let activeBot = '';
 const breadcrumbs: string[] = [];
+const botPhases = new Map<string, { name: string; lastLine: string; breadcrumbs: string[]; at: number }>();
+const MAX_BOT_PHASES = 32;
+const MAX_BOT_BREADCRUMBS = 4;
 const encoder = new TextEncoder();
 
 function sanitizePhase(label: string, maxLen = 160): string {
@@ -125,19 +134,64 @@ export function recentLoopBreadcrumbs(limit = 8): string[] {
 /** Clears recorded loop phase and breadcrumbs (for isolated tests). */
 export function resetLoopBreadcrumbs(): void {
     lastLine = '';
+    activeBot = '';
     breadcrumbs.length = 0;
+    botPhases.clear();
+}
+
+export function clearLoopBotPhase(bot: string): void {
+    botPhases.delete(bot.toLowerCase());
 }
 
 // The last log line of the process: the phase a stall report names.
-export function noteLoopPhase(line: string): void {
+export function noteLoopPhase(line: string, bot?: string): void {
     lastLine = line;
     recordLoopPhase(line);
+    const tagged = bot ?? /^\[([A-Za-z0-9_ -]{1,12})\]\s/.exec(line)?.[1];
+    if (!tagged) return;
+    const key = tagged.toLowerCase();
+    activeBot = tagged;
+    let entry = botPhases.get(key);
+    if (!entry) {
+        if (botPhases.size >= MAX_BOT_PHASES) {
+            const oldest = botPhases.keys().next().value;
+            if (oldest !== undefined) botPhases.delete(oldest);
+        }
+        entry = { name: tagged, lastLine: '', breadcrumbs: [], at: 0 };
+        botPhases.set(key, entry);
+    }
+    entry.name = tagged;
+    entry.lastLine = line;
+    entry.at = Date.now();
+    const clean = sanitizePhase(line, 120);
+    if (clean && entry.breadcrumbs[entry.breadcrumbs.length - 1] !== clean) {
+        if (entry.breadcrumbs.length >= MAX_BOT_BREADCRUMBS) entry.breadcrumbs.shift();
+        entry.breadcrumbs.push(clean);
+    }
 }
 
 function encodePhasePayload(): string {
     const cleanPhase = sanitizePhase(lastLine, 240);
     const crumbs = recentLoopBreadcrumbs(6);
-    if (crumbs.length === 0) return cleanPhase;
+    if (crumbs.length === 0 && botPhases.size === 0) return cleanPhase;
+    if (botPhases.size > 0) {
+        const ordered = [...botPhases.values()].sort((a, b) => b.at - a.at);
+        for (let limit = ordered.length; limit >= 1; limit--) {
+            const bots: Record<string, { p: string; b?: string[] }> = {};
+            for (let i = 0; i < limit; i++) {
+                const entry = ordered[i]!;
+                bots[entry.name.toLowerCase()] = i === 0
+                    ? { p: sanitizePhase(entry.lastLine, 140), b: entry.breadcrumbs.slice(-3) }
+                    : { p: sanitizePhase(entry.lastLine, 100) };
+            }
+            const candidate = `${cleanPhase}${BREADCRUMB_SEPARATOR}${JSON.stringify({
+                b: crumbs.slice(-4),
+                ...(activeBot ? { active: activeBot } : {}),
+                bots,
+            })}`;
+            if (encoder.encode(candidate).length <= PHASE_BYTES) return candidate;
+        }
+    }
     // Keep the phase text intact and pack recent breadcrumbs after ASCII RS (0x1e) within PHASE_BYTES.
     let kept = crumbs;
     while (kept.length > 0) {
@@ -146,6 +200,48 @@ function encodePhasePayload(): string {
         kept = kept.slice(1);
     }
     return cleanPhase;
+}
+
+export const LOOP_LAG_MAX_BYTES = 2_000_000;
+const lagWriteQueues = new Map<string, Promise<void>>();
+
+/** Appends a LOOP_LAG record asynchronously into a bounded JSONL file, rotating at `maxBytes`. */
+export function appendLoopLagRecord(
+    report: LoopLagReport & { at?: number; server?: string },
+    file = loopLagFile(),
+    maxBytes = LOOP_LAG_MAX_BYTES,
+): Promise<void> {
+    const key = file.toLowerCase();
+    const prev = lagWriteQueues.get(key) ?? Promise.resolve();
+    const next = prev.then(async () => {
+        mkdirSync(dirname(file), { recursive: true });
+        try {
+            const st = await stat(file);
+            if (st.size >= maxBytes) {
+                await rm(`${file}.1`, { force: true }).catch(() => {});
+                await rename(file, `${file}.1`).catch(() => {});
+            }
+        } catch { /* file does not exist yet */ }
+        const line = JSON.stringify({ at: report.at ?? Date.now(), ...report }) + '\n';
+        await appendFile(file, line);
+    }).catch(() => { /* lag log is best-effort */ });
+    lagWriteQueues.set(key, next);
+    void next.finally(() => { if (lagWriteQueues.get(key) === next) lagWriteQueues.delete(key); });
+    return next;
+}
+
+/** Builds an `onLag` sink that prints LOOP_LAG to stdout and persists severe/critical lags to `.practice/live/loop-lag.jsonl`. */
+export function createLiveLagSink(opts: { file?: string; maxBytes?: number; server?: string } = {}): (report: LoopLagReport) => void {
+    return (report: LoopLagReport) => {
+        try { process.stdout.write(`LOOP_LAG ${JSON.stringify(report)}\n`); } catch { /* stdout closed */ }
+        if (report.tier === 'severe' || report.tier === 'critical') {
+            void appendLoopLagRecord(
+                opts.server ? { ...report, server: opts.server } : report,
+                opts.file,
+                opts.maxBytes,
+            );
+        }
+    };
 }
 
 function startLagSampler(sampleMs: number, onLag?: (report: LoopLagReport) => void): ReturnType<typeof setInterval> | null {
@@ -168,6 +264,9 @@ function startLagSampler(sampleMs: number, onLag?: (report: LoopLagReport) => vo
         if (tier === 'warn' && now - lastWarnAt < WARN_COOLDOWN_MS) return;
         lastWarnAt = now;
         const mem = process.memoryUsage();
+        const perBot = botPhases.size > 0
+            ? Object.fromEntries([...botPhases.values()].map(b => [b.name, sanitizePhase(b.lastLine, 120)]))
+            : undefined;
         emit({
             pid: process.pid,
             lagMs,
@@ -176,6 +275,8 @@ function startLagSampler(sampleMs: number, onLag?: (report: LoopLagReport) => vo
             heapMb: Math.round(mem.heapUsed / 1_048_576),
             lastPhase: sanitizePhase(lastLine, 240),
             breadcrumbs: recentLoopBreadcrumbs(8),
+            ...(activeBot ? { activeBot } : {}),
+            ...(perBot ? { botPhases: perBot } : {}),
         });
     }, sampleMs);
     (timer as { unref?(): void }).unref?.();

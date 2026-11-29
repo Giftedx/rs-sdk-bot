@@ -80,16 +80,18 @@ export function spendRecoveryConnection(admission: unknown, r: RecoveryRequest) 
 // A swarm that waits on a slow Git push (a lease renewal) writes no heartbeat, and after FLEET_HEARTBEAT_MAX_MS the
 // admission guard reads its state as stale. Before the login, and only there (inprocess/connect.ts beforeConnect), the
 // guard waits out a stale heartbeat for a bounded time; any other refusal, and a stale heartbeat past the wait, stands.
-// No session is open yet, so the blocked loop costs nothing.
 export const STALE_HEARTBEAT_WAIT_MS = 30_000;
-export function waitOutStaleHeartbeat(guard: () => void, { waitMs = STALE_HEARTBEAT_WAIT_MS, stepMs = 1000, now = Date.now, sleep = (ms: number) => Bun.sleepSync(ms) }:
-    { waitMs?: number; stepMs?: number; now?: () => number; sleep?: (ms: number) => void } = {}): void {
+export async function waitOutStaleHeartbeat(
+    guard: () => void | Promise<void>,
+    { waitMs = STALE_HEARTBEAT_WAIT_MS, stepMs = 1000, now = Date.now, sleep = (ms: number) => Bun.sleep(ms) }:
+        { waitMs?: number; stepMs?: number; now?: () => number; sleep?: (ms: number) => unknown | Promise<unknown> } = {},
+): Promise<void> {
     const until = now() + waitMs;
     for (;;) {
-        try { guard(); return; }
+        try { await guard(); return; }
         catch (error) {
             if (!(error instanceof Error) || error.message !== 'recovery fleet ownership unresolved: stale' || now() >= until) throw error;
-            sleep(stepMs);
+            await sleep(stepMs);
         }
     }
 }

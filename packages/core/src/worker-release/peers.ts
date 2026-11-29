@@ -2,10 +2,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { sleepSync } from '../atomic-file';
 import { isLocalServer } from '../localserver';
 import { lifecycleRootForRead, liveRoot, statusReadDirs } from '../practice-paths';
-import { commandLine, laterProcessHolds, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
-import { listAttemptsSince, readAttemptReceiptById, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../session-lifecycle';
+import { commandLine, laterProcessHolds, pidAlive, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
+import {
+    listAttemptsSince, listAttemptsSinceAsync, readAttemptReceiptById, readLogoutProof, readLogoutProofAsync,
+    resolveLifecycleRoot, type AttemptReceipt, type LogoutProof,
+} from '../session-lifecycle';
 import { COMPUTE_WORKER_URL } from './compute-worker';
 import { root, type ReleaseMemo } from './paths';
 import { cachedReleaseFor, cachedReleaseForAsync, onForgetReleaseMemory, releaseEntries } from './revision';
@@ -64,9 +68,18 @@ export function standingPeer(row: any, standingAccounts: ReadonlySet<string>): b
         && typeof row.workRevision === 'string' && /^[a-f0-9]{64}$/.test(row.workRevision);
 }
 // current gives a peer's current release; assertLiveWorkerRelease uses the release of the peer's own workEntry.
-export function assertCompatibleWorkers(pin: string, server: string, statuses: readonly any[], now = Date.now(), closed: (row: any) => boolean = () => false, standing: (row: any) => boolean = () => false, current: (row: any) => string = () => pin): void {
+export function assertCompatibleWorkers(
+    pin: string,
+    server: string,
+    statuses: readonly any[],
+    now = Date.now(),
+    closed: (row: any) => boolean = () => false,
+    standing: (row: any) => boolean = () => false,
+    current: (row: any) => string = () => pin,
+    skewMs = 0,
+): void {
     const unfinished = openPeerRows(server, statuses, now, closed);
-    if (unfinished.some(s => unknownPeerRow(s, now)))
+    if (unfinished.some(s => unknownPeerRow(s, now, skewMs)))
         throw Error('no worker progress: release peer state unknown; verify offline before rollout');
     if (unfinished.some(s => !standing(s) && s.workRevision !== current(s)))
         throw Error('no worker progress: active legacy/different release; wait offline for coordinated rollout');
@@ -74,6 +87,7 @@ export function assertCompatibleWorkers(pin: string, server: string, statuses: r
 // A live session's row beats every 5 s (status.ts statusHeartbeatMs); a row older than PEER_STALE_MS names a peer whose
 // state the gate does not know.
 export const PEER_STALE_MS = 30_000;
+export const PEER_CLOCK_SKEW_MS = 5_000;
 // The server forces the logout of a client that sent no bytes for 1000 ticks, 400 s at its 400 ms tick (engine World.ts
 // TIMEOUT_NO_RESPONSE), whatever the state of its socket. A session's status row beats on the same event loop that
 // sends the client's packets, so a row silent for that long names no session on the server: its process is dead, its
@@ -84,7 +98,7 @@ export const PEER_STALE_MS = 30_000;
 export const SILENT_SESSION_DROP_MS = 900_000;
 export const silentSessionRow = (row: any, now = Date.now()): boolean =>
     Number.isFinite(row?.at) && row.at > 0 && row.at <= now && now - row.at >= SILENT_SESSION_DROP_MS;
-const unknownPeerRow = (s: any, now: number) => !Number.isFinite(s.at) || s.at <= 0 || s.at > now || now - s.at >= PEER_STALE_MS;
+const unknownPeerRow = (s: any, now: number, skewMs = 0) => !Number.isFinite(s.at) || s.at <= 0 || s.at > now + skewMs || now - s.at >= PEER_STALE_MS;
 const openPeerRows = (server: string, statuses: readonly any[], now: number, closed: (row: any) => boolean) =>
     statuses.filter(s => s?.server === server && !s.result && !silentSessionRow(s, now) && !closed(s));
 // Every standing job counts, on or off: a job just turned off still owns its open session. Unreadable means none.
@@ -103,7 +117,7 @@ export function standingAccounts(base = root): Set<string> {
 }
 
 export function isWorkerReleaseHold(result: string): boolean {
-    return /^RESULT fail (?:login: )?(?:Error: )?no worker progress: (?:release (?:pin missing|source changed|peer state unknown|build in progress|update pending)|active legacy\/different release)/.test(result);
+    return /^(?:\[[^\]]+\]\s+)?RESULT fail (?:login: |script threw: )?(?:Error: )?no worker progress: (?:release (?:pin missing|source changed|peer state unknown|build in progress|update pending)|active legacy\/different release)/.test(result);
 }
 
 // Recheck before the network boundary, including workers launched by an old
@@ -143,6 +157,47 @@ async function standingAccountsAsync(base = root): Promise<Set<string>> {
     } catch { return new Set(); }
 }
 
+const TRANSIENT_STATUS_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOENT']);
+const STATUS_READ_RETRIES = 3;
+
+async function readStatusEntryAsync(statusDir: string, entry: string): Promise<{ dir: string; row: any } | null> {
+    const file = join(statusDir, entry);
+    for (let attempt = 0; ; attempt++) {
+        try {
+            const [raw, st] = await Promise.all([readFile(file), stat(file)]);
+            if (crashResidue(raw, st.mtimeMs)) return null;
+            return { dir: statusDir, row: JSON.parse(raw.toString('utf8')) };
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException)?.code;
+            if (code === 'ENOENT' && attempt >= 1) return null;
+            if ((code && TRANSIENT_STATUS_CODES.has(code)) && attempt < STATUS_READ_RETRIES) {
+                await Bun.sleep(15 * (attempt + 1));
+                continue;
+            }
+            throw error;
+        }
+    }
+}
+
+function readStatusEntrySync(statusDir: string, entry: string): { dir: string; row: any } | null {
+    const file = join(statusDir, entry);
+    for (let attempt = 0; ; attempt++) {
+        try {
+            const raw = readFileSync(file);
+            if (crashResidue(raw, statSync(file).mtimeMs)) return null;
+            return { dir: statusDir, row: JSON.parse(raw.toString('utf8')) };
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException)?.code;
+            if (code === 'ENOENT' && attempt >= 1) return null;
+            if ((code && TRANSIENT_STATUS_CODES.has(code)) && attempt < STATUS_READ_RETRIES) {
+                sleepSync(15 * (attempt + 1));
+                continue;
+            }
+            throw error;
+        }
+    }
+}
+
 async function readPeerStatusesAsync(base = root, opts: { ttlMs?: number; now?: number } = {}): Promise<{ dir: string; row: any }[]> {
     const ttlMs = opts.ttlMs ?? 0;
     const now = opts.now ?? Date.now();
@@ -169,12 +224,7 @@ async function readPeerStatusesAsync(base = root, opts: { ttlMs?: number; now?: 
             }
             for (let i = 0; i < pendingFiles.length; i += STATUS_READ_BATCH) {
                 const batch = pendingFiles.slice(i, i + STATUS_READ_BATCH);
-                const rows = await Promise.all(batch.map(async entry => {
-                    const file = join(statusDir, entry);
-                    const [raw, st] = await Promise.all([readFile(file), stat(file)]);
-                    if (crashResidue(raw, st.mtimeMs)) return null;
-                    return { dir: statusDir, row: JSON.parse(raw.toString('utf8')) };
-                }));
+                const rows = await Promise.all(batch.map(entry => readStatusEntryAsync(statusDir, entry)));
                 for (const item of rows) if (item) out.push(item);
             }
         }
@@ -182,6 +232,36 @@ async function readPeerStatusesAsync(base = root, opts: { ttlMs?: number; now?: 
     } catch { throw Error('no worker progress: release peer state unknown; unreadable status evidence'); }
     if (ttlMs > 0) peerStatusCache.set(base, { at: now, rows: out });
     return out;
+}
+
+type AttemptEntry = { attemptId: string; receipt: AttemptReceipt | null; sha256: string | null };
+
+function evaluatePeerRowClosed(
+    row: any,
+    latest: LogoutProof,
+    attempts: readonly AttemptEntry[] | null,
+    opts: { commandLine?: (pid: number) => string | null; starts?: (pids: readonly number[]) => ReadonlyMap<number, number> | null },
+    alive: (pid: number) => boolean,
+    now: number,
+    allowDeadPidDropWithoutWait: boolean,
+): boolean {
+    if (latest.state === 'confirmed') return latest.attemptId >= row.sessionAttemptId;
+    if (latest.state !== 'held' || latest.attemptId < row.sessionAttemptId || !Number.isFinite(row.at)) return false;
+    const pastDrop = now - row.at >= LOST_SESSION_DROP_MS;
+    if (!pastDrop && !(allowDeadPidDropWithoutWait && now - row.at >= PEER_STALE_MS)) return false;
+    if (!attempts || !attempts.some(a => a.attemptId === row.sessionAttemptId)) return false;
+    const normalize = (s: string) => s.replaceAll('\\', '/').toLowerCase();
+    for (const a of attempts) {
+        const owner = a.receipt?.owner, pid = owner?.pid;
+        if (!Number.isSafeInteger(pid) || !pid || pid < 1) return false;
+        if (pastDrop && a.attemptId !== row.sessionAttemptId && (!Number.isFinite(a.receipt?.updatedAt) || now - a.receipt!.updatedAt < LOST_SESSION_DROP_MS)) return false;
+        if (!alive(pid)) continue;
+        if (laterProcessHolds(pid, a.receipt!.createdAt, (opts.starts ?? processStartTimes)([pid]))) continue;
+        if (typeof owner?.script !== 'string' || !owner.script.endsWith('.ts')) return false;
+        const line = (opts.commandLine ?? commandLine)(pid);
+        if (!line?.trim() || normalize(line).includes(normalize(owner.script))) return false;
+    }
+    return true;
 }
 
 // Non-blocking sibling of assertLiveWorkerRelease for shared pool processes: verifies release revisions off-thread
@@ -204,63 +284,83 @@ export async function assertLiveWorkerReleaseAsync(
     if (await access(join(liveRoot(base), 'build-lock.json')).then(() => true, () => false)) {
         throw Error('no worker progress: release build in progress; live starts paused');
     }
-    const now = opts.now ?? Date.now();
+    const readAt = opts.now ?? Date.now();
     const hostedPool = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
     const releaseTtlMs = opts.releaseTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
     const statusTtlMs = opts.statusTtlMs ?? (hostedPool ? POOL_RELEASE_CACHE_TTL_MS : 0);
     const memo: ReleaseMemo = new Map();
     const [pin, peerRows, owners] = await Promise.all([
-        assertWorkerReleaseAsync(env, base, memo, { ttlMs: releaseTtlMs, now }),
-        readPeerStatusesAsync(base, { ttlMs: statusTtlMs, now }),
+        assertWorkerReleaseAsync(env, base, memo, { ttlMs: releaseTtlMs, now: readAt }),
+        readPeerStatusesAsync(base, { ttlMs: statusTtlMs, now: readAt }),
         standingAccountsAsync(base),
     ]);
     const statuses = peerRows.map(s => s.row);
     const alive = opts.alive ?? pidAlive;
     const candidatePids = new Set<number>();
-    for (const row of statuses) {
-        if (row?.server !== server || row.result || silentSessionRow(row, now)) continue;
-        if (typeof row.name !== 'string' || typeof row.sessionAttemptId !== 'string' || !row.sessionAttemptId) continue;
-        if (!Number.isFinite(row.at) || now - row.at < LOST_SESSION_DROP_MS) continue;
+    const preCheckNow = opts.now ?? Date.now();
+    const rowEvidence = new Map<any, { proof: LogoutProof; attempts: AttemptEntry[] | null }>();
+    const unfinishedCandidates = statuses.filter(
+        row => row?.server === server && !row.result && !silentSessionRow(row, preCheckNow)
+            && typeof row.name === 'string' && typeof row.sessionAttemptId === 'string' && row.sessionAttemptId,
+    );
+    await Promise.all(unfinishedCandidates.map(async row => {
         const lifeRoot = resolveLifecycleRoot(row.name, server, base);
         let latest: LogoutProof;
-        try { latest = readLogoutProof(row.name, server, { root: lifeRoot }); } catch { continue; }
-        if (latest.state !== 'held' || latest.attemptId < row.sessionAttemptId) continue;
+        try { latest = await readLogoutProofAsync(row.name, server, { root: lifeRoot }); } catch { return; }
+        if (latest.state === 'confirmed') {
+            rowEvidence.set(row, { proof: latest, attempts: null });
+            return;
+        }
+        if (latest.state !== 'held' || latest.attemptId < row.sessionAttemptId) return;
+        if (!Number.isFinite(row.at) || preCheckNow - row.at < PEER_STALE_MS) return;
         try {
-            const attempts = listAttemptsSince(row.name, server, attemptTimestampFloor(row.sessionAttemptId), { root: lifeRoot })
+            const attempts = (await listAttemptsSinceAsync(row.name, server, attemptTimestampFloor(row.sessionAttemptId), { root: lifeRoot }))
                 .filter(a => a.attemptId >= row.sessionAttemptId);
+            rowEvidence.set(row, { proof: latest, attempts });
             for (const a of attempts) {
                 const pid = a.receipt?.owner?.pid;
                 if (Number.isSafeInteger(pid) && pid! > 0 && alive(pid!)) candidatePids.add(pid!);
             }
-        } catch { /* closedSessionRow handles unreadable attempts conservatively */ }
-    }
+        } catch { /* evaluatePeerRowClosed treats missing attempts conservatively */ }
+    }));
     const infoMap = candidatePids.size ? await (opts.fetchProcessInfo ?? processInfoBatchAsync)([...candidatePids]) : new Map<number, ProcessTableInfo>();
     const startsMap = infoMap ? new Map<number, number>([...infoMap].filter(([, v]) => v.createdAt !== null).map(([k, v]) => [k, v.createdAt!])) : null;
-    const closed = (row: any) => closedSessionRow(row, server, {
-        root: typeof row?.name === 'string' ? resolveLifecycleRoot(row.name, server, base) : lifecycleRootForRead(server, base),
-        starts: () => startsMap,
-        commandLine: pid => infoMap?.get(pid)?.commandLine ?? null,
-    }, alive, now);
-    const unfinished = openPeerRows(server, statuses, now, closed);
+    const checkNow = opts.now ?? Date.now();
+    const closed = (row: any) => {
+        const ev = rowEvidence.get(row);
+        if (!ev) return false;
+        return evaluatePeerRowClosed(
+            row,
+            ev.proof,
+            ev.attempts,
+            { starts: () => startsMap, commandLine: pid => infoMap?.get(pid)?.commandLine ?? null },
+            alive,
+            checkNow,
+            true,
+        );
+    };
+    const skewMs = opts.now === undefined ? PEER_CLOCK_SKEW_MS : 0;
+    const unfinished = openPeerRows(server, statuses, checkNow, closed);
     const peerEntryKeys = new Set<string>();
     for (const row of unfinished) {
-        if (unknownPeerRow(row, now) || standingPeer(row, owners)) continue;
+        if (unknownPeerRow(row, checkNow, skewMs) || standingPeer(row, owners)) continue;
         peerEntryKeys.add(typeof row?.workEntry === 'string' ? row.workEntry : '');
     }
     const releases = new Map<string, string>();
     if (peerEntryKeys.size > 0) {
         const resolved = await Promise.all([...peerEntryKeys].map(async key => {
             let value = '';
-            try { value = await cachedReleaseForAsync(releaseEntries(key), base, { ttlMs: releaseTtlMs, now }); } catch { /* stale */ }
+            try { value = await cachedReleaseForAsync(releaseEntries(key), base, { ttlMs: releaseTtlMs, now: checkNow }); } catch { /* stale */ }
             return [key, value] as const;
         }));
         for (const [key, value] of resolved) releases.set(key, value);
     }
+    const finalNow = opts.now ?? Date.now();
     const current = (row: any) => {
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
         return releases.get(key) ?? '';
     };
-    assertCompatibleWorkers(pin, server, statuses, now, closed, row => standingPeer(row, owners), current);
+    assertCompatibleWorkers(pin, server, statuses, finalNow, closed, row => standingPeer(row, owners), current, skewMs);
 }
 // The status rows the release gate reads: the live directory first, then the legacy one; one row per account file.
 export function readPeerStatuses(base = root, opts: { ttlMs?: number; now?: number } = {}): { dir: string; row: any }[] {
@@ -279,9 +379,8 @@ export function readPeerStatuses(base = root, opts: { ttlMs?: number; now?: numb
             for (const entry of readdirSync(statusDir)) {
                 if (!entry.endsWith('.json') || seenEntries.has(entry.toLowerCase())) continue;
                 seenEntries.add(entry.toLowerCase());
-                const file = join(statusDir, entry), raw = readFileSync(file);
-                if (crashResidue(raw, statSync(file).mtimeMs)) continue;
-                out.push({ dir: statusDir, row: JSON.parse(raw.toString('utf8')) });
+                const item = readStatusEntrySync(statusDir, entry);
+                if (item) out.push(item);
             }
         }
         if (!foundStatusDir) throw Error('missing status directories');
@@ -346,4 +445,3 @@ export function closedSessionRow(row: any, server: string, opts: { root?: string
         return true;
     } catch { return false; }
 }
-function pidAlive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } }

@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync
 import { dirname, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { renameRetry } from './atomic-file';
+import { pidAlive } from './proc';
 
 // rs-sdk's initPathfinding() costs about 14 s per process: 12.8 s of it is allocateIfAbsent for 136,704 zones in
 // rsmod's wasm memory (measured). Every proof run and every bot process paid it. This saves that wasm
@@ -303,7 +304,6 @@ const WARM_ROUTES: [number, number, number, number, number][] = [[0, 3222, 3218,
 //   not build, so a stuck lock never makes all waiters build at once.
 // - {state:'unlocked'}: the cache folder or the lock file cannot be made (no access), so this process builds with no lock.
 export type SnapshotBuild={state:'build';release():void}|{state:'ready'}|{state:'timeout'}|{state:'unlocked'};
-const pidAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch(e){return (e as NodeJS.ErrnoException)?.code==='EPERM';}};
 const readLock=(lock:string):string|null=>{try{return readFileSync(lock,'utf8');}catch{return null;}};
 // Removes the lock only if it still holds `seen`.
 const removeLockIf=(lock:string,seen:string|null):boolean=>{

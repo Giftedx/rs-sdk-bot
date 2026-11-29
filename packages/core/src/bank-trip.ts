@@ -1,3 +1,4 @@
+import { baseId, certId } from './obj-pack';
 import { USER_EVENT_CAP } from './tick-burst';
 import { waitUntil } from './ticks';
 
@@ -158,6 +159,21 @@ function countById(rows: readonly { id: number; count: number }[] | undefined, i
  return total;
 }
 
+function countWithdrawnInv(rows: readonly { id: number; count: number }[] | undefined, bankId: number, wantNote: boolean): number {
+ if (!wantNote) return countById(rows, bankId);
+ if (!Array.isArray(rows)) return 0;
+ const notedId = certId(bankId);
+ const expectsCert = notedId !== bankId;
+ let total = 0;
+ for (let i = 0; i < rows.length; i++) {
+  const row = rows[i]!;
+  if (expectsCert ? (row.id === notedId || (row.id !== bankId && baseId(row.id) === bankId)) : row.id === bankId) {
+   total += row.count;
+  }
+ }
+ return total;
+}
+
 // Batches up to BANK_BATCH_MAX instant bank withdrawals per tick (amounts 1, 5, 10, or -1 for all) without
 // sleeping between items in the same tick. Non-preset amounts (requiring p_countdialog) run individually.
 export async function withdrawBatchFast(
@@ -206,7 +222,7 @@ export async function withdrawBatchFast(
     const req = requests[i]!;
     const row = byId.get(req.id);
     if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
-    const before = countById(curInv, req.id);
+    const before = countWithdrawnInv(curInv, req.id, wantNote);
     const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
     const expectedMin = req.amount === -1 ? 1 : Math.min(req.amount, row.count);
     seenIds.add(req.id);
@@ -218,7 +234,7 @@ export async function withdrawBatchFast(
    const row = byId.get(req.id);
    if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
    const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
-   batch.push({ id: req.id, slot: row.slot, amount: req.amount, before: countById(curInv, req.id), expectedMin: Math.min(req.amount, row.count), bankBefore });
+   batch.push({ id: req.id, slot: row.slot, amount: req.amount, before: countWithdrawnInv(curInv, req.id, wantNote), expectedMin: Math.min(req.amount, row.count), bankBefore });
    i++;
   }
   await Promise.all(batch.map(b => s.direct({ type: 'bankWithdraw', slot: b.slot, amount: b.amount, reason: 'SDK' }).catch(() => undefined)));
@@ -228,13 +244,13 @@ export async function withdrawBatchFast(
    if (requireObs && (!obs || obs.generation <= genBefore)) return false;
    for (let k = 0; k < batch.length; k++) {
     const b = batch[k]!;
-    if (countById(inv, b.id) < b.before + b.expectedMin) return false;
+    if (countWithdrawnInv(inv, b.id, wantNote) < b.before + b.expectedMin) return false;
     if (obs && countById(obs.items, b.id) > b.bankBefore - b.expectedMin) return false;
    }
    return true;
   }, timeoutTicks);
   const invAfter = s.sdk.getState()?.inventory;
-  for (const b of batch) withdrawn[b.id] = (withdrawn[b.id] ?? 0) + Math.max(0, countById(invAfter, b.id) - b.before);
+  for (const b of batch) withdrawn[b.id] = (withdrawn[b.id] ?? 0) + Math.max(0, countWithdrawnInv(invAfter, b.id, wantNote) - b.before);
   if (!settled) return { ok: false, withdrawn, ticks: s.tick() - start };
  }
  return { ok: true, withdrawn, ticks: s.tick() - start };

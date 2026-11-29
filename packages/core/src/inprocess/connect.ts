@@ -15,7 +15,7 @@ import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../ses
 import { assertSpentRecoveryConnection, waitOutStaleHeartbeat, type RecoveryConnectionAdmission } from '../session-recovery-permit';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
-import { assertWorkerRelease } from '../worker-release';
+import { assertWorkerReleaseAsync } from '../worker-release';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
 import { createShim } from './shim';
 import { connectFailedDetail, inProcessSdkConfig, loginJitterFor, observeFetch, repoRoot, vendor } from './transport';
@@ -42,7 +42,7 @@ export async function connectInProcess(opts: {
     server?: string;
     members?: boolean;
     lifecycleRoot?: string;
-    beforeConnect?: () => void;
+    beforeConnect?: () => void | Promise<void>;
     lockPlan?: boolean;
     recoverSwarm?: RecoveryConnectionAdmission;
     trade?: TradeAdmission;
@@ -79,7 +79,7 @@ export async function connectInProcess(opts: {
     const cacheDir = join(repoRoot, '.practice', 'cache');
     mkdirSync(cacheDir, { recursive: true });
     const lifecycle: NonNullable<Parameters<typeof beginSessionAttempt>[1]> = { root: opts.lifecycleRoot ?? lifecycleRootForServer(server, repoRoot) };
-    const beforeConnect = () => {
+    const beforeConnect = async () => {
         const currentTicket = assertLoginAllowed(opts.name, Date.now(), process.env, server);
         if (currentTicket !== ticket) throw Error('specialist authorization changed before login');
         if (!isLocalServer(server) && !fleetLeaseAllowsWorker(repoRoot)) throw Error('fleet controller lease unavailable');
@@ -87,10 +87,10 @@ export async function connectInProcess(opts: {
             throw Error('live admission paused by stop file');
         }
         const recovery = live ? opts.recoverSwarm : undefined;
-        if (recovery) waitOutStaleHeartbeat(() => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); opts.beforeConnect?.(); });
-        else opts.beforeConnect?.();
+        if (recovery) await waitOutStaleHeartbeat(async () => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); await opts.beforeConnect?.(); });
+        else await opts.beforeConnect?.();
         if (currentTicket) {
-            assertWorkerRelease();
+            await assertWorkerReleaseAsync();
             lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH! } };
         }
         opts.trade?.check(server);
@@ -136,7 +136,7 @@ export async function startInProcessSession(
         cacheDir: string;
         lifecycle?: Parameters<typeof beginSessionAttempt>[1];
         recordOwned?: typeof recordOwnedAccount;
-        beforeConnect?: () => void;
+        beforeConnect?: () => void | Promise<void>;
         planLock?: string;
         sharedAccount?: { root: string; side: string; recover?: boolean; admission?: RecoveryConnectionAdmission; trade?: TradeAdmission };
         claimSwarm?: SwarmClaimFn;
@@ -159,7 +159,7 @@ export async function startInProcessSession(
     let tradeClaim: Awaited<ReturnType<typeof acquireFleetTradeClaimAsync>> | undefined;
     const admit = async () => {
         // Async imports/pathfinding can outlive an owner stop. Recheck before any intent or network work.
-        deps.beforeConnect?.();
+        await deps.beforeConnect?.();
         if (deps.sharedAccount) {
             const { root, side, recover, admission, trade } = deps.sharedAccount;
             const target = { account: opts.name, server: host, side };
@@ -172,7 +172,7 @@ export async function startInProcessSession(
                 admission,
                 patient: !deps.planLock && (deps.patientClaim === true || ((deps.soloProcess ?? soloProcess()) && (deps.countBots ?? botsInThisProcess)() === 1)),
             });
-            deps.beforeConnect?.(); // A stop or expired permit can land during the Git call.
+            await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call.
             if (trade && tradeClaim) trade.prepare(tradeClaim);
         }
         const claim = sharedClaim ?? tradeClaim;

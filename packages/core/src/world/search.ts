@@ -1,7 +1,7 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { travelAllowed, type Travel } from '../travel';
 import { doorBlock, doorBlocks, transportAllowed } from './filters';
-import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type WorldGraph } from './graph';
+import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
 class MinHeap<T extends { f: number }> {
@@ -662,14 +662,77 @@ export function routeOnGraph(
     return opts.pathLength.withDanger ? opts.pathLength.withDanger(acct, from, to, policed) : policed();
 }
 
+function estimateLowerBoundFromTile(
+    lb: Float32Array,
+    lbGraph: LowerBoundGraph,
+    waypointIndex: Map<string, number>,
+    tile: Tile,
+    goalTile: Tile,
+    maxCost = Infinity,
+): number {
+    const W = lbGraph.nodeCount;
+    const idx = waypointIndex.get(tileKey(tile));
+    if (idx !== undefined) return lb[idx]!;
+    let best = tile.level === goalTile.level
+        ? Math.max(0, Math.max(Math.abs(tile.x - goalTile.x), Math.abs(tile.z - goalTile.z)) - GOAL_TOL)
+        : Infinity;
+    if (tile.level >= 0 && tile.level < 4) {
+        const peers = lbGraph.levelNodes[tile.level]!;
+        const pXs = lbGraph.levelXs[tile.level]!;
+        const pZs = lbGraph.levelZs[tile.level]!;
+        const cap = Math.min(best, maxCost);
+        let kStart = 0;
+        let kEnd = peers.length;
+        if (Number.isFinite(cap)) {
+            const reach = Math.ceil(cap) + PORTAL_TOL;
+            kStart = lowerBoundX(pXs, tile.x - reach);
+            kEnd = upperBoundX(pXs, tile.x + reach);
+        }
+        for (let k = kStart; k < kEnd; k++) {
+            const w = peers[k]!;
+            const wCost = lb[w]!;
+            if (!Number.isFinite(wCost) || wCost >= best) continue;
+            const dx = pXs[k]! - tile.x, dz = pZs[k]! - tile.z;
+            const d = Math.max(dx < 0 ? -dx : dx, dz < 0 ? -dz : dz) - PORTAL_TOL;
+            const total = wCost + (d > 0 ? d : 0);
+            if (total < best) best = total;
+        }
+    }
+    return best;
+}
+
 function buildWorld(opts: WorldOptions): World {
     const graph = buildWorldGraph(opts);
-    const { transports, travel, doors } = graph;
+    const { transports, travel, doors, waypointIndex, waypoints, anywhere, forwardLBGraph, backwardLBGraph, radius } = graph;
+    const W = waypoints.length;
     return {
         navigationGraph: () => ({ transports, travel }),
         blockedDoors: acct => doors.filter(d => doorBlocks(d, acct)).map(doorBlock),
         routeGain: (a, b) => travel.some(t => travelAllowed(t, b) && !travelAllowed(t, a)) || doors.some(d => doorBlocks(d, a) && !doorBlocks(d, b)),
         route: (from, to, acct, routeOpts) => routeOnGraph(graph, opts, from, to, acct, routeOpts),
+        lowerBounds(from, to, acct, richer) {
+            const toIdx = waypointIndex.get(tileKey(to));
+            const fromIdx = waypointIndex.get(tileKey(from));
+            const toLB = solveLowerBounds(forwardLBGraph, toIdx !== undefined ? toIdx : W, to, radius);
+            const fromLB = solveLowerBounds(backwardLBGraph, fromIdx !== undefined ? fromIdx : W, from, radius);
+            const startHasAnywhere = anywhere.some(t => travelAllowed(t, acct));
+            const goalAcct = richer ?? acct;
+            let bestAnywhereToGoal = Infinity;
+            for (const t of anywhere) {
+                if (!travelAllowed(t, goalAcct)) continue;
+                const wIdx = waypointIndex.get(tileKey(t.to));
+                const rem = wIdx !== undefined ? toLB[wIdx]! : Infinity;
+                const c = t.cost + rem;
+                if (c < bestAnywhereToGoal) bestAnywhereToGoal = c;
+            }
+            return {
+                fromStart: (bank, maxCost) => startHasAnywhere ? 0 : estimateLowerBoundFromTile(fromLB, backwardLBGraph, waypointIndex, bank, from, maxCost),
+                toGoal: (bank, maxCost) => {
+                    const direct = estimateLowerBoundFromTile(toLB, forwardLBGraph, waypointIndex, bank, to, maxCost);
+                    return bestAnywhereToGoal < direct ? bestAnywhereToGoal : direct;
+                },
+            };
+        },
     };
 }
 
@@ -685,5 +748,6 @@ export function createWorld(opts: WorldOptions): World {
         blockedDoors: acct => doorList().filter(d => doorBlocks(d, acct)).map(doorBlock),
         routeGain: (a, b) => built().routeGain!(a, b),
         route: (from, to, acct, routeOpts) => built().route(from, to, acct, routeOpts),
+        lowerBounds: (from, to, acct, richer) => built().lowerBounds!(from, to, acct, richer),
     };
 }

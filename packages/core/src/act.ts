@@ -1,3 +1,4 @@
+import { executionContext, executionWait } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { onSessionEnd, type TickSource } from './ticks';
 import { watchTickStream } from './tick-stream';
 
@@ -26,6 +27,7 @@ const rejectedCount = (st: any): number => st?.opFeedback?.opRejectedCount ?? 0;
 // An accepted op that runs p_stopaction (burying, agility, firemaking, teleports) raises the count too, so those
 // callers set rejectOnFeedback false.
 export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome> {
+    if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
     const before = s.sdk.getState();
     const why = spec.pre?.(before) ?? null;
     if (why) return { ok: false, reason: 'precondition', detail: why, ticks: 0 };
@@ -34,10 +36,11 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
     const base = rejectedCount(before);
     let ticks = 0;
     let finish: (o: Outcome) => void = () => {};
-    const result = new Promise<Outcome>(resolve => {
+    const result = executionWait<Outcome>(resolve => {
         let done = false;
         let off = () => {}, cancelEnd = () => {};
-        finish = (o: Outcome) => { if (!done) { done = true; off(); cancelEnd(); spec.signal?.removeEventListener('abort', onAbort); resolve(o); } };
+        const cleanup = () => { done = true; off(); cancelEnd(); spec.signal?.removeEventListener('abort', onAbort); };
+        finish = (o: Outcome) => { if (!done) { cleanup(); resolve(o); } };
         const onAbort = () => finish({ ok: false, reason: 'aborted', detail: String(spec.signal?.reason ?? 'aborted'), ticks });
         spec.signal?.addEventListener('abort', onAbort);
         cancelEnd = onSessionEnd(s, e => finish({ ok: false, reason: 'aborted', detail: `${spec.name}: session ended (${e.reason})`, ticks }));
@@ -53,6 +56,7 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
                 finish({ ok: false, reason: 'rejected', detail: `${spec.name}: ${String(error)}`, ticks });
             }
         }, error => finish({ ok: false, reason: 'rejected', detail: `${spec.name}: ${error.message}`, ticks }));
+        return cleanup;
     });
     // The send runs alongside the tick watch and is never awaited here: a long bot.walkTo must not hold back an
     // outcome the ticks already decided. A reply with success=false (e.g. "I can't reach that!") or a throw

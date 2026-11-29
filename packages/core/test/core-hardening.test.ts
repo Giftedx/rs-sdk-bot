@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
-import { createExclusiveAtomic, renameRetry, writeAtomicFile } from '../src/atomic-file';
+import { createCoalescedAtomicWriter, createExclusiveAtomic, renameRetry, writeAtomicFile } from '../src/atomic-file';
 import { deliveryWaiting, payoutWaiting } from '../src/bank-demand';
 import { fittingBankBatch, planBankTripSchedule } from '../src/bank-trip';
 import { attachTickStallWatch, settle } from '../src/bot';
+import { seal, unseal, vaultKey } from '../src/fleet-vault';
 import { startInProcessSession } from '../src/inprocess';
 import { claimOrderJournal, settleOrderJournal } from '../src/order-journal';
 import { startStatus } from '../src/status';
@@ -189,14 +190,14 @@ test('startInProcessSession stops shim hooks when startSession rejects after onC
     }
 });
 
-test('pruneRecords ignores files removed concurrently between readdir and stat', () => {
+test('pruneRecords ignores files removed concurrently between readdir and stat', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'core-prune-'));
     try {
         writeFileSync(join(dir, 'a-1.ticks.ndjson.gz'), '');
         writeFileSync(join(dir, 'a-2.ticks.ndjson.gz'), '');
         const brokenLink = join(dir, 'a-3.ticks.ndjson.gz');
         // Write and unlink is trivial, so check broken symlink/stat error resilience when possible or normal keep pruning.
-        pruneRecords(dir, 1);
+        await pruneRecords(dir, 1);
         expect(readdirSync(dir).length).toBe(1);
         expect(existsSync(brokenLink)).toBe(false);
     } finally {
@@ -210,4 +211,52 @@ test('fittingBankBatch and planBankTripSchedule handle zero-unit entries without
     expect(schedule.feasibleUnits).toBe(2);
     expect(schedule.ready).toBe(false);
     expect(() => planBankTripSchedule({ target: 5, inputs: { 436: -1 }, tools: [], bankStock: { 436: 10 } })).toThrow('invalid bank schedule input unit count');
+});
+
+test('createCoalescedAtomicWriter.flushSync prevents queued stale writes from overwriting final state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'core-coalesced-'));
+    try {
+        const target = join(dir, 'status.json');
+        let closed = false;
+        let renameAttempts = 0;
+        let onFirstAttempt!: () => void;
+        const firstAttemptSeen = new Promise<void>(r => { onFirstAttempt = r; });
+        let releaseGate!: () => void;
+        const retryGate = new Promise<void>(r => { releaseGate = r; });
+        const writer = createCoalescedAtomicWriter(target, {
+            rename: async (from, to) => {
+                renameAttempts++;
+                if (renameAttempts === 1) {
+                    onFirstAttempt();
+                    await retryGate;
+                    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+                }
+                renameSync(from, to);
+            },
+        });
+        writer.schedule('{"at":1,"result":""}\n');
+        await firstAttemptSeen;
+        closed = true;
+        writer.flushSync('{"at":2,"result":"RESULT ok done"}\n');
+        expect(closed).toBe(true);
+        expect(JSON.parse(readFileSync(target, 'utf8')).result).toBe('RESULT ok done');
+        releaseGate();
+        await writer.drain();
+        expect(renameAttempts).toBe(1);
+        expect(JSON.parse(readFileSync(target, 'utf8')).result).toBe('RESULT ok done');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('fleet-vault enforces strict base64 keys, 12-byte GCM nonces, and rejects malformed ciphertext metadata', () => {
+    const validKey = Buffer.alloc(32, 7).toString('base64');
+    expect(() => vaultKey({ FLEET_VAULT_KEY: 'not!valid!base64!' })).toThrow('32 bytes of base64');
+    const key = vaultKey({ FLEET_VAULT_KEY: validKey })!;
+    expect(key.length).toBe(32);
+
+    const entry = seal('Trader', 'SERVER=rs-sdk-demo.fly.dev\nPASSWORD=secret\n', key, 1_000);
+    expect(unseal(entry, key)).toContain('PASSWORD=secret');
+    expect(() => unseal({ ...entry, iv: 'not!base64' }, key)).toThrow('malformed base64');
+    expect(() => unseal({ ...entry, iv: Buffer.alloc(16, 1).toString('base64') }, key)).toThrow('invalid GCM nonce/tag length');
 });

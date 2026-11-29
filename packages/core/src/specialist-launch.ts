@@ -1,7 +1,9 @@
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {ownerPlanPath} from './plan-lock';
-import {fleetStateFile, hasStopFile, liveRoot, statusReadDirs} from './practice-paths';
+import {
+    fleetStateFile, hasStopFile, liveRoot, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths, statusReadDirs,
+} from './practice-paths';
 import {processMatches} from './proc';
 import {fresh, localFile, MAX_LOGOUT_DRAIN_TICKS, readBound, sha, validateRehearsals, validateSupplies, type Binding, type SupplyRequirement} from './launch-evidence';
 import {missionSignature} from './session-admission';
@@ -15,7 +17,6 @@ const HOUR = 3_600_000;
 const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const FIRST_LOGIN_MS = 600_000;
 export const MAX_SPECIALIST_RUN_MS = 86_400_000;
-const SNAPSHOT = '.practice/specialist-launch/hiscores.json';
 const evidencePath = (account:string) => `.practice/specialist-launch/${account.toLowerCase()}.json`;
 export const specialistTokenPath = (account:string) => `.practice/specialist-launch/${account.toLowerCase()}.go.json`;
 const positiveTicks = (n:unknown) => Number.isSafeInteger(n) && Number(n)>0;
@@ -38,7 +39,7 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
         || !positiveTicks(plan.planTicks) || !Array.isArray(plan.requirements))throw Error('wrong account, board, route or supplies');
     const context=specialistContext(name,source,mission,plan.requirements);
     if(plan.context!==context)throw Error('route or supply requirements changed');
-    const snapshot=read(SNAPSHOT), at=Date.parse(snapshot.takenAt);
+    const snapshot=read(resolveSpecialistHiscoresRel(root)), at=Date.parse(snapshot.takenAt);
     if(snapshot.base!=='https://rs-sdk-demo.fly.dev' || snapshot.tickMs!==400 || !fresh(at,now,HOUR))
         throw Error('need a live 400 ms hiscore snapshot under one hour old');
     const boards=snapshot.boards?.filter((b:any)=>b.board===board.name && b.category===board.category);
@@ -94,7 +95,8 @@ export function assertSpecialistLogin(root:string, name:string, now:number, env:
             || token.expiresAt<=token.at || token.expiresAt>token.at+FIRST_LOGIN_MS
             || !Number.isSafeInteger(token.runUntil) || token.runUntil<token.expiresAt
             || token.runUntil>token.at+MAX_SPECIALIST_RUN_MS || now>=token.runUntil || !Array.isArray(token.bindings)
-            || ![evidencePath(account),SNAPSHOT].every(path=>token.bindings.some((b:Binding)=>b?.path===path)))
+            || !token.bindings.some((b:Binding)=>b?.path===evidencePath(account))
+            || !specialistHiscoresRelPaths().some(path=>token.bindings.some((b:Binding)=>b?.path===path)))
             throw Error('missing, expired or mismatched authorization');
         const planPath=ownerPlanPath(root);
         const plan=existsSync(planPath)?JSON.parse(readFileSync(planPath,'utf8')):{jobs:[]};

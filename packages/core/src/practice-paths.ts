@@ -15,6 +15,23 @@ export const liveStatusArchiveDir = (base = repoRoot): string => join(liveRoot(b
 export const liveLifecycleRoot = (base = repoRoot): string => join(liveRoot(base), 'session-lifecycle');
 export const liveFleetDataDir = (base = repoRoot): string => join(liveRoot(base), 'fleet-data');
 export const fleetStateFile = (base = repoRoot): string => join(liveRoot(base), 'fleet-state.json');
+export const loopLagFile = (base = repoRoot): string => join(liveRoot(base), 'loop-lag.jsonl');
+export const liveSpecialistLaunchDir = (base = repoRoot): string => join(liveRoot(base), 'specialist-launch');
+export const specialistHiscoresRelPaths = (): readonly string[] => [
+    '.practice/live/specialist-launch/hiscores.json',
+    '.practice/specialist-launch/hiscores.json',
+];
+export const specialistHiscoresPaths = (base = repoRoot): string[] =>
+    specialistHiscoresRelPaths().map(rel => join(base, rel));
+export function resolveSpecialistHiscoresRel(base = repoRoot): string {
+    for (const rel of specialistHiscoresRelPaths()) {
+        if (existsSync(join(base, rel))) return rel;
+    }
+    return '.practice/live/specialist-launch/hiscores.json';
+}
+export function resolveSpecialistHiscoresPath(base = repoRoot): string {
+    return join(base, resolveSpecialistHiscoresRel(base));
+}
 export const operatorCommandsDir = (base = repoRoot): string => join(liveRoot(base), 'operator-commands');
 export const liveStopFile = (flag: string, base = repoRoot): string => join(liveRoot(base), `stop-${flag}`);
 

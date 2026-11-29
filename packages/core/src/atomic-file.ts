@@ -6,6 +6,12 @@ import { dirname } from 'node:path';
 const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RETRY_PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
+/** Synchronous pause backed by Atomics.wait so callers do not allocate per-retry buffers. */
+export function sleepSync(ms: number): void {
+    const duration = Math.round(ms);
+    if (Number.isFinite(duration) && duration > 0) Atomics.wait(RETRY_PAUSE, 0, 0, duration);
+}
+
 /** Retries file rename across transient Windows antivirus/indexer locks (EPERM/EBUSY/EACCES). */
 export function renameRetry(
     from: string,
@@ -22,7 +28,7 @@ export function renameRetry(
             return;
         } catch (e) {
             if (attempt >= maxRetries || !RENAME_RETRY_CODES.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
-            Atomics.wait(RETRY_PAUSE, 0, 0, 50);
+            sleepSync(50);
         }
     }
 }
@@ -61,6 +67,8 @@ export interface AsyncAtomicWriteOptions {
     ensureDir?: boolean;
     rename?: (a: string, b: string) => Promise<void>;
     maxRetries?: number;
+    /** Checked right before renaming tmp -> target; returning false aborts cleanly and unlinks tmp. */
+    shouldCommit?: () => boolean;
 }
 
 /** Writes `content` to a unique temporary file, atomically replaces `file` via `renameRetry`, and unlinks temp files on error. */
@@ -78,13 +86,27 @@ export function writeAtomicFile(file: string, content: string | Uint8Array, opts
 
 /** Non-blocking atomic file write using `fs/promises` and async rename retries without `Atomics.wait`. */
 export async function writeAtomicFileAsync(file: string, content: string | Uint8Array, opts: AsyncAtomicWriteOptions = {}): Promise<void> {
+    if (opts.shouldCommit && !opts.shouldCommit()) return;
     if (opts.ensureDir) await mkdir(dirname(file), { recursive: true });
+    if (opts.shouldCommit && !opts.shouldCommit()) return;
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(tmp, content, opts.mode !== undefined ? { mode: opts.mode } : undefined);
+    if (opts.shouldCommit && !opts.shouldCommit()) {
+        try { await unlink(tmp); } catch { /* already removed */ }
+        return;
+    }
+    const baseRename = opts.rename ?? renameAsync;
+    const rename = opts.shouldCommit
+        ? async (a: string, b: string) => {
+            if (!opts.shouldCommit!()) throw Object.assign(Error('atomic write aborted before commit'), { code: 'EABORTED' });
+            return baseRename(a, b);
+        }
+        : opts.rename;
     try {
-        await renameRetryAsync(tmp, file, opts.rename, opts.maxRetries);
+        await renameRetryAsync(tmp, file, rename, opts.maxRetries);
     } catch (error) {
         try { await unlink(tmp); } catch { /* retain original error */ }
+        if ((error as NodeJS.ErrnoException)?.code === 'EABORTED') return;
         throw error;
     }
 }
@@ -101,7 +123,7 @@ export interface CoalescedAtomicWriter {
 /** Coalesces rapid periodic atomic writes to one file without blocking the event loop. */
 export function createCoalescedAtomicWriter(
     file: string,
-    opts: Omit<AsyncAtomicWriteOptions, 'rename'> & { onError?: (error: unknown) => void } = {},
+    opts: Omit<AsyncAtomicWriteOptions, 'shouldCommit'> & { onError?: (error: unknown) => void } = {},
 ): CoalescedAtomicWriter {
     let inFlight: Promise<void> | null = null;
     let queued: string | Uint8Array | null = null;
@@ -112,9 +134,9 @@ export function createCoalescedAtomicWriter(
         if (inFlight || queued === null || closed) return;
         const payload = queued;
         queued = null;
-        inFlight = writeAtomicFileAsync(file, payload, { ...opts, ensureDir: !dirReady })
-            .then(() => { dirReady = true; })
-            .catch(error => { opts.onError?.(error); })
+        inFlight = writeAtomicFileAsync(file, payload, { ...opts, ensureDir: !dirReady, shouldCommit: () => !closed })
+            .then(() => { if (!closed) dirReady = true; })
+            .catch(error => { if (!closed) opts.onError?.(error); })
             .finally(() => {
                 inFlight = null;
                 if (queued !== null && !closed) kick();

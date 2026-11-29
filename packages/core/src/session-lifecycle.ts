@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { access, readdir, readFile } from 'node:fs/promises';
 import { isAbsolute,relative,join,resolve } from 'node:path';
+import { sleepSync } from './atomic-file';
 import { isLocalServer } from './localserver';
 import { lifecycleReadRoots, lifecycleRootForServer, liveLifecycleRoot, practiceRoot, repoRoot, simLifecycleRoot } from './practice-paths';
 
@@ -58,7 +60,6 @@ function writeAtomic(path: string, text: string, exclusive = false): void {
 const RENAME_RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_DEADLINE_MS = 2000;
 const POOL_RENAME_DEADLINE_MS = 150;
-const pause = new Int32Array(new SharedArrayBuffer(4));
 function replaceFile(from: string, to: string): void {
     const hosted = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
     const deadlineMs = hosted ? POOL_RENAME_DEADLINE_MS : RENAME_DEADLINE_MS;
@@ -74,7 +75,7 @@ function replaceFile(from: string, to: string): void {
                 // write that is not atomic is the better failure.
                 try { copyFileSync(from, to); rmSync(from, { force: true }); return; } catch { throw e; }
             }
-            Atomics.wait(pause, 0, 0, Math.min(5 * (attempt + 1), maxStepMs));
+            sleepSync(Math.min(5 * (attempt + 1), maxStepMs));
         }
     }
 }
@@ -151,7 +152,10 @@ export function beginSessionAttempt(identity: { account: string; server: string;
             receipt.updatedAt = at;
             try {
                 writeAtomic(file, JSON.stringify(receipt));
-                if (kind === 'ended') ended = true;
+                if (kind === 'ended') {
+                    ended = true;
+                    if (detail === 'logged-out') pruneSupersededAttempts(dir, ATTEMPT_KEEP_CONFIRMED, receipt.attemptId, receipt.owner.coordinatorRunId);
+                }
                 return true;
             } catch (e) {
                 receipt.events.length = prevLength;
@@ -243,6 +247,50 @@ export function resolveLifecycleRoot(account: string, server: string, base = rep
     return candidates[0]!;
 }
 
+export const ATTEMPT_KEEP_CONFIRMED = 20;
+
+/**
+ * Removes superseded confirmed-logout attempt files beyond the latest `keep` entries for one account directory,
+ * preserving unconfirmed/held attempts and any attempt belonging to `preserveRunId`.
+ */
+export function pruneSupersededAttempts(
+    dir: string,
+    keep = ATTEMPT_KEEP_CONFIRMED,
+    newestConfirmedId?: string,
+    preserveRunId?: string | null,
+): number {
+    const attempts = join(dir, 'attempts');
+    if (!existsSync(attempts) || keep < 1) return 0;
+    let names: string[];
+    try { names = readdirSync(attempts).filter(n => n.endsWith('.json')).sort(); }
+    catch { return 0; }
+    if (names.length <= keep) return 0;
+    let pointerId = newestConfirmedId ?? '';
+    if (!pointerId) {
+        try {
+            const ptr = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8')) as { attemptId?: string };
+            if (typeof ptr?.attemptId === 'string') pointerId = ptr.attemptId;
+        } catch { return 0; }
+    }
+    if (!pointerId) return 0;
+    const candidates = names.slice(0, names.length - keep);
+    let removed = 0;
+    for (const fileName of candidates) {
+        const id = fileName.slice(0, -5);
+        if (!ATTEMPT.test(id) || id >= pointerId) continue;
+        const full = join(attempts, fileName);
+        try {
+            const receipt = JSON.parse(readFileSync(full, 'utf8'));
+            if (!validReceipt(receipt)) continue;
+            if (!attemptOutcome(receipt).confirmed) continue;
+            if (preserveRunId && receipt.owner?.specialistAuthorization && receipt.owner.coordinatorRunId === preserveRunId) continue;
+            unlinkSync(full);
+            removed++;
+        } catch { /* concurrent removal or busy file */ }
+    }
+    return removed;
+}
+
 export function readLogoutProof(account: string, server: string, opts: { root?: string; base?: string } = {}): LogoutProof {
     if (opts.root) return readLogoutProofAt(account, server, opts.root);
     if (isLocalServer(server) && !opts.base) return readLogoutProofAt(account, server);
@@ -253,6 +301,62 @@ export function readLogoutProof(account: string, server: string, opts: { root?: 
         if (res.state !== 'none') return res;
     }
     return readLogoutProofAt(account, server, candidates[0]!);
+}
+
+async function readLogoutProofAtAsync(account: string, server: string, root?: string): Promise<LogoutProof> {
+    let dir: string;
+    try { dir = accountDir(account, server, root); } catch { return { state: 'invalid', account, server, reason: 'invalid identity' }; }
+    const domain = domainOf(server), attempts = join(dir, 'attempts'), same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    let names: string[] = [];
+    try {
+        const entries = await readdir(attempts);
+        names = entries.filter(n => n.endsWith('.json'));
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+            return { state: 'invalid', account, server, reason: `attempts unreadable: ${String(e).slice(0, 120)}` };
+        }
+    }
+    const latestFile = join(dir, 'latest.json');
+    let pointerRaw: string;
+    try {
+        pointerRaw = await readFile(latestFile, 'utf8');
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') {
+            return names.length ? { state: 'invalid', account, server, reason: 'attempts without a latest pointer' } : { state: 'none', account, server, domain };
+        }
+        return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
+    }
+    let pointer: any, raw: Buffer, receipt: any;
+    try { pointer = JSON.parse(pointerRaw); } catch { return { state: 'invalid', account, server, reason: 'malformed latest pointer' }; }
+    if (!pointer || pointer.schema !== LIFECYCLE_SCHEMA || typeof pointer.attemptId !== 'string' || !ATTEMPT.test(pointer.attemptId)
+        || typeof pointer.account !== 'string' || !same(pointer.account, account) || pointer.server !== server || pointer.domain !== domain)
+        return { state: 'invalid', account, server, reason: 'latest pointer identity mismatch' };
+    try { raw = await readFile(join(attempts, `${pointer.attemptId}.json`)); receipt = JSON.parse(raw.toString('utf8')); }
+    catch { return { state: 'invalid', account, server, reason: 'latest attempt missing or malformed' }; }
+    if (!validReceipt(receipt) || receipt.attemptId !== pointer.attemptId || !same(receipt.account, account) || receipt.server !== server || receipt.domain !== domain)
+        return { state: 'invalid', account, server, reason: 'latest attempt identity mismatch' };
+    let newest = '';
+    for (let i = 0; i < names.length; i++) {
+        const id = names[i]!.slice(0, -5);
+        if (ATTEMPT.test(id) && id > receipt.attemptId && id > newest) newest = id;
+    }
+    if (newest) return { state: 'held', account, server, domain, attemptId: receipt.attemptId, reason: `newer attempt ${newest} is not the latest pointer` };
+    const outcome = attemptOutcome(receipt);
+    if (!outcome.confirmed) return { state: 'held', account, server, domain, attemptId: receipt.attemptId, reason: outcome.reason };
+    return { state: 'confirmed', account, server, domain, attemptId: receipt.attemptId, loggedOutAt: outcome.at,
+        ownerRun: receipt.owner.coordinatorRunId ?? null, receiptSha256: createHash('sha256').update(raw).digest('hex') };
+}
+
+export async function readLogoutProofAsync(account: string, server: string, opts: { root?: string; base?: string } = {}): Promise<LogoutProof> {
+    if (opts.root) return readLogoutProofAtAsync(account, server, opts.root);
+    if (isLocalServer(server) && !opts.base) return readLogoutProofAtAsync(account, server);
+    const base = opts.base ?? repoRoot;
+    const candidates = candidateLifecycleRoots(server, base);
+    for (const candidate of candidates) {
+        const res = await readLogoutProofAtAsync(account, server, candidate);
+        if (res.state !== 'none') return res;
+    }
+    return readLogoutProofAtAsync(account, server, candidates[0]!);
 }
 
 function readLatestAttemptReceiptAt(
@@ -392,6 +496,50 @@ export function listAttemptsSince(
     for (const candidate of candidateLifecycleRoots(server, base)) {
         const attemptsDir = join(accountDir(account, server, candidate), 'attempts');
         if (existsSync(attemptsDir) && readdirSync(attemptsDir).some(n => n.endsWith('.json'))) return listAt(candidate);
+    }
+    return [];
+}
+
+async function readAttemptEntryAsync(attemptsDir: string, fileName: string): Promise<{ attemptId: string; receipt: AttemptReceipt | null; sha256: string | null }> {
+    const attemptId = fileName.slice(0, -5);
+    try {
+        const raw = await readFile(join(attemptsDir, fileName));
+        const r = JSON.parse(raw.toString('utf8'));
+        return { attemptId, receipt: validReceipt(r) ? r : null, sha256: createHash('sha256').update(raw).digest('hex') };
+    } catch {
+        return { attemptId, receipt: null, sha256: null };
+    }
+}
+
+export async function listAttemptsSinceAsync(
+    account: string,
+    server: string,
+    minCreatedAt: number,
+    opts: { root?: string; base?: string } = {},
+): Promise<{ attemptId: string; receipt: AttemptReceipt | null; sha256: string | null }[]> {
+    if (minCreatedAt === Infinity) return [];
+    const floor = Number.isFinite(minCreatedAt) ? Math.max(0, Math.floor(minCreatedAt)) : 0;
+    const prefix = floor <= 9_999_999_999_999 ? String(floor).padStart(13, '0') : '';
+    const listAt = async (root?: string) => {
+        const attempts = join(accountDir(account, server, root), 'attempts');
+        let entries: string[];
+        try { entries = await readdir(attempts); }
+        catch { return []; }
+        const names = entries.filter(n => {
+            if (!n.endsWith('.json')) return false;
+            const id = n.slice(0, -5);
+            if (!ATTEMPT.test(id)) return true;
+            return prefix ? id.slice(0, 13) >= prefix : Number(id.slice(0, id.indexOf('-'))) >= floor;
+        }).sort();
+        return Promise.all(names.map(n => readAttemptEntryAsync(attempts, n)));
+    };
+    if (opts.root) return listAt(opts.root);
+    if (isLocalServer(server) && !opts.base) return listAt();
+    const base = opts.base ?? repoRoot;
+    for (const candidate of candidateLifecycleRoots(server, base)) {
+        const attemptsDir = join(accountDir(account, server, candidate), 'attempts');
+        const has = await readdir(attemptsDir).then(ns => ns.some(n => n.endsWith('.json')), () => false);
+        if (has) return listAt(candidate);
     }
     return [];
 }

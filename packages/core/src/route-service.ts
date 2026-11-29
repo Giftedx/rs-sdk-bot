@@ -14,12 +14,12 @@ import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
 import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
-    usableService, type ServiceInfo,
+    routeServiceRev, usableService, type ServiceInfo,
 } from './route-service-client';
 import type { PlanRequest, RouteQuery } from './route-worker';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
-export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, usableService, type ServiceInfo };
+export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, routeServiceRev, usableService, type ServiceInfo };
 export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service.log');
 // Two workers: one cold search (up to about a minute) does not hold every other bot's plan or walk query.
 // Overflow workers (slot >= 1) open only when work waits past DEFAULT_OVERFLOW_DELAY_MS and close after
@@ -84,11 +84,11 @@ function launchDetached(): void {
     finally { closeSync(out); }
 }
 
-type WorkerReply = { id: number; plan?: unknown; result?: unknown; error?: string; sqliteBusyErrors?: number };
-type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void };
+type WorkerReply = { id: number; plan?: unknown; reason?: string; result?: unknown; error?: string; sqliteBusyErrors?: number };
+type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; resolve(m: { plan?: unknown; reason?: string; result?: unknown; error?: string }): void };
 type Slot = {
     w: Worker;
-    pending: Map<number, { priority: PlanPriority; resolve(m: { plan?: unknown; result?: unknown; error?: string }): void }>;
+    pending: Map<number, { priority: PlanPriority; resolve(m: { plan?: unknown; reason?: string; result?: unknown; error?: string }): void }>;
     sentAreas: boolean;
     served: number;
     idleTimer: ReturnType<typeof setTimeout> | null;
@@ -266,7 +266,7 @@ export function workerPool(
             if (e.data.sqliteBusyErrors && e.data.sqliteBusyErrors > 0) opts.onBusyErrors?.(e.data.sqliteBusyErrors);
             if (e.data.error) p.resolve({ error: e.data.error });
             else if ('result' in e.data) p.resolve({ result: e.data.result });
-            else p.resolve({ plan: e.data.plan ?? null });
+            else p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}) });
             if (normalQueue.length > 0 || lowQueue.length > 0) {
                 drain(overflowDelayMs === 0);
                 if (slot.pending.size > 0) return;
@@ -289,7 +289,7 @@ export function workerPool(
         slot.w.onmessageerror = () => fail('route worker message unreadable');
         return slots[i] = slot;
     };
-    const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<{ plan?: unknown; result?: unknown; error?: string }> => {
+    const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<{ plan?: unknown; reason?: string; result?: unknown; error?: string }> => {
         return new Promise(resolve => {
             const req: QueuedRequest = { msg, attachAreas, priority, resolve };
             if (priority === 'low') {
@@ -311,7 +311,7 @@ export function workerPool(
         });
     };
     return {
-        plan(req: ServicePlan): Promise<{ plan?: unknown; error?: string }> {
+        plan(req: ServicePlan): Promise<{ plan?: unknown; reason?: string; error?: string }> {
             const priority: PlanPriority = req.priority === 'low' ? 'low' : 'normal';
             const { priority: _priority, ...workerMsg } = req;
             return dispatch(workerMsg, true, priority);
@@ -496,7 +496,7 @@ export function serveRoutes(opts: {
             return new Response('not found', { status: 404 });
         },
     });
-    const info: ServiceInfo = { pid: process.pid, port: server.port!, rev: checkoutRev(), dataKey: pathfindingDataKey(), workers, started: Date.now() };
+    const info: ServiceInfo = { pid: process.pid, port: server.port!, rev: routeServiceRev(), dataKey: pathfindingDataKey(), workers, started: Date.now() };
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(info));
@@ -528,7 +528,8 @@ export function serveRoutes(opts: {
             console.log(`ROUTE_SERVICE_STATS ${JSON.stringify({ pid: process.pid, ...snap })}`);
         }
         clearCheckoutRevMemo();
-        if (checkoutRev() !== info.rev) return stop('checkout moved to another commit');
+        if (routeServiceRev(undefined, { refresh: true }) !== info.rev) return stop('route worker compatibility revision changed');
+        if (pathfindingDataKey() !== info.dataKey) return stop('pathfinding data changed');
     }, Math.min(REV_POLL_MS, idleMs));
     return { info, stop, pool, queryPool };
 }
@@ -538,7 +539,7 @@ if (import.meta.main) {
     if (args.includes('--launch')) {
         // One service for each checkout: a live one of this commit and route data that answers is kept. A record of a
         // killed service whose pid another process has now does not answer.
-        const found = usableService(readServiceInfo(), checkoutRev(), pathfindingDataKey());
+        const found = usableService(readServiceInfo(), routeServiceRev(), pathfindingDataKey());
         const answers = found ? await fetch(`http://127.0.0.1:${found.port}/health`, { signal: AbortSignal.timeout(2_000) }).then(r => r.ok, () => false) : false;
         if (!answers && claimLaunch()) launchDetached();
         process.exit(0);

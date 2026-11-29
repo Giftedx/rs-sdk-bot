@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
+    SLIM_TRANSFORMS,
     installHeadlessClientSlim,
     releaseSessionClient,
     slimCacheSource,
@@ -38,11 +39,24 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
         ['server/webclient/src/lite/world/CollisionBuilder.ts', slimCollisionBuilderSource],
     ];
-    for (const [rel, fn] of cases) {
-        const raw = readVendor(rel);
-        const out = fn(raw);
-        expect(out).not.toBe(raw);
-        expect(fn('export const unrelated = 1;\n')).toBe('export const unrelated = 1;\n');
+    const warns: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...a: unknown[]) => warns.push(a.map(String).join(' '));
+    try {
+        expect(SLIM_TRANSFORMS).toHaveLength(cases.length);
+        for (const [rel, fn] of cases) {
+            expect(SLIM_TRANSFORMS.some(([re, tx]) => re.test(vendor(rel)) && tx === fn)).toBe(true);
+            const raw = readVendor(rel);
+            const out = fn(raw);
+            expect(out).not.toBe(raw);
+        }
+        expect(warns.filter(w => w.includes('HEADLESS_SLIM_MISS'))).toEqual([]);
+        for (const [, fn] of cases) {
+            expect(fn('export const unrelated = 1;\n')).toBe('export const unrelated = 1;\n');
+        }
+        expect(warns.filter(w => w.includes('HEADLESS_SLIM_MISS')).length).toBe(cases.length);
+    } finally {
+        console.warn = origWarn;
     }
 });
 

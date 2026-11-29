@@ -64,7 +64,7 @@ type BunWorker = Worker & { ref(): void; unref(): void };
 let worker: BunWorker | null = null, workerNext = 0, workerIdle: ReturnType<typeof setTimeout> | null = null, workerSentAreas = false;
 // An idle worker holds a second pathfinder (about 800 MB per bot process); it closes this long after its last request.
 export const WORKER_IDLE_MS = 30_000;
-const workerPending = new Map<number, { started: number; resolve(v: any): void; reject(e: unknown): void }>();
+const workerPending = new Map<number, { started: number; withMeta?: boolean; resolve(v: any): void; reject(e: unknown): void }>();
 
 export function pendingLocalRouteWork(youngerThanMs = Infinity): number {
     if (workerPending.size === 0 || youngerThanMs === Infinity) return workerPending.size;
@@ -88,13 +88,14 @@ function startWorker(): BunWorker {
     if (worker) return worker;
     // bunfig.toml preloads do not reach a Worker: it gets collision-lazy.ts itself (about 300 MB less heap).
     const w = new Worker(new URL('./route-worker.ts', import.meta.url).href, { preload: [new URL('./collision-lazy.ts', import.meta.url).href] } as WorkerOptions) as BunWorker;
-    w.onmessage = (e: MessageEvent<{ id: number; plan?: unknown; result?: unknown; error?: string }>) => {
+    w.onmessage = (e: MessageEvent<{ id: number; plan?: unknown; reason?: string; result?: unknown; error?: string }>) => {
         if (worker !== w) return;
         const p = workerPending.get(e.data.id);
         if (!p) return;
         workerPending.delete(e.data.id);
         if (e.data.error) p.reject(Error(`route worker: ${e.data.error}`));
         else if ('result' in e.data) p.resolve(e.data.result);
+        else if (p.withMeta) p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}) });
         else p.resolve(e.data.plan ?? null);
         if (!workerPending.size) { w.unref(); workerIdle = setTimeout(() => { if (!workerPending.size) stopWorker(w); }, WORKER_IDLE_MS); (workerIdle as { unref?(): void }).unref?.(); }
     };
@@ -110,7 +111,7 @@ function startWorker(): BunWorker {
     return worker = w;
 }
 
-export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown) => object, signal: AbortSignal | undefined, attachSharedAreas = false): Promise<T> {
+export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown) => object, signal: AbortSignal | undefined, attachSharedAreas = false, withMeta = false): Promise<T> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     if (workerIdle) { clearTimeout(workerIdle); workerIdle = null; }
     const w = startWorker(), id = ++workerNext;
@@ -126,6 +127,7 @@ export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown
         const abort = () => fail(signal?.reason);
         workerPending.set(id, {
             started: performance.now(),
+            withMeta,
             resolve: value => { cleanup(); resolve(value as T); },
             reject: error => { cleanup(); reject(error); },
         });
@@ -165,17 +167,28 @@ export async function discoverRouteService(): Promise<ServiceInfo | null> {
     if (performance.now() < serviceDownUntil) return null;
     if (failedService) failedService = '';
     const [svc, { pathfindingDataKey }] = await Promise.all([import('./route-service-client'), import('./pathcache')]);
-    const rev = svc.checkoutRev(), key = pathfindingDataKey();
+    const readRev = async (refresh = false) => svc.routeServiceRevAsync
+        ? await svc.routeServiceRevAsync(undefined, { refresh })
+        : svc.checkoutRev();
+    let rev = await readRev(false);
+    const key = pathfindingDataKey();
     const find = () => {
         const i = svc.usableService(svc.readServiceInfo(), rev, key);
         return i && serviceId(i) !== failedService ? i : null;
     };
     let info = find();
     if (info || !rev) return info;
-    // A live service of another commit or route data belongs to processes of newer code: this process does not
-    // start one of its own and plans with its own worker until it restarts.
+    // A live service of another route-worker revision or dataKey may exist after live-update: refresh our memo once
+    // before assuming incompatibility so long-lived host pools adopt compatible services immediately.
     const other = svc.readServiceInfo();
-    if (other && serviceId(other) !== failedService && (other.rev !== rev || other.dataKey !== key) && svc.pidAlive(other.pid)) return null;
+    if (other && serviceId(other) !== failedService && other.rev !== rev && svc.pidAlive(other.pid)) {
+        svc.clearCheckoutRevMemo?.();
+        rev = await readRev(true);
+        info = find();
+        if (info) return info;
+    }
+    const latestOther = svc.readServiceInfo();
+    if (latestOther && serviceId(latestOther) !== failedService && (latestOther.rev !== rev || latestOther.dataKey !== key) && svc.pidAlive(latestOther.pid)) return null;
     if (performance.now() - lastLaunch < SERVICE_RETRY_MS) return null;
     lastLaunch = performance.now();
     svc.launchService();

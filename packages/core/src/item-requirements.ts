@@ -157,8 +157,9 @@ export function resolveItemRequirements(requirements: readonly ItemRequirement[]
 }
 
 const content = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
+import { objPack } from './obj-pack';
+
 const byId = new Map(items.map(item => [item.id, item])), byName = new Map(items.map(item => [item.debugname, item]));
-let pack: Map<number, string> | undefined;
 const blocks = new Map<string, ReturnType<typeof parseConfigs>>(), nativeCache = new Map<number, RequirementMetadata | undefined>();
 const chargeUnits = new Map<number, NonNullable<RequirementMetadata['unit']>>();
 for (const teleport of teleports.teleports) {
@@ -172,10 +173,7 @@ for (const teleport of teleports.teleports) {
 export function nativeRequirementMetadata(id: number): RequirementMetadata | undefined {
     if (nativeCache.has(id)) return nativeCache.get(id);
     if (!whole(id)) return undefined;
-    pack ??= new Map(readFileSync(content + '/pack/obj.pack', 'utf8').split(/\r?\n/).flatMap(line => {
-        const m = line.match(/^(\d+)=(.+)$/); return m ? [[Number(m[1]), m[2]!] as const] : [];
-    }));
-    const packed = pack.get(id), noted = packed?.startsWith('cert_') ?? false;
+    const packed = objPack().get(id), noted = packed?.startsWith('cert_') ?? false;
     const item = noted ? byName.get(packed!.slice(5)) : byId.get(id);
     if (!item || packed !== (noted ? 'cert_' + item.debugname : item.debugname)) { nativeCache.set(id, undefined); return undefined; }
     const file = content + '/' + item.src.replace(/:\d+$/, '');
