@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938708077-1",
+ "account": "spitroaster",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 16,
+ "claim": "2fb2f1f8-00a5-40ab-9239-2fbe5f627e06",
+ "count": 0,
+ "ok": false,
+ "at": 1795938797186,
+ "detail": "trade claimed"
+}
