@@ -298,7 +298,7 @@ test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.pr
     const outcome = await runWorkerModuleStep(dispatched.route.steps[0]!, {} as any, { account: lowAgilityAcct, world });
     expect(outcome.kind).not.toBe('target_met');
 
-    // applyDispatchedPreflightBlocks removes preflight-blocked plans from activeChains and records idleReasons + heldAccounts.
+    // applyDispatchedPreflightBlocks removes preflight-blocked plans from activeChains/spotAllocations and records idleReasons + heldAccounts.
     const gated = applyDispatchedPreflightBlocks(
         {
             schemaVersion: 1,
@@ -309,13 +309,14 @@ test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.pr
             recoveryQueue: [],
             accountPlans: { AgiBot: plan },
             transferOrders: [],
-            spotAllocations: {},
+            spotAllocations: { 'agility:wilderness': ['AgiBot'] },
             selectedSlots: 1,
         },
         createActivityCatalog(),
         world,
     );
     expect(gated.fleetPlan.selectedSlots).toBe(0);
+    expect(gated.fleetPlan.spotAllocations['agility:wilderness']).toBeUndefined();
     expect(gated.dispatchedPlans.AgiBot?.preflight?.ok).toBe(false);
     const fleetState = buildFleetState(gated.fleetPlan, { world, goals: [] });
     expect(fleetState.activeChains.AgiBot).toBeUndefined();

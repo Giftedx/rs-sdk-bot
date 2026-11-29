@@ -933,31 +933,63 @@ export function activityWorkerEntries(catalog: ActivityCatalog, root: string): (
 
 /**
  * Runs WorkerModule.preflight via dispatchAccountPlan before buildFleetState so any preflight-blocked
- * plan is evicted from activeChains and recorded in idleReasons + heldAccounts instead of silently dropping at spawn.
+ * plan is evicted from activeChains/spotAllocations and recorded in idleReasons + heldAccounts instead of silently dropping at spawn.
+ * Operator activity overrides preserve missing_supply tolerances matching applyActivityOverridesToPlan.
  */
 export function applyDispatchedPreflightBlocks(
     fleetPlan: FleetPlan,
     catalog: ActivityCatalog,
     world: WorldSnapshot,
+    overrides: Readonly<Record<string, AccountOverrideRecord>> = {},
 ): { fleetPlan: FleetPlan; dispatchedPlans: Record<string, DispatchedAccountPlan> } {
     const dispatchedPlans: Record<string, DispatchedAccountPlan> = {};
     let blockedCount = 0;
     let nextAccountPlans: Record<string, AccountPlan> | undefined;
     let nextHeldAccounts: Record<string, string> | undefined;
+    let nextSpotAllocations: Record<string, readonly string[]> | undefined;
 
     for (const [acctName, plan] of Object.entries(fleetPlan.accountPlans)) {
         if (plan.steps.length === 0) continue;
         const acct = world.accounts[acctName] ?? world.accounts[acctName.toLowerCase()];
         const dispatched = dispatchAccountPlan(plan, { catalog, account: acct, world });
-        dispatchedPlans[acctName] = dispatched;
         if (dispatched.preflight && !dispatched.preflight.ok) {
+            const hasActivityOverride = Boolean(overrides[acctName.toLowerCase()]?.activityId);
+            const softSupplyOnly = hasActivityOverride
+                && dispatched.preflight.blockers.length > 0
+                && dispatched.preflight.blockers.every(b => b.kind === 'missing_supply');
+            if (softSupplyOnly) {
+                dispatchedPlans[acctName] = {
+                    ...dispatched,
+                    warnings: [
+                        ...dispatched.warnings,
+                        ...dispatched.preflight.blockers.map(b => b.message ?? b.kind),
+                    ],
+                    preflight: {
+                        ok: true,
+                        blockers: [],
+                    },
+                };
+                continue;
+            }
+            dispatchedPlans[acctName] = dispatched;
             blockedCount++;
             nextAccountPlans ??= { ...fleetPlan.accountPlans };
             nextHeldAccounts ??= { ...(fleetPlan.heldAccounts ?? {}) };
+            nextSpotAllocations ??= { ...fleetPlan.spotAllocations };
             const detail = dispatched.preflight.blockers.map(b => b.message ?? b.kind).filter(Boolean).join('; ') || 'preflight failed';
             const reason = `worker preflight blocked: ${detail}`;
             nextAccountPlans[acctName] = { ...plan, steps: [], idleReason: reason };
             nextHeldAccounts[acctName] = reason;
+            const lowerAcct = acctName.toLowerCase();
+            for (const [spot, holders] of Object.entries(nextSpotAllocations)) {
+                const filtered = holders.filter(h => h.toLowerCase() !== lowerAcct);
+                if (filtered.length !== holders.length) {
+                    if (filtered.length === 0) delete nextSpotAllocations[spot];
+                    else nextSpotAllocations[spot] = filtered;
+                }
+            }
+        } else {
+            dispatchedPlans[acctName] = dispatched;
         }
     }
 
@@ -969,6 +1001,7 @@ export function applyDispatchedPreflightBlocks(
             ...fleetPlan,
             accountPlans: nextAccountPlans!,
             heldAccounts: nextHeldAccounts,
+            spotAllocations: nextSpotAllocations!,
             selectedSlots: Math.max(0, fleetPlan.selectedSlots - blockedCount),
         },
         dispatchedPlans,
@@ -1077,7 +1110,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         runningTradeAccounts,
     });
 
-    const { fleetPlan, dispatchedPlans } = applyDispatchedPreflightBlocks(overriddenPlan, catalog, world);
+    const { fleetPlan, dispatchedPlans } = applyDispatchedPreflightBlocks(overriddenPlan, catalog, world, overrides);
 
     const fleetState = buildFleetState(fleetPlan, {
         world,
