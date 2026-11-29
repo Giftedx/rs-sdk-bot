@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795916731378-2",
+ "account": "ballbag",
+ "partner": "deeppockets",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "27b5ce1c-661f-46f5-91de-5ffb1588b034",
+ "count": 0,
+ "ok": false,
+ "at": 1795917023238,
+ "detail": "trade claimed"
+}
