@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795934706953-8",
+ "account": "tossthecaber",
+ "partner": "yewgotwood",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "001348b7-4183-4583-bee7-cecfb06a2a11",
+ "count": 0,
+ "ok": false,
+ "at": 1795935278938,
+ "detail": "trade claimed"
+}

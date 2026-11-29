@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795934706953-9",
+ "account": "deeppockets",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "e1ffd9a3-42f7-4a32-bc5a-38e50b687c05",
+ "count": 0,
+ "ok": false,
+ "at": 1795935319731,
+ "detail": "trade claimed"
+}

@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795934888595,
+ "at": 1795935335107,
  "jobs": [
   {
    "account": "Balls",
@@ -45,58 +45,52 @@
    "role": "pvp"
   },
   {
-   "account": "mightyrod",
-   "script": "scripts/aio-logistics.ts",
+   "account": "sporranbulge",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "foraging",
+    "wool"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "DEMAND_ID": "goal:supply_chain:1759",
+    "BATCH_UNITS": "91"
    },
    "enabled": true,
    "repeat": false,
-   "role": "army"
+   "goal": "goal:supply_chain:1759",
+   "role": "helper"
   },
   {
    "account": "dipstick",
-   "script": "scripts/aio-logistics.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "foraging",
+    "wool"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "DEMAND_ID": "goal:supply_chain:1759",
+    "BATCH_UNITS": "91"
    },
    "enabled": true,
    "repeat": false,
+   "goal": "goal:supply_chain:1759",
    "role": "army"
   },
   {
-   "account": "sporranbulge",
-   "script": "scripts/aio-logistics.ts",
+   "account": "mightyrod",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "foraging",
+    "wool"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "DEMAND_ID": "goal:supply_chain:1759",
+    "BATCH_UNITS": "91"
    },
    "enabled": true,
    "repeat": false,
-   "role": "helper"
+   "goal": "goal:supply_chain:1759",
+   "role": "army"
   },
   {
    "account": "bonetopick",
@@ -117,120 +111,69 @@
    "role": "auto"
   },
   {
-   "account": "bigpackage",
+   "account": "mineyourbiz",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-market.ts ORDER_KEY=brain-2357-1-o0-p3459 ITEM_ID=2357 QUANTITY=1 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=3459 EXPECTED_OWNED=0 -- ge-buy",
-    "scripts/aio-market.ts ITEM_ID=1607 ITEMS=Sapphire MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=5 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy ardougnegemstall 3000",
-    "scripts/aio-skiller.ts RECIPE=sapphire_ring TARGET=1 BATCH=13 CAP=1500 RETURN_TICKS=100 RESERVE=0 DEMAND_ID=campaign:haggis:item:1637 BATCH_UNITS=1 STALL_TICKS=280 -- crafting jewellery-trip"
+    "scripts/aio-skiller.ts ORE_PROFILE=gold CAP=1000 TARGET_COUNT=55 PRODUCT_TARGET=55 MAX_ORE=55 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=gold MAX_MAKE=55 ORE_RESERVE=0 DEMAND_ID=goal:supply_chain:2357 BATCH_UNITS=55 STALL_TICKS=280 -- smithing smelt 1500 gold"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1637",
+   "goal": "goal:supply_chain:2357",
    "role": "army"
   },
   {
-   "account": "wandwaver",
-   "script": "scripts/aio-skiller.ts",
+   "account": "pocketpool",
+   "script": "scripts/chain.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "identify:kwuarm"
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=3000 TRAIN_SKILL=Mining TARGET_LEVEL=40 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=gold CAP=3000 DEMAND_ID=goal:supply_chain:444 BATCH_UNITS=55 MAX_ORE=55 -- mining ore"
    ],
    "env": {
-    "MAX_MAKE": "7",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "TARGET_COUNT": "7",
-    "PRODUCT_TARGET": "12",
-    "STALL_TICKS": "150"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:105",
+   "goal": "goal:supply_chain:444",
    "role": "army"
   },
   {
    "account": "shaftsinker",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "magic",
-    "alch-train",
-    "90",
-    "3000"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=72 PRODUCT_TARGET=72 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=72 CAP=1000 DEMAND_ID=goal:supply_chain:1601 BATCH_UNITS=72 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-diamond"
    ],
    "env": {
-    "TRAIN_SKILL": "Magic",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:shaftsinker",
-    "BATCH_UNITS": "250",
-    "STALL_TICKS": "280"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:shaftsinker",
+   "goal": "goal:supply_chain:1601",
    "role": "auto"
-  },
-  {
-   "account": "fishandchips",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Defence",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:fishandchips",
-    "BATCH_UNITS": "250",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:fishandchips",
-   "role": "auto",
-   "resources": [
-    "chaos-druids"
-   ]
-  },
-  {
-   "account": "woodenstaff",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Defence",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:woodenstaff",
-    "BATCH_UNITS": "250",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:woodenstaff",
-   "role": "auto",
-   "resources": [
-    "chaos-druids"
-   ]
   },
   {
    "account": "pocketrocket",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "crafting",
-    "bowstrings"
+    "inventory",
+    "cut-sapphire"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "STALL_TICKS": "312"
+    "MAX_MAKE": "1",
+    "CAP": "1000",
+    "DEMAND_ID": "goal:supply_chain:1607",
+    "BATCH_UNITS": "1",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
+   "goal": "goal:supply_chain:1607",
    "role": "army"
   }
  ],
@@ -246,6 +189,7 @@
   "Deeppockets",
   "UnderMyKilt",
   "ballspinner",
+  "bigpackage",
   "billionaire",
   "bowbeforeme",
   "fatstack",
@@ -254,13 +198,11 @@
   "hocuspokeus",
   "kiltlifter",
   "knightrider",
-  "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
   "oreelse",
   "pickpockdick",
-  "pocketpool",
   "pocketpython",
   "quickhandjob",
   "sausagefest",
