@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795943499208,
+ "at": 1795943659563,
  "jobs": [
   {
    "account": "Balls",
@@ -43,25 +43,6 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "billionaire",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "90",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:231",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
   },
   {
    "account": "quickhandjob",
@@ -137,6 +118,7 @@
   "UnderMyKilt",
   "ballspinner",
   "bigpackage",
+  "billionaire",
   "bowbeforeme",
   "dipstick",
   "fatstack",
