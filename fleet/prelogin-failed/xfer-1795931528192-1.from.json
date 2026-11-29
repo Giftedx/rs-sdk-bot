@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795931528192-1",
+ "role": "from",
+ "account": "spitroaster",
+ "partner": "dropmyload",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795932111304,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}
