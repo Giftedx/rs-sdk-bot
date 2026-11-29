@@ -965,6 +965,10 @@ export async function catchSharks(s: Session, amount: number, stop: () => boolea
             if (s.sdk.getState()?.dialog?.isOpen) {
                 await s.sdk.sendCloseModal?.();
                 active = undefined;
+                if (s.sdk.getState()?.dialog?.isOpen) {
+                    await waitUntil(s, st => stop() || !st?.dialog?.isOpen, { timeoutTicks: 2 });
+                    if (s.sdk.getState()?.dialog?.isOpen) continue;
+                }
             }
             if (active) {
                 const a = active;
@@ -992,6 +996,9 @@ export async function catchSharks(s: Session, amount: number, stop: () => boolea
                 } else if (s.sdk.getState()?.dialog?.isOpen) {
                     await s.sdk.sendCloseModal?.();
                     active = undefined;
+                    if (s.sdk.getState()?.dialog?.isOpen) {
+                        await waitUntil(s, st => stop() || !st?.dialog?.isOpen, { timeoutTicks: 2 });
+                    }
                 } else if (still >= SHARK_IDLE_TICKS) {
                     trace.record('action-ended', { ...a, still });
                     active = undefined;
@@ -1221,6 +1228,10 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         if (stNow?.dialog?.isOpen) {
             await s.sdk.sendCloseModal?.();
             activeSpot = undefined;
+            if (s.sdk.getState()?.dialog?.isOpen) {
+                await waitUntil(s, st => over() || !st?.dialog?.isOpen, { timeoutTicks: 2 });
+                if (s.sdk.getState()?.dialog?.isOpen) continue;
+            }
         }
         const npcs = stNow?.nearbyNpcs ?? [];
         const sameActive = activeSpot && npcs.find(n => n.index === activeSpot!.index && n.x === activeSpot!.x && n.z === activeSpot!.z && n.options.includes(targetOp));

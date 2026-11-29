@@ -794,6 +794,10 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
         });
         if (over() || progress() || refusal() || !active() || !windowOpen() || closes >= 3 || s.tick() - start >= timeoutTicks) break;
         await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (windowOpen()) {
+            await waitUntil(s, () => over() || !windowOpen(), { timeoutTicks: 2 });
+        }
+        if (over() || !active()) break;
         sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
     }
     if (sent.success && !progress() && !over() && !active()) await waitTicks(s, 1);
@@ -1393,7 +1397,12 @@ async function runOreGathererSession(
                 oreWaitTicks += Math.max(1, s.tick() - a);
                 continue;
             }
-            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    await waitUntil(s, st => over() || (!st?.dialog?.isOpen && !st?.modalOpen), { timeoutTicks: 2 });
+                }
+            }
             const r = await mineRock(s, rock, over, Math.min(60, NO_ORE_TICKS - oreWaitTicks), ORE);
             if (r.reason === 'mined') {
                 mined += r.ore;

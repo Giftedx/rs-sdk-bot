@@ -131,17 +131,36 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         assertFleetResolved(brainStatePath, r.account, owner.pid, clock, options.fleetReads);
     }
     const status = findAccountStatus(base, r.account);
-    if (status && status.server === r.server && !status.result && (!Number.isFinite(status.at) || now - status.at < 30000)) throw Error('recovery account has an active external observation');
     const lifecycleRoot = recoveryLifecycleRoot(r.server, base, r.account), latest = readLogoutProof(r.account, r.server, { root: lifecycleRoot });
+    let ownAttempt = false;
+    if (ownedChild && latest.state === 'held') {
+        const attempt = listAttempts(r.account, r.server, { root: lifecycleRoot }).find(a => a.attemptId === latest.attemptId)?.receipt;
+        ownAttempt = !!attempt
+            && Number.isSafeInteger(attempt.owner.pid) && attempt.owner.pid >= 1
+            && attempt.owner.pid === process.pid
+            && attempt.owner.coordinatorRunId === r.runId
+            && attempt.owner.workerRelease === r.source
+            && attempt.owner.script === RECOVERY_SCRIPT;
+    }
+    const ownStatus = ownAttempt
+        && !!status
+        && same(status.name, r.account)
+        && status.server === r.server
+        && status.role === 'recovery'
+        && status.goal === RECOVERY_SCRIPT
+        && status.coordinatorRunId === r.runId
+        && status.workRevision === r.source
+        && typeof status.sessionAttemptId === 'string'
+        && status.sessionAttemptId === (latest.state === 'held' ? latest.attemptId : '');
+    if (status && !ownStatus && status.server === r.server && !status.result && (!Number.isFinite(status.at) || now - status.at < 30000)) throw Error('recovery account has an active external observation');
     if (latest.state === 'invalid') throw Error('recovery lifecycle ownership malformed');
     if (latest.state === 'none' && status?.server === r.server && !status.result) throw Error('recovery orphan owner unknown');
     if (latest.state === 'held') {
         const attempt = listAttempts(r.account, r.server, { root: lifecycleRoot }).find(a => a.attemptId === latest.attemptId)?.receipt;
         if (!Number.isSafeInteger(attempt?.owner.pid) || attempt!.owner.pid < 1) throw Error('recovery orphan owner unknown');
-        const own = ownedChild && attempt!.owner.pid === process.pid && attempt!.owner.coordinatorRunId === r.runId && attempt!.owner.workerRelease === r.source && attempt!.owner.script === RECOVERY_SCRIPT;
         // A live id proves an owner only when its process started before the attempt (savedProcessAlive): the system
         // gives the id of an ended worker to a later process, and that process is not the owner.
-        if (!own && savedProcessAlive(attempt!.owner.pid, attempt!.createdAt, options.processStarts, options.pidAlive)) throw Error('recovery previous session owner still alive');
+        if (!ownAttempt && savedProcessAlive(attempt!.owner.pid, attempt!.createdAt, options.processStarts, options.pidAlive)) throw Error('recovery previous session owner still alive');
     }
     const runnerSha256 = sha(readFileSync(join(base, RECOVERY_SCRIPT)));
     if (!options.nativeFixture) {

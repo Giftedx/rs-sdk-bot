@@ -1297,7 +1297,16 @@ export async function runDraynorOak(
             const before = held(OAK_LOGS);
             const beforeXp = xp();
             const op = tree.optionsWithIndex.find(x => CHOP_DOWN_OP_RE.test(x.text))!;
-            if (st()?.dialog?.isOpen || st()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+            const dismissOakModal = async () => {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                if (st()?.dialog?.isOpen || st()?.modalOpen) {
+                    await waitUntil(s, cur => over() || (!cur?.dialog?.isOpen && !cur?.modalOpen), { timeoutTicks: 2 });
+                }
+            };
+            if (st()?.dialog?.isOpen || st()?.modalOpen) {
+                await dismissOakModal();
+                if (st()?.dialog?.isOpen || st()?.modalOpen) continue;
+            }
             await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op.opIndex);
             await waitUntil(
                 s,
@@ -1310,7 +1319,7 @@ export async function runDraynorOak(
                 { timeoutTicks: 8 },
             );
             if (held(OAK_LOGS) > before && xp() > beforeXp) lastProgress = s.tick();
-            else if (st()?.dialog?.isOpen || st()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+            else if (st()?.dialog?.isOpen || st()?.modalOpen) await dismissOakModal();
             else if (st()?.nearbyLocs.some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) await waitTicks(s, 1);
         }
     } catch (e) {
@@ -1641,6 +1650,15 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             await bank(true);
         }
 
+        const dismissModal = async () => {
+            // LiteClient.closeBotModal writes CLOSE_MODAL without clearing local dialog/modal flags until the next server tick.
+            // Wait for the state update so the loop yields to the event loop instead of spinning on microtasks.
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                await waitUntil(s, st => over() || (!st?.dialog?.isOpen && !st?.modalOpen), { timeoutTicks: 2 });
+            }
+        };
+
         let activeTree: { id: number; x: number; z: number } | undefined;
         while (!over() && bankTrips < maxTrips) {
             const curLevels = readSkillLevels(s.sdk);
@@ -1702,8 +1720,9 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             const before = heldLogs();
             const stNow = s.sdk.getState();
             if (stNow?.dialog?.isOpen || stNow?.modalOpen) {
-                await s.direct({ type: 'closeModal', reason: 'SDK' });
                 activeTree = undefined;
+                await dismissModal();
+                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) continue;
             }
             const nearbyLocs = s.sdk.getState()?.nearbyLocs ?? [];
             const sameActive =
@@ -1757,7 +1776,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     chops = banked + heldLogs();
                     progressTick = s.tick();
                 } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
-                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await dismissModal();
                 } else if (!(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {
                     // Tree fell before yielding a log; re-target immediately without an extra idle tick.
                 } else {
@@ -1826,7 +1845,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                         activeTree = undefined;
                     }
                 } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
-                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await dismissModal();
                     activeTree = undefined;
                 } else if (!activeTree) {
                     if ((s.sdk.getState()?.nearbyLocs ?? []).some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {

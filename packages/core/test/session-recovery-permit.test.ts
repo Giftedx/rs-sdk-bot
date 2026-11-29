@@ -11,7 +11,8 @@ import {fleetCheckoutId,fleetGitWindow,commitFleetGitRecord,pushFleetGitRecord,a
 import {FLEET_HEARTBEAT_MAX_MS,RECOVERY_BINDING_MS,RECOVERY_SCRIPT,issueRecoveryPermit,bindRecoveryChild,consumeRecoveryPermit,consumeRecoveryConnection,spendRecoveryConnection,assertNoRecoveryLease,recoveryPermitPaths,finishRecoveryPermit,launchPermittedRecovery,launchObservations,recoveredSessionForRun,heldRecoveryOwners,cachedProcessStarts,releaseExpiredRecoveryLease,releaseExpiredRecoveryLeases,assertRecoveryNotStopped,verifyNativeRecoveryProof,NATIVE_RECOVERY_CHECKS} from '../src/session-recovery-permit';
 import {beginSessionAttempt,readLogoutProof,listAttempts,accountDir,lifecycleOwner} from '../src/session-lifecycle';
 import {applyEndRepair,type ScriptHold} from '../../../scripts/swarm';
-import {recoveryHeldDiagnostic,recoveryBoundary,recoveryDiagnosticFromLog} from '../src/session-recovery';
+import {recoverSession,recoveryHeldDiagnostic,recoveryBoundary,recoveryDiagnosticFromLog} from '../src/session-recovery';
+import {noteStatusLine,startStatus} from '../src/status';
 import {missionSignature,liveLogoutRef} from '../src/session-admission';
 import {budgetRefusal,MAX_WAITS,spentAttempts,waitedAttempts,retainedRecoveryTasks} from '../../../scripts/cloud-recover';
 import * as recoveryProcesses from '../src/proc';
@@ -906,5 +907,66 @@ test('releaseExpiredRecoveryLease retires an expired pre-connection lease with d
   expect(res.schema).toBe('session-recovery-release/1');
   expect(res.basis).toBe('not-connected');
   expect(existsSync(paths.lease)).toBe(false);
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
+test('owned recovery child status observation passes cleanup guard while external or forged status still fails',async()=>{
+ const f=fixture();
+ f.request.server='rs-sdk-demo.fly.dev';
+ try{
+  const liveLifecycle=join(f.base,'.practice','live','session-lifecycle');
+  const statusDir=join(f.base,'.practice','live','status');
+  const prior=beginSessionAttempt({account:'Rod',server:f.request.server},{root:liveLifecycle,now:()=>now-50_000,
+   owner:{pid:2147483647,coordinatorRunId:null,workerRelease:runner,script:'scripts/old.ts',role:'supply',participants:null}});
+  prior.record('connect-failed','fixture disconnect');
+  const opts={...f.options,pidAlive:()=>false};
+  issueRecoveryPermit(f.request,f.base,opts);
+  bindRecoveryChild(f.request,process.pid,f.base,opts);
+  const {guard,admission}=consumeRecoveryConnection(f.request,f.base,opts);
+  let clock=now+5;
+  opts.now=()=>clock;
+  const state:any={inGame:true,player:{name:'Rod',worldX:2618,worldZ:3332,level:0,hp:43},inventory:[{id:995,count:100}],equipment:[],skills:[{name:'Fishing',experience:1000,level:99}],bank:{isOpen:false,items:[]},modalOpen:false,modalInterface:-1};
+  let statusHandle:ReturnType<typeof startStatus>|undefined;
+  let lifecycle:ReturnType<typeof beginSessionAttempt>|undefined;
+  const receipt=await recoverSession(f.request,{
+   root:liveLifecycle,guard,admission,now:()=>clock,log:()=>{},
+   connect:async()=>{
+    lifecycle=beginSessionAttempt({account:'Rod',server:f.request.server},{root:liveLifecycle,now:()=>clock,
+     owner:{pid:process.pid,coordinatorRunId:f.request.runId,workerRelease:source,script:RECOVERY_SCRIPT,role:'recovery',participants:null}});
+    lifecycle.record('connected','fixture');
+    const sess:any={name:'Rod',tick:()=>1,onTick:()=>()=>{},sdk:{getState:()=>state},lifecycle};
+    statusHandle=startStatus(sess,f.request.server,undefined,undefined,{dir:statusDir,lifecycleRoot:liveLifecycle,env:{BOT_ROLE:'recovery',BOT_GOAL:RECOVERY_SCRIPT,COORDINATOR_RUN_ID:f.request.runId,FLEET_RUN_ID:f.request.runId,WORKER_RELEASE:source}});
+    // Verify that while our own status row passes guard(), any forged/external status row is still refused.
+    expect(()=>guard()).not.toThrow();
+    const ownRow=JSON.parse(readFileSync(join(statusDir,'Rod.json'),'utf8'));
+    writeFileSync(join(statusDir,'Rod.json'),JSON.stringify({...ownRow,sessionAttemptId:'foreign-attempt'}));
+    expect(()=>guard()).toThrow('recovery account has an active external observation');
+    writeFileSync(join(statusDir,'Rod.json'),JSON.stringify({...ownRow,role:'army'}));
+    expect(()=>guard()).toThrow('recovery account has an active external observation');
+    writeFileSync(join(statusDir,'Rod.json'),JSON.stringify({...ownRow,coordinatorRunId:'other-run'}));
+    expect(()=>guard()).toThrow('recovery account has an active external observation');
+    writeFileSync(join(statusDir,'Rod.json'),JSON.stringify(ownRow));
+    return sess;
+   },
+   ready:async()=>true,
+   closeModal:async()=>true,
+   logout:async()=>{clock+=5;lifecycle!.record('ended','logged-out');lifecycle!.record('logout','logged-out');return'logged-out';},
+   close:async()=>{
+    noteStatusLine('Rod','RESULT ok session-recovery logout=logged-out');
+    statusHandle?.stop();
+    lifecycle!.record('closed');
+   },
+  });
+  expect(receipt.state).toBe('confirmed');
+  expect(receipt.failure).toBe('');
+  expect(receipt.after).toEqual(receipt.before);
+  expect(receipt.logout).toBe('logged-out');
+  const paths=recoveryPermitPaths(f.request,f.base);
+  mkdirSync(paths.output,{recursive:true});
+  writeFileSync(join(paths.output,'receipt.json'),JSON.stringify({...receipt,runnerSha256:f.runnerHash}));
+  clock+=5;
+  const completed=finishRecoveryPermit(f.request,0,f.base,opts);
+  expect(completed.proof.state).toBe('confirmed');
+  expect(recoveredSessionForRun('Rod',f.request.server,f.request.runId,source,f.base)).toBe(true);
  }finally{rmSync(f.base,{recursive:true,force:true});}
 });
