@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795931108431-4",
+ "account": "pocketrocket",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "7d12274d-e371-4100-958c-4a77771052a0",
+ "count": 0,
+ "ok": false,
+ "at": 1795931927693,
+ "detail": "trade claimed"
+}
