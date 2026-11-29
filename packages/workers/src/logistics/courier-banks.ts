@@ -23,6 +23,8 @@ export const BANK_MEETS: readonly { bank: string; tiles: readonly [number, numbe
     { bank: 'ardougne-south', tiles: [[2655, 3283]], meet: pair([2654, 3283], [2654, 3284]) },
     { bank: 'catherby', tiles: [[2809, 3441]], meet: pair([2809, 3440], [2810, 3440]) },
     { bank: 'seers', tiles: [[2727, 3493]], meet: pair([2727, 3492], [2728, 3492]) },
+    // West of the chest stand tile; (3309,3120) is not walkable.
+    { bank: 'shantay-pass', tiles: [[3308, 3120]], meet: pair([3307, 3120], [3307, 3121]) },
 ];
 
 export function meetingTiles(bank: { x: number; z: number }): [Tile, Tile] | null {

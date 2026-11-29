@@ -133,7 +133,7 @@ test('authorized rescue crosses the active flee threshold without fleeing and re
  const s={client,name:'Shaftmaker',tick:()=>tick,ended:new Promise(()=>{}),onTick:(cb:()=>void)=>{callbacks.add(cb);return()=>callbacks.delete(cb);},
   direct:async(action:{type:string})=>{if(action.type==='interactNpc')attacks++;if(action.type==='walkTo')walks.push(action);return{success:true};},
   sdk:{getState:()=>state,getStateAge:()=>0,getInventory:()=>state.inventory,getEquipment:()=>state.equipment,getSkill:()=>({level:player.hp,baseLevel:10}),
-   sendInteractNpc:async(index:number,option:number)=>{expect(index).toBe(7);expect(option).toBe(2);expect(JSON.parse(readFileSync(path,'utf8')).rescue.phase).toBe('attempted');return s.direct({type:'interactNpc',npcIndex:index,optionIndex:option});}},
+   sendInteractNpc:async(index:number,option:number)=>{expect(index).toBe(7);expect(option).toBe(2);expect(JSON.parse(readFileSync(path,'utf8')).rescue.phase).toBe('attempted');return s.direct({type:'interactNpc',npcIndex:index,optionIndex:option,reason:'ge clerk'});}},
   bot:{openBank:async()=>{generation++;state.bank.isOpen=true;return{success:true};},closeBank:async()=>{state.bank.isOpen=false;}},
   bankObservation:()=>state.bank.isOpen?{generation,items:bank}:null} as unknown as Session;
  const watcher=watchRandomEvents(s,{pf:null,ifReader:null,danger:null,events:false,gate:true,log:line=>lines.push(line),flee:{hp:FLEE_HP,onSafe:()=>{}}});

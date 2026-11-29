@@ -91,7 +91,7 @@ describe('herblore orders',()=>{
   const s={direct:async()=>'sent',bot:{walkTo:async()=>'walked'},name:'x'};
   const trace=tracedWalker(s as unknown as Session);
   expect(trace.sent()).toBe(0);expect(trace.walker.name).toBe('x');
-  expect(await trace.walker.direct({type:'walkTo'})).toBe('sent');
+  expect(await trace.walker.direct({type:'walkTo',x:0,z:0,reason:'trace'})).toBe('sent');
   expect(await (trace.walker.bot.walkTo as unknown as ()=>Promise<string>)()).toBe('walked');
   expect(trace.sent()).toBe(2);
  });

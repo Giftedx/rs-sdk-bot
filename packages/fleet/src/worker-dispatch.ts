@@ -30,60 +30,14 @@ import { MARKET_MODE_IDS } from '../../workers/src/market/types';
 import { PVP_MODES, resolvePvpStep } from '../../workers/src/pvp/route-spec';
 import { QUESTER_MODES, resolveQuesterStep, type QuesterModeSpec } from '../../workers/src/quest/modes';
 import { normalizeRunecraftConfig, RUNECRAFT_MODES, type RunecraftMode } from '../../workers/src/runecraft/types';
-import type * as AgilityMod from '../../workers/src/agility';
-import type * as BankArtisanMod from '../../workers/src/bank-artisan';
-import type * as CombatMod from '../../workers/src/combat';
-import type * as GatherMod from '../../workers/src/gather';
-import type * as LogisticsMod from '../../workers/src/logistics';
-import type * as MarketMod from '../../workers/src/market';
-import type * as PvpMod from '../../workers/src/pvp';
-import type * as QuestMod from '../../workers/src/quest';
-import type * as RunecraftMod from '../../workers/src/runecraft';
+// The workers registry owns the family -> WorkerModule map and its lazy loaders (one source for ids and modules).
+import { resolveWorkerModule as resolveRegisteredWorkerModule, UNIFIED_WORKER_IDS } from '../../workers/src/registry';
 
-// Canonical WorkerModule.id per WorkerFamily so CLI dispatch never loads full bot runtime modules or vendor/rs-sdk.
-const WORKER_FAMILY_IDS: Readonly<Record<WorkerFamily, string>> = {
-    gather: 'gather:unified',
-    'bank-artisan': 'bank-artisan:unified',
-    combat: 'combat:aio',
-    agility: 'agility:unified',
-    runecraft: 'runecraft:unified',
-    quest: 'quest:unified',
-    market: 'market',
-    logistics: 'logistics',
-    pvp: 'pvp:unified',
-};
+const WORKER_FAMILY_IDS: Readonly<Record<WorkerFamily, string>> = UNIFIED_WORKER_IDS;
 
-let agilityModCache: typeof AgilityMod | undefined;
-let bankArtisanModCache: typeof BankArtisanMod | undefined;
-let combatModCache: typeof CombatMod | undefined;
-let gatherModCache: typeof GatherMod | undefined;
-let logisticsModCache: typeof LogisticsMod | undefined;
-let marketModCache: typeof MarketMod | undefined;
-let pvpModCache: typeof PvpMod | undefined;
-let questModCache: typeof QuestMod | undefined;
-let runecraftModCache: typeof RunecraftMod | undefined;
-
-const loadAgilityMod = (): typeof AgilityMod => (agilityModCache ??= require('../../workers/src/agility'));
-const loadBankArtisanMod = (): typeof BankArtisanMod => (bankArtisanModCache ??= require('../../workers/src/bank-artisan'));
-const loadCombatMod = (): typeof CombatMod => (combatModCache ??= require('../../workers/src/combat'));
-const loadGatherMod = (): typeof GatherMod => (gatherModCache ??= require('../../workers/src/gather'));
-const loadLogisticsMod = (): typeof LogisticsMod => (logisticsModCache ??= require('../../workers/src/logistics'));
-const loadMarketMod = (): typeof MarketMod => (marketModCache ??= require('../../workers/src/market'));
-const loadPvpMod = (): typeof PvpMod => (pvpModCache ??= require('../../workers/src/pvp'));
-const loadQuestMod = (): typeof QuestMod => (questModCache ??= require('../../workers/src/quest'));
-const loadRunecraftMod = (): typeof RunecraftMod => (runecraftModCache ??= require('../../workers/src/runecraft'));
-
-const FAMILY_MODULE_LOADERS: Readonly<Record<WorkerFamily, () => WorkerModule<any, any, any, any>>> = {
-    gather: () => loadGatherMod().gatherWorker,
-    'bank-artisan': () => loadBankArtisanMod().bankArtisanWorker,
-    combat: () => loadCombatMod().combatWorkerModule,
-    agility: () => loadAgilityMod().agilityWorker,
-    runecraft: () => loadRunecraftMod().runecraftWorker,
-    quest: () => loadQuestMod().questModule,
-    market: () => loadMarketMod().marketModule,
-    logistics: () => loadLogisticsMod().logisticsWorker,
-    pvp: () => loadPvpMod().pvpModule,
-};
+const FAMILY_MODULE_LOADERS: Readonly<Record<WorkerFamily, () => WorkerModule<any, any, any, any>>> = Object.fromEntries(
+    (Object.keys(UNIFIED_WORKER_IDS) as WorkerFamily[]).map(family => [family, () => resolveRegisteredWorkerModule(family)]),
+) as Record<WorkerFamily, () => WorkerModule<any, any, any, any>>;
 
 const lazyUnifiedModules = {} as Record<WorkerFamily, WorkerModule<any, any, any, any>>;
 for (const family of Object.keys(FAMILY_MODULE_LOADERS) as WorkerFamily[]) {
