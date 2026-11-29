@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795938367061,
+ "at": 1795938384643,
  "jobs": [
   {
    "account": "Balls",
@@ -45,22 +45,6 @@
    "role": "pvp"
   },
   {
-   "account": "abracadickra",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-market.ts ITEM_ID=1595 \"ITEMS=Amulet mould\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy craftingshop2 3000",
-    "scripts/aio-market.ts ORDER_KEY=brain-2357-1-o0-p3459 ITEM_ID=2357 QUANTITY=1 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=3459 EXPECTED_OWNED=0 -- ge-buy",
-    "scripts/aio-skiller.ts RECIPE=unstrung_ruby_amulet TARGET=1 BATCH=13 CAP=1500 RETURN_TICKS=100 RESERVE=0 DEMAND_ID=goal:supply_chain:ready:1679 BATCH_UNITS=1 STALL_TICKS=280 -- crafting jewellery-trip"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:ready:1679",
-   "role": "auto"
-  },
-  {
    "account": "sporranbulge",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -73,7 +57,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "36"
+    "BATCH_UNITS": "39"
    },
    "enabled": true,
    "repeat": false,
@@ -105,31 +89,6 @@
    ]
   },
   {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magic_guild",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "57",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "57"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:560",
-   "role": "auto"
-  },
-  {
    "account": "bigchopper",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -142,7 +101,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "36"
+    "BATCH_UNITS": "39"
    },
    "enabled": true,
    "repeat": false,
@@ -165,7 +124,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "36"
+    "BATCH_UNITS": "39"
    },
    "enabled": true,
    "repeat": false,
@@ -176,28 +135,47 @@
    ]
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-market.ts",
+   "account": "fingerblastr",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
+    "thieving",
+    "knights"
    ],
    "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "3",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "3"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "1294"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:560",
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "ardougne-knights"
+   ]
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magic_guild_elemental",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "163",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "163"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:562",
    "role": "auto"
   },
   {
@@ -239,6 +217,31 @@
    ]
   },
   {
+   "account": "abracadickra",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magicshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "163",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "163"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:562",
+   "role": "auto"
+  },
+  {
    "account": "woodenstaff",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -253,21 +256,6 @@
    "repeat": false,
    "goal": "campaign:fullblooded:item:556",
    "role": "auto"
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/aio-fighter.ts DEMAND_ID=goal:supply_chain:231 BATCH_UNITS=130 BANK_PACK=1 -- druid"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:231",
-   "role": "army"
   },
   {
    "account": "unsheathed",
@@ -292,27 +280,25 @@
    "role": "army"
   },
   {
-   "account": "deeppockets",
+   "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "smithing",
-    "smelt",
-    "1000",
-    "bronze"
+    "crafting",
+    "inventory",
+    "brew:unf_avantoe_potion"
    ],
    "env": {
-    "BAR_TYPE": "bronze",
-    "MAX_MAKE": "12",
-    "ORE_RESERVE": "0",
-    "TRAIN_SKILL": "Smithing",
-    "TARGET_LEVEL": "15",
-    "TARGET_COUNT": "12",
-    "CAP": "1000",
-    "STALL_TICKS": "280"
+    "MAX_MAKE": "2",
+    "CAP": "1200",
+    "MEMBERS": "1",
+    "DEMAND_ID": "campaign:haggis:item:103",
+    "BATCH_UNITS": "2",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "169"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
+   "goal": "campaign:haggis:item:103",
    "role": "army"
   }
  ],
@@ -345,8 +331,7 @@
   "pocketrocket",
   "quickhandjob",
   "sporrandip",
-  "woodpecker",
-  "yewfirst"
+  "woodpecker"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
