@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795922191423-1",
+ "account": "hocuspokeus",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 99,
+ "claim": "56d7f34f-9c25-41fd-b98e-51d220bf2861",
+ "count": 0,
+ "ok": false,
+ "at": 1795922511426,
+ "detail": "trade claimed"
+}
