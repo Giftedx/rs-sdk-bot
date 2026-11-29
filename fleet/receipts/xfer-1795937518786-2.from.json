@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937518786-2",
+ "account": "bigpackage",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Fire rune",
+ "requested": 491,
+ "claim": "964a64b9-8dc5-47cb-b6c7-4aecfd2573d0",
+ "count": 0,
+ "ok": false,
+ "at": 1795937855897,
+ "detail": "trade claimed"
+}

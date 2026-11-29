@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1795937889373-3",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "moneyshot",
+  "to": "billionaire",
+  "item": "Rune pickaxe",
+  "count": 1,
+  "itemId": 1275,
+  "start": 1795937889373,
+  "end": 1795938789373,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
