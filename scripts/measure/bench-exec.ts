@@ -4,13 +4,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
-import { releaseFiles } from '../../packages/core/src/worker-release/closure';
-import { codeFile, kind, posix, repoPath, ts, type ReleaseMemo } from '../../packages/core/src/worker-release/paths';
-import { workerEntries } from '../../packages/core/src/worker-release/revision';
+import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
 import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset, type SaveConfig } from '../../packages/practice/src/presets';
 import { proveInProcess } from '../../packages/practice/src/prove';
@@ -22,6 +21,21 @@ const require = createRequire(import.meta.url);
 const lazy = <T>(id: string): T => require(id) as T;
 
 const root = resolve(import.meta.dir, '..', '..');
+
+// Path helpers kept local: the worker-release facade (core-wide-b-structure.test.ts) exports no path internals.
+const codeFile = /\.(?:ts|tsx|js|mjs|cjs)$/;
+const SKIPPED_DIRS = new Set(['node_modules', '.git', '.practice']);
+const posix = (p: string) => p.replaceAll('\\', '/');
+function repoPath(base: string, abs: string): string | undefined {
+  const p = posix(relative(resolve(base), abs));
+  return !p || p === '..' || p.startsWith('../') || /^[a-zA-Z]:/.test(p) || p.split('/').some(s => SKIPPED_DIRS.has(s)) ? undefined : p;
+}
+function kind(base: string, p: string): 'file' | 'dir' | undefined {
+  try { const s = statSync(join(base, p)); return s.isFile() ? 'file' : s.isDirectory() ? 'dir' : undefined; } catch { return undefined; }
+}
+// The TypeScript parser loads on first use only.
+let tsLoaded: typeof TS | undefined;
+const tsLib = (): typeof TS => (tsLoaded ??= lazy<typeof TS>('typescript'));
 
 export const FORWARDED_HASH_ENV_KEYS = [
   'SIM_BUSY_MS',
@@ -77,7 +91,7 @@ function practiceScriptClosure(entryRel: string): string[] {
     if (seen.has(cur) || !existsSync(cur)) continue;
     seen.add(cur);
     const text = readFileSync(cur, 'utf8');
-    const info = ts.preProcessFile(text, true, true);
+    const info = tsLib().preProcessFile(text, true, true);
     for (const imp of info.importedFiles) {
       if (!imp.fileName.startsWith('.')) continue;
       const base = resolve(dirname(cur), imp.fileName);

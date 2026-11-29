@@ -1046,7 +1046,12 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                 stopReason = 'stock-wait';
                 break;
             }
-            if (!blindWaits && waiting.waitTicks > 5 && s.sdk.getState()?.shop?.isOpen) {
+            // A targeted item listed on the shelf (even at 0) restocks there: keep the shop open and wake on the restock
+            // tick. With no targeted item listed, a long wait closes the shop modal and waits blind.
+            const openShop = s.sdk.getState()?.shop;
+            const watchable = planTargets.length > 0
+                && (openShop?.shopItems ?? []).some(i => conf.items.some(t => t.re.test(i.name)));
+            if (!blindWaits && !watchable && waiting.waitTicks > 5 && openShop?.isOpen) {
                 if (typeof s.bot.closeShop === 'function') await s.bot.closeShop();
                 else if (typeof s.bot.closeInterface === 'function') await s.bot.closeInterface();
                 else await s.direct?.({ type: 'closeShop', reason: 'shop restock wait' });

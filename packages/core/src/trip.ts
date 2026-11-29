@@ -44,20 +44,21 @@ export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: rea
     return out;
 }
 
-// The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback).
+// The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback). Only open banks count: a record
+// whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or item that
+// these callers do not check, and a walk there fails or wastes a route search.
 let bankRecordsCache: Array<Tile & { site?: string }> | undefined;
 let banks: Tile[] | undefined;
+type BankRecordRow = Tile & { site?: string; requires?: unknown };
+const openBank = (b: BankRecordRow) => !Array.isArray(b.requires) || b.requires.some(r => Array.isArray(r) && r.length === 0);
 export function knownBankRecords(): Array<Tile & { site?: string }> {
     if (bankRecordsCache) return bankRecordsCache;
     const dedicated = join(repoRoot, 'knowledge', 'banks.json');
     if (existsSync(dedicated)) {
         const parsed = JSON.parse(readFileSync(dedicated, 'utf8')) as unknown;
-        if (Array.isArray(parsed)) return bankRecordsCache = parsed as Array<Tile & { site?: string }>;
-        if (parsed && typeof parsed === 'object') {
-            const inner = (parsed as { banks?: unknown }).banks ?? parsed;
-            if (Array.isArray(inner)) return bankRecordsCache = inner as Array<Tile & { site?: string }>;
-            if (inner && typeof inner === 'object') return bankRecordsCache = Object.values(inner as Record<string, Tile & { site?: string }>);
-        }
+        const inner = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? (parsed as { banks?: unknown }).banks ?? parsed : undefined;
+        const rows = Array.isArray(inner) ? inner as BankRecordRow[] : inner && typeof inner === 'object' ? Object.values(inner as Record<string, BankRecordRow>) : undefined;
+        if (rows) return bankRecordsCache = rows.filter(openBank);
     }
     return bankRecordsCache = Object.values((JSON.parse(readFileSync(join(repoRoot, 'packages', 'planner', 'src', 'haggis-travel.json'), 'utf8')) as { banks: Record<string, Tile & { site?: string }> }).banks);
 }

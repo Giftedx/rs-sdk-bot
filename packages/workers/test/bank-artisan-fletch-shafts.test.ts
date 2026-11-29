@@ -62,7 +62,8 @@ test('a start away from a bank walks to the nearest bank first; a failed walk is
  // Live: "START 3289 3294 0" (Al Kharid mine) then SHAFT_BANK {"stop":"input-insufficient","failure":"Error: shafts bank unavailable"}.
  const failed=fixture('ok',25,{x:3289,z:3294});const asked:any[]=[];try{
   const r=await runShafts(failed.s,{cap:1000,maximum:25,reserve:0,travel:async to=>{asked.push(to);return{ok:false,detail:'test route end'};}});
-  expect(asked).toEqual([{x:3254,z:3420,level:0}]);expect(r.ok).toBe(false);expect(r.stop).toBe("refused");expect(r.failure).toContain("shafts walk to the bank at 3254,3420 failed");
+  // knownBanks() holds the open banks of knowledge/banks.json: the Duel Arena bank is the nearest to the mine.
+  expect(asked).toEqual([{x:3381,z:3268,level:0}]);expect(r.ok).toBe(false);expect(r.stop).toBe("refused");expect(r.failure).toContain("shafts walk to the bank at 3381,3268 failed");
  }finally{failed.close();}
  let stopped=false;const halted=fixture('ok',25,{x:3289,z:3294});try{
   const r=await runShafts(halted.s,{cap:1000,maximum:25,reserve:0,stop:()=>stopped,travel:async()=>{stopped=true;return{ok:false,detail:'aborted'};}});

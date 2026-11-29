@@ -15,7 +15,8 @@ test('bank candidates include a permitted spell landing before maze-bound nearby
  const entry={x:2525,z:3162,level:0},actor:Account={skills:{attack:99,strength:99,defence:99,hitpoints:99,ranged:99,prayer:99,magic:99,agility:1},
   coins:82904,varps:{treequest:0},items:['coins','lawrune','airrune','waterrune'],counts:{coins:82904,lawrune:1,airrune:4,waterrune:2}};
  expect(nearestBanks(entry,actor,loadTravel())[0]).toMatchObject({x:2947,z:3368,level:0});
- expect(nearestBanks(entry)[0]).toMatchObject({x:2655,z:3283,level:0});
+ // Without an actor the nearest open bank of knowledge/banks.json is Castle Wars.
+ expect(nearestBanks(entry)[0]).toMatchObject({x:2443,z:3083,level:0});
  for(const unavailable of [
   {...actor,skills:{...actor.skills,magic:1}},
   {...actor,counts:{...actor.counts,lawrune:0}},
