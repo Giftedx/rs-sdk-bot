@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795921669756-1",
+ "account": "mmsmk1232",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Uncut emerald",
+ "requested": 17,
+ "claim": "d4bc7125-e3e9-400e-8aee-06947298f389",
+ "count": 0,
+ "ok": false,
+ "at": 1795922105375,
+ "detail": "trade claimed"
+}

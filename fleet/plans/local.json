@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795921718693,
+ "at": 1795922158991,
  "jobs": [
   {
    "account": "Balls",
@@ -45,122 +45,22 @@
    "role": "pvp"
   },
   {
+   "account": "quickhandjob",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=74 PRODUCT_TARGET=74 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=74 CAP=1000 DEMAND_ID=goal:supply_chain:1601 BATCH_UNITS=74 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-diamond"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:1601",
+   "role": "army"
+  },
+  {
    "account": "bowbeforeme",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "woodenstaff",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "auto"
-  },
-  {
-   "account": "bigchopper",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "items",
-    "enchant:strung_diamond_amulet",
-    "-",
-    "2",
-    "1200"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1731",
-    "BATCH_UNITS": "2",
-    "STALL_TICKS": "224"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1731",
-   "role": "army"
-  },
-  {
-   "account": "masterbaiter",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "items",
-    "enchant:sapphire_ring",
-    "-",
-    "2",
-    "1200"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:2550",
-    "BATCH_UNITS": "2",
-    "STALL_TICKS": "224"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:2550",
-   "role": "army"
-  },
-  {
-   "account": "mmsmk1232",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "herblore",
-    "potions"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Herblore",
-    "TARGET_LEVEL": "70",
-    "TARGET_COUNT": "64",
-    "CAP": "1000",
-    "STALL_TICKS": "200"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:267",
-   "role": "army"
-  },
-  {
-   "account": "hocuspokeus",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "woodcutting",
@@ -172,7 +72,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "58"
+    "BATCH_UNITS": "31"
    },
    "enabled": true,
    "repeat": false,
@@ -183,100 +83,42 @@
    ]
   },
   {
-   "account": "deeppockets",
-   "script": "scripts/aio-quester.ts",
+   "account": "oreelse",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "sweep",
-    "fluffs"
+    "mining",
+    "essence"
    ],
    "env": {
-    "DEMAND_ID": "goal:quest_board:fluffs",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "campaign:haggis:item:1436",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:quest_board:fluffs",
-   "role": "army"
-  },
-  {
-   "account": "fishandchips",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1000 TARGET_COUNT=82 PRODUCT_TARGET=101 MAX_COOKED=82 SHARK_COUNT=82 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=101 MAX_MAKE=101 CAP=1500 STALL_TICKS=255 -- cooking food"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "auto"
-  },
-  {
-   "account": "shaftsinker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=2 PRODUCT_TARGET=250 BANK_PACK=1 -- giant",
-    "scripts/aio-skiller.ts TRAIN_SKILL=Magic TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:shaftsinker BATCH_UNITS=250 STALL_TICKS=280 -- magic alch-train 90 3000"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:shaftsinker",
-   "role": "auto"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/ranged-train.ts",
-   "args": [],
-   "env": {
-    "TRAIN_SKILL": "Ranged",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:mmtha0205",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:mmtha0205",
-   "role": "army"
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "giant"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:564",
-    "BATCH_UNITS": "1207",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:564",
+   "goal": "campaign:haggis:item:1436",
    "role": "army",
    "resources": [
-    "hill-giants"
+    "essence-mine"
    ]
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/chain.ts",
+   "account": "woodpecker",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/aio-fighter.ts CAP=1970 TARGET_COUNT=197 PRODUCT_TARGET=206 BANK_PACK=1 -- giant",
-    "scripts/aio-market.ts ITEM_ID=554 \"ITEMS=Fire rune\" MAX_ITEMS=1028 STOCK_TARGET=1030 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy magicshop 3000",
-    "scripts/aio-skiller.ts TRAIN_SKILL=Magic TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:spitroaster BATCH_UNITS=206 STALL_TICKS=280 -- magic alch-train 90 3000"
+    "mining",
+    "essence"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "campaign:haggis:item:1436",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
+   "goal": "campaign:haggis:item:1436",
+   "role": "army",
+   "resources": [
+    "essence-mine"
+   ]
   }
  ],
  "army": [
@@ -295,18 +137,19 @@
   "billionaire",
   "dipstick",
   "fatstack",
+  "fingerblastr",
   "fingersmith",
+  "hocuspokeus",
   "kiltlifter",
   "knightrider",
   "mineyourbiz",
+  "mmtha0205",
   "mmthv2350",
   "moneyshot",
-  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
   "pocketrocket",
-  "quickhandjob",
   "sausagefest",
   "sporrandip",
   "yewfirst"
