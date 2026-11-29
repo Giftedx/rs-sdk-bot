@@ -8,7 +8,7 @@ import { ALL_BOARDS } from '../world';
 
 // ---------- swarm controller (scripts/swarm.ts) ----------
 type SwarmJob = { account: string; script: string; role: string; goal: string; enabled: boolean; repeat: boolean; note: string; state: string; since: number | null };
-type Swarm = { at: number; freeGB: number; running: number; externalRunning?: number; pendingStartup?: number; pendingReserveGB?: number; minFreeGB?: number; maxBots: number; jobs: SwarmJob[] };
+type Swarm = { at: number; freeGB: number; running: number; externalRunning?: number; pendingStartup?: number; pendingStarts?: number; pendingReserveGB?: number; minFreeGB?: number; maxBots: number; jobs: SwarmJob[] };
 const swarm = () => cached<Swarm | null>(FILES.swarm, t => JSON.parse(t) as Swarm, null);
 
 // ---------- owner request queue (research/owner-requests.md) ----------

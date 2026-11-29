@@ -277,3 +277,13 @@ test('swarm pendingStarts / pendingReserveGB format without float drift, and loo
         rmSync(base, { recursive: true, force: true });
     }
 });
+
+test('coordination field from dashboard /api/state drives brain and side-paused output when brain alias is absent', () => {
+    const baseState = state();
+    const { brain, ...withoutBrain } = baseState;
+    const s: DashState = { ...withoutBrain, coordination: brain };
+    const text = nowLines(s, local(), NOW).join('\n');
+    expect(text).toContain('stop    no stop-swarm; side paused');
+    expect(text).toContain('brain   chains 2, goals 5, defects 1; state 10 min old (not fresh)');
+    expect(text).toContain('  chain Balls (quest_board, quest_cooks_assistant)');
+});

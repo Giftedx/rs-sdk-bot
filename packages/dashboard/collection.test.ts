@@ -17,7 +17,7 @@ test('completed cow trips expose observed travel and spare pack capacity without
     expect(productionReview({...b,result:'ok mode=draynor-oak banked=25',ledger:{}})).toEqual([]);
     expect(productionReview({...b,result:'ok mode=fire-access phase=reclaim'})).toEqual([]);
 });
-import { collectionState, operationState, isLoopback, effectiveJob, productionGoal, boundedOperation, capacityState, hostStopNativeProof, HOST_STOP_SOURCE } from './collection';
+import { collectionState, operationState, isLoopback, effectiveJob, productionGoal, boundedOperation, capacityState, swarmSummaryView, hostStopNativeProof, HOST_STOP_SOURCE } from './collection';
 test('normal failure counters do not mark productive workers blocked',()=>{
  expect(operationState({at:1000,phase:'t=2000 banked=25000 fails=40 picks=563',result:''},1001)).toBe('observed');
  expect(operationState({at:1000,phase:'Error: cannot reach bank',result:''},1001)).toBe('blocked');
@@ -197,4 +197,43 @@ test('grouped swarm assignments reach each account without undefined identities'
  expect(rows.map(r=>r.account)).toEqual(['Worker','Courier','Solo','Other']);expect(rows[0].script).toBe('scripts/order.ts');
  expect(capacityState({at:1000,jobs:[{accounts:['Worker','Courier'],enabled:true,state:'waiting: maxBots'}]},12,2000).queued).toBe(2);
  expect(accountJobRows(null)).toEqual([]);
+});
+
+test('swarmSummaryView forwards pendingStarts alongside pendingReserveGB and pendingStartup', () => {
+    expect(swarmSummaryView(null)).toBeNull();
+    expect(swarmSummaryView({
+        at: 1000,
+        freeGB: 10.2,
+        running: 7,
+        externalRunning: 1,
+        pendingStartup: 0.3,
+        pendingStarts: 2,
+        pendingReserveGB: 0.55,
+        minFreeGB: 4,
+        maxBots: 29,
+        jobs: [{}, {}, {}],
+    })).toEqual({
+        at: 1000,
+        freeGB: 10.2,
+        running: 7,
+        externalRunning: 1,
+        pendingStartup: 0.3,
+        pendingStarts: 2,
+        pendingReserveGB: 0.55,
+        minFreeGB: 4,
+        maxBots: 29,
+        jobs: 3,
+    });
+    expect(swarmSummaryView({ at: 1000, freeGB: 8, running: 0, maxBots: 10, jobs: [] })).toEqual({
+        at: 1000,
+        freeGB: 8,
+        running: 0,
+        externalRunning: null,
+        pendingStartup: null,
+        pendingStarts: null,
+        pendingReserveGB: null,
+        minFreeGB: null,
+        maxBots: 10,
+        jobs: 0,
+    });
 });

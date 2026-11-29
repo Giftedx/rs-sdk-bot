@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal } from '../../collection';
+import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal, swarmSummaryView } from '../../collection';
 import { coordinationView } from '../../coordination';
 import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, scoreboardView } from '../../fleet-view';
 import { flowView } from '../../flow';
@@ -356,7 +356,7 @@ function buildState() {
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
         results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name),nativeProof:resultProof(r,proofs) })), scripts: scripts(proofs), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(), mainPlan: haggisPlan(),
         capacity: capacityState(sw,sys.freeGB,now),
-        swarm: sw ? { at: sw.at, freeGB: sw.freeGB, running: sw.running, externalRunning: sw.externalRunning ?? null, pendingStartup: sw.pendingStartup ?? null, pendingReserveGB: sw.pendingReserveGB ?? null, minFreeGB: sw.minFreeGB ?? null, maxBots: sw.maxBots, jobs: sw.jobs.length } : null,
+        swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
         viewerTimings: viewerTimings.slice(0, 20),
         race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,

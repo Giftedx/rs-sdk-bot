@@ -28,6 +28,7 @@ export type DashState={
     swarm?:{at:number;running:number;maxBots:number;pendingStartup:number;pendingStarts?:number;pendingReserveGB?:number;jobs:number}|null;
     sys?:{cpu:number}|null;
     brain?:{available:boolean;at:number|null;fresh?:boolean;paused?:boolean;activeChains?:number;goals?:number;defects?:number;infraOpen?:boolean;chains?:BrainChain[]}|null;
+    coordination?:DashState['brain'];
     bots?:Bot[];
     alerts?:{name:string;kind:string;practice:boolean}[];
     tickHealth?:{
@@ -118,7 +119,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
     const procs=local.procs;
     add('heavy',()=>procs===null?'heavy   not known: the process scan failed. Do not start a heavy job on this line.'
         :'heavy   '+HEAVY.map(h=>`${h} ${procs.filter(p=>p.scripts.includes(h)).length}`).join(', '));
-    add('stop',()=>'stop    '+(local.stops.length?local.stops.map(s=>`${s.file}: "${s.text}"`).join('; '):'no stop-swarm')+(state?.brain?.paused?'; side paused':''));
+    add('stop',()=>'stop    '+(local.stops.length?local.stops.map(s=>`${s.file}: "${s.text}"`).join('; '):'no stop-swarm')+((state?.coordination??state?.brain)?.paused?'; side paused':''));
     add('logins',()=>{
         if(local.logins===undefined)return null;
         if(local.logins===null)return 'logins  not known: the status rows could not be read, so every live login fails "release peer state unknown"';
@@ -160,7 +161,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
             return jobs.length?'jobs    '+tally(jobs,['running']):null;
         });
         add('brain',()=>{
-            const b=state.brain;
+            const b=state.coordination??state.brain;
             if(!b?.available||b.at==null)return 'brain   no state';
             const lines=[`brain   chains ${b.activeChains??0}, goals ${b.goals??0}, defects ${b.defects??0}${b.infraOpen?', infra OPEN':''}; state ${age(now-b.at)} old${b.fresh===false?' (not fresh)':''}`];
             const chains=Array.isArray(b.chains)?b.chains:[];
