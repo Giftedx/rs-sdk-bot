@@ -1172,7 +1172,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const rows=respawnRows();if(!rows.length)return '';const t=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
     return `<div class="xp-box"><div class="xp-head"><span>Respawns</span><span class="xp-muted">around the 3D view</span></div>${rows.map(r=>{const p=r.left!=null&&r.total?Math.round(100*(1-r.left/r.total)):0;return `<div class="xp-meta respawn-row"><span><i class="respawn-pie" style="--p:${p}"></i>${E(r.name)} <i class="xp-muted">${r.x}, ${r.z}</i></span><span>${r.left!=null?t(r.left):r.range?t(r.range[0])+'–'+t(r.range[1]):'depleted'}</span></div>`;}).join('')}</div>`;
   }
-  setInterval(()=>{if(selectedPlugin==='world'&&depletedNow.list.length&&body.dataset.plugin==='world')refreshWorld();if(depletedNow.list.length)overlaySync();},1000);
+  setInterval(()=>{if(document.hidden)return;if(selectedPlugin==='world'&&depletedNow.list.length&&body.dataset.plugin==='world')refreshWorld();if(depletedNow.list.length)overlaySync();},1000);
   // Party (RuneLite's Party panel) for the PK team: one card per playing account in the Wilderness or with a PK goal,
   // with hitpoints, prayer, run energy, food left (pack items that heal, from item-stats.json), the Wilderness level and
   // how many players can attack it. A card is red while someone can attack it or its hitpoints are below 40%.
@@ -1182,7 +1182,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const sk=n=>x.skills?.find(s=>s.name===n),pr=sk('Prayer'),hp=recordedHp(x),current=currentHp(x),food=(x.inventory||[]).filter(i=>i&&/\bheals\b/i.test(itemStats[i.name]||'')).reduce((n,i)=>n+(i.count||1),0);
     const w=wildLevel(x.pos),p=w?pvpState(x):null,threats=p?.threats.length??0,multi=!!p?.multi,outOfFood=w>0&&x.inventoryObserved!==false&&!food,low=current?current.now/current.max<0.4:false;
     const bar=(now,max,cls)=>`<div class="party-bar ${cls}"><i style="width:${max?Math.max(0,Math.min(100,Math.round(100*now/max))):0}%"></i><span>${now??'?'} / ${max??'?'}</span></div>`;
-    return `<button class="party-card${threats||low||outOfFood?' party-alert':''}" data-world-follow="${E(x.name)}" title="Watch ${E(safeName(x.name))}"><div class="xp-head"><span>${E(safeName(x.name))}</span><span class="xp-muted">combat ${x.combat??'?'}${w?' · wildy '+w+(multi?' · multi':''):''}</span></div>${bar(hp?.now,hp?.max,'party-hp')}${hp&&!current?'<small class="xp-muted">Hitpoints'+E(healthNote(x))+'</small>':''}${bar(pr?.currentLevel??pr?.level,pr?.level,'party-prayer')}<div class="xp-meta"><span>Run <b>${x.runEnergy??'?'}%</b></span><span class="${outOfFood?'xp-bad':''}">Food <b>${food}</b></span><span class="${threats?'xp-bad':''}">${threats} can attack</span></div></button>`;
+    return `<button class="party-card${threats||low||outOfFood?' party-alert':''}" data-world-follow="${E(x.name)}" title="Watch ${E(safeName(x.name))}"><div class="xp-head"><span>${E(safeName(x.name))}</span><span class="xp-muted">combat ${x.combat??'?'}${w?' · wildy '+w+(multi?' · multi':''):''}</span></div>${bar(hp?.now,hp?.max,'party-hp')}${hp&&!current?'<small class="xp-muted">Hitpoints'+E(healthNote(x))+'</small>':''}${bar(pr?.currentLevel??pr?.level,pr?.level,'party-prayer')}<div class="xp-meta"><span>Run <b>${x.runEnergy!=null?x.runEnergy+'%':'—'}</b></span><span class="${outOfFood?'xp-bad':''}">Food <b>${food}</b></span><span class="${threats?'xp-bad':''}">${threats} can attack</span></div></button>`;
   }
   function partyBox(){const m=partyMembers();return m.length?`<div class="xp-box"><div class="xp-head"><span>Party</span><span class="xp-muted">${m.length} PK account${m.length===1?'':'s'}</span></div><div class="party-grid">${m.map(partyCard).join('')}</div></div>`:'';}
   function worldPanel(){
@@ -1212,7 +1212,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const resolve=wo.resolveTarget||(typeof window!=='undefined'&&window.atlasWildOverlay?.resolveTarget);
     const routes=(S?.bots||[]).filter(x=>!x.practice&&!x.reserved&&x.inWorld&&(x.live||x.pos)).map(x=>{const p=x.live||x.pos,t=resolve?.(x);return t&&(t.x!==p.x||t.z!==p.z)?`<div class="xp-meta"><span>${E(typeof safeName==='function'?safeName(x.name):x.name)}</span><span>→ ${E(t.label)} (${t.x}, ${t.z})</span></div>`:'';}).filter(Boolean).join('');
     if(!bandsHtml&&!hotspotsHtml&&!routes)return '';
-    return `<div class="xp-box"><div class="xp-head" title="Rev 289 Wilderness danger cutoffs (Lvl 20 standard tele, Lvl 30 glory, Lvl 31+ blocked) and PvP/resource hotspots."><span>Wilderness hotspots &amp; bands</span><span class="xp-muted">click to pan 2D</span></div>${bandsHtml}${hotspotsHtml}${routes}</div>`;
+    return `<div class="xp-box"><div class="xp-head" title="Rev 289 Wilderness danger cutoffs (Lvl 20 standard tele, Lvl 30 glory, Lvl 31+ blocked) and PvP/resource hotspots."><span>Wilderness hotspots &amp; bands</span><span class="xp-muted">click to pan</span></div>${bandsHtml}${hotspotsHtml}${routes}</div>`;
   }
   // The public file has no wilderness list. The roster (the live world feed while it is fresh) holds the same players,
   // so the list comes from it, by the rule of world-view.ts wildernessView.
@@ -1317,7 +1317,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const canAttack=(a,b)=>{const w=Math.min(wildLevel(a.pos),wildLevel(b.pos));return w>=1&&Number.isFinite(a.combat)&&Number.isFinite(b.combat)&&Math.abs(a.combat-b.combat)<=w;};
   const inMulti=p=>{if(!p||typeof multiLines==='undefined'||!multiLines?.length)return false;const pl=p.level||0,px=p.x,pz=p.z;let n=0;for(let i=0;i<multiLines.length;i++){const e=multiLines[i];if(e[4]===pl&&e[0]===e[2]&&e[0]>px&&pz>=e[1]&&pz<e[3])n++;}return (n&1)===1;};
   function pvpState(b){
-    if(!b?.inWorld||!b.pos)return null;
+    const memo=typeof pvpMemo!=='undefined'?pvpMemo:null;
+    if(memo&&b&&memo.has(b))return memo.get(b);
+    if(!b?.inWorld||!b.pos){if(memo&&b)memo.set(b,null);return null;}
     const gearKnown=Array.isArray(b.equipment)&&b.equipmentObserved!==false,packKnown=Array.isArray(b.inventory),unobserved=[!gearKnown?'equipment':'',!packKnown?'inventory':''].filter(Boolean).join(' and ');
     const carried=[];let unpriced=0,risk=0;
     const scanCarried=list=>{if(!list)return;for(let i=0;i<list.length;i++){const it=list[i];if(!it||!(it.count>0)||!it.name)continue;const p=price(it);if(!p)unpriced++;const val=p?.value??0;risk+=val*it.count;carried.push({it,val});}};
@@ -1343,7 +1345,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       if(canAttack({pos:b.pos,combat:b.combat},p))threats.push(p);
     }
     threats.sort((x,y)=>x.dist-y.dist);
-    return {wild:wildLevel(b.pos),multi:inMulti(b.pos),risk,kept,keptValue,lost:incomplete?null:Math.max(0,risk-keptValue),unpriced,unobserved,incomplete,threats};
+    const result={wild:wildLevel(b.pos),multi:inMulti(b.pos),risk,kept,keptValue,lost:incomplete?null:Math.max(0,risk-keptValue),unpriced,unobserved,incomplete,threats};
+    if(memo&&b)memo.set(b,result);
+    return result;
   }
   // NPC aggression timer (RuneLite's NPC Aggression Timer, with the server's rule, Player.ts zonesAfk): a player who stays
   // in two 21 x 21 areas for 1,000 ticks is no longer hunted. A step out of both areas makes a new area at the player
@@ -2045,7 +2049,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function orbSprite(id){
     let a=orbArt[id];if(a)return a;a=orbArt[id]={full:null,empty:null,wait:new Set()};
     const img=new Image();img.onload=()=>{
-      const N=34,sheet=()=>{const c=document.createElement('canvas');c.width=c.height=N;return c;},full=sheet(),empty=sheet(),fg=full.getContext('2d');fg.drawImage(img,0,0);
+      const N=34,sheet=()=>{const c=document.createElement('canvas');c.width=c.height=N;return c;},full=sheet(),empty=sheet(),fg=full.getContext('2d',{willReadFrequently:true});fg.drawImage(img,0,0);
       const d=fg.getImageData(0,0,N,N),p=d.data,ring=new Set([STONE.edge,STONE.light,STONE.mid].map(h=>parseInt(h.slice(1),16))),rgb=i=>p[i*4]<<16|p[i*4+1]<<8|p[i*4+2];
       const ball=i=>p[i*4+3]>0&&!ring.has(rgb(i))&&Math.hypot(i%N-16.5,(i/N|0)-16.5)<14.5,outline=i=>Math.max(p[i*4],p[i*4+1],p[i*4+2])<3;
       const open=new Uint8Array(N*N),todo=[];for(let i=0;i<N*N;i++)if(ball(i)&&[i-1,i+1,i-N,i+N].some(j=>!ball(j)))todo.push(i);
@@ -2078,7 +2082,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // from the hole edges reaches before it meets the outline (luma under 40), with the outline round it; the wall
   // outside that goes clear. The compass gets the stone ring of the orbs, because the wall held its socket.
   {
-    const box=hud.querySelector('.game-minimap'),c=box.querySelector('canvas.minimap-frame'),g=c.getContext('2d'),W=249,H=168,N=W*H,art=['back.png','mapback.png'].map(n=>{const i=new Image();i.src=asset(n);return i;});
+    const box=hud.querySelector('.game-minimap'),c=box.querySelector('canvas.minimap-frame'),g=c.getContext('2d',{willReadFrequently:true}),W=249,H=168,N=W*H,art=['back.png','mapback.png'].map(n=>{const i=new Image();i.src=asset(n);return i;});
     const paint=()=>{if(!art.every(i=>i.complete&&i.naturalWidth))return;g.clearRect(0,0,W,H);g.drawImage(art[0],516,0,W,H,0,0,W,H);g.drawImage(art[1],34,4);
       const d=g.getImageData(0,0,W,H),p=d.data,hole=new Uint8Array(N),dark=new Uint8Array(N);
       for(let i=0;i<N;i++){const r=p[i*4],gr=p[i*4+1],b=p[i*4+2];if(r===255&&!gr&&b===255)hole[i]=1;else if(Math.floor((r*30+gr*59+b*11)/100)<40)dark[i]=1;}
@@ -2195,11 +2199,14 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   }
   // The Follow in 3D panel reads the followed player's lookup from /api/player when the panel opens, then again after a minute.
   // The state carries no lookups. Hosted, the shim answers from the roster alone, so the rank and worn lines stay empty there.
-  const followLookups=new Map();
+  const followLookups=new Map(),FOLLOW_LOOKUP_MAX=64;
   function followLookup(name){
     const key=name.toLowerCase(),hit=followLookups.get(key),now=Date.now();
+    if(hit){followLookups.delete(key);followLookups.set(key,hit);}
     if(hit&&(hit.pending||now-hit.at<60000))return hit.data;
-    const entry={at:now,pending:true,data:hit?.data??null};followLookups.set(key,entry);
+    const entry={at:now,pending:true,data:hit?.data??null};
+    while(followLookups.size>=FOLLOW_LOOKUP_MAX)followLookups.delete(followLookups.keys().next().value);
+    followLookups.set(key,entry);
     fetch('/api/player?name='+encodeURIComponent(name)).then(r=>r.ok?r.json():null).then(j=>{if(j&&!j.error)entry.data=j;}).catch(()=>{}).finally(()=>{entry.pending=false;entry.at=Date.now();if(window.atlasFollowOther===name)overlay();});
     return entry.data;
   }
@@ -2351,13 +2358,20 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   }
   // The hosted page's stale bar already reports old data, and the 3D view keeps its own live world feed.
   function screens(){const loading=hud.querySelector('#game-loading'),lost=hud.querySelector('#game-lost'),live=typeof mode!=='undefined'&&mode==='3d'&&typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&VIEWER.feed===true&&typeof window!=='undefined'&&window.atlasLiveRoster?.();if(loading&&S)loading.hidden=true;if(lost)lost.hidden=!(S&&!live&&!document.documentElement.classList.contains('fleet-stale')&&(typeof connected!=='undefined'&&!connected||typeof lastReceived!=='undefined'&&Date.now()-lastReceived>10000));}
-  setInterval(screens,2000);
-  setInterval(()=>{const b=typeof account==='function'?account():null;if(S&&b?.inWorld&&b.uptime){overlay();infoboxes();}},1000);
+  let pvpMemo=null;
+  const runHudTick=()=>{const b=typeof account==='function'?account():null;if(!S||!b?.inWorld||!b.uptime)return;pvpMemo=new WeakMap();try{overlay();infoboxes();}finally{pvpMemo=null;}};
+  setInterval(()=>{if(!document.hidden)screens();},2000);
+  setInterval(()=>{if(!document.hidden)runHudTick();},1000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden||!S)return;screens();runHudTick();if(depletedNow.list.length){if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();overlaySync();}});
   // Map squares (map-squares/<mx>_<mz>.png, 4 px a tile): loaded as the view needs them, drawn when ready.
-  const squares=new Map(),squareRetryAt=new Map();
+  const squares=new Map(),squareRetryAt=new Map(),SQUARE_CACHE_MAX=128,SQUARE_RETRY_MAX=256;
   window.atlasSquare=(mx,mz)=>{
     const key=mx+'_'+mz;if(Date.now()<(squareRetryAt.get(key)||0))return null;let img=squares.get(key);
-    if(!img){img=new Image();img.onload=()=>{squareRetryAt.delete(key);if(typeof drawMap==='function')drawMap();if(typeof minimapSoon==='function')minimapSoon();else minimap();};img.onerror=()=>{squares.delete(key);squareRetryAt.set(key,Date.now()+(mz>57?600000:30000));/* North of the surface export most missing files mean no map data, so those retry rarely. */};img.src='/map-squares/'+key+'.png';squares.set(key,img);}
+    if(img){squares.delete(key);squares.set(key,img);}
+    else{
+      while(squares.size>=SQUARE_CACHE_MAX)squares.delete(squares.keys().next().value);
+      img=new Image();img.onload=()=>{squareRetryAt.delete(key);if(typeof drawMap==='function')drawMap();if(typeof minimapSoon==='function')minimapSoon();else minimap();};img.onerror=()=>{squares.delete(key);while(squareRetryAt.size>=SQUARE_RETRY_MAX)squareRetryAt.delete(squareRetryAt.keys().next().value);squareRetryAt.set(key,Date.now()+(mz>57?600000:30000));/* North of the surface export most missing files mean no map data, so those retry rarely. */};img.src='/map-squares/'+key+'.png';squares.set(key,img);
+    }
     return img.complete&&img.naturalWidth?img:null;
   };
   // The 2D camera, the game's view: it follows the watched account at FOLLOW_PX a tile and flies to a new target;
@@ -2444,12 +2458,31 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function linkChanged(){linkRead=false;restoreLinkedPlugin();if(S)render();}
   window.addEventListener?.('hashchange',linkChanged);
   let questAccount=null;
-  function refresh(){if(!S)return;followLinkedAccount();wallSync();writeLink();
+  function syncOrbs(orbBox,orbs,b,healthCurrent){
+    if(!orbBox)return;
+    const ids=orbs.map(o=>o[0]).join(',');
+    if(orbBox._ids!==ids){
+      orbBox._ids=ids;
+      orbBox.innerHTML=orbs.map(([id])=>`<div class="game-orb orb-${id}"><canvas class="orb-art" width="60" height="34" data-orb="${id}" data-frac=""></canvas><span class="orb-num"></span></div>`).join('');
+    }
+    const now=Date.now();
+    for(let i=0;i<orbs.length;i++){
+      const [id,label,value,max]=orbs[i],row=orbBox.children[i];if(!row)continue;
+      const c=row.firstElementChild,num=row.lastElementChild;
+      const title=`${label}: ${Math.floor(value)} / ${max}${id==='hp'?healthNote(b)+(typeof regenHpText==='function'?regenHpText(b,now):''):''}${id==='prayer'&&typeof prayerText==='function'?prayerText(b):''}`;
+      if(row.title!==title)row.title=title;
+      const text=String(Math.floor(value));if(num.textContent!==text)num.textContent=text;
+      const color=id==='hp'&&!healthCurrent?'#b8b8b8':orbColour(value,max);if(num.style.color!==color)num.style.color=color;
+      const frac=String(value!=null&&max?Math.max(0,Math.min(1,value/max)):0);
+      if(c.dataset.frac!==frac){c.dataset.frac=frac;drawOrb(c);}
+    }
+  }
+  function refresh(){if(!S)return;pvpMemo=new WeakMap();try{followLinkedAccount();wallSync();writeLink();
     const b=account(),name=b?.name??null;
     if(name!==questAccount){questAccount=name;questDetail=null;}
     app.classList.toggle('public-view',!window.atlasOperator());if(body.firstElementChild?.hasAttribute('data-snapshot-loading'))renderSnapshotPlugin(selectedPlugin);syncNotifyControls();$('#client-more').hidden=!window.atlasOperator();hud.querySelector('.game-bank')?.refreshObservation?.();camUpdate();screens();minimap();xpDrops(b);overlay();chatFeed();idleNotifier(b);levelUps();deaths();moments();if(selectedPlugin==='xp')refreshXp();if(selectedPlugin==='gear'&&body.dataset.plugin==='gear'){const ga=body.querySelector('.gear-advisor');if(ga)put(ga,gearAdvisorInner());}if(selectedPlugin==='boards'&&body.dataset.plugin==='boards'){const head=body.querySelector('.progress-head');if(head)put(head,boardSummary()+progressPanel());const rw=body.querySelector('.rivals-wrap');if(rw&&!rw.contains(document.activeElement))put(rw,rivalsPanel());refreshHiscoreAccount();}const data=body.querySelector('.info-data');if(data)put(data,infoData());if(selectedPlugin==='ge')refreshGe();if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();infoboxes();pvpHud();titleDiag();focusPaint();warmPlaces();respawnSync();trackTrails();overlaySync();lootShots();welcomeCard();setText($('#chat-name'),(b?safeName(b.name):'Spectator')+':');
     const health=recordedHp(b),healthCurrent=currentHp(b);
-    const orbBox=hud.querySelector('.game-orbs'),orbHtml=!b?'':[['hp','Hitpoints',health?.now,health?.max],['prayer','Prayer',level('Prayer')?.currentLevel,level('Prayer')?.level],['run','Run energy',b.runEnergy,100]].filter(o=>o[2]!=null).map(([id,label,value,max])=>`<div class="game-orb orb-${id}" title="${label}: ${Math.floor(value)} / ${max}${id==='hp'?healthNote(b)+(typeof regenHpText==='function'?regenHpText(b,Date.now()):''):''}${id==='prayer'&&typeof prayerText==='function'?E(prayerText(b)):''}"><canvas class="orb-art" width="60" height="34" data-orb="${id}" data-frac="${value!=null&&max?Math.max(0,Math.min(1,value/max)):0}"></canvas><span class="orb-num" style="color:${id==='hp'&&!healthCurrent?'#b8b8b8':orbColour(value,max)}">${Math.floor(value)}</span></div>`).join('');if(orbBox._h!==orbHtml){orbBox._h=orbHtml;orbBox.innerHTML=orbHtml;orbBox.querySelectorAll('canvas').forEach(drawOrb);}if(!(selectedTab==='settings'&&$('#game-panel').contains(document.activeElement)))gamePanel();}
+    const orbBox=hud.querySelector('.game-orbs'),orbRows=!b?[]:[['hp','Hitpoints',health?.now,health?.max],['prayer','Prayer',level('Prayer')?.currentLevel,level('Prayer')?.level],['run','Run energy',b.runEnergy,100]].filter(o=>o[2]!=null),orbHtml=orbRows.map(([id,label,value,max])=>`<div class="game-orb orb-${id}" title="${label}: ${Math.floor(value)} / ${max}${id==='hp'?healthNote(b)+(typeof regenHpText==='function'?regenHpText(b,Date.now()):''):''}${id==='prayer'&&typeof prayerText==='function'?E(prayerText(b)):''}"><canvas class="orb-art" width="60" height="34" data-orb="${id}" data-frac="${value!=null&&max?Math.max(0,Math.min(1,value/max)):0}"></canvas><span class="orb-num" style="color:${id==='hp'&&!healthCurrent?'#b8b8b8':orbColour(value,max)}">${Math.floor(value)}</span></div>`).join('');if(orbBox._h!==orbHtml){orbBox._h=orbHtml;syncOrbs(orbBox,orbRows,b,healthCurrent);}if(!(selectedTab==='settings'&&$('#game-panel').contains(document.activeElement)))gamePanel();}finally{pvpMemo=null;}}
   const previousRender=render;render=function(){previousRender();refresh();};
   const previousDrawMap=drawMap;drawMap=function(){previousDrawMap();minimapSoon();};
   const previousPick=pick;pick=function(name){if(name)linkRead=true;wallEnd(false);if(!touring)tourSet(false);const from=focusTarget(),b=S?.bots?.find(b=>b.name===name);previousPick(name);cam.user=false;if(mode==='2d'&&window.atlasFreeCamera&&b?.pos)window.atlasCamera.goto(b.pos.x,b.pos.z);focusMoved(from,name);refresh();};
@@ -2627,6 +2660,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       layout:wallPrefs.layout,back:'grid',main,focus:main,ordered:wallPrefs.order.length>0,ratio:wallPrefs.ratio,locked:new Set(wallPrefs.locked),shares:{grid:wallSharesOf(wallPrefs.shares.grid),columns:wallSharesOf(wallPrefs.shares.columns)},strip:wallPrefs.strip,custom:false,rects:null,move:null,moving:false,seen:new Set(),offline:new Set(),hover:null,click:null};
     clearInterval(tourTimer);tourTimer=null;focusRowsHtml='';flightTo=null;focus.classList.remove('flying');focusNote.classList.remove('flying');
     window.atlasOpponentClear?.();
+    if(hud.classList.contains('worldmap-open')){hud.classList.remove('worldmap-open');wallPost({atlasCloseWorldMap:true});}
     // The layout goes first, so the views open in it.
     wallPost({multiChrome:false});
     wallPost({multiLayout:{mode:wall.layout,main,gap:WALL_GAP,...(wall.ratio!==WALL_RATIO?{ratio:wall.ratio}:{}),...wallSizes(wall.layout),color:WALL_GAP_COLOUR,animate:!wallStill()}});
@@ -3001,7 +3035,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       if(t.dot.className!=='wall-dot '+state)t.dot.className='wall-dot '+state;
       const label=safeName(name);if(t.name.textContent!==label)t.name.textContent=label;
       if(t.note.textContent!==note)t.note.textContent=note;
-      const num=place<=9?String(place):'';if(t.num.textContent!==num)t.num.textContent=num;
+      const num=String(place);if(t.num.textContent!==num){t.num.textContent=num;t.num.title=place<=9?'Shortcut key '+place:'Tile '+place;}
     });
     // The grip lies on the gap between the main view and the stack: to the right of the main view, or under it.
     const m=wall.layout==='main'&&wall.names.length>1?wall.rects?.[wall.names.indexOf(wall.main)]:null,other=m&&wall.rects.find(r=>r!==m);
@@ -3107,7 +3141,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const gr=e.target.closest('[data-ge-src]');if(gr){geOpen=geOpen===gr.dataset.geSrc?null:gr.dataset.geSrc;geOpenName=gr.dataset.geName||'';refreshGe();return;}},true);
   body.addEventListener('click',e=>{const mk=e.target.closest('[data-mark-here],[data-mark-del],[data-mark-go],[data-mark-clear],[data-finder-pick],[data-finder-player],[data-finder-clear],[data-finder-go],[data-wild-go]');if(mk){const d=mk.dataset,b=account(),p=b?.live||b?.pos;
       if('markHere' in d){if(p)toggleMark(p.x,p.z,p.level||0);}else if('markDel' in d){marks.splice(Number(d.markDel),1);saveMarks();marksChanged();}else if('markClear' in d){marks=[];saveMarks();marksChanged();}
-      else if('markGo' in d||'finderGo' in d||'wildGo' in d){const [x,z]='markGo' in d?[marks[Number(d.markGo)]?.x,marks[Number(d.markGo)]?.z]:(d.finderGo||d.wildGo).split(',').map(Number);if(Number.isInteger(x)&&Number.isInteger(z)){if(typeof mode!=='undefined'&&mode==='3d')toast('Switch to 2D map to pan to '+x+', '+z+'.');else window.atlasCamera.goto(x,z);}}
+      else if('markGo' in d||'finderGo' in d||'wildGo' in d){const [x,z,lvl]='markGo' in d?[marks[Number(d.markGo)]?.x,marks[Number(d.markGo)]?.z,marks[Number(d.markGo)]?.level]:(d.finderGo||d.wildGo).split(',').map(Number);if(Number.isInteger(x)&&Number.isInteger(z)){if(typeof mode!=='undefined'&&mode==='3d'){if(typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&$('#rsw')?.contentWindow){wallEnd(false);window.atlasFreeCamera=true;window.atlasFollowOther=null;window.atlasDestination={x,z};const target={x,z};if(Number.isInteger(lvl)&&lvl>=0&&lvl<=3)target.level=lvl;$('#rsw').contentWindow.postMessage({panTo:target},VIEWER.origin||location.origin);window.atlasSyncRoofs?.();focusPaint();writeLink();overlay();toast('Camera panned to '+x+', '+z+'.');}else toast('The 3D view is not ready; switch to 2D map to pan to '+x+', '+z+'.');}else window.atlasCamera.goto(x,z);}}
       else if('finderPlayer' in d){finderPlayer=d.finderPlayer.toLowerCase();finderPick=null;sourcePin=null;finderResults('pick');overlaySync(true);minimap();}else if('finderPick' in d){finderPick=d.finderPick;finderSafe='finderSafe' in d;finderPlayer=null;sourcePin=null;finderResults('pick');overlaySync(true);minimap();}else if('finderClear' in d){finderPick=null;finderPlayer=null;finderResults('clear');overlaySync(true);minimap();}
       return;}
     const sh=e.target.closest('[data-shot]');if(sh){const s=shots.find(x=>x.id===sh.dataset.shot);if(s)openShot(s,sh);return;}const lk=e.target.closest('[data-lookup]');if(lk){lookup(lk.dataset.lookup);return;}const fw=e.target.closest('[data-world-follow]');if(fw){const name=fw.dataset.worldFollow,ours=S.bots.find(b=>b.name.toLowerCase()===name.toLowerCase()&&!b.practice),from=focusTarget();if(ours)pick(ours.name);else if(window.atlasFollow3d?.(name))focusMoved(from,name);else toast('The 3D view is not ready, so the camera cannot watch a player.');return;}if(e.target.closest('[data-ge-all]')){geAll=!geAll;geLimit=80;refreshGe();return;}const hm=e.target.closest('[data-hs-mode]');if(hm){hiscoresMode=hm.dataset.hsMode;hiscores();return;}if(e.target.closest('[data-xp-reset]')){const store=xpStore(),b=account(),key=b?.name||sel,tickMs=(typeof S!=='undefined'&&S?.world?.tickMs)||400,entry=b&&window.atlasXp?.archiveSession?.(store,b,Date.now(),{tickMs});if(entry)store.__history=window.atlasXp.recordSessionHistory?.(store.__history,safeName(b.name),entry);delete store[key];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-clear-history]')){const store=xpStore(),b=account();if(store.__history&&b)delete store.__history[safeName(b.name)];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-pause]')){const store=xpStore(),b=account(),base=b&&store[b.name];if(base){if(base.paused){const gap=Date.now()-base.paused.at;base.at+=gap;for(const k of b.skills||[])if(typeof k.xp==='number'&&base.paused.xp[k.name]!=null)base.xp[k.name]=(base.xp[k.name]??base.paused.xp[k.name])+(k.xp-base.paused.xp[k.name]);delete base.paused;}else base.paused={at:Date.now(),xp:Object.fromEntries((b.skills||[]).map(k=>[k.name,k.xp]))};saveXpStore(store);}refreshXp();}const hm2=e.target.closest('[data-xp-hide-maxed]');if(hm2){xpHideMaxed=hm2.checked;refreshXp();}if(e.target.closest('[data-calc-close]')){const skill=calcSkill;calcSkill=null;calcTarget=null;refreshXp(false,skill);return;}const cs=e.target.closest('[data-calc-skill]');if(cs&&!e.target.closest('input')){calcSkill=cs.dataset.calcSkill===calcSkill?null:cs.dataset.calcSkill;calcTarget=null;refreshXp();return;}const xs=e.target.closest('[data-xp-sort]');if(xs){xpSort=xs.dataset.xpSort;refreshXp();return;}const f=e.target.closest('[data-xp-focus]');if(f){pick(f.dataset.xpFocus);showPlugin('xp');}});

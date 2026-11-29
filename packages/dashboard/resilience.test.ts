@@ -132,14 +132,16 @@ test('a fresh live roster overrules the published snapshot, and a stale one does
  const state={world:{players:9},worldPlayers:9,roster:[],bots:[
   {name:'Gone',operation:'observed',inWorld:true,fresh:true,pos:{x:1,z:1,level:0}},
   {name:'Back',operation:'offline',inWorld:false,fresh:false},
+  {name:'Returned',operation:'ended',inWorld:false,fresh:false},
   {name:'Failed',operation:'failed',inWorld:false},
   {name:'Practice',operation:'observed',practice:true,inWorld:true}]};
- const live={at:1000,players:[['back',3200,3200,0,50],['Stranger',1,2,0,3]]};
+ const live={at:1000,players:[['back',3200,3200,0,50],['returned',3210,3210,0,60],['Stranger',1,2,0,3]]};
  const out=withLiveRoster(state,live,2000),by=(n:string)=>out.bots.find((b:any)=>b.name===n);
  expect(by('Gone')).toMatchObject({inWorld:false,fresh:false,operation:'offline',live:null,pos:{x:1,z:1,level:0}});
  expect(by('Back')).toMatchObject({inWorld:true,operation:'observed',pos:{x:3200,z:3200,level:0}});
+ expect(by('Returned')).toMatchObject({inWorld:true,operation:'observed',pos:{x:3210,z:3210,level:0}});
  expect(by('Failed').operation).toBe('failed');expect(by('Practice').inWorld).toBe(true);
- expect(out.worldPlayers).toBe(2);expect(out.world.players).toBe(2);expect(out.roster).toBe(live.players);
+ expect(out.worldPlayers).toBe(3);expect(out.world.players).toBe(3);expect(out.roster).toBe(live.players);
  expect(state.bots[0]!.inWorld).toBe(true);
  expect(withLiveRoster(state,live,31001)).toBe(state);expect(withLiveRoster(state,null,2000)).toBe(state);
 });

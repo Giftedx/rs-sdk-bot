@@ -289,7 +289,7 @@ function procGroups(procs){const g=new Map();for(const p of procs||[]){const k=S
 async function loadMap(){if(MAPI||loadMap.busy||!S.map?.ready)return;loadMap.busy=true;try{const response=await fetch('/api/map');if(!response.ok)return;const buf=new Uint8Array(await response.arrayBuffer()),m=S.map;if(buf.length!==m.w*m.h)return;const c=document.createElement('canvas');c.width=m.w;c.height=m.h;const g=c.getContext('2d'),img=g.createImageData(m.w,m.h);
   const col=[[6,6,5],[38,40,26],[14,30,44],[60,56,40]];for(let i=0;i<buf.length;i++){const px=i%m.w,pz=Math.floor(i/m.w),o=((m.h-1-pz)*m.w+px)*4,[r,gg,bb]=col[buf[i]]||col[0];img.data[o]=r;img.data[o+1]=gg;img.data[o+2]=bb;img.data[o+3]=255}g.putImageData(img,0,0);MAPI=c;drawMap();const art=new Image();art.onload=()=>{MAPI=art;window.atlasMapPx=art.width/(m.w*m.scale);drawMap()};art.src='/worldmap.png'}catch{}finally{loadMap.busy=false}}
 function mapWorld(){const selected=S.bots.find(b=>b.name===sel),practice=!!selected?.practice;return {practice,bots:S.bots.filter(b=>practice?b.practice&&b.server===selected.server:!b.practice),roster:practice?[]:S.roster||[]};}
-function drawMap(){if(mode!=='2d'||!S)return;const c=$('#map'),w=c.clientWidth,h=c.clientHeight;if(!w)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d'),m=S.map||{x0:2368,z0:2880,w:560,h:416,scale:2};
+function drawMap(){if(mode!=='2d'||!S)return;if(!MAPI&&typeof loadMap==='function')loadMap();const c=$('#map'),w=c.clientWidth,h=c.clientHeight;if(!w)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d'),m=S.map||{x0:2368,z0:2880,w:560,h:416,scale:2};
   // The 2D camera (client-shell.js atlasCam: centre tile and pixels a tile) replaces the fit when it is set.
   const fit=Math.min(w/(m.w*m.scale),h/(m.h*m.scale)),cam=window.atlasCam,sc=cam?.ppt||fit,ox=cam?w/2-(cam.cx-m.x0)*sc:(w-m.w*m.scale*sc)/2,oy=cam?h/2-(m.h*m.scale-(cam.cz-m.z0))*sc:(h-m.h*m.scale*sc)/2,X=x=>ox+(x-m.x0)*sc,Z=z=>oy+(m.h*m.scale-(z-m.z0))*sc;window.atlasFitPpt=fit;
   g.fillStyle='#050504';g.fillRect(0,0,w,h);if(MAPI){g.imageSmoothingEnabled=!!window.atlasMapPx;g.drawImage(MAPI,ox,oy,m.w*m.scale*sc,m.h*m.scale*sc)}
@@ -433,7 +433,9 @@ window.atlasRoofsOff=()=>{try{return localStorage.getItem(ROOF_KEY)!=='0';}catch
 window.atlasSetRoofsOff=off=>{try{localStorage.setItem(ROOF_KEY,off?'1':'0');}catch{/* private window */}syncRoofs();};
 function viewerMaxLevel(){if(!window.atlasRoofsOff()||window.atlasFreeCamera)return 3;const name=String(window.atlasFollowOther||sel||'').toLowerCase(),row=(S?.roster||[]).find(r=>String(r?.[0]).toLowerCase()===name),b=(S?.bots||[]).find(x=>x.name.toLowerCase()===name),level=row?.[3]??b?.live?.level??b?.pos?.level;return Number.isInteger(level)&&level>=0&&level<=3?level:3;}
 function syncRoofs(){if(mode!=='3d'||VIEWER.state!=='ready'||window.atlasWallOn?.())return;const level=viewerMaxLevel();if(level===sentMaxLevel)return;sentMaxLevel=level;$('#rsw').contentWindow?.postMessage({maxLevel:level},VIEWER.origin);}
-setInterval(syncRoofs,1000);
+window.atlasSyncRoofs=syncRoofs;
+if(typeof setInterval==='function')setInterval(()=>{if(typeof document==='undefined'||!document.hidden)syncRoofs();},1000);
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRoofs();});
 
 function chainHud(){const el=$('#chain'),c=S.chain;if(!c){el.style.display='none';return}el.style.display='';
   const node=(n,fresh,cap,main,sub,tt)=>n?`<div class="cn${fresh?'':' cnoff'}" data-pick="${E(n)}" title="${E(tt)}"><span class="cap">${cap}</span><b>${main}</b><span class="dm ell">${E(n)}${sub?' · '+sub:''}</span></div>`:'';
@@ -526,7 +528,7 @@ window.atlasFollow3d=(name,allowLoading=false)=>{const frame=$('#rsw').contentWi
 function choose(v){view=v;detailPage=0;render();}
 function render(){if(!S)return;lastRenderAt=Date.now();S.bots??=[];if(!window.atlasFreeCamera&&!picked&&!S.bots.some(b=>b.name===sel&&b.operation==='observed'))sel=liveBots().find(b=>b.operation==='observed')?.name||(S.bots.some(b=>b.name===sel)?sel:null);
  $('#pause').textContent=S.objectives?.paused?'Ⅱ GAME WORK PAUSED':S.objectives?.available?'PLAN ACTIVE':'PLAN UNKNOWN';
- capacityView();goalCards();roster();inspect();boardGrid();syncWorld();loadMap();drawMap();
+ capacityView();goalCards();roster();inspect();boardGrid();syncWorld();if(mode==='2d')loadMap();drawMap();
  allocationView();
  const gain=latestGain(S.bots,S.now),gainEl=$('#latest-gain');gainEl.hidden=!gain;
  if(gain){const skill=gain.result.match(/trainSkill=(Attack|Strength|Defence)(?: |$)/)[1];gainEl.textContent=safeName(gain.name)+' · '+skill+' '+gain.counters.startLevel+'→'+gain.counters.finalLevel;gainEl.title='Completed batch: +'+nf(gain.counters.selectedXp)+' XP · '+age(gain.at)+' ago; click for evidence';gainEl.dataset.account=gain.name;}
@@ -559,7 +561,7 @@ function withLiveRoster(j,live,now){
     const p=seen.get(String(b.name).toLowerCase());
     if(!p)return b.inWorld||b.operation==='observed'?{...b,inWorld:false,fresh:false,live:null,liveAt:now,operation:b.operation==='observed'?'offline':b.operation}:{...b,liveAt:now};
     const pos={x:p[1],z:p[2],level:p[3]};
-    return {...b,inWorld:true,pos,live:{name:b.name,...pos,combat:p[4],seen:now},lastSeen:now,liveAt:now,operation:['offline','unobserved'].includes(b.operation)?'observed':b.operation};
+    return {...b,inWorld:true,pos,live:{name:b.name,...pos,combat:p[4],seen:now},lastSeen:now,liveAt:now,operation:b.reserved?b.operation:'observed'};
   });
   return {...j,bots,roster:live.players,worldPlayers:live.players.length,world:{...j.world,players:live.players.length,connected:true}};
 }

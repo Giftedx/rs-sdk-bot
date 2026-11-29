@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal } from '../../collection';
@@ -12,10 +12,9 @@ import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } fro
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
-import { ownerOfIn } from '../../../core/src/fleet-snapshots';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
-import { cached, compactItemsCatalog, dashboardDir, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
+import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
@@ -71,7 +70,7 @@ function buildState() {
     // File/proof reads can span a newer controller publication. Compare those
     // observations with the time after the reads, not the build's old start time.
     const now = Date.now();
-    const snapshots=snapshotFiles(),side=process.env.FLEET_SIDE??'local',ownerOf=ownerOfIn(FILES.fleet);
+    const snapshots=snapshotFiles(),side=process.env.FLEET_SIDE??'local',ownerOf=cachedOwnerOf(FILES.fleet);
     const st=dashboardStatuses(localStatuses,snapshots,ownerOf,side,now);
     const statusByName=new Map([...st.values()].map(s=>[s.name.toLowerCase(),s]));
     const names = localDisplayNames([...liveAccounts(), ...st.keys(), ...accountJobs.map(j => j.account)],snapshots,ownerOf,side,now);
@@ -197,7 +196,8 @@ function buildState() {
     const v = vault(bots, now);
     const cargoDir = join(practice, 'cargo');
     const cargo = every(10_000, cargoDir, () => existsSync(cargoDir) ? readdirSync(cargoDir).filter(f => f.endsWith('.json') && !f.startsWith('request-')).flatMap(f => {
-        try { return [JSON.parse(readFileSync(join(cargoDir, f), 'utf8'))]; } catch { return []; }
+        const doc = cached<any>(join(cargoDir, f), JSON.parse, null);
+        return doc ? [doc] : [];
     }) : []);
     const collection = collectionState(bots, [...new Set([...liveAccounts(), ...remoteNames()])], cargo, readVaultLog(), now);
     if (!vaultTrend.length || now - vaultTrend[vaultTrend.length - 1]!.at > 60_000) { vaultTrend.push({ at: now, value: Math.round(v.value), coins: v.coins }); if (vaultTrend.length > 240) vaultTrend.shift(); }

@@ -1,10 +1,11 @@
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { loadContentTable } from '../appearance';
 import { folderScan } from '../folder-scan';
 import { scanJsonlTail, tailJsonlFile } from '../jsonl-tail';
 import { type PriceIdentity } from '../item-prices';
-import { canonicalSnapshots, ownerOfIn } from '../../core/src/fleet-snapshots';
+import { SIDE_NAME } from '../../core/src/fleet';
+import { canonicalSnapshots, type OwnerOf } from '../../core/src/fleet-snapshots';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { resolveFleetDataDir, simStatusDir, statusReadDirs } from '../../core/src/practice-paths';
 import { buildMapBytesFromCollision, readCachedMapBytes, writeMapCacheFile } from './build-map';
@@ -163,30 +164,125 @@ export function startMapBuild() {
 }
 
 // The bots folder holds thousands of practice bot dirs, so track only live accounts in memory and let the watcher pick up new dirs.
-const accountScan = folderScan(botsDir, { cycle: 120, listMs: 120_000 }), accountLive = new Set<string>();
-let accountsCache = { at: 0, names: [] as string[] };
-export function liveAccounts(): string[] {
-    if (Date.now() - accountsCache.at < 30_000) return accountsCache.names;
-    const { check, gone } = accountScan();
-    for (const n of gone) accountLive.delete(n);
-    for (const n of check) {
-        if (n === '_template') continue;
+// Seed known directories from a local cache file so restarts read bot.env only for live accounts and new dirs.
+export function createLiveAccountsScanner(opts: {
+    botsDir: string;
+    cacheFile?: string;
+    readOnly?: boolean;
+    ttlMs?: number;
+    cycle?: number;
+    listMs?: number;
+    now?: () => number;
+}) {
+    const nowFn = opts.now ?? Date.now;
+    const ttlMs = opts.ttlMs ?? 30_000;
+    const scan = folderScan(opts.botsDir, { cycle: opts.cycle ?? 120, listMs: opts.listMs ?? 120_000, now: nowFn });
+    const live = new Set<string>();
+    const known = new Set<string>();
+    let seeded = false;
+    let cache = { at: -Infinity, names: [] as string[] };
+    let lastSavedSig = '';
+
+    const loadSeed = () => {
+        seeded = true;
+        if (!opts.cacheFile || !existsSync(opts.cacheFile)) return null;
         try {
-            if (/SERVER=rs-sdk-demo/.test(readFileSync(join(botsDir, n, 'bot.env'), 'utf8'))) accountLive.add(n);
-            else accountLive.delete(n);
+            const raw = JSON.parse(readFileSync(opts.cacheFile, 'utf8'));
+            if (raw?.version !== 1 || raw?.botsDir !== opts.botsDir || !Array.isArray(raw.live) || !Array.isArray(raw.known)) return null;
+            return {
+                live: new Set<string>(raw.live.filter((n: unknown): n is string => typeof n === 'string')),
+                known: new Set<string>(raw.known.filter((n: unknown): n is string => typeof n === 'string')),
+            };
         } catch {
-            if (existsSync(join(botsDir, n))) accountScan.retry(n); else accountLive.delete(n);
+            return null;
         }
+    };
+
+    const saveSeed = () => {
+        if (opts.readOnly || !opts.cacheFile) return;
+        const liveArr = [...live].sort();
+        const sig = `${known.size}:${liveArr.join(',')}`;
+        if (sig === lastSavedSig) return;
+        lastSavedSig = sig;
+        try {
+            mkdirSync(dirname(opts.cacheFile), { recursive: true });
+            const tmp = `${opts.cacheFile}.tmp`;
+            writeFileSync(tmp, JSON.stringify({ version: 1, botsDir: opts.botsDir, live: liveArr, known: [...known] }));
+            renameSync(tmp, opts.cacheFile);
+        } catch { /* cache is optional */ }
+    };
+
+    const read = (): string[] => {
+        const now = nowFn();
+        if (now - cache.at < ttlMs) return cache.names;
+        const { check, gone } = scan();
+        for (const n of gone) { live.delete(n); known.delete(n); }
+
+        let toCheck = check;
+        if (!seeded) {
+            const seed = loadSeed();
+            if (seed) {
+                const present = new Set(check);
+                toCheck = [];
+                for (const n of check) {
+                    if (n === '_template') continue;
+                    if (seed.live.has(n) || !seed.known.has(n)) toCheck.push(n);
+                    else known.add(n);
+                }
+                for (const n of seed.live) if (!present.has(n)) live.delete(n);
+            }
+        }
+
+        for (const n of toCheck) {
+            if (n === '_template') continue;
+            try {
+                if (/SERVER=rs-sdk-demo/.test(readFileSync(join(opts.botsDir, n, 'bot.env'), 'utf8'))) live.add(n);
+                else live.delete(n);
+                known.add(n);
+            } catch {
+                if (existsSync(join(opts.botsDir, n))) scan.retry(n);
+                else { live.delete(n); known.delete(n); }
+            }
+        }
+        const names = [...live].sort();
+        cache = { at: now, names };
+        saveSeed();
+        if (toCheck.length > 500) Bun.gc(true);
+        return names;
+    };
+    read.close = () => scan.close();
+    return read;
+}
+
+const liveAccountsScanner = createLiveAccountsScanner({
+    botsDir,
+    cacheFile: join(practice, 'dashboard-live-accounts.json'),
+    readOnly: process.env.DASH_READ_ONLY === '1',
+});
+export function liveAccounts(): string[] {
+    return liveAccountsScanner();
+}
+
+const EMPTY_OWNER: OwnerOf = () => undefined;
+function parseOwners(text: string): OwnerOf {
+    const raw = JSON.parse(text) as { accounts?: Record<string, { side?: string; server?: string }> };
+    const out = new Map<string, string>();
+    for (const [name, o] of Object.entries(raw.accounts ?? {})) {
+        if (!/^[A-Za-z0-9]{1,12}$/.test(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') {
+            throw Error(`fleet owners: bad entry ${name}`);
+        }
+        out.set(name.toLowerCase(), o.side);
     }
-    accountsCache = { at: Date.now(), names: [...accountLive].sort() };
-    if (check.length > 500) Bun.gc(true);
-    return accountsCache.names;
+    return name => out.get(name.toLowerCase());
+}
+export function cachedOwnerOf(fleetDir = FILES.fleet): OwnerOf {
+    return cached<OwnerOf>(join(fleetDir, 'owners.json'), parseOwners, EMPTY_OWNER);
 }
 
 // Each side's last fleet-data sync (snapshots) and the cross-side orders not yet done (orders and receipts); a side with no snapshot is not listed.
 export function fleetList(dir: string): any[] { return every(10_000, dir, () => existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).map(f => cached<any>(join(dir, f), JSON.parse, null)) : []); }
 // One row per account: an account that changed side shows once, under the side that owns it (packages/core/src/fleet-snapshots.ts).
-export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES.fleet, 'snapshots')).filter(s => typeof s?.side === 'string'), ownerOfIn(FILES.fleet)); }
+export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES.fleet, 'snapshots')).filter(s => typeof s?.side === 'string'), cachedOwnerOf(FILES.fleet)); }
 // A side's own published names also need ranks and nameplates when this container has no local credentials yet.
 export function remoteNames(): string[] { return snapshotFiles().flatMap(s => (s?.accounts ?? []).map((a: any) => String(a?.name ?? ''))).filter(n => /^[A-Za-z0-9]{1,12}$/.test(n)); }
 
