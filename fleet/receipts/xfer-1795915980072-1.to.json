@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795915980072-1",
+ "account": "oreelse",
+ "partner": "backdoorman",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 9,
+ "claim": "f098b79a-432c-4fa6-8ee1-e9811c395350",
+ "count": 0,
+ "ok": false,
+ "at": 1795916586217,
+ "detail": "trade claimed"
+}
