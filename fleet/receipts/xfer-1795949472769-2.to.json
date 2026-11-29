@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795949472769-2",
+ "account": "spitroaster",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "bdb3c2fb-b01c-4165-af04-c19b861eb97f",
+ "count": 0,
+ "ok": false,
+ "at": 1795949691015,
+ "detail": "trade claimed"
+}
