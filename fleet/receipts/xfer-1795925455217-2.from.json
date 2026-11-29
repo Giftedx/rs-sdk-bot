@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795925455217-2",
+ "account": "pocketrocket",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 14,
+ "claim": "0d0ef9f3-cf73-4c1f-bb85-d488dedc4434",
+ "count": 0,
+ "ok": false,
+ "at": 1795925987933,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 14,
+   "count": 0
+  }
+ ]
+}
