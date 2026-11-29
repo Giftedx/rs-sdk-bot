@@ -6,6 +6,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, goTo, type PathPoint } from '../../../core/src/walk';
 import { boneXp, objId } from '../../../core/src/content-facts';
 import { ferryWalk } from '../logistics/walk';
+import { depositItemsBatchFast, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
 
 const BONE = 526;
@@ -177,8 +178,15 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         if (item) {
             const before = bankCount();
             const amount = held();
-            if (!(await s.bot.depositItem(item, -1)).success || !await waitUntil(s, () => held() === 0 && count(s.bankObservation?.()?.items ?? [], boneId) === before + amount, { timeoutTicks: 10 })) {
-                throw new Error('no prayer progress: bone deposit mismatch');
+            if (hasDirectChannel(s)) {
+                const res = await depositItemsBatchFast(s, [{ id: boneId, amount: -1 }], { timeoutTicks: 10 });
+                if (!res.ok || !await waitUntil(s, () => held() === 0 && count(s.bankObservation?.()?.items ?? [], boneId) === before + amount, { timeoutTicks: 10 })) {
+                    throw new Error('no prayer progress: bone deposit mismatch');
+                }
+            } else {
+                if (!(await s.bot.depositItem(item, -1)).success || !await waitUntil(s, () => held() === 0 && count(s.bankObservation?.()?.items ?? [], boneId) === before + amount, { timeoutTicks: 10 })) {
+                    throw new Error('no prayer progress: bone deposit mismatch');
+                }
             }
         }
         capture();
@@ -221,19 +229,28 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
             const batch = Math.min(planned - buried, 28 - inv().length);
             if (batch < 1) throw new Error('no prayer progress: protected kit leaves no slots');
             const item = state()?.bank.items.find(i => i.id === boneId);
-            if (!item || !(await s.bot.withdrawItem(item, batch, { asNote: false })).success || !await waitUntil(s, () => held() === batch, { timeoutTicks: 8 })) {
-                throw new Error('no prayer progress: bone withdrawal mismatch');
+            if (hasDirectChannel(s)) {
+                const free = Math.max(0, 28 - inv().length);
+                if (!item || !(await withdrawItemsBatchFast(s, [{ id: boneId, amount: batch, name: item.name, fillAllIfFreeSlotsMatch: batch >= free }], { timeoutTicks: 8 })).ok || held() !== batch) {
+                    throw new Error('no prayer progress: bone withdrawal mismatch');
+                }
+            } else {
+                if (!item || !(await s.bot.withdrawItem(item, batch, { asNote: false })).success || !await waitUntil(s, () => held() === batch, { timeoutTicks: 8 })) {
+                    throw new Error('no prayer progress: bone withdrawal mismatch');
+                }
             }
             await close();
             while (held() > 0 && buried < planned && !goalReached() && !over()) {
-                await s.bot.dismissBlockingUI();
+                if (state()?.interface?.isOpen) await s.bot.dismissBlockingUI();
                 if (goalReached() || over()) break;
                 const bone = inv().find(i => i.id === boneId);
                 const option = bone?.optionsWithIndex.find(op => /^bury$/i.test(op.text));
                 if (!bone || option?.opIndex !== 1) throw new Error('no prayer progress: observed Bury1 option missing');
                 const before = held();
                 const beforeXp = xp();
-                const sent = await s.sdk.sendUseItem(bone.slot, option.opIndex);
+                const sent = hasDirectChannel(s)
+                    ? await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' }).then(() => ({ success: true }))
+                    : await s.sdk.sendUseItem(bone.slot, option.opIndex);
                 attempts++;
                 await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
                 const debit = before - held();

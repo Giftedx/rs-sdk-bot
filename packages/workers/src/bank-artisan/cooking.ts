@@ -11,6 +11,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { CONTENT_DIR, itemById, packMap } from './catalog';
+import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { cookingRecipes, DEFAULT_FOOD_TYPE, foodRecipe, foodRule, type CookRecipe, type Heat } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import { geFiremakingOptions, lineTiles, LOGS, runGeFiremaking, type LogKind } from './firemaking';
@@ -185,7 +186,7 @@ export async function runSessionCookingBatch(
                 return true;
             },
             wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-            step: () => waitTicks(s, 1),
+            step: () => Promise.resolve(),
         },
         recipe,
         { maximum, cap, heat, expectedProduct },
@@ -329,6 +330,36 @@ export async function runCookFood(
 
     const bank = async (): Promise<'ok' | 'empty' | 'failed'> => {
         await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2);
+        if (hasDirectChannel(s)) {
+            await dismissDialogs(s, over);
+            const openRes = await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 5 });
+            if (!openRes.ok) {
+                console.log(`WARN openBank failed: ${openRes.message}`);
+                await waitTicks(s, 1);
+                return 'failed';
+            }
+            const depositPat = foodDepositPattern(FOOD_TYPE);
+            const depIds = [...new Set(s.sdk.getInventory().filter(i => depositPat.test(i.name)).map(i => i.id))];
+            if (depIds.length) {
+                await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+            }
+            const loaded = (s.sdk.getState()?.bank?.items?.length ?? 0) > 0
+                || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
+            const rawRow = (s.sdk.getState()?.bank?.items ?? []).find((i: { name: string; count: number }) => rawRe.test(i.name) && i.count > 0);
+            const empty = loaded && !rawRow;
+            const wantWithdraw = Number.isFinite(maximum) ? Math.min(28, Math.max(1, maximum - cookedTotal)) : 28;
+            if (!empty && wantWithdraw > 0 && rawRow) {
+                const free = Math.max(0, 28 - s.sdk.getInventory().length);
+                await withdrawItemsBatchFast(
+                    s,
+                    [{ id: rawRow.id, amount: wantWithdraw, name: rawRe, fillAllIfFreeSlotsMatch: wantWithdraw >= free }],
+                    { stop: over, timeoutTicks: 6 },
+                );
+            }
+            bankTrips++;
+            await s.bot.closeInterface();
+            return empty ? 'empty' : 'ok';
+        }
         const b = await s.bot.openBank();
         if (!b.success) {
             console.log(`WARN openBank failed: ${b.message}`);
@@ -526,21 +557,67 @@ export async function runCookStock(
         if (Math.max(Math.abs(p.worldX - DRAYNOR_COOK_BANK.x), Math.abs(p.worldZ - DRAYNOR_COOK_BANK.z)) > 2) await walk(bankPath);
         const t = s.tick();
         try {
-            const b = await s.bot.openBank();
-            if (!b.success) throw new Error(`bank: ${b.message}`);
-            const rawIds = [...new Set(inv().filter(i => RAW_STOCK_RE.test(i.name)).map(i => i.id))];
-            for (const id of rawIds) {
-                const item = inv().find(i => i.id === id)!;
-                const result = await s.bot.depositItem(item, -1);
-                if (countId(id) > 0) throw new Error(`raw deposit: ${result.message}`);
-            }
-            for (const { item, amount } of depositPlan(inv(), protectedCounts)) {
-                const before = countId(item.id);
-                await s.bot.depositItem(inv().find(i => i.id === item.id)!, amount);
-                const actual = before - countId(item.id);
-                if (FOOD_STOCK_RE.test(item.name)) banked += actual;
-                else burntBanked += actual;
-                if (actual !== amount) throw new Error(`partial product deposit ${item.name}: ${actual}/${amount}`);
+            if (hasDirectChannel(s)) {
+                await dismissDialogs(s, over);
+                const openRes = await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 6 });
+                if (!openRes.ok) throw new Error(`bank: ${openRes.message}`);
+                const rawIds = [...new Set(inv().filter(i => RAW_STOCK_RE.test(i.name)).map(i => i.id))];
+                const plan = depositPlan(inv(), protectedCounts);
+                const planById = new Map(plan.map(p => [p.item.id, p]));
+                const fullIds = [...new Set([
+                    ...rawIds,
+                    ...plan.filter(p => p.amount >= countId(p.item.id)).map(p => p.item.id),
+                ])];
+                const beforeCounts = new Map(fullIds.map(id => [id, countId(id)]));
+                const foodFlag = new Map(fullIds.map(id => [id, inv().some(i => i.id === id && FOOD_STOCK_RE.test(i.name))]));
+                const rawSet = new Set(rawIds);
+                if (fullIds.length) {
+                    const depRes = await depositItemsBatchFast(
+                        s,
+                        fullIds.map(id => ({ id, amount: -1 })),
+                        { stop: over, timeoutTicks: 8 },
+                    );
+                    if (!depRes.ok) throw new Error('cook-stock batch deposit failed');
+                    for (const id of rawIds) {
+                        if (countId(id) > 0) throw new Error('raw deposit incomplete');
+                    }
+                    for (const id of fullIds) {
+                        if (rawSet.has(id)) continue;
+                        const actual = (beforeCounts.get(id) ?? 0) - countId(id);
+                        const pEntry = planById.get(id);
+                        if (foodFlag.get(id)) banked += actual;
+                        else burntBanked += actual;
+                        if (pEntry && actual !== pEntry.amount) {
+                            throw new Error(`partial product deposit ${pEntry.item.name}: ${actual}/${pEntry.amount}`);
+                        }
+                    }
+                }
+                for (const { item, amount } of plan) {
+                    if (fullIds.includes(item.id)) continue;
+                    const before = countId(item.id);
+                    await s.bot.depositItem(inv().find(i => i.id === item.id)!, amount);
+                    const actual = before - countId(item.id);
+                    if (FOOD_STOCK_RE.test(item.name)) banked += actual;
+                    else burntBanked += actual;
+                    if (actual !== amount) throw new Error(`partial product deposit ${item.name}: ${actual}/${amount}`);
+                }
+            } else {
+                const b = await s.bot.openBank();
+                if (!b.success) throw new Error(`bank: ${b.message}`);
+                const rawIds = [...new Set(inv().filter(i => RAW_STOCK_RE.test(i.name)).map(i => i.id))];
+                for (const id of rawIds) {
+                    const item = inv().find(i => i.id === id)!;
+                    const result = await s.bot.depositItem(item, -1);
+                    if (countId(id) > 0) throw new Error(`raw deposit: ${result.message}`);
+                }
+                for (const { item, amount } of depositPlan(inv(), protectedCounts)) {
+                    const before = countId(item.id);
+                    await s.bot.depositItem(inv().find(i => i.id === item.id)!, amount);
+                    const actual = before - countId(item.id);
+                    if (FOOD_STOCK_RE.test(item.name)) banked += actual;
+                    else burntBanked += actual;
+                    if (actual !== amount) throw new Error(`partial product deposit ${item.name}: ${actual}/${amount}`);
+                }
             }
             lastBank = (st()?.bank?.items ?? []).map(i => ({ ...i }));
             trips++;
@@ -559,7 +636,23 @@ export async function runCookStock(
         while (!over() && processed < maximum) {
             const choices = selectRawStock(lastBank, s.sdk.getSkill('Cooking')?.level ?? 1, 28 - inv().length, reserve, maximum - processed);
             if (!choices.length) break;
-            for (const choice of choices) await s.bot.withdrawItem(exactItem(choice.name), choice.amount, { asNote: false });
+            if (hasDirectChannel(s)) {
+                const bankItems = st()?.bank?.items ?? [];
+                const freeSlots = Math.max(0, 28 - inv().length);
+                const reqs = choices
+                    .map(c => {
+                        const row = bankItems.find(i => i.name.toLowerCase() === c.name.toLowerCase());
+                        return row ? { id: row.id, amount: c.amount, name: exactItem(c.name), fillAllIfFreeSlotsMatch: choices.length === 1 && c.amount >= freeSlots } : undefined;
+                    })
+                    .filter((r): r is NonNullable<typeof r> => !!r);
+                if (reqs.length === choices.length) {
+                    await withdrawItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 8 });
+                } else {
+                    for (const choice of choices) await s.bot.withdrawItem(exactItem(choice.name), choice.amount, { asNote: false });
+                }
+            } else {
+                for (const choice of choices) await s.bot.withdrawItem(exactItem(choice.name), choice.amount, { asNote: false });
+            }
             await s.bot.closeBank();
             if (rawCount() === 0) throw new Error('withdraw made no progress');
             await walk(toFire);
@@ -849,8 +942,8 @@ export async function runMixedWine(
         stop: stopped,
     });
     if (!production.ok) return { ...production, good: 0, bad: 0 };
-    const fermentUntil = s.tick() + 22;
-    await waitUntil(s, () => stopped() || s.tick() >= fermentUntil, { timeoutTicks: 22 });
+    const fermentUntil = s.tick() + 20;
+    await waitUntil(s, () => stopped() || s.tick() >= fermentUntil, { timeoutTicks: 20 });
     if (stopped() || s.tick() - start >= cap) {
         return { ...production, ok: false, good: 0, bad: 0, failure: 'wine stopped before fermentation audit' };
     }

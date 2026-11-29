@@ -22,6 +22,7 @@ import {
  skillLevel,
  skillXp,
  waitTicks,
+ waitUntil,
  withSingleSpecialist,
  withSpecialistFleet,
  type SupplyEntry,
@@ -87,16 +88,20 @@ async function restockBonesAtDraynor(
 async function buryAllBones(spec: Session, target: number, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   if (skillLevel(spec, 'Prayer') >= target) return;
-  const bone = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.dragon_bones);
-  if (!bone) return;
-  const st = spec.sdk.getState();
-  const acts: Promise<unknown>[] = [];
-  if (st?.dialog?.isOpen && !st?.trade?.isOpen) {
-   acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
+  const bones = spec.sdk.getInventory().filter(i => i.id === ITEM_IDS.dragon_bones);
+  if (!bones.length) return;
+  const beforeCount = bones.length;
+  // OPHELD1 synchronously clears level-up dialogs via clearPendingAction(); bury_bone.rs2 runs p_delay(0)
+  // so after observing the bury on T+1 we wait 1 tick for p_delay(0) to clear in processPlayers().
+  await spec.direct({ type: 'useInventoryItem', slot: bones[0]!.slot, optionIndex: 1, reason: 'SDK' });
+  await waitUntil(
+   spec,
+   () => spec.sdk.getInventory().filter(i => i.id === ITEM_IDS.dragon_bones).length < beforeCount || spec.tick() >= deadline,
+   { timeoutTicks: 3 },
+  );
+  if (spec.sdk.getInventory().some(i => i.id === ITEM_IDS.dragon_bones) && skillLevel(spec, 'Prayer') < target) {
+   await waitTicks(spec, 1);
   }
-  acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' }));
-  await Promise.all(acts);
-  await waitTicks(spec, 1);
  }
  throw Error('prayer burying exceeded cap');
 }

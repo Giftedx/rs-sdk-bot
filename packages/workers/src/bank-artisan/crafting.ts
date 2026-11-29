@@ -14,6 +14,15 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { CONTENT_DIR, packMap } from './catalog';
+import {
+    burstUseItemOnItem,
+    depositItemsBatchFast,
+    dismissDialogs,
+    ensureFreshBankOpen,
+    hasDirectChannel,
+    USER_EVENT_CAP,
+    withdrawItemsBatchFast,
+} from './burst';
 import { itemMagicRecipe, jewelleryRecipes, type JewelleryRecipe } from './recipes';
 import { runItemMagicBanked } from './magic';
 import { cookingRecipes, runCookingBatch } from './cooking';
@@ -263,6 +272,9 @@ export async function runSpinBowstrings(
         };
         let initialStock: ReturnType<typeof bankSnapshot> | undefined;
         const freshBank = async () => {
+            if (hasDirectChannel(s) && s.sdk.getState()?.bank?.isOpen) {
+                if ((await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) return;
+            }
             if (s.sdk.getState()?.bank.isOpen) {
                 await s.bot.closeBank();
                 if (!await waitUntil(s, () => !s.sdk.getState()?.bank.isOpen, { timeoutTicks: 8 })) throw Error('spinning bank closure unobserved');
@@ -330,20 +342,38 @@ export async function runSpinBowstrings(
             await freshBank();
             initialStock ??= bankSnapshot();
             const note = s.sdk.getInventory().find(i => i.id === 1780);
-            if (note) {
-                const before = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
-                const amount = note.count;
-                await s.bot.depositItem(note, -1);
-                await waitUntil(s, () => over() || !s.sdk.getInventory().some(i => i.id === 1780), { timeoutTicks: 2 });
-                const after = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
-                if (s.sdk.getInventory().some(i => i.id === 1780) || after !== before + amount) throw new Error('noted flax did not become raw bank stock');
-                console.log(`SPIN_NOTES deposited=${amount} rawBank=${after}`);
-            }
-            if (bowstringsCount() > 0) {
-                const before = bowstringsCount();
-                await s.bot.depositItem(/^bow string$/i, -1);
-                await waitUntil(s, () => bowstringsCount() === 0 || over(), { timeoutTicks: 4 });
-                spunTotal += Math.max(0, before - bowstringsCount());
+            const beforeBankFlax = note
+                ? (s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0)
+                : 0;
+            const beforeBowstrings = bowstringsCount();
+            const batchDeposits: { id: number; amount: number }[] = [];
+            if (note) batchDeposits.push({ id: 1780, amount: -1 });
+            if (beforeBowstrings > 0) batchDeposits.push({ id: 1777, amount: -1 });
+            if (!withdraw && s.sdk.getInventory().some(i => i.id === 1779)) batchDeposits.push({ id: 1779, amount: -1 });
+            if (batchDeposits.length && hasDirectChannel(s)) {
+                await depositItemsBatchFast(s, batchDeposits, { stop: over, timeoutTicks: 6 });
+                if (note) {
+                    const after = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
+                    if (s.sdk.getInventory().some(i => i.id === 1780) || after !== beforeBankFlax + note.count) {
+                        throw new Error('noted flax did not become raw bank stock');
+                    }
+                    console.log(`SPIN_NOTES deposited=${note.count} rawBank=${after}`);
+                }
+                if (beforeBowstrings > 0) spunTotal += Math.max(0, beforeBowstrings - bowstringsCount());
+            } else {
+                if (note) {
+                    const amount = note.count;
+                    await s.bot.depositItem(note, -1);
+                    await waitUntil(s, () => over() || !s.sdk.getInventory().some(i => i.id === 1780), { timeoutTicks: 2 });
+                    const after = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
+                    if (s.sdk.getInventory().some(i => i.id === 1780) || after !== beforeBankFlax + amount) throw new Error('noted flax did not become raw bank stock');
+                    console.log(`SPIN_NOTES deposited=${amount} rawBank=${after}`);
+                }
+                if (beforeBowstrings > 0) {
+                    await s.bot.depositItem(/^bow string$/i, -1);
+                    await waitUntil(s, () => bowstringsCount() === 0 || over(), { timeoutTicks: 4 });
+                    spunTotal += Math.max(0, beforeBowstrings - bowstringsCount());
+                }
             }
             if (!cleaning && !over() && s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777)) {
                 await bankCargo(s, [/^bow string$/i], 0, { stopped: over });
@@ -352,15 +382,25 @@ export async function runSpinBowstrings(
                 const rawItem = s.sdk.getInventory().find(i => i.id === 1779);
                 if (rawItem) await depositObserved(s, rawItem);
             }
-            const stock = s.sdk.getState()?.bank?.items.find(i => /^flax$/i.test(i.name))?.count ?? 0;
+            const flaxRow = s.sdk.getState()?.bank?.items.find(i => /^flax$/i.test(i.name));
+            const stock = flaxRow?.count ?? 0;
             const held = s.sdk.getInventory().length;
             const free = 28 - held;
             const take = withdraw ? Math.min(free, MAX_MAKE - made, Math.max(0, stock - RAW_RESERVE)) : 0;
             if (take > 0) {
                 const have0 = flaxCount();
-                const r = await s.bot.withdrawItem(/^flax$/i, take);
-                if (!r.success) throw new Error(`withdraw flax: ${r.message}`);
-                await waitUntil(s, () => flaxCount() >= have0 + take || over(), { timeoutTicks: 4 });
+                if (hasDirectChannel(s) && flaxRow) {
+                    const wRes = await withdrawItemsBatchFast(
+                        s,
+                        [{ id: flaxRow.id, amount: take, name: /^flax$/i, fillAllIfFreeSlotsMatch: take >= free && MAX_MAKE - made >= free && stock - RAW_RESERVE >= free }],
+                        { stop: over, timeoutTicks: 6 },
+                    );
+                    if (!wRes.ok) throw new Error('withdraw flax failed');
+                } else {
+                    const r = await s.bot.withdrawItem(/^flax$/i, take);
+                    if (!r.success) throw new Error(`withdraw flax: ${r.message}`);
+                    await waitUntil(s, () => flaxCount() >= have0 + take || over(), { timeoutTicks: 4 });
+                }
             }
             await s.bot.closeInterface();
             bankTrips++;
@@ -1486,7 +1526,51 @@ export async function runLegacyCraftJewelryCli(
         };
         const SHAPE = (env.SHAPE ?? 'ring').toLowerCase() === 'amulet' ? 'amulet' : 'ring';
         const bank = async () => {
+            await dismissDialogs(s, over);
             await walk(BANK_SPOT.x, BANK_SPOT.z, 2);
+            if (hasDirectChannel(s)) {
+                const openRes = await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 6 });
+                if (!openRes.ok) {
+                    await waitTicksFn(s, 1);
+                    return;
+                }
+                const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
+                if (ACTION === 'cut') {
+                    const cutIds = [...new Set(inv().filter(i => cutRe.test(i.name)).map(i => i.id))];
+                    if (cutIds.length) {
+                        await depositItemsBatchFast(s, cutIds.map(id => ({ id, amount: -1 })), { stop: over });
+                    }
+                    const reqs: { id: number; amount: number; name?: RegExp; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+                    if (!findItem(/^chisel$/i)) {
+                        const chiselRow = bankItems().find(i => /^chisel$/i.test(i.name));
+                        if (chiselRow) reqs.push({ id: chiselRow.id, amount: 1, name: /^chisel$/i });
+                    }
+                    const uncutRow = bankItems().find(i => uncutRe.test(i.name));
+                    if (uncutRow) {
+                        reqs.push({ id: uncutRow.id, amount: 27, name: uncutRe, fillAllIfFreeSlotsMatch: true });
+                    }
+                    if (reqs.length) await withdrawItemsBatchFast(s, reqs, { stop: over });
+                } else if (ACTION === 'smelt') {
+                    const smeltIds = [...new Set(inv().filter(i => /ring|amulet|necklace/i.test(i.name)).map(i => i.id))];
+                    if (smeltIds.length) {
+                        await depositItemsBatchFast(s, smeltIds.map(id => ({ id, amount: -1 })), { stop: over });
+                    }
+                    const mouldRe = SHAPE === 'amulet' ? /amulet mould/i : /ring mould/i;
+                    const reqs: { id: number; amount: number; name?: RegExp }[] = [];
+                    if (!findItem(mouldRe)) {
+                        const mouldRow = bankItems().find(i => mouldRe.test(i.name));
+                        if (mouldRow) reqs.push({ id: mouldRow.id, amount: 1, name: mouldRe });
+                    }
+                    const goldRow = bankItems().find(i => /gold bar/i.test(i.name));
+                    const cutRow = bankItems().find(i => cutRe.test(i.name));
+                    if (goldRow) reqs.push({ id: goldRow.id, amount: 13, name: /gold bar/i });
+                    if (cutRow) reqs.push({ id: cutRow.id, amount: 13, name: cutRe });
+                    if (reqs.length) await withdrawItemsBatchFast(s, reqs, { stop: over });
+                }
+                bankTrips++;
+                await s.bot.closeInterface();
+                return;
+            }
             const b = await s.bot.openBank();
             if (!b.success) {
                 await waitTicksFn(s, 1);
@@ -1536,15 +1620,38 @@ export async function runLegacyCraftJewelryCli(
                         break;
                     }
                 }
-                const ch = findItem(/^chisel$/i)!;
-                const toCut = inv().filter(i => uncutRe.test(i.name));
                 const uncutCount = () => inv().filter(i => uncutRe.test(i.name)).reduce((n, i) => n + i.count, 0);
-                const before = uncutCount();
-                for (const g of toCut) void s.sdk.sendUseItemOnItem(ch.slot, g.slot).catch(() => {});
-                await waitUntilFn(s, () => uncutCount() < before, { timeoutTicks: 15 });
-                const after = uncutCount();
-                const diff = before - after;
-                if (diff > 0) crafted += diff;
+                if (hasDirectChannel(s)) {
+                    let idleTicks = 0;
+                    while (!over()) {
+                        const chNow = findItem(/^chisel$/i);
+                        const batchGems = inv().filter(i => uncutRe.test(i.name)).slice(0, USER_EVENT_CAP);
+                        if (!chNow || !batchGems.length) break;
+                        const before = uncutCount();
+                        await burstUseItemOnItem(
+                            s,
+                            batchGems.map(g => ({ sourceSlot: chNow.slot, targetSlot: g.slot })),
+                            USER_EVENT_CAP,
+                        );
+                        const after = uncutCount();
+                        const diff = before - after;
+                        if (diff > 0) {
+                            crafted += diff;
+                            idleTicks = 0;
+                        } else if (++idleTicks >= 6) {
+                            break;
+                        }
+                    }
+                } else {
+                    const ch = findItem(/^chisel$/i)!;
+                    const toCut = inv().filter(i => uncutRe.test(i.name));
+                    const before = uncutCount();
+                    for (const g of toCut) void s.sdk.sendUseItemOnItem(ch.slot, g.slot).catch(() => {});
+                    await waitUntilFn(s, () => uncutCount() < before, { timeoutTicks: 15 });
+                    const after = uncutCount();
+                    const diff = before - after;
+                    if (diff > 0) crafted += diff;
+                }
             } else if (ACTION === 'smelt') {
                 const mouldRe = SHAPE === 'amulet' ? /amulet mould/i : /ring mould/i;
                 const mould = findItem(mouldRe);
@@ -1860,6 +1967,18 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
         return { ok: true };
     };
     const deposit = async () => {
+        if (hasDirectChannel(s)) {
+            const ids = [...new Set(inv().map(i => i.id))];
+            if (ids.length) {
+                const beforeBank = new Map(ids.map(id => [id, s.sdk.getBankItems().filter(i => i.id === id).reduce((v, i) => v + i.count, 0)]));
+                const expected = new Map(ids.map(id => [id, held(id)]));
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 10 });
+                if (!res.ok) throw Error('glass supply inventory not banked');
+                await wait(() => ids.every(id => held(id) === 0 && s.sdk.getBankItems().filter(i => i.id === id).reduce((v, i) => v + i.count, 0) === (beforeBank.get(id) ?? 0) + (expected.get(id) ?? 0)));
+            }
+            if (inv().length) throw Error('glass supply inventory not banked');
+            return;
+        }
         for (let tries = 0; inv().length && tries < 60; tries++) {
             check();
             const item = inv()[0]!;
@@ -1872,8 +1991,14 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
     };
     const bank = async () => {
         check();
-        if (!(await s.bot.openBank()).success) throw Error('glass supply ordinary bank unavailable');
-        await wait(() => s.sdk.isBankOpen());
+        if (hasDirectChannel(s)) {
+            if (!(await ensureFreshBankOpen(s, { waitObservation: true, timeoutTicks: 10 })).ok) {
+                throw Error('glass supply ordinary bank unavailable');
+            }
+        } else {
+            if (!(await s.bot.openBank()).success) throw Error('glass supply ordinary bank unavailable');
+            await wait(() => s.sdk.isBankOpen());
+        }
         await deposit();
         const equipment = s.sdk.getEquipment();
         if (equipment.length) {
@@ -1901,7 +2026,12 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
         const row = s.sdk.getBankItems().find(i => i.id === id);
         const b = held(id);
         if (!row || row.count < n) throw Error('glass supply bank short ' + id);
-        await s.bot.withdrawItem(row, n, { asNote: false });
+        const res = await withdrawItemsBatchFast(
+            s,
+            [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: true }],
+            { timeoutTicks: 10 },
+        );
+        if (!res.ok) throw Error('glass supply bank short ' + id);
         await wait(() => held(id) === b + n);
     };
     const gatherSeaweed = async (n: number) => {

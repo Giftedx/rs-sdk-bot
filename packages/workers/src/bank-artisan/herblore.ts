@@ -8,7 +8,16 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
-import { KNOWLEDGE_DIR } from './catalog';
+import {
+    burstUseInventoryItem,
+    burstUseItemOnItem,
+    depositItemsBatchFast,
+    dismissDialogs,
+    hasDirectChannel,
+    USER_EVENT_CAP,
+    withdrawItemsBatchFast,
+} from './burst';
+import { isItemStackable, KNOWLEDGE_DIR } from './catalog';
 import { nearestBank, productionStopRequested } from './runtime';
 import type { Session } from './types';
 import {
@@ -156,16 +165,49 @@ export function planDecantPair(stock: Stock, family: DecantFamily): { a: number;
 }
 
 export async function decantInventoryPotions(
-    s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'ended'>,
+    s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'ended'> & Partial<Pick<Session, 'direct'>>,
     family: DecantFamily,
     stop: () => boolean = () => false,
 ): Promise<number> {
     let decanted = 0;
+    const doseIds = new Set([family.dose1, family.dose2, family.dose3]);
+    const doseOf = (id: number) => (id === family.dose1 ? 1 : id === family.dose2 ? 2 : id === family.dose3 ? 3 : 0);
     while (!stop()) {
         const inv = s.sdk.getInventory();
         const counts = stockMap(inv);
-        const pair = planDecantPair(counts, family);
-        if (!pair) break;
+        if (!planDecantPair(counts, family)) break;
+        if (hasDirectChannel(s)) {
+            const pairs: { sourceSlot: number; targetSlot: number }[] = [];
+            const usedSlots = new Set<number>();
+            const items = inv.filter(i => doseIds.has(i.id));
+            for (let i = 0; i < items.length && pairs.length < USER_EVENT_CAP; i++) {
+                const a = items[i]!;
+                if (usedSlots.has(a.slot)) continue;
+                const da = doseOf(a.id);
+                const wantPartner = items.find(b => !usedSlots.has(b.slot) && b.slot !== a.slot && da + doseOf(b.id) === 4)
+                    ?? items.find(b => !usedSlots.has(b.slot) && b.slot !== a.slot && da + doseOf(b.id) <= 4)
+                    ?? items.find(b => !usedSlots.has(b.slot) && b.slot !== a.slot);
+                if (!wantPartner) continue;
+                usedSlots.add(a.slot);
+                usedSlots.add(wantPartner.slot);
+                pairs.push({ sourceSlot: a.slot, targetSlot: wantPartner.slot });
+            }
+            if (!pairs.length) break;
+            const before4 = counts[family.dose4] ?? 0;
+            const before3 = counts[family.dose3] ?? 0;
+            const before2 = counts[family.dose2] ?? 0;
+            const before1 = counts[family.dose1] ?? 0;
+            await burstUseItemOnItem(s, pairs, pairs.length);
+            const now = stockMap(s.sdk.getInventory());
+            const changed = (now[family.dose4] ?? 0) !== before4
+                || (now[family.dose3] ?? 0) !== before3
+                || (now[family.dose2] ?? 0) !== before2
+                || (now[family.dose1] ?? 0) !== before1;
+            if (!changed || stop()) break;
+            decanted += pairs.length;
+            continue;
+        }
+        const pair = planDecantPair(counts, family)!;
         const first = inv.find(i => i.id === pair.a);
         const second = inv.find(i => i.id === pair.b && i.slot !== first?.slot);
         if (!first || !second) break;
@@ -325,6 +367,8 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
     };
     const openBank = async () => {
         check();
+        await dismissDialogs(s);
+        if (s.sdk.isBankOpen()) return;
         if (!(await s.bot.openBank()).success) {
             await move(nearestBank(here()));
             if (!(await s.bot.openBank()).success) throw Error('bank unavailable');
@@ -332,7 +376,21 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         await observed(() => s.sdk.isBankOpen(), 'bank');
     };
     const deposit = async () => {
-        for (const id of new Set(inv().map(i => i.id))) {
+        const ids = [...new Set(inv().map(i => i.id))];
+        if (!ids.length) return;
+        if (hasDirectChannel(s)) {
+            check();
+            const beforeBank = stockMap(bankRows());
+            const heldBefore = new Map(ids.map(id => [id, held(id)]));
+            const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: () => false, timeoutTicks: 8 });
+            if (!res.ok) throw Error(`deposit ${ids.join(',')}`);
+            await observed(
+                () => ids.every(id => held(id) === 0 && (stockMap(bankRows())[id] ?? 0) === (beforeBank[id] ?? 0) + (heldBefore.get(id) ?? 0)),
+                `deposit ${ids.join(',')}`,
+            );
+            return;
+        }
+        for (const id of ids) {
             check();
             const row = inv().find(i => i.id === id)!;
             const n = held(id);
@@ -341,23 +399,70 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
             await observed(() => held(id) === 0 && (stockMap(bankRows())[id] ?? 0) === b + n, `deposit ${id}`);
         }
     };
-    const withdraw = async (id: number, n: number) => {
-        const row = bankRows().find(i => i.id === id);
-        if (!row || row.count < n) throw Error(`bank missing ${id}:${n}`);
-        const b = held(id);
-        await s.bot.withdrawItem(row, n);
-        await observed(() => held(id) === b + n, `withdraw ${id}`);
+    const withdrawBatch = async (reqs: readonly { id: number; n: number }[]) => {
+        const active = reqs.filter(req => req.n > 0);
+        if (!active.length) return;
+        for (const req of active) {
+            const row = bankRows().find(i => i.id === req.id);
+            if (!row || row.count < req.n) throw Error(`bank missing ${req.id}:${req.n}`);
+        }
+        if (hasDirectChannel(s)) {
+            const before = new Map(active.map(req => [req.id, held(req.id)]));
+            const res = await withdrawItemsBatchFast(
+                s,
+                active.map(req => ({ id: req.id, amount: req.n })),
+                { timeoutTicks: 8 },
+            );
+            if (!res.ok) throw Error(`withdraw ${active.map(r => r.id).join(',')}`);
+            await observed(() => active.every(req => held(req.id) === (before.get(req.id) ?? 0) + req.n), `withdraw ${active.map(r => r.id).join(',')}`);
+            return;
+        }
+        for (const req of active) {
+            const row = bankRows().find(i => i.id === req.id)!;
+            const b = held(req.id);
+            await s.bot.withdrawItem(row, req.n);
+            await observed(() => held(req.id) === b + req.n, `withdraw ${req.id}`);
+        }
     };
-    const combine = async (a: number, b: number, c: number) => {
+    const withdraw = (id: number, n: number) => withdrawBatch([{ id, n }]);
+    const combineBurst = async (a: number, b: number, c: number, maxActions = Number.MAX_SAFE_INTEGER): Promise<number> => {
+        if (!hasDirectChannel(s)) {
+            const aa = held(a);
+            const bb = held(b);
+            const cc = held(c);
+            check();
+            await s.sdk.sendUseItemOnItem(inv().find(i => i.id === a)!.slot, inv().find(i => i.id === b)!.slot);
+            await observed(() => held(a) === aa - 1 && held(b) === bb - 1 && held(c) === cc + 1, `mix ${a}+${b}->${c}`);
+            add(a, -1);
+            add(b, -1);
+            add(c, 1);
+            return 1;
+        }
+        check();
+        const rowsA = inv().filter(i => i.id === a);
+        const rowsB = inv().filter(i => i.id === b);
+        if (!rowsA.length || !rowsB.length) return 0;
         const aa = held(a);
         const bb = held(b);
         const cc = held(c);
-        check();
-        await s.sdk.sendUseItemOnItem(inv().find(i => i.id === a)!.slot, inv().find(i => i.id === b)!.slot);
-        await observed(() => held(a) === aa - 1 && held(b) === bb - 1 && held(c) === cc + 1, `mix ${a}+${b}->${c}`);
-        add(a, -1);
-        add(b, -1);
-        add(c, 1);
+        const stackable = isItemStackable(a) || isItemStackable(b);
+        const cap = Math.min(USER_EVENT_CAP, maxActions, aa, bb);
+        const pairs = stackable
+            ? Array.from({ length: cap }, () => ({ sourceSlot: rowsA[0]!.slot, targetSlot: rowsB[0]!.slot }))
+            : Array.from({ length: Math.min(cap, rowsA.length, rowsB.length) }, (_, k) => ({
+                  sourceSlot: rowsA[k]!.slot,
+                  targetSlot: rowsB[k]!.slot,
+              }));
+        if (!pairs.length) return 0;
+        await burstUseItemOnItem(s, pairs, pairs.length);
+        const actual = Math.min(aa - held(a), bb - held(b), held(c) - cc);
+        if (actual <= 0 || aa - held(a) !== actual || bb - held(b) !== actual || held(c) - cc !== actual) {
+            throw Error(`mix ${a}+${b}->${c} mismatch`);
+        }
+        add(a, -actual);
+        add(b, -actual);
+        add(c, actual);
+        return actual;
     };
     const buy = async (id: 227 | 221, n: number) => {
         if (n <= 0) return 0;
@@ -430,22 +535,38 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         const hasPestle = (bankStock[grind.tool] ?? 0) > 0 || held(grind.tool) > 0;
         const countToGrind = Math.min(27, needed, availRaw);
         if (!hasPestle || countToGrind < 1) return 0;
-        if (held(grind.tool) < 1) await withdraw(grind.tool, 1);
-        await withdraw(grind.raw, countToGrind);
+        await withdrawBatch([
+            ...(held(grind.tool) < 1 ? [{ id: grind.tool, n: 1 }] : []),
+            { id: grind.raw, n: countToGrind },
+        ]);
         await s.bot.closeBank();
         let ground = 0;
         while (held(grind.raw) > 0 && ground < countToGrind) {
             check();
             const pestle = inv().find(i => i.id === grind.tool);
-            const raw = inv().find(i => i.id === grind.raw);
-            if (!pestle || !raw) break;
+            const rawRows = inv().filter(i => i.id === grind.raw);
+            if (!pestle || !rawRows.length) break;
             const r0 = held(grind.raw);
             const s0 = held(secId);
-            await s.sdk.sendUseItemOnItem(pestle.slot, raw.slot);
-            await observed(() => held(grind.raw) === r0 - 1 && held(secId) === s0 + 1, `grind ${grind.raw}->${secId}`);
-            add(grind.raw, -1);
-            add(secId, 1);
-            ground++;
+            if (hasDirectChannel(s)) {
+                const cap = Math.min(USER_EVENT_CAP, countToGrind - ground, rawRows.length);
+                await burstUseItemOnItem(
+                    s,
+                    rawRows.slice(0, cap).map(row => ({ sourceSlot: pestle.slot, targetSlot: row.slot })),
+                    cap,
+                );
+                const actual = r0 - held(grind.raw);
+                if (actual <= 0 || held(secId) - s0 !== actual) throw Error(`grind ${grind.raw}->${secId} mismatch`);
+                add(grind.raw, -actual);
+                add(secId, actual);
+                ground += actual;
+            } else {
+                await s.sdk.sendUseItemOnItem(pestle.slot, rawRows[0]!.slot);
+                await observed(() => held(grind.raw) === r0 - 1 && held(secId) === s0 + 1, `grind ${grind.raw}->${secId}`);
+                add(grind.raw, -1);
+                add(secId, 1);
+                ground++;
+            }
         }
         await openBank();
         await deposit();
@@ -511,28 +632,44 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
                 }
                 throw Error(`bank missing supplies for ${r.key}`);
             }
-            await withdraw(input, n);
-            if (plan.needsVial) await withdraw(227, n);
-            if (plan.needsSec) await withdraw(r.sec, n);
+            await withdrawBatch([
+                { id: input, n },
+                ...(plan.needsVial ? [{ id: 227, n }] : []),
+                ...(plan.needsSec ? [{ id: r.sec, n }] : []),
+            ]);
             await s.bot.closeBank();
             if (input === r.dirty) {
                 while (held(r.dirty) > 0 && level() < o.target) {
                     check();
                     const d0 = held(r.dirty);
                     const c0 = held(r.clean);
-                    await s.sdk.sendUseItem(inv().find(i => i.id === r.dirty)!.slot, 1);
-                    await observed(() => held(r.dirty) === d0 - 1 && held(r.clean) === c0 + 1, `clean ${r.dirty}`);
-                    add(r.dirty, -1);
-                    add(r.clean, 1);
+                    if (hasDirectChannel(s)) {
+                        const dirtySlots = inv().filter(i => i.id === r.dirty).slice(0, USER_EVENT_CAP).map(i => i.slot);
+                        if (!dirtySlots.length) break;
+                        await burstUseInventoryItem(s, dirtySlots, 1, dirtySlots.length);
+                        const actual = d0 - held(r.dirty);
+                        if (actual <= 0 || held(r.clean) - c0 !== actual) throw Error(`clean ${r.dirty} mismatch`);
+                        add(r.dirty, -actual);
+                        add(r.clean, actual);
+                    } else {
+                        await s.sdk.sendUseItem(inv().find(i => i.id === r.dirty)!.slot, 1);
+                        await observed(() => held(r.dirty) === d0 - 1 && held(r.clean) === c0 + 1, `clean ${r.dirty}`);
+                        add(r.dirty, -1);
+                        add(r.clean, 1);
+                    }
                 }
             }
             if (plan.needsVial) {
-                while (held(r.clean) > 0 && held(227) > 0 && level() < o.target) await combine(r.clean, 227, r.unf);
+                while (held(r.clean) > 0 && held(227) > 0 && level() < o.target) {
+                    const mixed = await combineBurst(r.clean, 227, r.unf);
+                    if (mixed <= 0) break;
+                }
             }
             if (plan.needsSec) {
                 while (held(r.unf) > 0 && held(r.sec) > 0 && level() < o.target) {
-                    await combine(r.unf, r.sec, r.pot);
-                    brewed++;
+                    const mixed = await combineBurst(r.unf, r.sec, r.pot);
+                    if (mixed <= 0) break;
+                    brewed += mixed;
                 }
             }
             await openBank();
