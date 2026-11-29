@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795938493730,
+ "at": 1795938518014,
  "jobs": [
   {
    "account": "Balls",
@@ -45,32 +45,7 @@
    "role": "pvp"
   },
   {
-   "account": "moneyshot",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "55",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "55"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:560",
-   "role": "army"
-  },
-  {
-   "account": "abracadickra",
+   "account": "fingerblastr",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-market.ts ORDER_KEY=brain-440-18-o0-p97 ITEM_ID=440 QUANTITY=18 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=97 EXPECTED_OWNED=0 -- ge-buy",
@@ -82,58 +57,10 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:2351",
-   "role": "auto"
-  },
-  {
-   "account": "sporranbulge",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "woodcutting",
-    "yews"
-   ],
-   "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "56"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper",
-   "resources": [
-    "seers-magic-trees"
-   ]
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magic_guild",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "56",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "56"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:560",
    "role": "army"
   },
   {
-   "account": "meatntwoveg",
+   "account": "abracadickra",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
@@ -158,6 +85,29 @@
    "role": "auto"
   },
   {
+   "account": "sporranbulge",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "woodcutting",
+    "yews"
+   ],
+   "env": {
+    "TREE": "magic",
+    "REGION": "seers",
+    "WOOD_GROVE": "native-processing",
+    "CAP": "3000",
+    "DEMAND_ID": "campaign:haggis:item:1513",
+    "BATCH_UNITS": "55"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1513",
+   "role": "helper",
+   "resources": [
+    "seers-magic-trees"
+   ]
+  },
+  {
    "account": "bigchopper",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -170,7 +120,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "56"
+    "BATCH_UNITS": "55"
    },
    "enabled": true,
    "repeat": false,
@@ -193,7 +143,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "56"
+    "BATCH_UNITS": "55"
    },
    "enabled": true,
    "repeat": false,
@@ -202,6 +152,31 @@
    "resources": [
     "seers-magic-trees"
    ]
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magic_guild",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "57",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "57"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:560",
+   "role": "auto"
   },
   {
    "account": "ballspinner",
@@ -258,23 +233,6 @@
    "role": "auto"
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "ranged-gather"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Ranged",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
-  },
-  {
    "account": "unsheathed",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -294,6 +252,31 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
+   "role": "army"
+  },
+  {
+   "account": "moneyshot",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "zaff",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1387",
+    "ITEMS": "Staff of fire",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "5",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1387",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1387",
    "role": "army"
   }
  ],
