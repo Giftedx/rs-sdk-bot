@@ -703,7 +703,10 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
     let hp = 30;
     let calls = 0;
     let lastAttempt = 0;
+    let damageAt = 0;
+    let stunUntil = -1;
     let secondAttempt = 0;
+    let pendingFailAt = -1;
     const messages: { text: string; tick: number; observationId: number }[] = [];
     let rev = 0;
     const inv = [item(995, 0, 'Coins', 0)];
@@ -739,10 +742,10 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
             }),
             sendInteractNpc: async () => {
                 calls++;
+                if (tick < stunUntil) return { success: true }; // Rev-289 pickpocket.rs2: if (%stunned > map_clock) return;
                 if (calls === 1) {
-                    hp -= 1;
                     lastAttempt = tick;
-                    messages.push({ text: "You fail to pick the man's pocket.", tick, observationId: ++rev });
+                    pendingFailAt = tick;
                 } else {
                     secondAttempt = tick;
                     xp += 8;
@@ -756,6 +759,16 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
     };
     const timer = setInterval(() => {
         tick++;
+        // Model rev-289 thieving.rs2: p_delay(0) -> fail mes (T+1), then two p_delay(0) ticks before damage + %stunned (T+3).
+        if (pendingFailAt >= 0 && tick === pendingFailAt + 1) {
+            messages.push({ text: "You fail to pick the man's pocket.", tick, observationId: ++rev });
+        }
+        if (pendingFailAt >= 0 && tick === pendingFailAt + 3) {
+            hp -= 1;
+            damageAt = tick;
+            stunUntil = tick + profile.stunTicks;
+            messages.push({ text: "You've been stunned!", tick, observationId: ++rev });
+        }
         for (const l of [...listeners]) l();
     }, 1);
     try {
@@ -772,7 +785,11 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
             members: true,
         });
         expect(res.ok).toBe(true);
-        expect(secondAttempt - lastAttempt).toBe(profile.stunTicks);
+        expect(res.failures).toBe(1);
+        expect(res.successes).toBe(1);
+        expect(damageAt - lastAttempt).toBe(3);
+        expect(secondAttempt - damageAt).toBe(profile.stunTicks);
+        expect(secondAttempt - lastAttempt).toBe(3 + profile.stunTicks);
     } finally {
         clearInterval(timer);
     }

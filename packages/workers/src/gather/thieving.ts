@@ -290,8 +290,13 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             };
             await wait(() => event() !== 'none', 12);
             const e = event();
-            if (e === 'failure') await wait(() => hp() === b.hp - p.damage, 5);
-            else if (e === 'success') await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
+            let stunDamageTick = sendTick;
+            if (e === 'failure') {
+                await wait(() => hp() === b.hp - p.damage, 5);
+                stunDamageTick = s.tick();
+            } else if (e === 'success') {
+                await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
+            }
             const effect = pocketEffect(p, b, read(), e, o.xpRate);
             const waitExactTick = async (targetTick: number) => {
                 const rem = targetTick - s.tick();
@@ -307,7 +312,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                     stop = 'no useful progress';
                     break;
                 }
-                await waitExactTick(sendTick + p.stunTicks);
+                await waitExactTick(stunDamageTick + p.stunTicks);
             } else if (effect === 'none') {
                 if (++noProgress >= Math.min(3, o.maxNoProgress)) {
                     stop = 'no effect';
@@ -682,7 +687,9 @@ export async function runPickpocketTrips(
                     verifiedSuccesses += r.successes;
                     verifiedFailures += r.failures;
                     made += r.successes;
-                    const settleAt = at + (r.failures ? p.stunTicks : 2);
+                    const damageTick = state()?.player?.combat.lastDamageTick;
+                    const failSettleAt = damageTick !== undefined && damageTick >= at ? damageTick + p.stunTicks : at + 3 + p.stunTicks;
+                    const settleAt = r.failures ? failSettleAt : at + 2;
                     if (s.tick() < settleAt) {
                         await waitUntil(s, () => cleanupStop() || s.tick() >= settleAt, {
                             timeoutTicks: Math.max(1, settleAt - s.tick()),
