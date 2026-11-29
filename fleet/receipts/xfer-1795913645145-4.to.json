@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795913645145-4",
+ "account": "mineyourbiz",
+ "partner": "meatntwoveg",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire ring",
+ "requested": 2,
+ "claim": "b3401da9-f566-47e9-95ce-bf91d5b58482",
+ "count": 0,
+ "ok": false,
+ "at": 1795914367695,
+ "detail": "trade claimed"
+}
