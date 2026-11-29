@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type {RouteGate} from './transport-requirements';
 
@@ -189,11 +189,16 @@ export function bankTrips(m: TravelModel, at: string, trips: number): Leg {
 }
 
 export const TRAVEL_FILE = join(import.meta.dir, 'haggis-travel.json');
+const travelCacheMemo = new Map<string, { sig: string; cache: TravelCache }>();
 
 export function loadTravel(places: Record<string, Place>, cachePath = TRAVEL_FILE): TravelModel {
-    const cache: TravelCache = existsSync(cachePath)
-        ? (JSON.parse(readFileSync(cachePath, 'utf8')) as TravelCache)
-        : { legs: {}, nearestBank: {}, banks: {} };
+    if (!existsSync(cachePath)) return { places, cache: { legs: {}, nearestBank: {}, banks: {} } };
+    const st = statSync(cachePath);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    const hit = travelCacheMemo.get(cachePath);
+    if (hit && hit.sig === sig) return { places, cache: hit.cache };
+    const cache = JSON.parse(readFileSync(cachePath, 'utf8')) as TravelCache;
+    travelCacheMemo.set(cachePath, { sig, cache });
     return { places, cache };
 }
 

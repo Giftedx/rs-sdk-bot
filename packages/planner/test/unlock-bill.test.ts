@@ -24,18 +24,20 @@ test('a rung whose item cannot be obtained is not chosen; a quest gate is a bloc
     expect(r.blockers[0]).toMatchObject({ kind: 'quest', name: 'Rune Mysteries Quest' });
 });
 
-test('method recommendations retain measured conditions while keeping the actual action-score estimate', () => {
+test('method recommendations retain measured conditions and rank by xpPerTick when available', () => {
     const measured: NonNullable<Rung['measuredRate']> = { method: 'resupplied', skill: 'runecraft', level: 1, xpPerTick: 10, runs: 3, tickMs: 300,
         source: 'measured', evidence: 'three practice runs: 200 XP in 20 ticks', note: 'Helper trades each pack; excludes travel and level-up dialogs' };
+    const rateWinner = { ...measured, method: 'other-scope', xpPerTick: 500 };
     const future = { ...measured, method: 'future', level: 5, xpPerTick: 12 };
     const rungs = [rung('action-winner', 1, 20, { xpPerTick: 10, measuredRate: measured }),
-        rung('rate-winner', 1, 10, { xpPerTick: 500, measuredRate: { ...measured, method: 'other-scope', xpPerTick: 500 } }),
+        rung('rate-winner', 1, 10, { xpPerTick: 500, measuredRate: rateWinner }),
         rung('next', 5, 21, { xpPerTick: 12, measuredRate: future })];
     const row = skillRow('A', {}, 'runecraft', 1, rungs, [], own, () => []);
-    expect(row.rankingBasis).toBe('base XP/action + unlock level / 1000 (estimate)');
-    expect(row.best).toMatchObject({ id: 'action-winner', xpPerAction: 20, xpPerTick: 10, measuredRate: measured });
+    expect(row.rankingBasis).toBe('measured XP/tick when available, else base XP/action + unlock level / 1000');
+    expect(row.best).toMatchObject({ id: 'rate-winner', xpPerAction: 10, xpPerTick: 500, measuredRate: rateWinner });
     expect(row.next).toMatchObject({ id: 'next', xpPerAction: 21, xpPerTick: 12, measuredRate: future });
-    const unmeasured = skillRow('A', {}, 'runecraft', 1, [rung('legacy', 1, 5)], [], own, () => []).best!;
+    const unmeasured = skillRow('A', {}, 'runecraft', 1, [rung('legacy', 1, 5), rung('better-action', 1, 9)], [], own, () => []).best!;
+    expect(unmeasured.id).toBe('better-action');
     expect(unmeasured.xpPerTick).toBeNull(); expect(unmeasured).not.toHaveProperty('measuredRate');
 });
 

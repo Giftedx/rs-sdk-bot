@@ -11,7 +11,8 @@ import {
     bestElementalStaffForRunes, bestMiningPickaxe, bestWoodcuttingAxe, meleeWeaponSlot, planToolShopUpgrade, selectProgressiveLoadout,
 } from '../src/gear-progression';
 import { gearSources, resetGearSourceTables } from '../src/gear-sources';
-import { squadHeld, squadKeeps, squadRows } from '../src/squad';
+import { SQUAD_HOURLY, SQUAD_SPARES, SQUAD_WAVE_BC, squadHeld, squadItemId, squadKeeps, squadRows } from '../src/squad';
+import { compareSoloVsOverall, SPECIALIST_SPECS, SPECIALIST_SPECS_BY_ACCOUNT } from '../src/specialists';
 import { loadGear } from '../../knowledge/src/gear-query';
 import { idsFor, supplyBill } from '../src/supply-bill';
 import type { TravelModel } from '../src/travel';
@@ -196,4 +197,17 @@ test('tool planners and squad demand helpers isolate mutations and preserve exac
     );
     expect(rows.some(r => r.consumer === 'gang squad Alpha: food' && r.short === (origSharkKeep! - 10))).toBe(true);
     expect(rows.some(r => r.account === 'alpha')).toBe(true);
+
+    for (const key of [...Object.keys(SQUAD_HOURLY), ...Object.keys(SQUAD_SPARES), ...SQUAD_WAVE_BC.wornNames]) {
+        expect(squadItemId(key)).toBeGreaterThan(0);
+    }
+    expect(squadItemId('black_dragonhide_body')).toBe(2503);
+    expect(squadItemId('cape of legends')).toBe(1052);
+
+    expect(SPECIALIST_SPECS).toHaveLength(19);
+    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(96);
+    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(383);
+    const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');
+    expect(cmp).toHaveLength(19);
+    expect(cmp.find(c => c.skill === 'prayer')!.soloModelTicks!).toBeLessThan(1500);
 });

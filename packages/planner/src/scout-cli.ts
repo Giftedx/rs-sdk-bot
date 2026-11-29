@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 import { fetchBoard, observeProfile, type BoardRow } from './scout';
 
-// Usage: bun packages/planner/src/scout-cli.ts [base=https://rs-sdk-demo.fly.dev] [--out=path] [--fresh-account=name ...] [--max-age-ms=N]
+// Usage: bun packages/planner/src/scout-cli.ts [base=https://rs-sdk-demo.fly.dev] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N]
 // Saves a complete snapshot of the time-ranked boards. One request per board,
 // one second apart. Category ids: skill index + 1 from server/engine/src/web/utils.ts:80 SKILL_NAMES
 // (indices 18 and 19 are empty); Quest Points is 100 (utils.ts:91).
@@ -12,17 +12,18 @@ import { fetchBoard, observeProfile, type BoardRow } from './scout';
 // observe: each keeps its own `at`, and its reader checks that age.
 const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', null, null, 'Runecraft'];
 
-export type ScoutArgs = { base: string; output?: string; freshAccounts: string[]; maxAgeMs?: number };
+export type ScoutArgs = { base: string; output?: string; freshAccounts: string[]; maxAgeMs?: number; dryRun?: boolean };
 
 export function parseScoutArgs(args: readonly string[]): ScoutArgs {
     const base = args.find(a => !a.startsWith('--')) ?? 'https://rs-sdk-demo.fly.dev';
     const freshAccounts = [...new Set(args.filter(a => a.startsWith('--fresh-account=')).map(a => a.slice('--fresh-account='.length).toLowerCase()))];
     if (freshAccounts.some(name => !/^[a-z0-9]{1,12}$/.test(name))) throw Error('invalid fresh account name');
     const output = args.find(a => a.startsWith('--out='))?.slice('--out='.length);
+    const dryRun = args.includes('--dry-run');
     const age = args.find(a => a.startsWith('--max-age-ms='))?.slice('--max-age-ms='.length);
     const maxAgeMs = age === undefined ? undefined : Number(age);
     if (maxAgeMs !== undefined && (!Number.isSafeInteger(maxAgeMs) || maxAgeMs <= 0)) throw Error('invalid --max-age-ms');
-    return { base, ...(output ? { output } : {}), freshAccounts, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) };
+    return { base, ...(output ? { output } : {}), freshAccounts, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}), ...(dryRun ? { dryRun: true } : {}) };
 }
 
 export type SnapshotFile = { base?: unknown; takenAt?: unknown; boards?: unknown; profiles?: unknown };
@@ -55,18 +56,24 @@ export function keptProfiles(previous: SnapshotFile | null, base: string, observ
 }
 
 if (import.meta.main) {
-    const { base, output, freshAccounts, maxAgeMs } = parseScoutArgs(process.argv.slice(2));
+    const { base, output, freshAccounts, maxAgeMs, dryRun } = parseScoutArgs(process.argv.slice(2));
+    if (!dryRun && !output) {
+        console.error('Refusing to write without explicit --out=path (pass --dry-run to preview without saving).');
+        process.exit(1);
+    }
     const tickMs = 400;
     const boards: { board: string; category: number }[] = [{ board: 'Overall', category: 0 }];
     SKILLS.forEach((s, i) => { if (s) boards.push({ board: s, category: i + 1 }); });
     boards.push({ board: 'Quest Points', category: 100 });
 
     const takenAt = new Date().toISOString();
-    const file = output ? resolve(output) : join(resolve(import.meta.dir, '..', '..', '..'), 'research', `hiscores-${takenAt.slice(0, 10)}.json`);
-    const previous = readSnapshotFile(file);
-    if (maxAgeMs !== undefined && snapshotIsFresh(previous, base, freshAccounts, maxAgeMs, Date.now())) {
-        console.log(`kept ${file}: taken at ${String(previous!.takenAt)}, under ${maxAgeMs} ms old`);
-        process.exit(0);
+    const file = output ? resolve(output) : null;
+    if (file && maxAgeMs !== undefined) {
+        const previous = readSnapshotFile(file);
+        if (snapshotIsFresh(previous, base, freshAccounts, maxAgeMs, Date.now())) {
+            console.log(`kept ${file}: taken at ${String(previous!.takenAt)}, under ${maxAgeMs} ms old`);
+            process.exit(0);
+        }
     }
     const out: { board: string; category: number; rows: BoardRow[] }[] = [];
     for (const b of boards) {
@@ -75,16 +82,18 @@ if (import.meta.main) {
     }
     const observed: { name: string }[] = [];
     for (const name of freshAccounts) observed.push(await observeProfile(base, name));
-    const profiles = keptProfiles(readSnapshotFile(file), base, observed);
-    mkdirSync(dirname(file), { recursive: true });
-    const temporary = file + '.' + process.pid + '.tmp';
-    try {
-        writeFileSync(temporary, JSON.stringify({ base, takenAt, tickMs, boards: out, ...(profiles.length ? { profiles } : {}) }, null, 2) + '\n');
-        renameSync(temporary, file);
-    } finally { rmSync(temporary, { force: true }); }
+    if (file && !dryRun) {
+        const profiles = keptProfiles(readSnapshotFile(file), base, observed);
+        mkdirSync(dirname(file), { recursive: true });
+        const temporary = file + '.' + process.pid + '.tmp';
+        try {
+            writeFileSync(temporary, JSON.stringify({ base, takenAt, tickMs, boards: out, ...(profiles.length ? { profiles } : {}) }, null, 2) + '\n');
+            renameSync(temporary, file);
+        } finally { rmSync(temporary, { force: true }); }
+    }
     for (const b of out) {
         const top = b.rows[0];
         console.log(`${b.board.padEnd(12)} #1 ${top ? `${top.name} lvl ${top.level} ${top.ticks} ticks (${(top.ticks * tickMs / 60_000).toFixed(1)} min at ${tickMs} ms)` : 'empty'}`);
     }
-    console.log(`saved ${file}`);
+    console.log(dryRun || !file ? 'dry-run: snapshot not saved' : `saved ${file}`);
 }

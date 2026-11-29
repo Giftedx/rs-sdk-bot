@@ -2,7 +2,8 @@
 // held or ground item, interface button or another player, or by entering a zone. Generated into knowledge/actions.json
 // by `bun packages/knowledge/src/actions.ts`; the coverage scoreboard (packages/router/src/coverage.ts) stages them.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
+import { contentRoot, knowledgeDir } from './paths';
 
 export const PLAYER_TRIGGERS = /^(oploc[1-5u]|aploc[1-5u]|opnpc[1-5u]|apnpc[1-5u]|opheld[1-5u]|opobj[1-5u]|apobj[1-5u]|opplayer[1-5u]|applayer[1-5u]|if_button|inv_button[1-5]|mapzone|zone)$/;
 export interface GameAction { domain: string; trigger: string; subject: string; name?: string; src: string }
@@ -70,9 +71,9 @@ export function extractActions(content: string, knowledge: string): GameAction[]
 }
 
 if (import.meta.main) {
-    const root = resolve(import.meta.dir, '..', '..', '..');
-    const actions = extractActions(join(root, 'vendor', 'rs-sdk', 'server', 'content'), join(root, 'knowledge'));
-    writeFileSync(join(root, 'knowledge', 'actions.json'), JSON.stringify(actions, null, 1) + '\n');
+    const outDir = knowledgeDir();
+    const actions = extractActions(contentRoot(), outDir);
+    writeFileSync(join(outDir, 'actions.json'), JSON.stringify(actions, null, 1) + '\n');
     const domains = new Map<string, number>();
     for (const a of actions) domains.set(a.domain.split('/')[0]!, (domains.get(a.domain.split('/')[0]!) ?? 0) + 1);
     console.log(`actions ${actions.length} domains ${new Set(actions.map(a => a.domain)).size} named ${actions.filter(a => a.name).length}`);

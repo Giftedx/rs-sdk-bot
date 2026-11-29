@@ -1,5 +1,5 @@
 {
-  "source": "https://rune.fast/route (read 2026-10-29): cairnmax20x attempt 5, 35,787 ticks, planned and actual ticks per step",
+  "source": "https://rune.fast/route (cairnmax20x attempt 5 step breakdown: 35,787t; live #1 Overall benchmark: bennettmax 26,889t in research/hiscores-live.json)",
   "steps": [
     {
       "id": "start",
@@ -25,7 +25,7 @@
         "fm-burn"
       ],
       "scripts": [
-        "scripts/firemaking-order.ts"
+        "scripts/firemaking-specialist.ts"
       ],
       "capability": "firemaking-order"
     },
@@ -66,7 +66,7 @@
       "took": 206,
       "ours": [],
       "scripts": [
-        "scripts/rune-carriers.ts"
+        "scripts/runecraft-specialist.ts"
       ],
       "pricedWith": "body-altar"
     },
@@ -107,8 +107,7 @@
         "mine"
       ],
       "scripts": [
-        "scripts/microbot-b-mining.ts",
-        "scripts/mining-rotation.ts"
+        "scripts/mining-specialist.ts"
       ]
     },
     {
@@ -135,7 +134,7 @@
         "grandtree"
       ],
       "scripts": [
-        "scripts/agility-order.ts",
+        "scripts/agility-specialist.ts",
         "scripts/generated/quest-grandtree.ts"
       ],
       "capability": "agility-order"
@@ -176,7 +175,7 @@
         "ranged-entry-melee"
       ],
       "scripts": [
-        "scripts/cannon-fight.ts"
+        "scripts/ranged-specialist.ts"
       ]
     },
     {
@@ -244,7 +243,7 @@
         "runecraft"
       ],
       "scripts": [
-        "scripts/rune-carriers.ts"
+        "scripts/runecraft-specialist.ts"
       ],
       "note": "our runecraft row is Runecraft 1-99 with the air altar in it"
     },
@@ -258,7 +257,7 @@
         "fish"
       ],
       "scripts": [
-        "scripts/microbot-b-fishing.ts"
+        "scripts/fishing-specialist.ts"
       ]
     },
     {
@@ -295,7 +294,7 @@
         "magic-top"
       ],
       "scripts": [
-        "scripts/smelt-bars.ts"
+        "scripts/smithing-specialist.ts"
       ],
       "note": "our anvil route, or Family Crest and superheat"
     },
@@ -313,8 +312,8 @@
         "login-wine"
       ],
       "scripts": [
-        "scripts/craft-jewelry.ts",
-        "scripts/cook-wine.ts"
+        "scripts/crafting-specialist.ts",
+        "scripts/cooking-specialist.ts"
       ],
       "capability": "wine-order"
     },
@@ -345,7 +344,7 @@
         "hp-top"
       ],
       "scripts": [
-        "scripts/cannon-fight.ts"
+        "scripts/ranged-specialist.ts"
       ]
     },
     {
@@ -359,7 +358,7 @@
         "agility"
       ],
       "scripts": [
-        "scripts/agility-order.ts"
+        "scripts/agility-specialist.ts"
       ],
       "capability": "agility-order"
     }

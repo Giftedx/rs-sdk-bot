@@ -63,6 +63,7 @@ export interface Activity {
     evidence: Evidence;
     source: string;
     supplies?: Supply[];
+    suppliesLadder?: { skill: Skill; tiers?: string; margin?: number; toLevel?: number };
     leadTime?: string; // helper staging work for the supplies (research/supply-logistics.md)
     pending?: string; // an input file that will replace these numbers
     // Travel (travel.ts). `at`: a place id, 'anywhere' (no move) or 'bank' (nearest bank). Without `at` the activity

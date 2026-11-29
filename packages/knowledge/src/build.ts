@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { buildBanks } from './banks';
 import { listConfigFilesByExt, parseConfigs, type ConfigBlock } from './config';
 import { parseJm2, type LocSpawn, type Spawn } from './jm2';
 import { parsePack } from './pack';
@@ -176,6 +177,9 @@ const gearSources: GearSources = {
     shopNpcs: parseShopNpcs(npcBlocks, name => spawnsByNpc.get(name) ?? []),
 };
 
+const worldJson = JSON.parse(readFileSync(join(resolve(import.meta.dir, '..', '..', '..'), 'knowledge', 'ubermouse', 'world.json'), 'utf8')) as { sites: Parameters<typeof buildBanks>[0] };
+const banks = buildBanks(worldJson.sites);
+
 const out = knowledgeDir();
 mkdirSync(out, { recursive: true });
 const write = (name: string, data: unknown) => writeFileSync(join(out, name), JSON.stringify(data, null, 1) + '\n');
@@ -191,6 +195,7 @@ write('quests.json', quests.quests);
 write('drops.json', drops);
 write('pickables.json', pickables);
 write('gear-sources.json', gearSources);
+write('banks.json', banks);
 
 const counts = {
     items: items.length,
@@ -200,6 +205,7 @@ const counts = {
     npcSpawns: npcSpawns.length,
     shops: shops.length,
     shopStockLines: shops.reduce((n, s) => n + s.stock.length, 0),
+    banks: banks.length,
     transportHandlers: handlers.length,
     transportEdges: edges.length,
     transportPhysicalEdges:edges.filter(e=>!e.unplaced).length,

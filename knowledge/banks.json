@@ -1,0 +1,259 @@
+[
+ {
+  "site": "bank:al-kharid-bank:0",
+  "name": "Al Kharid Bank",
+  "x": 3269,
+  "z": 3167,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:ardougne-north-bank:0",
+  "name": "Ardougne North Bank",
+  "x": 2618,
+  "z": 3332,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:ardougne-south-bank:0",
+  "name": "Ardougne South Bank",
+  "x": 2655,
+  "z": 3283,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:canifis-bank:0",
+  "name": "Canifis Bank",
+  "x": 3512,
+  "z": 3480,
+  "level": 0,
+  "requires": [
+   [
+    "quest:priestperil>=61"
+   ]
+  ]
+ },
+ {
+  "site": "bank:castle-wars-bank:0",
+  "name": "Castle Wars Bank",
+  "x": 2443,
+  "z": 3083,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:catherby-bank:0",
+  "name": "Catherby Bank",
+  "x": 2809,
+  "z": 3441,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:draynor-bank:0",
+  "name": "Draynor Bank",
+  "x": 3092,
+  "z": 3243,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:duel-arena-bank:0",
+  "name": "Duel Arena Bank",
+  "x": 3381,
+  "z": 3268,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:edgeville-bank:0",
+  "name": "Edgeville Bank",
+  "x": 3094,
+  "z": 3491,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:falador-east-bank:0",
+  "name": "Falador East Bank",
+  "x": 3013,
+  "z": 3355,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:falador-west-bank:0",
+  "name": "Falador West Bank",
+  "x": 2947,
+  "z": 3368,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:fishing-guild-bank:0",
+  "name": "Fishing Guild Bank",
+  "x": 2586,
+  "z": 3419,
+  "level": 0,
+  "requires": [
+   [
+    "skill:fishing:68"
+   ]
+  ]
+ },
+ {
+  "site": "bank:gnome-stronghold-bank:0",
+  "name": "Gnome Stronghold Bank",
+  "x": 2445,
+  "z": 3425,
+  "level": 1,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:grand-tree-bank:0",
+  "name": "Grand Tree Bank",
+  "x": 2448,
+  "z": 3482,
+  "level": 1,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:legends-guild-bank:0",
+  "name": "Legends Guild Bank",
+  "x": 2732,
+  "z": 3379,
+  "level": 2,
+  "requires": [
+   [
+    "quest:legends>=50"
+   ]
+  ]
+ },
+ {
+  "site": "bank:mage-arena-bank:0",
+  "name": "Mage Arena Bank",
+  "x": 2534,
+  "z": 4714,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:miscellania-bank:0",
+  "name": "Miscellania Bank",
+  "x": 2622,
+  "z": 3895,
+  "level": 0,
+  "requires": [
+   [
+    "quest:viking"
+   ]
+  ]
+ },
+ {
+  "site": "bank:seers-village-bank:0",
+  "name": "Seers Village Bank",
+  "x": 2727,
+  "z": 3493,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:shantay-pass-bank-chest:0",
+  "name": "Shantay Pass Bank Chest",
+  "x": 3308,
+  "z": 3120,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:shilo-village-bank:0",
+  "name": "Shilo Village Bank",
+  "x": 2852,
+  "z": 2955,
+  "level": 0,
+  "requires": [
+   [
+    "coins:30",
+    "quest:zombiequeen"
+   ],
+   [
+    "quest:grandtree",
+    "quest:zombiequeen"
+   ]
+  ]
+ },
+ {
+  "site": "bank:varrock-east-bank:0",
+  "name": "Varrock East Bank",
+  "x": 3254,
+  "z": 3420,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:varrock-west-bank:0",
+  "name": "Varrock West Bank",
+  "x": 3185,
+  "z": 3440,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:yanille-bank:0",
+  "name": "Yanille Bank",
+  "x": 2613,
+  "z": 3092,
+  "level": 0,
+  "requires": [
+   []
+  ]
+ },
+ {
+  "site": "bank:zanaris-bank:0",
+  "name": "Zanaris Bank",
+  "x": 3153,
+  "z": 9578,
+  "level": 0,
+  "requires": [
+   [
+    "item:dramen_staff:worn"
+   ]
+  ]
+ }
+]
