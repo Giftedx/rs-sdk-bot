@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795927808250-3",
+ "account": "mineyourbiz",
+ "partner": "fishandchips",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "728c8309-46af-431c-bc3a-8ec47ba398c4",
+ "count": 0,
+ "ok": false,
+ "at": 1795928412111,
+ "detail": "trade claimed"
+}

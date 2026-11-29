@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795928013684-1",
+ "role": "to",
+ "account": "oreelse",
+ "partner": "bigpackage",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795928162973,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}
