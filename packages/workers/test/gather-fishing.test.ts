@@ -72,6 +72,8 @@ import {
     type FishMethod,
     type VillageOrder,
 } from '../src/gather';
+import { runCatherbyGatherFish } from '../src/gather/fishing';
+import { normalizeGatherConfig } from '../src/gather/types';
 
 function fishcookAccount(bankCoins = 25, coins = 0, rod = false) {
     const inventory: any[] = [{ name: 'Coins', count: coins }, ...(rod ? [{ name: 'Fly fishing rod', count: 1 }] : [])];
@@ -2286,4 +2288,128 @@ test('ensureCatherbyFishingTool buys missing Lobster pot from Harry when funded 
     } finally {
         clearInterval(timer);
     }
+});
+
+test('runCatherbyGatherFish deposits non-target leftovers when starting with a full pack instead of looping at bank', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const player = { worldX: 2809, worldZ: 3441, level: 0, lifeId: 1, animId: -1 };
+    const inv: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 303, name: 'Small fishing net', count: 1, slot: 0 },
+        { id: 301, name: 'Lobster pot', count: 1, slot: 1 },
+        ...Array.from({ length: 26 }, (_, i) => ({ id: 3150, name: 'Raw karambwanji', count: 1, slot: i + 2 })),
+    ];
+    let bankOpen = false;
+    let deposits = 0;
+    const reindex = () => inv.forEach((it, idx) => { it.slot = idx; });
+    const s: any = {
+        name: 'FishAndChips',
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                bank: { isOpen: bankOpen, items: [] },
+                dialog: { isOpen: false },
+                nearbyNpcs: [{ index: 12, id: 100, name: 'Fishing spot', x: 2855, z: 3427, distance: 1, reachable: true, options: ['Cage'], optionsWithIndex: [{ text: 'Cage', opIndex: 1 }] }],
+            }),
+            getInventory: () => inv,
+            sendInteractNpc: async () => {
+                if (inv.length < 28) {
+                    inv.push({ id: 377, name: 'Raw lobster', count: 1, slot: inv.length });
+                    player.worldX = 2855;
+                    player.worldZ = 3428;
+                }
+                return { success: true };
+            },
+            sendWalk: async (x: number, z: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                return { success: true };
+            },
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, path: [{ x, z }] }),
+        },
+        bot: {
+            openBank: async () => {
+                bankOpen = true;
+                return { success: true };
+            },
+            closeInterface: async () => {
+                bankOpen = false;
+                return { success: true };
+            },
+            depositItem: async (name: string) => {
+                deposits++;
+                for (let i = inv.length - 1; i >= 0; i--) {
+                    if (inv[i]!.name.toLowerCase() === name.toLowerCase()) inv.splice(i, 1);
+                }
+                reindex();
+                return { success: true };
+            },
+        },
+        direct: async (act: any) => {
+            if (act.type === 'walkTo') {
+                player.worldX = act.x;
+                player.worldZ = act.z;
+            }
+            return { success: true };
+        },
+    };
+    try {
+        const out = await runCatherbyGatherFish(
+            s,
+            normalizeGatherConfig({ skill: 'fishing', method: 'cage', args: ['cage', '20', '1'] }),
+            () => tick >= 20,
+        );
+        expect(out.ok).toBe(true);
+        expect((out.summary as any).bankTrips).toBeLessThanOrEqual(2);
+        expect((out.summary as any).totalCaught).toBeGreaterThanOrEqual(1);
+        expect(deposits).toBeGreaterThanOrEqual(2);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('karambwanji allows +1 HP regen and dual-script double catch tick without failing reconciliation', async () => {
+    let tick = 0;
+    let hp = 98;
+    let xp = 5000;
+    const inv: { id: number; name: string; count: number; slot: number }[] = [{ id: 303, name: 'Small fishing net', count: 1, slot: 0 }];
+    const d: FishDriver = {
+        state: () => ({
+            player: { worldX: 2801, worldZ: 3009, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+            inventory: inv,
+            skills: [
+                { name: 'Fishing', level: 40, baseLevel: 40, experience: xp },
+                { name: 'Hitpoints', level: hp, baseLevel: 99, experience: 13_034_431 },
+            ],
+            nearbyNpcs: [{ index: 10, id: fishSpotIds('karambwanji')[0]!, x: 2801, z: 3010, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Net', opIndex: 1 }] }],
+            dialog: { isOpen: false },
+        } as any),
+        tick: () => tick,
+        stopped: () => false,
+        interact: async () => ({ success: true }),
+        combine: async () => ({ success: true }),
+        wait: async testFn => {
+            tick++;
+            hp = 99;
+            return testFn();
+        },
+        step: async () => {
+            tick++;
+            inv.push({ id: 3150, name: 'Raw karambwanji', count: 1, slot: inv.length });
+            inv.push({ id: 317, name: 'Raw shrimps', count: 1, slot: inv.length });
+            xp += 375;
+        },
+    };
+    const res = await runStagedFishing(d, { method: 'karambwanji', amount: 2, cap: 20, maxAttempts: 5, progressTicks: 15, xpRate: 25 });
+    expect(res.caught).toBe(2);
 });

@@ -110,4 +110,14 @@ describe('the planner chains the stage step in front of the work', () => {
         expect(s.step.kit).toEqual([{ itemId: 1941, count: 100 }, { itemId: 954, count: 10 }, { itemId: 583, count: 1 }]);
         expect(resolvePlannedStepWorkerRoute('StageProbe', s.step).env.STAGE_KIT).toBe('1941:100,954:10,583:1');
     });
+
+    test('ranged-gather and chompy stage to Varrock East Bank and Yanille Bank when started away from bank', () => {
+        const rg = stageForStart(account({ pos: { x: 2987, z: 3373 } }), byId('combat:ranged-gather'))!;
+        expect(rg.step).toMatchObject({ stepKind: 'recover', recoveryKind: 'stage', targetTile: { x: 3253, z: 3421, level: 0 } });
+        expect(stageForStart(account({ pos: { x: 3253, z: 3421 } }), byId('combat:ranged-gather'))).toBeUndefined();
+
+        const ch = stageForStart(account({ pos: { x: 2707, z: 3463 } }), byId('combat:chompy'))!;
+        expect(ch.step).toMatchObject({ stepKind: 'recover', recoveryKind: 'stage', targetTile: { x: 2614, z: 3093, level: 0 } });
+        expect(stageForStart(account({ pos: { x: 2614, z: 3093 } }), byId('combat:chompy'))).toBeUndefined();
+    });
 });

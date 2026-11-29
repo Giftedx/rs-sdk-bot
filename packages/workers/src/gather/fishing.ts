@@ -518,7 +518,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
             s.player.level !== originalPlane ||
             s.player.lifeId !== originalLife ||
             (s.player.respawnCount ?? 0) !== originalRespawns ||
-            fishingStateHp(s) !== originalHp ||
+            fishingStateHp(s) < originalHp ||
             s.player.isDead
         ) {
             throw Error('fishing health or plane changed');
@@ -762,7 +762,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                 const gained = fishingStateXp(next) - pendingXp;
                 if (
                     received < 0 ||
-                    received > 1 ||
+                    received > (o.method === 'karambwanji' ? 2 : 1) ||
                     (profile.bait && used !== received) ||
                     (received === 0 && gained !== 0) ||
                     (received > 0 && gained <= 0) ||
@@ -1187,6 +1187,22 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 }
             }
             if (countFish() >= currentFish) await waitUntil(s, () => over() || countFish() < currentFish, { timeoutTicks: 3 });
+        }
+        // Deposit non-target leftovers (e.g., raw karambwanji from a prior task) when the pack is still full.
+        if (freeSpace() === 0) {
+            let keptTool = false;
+            const depositedNames = new Set<string>();
+            for (const item of inv()) {
+                if (!keptTool && requiredTool.test(item.name)) {
+                    keptTool = true;
+                    continue;
+                }
+                if (depositedNames.has(item.name)) continue;
+                depositedNames.add(item.name);
+                await s.bot.depositItem(item.name, -1);
+            }
+            if (freeSpace() === 0) await waitUntil(s, () => over() || freeSpace() > 0, { timeoutTicks: 3 });
+            if (freeSpace() === 0) throw Error('gather-fish pack full after bank deposit');
         }
         if (!inv().some(i => requiredTool.test(i.name))) {
             const toolId = isCage ? 301 : 311;
@@ -3672,13 +3688,16 @@ export async function runBankedKarambwanFishing(
             }
             await closeBank();
 
+            await travel(fishSpot, `${method} fishing spot`);
+            // Measure freeSpace after travel because ferry fare coins may occupy one pack slot.
             const tripAmount =
                 method === 'karambwanji'
                     ? Math.min(target - banked, freeSpace())
                     : Math.min(target - banked, held(3150) + (held(3159) > 0 ? 1 : 0));
-            if (tripAmount < 1) break;
-
-            await travel(fishSpot, `${method} fishing spot`);
+            if (tripAmount < 1) {
+                if (held(primaryId) === 0) throw Error(`banked ${method} no free space at ${method} fishing spot`);
+                break;
+            }
             const remainingTicks = Math.max(1, cap - used());
             try {
                 await runStagedFishing(createFishingDriver(s, over), {
@@ -3690,8 +3709,10 @@ export async function runBankedKarambwanFishing(
                     xpRate,
                 });
             } catch (fishErr) {
-                // Karambwan casts can miss and consume bait before hitting tripAmount; bank the caught fish and resupply.
-                if (!(method === 'karambwan' && /fishing bait exhausted/i.test(String(fishErr)) && held(primaryId) > 0)) {
+                // Karambwan casts can miss and consume bait, and karambwanji packs can fill with shrimp/karambwanji; bank what was caught.
+                const packFull = method === 'karambwanji' && /fishing pack capacity before next native roll/i.test(String(fishErr)) && held(primaryId) > 0;
+                const baitOut = method === 'karambwan' && /fishing bait exhausted/i.test(String(fishErr)) && held(primaryId) > 0;
+                if (!packFull && !baitOut) {
                     throw fishErr;
                 }
             }

@@ -2052,4 +2052,79 @@ describe('magic:earth-production', () => {
         expect([...worn]).toEqual([1277, 1171, 1115]);
         expect(pack.size).toBe(0);
     });
+
+    test('runItemMagic waits until server p_delay clears in processPlayers so low-alch and enchant casts are not dropped', async () => {
+        for (const [mode, targetName, delayTicks] of [
+            ['low-alch', 'feather', 1],
+            ['enchant:sapphire_ring', undefined, 1],
+            ['high-alch', 'feather', 3],
+        ] as const) {
+            const recipe = itemMagicRecipe(mode, targetName);
+            let tick = 0;
+            let delayedUntil = -1;
+            const listeners = new Set<() => void>();
+            const step = () => {
+                tick++;
+                for (const fn of [...listeners]) fn();
+            };
+            const inv: { id: number; name: string; count: number; slot: number }[] = [
+                { id: recipe.target, name: 'Target', count: mode === 'enchant:sapphire_ring' ? 1 : 5, slot: 0 },
+                ...(mode === 'enchant:sapphire_ring' ? [{ id: recipe.target, name: 'Target', count: 1, slot: 1 }] : []),
+                ...Object.entries(recipe.inputs)
+                    .filter(([id]) => Number(id) !== recipe.target)
+                    .map(([id, n], idx) => ({ id: Number(id), name: `Rune${id}`, count: n * 5, slot: idx + 2 })),
+            ];
+            let xp = 50_000;
+            const timer = setInterval(step, 1);
+            const s: any = {
+                tick: () => tick,
+                onTick: (fn: () => void) => {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                ended: new Promise(() => {}),
+                bot: { dismissBlockingUI: async () => {} },
+                direct: async (cmd: { type: string; slot: number }) => {
+                    if (cmd.type !== 'spellOnItem') return { success: true };
+                    // Engine processClientsIn runs before processPlayers clears player.delayed at delayedUntil.
+                    const execTick = tick + 1;
+                    if (execTick <= delayedUntil) {
+                        return { success: true };
+                    }
+                    if (mode === 'enchant:sapphire_ring') {
+                        inv[cmd.slot] = { id: recipe.product, name: 'Product', count: 1, slot: cmd.slot };
+                    } else {
+                        inv[0]!.count -= 1;
+                        const coins = inv.find(i => i.id === 995);
+                        if (coins) coins.count += recipe.output;
+                        else inv.push({ id: 995, name: 'Coins', count: recipe.output, slot: inv.length });
+                    }
+                    for (const [idStr, n] of Object.entries(recipe.inputs)) {
+                        const id = Number(idStr);
+                        if (id === recipe.target) continue;
+                        const row = inv.find(i => i.id === id)!;
+                        row.count -= n;
+                    }
+                    xp += 500;
+                    delayedUntil = execTick + 1 + delayTicks;
+                    step();
+                    return { success: true };
+                },
+                sdk: {
+                    getState: () => ({ player: { worldX: 3185, worldZ: 3438, level: 0, lifeId: 1, isDead: false }, equipment: [], inventory: inv, dialog: { isOpen: false }, interface: { isOpen: false } }),
+                    getInventory: () => inv,
+                    getEquipment: () => [],
+                    getSkill: () => ({ level: 99, baseLevel: 99 }),
+                    getSkillXp: () => xp,
+                },
+            };
+            try {
+                const res = await runItemMagic(s, recipe, { count: 2, cap: 40 });
+                expect(res.ok).toBe(true);
+                expect(res.casts).toBe(2);
+            } finally {
+                clearInterval(timer);
+            }
+        }
+    });
 });

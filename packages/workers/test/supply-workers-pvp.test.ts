@@ -452,7 +452,7 @@ describe('PvP jewelry, Heroes Fountain glory recharge, dhide tiers, tanning, and
         });
     });
 
-    test('runItemMagic respects cast gap without stacking extra dead ticks', async () => {
+    test('runItemMagic respects server p_delay cooldown before sending the next cast', async () => {
         let tick = 0;
         const listeners = new Set<() => void>();
         const step = () => {
@@ -467,6 +467,7 @@ describe('PvP jewelry, Heroes Fountain glory recharge, dhide tiers, tanning, and
         ];
         let xp = 1000;
         const castTicks: number[] = [];
+        const timer = setInterval(step, 1);
         const s: any = {
             tick: () => tick,
             onTick: (fn: () => void) => {
@@ -492,8 +493,13 @@ describe('PvP jewelry, Heroes Fountain glory recharge, dhide tiers, tanning, and
                 getSkillXp: () => xp,
             },
         };
-        const r = await runItemMagic(s, itemMagicRecipe('enchant:sapphire_ring'), { count: 2, cap: 20 });
-        expect(r).toMatchObject({ ok: true, casts: 2, produced: 2 });
-        expect(castTicks).toEqual([0, 1]);
+        try {
+            const r = await runItemMagic(s, itemMagicRecipe('enchant:sapphire_ring'), { count: 2, cap: 20 });
+            expect(r).toMatchObject({ ok: true, casts: 2, produced: 2 });
+            // Enchant sets p_delay(1), so effectTick+2 (=3) is the earliest un-delayed tick.
+            expect(castTicks).toEqual([0, 3]);
+        } finally {
+            clearInterval(timer);
+        }
     });
 });
