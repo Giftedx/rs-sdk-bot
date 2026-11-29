@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795930513735-3",
+ "account": "nockitoff",
+ "partner": "bigchopper",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 99,
+ "claim": "c7b6da3f-d0ce-4872-ba4a-a28933853232",
+ "count": 0,
+ "ok": false,
+ "at": 1795930886735,
+ "detail": "trade claimed"
+}
