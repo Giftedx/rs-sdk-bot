@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795919679805-1",
+ "account": "pocketrocket",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 53,
+ "claim": "a60d6ee2-ec2f-4087-b0e2-e73ba691d9a0",
+ "count": 0,
+ "ok": false,
+ "at": 1795920046660,
+ "detail": "trade claimed"
+}

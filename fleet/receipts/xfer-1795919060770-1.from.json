@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795919060770-1",
  "account": "tossthecaber",
  "partner": "fingersmith",
@@ -12,6 +12,12 @@
  "claim": "dcdd0235-0b6a-476a-a8e8-c7e9c863c81d",
  "count": 0,
  "ok": false,
- "at": 1795919785821,
- "detail": "trade claimed"
+ "at": 1795919961486,
+ "detail": "Error: order window ended during work",
+ "logout": {
+  "attemptId": "1795919786053-0000014076-0000000001",
+  "at": 1795919961475,
+  "sha256": "0df0901a1105daf4f1781eac94bfb82bfe22a92b141d83ef3ccc0ecde6986927"
+ },
+ "screen": false
 }
