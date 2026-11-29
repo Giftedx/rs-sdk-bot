@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795928517543-1",
+ "account": "pocketrocket",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 3,
+ "claim": "13abd395-8dfb-46e0-a537-71a27a5e2879",
+ "count": 0,
+ "ok": false,
+ "at": 1795928875702,
+ "detail": "trade claimed"
+}
