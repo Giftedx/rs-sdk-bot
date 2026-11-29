@@ -5,7 +5,7 @@ import {
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
-import { prayerGuards } from '../../../core/src/bot/monitors';
+import { randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { potionCareRecipe } from '../../../core/src/native-potion';
 import {
@@ -16,8 +16,7 @@ import {
 } from '../../../core/src/sustain';
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
-import { isPrayerWrappedAttack } from './prayer-flick';
-import type { CombatSession } from './types';
+import { isPrayerWrappedAttack, type CombatSession } from './types';
 
 export { COOKED_KARAMBWAN_ID };
 
@@ -251,7 +250,7 @@ export function inferWeaponSpeedTicks(weaponId?: number, weaponName?: string, st
     // 2h swords & halberds: 7 ticks.
     if (/2h|two-handed|halberd/i.test(name)) return 7;
     // Battleaxes, warhammers, spears: 6 ticks.
-    if (/battleaxe|warhammer|spear|godsword/i.test(name)) return 6;
+    if (/battleaxe|warhammer|spear/i.test(name)) return 6;
     // Longswords, maces, staves, axes: 5 ticks.
     if (/longsword|mace|staff|axe/i.test(name)) return 5;
     // Scimitars, swords, daggers, whip, claws, unarmed: 4 ticks.
@@ -421,13 +420,19 @@ export async function sustainCombatTick(
  * Checks whether `openBot`'s `startPrayerGuard` is active on this session (walking prototypes and proxies).
  */
 export function hasOpenBotPrayerGuard(s: unknown): boolean {
+    if (process.env.PRAYER_GUARD === '0') return false;
     let cur: unknown = s;
     const seen = new Set<unknown>();
     while (cur && typeof cur === 'object' && !seen.has(cur)) {
         seen.add(cur);
         const unwrapped = unwrapGuarded(cur);
-        if (prayerGuards.has(cur as Session) || prayerGuards.has(unwrapped as Session)) {
-            return true;
+        for (const candidate of [cur, unwrapped]) {
+            if (randomEventsOf(candidate as Session)) return true;
+            const exec = (candidate as { client?: { executeBotAction?: { name?: string } } } | null | undefined)?.client
+                ?.executeBotAction;
+            if (typeof exec === 'function' && exec.name !== 'executeBotAction' && !exec.name) {
+                return true;
+            }
         }
         cur = Object.getPrototypeOf(cur);
     }

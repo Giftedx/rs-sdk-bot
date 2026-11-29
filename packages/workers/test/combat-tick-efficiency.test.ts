@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { prayerGuards } from '../../core/src/bot/monitors';
+import { startPrayerGuard } from '../../core/src/prayer-guard';
 import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
@@ -518,10 +518,16 @@ describe('tick-combat efficiency', () => {
             expect(selectEligiblePvmPrayers({ prayerPoints: 0, prayerLevel: 43 }, { protectIndex: 14, style: 'melee' })).toEqual([]);
         });
 
-        test('yields completely when openBot prayerGuards is registered across session prototypes', async () => {
+        test('yields completely when openBot prayer guard is active across session prototypes', async () => {
             const { s, directActions } = makeDirectHarness({ prayerPoints: 43, prayerLevel: 43 });
+            (s.client as any).executeBotAction = function executeBotAction() {
+                return { success: true };
+            };
+            const guard = startPrayerGuard(s as any, {
+                offence: false,
+                melee: () => true,
+            });
             const child = Object.create(s);
-            prayerGuards.set(s as any, { stop: async () => {}, flush: async () => {} } as any);
             try {
                 expect(hasOpenBotPrayerGuard(child)).toBe(true);
                 const flicker = createPvmPrayerFlicker(child, {
@@ -534,8 +540,9 @@ describe('tick-combat efficiency', () => {
                 await flicker.tick(true, { npcIndex: 12, optionIndex: 1 });
                 expect(directActions.length).toBe(0);
             } finally {
-                prayerGuards.delete(s as any);
+                await guard.release();
             }
+            expect(hasOpenBotPrayerGuard(child)).toBe(false);
         });
     });
 
