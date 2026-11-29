@@ -1,0 +1,39 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938906180-1",
+ "account": "wandwaver",
+ "partner": "quickhandjob",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "4faceca6-a8ef-4657-ae5d-dfcc2b656ab4",
+ "count": 0,
+ "ok": false,
+ "at": 1795938944483,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 9,
+   "count": 0
+  },
+  {
+   "item": "Lobster",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Mind rune",
+   "requested": 15,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 244,
+   "count": 0
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938465940-1",
+ "account": "deeppockets",
+ "partner": "billionaire",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 2,
+ "claim": "7bc5978f-1c9b-44d7-a607-9547e23bf0ad",
+ "count": 0,
+ "ok": false,
+ "at": 1795938948059,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Sapphire ring",
+   "requested": 2,
+   "count": 0
+  }
+ ]
+}
