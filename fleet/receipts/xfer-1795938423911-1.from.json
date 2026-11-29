@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938423911-1",
+ "account": "wellhung",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Hammer",
+ "requested": 1,
+ "claim": "0ca585a6-0958-4af8-ac72-2083983f938e",
+ "count": 0,
+ "ok": false,
+ "at": 1795938493984,
+ "detail": "trade claimed"
+}

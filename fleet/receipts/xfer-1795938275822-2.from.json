@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938275822-2",
+ "account": "oreelse",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire amulet",
+ "requested": 1,
+ "claim": "7549bd80-fae9-457f-801c-edbfd69eb79c",
+ "count": 0,
+ "ok": false,
+ "at": 1795938452369,
+ "detail": "trade claimed"
+}
