@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795943581133-1",
  "account": "moneyshot",
  "partner": "ballbag",
@@ -12,8 +12,8 @@
  "claim": "99926ffb-55d1-4417-9b85-bc919968dd35",
  "count": 0,
  "ok": false,
- "at": 1795943776416,
- "detail": "trade claimed",
+ "at": 1795943828022,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Small fishing net",
@@ -25,5 +25,11 @@
    "requested": 1,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1795943776454-0000003508-0000000001",
+  "at": 1795943828014,
+  "sha256": "139bed3538a3b4d2dd94e3728fc6bfbbf4ab96a00214cb6c13c819649422ff80"
+ },
+ "screen": false
 }
