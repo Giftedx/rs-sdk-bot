@@ -153,3 +153,21 @@ test('runBun kills timed-out subprocesses even when stdout is held open by a gra
     expect(res.stdout).toContain('timed out');
     expect(Date.now() - start).toBeLessThan(10_000);
 });
+
+test('realInProcessDeps.cleanup removes both ephemeral bot directory and engine .sav file', async () => {
+    const { existsSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { realInProcessDeps } = await import('../src/prove');
+    const { practiceBotsRoot } = await import('../src/paths');
+    const { playerSavePath } = await import('../src/save-library');
+    const name = `clnt${process.pid.toString(36).slice(-5)}`;
+    const botDir = join(practiceBotsRoot(), name);
+    const saveFile = playerSavePath(name);
+    mkdirSync(botDir, { recursive: true });
+    writeFileSync(join(botDir, 'bot.env'), 'SERVER=localhost:8888\n');
+    mkdirSync(join(saveFile, '..'), { recursive: true });
+    writeFileSync(saveFile, 'sav');
+    await realInProcessDeps.cleanup(name);
+    expect(existsSync(botDir)).toBe(false);
+    expect(existsSync(saveFile)).toBe(false);
+});

@@ -366,3 +366,31 @@ test('a boss trip row names the combatTrip kit, Hitpoints 70 and Magic 25 the wo
     const noLaw = makeTestAccount({ skills: { Ranged: { level: 80, xp: 2_000_000 }, Hitpoints: { level: 80, xp: 2_000_000 }, Magic: { level: 40, xp: 40_000 } }, bank: { items, observedAt: NOW - 5_000, trusted: true } });
     expect(activityPreflightFromConfig(noLaw, act, world, 1).missingItems?.map(m => m.itemId)).toContain(563);
 });
+
+test('bank-artisan:cooking-batch without a recipe is excluded and fletching arrows enforces minInputSurplus 15', () => {
+    const catalog = createActivityCatalog();
+    expect(catalog.get('bank-artisan:cooking-batch')).toBeUndefined();
+    const unconfiguredBatchRoute = resolveActivityWorkerRoute({
+        id: 'bank-artisan:cooking-batch',
+        family: 'bank-artisan',
+        kind: 'produce',
+        config: { aioCategory: 'skiller', aioRoute: 'cooking:batch' },
+    });
+    expect(unconfiguredBatchRoute.warnings).toContain('cooking:batch requires RECIPE or FOOD_TYPE');
+
+    const world: WorldSnapshot = { schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: {} };
+    const runeArrows = catalog.require('bank-artisan:fletching-rune-arrows');
+    expect(runeArrows.inputs?.every((io) => io.minInputSurplus === 15)).toBe(true);
+    const shortSurplus = makeTestAccount({
+        skills: { Fletching: { level: 75, xp: 1_250_000 } },
+        bank: { items: { 995: 5000, 44: 19, 53: 214 }, observedAt: NOW - 5_000, trusted: true },
+    });
+    const blocked = activityPreflightFromConfig(shortSurplus, runeArrows, world, 1);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.missingItems?.map((m) => m.itemId).sort((a, b) => a - b)).toEqual([44, 53]);
+    const readySurplus = makeTestAccount({
+        skills: { Fletching: { level: 75, xp: 1_250_000 } },
+        bank: { items: { 995: 5000, 44: 20, 53: 215 }, observedAt: NOW - 5_000, trusted: true },
+    });
+    expect(activityPreflightFromConfig(readySurplus, runeArrows, world, 1).ok).toBe(true);
+});

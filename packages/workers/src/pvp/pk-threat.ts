@@ -30,8 +30,42 @@ export function attackStyleOfSeq(name: string | undefined): CombatStyle | null {
 // (scripts/skill_combat/configs/**/*.obj: `stabattack_anim`, `slashattack_anim`, `crushattack_anim`, such as human_ddagger_lunge) are melee, and the special attack
 // animations of scripts/skill_combat/scripts/pvp/specs/scripts/pvp_<weapon>.rs2 (puncture, cleave, shove, snapshot, chainhit) take the style of their
 // weapon: a bow or a thrown weapon is ranged, any other is melee. The name rules of attackStyleOfSeq do not see these names.
-let contentStyles: Map<string, CombatStyle> | undefined;
-export function contentAttackStyles(root = contentRoot()): Map<string, CombatStyle> {
+// Precomputed from scripts/skill_combat/configs/**/*.obj (`stab|slash|crushattack_anim`) and pvp/specs/scripts/pvp_*.rs2 (`anim(...)`).
+const PRECOMPUTED_CONTENT_ATTACK_STYLES: ReadonlyMap<string, CombatStyle> = new Map<string, CombatStyle>([
+    ['human_staff_pummel', 'melee'],
+    ['human_stafforb_pummel', 'melee'],
+    ['human_dhsword_slash', 'melee'],
+    ['human_dhsword_chop', 'melee'],
+    ['human_axe_hack', 'melee'],
+    ['human_blunt_pound', 'melee'],
+    ['d_claws_punch', 'melee'],
+    ['human_axe_chop', 'melee'],
+    ['human_sword_stab', 'melee'],
+    ['human_sword_slash', 'melee'],
+    ['human_ddagger_lunge', 'melee'],
+    ['human_ddagger_hack', 'melee'],
+    ['human_scythe_slash', 'melee'],
+    ['human_scythe_lunge', 'melee'],
+    ['human_blunt_spike', 'melee'],
+    ['human_spear_spike', 'melee'],
+    ['human_scythe_sweep', 'melee'],
+    ['human_spear_lunge', 'melee'],
+    ['human_dspear_stab', 'melee'],
+    ['human_dspear_slash', 'melee'],
+    ['human_dspear_lunge', 'melee'],
+    ['puncture', 'melee'],
+    ['dragon_halberd_special_attack', 'melee'],
+    ['cleave', 'melee'],
+    ['shatter', 'melee'],
+    ['shove', 'melee'],
+    ['snapshot', 'ranged'],
+    ['impale', 'melee'],
+    ['chainhit', 'ranged'],
+]);
+
+let contentStyles: ReadonlyMap<string, CombatStyle> | undefined;
+export function contentAttackStyles(root?: string): Map<string, CombatStyle> {
+    if (!root) return new Map(PRECOMPUTED_CONTENT_ATTACK_STYLES);
     const map = new Map<string, CombatStyle>();
     const configs = join(root, 'scripts/skill_combat/configs');
     for (const file of readdirSync(configs, { recursive: true }) as string[]) {
@@ -49,7 +83,7 @@ export function contentAttackStyles(root = contentRoot()): Map<string, CombatSty
 }
 export const attackStyleOfAnim = (anim: number): CombatStyle | null => {
     seqNames ??= parsePack(readFileSync(join(contentRoot(), 'pack/seq.pack'), 'utf8'));
-    contentStyles ??= contentAttackStyles();
+    contentStyles ??= PRECOMPUTED_CONTENT_ATTACK_STYLES;
     const name = seqNames.get(anim);
     return (name !== undefined ? contentStyles.get(name) : undefined) ?? attackStyleOfSeq(name);
 };

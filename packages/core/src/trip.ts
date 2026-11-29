@@ -2,8 +2,9 @@
 // fares out. planTrip compares the direct route with "walk to a bank, take what the route needs, go on" for
 // the nearest banks, and keeps the cheaper. It takes coins for fares and the runes, jewellery and passes the
 // route after the bank uses.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
 import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
@@ -44,22 +45,40 @@ export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: rea
     return out;
 }
 
-// The bank stand tiles packages/planner/src/haggis-travel.json lists (each walked to live by quest-sweep).
+// The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback). Only open banks count: a record
+// whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or item that
+// these callers do not check, and a walk there fails or wastes a route search.
 let bankRecordsCache: Array<Tile & { site?: string }> | undefined;
 let banks: Tile[] | undefined;
+type BankRecordRow = Tile & { site?: string; requires?: unknown };
+const openBank = (b: BankRecordRow) => !Array.isArray(b.requires) || b.requires.some(r => Array.isArray(r) && r.length === 0);
 export function knownBankRecords(): Array<Tile & { site?: string }> {
-    return bankRecordsCache ??= Object.values((JSON.parse(readFileSync(join(repoRoot, 'packages', 'planner', 'src', 'haggis-travel.json'), 'utf8')) as { banks: Record<string, Tile & { site?: string }> }).banks);
+    if (bankRecordsCache) return bankRecordsCache;
+    const dedicated = join(repoRoot, 'knowledge', 'banks.json');
+    if (existsSync(dedicated)) {
+        const parsed = JSON.parse(readFileSync(dedicated, 'utf8')) as unknown;
+        const inner = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? (parsed as { banks?: unknown }).banks ?? parsed : undefined;
+        const rows = Array.isArray(inner) ? inner as BankRecordRow[] : inner && typeof inner === 'object' ? Object.values(inner as Record<string, BankRecordRow>) : undefined;
+        if (rows) return bankRecordsCache = rows.filter(openBank);
+    }
+    return bankRecordsCache = Object.values((JSON.parse(readFileSync(join(repoRoot, 'packages', 'planner', 'src', 'haggis-travel.json'), 'utf8')) as { banks: Record<string, Tile & { site?: string }> }).banks);
 }
 export function knownBanks(): Tile[] {
     return banks ??= knownBankRecords().map(b => ({ x: b.x, z: b.z, level: b.level }));
 }
 
-export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): TripPlan | null {
+export type PlanFailureReason = 'no_route' | 'budget';
+export type PlanTripOutcome = { plan: TripPlan; reason?: undefined } | { plan: null; reason: PlanFailureReason };
+
+export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): PlanTripOutcome {
     const direct = world.route(from, to, acct, routeOpts);
     let best: TripPlan | null = direct.ok ? { cost: direct.cost, legs: direct.legs } : null;
+    let budgetHit = !direct.ok && direct.reason === 'budget';
     const held = acct.coins ?? 0, take = Math.min(stock?.coins ?? 0, Math.max(0, TRIP_COINS - held));
     const banked = Object.entries(stock?.items ?? {}).filter(([, n]) => n > 0);
-    if ((take <= 0 && !banked.length) || (best && best.cost <= DIRECT_GOOD_ENOUGH)) return best;
+    if ((take <= 0 && !banked.length) || (best && best.cost <= DIRECT_GOOD_ENOUGH)) {
+        return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
+    }
     const counts = { ...acct.counts };
     for (const [i, n] of banked) counts[i] = (counts[i] ?? 0) + Math.min(n, BANK_ITEM_CAP);
     const richer: Account = { ...acct, coins: held + take, counts, items: [...new Set([...acct.items, ...banked.map(([i]) => i)])] };
@@ -68,27 +87,45 @@ export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stoc
     // from Varrock West to Port Sarim; the 3 banks made the plan 40 s against 11 s direct, with the same cost).
     // This holds when the direct search found no route as well: the banks cannot open one, so the bank searches would
     // only run until the route budget ends (819 WALK_NO_ROUTE lines, each after up to 45 s).
-    if (take <= 0 && world.routeGain && !world.routeGain(acct, richer)) return best;
+    if (take <= 0 && world.routeGain && !world.routeGain(acct, richer)) {
+        return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
+    }
     // Underground coordinates sit at z >= 6400 (surface z + 6400): project to surface z when ranking surface banks so
     // dungeon starts compare nearby local banks instead of northernmost Wilderness/Zanaris banks.
     const bankDist = (b: Tile) => {
         const z = from.z >= 6400 && b.z < 6400 ? from.z - 6400 : from.z;
         return Math.max(Math.abs(b.x - from.x), Math.abs(b.z - z));
     };
+    const lb = world.lowerBounds?.(from, to, acct, richer);
     const candidates = [...bankTiles].filter(b => b.level === from.level).sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8), initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
     let bankRouteFound = false;
     for (let index = 0; index < candidates.length; index++) {
-        if (index === initial && bankRouteFound || routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) break;
+        if (index === initial && bankRouteFound) break;
+        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) { budgetHit = true; break; }
         const bank = candidates[index]!;
         const thereBound = best ? best.cost - BANK_STOP_COST : undefined;
         if (thereBound !== undefined && thereBound <= 0) break;
+        if (lb) {
+            const lbFrom = lb.fromStart(bank, thereBound);
+            if (!Number.isFinite(lbFrom) || (thereBound !== undefined && lbFrom >= thereBound)) continue;
+            const onCap = thereBound !== undefined ? thereBound - lbFrom : undefined;
+            const lbTo = lb.toGoal(bank, onCap);
+            if (!Number.isFinite(lbTo) || (onCap !== undefined && lbTo >= onCap)) continue;
+        }
         const there = world.route(from, bank, acct, thereBound !== undefined ? { ...routeOpts, maxCost: thereBound } : routeOpts);
-        if (!there.ok || (best && there.cost + BANK_STOP_COST >= best.cost)) continue;
-        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) break;
+        if (!there.ok) {
+            if (there.reason === 'budget') budgetHit = true;
+            continue;
+        }
+        if (best && there.cost + BANK_STOP_COST >= best.cost) continue;
+        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) { budgetHit = true; break; }
         const onBound = best ? best.cost - BANK_STOP_COST - there.cost : undefined;
         const on = world.route(bank, to, richer, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
-        if (!on.ok) continue;
-        bankRouteFound=true;
+        if (!on.ok) {
+            if (on.reason === 'budget') budgetHit = true;
+            continue;
+        }
+        bankRouteFound = true;
         const cost = there.cost + BANK_STOP_COST + on.cost;
         if (!best || cost < best.cost) {
             const want = itemsFor(on.legs, counts, acct.worn), items: Record<string, number> = {};
@@ -98,7 +135,11 @@ export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stoc
             best = { cost, legs: there.legs, bank: { at: bank, coins: Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0), items, then: on.legs } };
         }
     }
-    return best;
+    return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
+}
+
+export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): TripPlan | null {
+    return planTripOutcome(world, from, to, acct, stock, bankTiles, nearest, routeOpts).plan;
 }
 
 // The last bank snapshot the status file holds (packages/core/src/status.ts writes it when a bank is open).
@@ -128,19 +169,8 @@ export function bankStock(name: string, opts: { server?: string; base?: string }
     return undefined;
 }
 
-let names: Map<number, string> | undefined, ids: Map<string, number> | undefined;
-function ensureItems(): void {
-    if (names && ids) return;
-    const raw = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string }[];
-    names = new Map();
-    ids = new Map();
-    for (const i of raw) {
-        names.set(i.id, i.debugname);
-        ids.set(i.debugname, i.id);
-    }
-}
-export const itemName = (id: number) => { ensureItems(); return names!.get(id); };
-export const itemIdOf = (name: string) => { ensureItems(); return ids!.get(name); };
+export const itemName = (id: number) => itemsById().get(id)?.debugname;
+export const itemIdOf = (name: string) => itemsByDebugname().get(name)?.id;
 
 type BankObservation={generation:number;items:{id:number;count:number}[]};
 type BankSession = { tick(): number; sdk: { getState(): any }; bankObservation?():BankObservation|null; bot: { openBank(): Promise<{ success: boolean; message?: string }>; withdrawItem(row: unknown, count: number): Promise<unknown>; closeBank(): Promise<unknown> } };

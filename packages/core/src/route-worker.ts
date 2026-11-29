@@ -13,7 +13,8 @@ import {
 } from './danger';
 import { withDoorPolicy } from './door-policy';
 import { loadPathfinding } from './pathcache';
-import { planTrip, type BankStock } from './trip';
+import * as tripMod from './trip';
+import type { BankStock } from './trip';
 import {
     createWorld, doorBlock, doorBlocks, getKnownDoorFacts, rsPathLength, withNpcBlocks,
     type Account, type DoorBlock, type Tile, type World,
@@ -237,10 +238,17 @@ self.onmessage = async e => {
         world ??= (async () => { await loadPathfinding(); trace('pathfinding-ready'); const pathLength = await rsPathLength(); trace('path-length-ready'); return createWorld({ pathLength }); })().catch(error => { world = null; throw error; });
         const w = await world, deadline = budgetMs === undefined ? undefined : performance.now() + budgetMs;
         trace('world-ready');
-        const plan = planTrip(w, from, to, acct, stock, undefined, undefined, { deadline });
+        const outcome = typeof tripMod.planTripOutcome === 'function'
+            ? tripMod.planTripOutcome(w, from, to, acct, stock, undefined, undefined, { deadline })
+            : (() => { const plan = tripMod.planTrip(w, from, to, acct, stock, undefined, undefined, { deadline }); return plan ? { plan } : { plan: null }; })();
         trace('search-ready');
         const sqliteBusyErrors = await drainBusyErrors();
-        self.postMessage(sqliteBusyErrors > 0 ? { id, plan, sqliteBusyErrors } : { id, plan });
+        self.postMessage({
+            id,
+            plan: outcome.plan,
+            ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}),
+            ...(sqliteBusyErrors > 0 ? { sqliteBusyErrors } : {}),
+        });
         if (++planCount % PLAN_GC_INTERVAL === 0 || process.memoryUsage().heapUsed > PLAN_GC_HEAP_BYTES) {
             (globalThis as { Bun?: { gc?: (sync?: boolean) => void } }).Bun?.gc?.(false);
         }

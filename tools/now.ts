@@ -25,9 +25,10 @@ type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
 export type DashState={
     now:number;
     capacity?:{freeGB:number|null;floorGB:number|null;pendingReserveGB:number|null;headroomGB:number|null}|null;
-    swarm?:{at:number;running:number;maxBots:number;pendingStartup:number;jobs:number}|null;
+    swarm?:{at:number;running:number;maxBots:number;pendingStartup:number;pendingStarts?:number;pendingReserveGB?:number;jobs:number}|null;
     sys?:{cpu:number}|null;
     brain?:{available:boolean;at:number|null;fresh?:boolean;paused?:boolean;activeChains?:number;goals?:number;defects?:number;infraOpen?:boolean;chains?:BrainChain[]}|null;
+    coordination?:DashState['brain'];
     bots?:Bot[];
     alerts?:{name:string;kind:string;practice:boolean}[];
     tickHealth?:{
@@ -52,7 +53,8 @@ export type SyncedLease={side:string;pid:number|null;at:number|null};
 // `logins`: the status rows that make every live login fail "release peer state unknown" (worker-release/peers.ts
 // loginBlockers); null when they were not readable.
 export type LoopStallSummary={count:number;accounts:string[]};
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null};
+export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -117,7 +119,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
     const procs=local.procs;
     add('heavy',()=>procs===null?'heavy   not known: the process scan failed. Do not start a heavy job on this line.'
         :'heavy   '+HEAVY.map(h=>`${h} ${procs.filter(p=>p.scripts.includes(h)).length}`).join(', '));
-    add('stop',()=>'stop    '+(local.stops.length?local.stops.map(s=>`${s.file}: "${s.text}"`).join('; '):'no stop-swarm')+(state?.brain?.paused?'; side paused':''));
+    add('stop',()=>'stop    '+(local.stops.length?local.stops.map(s=>`${s.file}: "${s.text}"`).join('; '):'no stop-swarm')+((state?.coordination??state?.brain)?.paused?'; side paused':''));
     add('logins',()=>{
         if(local.logins===undefined)return null;
         if(local.logins===null)return 'logins  not known: the status rows could not be read, so every live login fails "release peer state unknown"';
@@ -141,13 +143,25 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         }).join(', ')+'; current remote process identity and health not checked';
     });
     if(state){
-        add('swarm',()=>{const sw=state.swarm;return sw?`swarm   ${sw.running} of ${sw.maxBots} bots, ${sw.pendingStartup} pending starts, ${sw.jobs} jobs; state ${age(now-sw.at)} old`:'swarm   no state';});
+        add('swarm',()=>{
+            const sw=state.swarm;
+            if(!sw)return 'swarm   no state';
+            let startsText:string;
+            if(typeof sw.pendingStarts==='number'){
+                const reserve=typeof sw.pendingReserveGB==='number'&&sw.pendingReserveGB>0?` (${Number(sw.pendingReserveGB.toFixed(2))} GiB reserve)`:'';
+                startsText=`${sw.pendingStarts} pending starts${reserve}`;
+            }else{
+                const clean=Math.round((sw.pendingStartup??0)*1000)/1000;
+                startsText=`${clean} pending starts`;
+            }
+            return `swarm   ${sw.running} of ${sw.maxBots} bots, ${startsText}, ${sw.jobs} jobs; state ${age(now-sw.at)} old`;
+        });
         add('jobs',()=>{
             const jobs=(state.bots??[]).filter(b=>b.job?.enabled).map(b=>({key:b.job!.state??'no state',name:b.name}));
             return jobs.length?'jobs    '+tally(jobs,['running']):null;
         });
         add('brain',()=>{
-            const b=state.brain;
+            const b=state.coordination??state.brain;
             if(!b?.available||b.at==null)return 'brain   no state';
             const lines=[`brain   chains ${b.activeChains??0}, goals ${b.goals??0}, defects ${b.defects??0}${b.infraOpen?', infra OPEN':''}; state ${age(now-b.at)} old${b.fresh===false?' (not fresh)':''}`];
             const chains=Array.isArray(b.chains)?b.chains:[];
@@ -223,6 +237,13 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         const ls=local.loopStalls;
         if(!ls||ls.count<=0)return null;
         return `stalls  WARN ${ls.count} LOOP_STALL event(s) in 24 h (${ls.accounts.slice(0,6).join(', ')}${ls.accounts.length>6?', ...':''})`;
+    });
+    add('lag',()=>{
+        const ll=local.loopLag;
+        if(!ll||ll.count<=0)return null;
+        const tiers=Object.entries(ll.tiers).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}`).join(', ');
+        const phases=ll.phases.length?` [${ll.phases.slice(0,3).join(', ')}${ll.phases.length>3?', ...':''}]`:'';
+        return `lag     WARN ${ll.count} LOOP_LAG event(s) in 24 h (max ${ll.maxLagMs} ms${tiers?`; ${tiers}`:''})${phases}`;
     });
     // A job that ends ok with no change, again and again, is a login for nothing (packages/core/src/noop-runs.ts).
     add('noops',()=>{
@@ -336,6 +357,34 @@ export function resolveSyncedLeasesDir(main:string):string{
     return join(existsSync(syncedFleet)?syncedFleet:join(main,'fleet'),'leases');
 }
 
+const LOOP_LAG_TAIL_BYTES=262_144;
+export function readLoopLagSummary(filePath:string,sinceMs:number):LoopLagSummary|null{
+    if(!existsSync(filePath))return null;
+    try{
+        const text=readFileSync(filePath,'utf8').slice(-LOOP_LAG_TAIL_BYTES);
+        let count=0,maxLagMs=0;
+        const tiers:Record<string,number>={};
+        const phases=new Set<string>();
+        for(const raw of text.split(/\r?\n/)){
+            const line=raw.trim();
+            if(!line.startsWith('{'))continue;
+            try{
+                const row=JSON.parse(line) as {at?:unknown;ts?:unknown;lagMs?:unknown;tier?:unknown;lastPhase?:unknown};
+                const at=typeof row.at==='number'?row.at:typeof row.ts==='number'?row.ts:null;
+                if(at!==null&&at<sinceMs)continue;
+                const lagMs=typeof row.lagMs==='number'&&Number.isFinite(row.lagMs)?Math.round(row.lagMs):0;
+                if(lagMs<=0)continue;
+                count++;
+                if(lagMs>maxLagMs)maxLagMs=lagMs;
+                const tier=typeof row.tier==='string'&&row.tier?row.tier:'warn';
+                tiers[tier]=(tiers[tier]??0)+1;
+                if(typeof row.lastPhase==='string'&&row.lastPhase.trim()&&phases.size<6)phases.add(row.lastPhase.trim().slice(0,80));
+            }catch{/* ignore partial tail line */}
+        }
+        return count>0?{count,maxLagMs,tiers,phases:[...phases]}:null;
+    }catch{return null;}
+}
+
 if(import.meta.main){
     const here=resolve(import.meta.dir,'..'),now=Date.now();
     const port=Number(process.env.DASH_PORT??3100);
@@ -373,9 +422,10 @@ if(import.meta.main){
     let noops:NoOpRecord[]|null=null;
     try{noops=readNoOpRuns(noOpRunsFile(join(main,'.practice','live')));}catch{/* unreadable records hide only this line */}
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
+    const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers('rs-sdk-demo.fly.dev',main,Date.now());}catch{/* unreadable rows print as not known */}
     const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls},Date.now()))console.log(line);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag},Date.now()))console.log(line);
 }

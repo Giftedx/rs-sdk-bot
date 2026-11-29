@@ -3,7 +3,7 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {RECOVERY_SCRIPT,assertFleetResolved,verifyNativeRecoveryProof,type ControlledRecoveryRequest} from '../../../core/src/session-recovery-permit';
-import {launchRevision} from '../../../core/src/worker-release';
+import {cachedReleaseFor} from '../../../core/src/worker-release';
 import {admissionDecision,admitRecovery} from '../../../../scripts/swarm';
 
 export const root=resolve(import.meta.dir,'../../../..'),engine=join(root,'vendor/rs-sdk/server/engine'),runner=join(root,RECOVERY_SCRIPT);
@@ -88,7 +88,7 @@ export function recoveryCapability(id=process.env.DELIVERY_ID??'shark-supply-ord
 export function verifyCompletedRecoveryDelivery(directory:string){
  const proof=JSON.parse(readFileSync(join(directory,'proof.json'),'utf8'));
  if(proof.capability!=='cow-progress-order')throw Error('completed recovery delivery integration changed');
- verifyNativeRecoveryProof(proof,directory,{runtimeRevision:launchRevision(),runnerSha256:hash(runner)});
+ verifyNativeRecoveryProof(proof,directory,{runtimeRevision:cachedReleaseFor(['scripts/session-check.ts',RECOVERY_SCRIPT],root),runnerSha256:hash(runner)});
  return true;
 }
 

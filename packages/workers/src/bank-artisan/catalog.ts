@@ -2,10 +2,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { objId } from '../../../core/src/content-facts';
+import { objPack, objPackIds } from '../../../core/src/obj-pack';
+import {
+    itemsByDebugname as catalogItemsByDebugname,
+    itemsById as catalogItemsById,
+    loadGearCatalog as catalogLoadGear,
+    loadItems as catalogLoadItems,
+} from '../../../knowledge/src/runtime-catalog';
 
 export const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
 export const CONTENT_DIR = join(REPO_ROOT, 'vendor', 'rs-sdk', 'server', 'content');
-export const KNOWLEDGE_DIR = join(REPO_ROOT, 'knowledge');
 
 export interface DbTableRow {
     readonly name: string;
@@ -28,21 +34,11 @@ interface KnowledgeItem {
 }
 
 let cachedDbTables: ReadonlyMap<string, DbTable> | undefined;
-let cachedItems: readonly KnowledgeItem[] | undefined;
-let cachedItemsById: ReadonlyMap<number, KnowledgeItem> | undefined;
-let cachedItemsByDebug: ReadonlyMap<string, KnowledgeItem> | undefined;
-let cachedObjPack: ReadonlyMap<string, number> | undefined;
 let cachedLocPack: ReadonlyMap<string, number> | undefined;
-let cachedGearList: readonly { id: number; name: string; debugname: string; requires?: { skills?: Record<string, number>; members?: boolean } }[] | undefined;
 
 export function clearArtisanCatalogCache(): void {
     cachedDbTables = undefined;
-    cachedItems = undefined;
-    cachedItemsById = undefined;
-    cachedItemsByDebug = undefined;
-    cachedObjPack = undefined;
     cachedLocPack = undefined;
-    cachedGearList = undefined;
     cachedBanknoteIds = undefined;
     cachedObjIdSet = undefined;
     cachedCatalog = undefined;
@@ -50,7 +46,7 @@ export function clearArtisanCatalogCache(): void {
 
 export function loadDbTables(): ReadonlyMap<string, DbTable> {
     if (cachedDbTables) return cachedDbTables;
-    const raw = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'dbtables.json'), 'utf8')) as DbTable[];
+    const raw = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge/dbtables.json'), 'utf8')) as DbTable[];
     cachedDbTables = new Map(raw.map(t => [t.table, t]));
     return cachedDbTables;
 }
@@ -64,19 +60,15 @@ export function dbCell(row: DbTableRow | undefined, col: string): readonly strin
 }
 
 export function loadKnowledgeItems(): readonly KnowledgeItem[] {
-    if (cachedItems) return cachedItems;
-    cachedItems = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'items.json'), 'utf8')) as KnowledgeItem[];
-    return cachedItems;
+    return catalogLoadItems();
 }
 
 export function itemById(id: number): KnowledgeItem | undefined {
-    if (!cachedItemsById) cachedItemsById = new Map(loadKnowledgeItems().map(i => [i.id, i]));
-    return cachedItemsById.get(id);
+    return catalogItemsById().get(id);
 }
 
 export function itemByDebugName(debugname: string): KnowledgeItem | undefined {
-    if (!cachedItemsByDebug) cachedItemsByDebug = new Map(loadKnowledgeItems().map(i => [i.debugname, i]));
-    return cachedItemsByDebug.get(debugname);
+    return catalogItemsByDebugname().get(debugname);
 }
 
 let cachedBanknoteIds: ReadonlySet<number> | undefined;
@@ -125,31 +117,15 @@ export function parsePackNameToId(text: string): Map<string, number> {
 
 export function objPackIdSet(): ReadonlySet<number> {
     if (cachedObjIdSet) return cachedObjIdSet;
-    const text = readFileSync(join(CONTENT_DIR, 'pack/obj.pack'), 'utf8');
-    const ids = new Set<number>();
-    let pos = 0;
-    while (pos < text.length) {
-        let end = text.indexOf('\n', pos);
-        if (end < 0) end = text.length;
-        const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const eq = text.indexOf('=', pos);
-        if (eq > pos && eq < lineEnd) {
-            const id = Number(text.slice(pos, eq));
-            if (Number.isInteger(id) && id >= 0) ids.add(id);
-        }
-        pos = end + 1;
-    }
-    cachedObjIdSet = ids;
-    return ids;
+    cachedObjIdSet = new Set(objPack().keys());
+    return cachedObjIdSet;
 }
 
 export function packMap(kind: 'obj' | 'loc'): ReadonlyMap<string, number> {
-    const existing = kind === 'obj' ? cachedObjPack : cachedLocPack;
-    if (existing) return existing;
-    const map = parsePackNameToId(readFileSync(join(CONTENT_DIR, `pack/${kind}.pack`), 'utf8'));
-    if (kind === 'obj') cachedObjPack = map;
-    else cachedLocPack = map;
-    return map;
+    if (kind === 'obj') return objPackIds();
+    if (cachedLocPack) return cachedLocPack;
+    cachedLocPack = parsePackNameToId(readFileSync(join(CONTENT_DIR, 'pack/loc.pack'), 'utf8'));
+    return cachedLocPack;
 }
 
 export function resolveObjId(name: string): number {
@@ -506,12 +482,9 @@ export function readSkillLevels(
 }
 
 export function gearFileExists(): boolean {
-    return existsSync(join(KNOWLEDGE_DIR, 'gear.json'));
+    return existsSync(join(REPO_ROOT, 'knowledge/gear.json'));
 }
 
 export function loadGearCatalog() {
-    if (!cachedGearList) {
-        cachedGearList = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'gear.json'), 'utf8'));
-    }
-    return cachedGearList!;
+    return catalogLoadGear();
 }

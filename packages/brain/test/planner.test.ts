@@ -1586,7 +1586,8 @@ describe('one unresolvable supply or one buy defect does not idle the fleet', ()
             expect(plan([staff], [buyDefect('market:shop-buy', 'ShopBuyer', 4)], shared).steps).toEqual([]);
         }
         expect(isFleetWideDefect(buyDefect('market:ge-buy', 'Swordinhand', 4))).toBe(false);
-        expect(isFleetWideDefect({ ...buyDefect('market:ge-buy', 'Swordinhand', 1), outcomeKind: 'death' }, NOW)).toBe(true);
+        expect(isFleetWideDefect({ ...buyDefect('market:ge-buy', 'Swordinhand', 1), outcomeKind: 'death' }, NOW)).toBe(false);
+        expect(isFleetWideDefect({ ...buyDefect('market:shop-buy', 'Swordinhand', 3), outcomeKind: 'death' }, NOW)).toBe(false);
         expect(isFleetWideDefect(buyDefect('bank-artisan:sword-trip', 'Swordinhand', FLEET_QUARANTINE_MIN_COUNT))).toBe(true);
     });
 

@@ -9,18 +9,18 @@
 // This file prices the path instead, from the damage facts of each NPC (knowledge npc-threat.ts), its hunt rule
 // (knowledge npc-hunters.ts) and the multi-combat map (content maps/multiway.csv).
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { npcThreats } from '../../../knowledge/src/npc-threat';
 import { contentRoot } from '../../../knowledge/src/paths';
+import { loadDoors } from '../../../knowledge/src/catalog-doors';
+import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { npcHitChance, retreatLine } from '../combat-admission';
 import { withDoorPolicy } from '../door-policy';
 import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
 import type { Account, Tile } from '../world-types';
 import { CAGED, combatLevel } from './catalog';
 import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
-
-const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
 
 // One spawn of an NPC that attacks a player first and can damage it.
 // `r`: the square round the spawn in which it can hunt the player: wanderrange (where it stands) + huntrange (how far
@@ -43,7 +43,7 @@ const bucketKey = (level: number, bx: number, bz: number) => (level << 24) | (bx
 
 export function walkThreats(): readonly WalkThreat[] {
     if (threats) return threats;
-    const npcs = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'npcs.json'), 'utf8')) as NpcRow[];
+    const npcs = loadNpcs();
     const hunters = npcHunters(), facts = npcThreats();
     const out: WalkThreat[] = [];
     for (const n of npcs) {
@@ -98,7 +98,7 @@ let shutDoors: Map<number, DoorRow[]> | undefined;
 function doorsNear(level: number, x: number, z: number, r: number): DoorRow[] {
     if (!shutDoors) {
         shutDoors = new Map();
-        for (const d of JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'doors.json'), 'utf8')) as DoorRow[]) {
+        for (const d of loadDoors()) {
             const k = bucketKey(d.level, Math.floor(d.x / BUCKET), Math.floor(d.z / BUCKET));
             (shutDoors.get(k) ?? shutDoors.set(k, []).get(k)!).push(d);
         }

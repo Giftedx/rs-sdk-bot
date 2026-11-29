@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import type { BotWorldState, GroundItem, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { accountOf, finish, getWorld, openBot, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
@@ -47,6 +48,7 @@ import {
     sustainCombatTick,
     weaveCooldownTick,
 } from './tick-combat';
+import { stageAtBank } from '../shared/bank-staging';
 import type { CombatSession } from './types';
 import { countPackItems } from './xp';
 
@@ -205,16 +207,23 @@ export async function runRanged(
     }
     const originalRetaliate = st()?.autoRetaliateEnabled;
     if (typeof originalRetaliate !== 'boolean') throw Error('ranged prerequisite: auto-retaliate telemetry unknown');
-    const p0 = st()?.player;
+    let p0 = st()?.player;
     const start = s.tick();
     const initialXp = xp();
     const initialHp = hp();
     const originalEquipment = eq().map(i => i.id);
-    if (!p0 || p0.level !== 0 || Math.max(Math.abs(p0.worldX - BANK.x), Math.abs(p0.worldZ - BANK.z)) > 4) {
-        throw Error('ranged prerequisite: Varrock Eastbank start required');
+    if (!p0) {
+        throw Error('ranged prerequisite: player position unknown');
     }
-    if (held(BOW) || held(AMMO) || countPackItems(eq(), BOW) || countPackItems(eq(), AMMO)) {
-        throw Error('ranged prerequisite: bow/ammo must start banked');
+    if (p0.level !== 0 || Math.max(Math.abs(p0.worldX - BANK.x), Math.abs(p0.worldZ - BANK.z)) > 4) {
+        const moved = await goTo(sess, await getWorld(), { x: BANK.x, z: BANK.z, level: 0 }, accountOf(sess));
+        if (!moved.ok) {
+            throw Error('ranged prerequisite: Varrock Eastbank start required: ' + (moved.detail ?? moved.reason ?? 'unreachable'));
+        }
+        p0 = st()?.player;
+        if (!p0 || p0.level !== 0 || Math.max(Math.abs(p0.worldX - BANK.x), Math.abs(p0.worldZ - BANK.z)) > 4) {
+            throw Error('ranged prerequisite: Varrock Eastbank start required');
+        }
     }
     let cleanup = false;
     let armed = false;
@@ -343,15 +352,25 @@ export async function runRanged(
         if ((initial.get(BOW) ?? 0) < 1 || (initial.get(AMMO) ?? 0) < o.ammo || (initial.get(FOOD) ?? 0) < o.food) {
             throw Error('ranged prerequisite: stage owned bow,ammo and selected unnoted food');
         }
-        if (inv().length + 2 + Math.max(0, o.food - held(FOOD)) > 25) throw Error('ranged prerequisite: pack needs loot and unequipped-kit slots');
-        await withdraw(BOW, 1);
-        await withdraw(AMMO, o.ammo);
-        await withdraw(FOOD, Math.max(0, o.food - held(FOOD)));
+        const needBow = Math.max(0, 1 - held(BOW) - countPackItems(eq(), BOW));
+        const needAmmo = Math.max(0, o.ammo - held(AMMO) - countPackItems(eq(), AMMO));
+        const needFood = Math.max(0, o.food - held(FOOD));
+        const extraAmmoSlot = needAmmo > 0 && held(AMMO) === 0 ? 1 : 0;
+        if (inv().length + needBow + extraAmmoSlot + needFood > 25) {
+            await stageAtBank(sess, { keepIds: new Set([BOW, AMMO, FOOD]), depositUnrelated: true, stop: over, label: 'ranged bank staging' });
+            capture();
+        }
+        if (inv().length + needBow + extraAmmoSlot + needFood > 25) {
+            throw Error('ranged prerequisite: pack needs loot and unequipped-kit slots');
+        }
+        await withdraw(BOW, needBow);
+        await withdraw(AMMO, needAmmo);
+        await withdraw(FOOD, needFood);
         await close();
         if (st()?.autoRetaliateEnabled) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'Ranged exact target XP: auto-retaliate OFF' });
         if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('Ranged auto-retaliate OFF unobserved');
-        await equip(BOW);
-        await equip(AMMO);
+        if (!eq().some(i => i.id === BOW)) await equip(BOW);
+        if (!eq().some(i => i.id === AMMO) || held(AMMO) > 0) await equip(AMMO);
         await s.sdk.sendSetCombatStyle(1);
         if (
             !(await waitUntil(
@@ -713,8 +732,17 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
     const xp = () => s.sdk.getSkillXp('Ranged') ?? 0;
     const coins = () => held(COINS);
     if (!(await waitUntil(s, () => hp() > 0 && level() > 0, { timeoutTicks: 15 }))) throw Error('ranged-train prerequisite: skill observation unknown');
-    if (!(await waitUntil(s, () => !!rangedEntry(st()?.player), { timeoutTicks: 15 }))) {
-        throw Error('ranged-train prerequisite: Varrock East, Catherby, Ardougne north bank or observed Wizards Tower cellar entry required');
+    if (!(await waitUntil(s, () => !!rangedEntry(st()?.player), { timeoutTicks: 5 }))) {
+        const cur = st()?.player;
+        if (cur) {
+            const moved = await goTo(sess, await getWorld(), { x: BANK.x, z: BANK.z, level: 0 }, accountOf(sess));
+            if (!moved.ok) {
+                throw Error('ranged-train prerequisite: Varrock East, Catherby, Ardougne north bank or observed Wizards Tower cellar entry required: ' + (moved.detail ?? moved.reason ?? 'unreachable'));
+            }
+        }
+        if (!(await waitUntil(s, () => !!rangedEntry(st()?.player), { timeoutTicks: 10 }))) {
+            throw Error('ranged-train prerequisite: Varrock East, Catherby, Ardougne north bank or observed Wizards Tower cellar entry required');
+        }
     }
     const originalRetaliate = st()?.autoRetaliateEnabled;
     if (typeof originalRetaliate !== 'boolean') throw Error('ranged-train prerequisite: auto-retaliate telemetry unknown');
@@ -2544,8 +2572,7 @@ export async function runRangedStarterCli(
     const root = resolve(import.meta.dir, '../../../..');
     const envPath = resolveBotEnvPath(account, root);
     const server = existsSync(envPath) ? serverFromEnv(readFileSync(envPath, 'utf8')) : 'localhost:8888';
-    const holds = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(server) ? [account] : ['all', account];
-    const stopped = () => holds.some(key => existsSync(resolve(root, '.practice', 'stop-' + key)));
+    const stopped = () => isStopFilePresent(account);
     if (stopped()) throw Error('starter launch held by stop file');
     const session = await openBot(account);
     const ok = await runRangedStarter(session, stopped, leaveStarter);
@@ -2563,7 +2590,7 @@ export async function runRangedCampCli(account: string, args: readonly string[] 
                 stopped = true;
             },
         });
-        const stop = () => stopped || existsSync('.practice/stop-microbot-camp') || existsSync('.practice/stop-all');
+        const stop = () => stopped || isStopFilePresent(account, ['.practice/stop-microbot-camp']);
         const r =
             env.STAGED === '1'
                 ? await runRangedCamp(s, BLUE_DRAGON, { cap: Number(args[0] ?? env.CAP ?? 3000), stop })

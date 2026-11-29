@@ -11,7 +11,7 @@ import{runBotName}from'./prove';
 import{killTree}from'../../core/src/proc';
 import{simBotsDir}from'../../core/src/practice-paths';
 import{stopStack}from'./stack';
-import{selectGeProofEndpoints,startGeProofStack,geProofAccountEnv,assertGeProofAccount,HEADROOM_WAIT_MS,waitFreeMemory}from'./order-proof-shared';
+import{selectGeProofEndpoints,startGeProofStack,geProofAccountEnv,assertGeProofAccount,HEADROOM_WAIT_MS,waitFreeMemory,proofFloorGB,cleanupProofAccount}from'./order-proof-shared';
 export{HEADROOM_WAIT_MS,waitFreeMemory};
 import{readPracticeSave,waitPracticeSave}from'./fleet-player-save';
 import{capabilityRevision,type ReleaseMemo}from'../../core/src/worker-release';
@@ -100,8 +100,8 @@ export async function runShopSupplyNative(directory:string){
  let stack:Awaited<ReturnType<typeof startGeProofStack>>|undefined;
  const command=async(name:string,label:string,shop=true,quantity=1136,profile='aubury',extra:Record<string,string>={}):Promise<Run>=>{
   if(!actors.has(name))throw Error('owned practice actor required');
-  const free=await waitFreeMemory(FREE_FLOOR_GB);
-  if(free<FREE_FLOOR_GB)throw Error(`native memory boundary: ${free.toFixed(2)}GiB free below ${FREE_FLOOR_GB}GiB floor after ${HEADROOM_WAIT_MS}ms`);
+  const floor=proofFloorGB(FREE_FLOOR_GB),free=await waitFreeMemory(floor);
+  if(free<floor)throw Error(`native memory boundary: ${free.toFixed(2)}GiB free below ${floor.toFixed(1)}GiB floor after ${HEADROOM_WAIT_MS}ms`);
   const started=Date.now(),out=join(directory,label+'.log'),err=join(directory,label+'.err');
   const child=Bun.spawn(['bun','scripts/aio-market.ts',name,'ge-buy'],{cwd:root,windowsHide:true,stdout:Bun.file(out),stderr:Bun.file(err),env:{...process.env,...endpoint.env,DEMO_OK:'',RANDOM_EVENTS:'0',ORDER_KEY:'native-earth-shop',ITEM_ID:'557',QUANTITY:String(quantity),EXPECTED_OWNED:'3',LIMIT_PRICE:'40',CASH_RESERVE:'30000',ORDER_MS:'900000',FILL_WAIT_TICKS:'0',CAP:profile.startsWith('owned-')?'20000':profile.endsWith('-refill')?'16000':profile==='betty'?'3000':'1600',SHOP_PROFILE:shop?profile:'',...extra}});
   let hpMin=Infinity,ready=false,timedOut=false,termination:Promise<void>|undefined;
@@ -157,7 +157,7 @@ export async function runShopSupplyNative(directory:string){
   writeFileSync(join(directory,'native.json'),JSON.stringify({at:Date.now(),directory:resolve(directory),source:pin,endpoint:{ports:endpoint.ports,instance:endpoint.instance},runs:{buy,repeat,refuse,betty,refill,'refill-repeat':refillRepeat,'owned-hunt':ownedHunt,'owned-craft':ownedCraft},hashes:Object.fromEntries(artifactPaths.map(f=>[f,hash(join(directory,f))]))},null,2));
   return verifyShopSupply(directory);
  }finally{
-  try{await(stack?stack.stop():stopStack(endpoint.instance));}finally{closeSync(fd);if(existsSync(lock)&&JSON.parse(readFileSync(lock,'utf8')).pid===process.pid)unlinkSync(lock);}
+  try{await(stack?stack.stop():stopStack(endpoint.instance));}finally{for(const a of actors)cleanupProofAccount(a);closeSync(fd);if(existsSync(lock)&&JSON.parse(readFileSync(lock,'utf8')).pid===process.pid)unlinkSync(lock);}
  }
 }
 if(import.meta.main){const directory=process.env.DELIVERY_DIR;if(!directory)throw Error('DELIVERY_DIR required');const report=process.argv[2]==='--verify'?verifyShopSupply(resolve(directory)):await runShopSupplyNative(resolve(directory));console.log(JSON.stringify(report));process.exitCode=report.ok?0:1;}

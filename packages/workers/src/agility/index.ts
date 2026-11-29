@@ -10,6 +10,7 @@ import {
     type WorkerWorldView,
 } from '../contracts';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { agilityOptions } from './courses';
 import { agilityEstimate, evaluateAgilityPreflight, toAgilityWorkerOutcome } from './preflight';
 import { runAgility, runAgilitySession, weaveWhileRunning, type AgilityWeaveState } from './runner';
@@ -45,7 +46,7 @@ export const agilityWorker: WorkerModule<AgilityConfig, WorkerAccountView, Worke
             stop: isStopped,
         });
         const elapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
-        return toAgilityWorkerOutcome(outcome, s.name ?? 'unknown', norm, elapsed);
+        return emitRunOutcome(toAgilityWorkerOutcome(outcome, s.name ?? 'unknown', norm, elapsed));
     },
 };
 

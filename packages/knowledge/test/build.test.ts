@@ -3,6 +3,19 @@ import { parseConfigs } from '../src/config';
 import { buildItems } from '../src/items';
 import { buildShops } from '../src/shops';
 import { parseTransportHandlers, buildTransports } from '../src/transports';
+import {
+    clearRuntimeCatalogCache,
+    itemsByDebugname,
+    itemsById,
+    loadBanks,
+    loadDoors,
+    loadGearCatalog,
+    loadItems,
+    loadNpcs,
+    loadShops,
+    loadSkillTools,
+    openBanks,
+} from '../src/runtime-catalog';
 
 test('config blocks remember the line of each property', () => {
     const [b] = parseConfigs('[knife]\nname=Knife\ncost=6\n', 'f.obj');
@@ -116,4 +129,20 @@ test('player-relative offset edges are marked not exact and point toSrc at the m
 test('a stock line with no restock value keeps restockTicks null, not a guessed 0', () => {
     const blocks = parseConfigs('[skill_guide]\nstock1=logs,1\n', 'scripts/g.inv');
     expect(buildShops(blocks)[0]!.stock[0]!.restockTicks).toBeNull();
+});
+
+test('runtime-catalog exposes all 24 playable banks and memoized shared tables', () => {
+    clearRuntimeCatalogCache();
+    const banks = loadBanks();
+    expect(banks).toHaveLength(24);
+    expect(banks.some(b => b.site.includes('tutorial'))).toBe(false);
+    expect(openBanks().length).toBeGreaterThan(10);
+    expect(loadItems()).toBe(loadItems());
+    expect(itemsById().get(1052)?.debugname).toBe('cape_of_legends');
+    expect(itemsByDebugname().get('cape_of_legends')?.id).toBe(1052);
+    expect(loadGearCatalog().length).toBeGreaterThan(600);
+    expect(loadNpcs().length).toBeGreaterThan(1000);
+    expect(loadShops().length).toBeGreaterThan(100);
+    expect(loadDoors().length).toBeGreaterThan(2000);
+    expect(loadSkillTools().axes.length).toBeGreaterThan(5);
 });

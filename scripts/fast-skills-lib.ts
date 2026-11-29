@@ -1,12 +1,28 @@
 // Shared fresh-clock specialist utilities, unnoted supply manifests, tutorial skip, and burst-trade helpers.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Session } from '../packages/core/src/inprocess';
-import { depositBatchFast, ensureBankOpen, isInstantBankAmount, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
+import {
+    assertCatalogItems,
+    clearBlockingModal,
+    countItem,
+    dropItemsFast,
+    GAMES_NECKLACE_IDS,
+    GLORY_IDS,
+    loadSpecialistItemCatalog as loadItemCatalog,
+    LUMBRIDGE_COURTYARD,
+    nearTile,
+    playerPos,
+    restockAtBank,
+    rubJewelryTeleport,
+    type SpecialistCatalogItemRow,
+    type SupplyEntry,
+    TRADE_CONFIRM_ACCEPT,
+    TRADE_MAIN_ACCEPT,
+    TRADE_OFFER_INV,
+} from '../packages/workers/src/shared/specialist-common';
 
 export const ITEM_IDS = {
  chisel: 1755,
@@ -99,27 +115,17 @@ export const ITEM_IDS = {
  shark: 385,
 } as const;
 
-export const TRADE_OFFER_INV = 3322;
-export const TRADE_MAIN_ACCEPT = 3420;
-export const TRADE_CONFIRM_ACCEPT = 3546;
-export const LUMBRIDGE_COURTYARD = { x: 3222, z: 3222, level: 0 } as const;
-export const GLORY_IDS = [ITEM_IDS.amulet_of_glory_4, 1710, 1708, 1706] as const;
-export const GAMES_NECKLACE_IDS = [
- ITEM_IDS.necklace_of_minigames_8,
- 3855,
- 3857,
- 3859,
- 3861,
- 3863,
- 3865,
- 3867,
-] as const;
-
-export interface SupplyEntry {
- itemId: number;
- item: string;
- count: number;
-}
+export {
+    assertCatalogItems,
+    GAMES_NECKLACE_IDS,
+    GLORY_IDS,
+    loadItemCatalog,
+    LUMBRIDGE_COURTYARD,
+    type SupplyEntry,
+    TRADE_CONFIRM_ACCEPT,
+    TRADE_MAIN_ACCEPT,
+    TRADE_OFFER_INV,
+};
 
 export interface SpecialistArgs {
  account: string;
@@ -129,27 +135,7 @@ export interface SpecialistArgs {
  env: Record<string, string | undefined>;
 }
 
-type CatalogItemRow = { id: number; name: string; debugname?: string; tradeable?: boolean };
-let catalogCache: Map<number, CatalogItemRow> | null = null;
-
-export function loadItemCatalog(base = resolve(import.meta.dir, '..')): Map<number, CatalogItemRow> {
- if (catalogCache) return catalogCache;
- const rows = JSON.parse(readFileSync(resolve(base, 'knowledge/items.json'), 'utf8')) as CatalogItemRow[];
- catalogCache = new Map(rows.map(r => [r.id, r]));
- return catalogCache;
-}
-
-export function assertCatalogItems(entries: readonly SupplyEntry[], base?: string): void {
- const catalog = loadItemCatalog(base);
- for (const entry of entries) {
-  if (!Number.isSafeInteger(entry.itemId) || entry.itemId < 1 || !Number.isSafeInteger(entry.count) || entry.count < 1) {
-   throw Error(`invalid supply entry ${JSON.stringify(entry)}`);
-  }
-  const row = catalog.get(entry.itemId);
-  if (!row) throw Error(`supply itemId ${entry.itemId} (${entry.item}) absent from knowledge/items.json`);
-  if (!row.tradeable) throw Error(`supply itemId ${entry.itemId} (${entry.item}) is untradeable`);
- }
-}
+export type CatalogItemRow = SpecialistCatalogItemRow;
 
 export function parseSpecialistArgs(
  argv: readonly string[] = process.argv.slice(2),
@@ -181,11 +167,7 @@ export function parseSpecialistArgs(
  return { account, cap, target, helpers, env: settings };
 }
 
-export function countItem(inv: readonly { id: number; count: number }[], id: number): number {
- let total = 0;
- for (const item of inv) if (item.id === id) total += item.count;
- return total;
-}
+export { countItem, nearTile, playerPos };
 
 export function skillLevel(s: Session, skill: string): number {
  return s.sdk.getSkill(skill)?.baseLevel ?? levelForXp(s.sdk.getSkillXp(skill) ?? 0);
@@ -193,15 +175,6 @@ export function skillLevel(s: Session, skill: string): number {
 
 export function skillXp(s: Session, skill: string): number {
  return s.sdk.getSkillXp(skill) ?? 0;
-}
-
-export function playerPos(s: Session) {
- return s.sdk.getState()?.player ?? null;
-}
-
-export function nearTile(s: Session, x: number, z: number, tol = 2, level = 0): boolean {
- const p = playerPos(s);
- return !!p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
 }
 
 // Opens companion helpers before the specialist so helper packets decode first in each game tick and
@@ -287,31 +260,7 @@ export async function skipTutorialFast(s: Session, deadlineTick: number): Promis
  throw Error('tutorial skip exceeded cap');
 }
 
-export async function clearBlockingModal(s: Session): Promise<void> {
- const st = s.sdk.getState();
- if (st?.dialog?.isOpen && !st?.trade?.isOpen) {
-  await s.direct({ type: 'closeModal', reason: 'SDK' });
- }
-}
-
-// Drops up to 5 unwanted items per tick (drop.rs2 has no p_delay and OPHELD5 dismisses level-up dialogs automatically).
-export async function dropItemsFast(
- s: Session,
- keepIds: ReadonlySet<number>,
- deadlineTick: number,
- leaveCount = 0,
-): Promise<number[]> {
- while (s.tick() < deadlineTick) {
-  const dropSlots = s.sdk.getInventory().filter(i => !keepIds.has(i.id)).map(i => i.slot);
-  if (dropSlots.length <= leaveCount) return dropSlots;
-  const toDrop = Math.min(5, dropSlots.length - leaveCount);
-  await Promise.all(
-   dropSlots.slice(0, toDrop).map(slot => s.direct({ type: 'dropItem', slot, reason: 'SDK' })),
-  );
-  await waitTicks(s, 1);
- }
- throw Error('dropItemsFast exceeded cap');
-}
+export { clearBlockingModal, dropItemsFast };
 
 export function findLocBy(s: Session, pred: (loc: ReturnType<Session['sdk']['getNearbyLocs']>[number]) => boolean) {
  return s.sdk.getNearbyLocs().filter(pred).sort((a, b) => a.distance - b.distance)[0] ?? null;
@@ -662,111 +611,7 @@ export async function navigateWorld(
  }
 }
 
-export async function rubJewelryTeleport(
- s: Session,
- itemIds: number | readonly number[],
- choiceRegex: RegExp,
- arrived: () => boolean,
- deadlineTick: number,
-): Promise<void> {
- const wanted = typeof itemIds === 'number' ? [itemIds] : itemIds;
- while (s.tick() < deadlineTick) {
-  if (arrived()) return;
-  const d = s.sdk.getDialog();
-  if (d?.isOpen) {
-   if (d.isWaiting) {
-    await waitTicks(s, 1);
-    continue;
-   }
-   const opt = d.options.find((o: any) => choiceRegex.test(o.text));
-   if (opt) {
-    await s.direct({ type: 'clickDialogOption', optionIndex: opt.index, reason: 'SDK' });
-   } else {
-    await s.direct({ type: 'clickDialogOption', optionIndex: d.options[0]?.index ?? 0, reason: 'SDK' });
-   }
-   await waitTicks(s, 1);
-   continue;
-  }
-  const item = s.sdk.getInventory().find(i => wanted.includes(i.id));
-  if (!item) throw Error(`jewelry item ${wanted.join('/')} missing for teleport`);
-  await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
-  await waitTicks(s, 1);
- }
- throw Error(`jewelry teleport ${wanted.join('/')} exceeded cap`);
-}
-
-export async function restockAtBank(
- s: Session,
- bankTile: { x: number; z: number; level?: number },
- itemId: number,
- targetCount: number,
- keepIds: ReadonlySet<number>,
- done: () => boolean,
- deadline: number,
- signal?: AbortSignal,
-): Promise<boolean> {
- if (countItem(s.sdk.getInventory(), itemId) >= targetCount) return true;
- await navigateWorld(s, bankTile.x, bankTile.z, bankTile.level ?? 0, Math.max(10, deadline - s.tick()), signal);
- while (!done() && !signal?.aborted && s.tick() < deadline && !s.sdk.getState()?.bank?.isOpen) {
-  const gen = s.bankObservation?.()?.generation ?? -1;
-  const res = await ensureBankOpen(s);
-  if (s.sdk.getState()?.bank?.isOpen) break;
-  const sentTick = s.tick();
-  if (res.ok) {
-   await waitUntil(s, () => s.tick() > sentTick && !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, {
-    timeoutTicks: 6,
-   });
-  } else {
-   await waitTicks(s, 1);
-  }
- }
- if (done() || signal?.aborted || s.tick() >= deadline || !s.sdk.getState()?.bank?.isOpen) return false;
-
- const unwantedIds = [...new Set(s.sdk.getInventory().filter(item => item.id !== itemId && !keepIds.has(item.id)).map(item => item.id))];
- if (unwantedIds.length) {
-  const pred = (fn: () => boolean, timeout: number) =>
-   waitUntil(s, () => fn() || done() || !!signal?.aborted || s.tick() >= deadline, { timeoutTicks: timeout });
-  const depRes = await depositBatchFast(s, unwantedIds.map(id => ({ id, amount: -1 })), pred, { timeoutTicks: 6 });
-  if (!depRes.ok) {
-   for (const id of unwantedIds) {
-    const current = s.sdk.getInventory().find(i => i.id === id);
-    if (current) await s.bot.depositItem(current, -1);
-   }
-  }
- }
-
- const bankItem = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === itemId);
- if (bankItem && bankItem.count > 0) {
-  const need = Math.min(targetCount - countItem(s.sdk.getInventory(), itemId), bankItem.count);
-  if (need > 0) {
-   if (s.sdk.getState()?.bank?.noteMode) {
-    await s.direct({ type: 'clickComponent', componentId: 5387, reason: 'SDK' }).catch(() => undefined);
-    await waitUntil(s, () => !s.sdk.getState()?.bank?.noteMode, { timeoutTicks: 4 });
-   }
-   const free = Math.max(0, 28 - s.sdk.getInventory().length);
-   const useAll = !s.sdk.getState()?.bank?.noteMode && need >= free && free > 0 && bankItem.count <= need;
-   const withdrawAmount = useAll ? -1 : need;
-   if (isInstantBankAmount(withdrawAmount) && !s.sdk.getState()?.bank?.noteMode) {
-    await withdrawBatchFast(
-     s,
-     [{ id: itemId, amount: withdrawAmount }],
-     (fn, timeout) => waitUntil(s, () => fn() || done() || !!signal?.aborted || s.tick() >= deadline, { timeoutTicks: timeout }),
-     { timeoutTicks: 5 },
-    );
-   } else {
-    const sentTick = s.tick();
-    await s.bot.withdrawItem(bankItem, need, { asNote: false });
-    await waitUntil(s, () => s.tick() > sentTick && countItem(s.sdk.getInventory(), itemId) >= targetCount, { timeoutTicks: 5 });
-   }
-  }
- }
- if (s.sdk.getState()?.bank?.isOpen) {
-  await s.bot.closeBank();
-  const closeTick = s.tick();
-  await waitUntil(s, () => s.tick() > closeTick && !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
- }
- return countItem(s.sdk.getInventory(), itemId) > 0;
-}
+export { restockAtBank, rubJewelryTeleport };
 
 export function goalXp(): number {
  return xpForLevel(99);

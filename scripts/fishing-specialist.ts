@@ -4,7 +4,7 @@ import { walkPath, sessionWalker } from '../packages/core/src/walk';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import type { NearbyNpc } from '../vendor/rs-sdk/sdk/types';
-import { runStagedFishing } from '../packages/workers/src/gather/fishing';
+import { runStagedFishing, type FishDriver } from '../packages/workers/src/gather/fishing';
 import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { LUMBRIDGE_FM_PATH, FM_LIGHT_OPOBJ, OBJ_TINDERBOX, OBJ_OAK_LOGS } from './firemaking-specialist';
@@ -231,7 +231,7 @@ if (import.meta.main) {
             return false;
         };
 
-        const driver = {
+        const driver: FishDriver = {
             state: () => main.sdk.getState(),
             tick: () => main.tick(),
             stopped: isStopped,
@@ -239,7 +239,7 @@ if (import.meta.main) {
             combine: (a: number, b: number) => main.sdk.sendUseItemOnItem(a, b),
             wait: (test: () => boolean, ticks: number) => waitUntil(main, test, { timeoutTicks: ticks }),
             step: () => waitTicks(main, 1),
-            send: async (acts: readonly { type: string; [k: string]: unknown }[]) => {
+            send: async acts => {
                 await Promise.all(acts.map(a => main.direct({ ...a, reason: 'SDK' })));
             },
             stand,

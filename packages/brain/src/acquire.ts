@@ -171,6 +171,21 @@ const PROFILE_GATES: Readonly<Record<string, { readonly requiresQuest?: string; 
     tenzing: { requiresQuest: 'Death Plateau' },
 };
 
+// Area-gated shops near newly indexed banks (Canifis, Shilo Village, Gu'Tanoth) that lack entries in SHOP_GATES.
+const EXTRA_SHOP_GATES: Readonly<Record<string, { readonly requiresQuest?: string }>> = {
+    werewolfgeneralstore: { requiresQuest: 'Priest in Peril' },
+    werewolfstore1: { requiresQuest: 'Priest in Peril' },
+    werewolfstore2: { requiresQuest: 'Priest in Peril' },
+    shilojunglestore: { requiresQuest: 'Shilo Village' },
+    shilofishingshop: { requiresQuest: 'Shilo Village' },
+    generalshopogre: { requiresQuest: 'Watchtower' },
+    herbloreshopogre: { requiresQuest: 'Watchtower' },
+};
+
+// Zanaris realm shops require Lost City + fairy-ring entry; only VERIFIED_SPECIAL_SHOP_PROFILES (jukat_dagger) handle that.
+const isZanarisShopTile = (tile: { readonly x: number; readonly z: number; readonly level: number }): boolean =>
+    tile.level === 0 && tile.x >= 3100 && tile.x <= 3300 && tile.z >= 9500 && tile.z <= 9700;
+
 let cachedShopIndex: Map<number, ShopCatalogEntry[]> | undefined;
 
 export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalogEntry[]> {
@@ -200,8 +215,9 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
     for (const shop of shops) {
         if (/^(skill_guide_|smithing_|crafting_make_)|_free$/.test(shop.inv)) continue;
         if (!derivedProfile(shop.inv)) continue;
-        const gate = SHOP_GATES[shop.inv];
         const tile = shopTiles.get(shop.inv);
+        if (tile && isZanarisShopTile(tile)) continue;
+        const gate = SHOP_GATES[shop.inv] ?? EXTRA_SHOP_GATES[shop.inv];
         for (const row of shop.stock) {
             if (row.count <= 0) continue;
             const meta = byDebug.get(row.item);
@@ -511,7 +527,8 @@ export function resolveAcquireItem(
 
             let bestShopStep: AcquireStep | null = null;
             bestShopTravelCoins = 0;
-            let shopRejectReason = 'no accessible NPC shop';
+            const defaultShopRejectReason = 'no accessible NPC shop';
+            let shopRejectReason = defaultShopRejectReason;
             const hasCooldownMaps = Boolean(acct.cooldowns || world.marketCooldowns);
             for (const shop of shops) {
                 const shopVenueKey = marketCooldownKey(req.itemId, `shop:${shop.shop}`);
@@ -532,7 +549,9 @@ export function resolveAcquireItem(
                     continue;
                 }
                 if (!shopIsAccessible(acct, shop, req.questPoints ?? 0, acctCache)) {
-                    if (!skipDiag) shopRejectReason = `shop ${shop.shop} locked by quest/skill gate`;
+                    if (!skipDiag && shopRejectReason === defaultShopRejectReason) {
+                        shopRejectReason = `shop ${shop.shop} locked by quest/skill gate`;
+                    }
                     continue;
                 }
                 if (req.maxUnitPrice !== undefined && shop.cost > req.maxUnitPrice) {

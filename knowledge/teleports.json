@@ -339,7 +339,7 @@
      "varp": "elenaquest",
      "op": ">=",
      "value": 30,
-     "quest": null,
+     "quest": "quest_elena",
      "message": "You must have completed Plague City to use this spell.",
      "src": [
       "scripts/skill_magic/scripts/spells/teleport.rs2:22",

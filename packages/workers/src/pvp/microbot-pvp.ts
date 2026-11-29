@@ -15,14 +15,13 @@ import{nativeSwapWeapon}from'./special-swap';
 import{loadEnableSpecial}from'./runtime';
 import{guardianStopRequested,guardianAntidote}from'../quest/clue-guardian';
 import{guardianLoadedSight}from'../quest/clue-guardian-travel';
+import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
 import{REPO_ROOT}from'./types';
 type Kind='melee'|'ranged'|'magic'|'special'|'tank'|'walk-under'|'prayer';
 export interface PvpStep{kind:Kind;gear?:number[];prayers?:number[];spell?:string;afterAnimation?:number[]}
 export interface PvpPlan{cap:number;hpFloor:number;steps:PvpStep[];partnerAntidote?:boolean}
 const content=resolve(REPO_ROOT,'vendor/rs-sdk/server/content')+'/',combat=content+'scripts/skill_combat/',cache=new Map<number,{name:string;category:string;p:Record<string,string>}>();
-type ItemMeta={id:number;debugname:string;src:string};
-let cachedItemsById:Map<number,ItemMeta>|undefined;
-function itemsById(){if(!cachedItemsById){const rows=JSON.parse(readFileSync(resolve(REPO_ROOT,'knowledge/items.json'),'utf8')) as ItemMeta[];cachedItemsById=new Map(rows.map(r=>[r.id,r]));}return cachedItemsById;}
+function itemsById(){return catalogItemsById();}
 function item(id:number){let found=cache.get(id);if(found)return found;const known=itemsById().get(id);if(!known)throw Error('native equipment metadata absent');const path=content+known.src.replace(/:\d+$/,''),b=parseConfigs(readFileSync(path,'utf8'),path).find(b=>b.name===known.debugname);if(!b)throw Error('native equipment definition absent');found={name:known.debugname,category:b.props.category?.[0]??'',p:Object.fromEntries((b.props.param??[]).map(v=>v.split(',',2)))};cache.set(id,found);return found;}
 let cachedSpecialHandlers:string|undefined;
 const getSpecialHandlers=()=>cachedSpecialHandlers??=readFileSync(combat+'scripts/pvp/pvp_special_attack.rs2','utf8');

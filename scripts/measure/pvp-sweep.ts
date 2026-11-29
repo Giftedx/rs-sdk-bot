@@ -1,21 +1,24 @@
 // The whole PvP bench (or any pattern) in batches that each end well inside 10 minutes. Each case's last wall time
-// is kept in .practice/pvp-sweep/elapsed.json (from the AIO_BENCH_RESULT lines of earlier sweeps); a case with no
-// time counts as 90 s. Cases are packed longest first onto PARALLEL engines until a batch's estimate (the busiest
-// engine) reaches the budget; each batch runs with a hard limit of the budget plus 90 s, and a case it did not reach
-// goes into the next batch. Prints one line for each batch and one PVP_SWEEP total.
-// Usage: bun scripts/measure/pvp-sweep.ts [pattern] [--parallel 6] [--budget 3.5] [--seed n] [--quick] [--batch k] [--shard k/n]
+// is kept in .practice/sim/aio-bench/elapsed.json (via bench-budget.ts); a case with no time counts as 90 s.
+// Cases are packed longest first onto PARALLEL engines until a batch's estimate (the busiest engine) reaches the
+// budget; each batch runs with a hard limit of the budget plus 90 s, and a case it did not reach goes into the next
+// batch. Prints one line for each batch and one PVP_SWEEP total.
+// Usage: bun scripts/measure/pvp-sweep.ts [pattern] [--parallel 6] [--budget 3.5] [--seed n] [--quick] [--batch k] [--shard k/n] [--no-keep] [--warm-reuse]
 // A batch's hard limit is the budget plus 90 s: with the default 3.5 minutes no batch runs past 5 minutes. --batch k
 // runs only the k-th batch of the packing (1-based), one bench of 5 minutes or less. --shard k/n selects every n-th
 // packed batch starting from k (1-based).
-// Default pattern: every pvp: case and every extra: spar, gang, kite, army, team and hunt-trip case (233 cases, about
-// 32 minutes in four batches on 4 cores; 10 engines at once are no faster than 6). --quick: every pvp: route case and
+// Default pattern: every pvp: case and every extra: spar, gang, kite, army, team and hunt-trip case (505 cases,
+// packed in parallel batches; 10 engines at once are no faster than 6). --quick: every pvp: route case and
 // one case of each climb (QUICK_CASES), a few minutes, for the turns of a change; the full sweep before a merge.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { killTree } from '../../packages/core/src/proc';
 import { benchCases } from './aio-bench-cases';
+import { ELAPSED_FILE, readElapsed, recordElapsed } from './bench-budget';
 
 const root = resolve(import.meta.dir, '..', '..');
-const dir = join(root, '.practice', 'pvp-sweep'), timesFile = join(dir, 'elapsed.json');
+const dir = join(root, '.practice', 'sim', 'pvp-sweep'), scaleFile = join(dir, 'scale.json');
+const elapsedPath = join(root, ELAPSED_FILE);
 const DEFAULT_MS = 90_000;
 // One case of each climb of research/pvp-fight-loop.md: the champion against the rival builds and the runner, the
 // spear army, the roam's and the hunt's pick, two against two, and the dagger gang.
@@ -47,6 +50,8 @@ export type SweepArgs = {
     only?: number;
     shard?: { index: number; total: number };
     shardError?: string;
+    noKeep: boolean;
+    warmReuse: boolean;
 };
 
 const VALUE_FLAGS = new Set(['--parallel', '--budget', '--seed', '--batch', '--shard']);
@@ -55,10 +60,14 @@ const VALUE_FLAGS = new Set(['--parallel', '--budget', '--seed', '--batch', '--s
 export function parseSweepArgs(argv: readonly string[]): SweepArgs {
     const flags = new Map<string, string>();
     let quick = false;
+    let noKeep = false;
+    let warmReuse = false;
     let positional: string | undefined;
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]!;
         if (arg === '--quick') { quick = true; continue; }
+        if (arg === '--no-keep') { noKeep = true; continue; }
+        if (arg === '--warm-reuse') { warmReuse = true; continue; }
         if (arg.startsWith('--')) {
             const eq = arg.indexOf('=');
             if (eq > 0) {
@@ -89,7 +98,26 @@ export function parseSweepArgs(argv: readonly string[]): SweepArgs {
         only: batchRaw !== undefined ? Number(batchRaw) : undefined,
         shard,
         shardError,
+        noKeep,
+        warmReuse,
     };
+}
+
+// Build child bench command arguments consistently for sweep batches.
+export function buildSweepBenchArgs(
+    pattern: string,
+    opts: { engines: number; seed?: string; noKeep?: boolean; warmReuse?: boolean },
+): string[] {
+    return [
+        'scripts/measure/aio-practice-bench.ts',
+        pattern,
+        '--parallel', String(opts.engines),
+        '--wait', '2',
+        '--over-budget',
+        ...(opts.noKeep ? ['--no-keep'] : []),
+        ...(opts.warmReuse ? ['--warm-reuse'] : []),
+        ...(opts.seed ? ['--seed', opts.seed] : []),
+    ];
 }
 
 // Round-robin over packed batches (already ordered longest-first) balances heavy batches evenly across shards.
@@ -106,7 +134,8 @@ export async function runWithTimeout(
     let timedOut = false;
     const timer = setTimeout(() => {
         timedOut = true;
-        try { child.kill(); } catch { /* process already exited */ }
+        if (child.pid) void killTree(child.pid);
+        else try { child.kill(); } catch { /* process already exited */ }
     }, Math.max(100, opts.timeoutMs));
     try {
         const [stdout, stderr, exitCode] = await Promise.all([
@@ -120,15 +149,22 @@ export async function runWithTimeout(
     }
 }
 
+function readSweepScale(file = scaleFile): number {
+    try {
+        const j = JSON.parse(readFileSync(file, 'utf8')) as { scale?: number };
+        return typeof j.scale === 'number' && j.scale >= 1 ? j.scale : 1.4;
+    } catch { return 1.4; }
+}
+
 if (import.meta.main) {
-    const { pattern, engines, budgetMs, seed, only, shard, shardError } = parseSweepArgs(process.argv.slice(2));
+    const { pattern, engines, budgetMs, seed, only, shard, shardError, noKeep, warmReuse } = parseSweepArgs(process.argv.slice(2));
     if (shardError) { console.log(shardError); process.exit(2); }
     mkdirSync(dir, { recursive: true });
-    const times: Record<string, number> = existsSync(timesFile) ? JSON.parse(readFileSync(timesFile, 'utf8')) : {};
+    const times = readElapsed(elapsedPath);
     const keys = benchCases().filter(c => pattern.test(c.key) && !c.known).map(c => c.key);
-    // A case's own time leaves out its engine start and the load of the other engines: `_scale` (actual batch time over
+    // A case's own time leaves out its engine start and the load of the other engines: `scale` (actual batch time over
     // its estimate, from the last batch; 1.4 at first) turns the case times into batch time.
-    let scale = times._scale ?? 1.4;
+    let scale = readSweepScale();
     let todo = keys.map(key => ({ key, ms: times[key] ?? DEFAULT_MS }));
     const results = new Map<string, boolean>();
     let n = 0;
@@ -152,19 +188,23 @@ if (import.meta.main) {
         const re = `^(${batch!.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`;
         const t0 = Date.now();
         const p = await runWithTimeout(
-            ['bun', 'scripts/measure/aio-practice-bench.ts', re, '--parallel', String(engines), '--no-keep', '--wait', '2', ...(seed ? ['--seed', seed] : [])],
+            ['bun', ...buildSweepBenchArgs(re, { engines, seed, noKeep, warmReuse })],
             // Bench accounts (aiob*) are the local side's (fleet/owners.json names no other), whatever this machine's side.
-            { cwd: root, env: { ...process.env, FLEET_SIDE: 'local' }, timeoutMs: budgetMs + 90_000 },
+            { cwd: root, env: { ...process.env, FLEET_SIDE: 'local', BENCH_SKIP_PLANNERS: '1' }, timeoutMs: budgetMs + 90_000 },
         );
         for (const l of p.stdout.split('\n')) {
             if (!l.startsWith('AIO_BENCH_RESULT ')) continue;
             const r = JSON.parse(l.slice(17)) as { case: string; ok: boolean; elapsedMs: number; result?: string };
-            results.set(r.case, r.ok); times[r.case] = r.elapsedMs;
+            results.set(r.case, r.ok);
+            times[r.case] = r.elapsedMs;
+            recordElapsed(r.case, r.elapsedMs, elapsedPath);
             if (!r.ok) console.log(`FAIL ${r.case} ${String(r.result ?? '').slice(0, 160)}`);
         }
         const missedNow = batch!.filter(k => !results.has(k)).length;
-        if (!missedNow && estimate > 0) times._scale = scale = Math.max(1, (Date.now() - t0) / estimate);
-        writeFileSync(timesFile, JSON.stringify(times, null, 1));
+        if (!missedNow && estimate > 0) {
+            scale = Math.max(1, (Date.now() - t0) / estimate);
+            writeFileSync(scaleFile, JSON.stringify({ scale }, null, 1));
+        }
         const missed = batch!.filter(k => !results.has(k));
         // A case that a batch did not reach goes again; one that two batches missed is counted as failed.
         for (const k of missed) { if ((todo.find(c => c.key === k) as { tries?: number } | undefined)?.tries) results.set(k, false); }

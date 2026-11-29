@@ -4,18 +4,18 @@
 
 ## Current targets
 
-[Raw pages, parsed targets and comparison](../.practice/joined-plan/targets-20261026-093155/comparison.json). Read-only public GETs; no account login. The full 24-board goal remains unchanged. These are targets, not owned stock or achieved ranks.
+Raw pages, parsed targets and comparison (`.practice/joined-plan/targets-20261026-093155/comparison.json`). Read-only public GETs; no account login. The full 24-board goal remains unchanged. These are targets, not owned stock or achieved ranks.
 
 | Board | Fresh leader / target | Rule and next evidence |
 |---|---|---|
-| Equipment | nickai3:1,366,450 base value, tied with soko | Local query orders value only; tied placement is unspecified. [Current cache audit](../.practice/shared-supply/equipment-ceiling.json):4,089 items,708 wearable; compatible-set upper bound1,366,450. All10 leader item costs match. Live unseen items remain unchecked; matching the set does not prove outright first. |
+| Equipment | nickai3:1,366,450 base value, tied with soko | Local query orders value only; tied placement is unspecified. Current cache audit (`.practice/shared-supply/equipment-ceiling.json`):4,089 items,708 wearable; compatible-set upper bound1,366,450. All10 leader item costs match. Live unseen items remain unchecked; matching the set does not prove outright first. |
 | Bank | nickai3:17,239,359,614 base value | Local query breaks equal values by username ascending. Use17,239,359,615 for an unambiguous value lead. Up1,305,151 since02:08 UTC; do not freeze the target or equate bank base value with cash profit. Prove an owned-source value-production route. |
 | Lava Maze Runite | xulvexi:2,463 all-time;1,806 week;86 day | Separate windows. For the main all-time goal, exceed2,463;87 only addresses the day board snapshot. Local ties favour earliest last ore. Prove access, return, contention and counted output; gathering other runite does not qualify. |
 | Quest Points | qu3st:145 at1,001,957 normalized ticks | Save145 QP below1,001,957 ticks. Local rule is QP descending then saved playtime ascending. Verify full route and final save; old avery deadlines below are historical. |
 
 Source rules: `vendor/rs-sdk/server/engine/src/web/pages/hiscores.ts` and `server/login/LoginServer.ts`; source hash retained with comparison. Local source inspection is not proof of every live implementation detail. All21 timed leaders are unchanged from02:08 UTC; the realistic model still finishes Overall at44,866 against35,916 (8,950 late).
 
-Equipment-score saving: unenchanted dragonstone ring1645 and ring of wealth2572 both score17,625. Skip the enchantment for this goal: avoids Magic68 and one cosmic +15earth +15water runes (`magic_spells.dbrow:50-57`). This is a score-only substitution, not a combat-effect claim. [Dashboard candidate](../.practice/shared-supply/equipment-dashboard.patch) counts either ring once and removes the false enchantment prerequisite;7 offline solver/display checks pass. Staged only while live source is frozen.
+Equipment-score saving: unenchanted dragonstone ring1645 and ring of wealth2572 both score17,625. Skip the enchantment for this goal: avoids Magic68 and one cosmic +15earth +15water runes (`magic_spells.dbrow:50-57`). This is a score-only substitution, not a combat-effect claim. Dashboard candidate (`.practice/shared-supply/equipment-dashboard.patch`) counts either ring once and removes the false enchantment prerequisite;7 offline solver/display checks pass. Staged only while live source is frozen.
 
 ## Method audit
 
@@ -226,9 +226,9 @@ The standby profiles cover combat 6, 9 and 20 at Edgeville, not a Lava Maze retr
 three-role worker; retain their owner's files. The pinned SDK targeting suite passes 9/9
 synthetic tests, including `already_in_combat`; it does not run a server. The reproducible
 source-model audit, hashed inputs and output are in
-[the audit](../.practice/lava-multi-protection/audit.py),
-[the report](../.practice/lava-multi-protection/report.json) and
-[the SDK test log](../.practice/lava-multi-protection/sdk-tests.log).
+the audit (`.practice/lava-multi-protection/audit.py`),
+the report (`.practice/lava-multi-protection/report.json`) and
+the SDK test log (`.practice/lava-multi-protection/sdk-tests.log`).
 No contact recordings or shared ownership receipts are available in this checkout. Response
 ticks, minimum HP, kit retention and safe exit remain unmeasured; no practice or live login,
 controller change or account claim contributes game progress. The finite consumer is the

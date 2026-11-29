@@ -4,8 +4,8 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync,cpSync,existsSync,readFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
-import {publicView} from './publish-relay';
+import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {MAIN_MARK,publicView} from './publish-relay';
 
 // A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
 // sprites, the keyboard handler turned into gameKeys, client-shell.js inside FleetShim.ready, and the 3D viewer in viewer/.
@@ -39,7 +39,7 @@ function importedSite(bundle:string){
  writeFileSync(join(bundle,'viewer','favicon.png'),'png');
  // A script resolves a link from the page that loads it (viewer/), not from its own folder.
  writeFileSync(join(bundle,'viewer','static','js','main.1.js'),'el.innerHTML=\'<img src="favicon.png">\';');
- writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'⟦MAIN⟧',inWorld:true}],roster:[]}));
+ writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Worker1',inWorld:true}],roster:[]}));
 }
 
 test('the page hash follows the page files and ignores the data files beside them',()=>{
@@ -186,7 +186,7 @@ test('verifyStaticBundle enforces sibling import-page contracts including relati
   writeFileSync(join(bundle,'worldmap.webp'),'webp');
   writeFileSync(join(bundle,'config.js'),'window.FLEET_CONFIG={};');writeFileSync(join(bundle,'shim.js'),'window.FleetShim={};');
   cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
-  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'⟦MAIN⟧',inWorld:true}],roster:[]}));
+  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Worker1',inWorld:true}],roster:[]}));
 
   const webpAudit=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
   expect(webpAudit).toMatchObject({ok:true,missing:[],leaks:[]});
@@ -379,11 +379,42 @@ test('pushSingleCommit refreshes the author timestamp when amending an older com
   await git(data,'commit','-q','--date=2020-01-01T00:00:00Z','-m','Old commit');
   const beforeSec=Math.floor(Date.now()/1000);
   writeFileSync(join(data,'control.json'),'{"v":2}');
-  expect(await pushSingleCommit(data,'data','Publish control')).toBe('pushed');
+  const privApi=async()=>({ok:true,out:'{"private":true}'});
+  expect(await pushSingleCommit(data,'data','Publish control',{repo:'owner/private',api:privApi})).toBe('pushed');
   const authorSec=Number(await git(data,'log','-1','--format=%at'));
   expect(authorSec).toBeGreaterThanOrEqual(beforeSec-5);
   expect(await git(data,'rev-list','--count','HEAD')).toBe('1');
  }finally{rmSync(dir,{recursive:true,force:true});}
+},15_000);
+
+test('pushSingleCommit for data fails closed unless repository is verified private',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'fleet-priv-'));
+ try{
+  await expect(pushSingleCommit(dir,'data','msg')).rejects.toThrow('private');
+  await expect(pushSingleCommit(dir,'data','msg',{repo:'owner/public',api:async()=>({ok:true,out:'{"private":false}'})})).rejects.toThrow('private');
+  await expect(pushSingleCommit(dir,'data','msg',{repo:'owner/err',api:async()=>({ok:false,out:'404'})})).rejects.toThrow('private');
+  expect(await isRepoPrivate('owner/priv',async()=>({ok:true,out:'{"private":true}'}) )).toBe(true);
+  expect(await isRepoPrivate('owner/pub',async()=>({ok:true,out:'{"private":false}'}) )).toBe(false);
+  expect(await isRepoPrivate('bad repo',async()=>({ok:true,out:'{"private":true}'}) )).toBe(false);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('verifyStaticBundle catches MAIN_MARK in public.json/api/our-names and never executes util JS from client-shell.js',()=>{
+ const dashDir=fileURLToPath(new URL('.',import.meta.url));
+ const dir=mkdtempSync(join(tmpdir(),'dash-sec-'));
+ try{
+  const bundle=join(dir,'site');
+  mkdirSync(join(bundle,'api'),{recursive:true});
+  cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
+  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:MAIN_MARK}],roster:[]}));
+  writeFileSync(join(bundle,'api','our-names'),JSON.stringify([MAIN_MARK,'Worker1']));
+  (globalThis as any).__pwnedByUtil=false;
+  writeFileSync(join(bundle,'client-shell.js'),'const util=[(()=>{globalThis.__pwnedByUtil=true;return ["Confuse"]})()].map(x=>x);');
+  const audit=verifyStaticBundle(bundle,'Haggis');
+  expect((globalThis as any).__pwnedByUtil).toBe(false);
+  expect(audit.ok).toBe(false);
+  expect(audit.leaks).toEqual(expect.arrayContaining(['public.json','api/our-names']));
+ }finally{delete (globalThis as any).__pwnedByUtil;rmSync(dir,{recursive:true,force:true});}
 });
 
 test('verifyStaticBundle flags secret account leaks in secondary static scripts and stylesheets',()=>{

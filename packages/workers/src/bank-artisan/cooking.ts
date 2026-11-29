@@ -1,6 +1,7 @@
 // Unified cooking recipes and workers: cookingRecipes (native table), batch cooking, food, stock, wine, mixed-wine, ge-cook.
 // Supports FOOD_TYPE: lobster | swordfish | trout | salmon | shark and Cook banked trout/salmon routes.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
 import { openBot, finish, countItems, randomEventsOf, settle } from '../../../core/src/bot';
 import { bankCargo, exactItem } from '../../../core/src/cargo';
@@ -1222,7 +1223,7 @@ export async function runCookingCli(
                 heat,
                 maximum,
                 cap,
-                () => ended || !!stopFlag?.() || existsSync(join('.practice', `stop-${account}`)) || existsSync('.practice/stop-all'),
+                () => ended || !!stopFlag?.() || isStopFilePresent(account),
                 env.EXPECTED_PRODUCT ? Number(env.EXPECTED_PRODUCT) : undefined,
             );
             await finish([s], true, JSON.stringify(result));

@@ -1,13 +1,18 @@
 import { expect, test } from 'bun:test';
 import type { AccountPlan, ActivityDefinition } from '../../brain/src/contracts';
 import { createActivityCatalog } from '../../brain/src/catalog';
+import { buildFleetState } from '../../brain/src/scheduler';
+import { applyDispatchedPreflightBlocks } from '../src/brain-runtime';
 import { resolveActivityWorkerRoute, type WorkerRouteStep } from '../../brain/src/worker-routing';
 import { parseStep } from '../../core/src/chain-step';
 import { WORKER_FAMILIES } from '../../workers/src/contracts';
 import {
+    chainRoundsForSteps,
     dispatchAccountPlan,
     dispatchPlannedStep,
     dispatchWorkerStep,
+    preflightAccountDispatch,
+    runWorkerModuleStep,
     UNIFIED_WORKER_MODULES,
 } from '../src/worker-dispatch';
 
@@ -228,4 +233,93 @@ test('dispatchWorkerStep accepts every default ActivityCatalog entry cleanly wit
             expect(res.warnings).toEqual([]);
         }
     }
+});
+
+test('chainRoundsForSteps raises ROUNDS for short repeatable work chains while keeping acquire/quest chains at 1', () => {
+    expect(chainRoundsForSteps(
+        [
+            { stepKind: 'work', family: 'gather', executionMode: 'worker' },
+            { stepKind: 'work', family: 'bank-artisan', executionMode: 'worker' },
+        ],
+        [{ estimatedTicks: 150 }, { estimatedTicks: 150 }],
+    )).toBe(4);
+    expect(chainRoundsForSteps(
+        [
+            { stepKind: 'acquire', family: 'market', executionMode: 'worker' },
+            { stepKind: 'work', family: 'bank-artisan', executionMode: 'worker' },
+        ],
+        [{ estimatedTicks: 50 }, { estimatedTicks: 150 }],
+    )).toBe(1);
+});
+
+test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.preflight() and in-process run()', async () => {
+    const now = 1_800_000_000_000;
+    const lowAgilityAcct: any = {
+        name: 'AgiBot',
+        side: 'local',
+        role: 'auto',
+        protectedClock: false,
+        lifecycle: 'idle',
+        skills: { Agility: { level: 1, xp: 0 }, Hitpoints: { level: 10, xp: 1154 } },
+        quests: {},
+        pos: { x: 2474, z: 3438, level: 0 },
+        inventory: {},
+        equipment: {},
+        bank: { items: {}, observedAt: now, trusted: true },
+    };
+    const world: any = {
+        schemaVersion: 1,
+        at: now,
+        side: 'local',
+        server: 'rs-sdk-demo.fly.dev',
+        accounts: { agibot: lowAgilityAcct },
+    };
+    const plan: AccountPlan = {
+        account: 'AgiBot',
+        demandId: 'd:agi',
+        scorePerHour: 100,
+        steps: [
+            {
+                stepKind: 'work',
+                activityId: 'agility:wilderness',
+                demandId: 'd:agi',
+                workerId: 'agility',
+                batchUnits: 10,
+                estimatedTicks: 500,
+                expectedValuePerHour: 100,
+                config: { course: 'wilderness' },
+            },
+        ],
+    };
+    const dispatched = dispatchAccountPlan(plan, { account: lowAgilityAcct, world });
+    expect(dispatched.preflight?.ok).toBe(false);
+    expect(preflightAccountDispatch(lowAgilityAcct, dispatched, world).ok).toBe(false);
+
+    const outcome = await runWorkerModuleStep(dispatched.route.steps[0]!, {} as any, { account: lowAgilityAcct, world });
+    expect(outcome.kind).not.toBe('target_met');
+
+    // applyDispatchedPreflightBlocks removes preflight-blocked plans from activeChains/spotAllocations and records idleReasons + heldAccounts.
+    const gated = applyDispatchedPreflightBlocks(
+        {
+            schemaVersion: 1,
+            plannedAt: now,
+            side: 'local',
+            maxBots: 1,
+            retentionMarginRatio: 0,
+            recoveryQueue: [],
+            accountPlans: { AgiBot: plan },
+            transferOrders: [],
+            spotAllocations: { 'agility:wilderness': ['AgiBot'] },
+            selectedSlots: 1,
+        },
+        createActivityCatalog(),
+        world,
+    );
+    expect(gated.fleetPlan.selectedSlots).toBe(0);
+    expect(gated.fleetPlan.spotAllocations['agility:wilderness']).toBeUndefined();
+    expect(gated.dispatchedPlans.AgiBot?.preflight?.ok).toBe(false);
+    const fleetState = buildFleetState(gated.fleetPlan, { world, goals: [] });
+    expect(fleetState.activeChains.AgiBot).toBeUndefined();
+    expect(fleetState.idleReasons.AgiBot).toContain('worker preflight blocked:');
+    expect(fleetState.heldAccounts?.AgiBot).toContain('worker preflight blocked:');
 });

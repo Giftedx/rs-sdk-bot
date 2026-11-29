@@ -54,6 +54,7 @@ export {
 
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 export const MAX_RECOVERY_ATTEMPTS = 2;
+export const RECOVERY_BUDGET_COOLDOWN_MS = 6 * 3_600_000;
 export const MAX_CONCURRENT_RECOVERIES = 3;
 export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight'];
 const NEVER_RECOVERED_SET = new Set<string>(NEVER_RECOVERED);
@@ -78,8 +79,17 @@ export type StandaloneRecoveryRecord = {
     ok: boolean;
     infraFault?: boolean;
     refund?: true;
+    recoveryRelease?: string;
     reason: string;
 };
+
+export function recoveryClosureDigest(root: string): string | undefined {
+    try {
+        return cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], root);
+    } catch {
+        return undefined;
+    }
+}
 
 const stamp = (now: number) => new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'z').toLowerCase();
 const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -204,27 +214,99 @@ export function recordStandaloneAttempt(root: string, entry: StandaloneRecoveryR
     appendFileSync(file, JSON.stringify(entry) + '\n');
 }
 
+export interface RecoveryBudgetResetOptions {
+    readonly now?: number;
+    readonly currentRelease?: string;
+    readonly cooldownMs?: number;
+}
+
 // The spent attempts of each `account|endedAt`: the failures that were no infrastructure fault, after its newest refund.
-export function spentAttemptsByEnd(history: readonly StandaloneRecoveryRecord[]): Map<string, number> {
+// When reset options are supplied, entries from a prior recoveryRelease or older than cooldownMs automatically reset.
+export function spentAttemptsByEnd(
+    history: readonly StandaloneRecoveryRecord[],
+    opts?: RecoveryBudgetResetOptions,
+): Map<string, number> {
     const spent = new Map<string, number>();
+    const lastFailureAt = new Map<string, number>();
+    const currentRelease = opts?.currentRelease;
     for (const r of history) {
         const key = `${r.account.toLowerCase()}|${r.endedAt}`;
-        if (r.refund === true) spent.delete(key);
-        else if (!r.ok && !r.infraFault) spent.set(key, (spent.get(key) ?? 0) + 1);
+        if (r.refund === true) {
+            spent.delete(key);
+            lastFailureAt.delete(key);
+        } else if (!r.ok && !r.infraFault) {
+            if (currentRelease && r.recoveryRelease && r.recoveryRelease !== currentRelease) {
+                continue;
+            }
+            spent.set(key, (spent.get(key) ?? 0) + 1);
+            lastFailureAt.set(key, Math.max(lastFailureAt.get(key) ?? 0, r.at));
+        }
+    }
+    if (opts?.now !== undefined) {
+        const cooldownMs = opts.cooldownMs ?? RECOVERY_BUDGET_COOLDOWN_MS;
+        for (const [key, at] of lastFailureAt) {
+            if (opts.now - at >= cooldownMs) spent.delete(key);
+        }
     }
     return spent;
 }
 
 // The `account|endedAt` keys that a recovery was tried for, with any outcome. A recovery can leave a producer attempt
 // newer than the end (assessRecoveryEligibility `retried`), and a refund gives back attempts, not the fact of a try.
-export function triedEnds(history: readonly StandaloneRecoveryRecord[]): Set<string> {
+export function triedEnds(
+    history: readonly StandaloneRecoveryRecord[],
+    opts?: RecoveryBudgetResetOptions,
+): Set<string> {
     const tried = new Set<string>();
-    for (const r of history) if (!r.ok || r.refund === true) tried.add(`${r.account.toLowerCase()}|${r.endedAt}`);
+    const lastTriedAt = new Map<string, number>();
+    const currentRelease = opts?.currentRelease;
+    for (const r of history) {
+        if (!r.ok || r.refund === true) {
+            if (currentRelease && r.recoveryRelease && r.recoveryRelease !== currentRelease) {
+                continue;
+            }
+            const key = `${r.account.toLowerCase()}|${r.endedAt}`;
+            tried.add(key);
+            lastTriedAt.set(key, Math.max(lastTriedAt.get(key) ?? 0, r.at));
+        }
+    }
+    if (opts?.now !== undefined) {
+        const cooldownMs = opts.cooldownMs ?? RECOVERY_BUDGET_COOLDOWN_MS;
+        for (const [key, at] of lastTriedAt) {
+            if (opts.now - at >= cooldownMs) tried.delete(key);
+        }
+    }
     return tried;
 }
 
-export function spentStandaloneAttempts(history: readonly StandaloneRecoveryRecord[], account: string, endedAt: number): number {
-    return spentAttemptsByEnd(history).get(`${account.toLowerCase()}|${endedAt}`) ?? 0;
+export function spentStandaloneAttempts(
+    history: readonly StandaloneRecoveryRecord[],
+    account: string,
+    endedAt: number,
+    opts?: RecoveryBudgetResetOptions,
+): number {
+    return spentAttemptsByEnd(history, opts).get(`${account.toLowerCase()}|${endedAt}`) ?? 0;
+}
+
+export function recoveryBudgetExhaustedAccounts(
+    root: string,
+    opts?: RecoveryBudgetResetOptions & {
+        readonly history?: readonly StandaloneRecoveryRecord[];
+        readonly ended?: ReadonlyMap<string, EndRecord>;
+    },
+): Set<string> {
+    const now = opts?.now ?? Date.now();
+    const currentRelease = opts?.currentRelease ?? recoveryClosureDigest(root);
+    const history = opts?.history ?? readStandaloneHistory(root);
+    const ended = opts?.ended ?? loadEndedRecords(join(root, '.practice', 'swarm-deaths.json'));
+    const spent = spentAttemptsByEnd(history, { now, currentRelease, cooldownMs: opts?.cooldownMs });
+    const exhausted = new Set<string>();
+    for (const [lower, end] of ended) {
+        if ((spent.get(`${lower}|${end.at}`) ?? 0) >= MAX_RECOVERY_ATTEMPTS) {
+            exhausted.add(lower);
+        }
+    }
+    return exhausted;
 }
 
 // Gives back the attempts that the account's current end spent, for a fault the budget should not have counted. The
@@ -396,7 +478,9 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
 
     const accountFilter = opts.account?.trim().toLowerCase();
     const serverLower = server.toLowerCase();
-    const spentAttemptCounts = spentAttemptsByEnd(history), tried = triedEnds(history);
+    const currentRecoveryRelease = recoveryClosureDigest(root);
+    const budgetOpts: RecoveryBudgetResetOptions = { now, currentRelease: currentRecoveryRelease };
+    const spentAttemptCounts = spentAttemptsByEnd(history, budgetOpts), tried = triedEnds(history, budgetOpts);
     let heldRecoverySet: Set<string> | null = null;
     const isRecoveryLeaseHeld = (account: string): boolean => {
         if (!existsSync(leaseFile(root, account))) return false;
@@ -540,6 +624,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
                     account: target.account,
                     endedAt: target.endedAt,
                     ok: true,
+                    ...(currentRecoveryRelease ? { recoveryRelease: currentRecoveryRelease } : {}),
                     reason: res.detail.slice(0, 200),
                 });
                 log(`${target.account}: recovered (${res.detail})`);
@@ -550,6 +635,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
                     account: target.account,
                     endedAt: target.endedAt,
                     ok: false,
+                    ...(currentRecoveryRelease ? { recoveryRelease: currentRecoveryRelease } : {}),
                     reason: res.detail.slice(0, 200),
                 });
                 log(`${target.account}: recovery failed (${res.detail})`);
@@ -578,6 +664,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
                 account: target.account,
                 endedAt: target.endedAt,
                 ok: false,
+                ...(currentRecoveryRelease ? { recoveryRelease: currentRecoveryRelease } : {}),
                 reason: detail,
             });
             log(`${target.account}: recovery threw (${detail})`);
@@ -625,8 +712,11 @@ export function findCurrentNativeRecoveryQualification(
     let resolvedSource: string;
     let expectedCapabilityRev: string;
     try {
-        resolvedSource = source ?? cachedLaunchRevision(resolvedRoot);
-        expectedCapabilityRev = expectedCapRev ?? cachedReleaseFor(['scripts/session-check.ts'], resolvedRoot);
+        const closureRev = source === undefined || expectedCapRev === undefined
+            ? cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], resolvedRoot)
+            : '';
+        resolvedSource = source ?? closureRev;
+        expectedCapabilityRev = expectedCapRev ?? closureRev;
     } catch {
         return null;
     }
@@ -1059,7 +1149,8 @@ export async function executeControlledLiveRecovery(
         return { ok: false, deferred: true, detail: 'swarm controller unavailable or source mismatch for controlled recovery' };
     }
 
-    const qualification = findCurrentNativeRecoveryQualification(resolvedRoot, source, target.endedAt, nowFn());
+    const recoveryProofRev = recoveryClosureDigest(resolvedRoot);
+    const qualification = findCurrentNativeRecoveryQualification(resolvedRoot, recoveryProofRev, target.endedAt, nowFn(), recoveryProofRev);
     if (!qualification) {
         return {
             ok: false,

@@ -849,7 +849,7 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
 
 ## 1. Melee, no cannon
 
-Script `scripts/measure/combat-melee.ts`, runner `scripts/measure/floor-run.ts`, 300 ticks per run,
+Script `scripts/measure/combat-melee.ts`, runner `tools/measure/floor-run.ts`, 300 ticks per run,
 `TARGET='^khazard trooper$'`.
 
 Spot: the Gnome battlefield (presets `combat_gb_40/70/90`, start 2525,3242). It is multiway

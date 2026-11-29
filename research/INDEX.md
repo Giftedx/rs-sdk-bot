@@ -7,7 +7,7 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 | Question | Existing source |
 |---|---|
 | How must new scripts and accounts work? | [Swarm script contract](../docs/script-contract.md): reuse, observations, recovery, progress and proof |
-| Find and deliver a reusable script | [Capability checks](../docs/script-contract.md#deliver-a-capability): `bun run deliver --list`; installed workers, native outcomes and their consumers |
+| Find and deliver a reusable script | [Capability checks](../docs/script-contract.md#qualify-a-worker-capability): `bun scripts/aio.ts --list` and `bun tools/script-index.ts`; installed workers, native outcomes and their consumers |
 | Food, funding, transfers and refill | [food-chain](food-chain.md), [supply-logistics](supply-logistics.md), [supply-costs](supply-costs.md) |
 | What does each account of the dagger gang (Goondelf, Ligma, Sugma) do, and how sure is each value? | [gang-clones](gang-clones.md): the behaviour record `scripts/pk-gang-record/*.json`, its sources, its builder and the world feed collector |
 | Where do the ticks of a knight thief go, and which knight spot pays? | [goldfarm](goldfarm.md): live coins a tick by spot, the players that kill the market knights, the refuge rule of the worker |
@@ -48,10 +48,10 @@ Task context: acceptance check, consumer path, relevant evidence, unresolved dep
 | Short proofs overstated readiness | Require the claimed path: loot, bank, refill, return, recovery and logout | Antigravity `aa053d24`: ore proof banked 0; combat proof looted 0; [food-chain](food-chain.md) |
 | Empty practice worlds hide shared-resource failures | Add depletion and competing actors; measure a bounded live segment | [live-thieving](live-thieving-2026-10-23.md), [grape-gold](grape-gold.md), paused mining evidence |
 | Only the main account’s logged-in ticks consume its clock | Helper preparation while the main is offline is separate; count the main’s login, handoffs and travel. Quest Points also has a clock | [boards-special](boards-special.md), [haggis-run](haggis-run.md) |
-| Holding stock is not staging it | Track item, quantity, holder, observation time, reservation and destination | [preparation-report](../scripts/preparation-report.ts) |
+| Holding stock is not staging it | Track item, quantity, holder, observation time, reservation and destination | [preparation-report](../tools/preparation-report.ts) |
 | Starting items can resemble quest rewards | Require the observed completion flag. Resume from the current item/stage evidence | [Rune Mysteries](../scripts/generated/quest-runemysteries.ts), [quest plan](quest-plan.md) |
-| Logout can erase useful telemetry | Retain account/server journal observations with their own date; fresh status cannot refresh old unlock evidence | [Native and live retention](../.practice/quest-expansion/journal-live-proof.json); `status.ts`, `goal-readiness.ts` |
-| A route proved once can fail now | Bind account, direction, server, age, combat and remaining costs | [Courier receipt replay](../.practice/shared-supply/courier-replay.json) |
+| Logout can erase useful telemetry | Retain account/server journal observations with their own date; fresh status cannot refresh old unlock evidence | Native and live retention (`.practice/quest-expansion/journal-live-proof.json`); `status.ts`, `goal-readiness.ts` |
+| A route proved once can fail now | Bind account, direction, server, age, combat and remaining costs | Courier receipt replay (`.practice/shared-supply/courier-replay.json`) |
 
 ## Freshness and writing
 

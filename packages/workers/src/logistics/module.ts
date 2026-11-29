@@ -1,4 +1,5 @@
 // Unified WorkerModule implementation and role dispatcher for fleet logistics operations.
+import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Outcome } from '../../../core/src/act';
@@ -24,6 +25,7 @@ import {
 } from '../contracts';
 import { HUB_BANKS, isWildernessTile } from './location';
 import { watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import {
     GLORY_UNCHARGED,
     altarText,
@@ -363,10 +365,7 @@ function playerTileOrNull(s: Session): WorkerTile | null {
 }
 
 function stopChecker(account: string): () => boolean {
-    const lower = account.toLowerCase();
-    return () => existsSync(join(REPO_ROOT, '.practice', 'stop-all'))
-        || existsSync(join(REPO_ROOT, '.practice', `stop-${account}`))
-        || existsSync(join(REPO_ROOT, '.practice', `stop-${lower}`));
+    return () => isStopFilePresent(account);
 }
 
 export async function runLogisticsRole(
@@ -387,8 +386,7 @@ export async function runLogisticsRole(
         if (/^RESULT (?:ok|fail)\b/.test(line)) lastResultLine = line;
     };
 
-    const isStopped = (name: string) => () =>
-        existsSync(join(REPO_ROOT, '.practice', 'stop-all')) || existsSync(join(REPO_ROOT, '.practice', `stop-${name}`));
+    const isStopped = (name: string) => () => isStopFilePresent(name);
 
     if (role === 'loadout-import') {
         console.log(JSON.stringify(importAioLoadout(args), null, 2));
@@ -1037,8 +1035,8 @@ export const logisticsWorker: WorkerModule<LogisticsConfig> = {
     estimate(acct, cfg, world) {
         return estimateLogistics(acct, cfg, world);
     },
-    run(session, cfg) {
-        return runLogisticsWorkerSession(session, cfg);
+    async run(session, cfg) {
+        return emitRunOutcome(await runLogisticsWorkerSession(session, cfg));
     },
 };
 

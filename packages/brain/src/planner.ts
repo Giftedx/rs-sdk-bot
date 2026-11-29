@@ -574,8 +574,13 @@ export const FLEET_DEATH_HOLD_MS = 24 * 3_600_000;
  * holds every account for FLEET_DEATH_HOLD_MS and then only its class (deathClassBlocks).
  */
 export function isFleetWideDefect(d: DefectRecord, now?: number): boolean {
-    if (d.outcomeKind === 'death') return !d.deathLevels || now === undefined || now < d.quarantinedAt + FLEET_DEATH_HOLD_MS;
     if (ACCOUNT_SCOPED_DEFECT_ACTIVITY_IDS.has(d.activityId)) return false;
+    if (d.outcomeKind === 'death') {
+        if (!d.deathLevels && d.faultSignature === 'exit_unknown') {
+            return false;
+        }
+        return !d.deathLevels || now === undefined || now < d.quarantinedAt + FLEET_DEATH_HOLD_MS;
+    }
     return (d.count ?? 1) >= FLEET_QUARANTINE_MIN_COUNT;
 }
 
@@ -954,16 +959,20 @@ export function batchUnitsForStock(
 ): number {
     let perUnit = 0;
     let fixed = 0;
+    let minSurplus = 0;
     for (const io of activity.inputs ?? []) {
         if (io.itemId !== itemId) continue;
         perUnit += io.countPerUnit;
         fixed += Math.max(0, io.reserve ?? 0);
+        minSurplus = Math.max(minSurplus, Math.max(0, io.minInputSurplus ?? 0));
     }
     if (!(perUnit > 0)) {
         perUnit = required / Math.max(1, batchUnits);
         fixed = 0;
     }
-    return Math.max(0, Math.floor(Math.max(0, stock - fixed) / Math.max(1e-6, perUnit)));
+    const usable = Math.max(0, stock - fixed);
+    if (usable < minSurplus) return 0;
+    return Math.max(0, Math.floor(usable / Math.max(1e-6, perUnit)));
 }
 
 const QUEST_FOLDER_ALIASES: Readonly<Record<string, string>> = {
@@ -1130,7 +1139,7 @@ function resolveBatchUnits(
         const needed = Math.ceil(remXp / Math.max(1, xpPerUnit));
         return Math.max(minUnits, Math.min(needed, 5000));
     }
-    return Math.max(minUnits, 250);
+    return Math.max(minUnits, Math.ceil(Math.max(0, rate.unitsPerTick) * 1_000), 250);
 }
 
 function estimateRemainingBandXp(

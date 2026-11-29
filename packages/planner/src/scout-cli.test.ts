@@ -8,8 +8,9 @@ const snap = (ageMs: number, profiles?: { name: string; status: number; at: numb
     ...(profiles ? { profiles } : {}),
 });
 
-test('parseScoutArgs reads --max-age-ms and refuses a bad value', () => {
+test('parseScoutArgs reads --max-age-ms and --dry-run and refuses a bad value', () => {
     expect(parseScoutArgs(['--out=x.json', '--max-age-ms=3000000'])).toEqual({ base: BASE, output: 'x.json', freshAccounts: [], maxAgeMs: 3_000_000 });
+    expect(parseScoutArgs(['--fresh-account=RockSolid', '--dry-run'])).toEqual({ base: BASE, freshAccounts: ['rocksolid'], dryRun: true });
     expect(parseScoutArgs(['--fresh-account=RockSolid'])).toEqual({ base: BASE, freshAccounts: ['rocksolid'] });
     expect(() => parseScoutArgs(['--max-age-ms=0'])).toThrow('invalid --max-age-ms');
     expect(() => parseScoutArgs(['--max-age-ms=soon'])).toThrow('invalid --max-age-ms');

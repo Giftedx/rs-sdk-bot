@@ -1,6 +1,6 @@
 // Prayer 1 -> 99 floor: bury dragon bones at Draynor bank (preset floor_prayer). bury_bone.rs2: p_delay(0) per
 // bone, so the next input is accepted 2 ticks later (tick-tricks-web.md rule 2); bones have no level check.
-// Usage: bun scripts/measure/floor-prayer.ts <bot> [mode=every|burst|two] [maxTicks=0]
+// Usage: bun tools/measure/floor-prayer.ts <bot> [mode=every|burst|two] [maxTicks=0]
 //   every: one bury input per tick (half are dropped by the delay); burst: 5 per tick; two: one every 2 ticks.
 // Cycle: clear level-up pages, booth, withdraw-All bones (fills the pack in 1 input), close, bury 28.
 import { openBot, finish } from '../../packages/core/src/bot';

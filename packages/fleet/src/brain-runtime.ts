@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, resolve } from 'node:path';
 import { mySide } from '../../core/src/fleet';
 import { PVP_DEATH_SCHEMA } from '../../core/src/pvp-deaths';
-import { tradeSettlement, validOrder, type Order, type Receipt } from '../../core/src/fleet-trade-settlement';
+import { MAX_ORDER_LINES, tradeSettlement, validOrder, type Order, type Receipt } from '../../core/src/fleet-trade-settlement';
 import { atomicJson } from '../../core/src/plan-lock';
 import {
     findStopFile,
@@ -25,6 +25,7 @@ import { isWorkerTile, type TrustTier, type WorkerTile } from '../../workers/src
 import {
     DEFAULT_RETENTION_MARGIN_RATIO,
     HUB_BANKER_LOCATIONS,
+    MAX_CONCURRENT_TRADE_SLOTS,
     OutcomeClassifier,
     activityPreflightFromConfig,
     buildFleetState,
@@ -69,6 +70,7 @@ import {
     type WorldSnapshotDiagnostics,
 } from '../../brain/src/index';
 import { InfraCircuitBreaker } from './infra-circuit-breaker';
+import { recoveryBudgetExhaustedAccounts } from './session-recovery';
 import { dispatchAccountPlan, dispatchPlannedStep, type DispatchedAccountPlan } from './worker-dispatch';
 import {
     captureRunBaseline,
@@ -137,6 +139,7 @@ export interface BrainCycleOptions {
     readonly infraBreaker?: InfraCircuitBreaker;
     readonly marketQuotes?: MarketQuotesMap;
     readonly stationedHubBankers?: Readonly<Partial<Record<HubBankId, string>>>;
+    readonly recoveryBudgetExhaustedAccounts?: ReadonlySet<string>;
     readonly heldPlan?: FleetSchedulerInput['heldPlan'];
     /** A reason to keep an account out of hub trades as donor and recipient (scheduler.ts), or undefined. */
     readonly transferPartyHold?: FleetSchedulerInput['transferPartyHold'];
@@ -631,25 +634,48 @@ function combineInfraState(
     now: number,
 ): InfraCircuitBreakerState {
     const cls = classifier.canProceedInfra(now);
-    const brk = infraBreaker.canProceed();
-    const clsOpen = !cls.allowed;
-    const brkOpen = !brk.allowed;
+    const proxyCheck = infraBreaker.canProceed('proxy');
+    const drainCheck = infraBreaker.canProceed('server_drain');
+    const gitCheck = infraBreaker.canProceed('remote_git_claim');
+    // Local scheduling and non-trade bot starts must not freeze on transient remote_git_claim faults;
+    // only trip scheduleFleet on proxy/server_drain or sustained remote_git_claim (>= 3 faults).
+    const clsTransientGit = !cls.allowed
+        && cls.state.reason?.startsWith('claim_authority:')
+        && cls.state.consecutiveFaults < 3;
+    const clsOpen = !cls.allowed && !clsTransientGit;
+    const brkOpen = !proxyCheck.allowed || !drainCheck.allowed;
     if (!clsOpen && !brkOpen) {
         return {
             open: false,
-            consecutiveFaults: Math.max(cls.state.consecutiveFaults, brk.consecutiveFailures),
+            consecutiveFaults: Math.max(
+                clsOpen ? cls.state.consecutiveFaults : 0,
+                proxyCheck.consecutiveFailures,
+                drainCheck.consecutiveFailures,
+                gitCheck.consecutiveFailures,
+            ),
         };
     }
-    const retryCandidates = [clsOpen ? cls.state.retryAt ?? now + cls.waitMs : 0, brkOpen ? brk.openUntil : 0];
+    const retryCandidates = [
+        clsOpen ? cls.state.retryAt ?? now + cls.waitMs : 0,
+        !proxyCheck.allowed ? proxyCheck.openUntil : 0,
+        !drainCheck.allowed ? drainCheck.openUntil : 0,
+    ];
     const retryAt = Math.max(...retryCandidates);
-    const reasons = [clsOpen ? cls.state.reason : undefined, brkOpen ? brk.reason : undefined].filter(
-        (r): r is string => Boolean(r),
-    );
+    const reasons = [
+        clsOpen ? cls.state.reason : undefined,
+        !proxyCheck.allowed ? proxyCheck.reason : undefined,
+        !drainCheck.allowed ? drainCheck.reason : undefined,
+    ].filter((r): r is string => Boolean(r));
     return {
         open: true,
         trippedAt: cls.state.trippedAt ?? now,
         retryAt,
-        consecutiveFaults: Math.max(cls.state.consecutiveFaults, brk.consecutiveFailures, 1),
+        consecutiveFaults: Math.max(
+            clsOpen ? cls.state.consecutiveFaults : 0,
+            proxyCheck.consecutiveFailures,
+            drainCheck.consecutiveFailures,
+            1,
+        ),
         ...(reasons.length > 0 ? { reason: reasons.join('; ') } : {}),
     };
 }
@@ -685,6 +711,7 @@ export function applyActivityOverridesToPlan(
         readonly allowExperimentalFallback: boolean;
         readonly ignoreSideStop?: boolean;
         readonly infraCircuitBreaker?: InfraCircuitBreakerState;
+        readonly runningTradeAccounts?: ReadonlySet<string>;
     },
 ): FleetPlan {
     if (Object.keys(input.overrides).length === 0) return plan;
@@ -758,7 +785,10 @@ export function applyActivityOverridesToPlan(
     const assignedIdleDonors = collectAssignedIdleDonors(plan.transferOrders);
     const quarantinedFor = (activityId: string, account: string): boolean =>
         input.defects.some((d) => d.activityId === activityId && defectBlocksAccount(d, account, input.world.at));
-    const reservedSlotCount = inTradeAccounts.size + assignedIdleDonors.size;
+    const reservedInTradeCount = input.runningTradeAccounts !== undefined
+        ? [...inTradeAccounts].filter((lower) => input.runningTradeAccounts!.has(lower)).length
+        : Math.min(inTradeAccounts.size, MAX_CONCURRENT_TRADE_SLOTS);
+    const reservedSlotCount = reservedInTradeCount + assignedIdleDonors.size;
     const nextHeld: Record<string, string> = { ...plan.heldAccounts };
     const plansInSlots = () => Object.values(nextAccountPlans).filter((p) => p.steps.length > 0 && !(p.account in nextHeld)).length;
     let usedSlots = reservedSlotCount + plansInSlots();
@@ -856,7 +886,7 @@ export function applyActivityOverridesToPlan(
 
     if (!changed) return plan;
     const nextTransferOrders = plan.transferOrders.filter((ord) => !overriddenRecipients.has(ord.to.toLowerCase()));
-    const nextReservedCount = inTradeAccounts.size + collectAssignedIdleDonors(nextTransferOrders).size;
+    const nextReservedCount = reservedInTradeCount + collectAssignedIdleDonors(nextTransferOrders).size;
     const { heldAccounts: _held, ...rest } = plan;
     return {
         ...rest,
@@ -898,6 +928,83 @@ export function activityWorkerEntries(catalog: ActivityCatalog, root: string): (
         const found = entries?.length ? entries : undefined;
         memo.set(activityId, found);
         return found;
+    };
+}
+
+/**
+ * Runs WorkerModule.preflight via dispatchAccountPlan before buildFleetState so any preflight-blocked
+ * plan is evicted from activeChains/spotAllocations and recorded in idleReasons + heldAccounts instead of silently dropping at spawn.
+ * Operator activity overrides preserve missing_supply tolerances matching applyActivityOverridesToPlan.
+ */
+export function applyDispatchedPreflightBlocks(
+    fleetPlan: FleetPlan,
+    catalog: ActivityCatalog,
+    world: WorldSnapshot,
+    overrides: Readonly<Record<string, AccountOverrideRecord>> = {},
+): { fleetPlan: FleetPlan; dispatchedPlans: Record<string, DispatchedAccountPlan> } {
+    const dispatchedPlans: Record<string, DispatchedAccountPlan> = {};
+    let blockedCount = 0;
+    let nextAccountPlans: Record<string, AccountPlan> | undefined;
+    let nextHeldAccounts: Record<string, string> | undefined;
+    let nextSpotAllocations: Record<string, readonly string[]> | undefined;
+
+    for (const [acctName, plan] of Object.entries(fleetPlan.accountPlans)) {
+        if (plan.steps.length === 0) continue;
+        const acct = world.accounts[acctName] ?? world.accounts[acctName.toLowerCase()];
+        const dispatched = dispatchAccountPlan(plan, { catalog, account: acct, world });
+        if (dispatched.preflight && !dispatched.preflight.ok) {
+            const hasActivityOverride = Boolean(overrides[acctName.toLowerCase()]?.activityId);
+            const softSupplyOnly = hasActivityOverride
+                && dispatched.preflight.blockers.length > 0
+                && dispatched.preflight.blockers.every(b => b.kind === 'missing_supply');
+            if (softSupplyOnly) {
+                dispatchedPlans[acctName] = {
+                    ...dispatched,
+                    warnings: [
+                        ...dispatched.warnings,
+                        ...dispatched.preflight.blockers.map(b => b.message ?? b.kind),
+                    ],
+                    preflight: {
+                        ok: true,
+                        blockers: [],
+                    },
+                };
+                continue;
+            }
+            dispatchedPlans[acctName] = dispatched;
+            blockedCount++;
+            nextAccountPlans ??= { ...fleetPlan.accountPlans };
+            nextHeldAccounts ??= { ...(fleetPlan.heldAccounts ?? {}) };
+            nextSpotAllocations ??= { ...fleetPlan.spotAllocations };
+            const detail = dispatched.preflight.blockers.map(b => b.message ?? b.kind).filter(Boolean).join('; ') || 'preflight failed';
+            const reason = `worker preflight blocked: ${detail}`;
+            nextAccountPlans[acctName] = { ...plan, steps: [], idleReason: reason };
+            nextHeldAccounts[acctName] = reason;
+            const lowerAcct = acctName.toLowerCase();
+            for (const [spot, holders] of Object.entries(nextSpotAllocations)) {
+                const filtered = holders.filter(h => h.toLowerCase() !== lowerAcct);
+                if (filtered.length !== holders.length) {
+                    if (filtered.length === 0) delete nextSpotAllocations[spot];
+                    else nextSpotAllocations[spot] = filtered;
+                }
+            }
+        } else {
+            dispatchedPlans[acctName] = dispatched;
+        }
+    }
+
+    if (blockedCount === 0) {
+        return { fleetPlan, dispatchedPlans };
+    }
+    return {
+        fleetPlan: {
+            ...fleetPlan,
+            accountPlans: nextAccountPlans!,
+            heldAccounts: nextHeldAccounts,
+            spotAllocations: nextSpotAllocations!,
+            selectedSlots: Math.max(0, fleetPlan.selectedSlots - blockedCount),
+        },
+        dispatchedPlans,
     };
 }
 
@@ -952,6 +1059,16 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const minTrust: TrustTier = opts.minTrust ?? 'practice_passed';
     const allowExperimentalFallback = opts.allowExperimentalFallback ?? false;
 
+    const runningTradeAccounts = new Set<string>();
+    for (const acct of Object.values(world.accounts)) {
+        if (acct.side !== side || acct.lifecycle !== 'in_trade') continue;
+        const lower = acct.name.toLowerCase();
+        if (diagnostics.accounts[lower]?.running === true) {
+            runningTradeAccounts.add(lower);
+        }
+    }
+    const exhaustedRecoveryAccounts = opts.recoveryBudgetExhaustedAccounts ?? recoveryBudgetExhaustedAccounts(root, { now });
+
     const scheduledPlan = scheduleFleet({
         world,
         activities: catalog.list(),
@@ -973,9 +1090,11 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         allowExperimentalFallback,
         heldPlan: opts.heldPlan,
         transferPartyHold: opts.transferPartyHold,
+        runningTradeAccounts,
+        recoveryBudgetExhaustedAccounts: exhaustedRecoveryAccounts,
     });
 
-    const fleetPlan = applyActivityOverridesToPlan(scheduledPlan, {
+    const overriddenPlan = applyActivityOverridesToPlan(scheduledPlan, {
         world,
         overrides,
         catalog,
@@ -988,7 +1107,10 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         allowExperimentalFallback,
         ignoreSideStop: opts.ignoreSideStop,
         infraCircuitBreaker: infraState,
+        runningTradeAccounts,
     });
+
+    const { fleetPlan, dispatchedPlans } = applyDispatchedPreflightBlocks(overriddenPlan, catalog, world, overrides);
 
     const fleetState = buildFleetState(fleetPlan, {
         world,
@@ -1003,13 +1125,6 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const stateErrors = validateFleetState(fleetState);
     if (stateErrors.length > 0) {
         throw new Error(`Brain cycle produced invalid FleetState: ${stateErrors.join('; ')}`);
-    }
-
-    const dispatchedPlans: Record<string, DispatchedAccountPlan> = {};
-    for (const [acctName, plan] of Object.entries(fleetPlan.accountPlans)) {
-        if (plan.steps.length > 0) {
-            dispatchedPlans[acctName] = dispatchAccountPlan(plan, { catalog });
-        }
     }
 
     if (persist) {
@@ -1121,6 +1236,10 @@ export function materializeBrainTransferOrders(
         if (settlement.state === 'pending' || (settlement.state === 'legacy' && orderReceipts.length === 0)) {
             const itemKey = ord.itemId !== undefined ? String(ord.itemId) : ord.item.toLowerCase();
             activePairItemKeys.add(`${ord.from.toLowerCase()}|${ord.to.toLowerCase()}|${itemKey}`);
+            for (const line of ord.extra ?? []) {
+                const extraKey = line.itemId !== undefined ? String(line.itemId) : line.item.toLowerCase();
+                activePairItemKeys.add(`${ord.from.toLowerCase()}|${ord.to.toLowerCase()}|${extraKey}`);
+            }
         }
     }
 
@@ -1139,6 +1258,10 @@ export function materializeBrainTransferOrders(
         return sideByLower.get(name.toLowerCase()) ?? opts.side;
     };
 
+    // Consolidate distinct item lines sharing the same (from, to, hub) before emitting order files, while
+    // skipping any order already covered by an active or previously staged pair+item key.
+    const consolidated: TransferOrder[] = [];
+    const byPairHub = new Map<string, TransferOrder>();
     for (const order of orders) {
         if (order.items.length === 0 || opts.now >= order.expiresAt) {
             skipped.push(order.id);
@@ -1147,8 +1270,42 @@ export function materializeBrainTransferOrders(
         const first = order.items[0]!;
         const dedupKey = `${order.from.toLowerCase()}|${order.to.toLowerCase()}|${first.itemId}`;
         const orderFileName = `${order.id}.json`;
+        if (activePairItemKeys.has(dedupKey) || existingOrderFiles.has(orderFileName) || existsSync(join(ordersDir, orderFileName))) {
+            skipped.push(order.id);
+            continue;
+        }
+        const pairHubKey = `${order.from.toLowerCase()}|${order.to.toLowerCase()}|${order.hub}`;
+        const prev = byPairHub.get(pairHubKey);
+        if (prev && prev.items.length < MAX_ORDER_LINES) {
+            const prevIds = new Set(prev.items.map((l) => l.itemId));
+            const newLines = order.items.filter((l) => !prevIds.has(l.itemId) && !activePairItemKeys.has(`${order.from.toLowerCase()}|${order.to.toLowerCase()}|${l.itemId}`));
+            const room = MAX_ORDER_LINES - prev.items.length;
+            if (newLines.length > 0 && room > 0) {
+                const take = newLines.slice(0, room);
+                const updated: TransferOrder = {
+                    ...prev,
+                    items: [...prev.items, ...take],
+                    expiresAt: Math.max(prev.expiresAt, order.expiresAt),
+                    reason: `${prev.reason}; ${order.reason}`,
+                };
+                const idx = consolidated.indexOf(prev);
+                if (idx >= 0) consolidated[idx] = updated;
+                byPairHub.set(pairHubKey, updated);
+                for (const l of take) activePairItemKeys.add(`${order.from.toLowerCase()}|${order.to.toLowerCase()}|${l.itemId}`);
+                skipped.push(order.id);
+                continue;
+            }
+        }
+        consolidated.push(order);
+        byPairHub.set(pairHubKey, order);
+        for (const l of order.items) activePairItemKeys.add(`${order.from.toLowerCase()}|${order.to.toLowerCase()}|${l.itemId}`);
+    }
+
+    for (const order of consolidated) {
+        const first = order.items[0]!;
+        const orderFileName = `${order.id}.json`;
         const orderFile = join(ordersDir, orderFileName);
-        if (activePairItemKeys.has(dedupKey) || existingOrderFiles.has(orderFileName) || existsSync(orderFile)) {
+        if (existingOrderFiles.has(orderFileName) || existsSync(orderFile)) {
             skipped.push(order.id);
             continue;
         }
@@ -1193,7 +1350,6 @@ export function materializeBrainTransferOrders(
         }
         mkdirSync(ordersDir, { recursive: true });
         atomicJson(orderFile, built);
-        activePairItemKeys.add(dedupKey);
         written.push(order.id);
     }
 
@@ -1224,4 +1380,174 @@ export function recordWorkerOutcome(opts: {
         ...(opts.workerRelease ? { workerRelease: opts.workerRelease } : {}),
         ...(opts.workerEntries?.length ? { workerEntries: opts.workerEntries } : {}),
     });
+}
+
+export interface DeathTriageEntry {
+    readonly account: string;
+    readonly protectedAccount: boolean;
+    readonly sources: readonly ('outcome_overlay' | 'swarm_deaths' | 'pvp_deaths')[];
+    readonly at?: number;
+    readonly reason?: string;
+    readonly script?: string;
+}
+
+export function listDeadAccounts(opts: { readonly root?: string; readonly now?: number } = {}): DeathTriageEntry[] {
+    const root = resolve(opts.root ?? repoRoot);
+    const now = opts.now ?? Date.now();
+    const byLower = new Map<string, {
+        account: string;
+        sources: Set<'outcome_overlay' | 'swarm_deaths' | 'pvp_deaths'>;
+        at?: number;
+        reason?: string;
+        script?: string;
+    }>();
+
+    const merge = (
+        account: string,
+        source: 'outcome_overlay' | 'swarm_deaths' | 'pvp_deaths',
+        meta?: { at?: number; reason?: string; script?: string },
+    ) => {
+        const lower = account.toLowerCase();
+        const prev = byLower.get(lower);
+        if (!prev) {
+            byLower.set(lower, {
+                account,
+                sources: new Set([source]),
+                ...(meta?.at !== undefined ? { at: meta.at } : {}),
+                ...(meta?.reason !== undefined ? { reason: meta.reason } : {}),
+                ...(meta?.script !== undefined ? { script: meta.script } : {}),
+            });
+            return;
+        }
+        prev.sources.add(source);
+        if (meta?.at !== undefined && (prev.at === undefined || meta.at > prev.at)) {
+            prev.at = meta.at;
+            if (meta.reason) prev.reason = meta.reason;
+            if (meta.script) prev.script = meta.script;
+        } else {
+            if (!prev.reason && meta?.reason) prev.reason = meta.reason;
+            if (!prev.script && meta?.script) prev.script = meta.script;
+        }
+    };
+
+    try {
+        const classifier = new OutcomeClassifier({ root, persist: false });
+        const snap = classifier.snapshotState(now);
+        for (const [acctLower, overlay] of Object.entries(snap.accountOverlays)) {
+            if (overlay.lifecycleOverride === 'dead') {
+                const deadHold = overlay.holds[0];
+                merge(acctLower, 'outcome_overlay', {
+                    ...(deadHold ? { at: deadHold.createdAt, reason: deadHold.reason } : { reason: 'dead lifecycle override' }),
+                });
+            }
+        }
+    } catch { /* unreadable outcome-state */ }
+
+    for (const file of [join(liveRoot(root), 'swarm-deaths.json'), join(practiceRoot(root), 'swarm-deaths.json')]) {
+        const parsed = readJsonSafe(file);
+        if (!isPlainRecord(parsed)) continue;
+        for (const [name, entry] of Object.entries(parsed)) {
+            if (isPlainRecord(entry) && typeof entry.reason === 'string' && /^died\b/i.test(entry.reason.trim())) {
+                merge(name, 'swarm_deaths', {
+                    ...(typeof entry.at === 'number' && Number.isFinite(entry.at) ? { at: entry.at } : {}),
+                    reason: entry.reason,
+                });
+            }
+        }
+    }
+
+    for (const file of [join(liveRoot(root), 'pvp-deaths.json'), join(practiceRoot(root), 'pvp-deaths.json')]) {
+        const parsed = readJsonSafe(file);
+        if (!Array.isArray(parsed)) continue;
+        for (const entry of parsed) {
+            if (isPlainRecord(entry) && entry.schema === PVP_DEATH_SCHEMA && typeof entry.account === 'string') {
+                merge(entry.account, 'pvp_deaths', {
+                    ...(typeof entry.at === 'number' && Number.isFinite(entry.at) ? { at: entry.at } : {}),
+                    ...(typeof entry.script === 'string' ? { script: entry.script } : {}),
+                    reason: typeof entry.script === 'string' ? `pvp death (${entry.script})` : 'pvp death',
+                });
+            }
+        }
+    }
+
+    return [...byLower.values()]
+        .map((row) => ({
+            account: row.account,
+            protectedAccount: isProtectedAccountName(row.account),
+            sources: [...row.sources].sort(),
+            ...(row.at !== undefined ? { at: row.at } : {}),
+            ...(row.reason !== undefined ? { reason: row.reason } : {}),
+            ...(row.script !== undefined ? { script: row.script } : {}),
+        }))
+        .sort((a, b) => a.account.localeCompare(b.account));
+}
+
+export function queueBatchClearDead(opts: {
+    readonly root?: string;
+    readonly accounts?: readonly string[];
+    readonly helpersOnly?: boolean;
+    readonly now?: number;
+    readonly issuedBy?: string;
+    readonly reason?: string;
+} = {}): { queued: string[]; skippedProtected: string[]; files: string[] } {
+    const root = resolve(opts.root ?? repoRoot);
+    const now = opts.now ?? Date.now();
+    const helpersOnly = opts.helpersOnly !== false;
+    const issuedBy = opts.issuedBy ?? 'death_triage_cli';
+    const candidates = opts.accounts && opts.accounts.length > 0
+        ? [...new Set(opts.accounts.map((a) => a.trim()).filter(Boolean))]
+        : listDeadAccounts({ root, now }).map((d) => d.account);
+
+    const queued: string[] = [];
+    const skippedProtected: string[] = [];
+    const files: string[] = [];
+    const cmdDir = operatorCommandsDir(root);
+
+    for (const account of candidates) {
+        if (helpersOnly && isProtectedAccountName(account)) {
+            skippedProtected.push(account);
+            continue;
+        }
+        mkdirSync(cmdDir, { recursive: true });
+        const safeAccount = account.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+        const id = `clear-dead-${safeAccount}-${now}-${queued.length}`;
+        const cmd: OperatorCommand = {
+            schemaVersion: 1,
+            id,
+            kind: 'resume_account',
+            account,
+            clearDead: true,
+            issuedAt: now,
+            issuedBy,
+            reason: opts.reason ?? 'batch clearDead helper rehabilitation',
+        };
+        const file = join(cmdDir, `${now}-${queued.length}-clear-dead-${safeAccount}.json`);
+        atomicJson(file, cmd);
+        queued.push(account);
+        files.push(file);
+    }
+
+    return { queued, skippedProtected, files };
+}
+
+if (import.meta.main) {
+    const args = process.argv.slice(2);
+    const rootArg = args.find((a) => a.startsWith('--root='))?.slice('--root='.length);
+    const resolvedRoot = rootArg ? resolve(rootArg) : repoRoot;
+    if (args.includes('--clear-dead-helpers')) {
+        const acctsArg = args.find((a) => a.startsWith('--accounts='))?.slice('--accounts='.length);
+        const accounts = acctsArg ? acctsArg.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+        const res = queueBatchClearDead({ root: resolvedRoot, accounts, helpersOnly: true });
+        console.log(`CLEAR_DEAD_HELPERS queued=${res.queued.join(',') || 'none'} skippedProtected=${res.skippedProtected.join(',') || 'none'} count=${res.queued.length}`);
+    } else {
+        const entries = listDeadAccounts({ root: resolvedRoot });
+        if (args.includes('--json')) {
+            console.log(JSON.stringify(entries, null, 2));
+        } else {
+            console.log(`DEATH_TRIAGE total=${entries.length} helpers=${entries.filter((e) => !e.protectedAccount).length} protected=${entries.filter((e) => e.protectedAccount).length}`);
+            for (const entry of entries) {
+                console.log(`  ${entry.account} (${entry.protectedAccount ? 'PROTECTED' : 'helper'}) sources=${entry.sources.join(',')} reason=${entry.reason ?? '-'}`);
+            }
+        }
+    }
 }

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, type BoatSession } from '../../../core/src/boat';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -2848,7 +2849,7 @@ export async function runMeleeGatherCli(
     }
     const cowStop = cowStopControl(
         TARGET_KEY,
-        () => existsSync(resolve(import.meta.dir, '../../../../.practice', `stop-${botName}`)),
+        () => isStopFilePresent(botName),
         giantTrained || !!potionPolicy || maximum !== undefined,
     );
     const ownedSession = await openBot(botName, cowStop.options).catch(e => finish([], false, `login: ${String(e)}`));

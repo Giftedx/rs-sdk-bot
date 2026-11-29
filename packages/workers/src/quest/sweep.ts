@@ -1,4 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
+import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
@@ -198,7 +199,7 @@ async function apiSweep(
         ...injected,
     };
     let signalled = false;
-    const requested = () => productionStopRequested(account, () => signalled || d.stop(), d.exists) || d.exists('.practice/stop-quest-sweep');
+    const requested = () => signalled || d.stop() || isStopFilePresent(account, ['.practice/stop-quest-sweep'], d.exists);
     if (requested()) throw Error('quest sweep API stopped before login');
     const path = scriptRelPath('scripts', 'generated', `quest-${quest}-owned.ts`);
     const url = pathToFileURL(path).href;

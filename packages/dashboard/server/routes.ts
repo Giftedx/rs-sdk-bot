@@ -73,7 +73,13 @@ export function createFetchHandler() {
         const url = new URL(req.url);
         if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'').then(async response=>new Response((await response.text()).replace(SECRET_RE,SECRET_MARK),{status:response.status,headers:response.headers}));
         if(url.pathname==='/RUNELITE-LICENSE.txt')return new Response(Bun.file(join(dashboardDir,'RUNELITE-LICENSE.txt')),{headers:{'content-type':'text/plain;charset=utf-8'}});
-        if(SHELL_ASSETS.has(url.pathname))return new Response(Bun.file(join(dashboardDir,url.pathname.slice(1))),{headers:{'content-type':url.pathname.endsWith('.css')?'text/css':'text/javascript','cache-control':'no-store'}});
+        if (SHELL_ASSETS.has(url.pathname)) return new Response(Bun.file(join(dashboardDir, url.pathname.slice(1))), { headers: { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' } });
+        if (url.pathname === '/items.json') {
+            const file = Bun.file(join(dashboardDir, 'items.json'));
+            const tag = `W/"${file.size.toString(36)}-${Math.floor(file.lastModified).toString(36)}"`;
+            if (req.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers: { etag: tag, 'cache-control': 'public,max-age=86400' } });
+            return new Response(file, { headers: { 'content-type': 'application/json', etag: tag, 'cache-control': 'public,max-age=86400' } });
+        }
         if(url.pathname.startsWith('/client-assets/')) {
             const name=url.pathname.slice('/client-assets/'.length);
             if(!['npc-names.json','item-stats.json','item-list.json','resources.json','multiway.json','skill-actions.json','pk-kits.json','agility.json','npc-spawns.json','npc-hunt.json','map-icons.json','item-sources.json','npc-drops.json','item-bonuses.json','spellbook.json','quest-rewards.json','item-alch.json','cooking.json','quest-reqs.json','thieving.json','gather-chance.json','runecraft.json','npc-defence.json','npc-loot.json','weapon-speed.json'].includes(name)&&!/^[a-zA-Z0-9_-]+\.(png|ttf|txt)$/.test(name))return new Response('Invalid asset',{status:400});
@@ -84,6 +90,7 @@ export function createFetchHandler() {
             // gets a 304 when it is the same (a weak ETag of its size and time). Images and fonts keep the hour.
             if(!name.endsWith('.json'))return new Response(file,{headers:{'cache-control':'public,max-age=3600'}});
             const tag=`W/"${file.size.toString(36)}-${Math.floor(file.lastModified).toString(36)}"`;
+            if(url.searchParams.has('v')){if(req.headers.get('if-none-match')===tag)return new Response(null,{status:304,headers:{etag:tag,'cache-control':'public,max-age=86400'}});return new Response(file,{headers:{etag:tag,'cache-control':'public,max-age=86400'}});}
             if(req.headers.get('if-none-match')===tag)return new Response(null,{status:304,headers:{etag:tag,'cache-control':'no-cache'}});
             return new Response(file,{headers:{etag:tag,'cache-control':'no-cache'}});
         }
@@ -104,6 +111,10 @@ export function createFetchHandler() {
         const asset=viewerAsset(url.pathname);if(asset)return asset;
         // The page relays the 3D viewer's follow-change timings (time until the destination is loaded).
         if (url.pathname === '/api/viewer-timing' && req.method === 'POST') {
+            if (!isLoopback(server.requestIP(req)?.address ?? '')) return new Response('forbidden', { status: 403 });
+            const origin = req.headers.get('origin');
+            if (!origin || origin !== url.origin) return new Response('forbidden', { status: 403 });
+            if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return new Response('unsupported media type', { status: 415 });
             return req.text().then((raw) => {
                 if (raw.length > 4096) return new Response('too large', { status: 413 });
                 const t = JSON.parse(raw) as any;
@@ -115,8 +126,13 @@ export function createFetchHandler() {
                 return new Response('ok');
             }).catch(() => new Response('bad', { status: 400 }));
         }
-        if (url.pathname === '/api/state') maybeScanProcs();
-        if (url.pathname === '/api/state') return new Response(current(), { headers: { 'content-type': 'application/json' } });
+        if (url.pathname === '/api/state') {
+            maybeScanProcs();
+            const body = current();
+            const tag = getLatest().tag;
+            if (tag && req.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers: { etag: tag, 'cache-control': 'no-cache' } });
+            return new Response(body, { headers: { 'content-type': 'application/json', ...(tag ? { etag: tag, 'cache-control': 'no-cache' } : {}) } });
+        }
         // The 3D viewer (localhost:3000) fetches the names whose nameplates it must hide, so the dashboard page
         // never holds the name: the iframe URL carries only this endpoint.
         // Our live accounts, for the viewer's gold nameplates (the main account stays hidden, not highlighted).
@@ -128,16 +144,17 @@ export function createFetchHandler() {
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name) || name.replace(/[ _-]/g, '').toLowerCase().includes(MAIN.toLowerCase())) return Response.json({ error: 'not available' }, { status: 404 });
             const key = name.toLowerCase(), hit = recapCache.get(key);
             if (hit && Date.now() - hit.at < 30_000) return Response.json({ recap: hit.recap });
-            const recap = deathRecap(root, name, 8, srv => isLocalServer(srv) ? null : world.tickMs);
-            recapCache.delete(key);
-            recapCache.set(key, { at: Date.now(), recap });
-            if (recapCache.size > 256) {
-                const oldest = recapCache.keys().next().value;
-                if (oldest !== undefined) recapCache.delete(oldest);
-            }
-            return Response.json({ recap });
+            return Promise.resolve(deathRecap(root, name, 8, srv => isLocalServer(srv) ? null : world.tickMs)).then((recap) => {
+                recapCache.delete(key);
+                recapCache.set(key, { at: Date.now(), recap });
+                if (recapCache.size > 256) {
+                    const oldest = recapCache.keys().next().value;
+                    if (oldest !== undefined) recapCache.delete(oldest);
+                }
+                return Response.json({ recap });
+            });
         }
-        if (url.pathname === '/api/hidden-names') return Response.json([MAIN], { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
+        if (url.pathname === '/api/hidden-names') return Response.json([MAIN], { headers: { 'cache-control': 'no-store' } });
         // The server may listen on every address (DASH_HOST); only this PC may read the main account's name.
 
         if (url.pathname === '/api/reveal') return new Response(MAIN, { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
@@ -154,7 +171,13 @@ export function createFetchHandler() {
             let me: ReadableStreamDefaultController;
             const latest = getLatest();
             const stream = new ReadableStream({
-                start(c) { me = c; clients.add(c); if (clients.size === 1) void scanProcs(); c.enqueue(`data: ${latest.json && Date.now() - latest.at < FIRST_STATE_MAX_AGE_MS ? latest.json : current()}\n\n`); },
+                start(c) {
+                    me = c; clients.add(c); if (clients.size === 1) void scanProcs();
+                    const body = latest.json && Date.now() - latest.at < FIRST_STATE_MAX_AGE_MS ? latest.json : current();
+                    c.enqueue(`data: ${body}\n\n`);
+                    const active = getLatest();
+                    if (active.tag) active.tags.set(c, active.tag);
+                },
                 cancel() { clients.delete(me); },
             });
             return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } });

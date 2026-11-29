@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type {RouteGate} from './transport-requirements';
 
@@ -74,7 +74,7 @@ export function smeltEntryRoute(p:{worldX:number;worldZ:number;level:number}) {
 }
 
 // Anvil staging: Varrock West bank and the smithy anvils (m49_53.jm2 loc 2783 at 3188,3421/3424/3426),
-// the pair scripts/measure/floor-smithing.ts uses. Al Kharid has no anvil. From Al Kharid the route reverses
+// the pair tools/measure/floor-smithing.ts uses. Al Kharid has no anvil. From Al Kharid the route reverses
 // the toll corridor: the east-side guard (borderguard2, npc 926) passes the player to 3267,3227.
 export const SMITH_BANK={x:3185,z:3436},SMITH_ANVIL={x:3189,z:3422};
 export function smithStageRoute(p:{worldX:number;worldZ:number;level:number}) {
@@ -189,11 +189,16 @@ export function bankTrips(m: TravelModel, at: string, trips: number): Leg {
 }
 
 export const TRAVEL_FILE = join(import.meta.dir, 'haggis-travel.json');
+const travelCacheMemo = new Map<string, { sig: string; cache: TravelCache }>();
 
 export function loadTravel(places: Record<string, Place>, cachePath = TRAVEL_FILE): TravelModel {
-    const cache: TravelCache = existsSync(cachePath)
-        ? (JSON.parse(readFileSync(cachePath, 'utf8')) as TravelCache)
-        : { legs: {}, nearestBank: {}, banks: {} };
+    if (!existsSync(cachePath)) return { places, cache: { legs: {}, nearestBank: {}, banks: {} } };
+    const st = statSync(cachePath);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    const hit = travelCacheMemo.get(cachePath);
+    if (hit && hit.sig === sig) return { places, cache: hit.cache };
+    const cache = JSON.parse(readFileSync(cachePath, 'utf8')) as TravelCache;
+    travelCacheMemo.set(cachePath, { sig, cache });
     return { places, cache };
 }
 

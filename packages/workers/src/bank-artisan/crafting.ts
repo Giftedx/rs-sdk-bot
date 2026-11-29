@@ -1,6 +1,7 @@
 // Unified crafting worker combining bowstrings, jewellery, jewellery-trip, legacy-jewelry, glass, and production.
 // spins flax into bow strings | TIER: sapphire | emerald | ruby | diamond | dragonstone
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, logoutSession, openBot, settle } from '../../../core/src/bot';
 import { disembark, sail } from '../../../core/src/boat';
@@ -647,7 +648,7 @@ export async function runJewelleryCli(
     let ended = false;
     void s.ended.then(() => { ended = true; });
     const start = s.tick();
-    const stop = () => ended || existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all');
+    const stop = () => ended || isStopFilePresent(name);
     try {
         const result = await runJewellery(
             {
@@ -2159,7 +2160,7 @@ export async function runGlassCli(
     const cap = Number(env.CAP ?? 200);
     if (!supply && env.MEMBERS !== '1') throw Error('furnace glass requires explicit MEMBERS=1 scope');
     const s = await openBot(botName, { onStop: async () => { stopped = true; } });
-    const stop = () => stopped || existsSync('.practice/stop-all') || existsSync(`.practice/stop-${s.name}`);
+    const stop = () => stopped || isStopFilePresent(s.name);
     try {
         const result = supply ? await runBankedGlass(s, glassSupplyOptions(env), stop) : await runFurnaceGlass(s, maximum, cap, stop);
         if (supply) console.log('GLASS_SUPPLY_RESULT ' + JSON.stringify(result));

@@ -6,6 +6,7 @@
 // units at the cost of the two live pilots (300 to 410; the bench cost is 30 to 40), arrows and runes. A line's target
 // is the middle of its range, per member, for SQUAD_HOURS hours.
 // The supply is the best of each kind, not the cheapest: rune arrows (the magic shortbow fires them) and sharks.
+import { itemsByDebugname, loadItems } from '../../knowledge/src/runtime-catalog';
 
 export const SQUAD_SIZE = 4, SQUAD_HOURS = 4;
 export const SQUAD_HOURLY: Readonly<Record<string, readonly [low: number, high: number]>> = {
@@ -43,14 +44,14 @@ export const SQUAD_POTION_ALIASES: Readonly<Record<string, readonly [name: strin
 // Per-member spare PK gear buffers held continuously so a single trip loss does not stall squad readiness.
 export const SQUAD_SPARES: Readonly<Record<string, number>> = {
     'ring of recoil': 4,
-    'climbing boot': 2,
+    'climbing boots': 2,
     'dragon dagger(p)': 2,
     'magic shortbow': 2,
     'berserker helm': 2,
     'amulet of glory(4)': 2,
     'rune full helm': 2,
     'rune platebody': 2,
-    'rune plateleg': 2,
+    'rune platelegs': 2,
     'rune kiteshield': 2,
     black_dragonhide_body: 2,
     black_dragonhide_chaps: 2,
@@ -62,7 +63,7 @@ export const SQUAD_GEAR_ALIASES: Readonly<Record<string, readonly string[]>> = {
     'amulet of glory(4)': ['amulet of glory(4)', 'amulet of glory(3)', 'amulet of glory(2)', 'amulet of glory(1)'],
     'rune platebody': ['rune platebody', 'dragon chainbody'],
     'rune kiteshield': ['rune kiteshield', 'dragon sq shield'],
-    'rune plateleg': ['rune plateleg', 'dragon plateleg'],
+    'rune platelegs': ['rune platelegs', 'dragon platelegs'],
 };
 // The arrows that count toward the arrow line, best first. A row asks for poisoned rune arrows first, then unpoisoned.
 export const SQUAD_ARROWS: readonly string[] = ['rune arrow(p)', 'rune arrow', 'adamant arrow'];
@@ -94,10 +95,50 @@ export const SQUAD_WAVE_BC = {
     tripEscape: { 'law rune': 3, 'air rune': 15 } as Readonly<Record<string, number>>,
     wornNames: [
         'berserker helm', 'cape of legends', 'amulet of glory(4)', 'dragon dagger(p)',
-        'dragon chainbody', 'dragon sq shield', 'dragon plateleg', 'black_dragon_vambraces',
-        'climbing boot', 'ring of recoil', 'rune arrow(p)',
+        'dragon chainbody', 'dragon sq shield', 'dragon platelegs', 'black_dragon_vambraces',
+        'climbing boots', 'ring of recoil', 'rune arrow(p)',
     ] as readonly string[],
 } as const;
+
+let cachedSquadItemIds: Map<string, number> | undefined;
+let cachedSquadItemsByName: Map<string, number> | undefined;
+/** Canonical rev-289 item ID for a squad supply/gear key (matches debugname first, then exact lowercased item name). */
+export function squadItemId(key: string): number | undefined {
+    if (!cachedSquadItemIds || !cachedSquadItemsByName) {
+        const byDebug = itemsByDebugname();
+        const byName = new Map<string, number>();
+        for (const it of loadItems()) {
+            const lower = it.name.toLowerCase();
+            if (!byName.has(lower)) byName.set(lower, it.id);
+        }
+        const m = new Map<string, number>();
+        const allKeys = new Set<string>([
+            ...Object.keys(SQUAD_HOURLY),
+            ...Object.keys(SQUAD_ESCAPE),
+            ...Object.keys(SQUAD_SPARES),
+            ...SQUAD_ARROWS,
+            ...SQUAD_FOOD,
+            ...SQUAD_WAVE_BC.wornNames,
+            ...Object.keys(SQUAD_WAVE_BC.hourlyPerTribrid),
+            ...Object.values(SQUAD_POTION_ALIASES).flat().map(([n]) => n),
+            ...Object.values(SQUAD_GEAR_ALIASES).flat(),
+            'rune scimitar',
+            'magic_shortbow',
+        ]);
+        for (const k of allKeys) {
+            const target = k === 'food' ? 'shark' : k === 'arrow' ? 'rune arrow(p)' : k;
+            const id = byDebug.get(target)?.id ?? byName.get(target.toLowerCase());
+            if (id !== undefined) m.set(k, id);
+        }
+        cachedSquadItemsByName = byName;
+        cachedSquadItemIds = m;
+    }
+    const known = cachedSquadItemIds.get(key);
+    if (known !== undefined) return known;
+    const resolved = itemsByDebugname().get(key)?.id ?? cachedSquadItemsByName.get(key.toLowerCase());
+    if (resolved !== undefined) cachedSquadItemIds.set(key, resolved);
+    return resolved;
+}
 
 export function squadBurnBudget(tribrids = 10, hours = SQUAD_HOURS, opts: { comboFood?: boolean } = {}): Record<string, number> {
     const comboFood = opts.comboFood ?? true, out: Record<string, number> = {};
@@ -115,7 +156,7 @@ const SQUAD_HOURLY_KEYS = Object.keys(SQUAD_HOURLY);
 const SQUAD_ESCAPE_EXTRA = Object.entries(SQUAD_ESCAPE).filter(([item]) => !(item in SQUAD_HOURLY));
 const SQUAD_SPARES_EXTRA = Object.entries(SQUAD_SPARES).filter(([item]) => !(item in SQUAD_HOURLY));
 const SQUAD_STATIC_BASE_KEEPS: Readonly<Record<string, number>> = (() => {
-    const base: Record<string, number> = { ...SQUAD_ESCAPE, ...SQUAD_SPARES, 'cape of legend': 2 };
+    const base: Record<string, number> = { ...SQUAD_ESCAPE, ...SQUAD_SPARES, 'cape of legends': 2 };
     for (const [primary, names] of Object.entries(SQUAD_GEAR_ALIASES)) {
         const cap = SQUAD_SPARES[primary] ?? 2;
         for (const name of names) base[name] = Math.max(base[name] ?? 0, cap);

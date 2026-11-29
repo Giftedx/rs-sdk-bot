@@ -1,4 +1,5 @@
-import {readFileSync} from 'node:fs';
+import { loadDoors } from '../../knowledge/src/catalog-doors';
+import { itemsById } from '../../knowledge/src/catalog-items';
 import type {Account,DoorBlock,Door} from './world-types';
 import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
@@ -18,13 +19,12 @@ export function accountForSdk(sdk:any):Account {
     return result;
 }
 
-let names:Map<number,string>|undefined;
 let stateRules:Door[]|undefined;
 // These are current visible loc witnesses, never a remembered opening receipt.
 // Closed at the original anchor wins over an inconsistent/stale open variant.
 export function observedDoorStates(state:any,doors?:readonly Door[]):Record<string,boolean>{
     const result:Record<string,boolean>={};if(state?.inGame===false||!Array.isArray(state?.nearbyLocs))return result;
-    const rules=doors??(stateRules??=JSON.parse(readFileSync(new URL('../../../knowledge/doors.json',import.meta.url),'utf8')).filter((d:Door)=>d.kind==='team'));
+    const rules=doors??(stateRules??=loadDoors().filter(d=>d.kind==='team') as unknown as Door[]);
     for(const d of rules){if(d.kind!=='team'||!d.open)continue;const at=(l:any,t:{id:number;x:number;z:number;level:number})=>l.id===t.id&&l.x===t.x&&l.z===t.z&&l.level===t.level;
         const key=`${d.level},${d.x},${d.z}`;
         if(state.nearbyLocs.some((l:any)=>at(l,d)))result[key]=false;
@@ -37,8 +37,8 @@ export function visibleLocs(state:any):ReadonlyArray<{id:number;x:number;z:numbe
     return state.nearbyLocs.filter((l:any)=>l&&[l.id,l.x,l.z,l.level].every(Number.isSafeInteger)&&l.id>=0&&l.x>=0&&l.x<16384&&l.z>=0&&l.z<16384&&l.level===p.level).map((l:any)=>({id:l.id,x:l.x,z:l.z,level:l.level}));
 }
 export function accountFromState(state:any):Account {
-    names??=new Map((JSON.parse(readFileSync(new URL('../../../knowledge/items.json',import.meta.url),'utf8')) as {id:number;debugname:string}[]).map(i=>[i.id,i.debugname]));
-    const identify=(i:any)=>Number.isInteger(i?.id)?names!.get(i.id):typeof i?.name==='string'?i.name.toLowerCase().replace(/ /g,'_'):undefined;
+    const names=itemsById();
+    const identify=(i:any)=>Number.isInteger(i?.id)?names.get(i.id)?.debugname:typeof i?.name==='string'?i.name.toLowerCase().replace(/ /g,'_'):undefined;
     const skills:Record<string,number>={};
     for(const s of state?.skills??[])if(typeof s.name==='string'&&Number.isSafeInteger(s.level)&&s.level>=0)skills[s.name.toLowerCase()]=s.level;
     const held=(Array.isArray(state?.inventory)?state.inventory:[]).filter((i:any)=>i.count>0);

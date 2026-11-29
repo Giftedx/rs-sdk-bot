@@ -1,12 +1,9 @@
 // Pure queries over knowledge/gear.json (wearable requirements, weighted scoring, slot ranking, bonus sums).
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import type { Bonus, Gear, Skill } from './gear';
 import { BONUSES } from './gear';
+import { loadGearCatalog } from './runtime-catalog';
 
-const root = resolve(import.meta.dir, '..', '..', '..');
-let cachedGear: Gear[] | undefined;
-export const loadGear = (): Gear[] => (cachedGear ??= JSON.parse(readFileSync(join(root, 'knowledge', 'gear.json'), 'utf8')));
+export const loadGear = (): Gear[] => loadGearCatalog() as Gear[];
 export const MAXED: Record<Skill, number> = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99 };
 
 export function canWear(g: Gear, levels: Partial<Record<Skill, number>>, quests: ReadonlySet<string> | null): boolean {

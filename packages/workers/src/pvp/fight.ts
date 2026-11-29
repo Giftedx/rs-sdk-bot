@@ -7,6 +7,8 @@
 // range is the lower Wilderness level (wilderness_levels.rs2:4-16, pvp_combat.rs2:32-48).
 // Usage: bun scripts/pk.ts <bot> <target name> [CAP ticks]; practice only until a live pilot is qualified.
 import { loadGear } from '../../../knowledge/src/gear-query';
+import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
+import { objPack } from '../../../core/src/obj-pack';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
@@ -101,42 +103,11 @@ export function deathRisk(units: readonly { id: number; count: number }[], cost:
     for (const [id, n] of left) { lostValue += cost(id) * n; lostUnits += n; }
     return { keeps, kept, keptValue: kept.reduce((n, id) => n + cost(id), 0), lostValue, lostUnits };
 }
-let costTable: Map<number, number> | undefined;
 // The content cost of an item (knowledge/items.json). 0 for an item that the file does not know.
-export const itemCostOf = (id: number): number => {
-    if (!costTable) {
-        const rows = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as { id: number; cost?: number }[];
-        const map = new Map<number, number>();
-        for (let i = 0; i < rows.length; i++) map.set(rows[i]!.id, rows[i]!.cost ?? 0);
-        costTable = map;
-    }
-    return costTable.get(id) ?? 0;
-};
+export const itemCostOf = (id: number): number => itemsById().get(id)?.cost ?? 0;
 
 // The style a worn weapon attacks with, from its object name (content pack/obj.pack). No weapon is melee (fists).
-let objNames: Map<number, string> | undefined;
-export const getObjNames = () => {
-    if (objNames) return objNames;
-    const text = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
-    const map = new Map<number, string>();
-    let pos = 0;
-    while (pos < text.length) {
-        let end = text.indexOf('\n', pos);
-        if (end < 0) end = text.length;
-        const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const eq = text.indexOf('=', pos);
-        if (eq > pos && eq + 1 < lineEnd) {
-            let digits = true;
-            for (let i = pos; i < eq; i++) {
-                const ch = text.charCodeAt(i);
-                if (ch < 48 || ch > 57) { digits = false; break; }
-            }
-            if (digits) map.set(Number(text.slice(pos, eq)), text.slice(eq + 1, lineEnd));
-        }
-        pos = end + 1;
-    }
-    return (objNames = map);
-};
+export const getObjNames = () => objPack();
 // The style of a weapon by its name: a bow or a thrown weapon is ranged, a staff magic. The simulator
 // (scripts/pk-sim.ts) and the prayer guard use the same rule (packages/core/src/opponent.ts).
 export function styleOfName(name: string): Style {
@@ -381,11 +352,9 @@ export function defaultStunSpec(kit: Kit, names = getObjNames()): SpecConfig | u
 }
 // The magic shortbow special of a kit: the burst against a target out of melee reach.
 // A weapon's reach in tiles from knowledge/gear.json (param attackrange: magic shortbow 7, magic longbow 10).
-let gearRange: Map<string, number> | undefined;
 export function weaponRange(id: number, names = getObjNames()): number | undefined {
-    gearRange ??= new Map((JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge', 'gear.json'), 'utf8')) as { debugname: string; attackRange?: number }[])
-        .filter(g => g.attackRange).map(g => [g.debugname, g.attackRange!]));
-    return gearRange.get(names.get(id) ?? '');
+    const range = gearByDebugname().get(names.get(id) ?? '')?.attackRange;
+    return range || undefined;
 }
 // The bow special: the magic longbow's when the kit carries one (pvp_magic_longbow.rs2: no hit roll, +10 Ranged levels
 // to its max hit, 10 tiles), else the magic shortbow's (two arrows, accuracy x10/7, 7 tiles). Both cost 35%.
@@ -415,10 +384,8 @@ export function negativeCastArmour(worn: readonly { id: number; slot: number }[]
         .sort((a, b) => a.p - b.p || a.slot - b.slot)
         .map(e => ({ id: e.id, slot: e.slot }));
 }
-let gearBonuses: Map<string, Record<string, number>> | undefined;
 export function gearBonus(id: number, bonus: string, names = getObjNames()): number {
-    gearBonuses ??= new Map((JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge', 'gear.json'), 'utf8')) as { debugname: string; bonuses: Record<string, number> }[]).map(g => [g.debugname, g.bonuses]));
-    return gearBonuses.get(names.get(id) ?? '')?.[bonus] ?? 0;
+    return (gearByDebugname().get(names.get(id) ?? '')?.bonuses as Record<string, number> | undefined)?.[bonus] ?? 0;
 }
 
 // Another player's head icons and worn items, read from the in-process client's player entity (webclient
@@ -1411,8 +1378,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // The escape spell counts only when its runes, staff and level allow a cast (escapeCastable).
         const spellReady = o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
         const instantSpellOut = spellReady && wildernessLevel(at.z) <= 20;
+        const escaping = escapeNow(inv);
         // A worn glory needs a pack slot before it can be rubbed, unless an instant teleport spell is castable in Wild <= 20.
-        const gloryRoom = !instantSpellOut && escapeNow(inv) && wildernessLevel(at.z) <= 30 && !!wornGlory && !slotOf(ITEMS.glory)
+        const gloryRoom = !instantSpellOut && escaping && wildernessLevel(at.z) <= 30 && !!wornGlory && !slotOf(ITEMS.glory)
             && inv.length >= 28 && typeof sdk.sendUseEquipmentItem === 'function';
         const hasKarambwan = slotOf([ITEMS.karambwan]) !== undefined;
         const effEatAt = !hasKarambwan && o.noComboEatAt !== undefined ? Math.max(eatAt, o.noComboEatAt) : eatAt;
@@ -1446,64 +1414,33 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                         }
                     }
                 }
-                if (gloryRoom) continue;
             }
         }
-        // Deeper than the teleports reach (glory 30, spells 20): run south first.
-        if (o.escapeWalk !== undefined && escapeNow(inv) && wildernessLevel(at.z) <= o.escapeWalk) {
-            if (now - ranAt > 2) { if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`); walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2)); ranAt = now; }
-            continue;
-        }
-        // The game rubs a glory only from the pack (amulet_of_glory.rs2 has no worn option), so a worn one comes off first:
-        // the amulet that an account wears is then its way out, and its pack needs no second one.
-        const reach = slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
-        // No teleport at all (no glory, no escape spell): the way out is a run south, at any level, or the escape
-        // stands beside its attacker until its cap (review of PR #804).
-        const runSouth = () => { if (now - ranAt > 2) { if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`); walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2)); ranAt = now; } };
-        if (escapeNow(inv) && !reach && wildernessLevel(at.z) > 0) { runSouth(); continue; }
-        if (escapeNow(inv) && reach && wildernessLevel(at.z) > reach) {
-            if (now - ranAt > 3) { if (ranAt < 0) log(`PK run south at HP ${me.hp}`); walk(at.x, at.z - 14); ranAt = now; }
-            continue;
-        }
-        if (escapeNow(inv) && wildernessLevel(at.z) <= 30) {
-            const glory = slotOf(ITEMS.glory);
-            const dropVial = !glory && wornGlory && !ateThisTick && inv.length >= 28 ? slotOf([229]) : undefined;
-            const slotFood = !glory && wornGlory && !ateThisTick && inv.length >= 28 && !dropVial && now >= foodReady ? bestFood(inv) : undefined;
-            // Instant 1-tick teleport spell beats Glory's rub dialog in Wild <= 20 because enemy hits close chat dialogs (.if_close).
-            if (spellReady && o.escapeSpell !== undefined && wildernessLevel(at.z) <= 20 && (rubbed < 0 || now - rubbed > 6)) {
-                log(`PK teleport spell at HP ${me.hp}`); void sdk.sendClickComponent(o.escapeSpell); rubbed = now;
-            } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) { log(`PK rub glory at HP ${me.hp}`); use(glory, /^Rub$/i); rubbed = now; }
-            else if (!glory && wornGlory && inv.length < 28 && typeof sdk.sendUseEquipmentItem === 'function') { if (now - gloryOffAt > 2) { log(`PK takes its glory off at HP ${me.hp}`); void sdk.sendUseEquipmentItem(wornGlory.slot, 1); gloryOffAt = now; } }
-            else if (dropVial && use(dropVial, /^Drop$/i)) { log(`PK drops vial for glory at HP ${me.hp}`); }
-            else if (slotFood && use(slotFood, /^Eat$/i)) { foodReady = now + 3; result.eaten++; log(`PK eats for glory slot at HP ${me.hp}`); }
-            else if (!glory && wornGlory && ateThisTick && inv.length >= 28) { /* wait one tick for eaten food to free a pack slot */ }
-            // A worn glory with a full pack and nothing to drop or eat, or a spell out of its reach: run south.
-            else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !state.dialog?.isOpen) runSouth();
-            if (state.dialog?.isOpen) void sdk.clickDialogByText(/^Edgeville/i);
-            continue;
-        }
         const prayers = state.prayers;
-        // From here on the loop sets the prayers in each tick. A later escape keeps the prayers it set: neither the
-        // loop nor the guard sends a prayer input then, and the guard's flick would leave Protect Item off for a tick.
+        // From here on the loop sets the prayers in each tick (before any escape continue so deep-Wilderness escapes
+        // keep Protect Item, emergency prayer restore, and overhead switching active). Neither the loop nor the guard
+        // sends a conflicting flick: holdPrayers claims the session guard before we plan prayers.
         holdPrayers();
-        // The prayers to plan from, and the one way that the loop sends a prayer input (see `intents`).
         let believed = believedPrayers(state, intents, now);
         const prayerOn = (p: number) => believed.includes(p);
         const believedView = (): boolean[] => { const v = new Array<boolean>(prayers.activePrayers.length).fill(false); for (const p of believed) v[p] = true; return v; };
-        const togglePrayer = (p: number) => { void sdk.sendTogglePrayer(p); believed = intendToggle(intents, believed, p, now); };
-        // Drinking a potion triggers p_delay(1) in processClientsIn (consume_effects.rs2:167), blocking client input on
-        // now+1 and now+2 (ready on now+3). Drink non-emergency potions only when now+3 <= nextAttack.
-        // The poison hitsplat on us is the sign that the message does not give (a carried or renewed poison); the state ends POISON_HOLD ticks after its last sign.
+        const togglePrayer = (p: number): boolean => {
+            if (sentEvents >= 5) return false;
+            void sdk.sendTogglePrayer(p);
+            believed = intendToggle(intents, believed, p, now);
+            sentEvents++;
+            return true;
+        };
         const splat = poisonSplat(s.client);
         if (splat > splatUsed) { poisoned = true; poisonSeenAt = now; splatUsed = splat; } else if (poisoned && now - poisonSeenAt > POISON_HOLD) poisoned = false;
         noteFightPoison(s.client, poisoned, poisonSeenAt, splatUsed);
-        if (!castShield && now >= potionReady && (prayers.prayerPoints <= 5 || now + 3 <= nextAttack || (cureNow && poisoned && !!slotOf(ITEMS.antipoison)))) {
+        if (!castShield && now >= potionReady && now >= delayedUntil && (prayers.prayerPoints <= 5 || (!escaping && (now + 3 <= nextAttack || (cureNow && poisoned && !!slotOf(ITEMS.antipoison)))) || (escaping && prayers.prayerPoints <= restoreAt))) {
             let potion = prayers.prayerPoints <= restoreAt ? slotOf([...ITEMS.prayerPotion, ...ITEMS.superRestore]) : undefined;
-            if (!potion && poisoned) {
+            if (!potion && !escaping && poisoned) {
                 potion = slotOf(ITEMS.antipoison);
                 if (potion) poisoned = false;
             }
-            if (!potion && now + 3 <= nextAttack) {
+            if (!potion && !escaping && now + 3 <= nextAttack) {
                 const skill = (n: string) => state.skills.find(k => k.name === n);
                 const unboosted = (n: string) => { const k = skill(n); return !!k && k.level <= k.baseLevel; };
                 const drained = (n: string) => { const k = skill(n); return !!k && k.level < k.baseLevel; };
@@ -1516,13 +1453,160 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 if (!potion && hasStyle(o.kit, 'magic') && unboosted('Magic')) potion = slotOf(ITEMS.magicPotion);
                 if (!potion && unboosted('Defence')) potion = slotOf([...ITEMS.superDefence, ...ITEMS.defencePotion]);
             }
-            if (potion) {
-                use(potion, /^Drink$/i);
+            if (potion && use(potion, /^Drink$/i)) {
                 potionReady = now + 3;
                 delayedUntil = Math.max(delayedUntil, now + 3);
                 nextAttack = Math.max(nextAttack, delayedUntil);
                 // Fall through so overhead/protect-item prayers still switch on tick `now` before p_delay(1) blocks now+1..now+2.
             }
+        }
+        const prayerBase = state.skills.find(k => k.name === 'Prayer')?.baseLevel ?? 99;
+        let lastHit: { tick: number; damage: number; src: number } | undefined;
+        for (let i = hits.length - 1; i >= 0; i--) {
+            const h = hits[i]!;
+            if (now - h.tick <= 5) { lastHit = h; break; }
+        }
+        const seen = target ? observePlayer(s.client, target.index) : null;
+        const hitter = !o.facedPrayer && lastHit && lastHit.src !== target?.index ? observePlayer(s.client, lastHit.src) : null;
+        if (seen) {
+            const shown = weaponStyle(seen.worn[3]);
+            predictor.observe(shown);
+            if (shown !== oppStyle) { oppStyle = shown; oppChangedAt = now; }
+        }
+        const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
+        const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
+        let countered: Style | null = null;
+        if (o.counterRead && shownGuard && predictor.seen().size === 2) {
+            let otherCount = 0;
+            let otherStyle: Style | null = null;
+            for (const st of predictor.seen()) {
+                if (st !== shownGuard) { otherCount++; otherStyle = st; }
+            }
+            if (otherCount === 1) countered = otherStyle;
+        }
+        const predicted = o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
+        const pluralityStyle = (list: readonly NearbyPlayer[]) => {
+            const n = new Map<Style, number>();
+            for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }
+            return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+        };
+        const crowdStyle = o.crowdPrayer && !o.facedPrayer && isMulti(at.x, at.z) && directFacers.length >= 2 ? pluralityStyle(directFacers) : null;
+        const offTargetFacer = o.crowdPrayer && !o.facedPrayer && directFacers.length === 1 && directFacers[0]!.index !== target?.index
+            ? weaponStyle(observePlayer(s.client, directFacers[0]!.index)?.worn[3]) : null;
+        const threatStyle = o.threatPrayer?.() ?? null;
+        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
+        if (o.prayerLag?.length) {
+            if (lagHas === undefined) lagWant = lagHas = wantedOverhead;
+            else if (wantedOverhead !== lagWant) { lagWant = wantedOverhead; lagAt = now + pickWeighted(o.prayerLag, rand); }
+            if (now >= lagAt) lagHas = lagWant;
+            wantedOverhead = lagHas ?? null;
+        }
+        if (wantedOverhead !== heldOverhead && (heldOverhead === null || now - overheadSince >= (o.overheadHold ?? 0))) { heldOverhead = wantedOverhead; overheadSince = now; }
+        const overhead = o.overheadHold ? heldOverhead : wantedOverhead;
+        if (escaping && prayers.prayerPoints > 0 && sentEvents < 5) {
+            const reserveEscape = now >= delayedUntil && !(gloryRoom && ateThisTick) ? 1 : 0;
+            const escapeBudget = Math.max(0, 5 - sentEvents - reserveEscape);
+            if (escapeBudget > 0) {
+                const plan = planPrayerTick({
+                    setupBudget: escapeBudget,
+                    now,
+                    nextAttack: now + 4,
+                    lastAttackAt,
+                    walkingToMelee: false,
+                    prayerBase,
+                    overhead,
+                    activePrayers: believedView(),
+                    prayerDrainAt,
+                    flickAt,
+                    flickEvery: o.flickEvery ?? 4,
+                    zeroDrainFlick: o.zeroDrainFlick === true,
+                    prayerFlick: o.prayerFlick !== false,
+                    offensiveFlick: false,
+                    upcomingStyle: null,
+                    specMeleeLikely: false,
+                    defencePrayer: o.defencePrayer !== false,
+                    protectItem: protectItemNow(),
+                    budget: escapeBudget,
+                });
+                for (const p of plan.toggles) togglePrayer(p);
+                prayerDrainAt = plan.nextDrainAt;
+                flickAt = plan.nextFlickAt;
+                if (plan.didFlick) result.flicks = (result.flicks ?? 0) + 1;
+            }
+        }
+        if (gloryRoom && ateThisTick) continue;
+        // Deeper than the teleports reach (glory 30, spells 20): run south first.
+        if (o.escapeWalk !== undefined && escaping && wildernessLevel(at.z) <= o.escapeWalk) {
+            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+                if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
+                ranAt = now;
+            }
+            continue;
+        }
+        // The game rubs a glory only from the pack (amulet_of_glory.rs2 has no worn option), so a worn one comes off first:
+        // the amulet that an account wears is then its way out, and its pack needs no second one.
+        const reach = slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
+        // No teleport at all (no glory, no escape spell): the way out is a run south, at any level, or the escape
+        // stands beside its attacker until its cap (review of PR #804).
+        const runSouth = () => {
+            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+                if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
+                ranAt = now;
+            }
+        };
+        if (escaping && !reach && wildernessLevel(at.z) > 0) { runSouth(); continue; }
+        if (escaping && reach && wildernessLevel(at.z) > reach) {
+            if (now >= delayedUntil && now - ranAt > 3 && walk(at.x, at.z - 14)) {
+                if (ranAt < 0) log(`PK run south at HP ${me.hp}`);
+                ranAt = now;
+            }
+            continue;
+        }
+        if (escaping && wildernessLevel(at.z) <= 30) {
+            const glory = slotOf(ITEMS.glory);
+            const dropVial = !glory && wornGlory && !ateThisTick && inv.length >= 28 ? slotOf([229]) : undefined;
+            const slotFood = !glory && wornGlory && !ateThisTick && inv.length >= 28 && !dropVial && now >= foodReady ? bestFood(inv) : undefined;
+            // Instant 1-tick teleport spell beats Glory's rub dialog in Wild <= 20 because enemy hits close chat dialogs (.if_close).
+            if (now >= delayedUntil && sentEvents < 5) {
+                if (spellReady && o.escapeSpell !== undefined && wildernessLevel(at.z) <= 20 && (rubbed < 0 || now - rubbed > 6)) {
+                    log(`PK teleport spell at HP ${me.hp}`);
+                    void sdk.sendClickComponent(o.escapeSpell);
+                    sentEvents++;
+                    rubbed = now;
+                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
+                    if (use(glory, /^Rub$/i)) {
+                        log(`PK rub glory at HP ${me.hp}`);
+                        rubbed = now;
+                    }
+                } else if (!glory && wornGlory && inv.length < 28 && typeof sdk.sendUseEquipmentItem === 'function') {
+                    if (now - gloryOffAt > 2) {
+                        log(`PK takes its glory off at HP ${me.hp}`);
+                        void sdk.sendUseEquipmentItem(wornGlory.slot, 1);
+                        sentEvents++;
+                        gloryOffAt = now;
+                    }
+                } else if (dropVial && use(dropVial, /^Drop$/i)) {
+                    log(`PK drops vial for glory at HP ${me.hp}`);
+                } else if (slotFood && use(slotFood, /^Eat$/i)) {
+                    foodReady = now + 3;
+                    result.eaten++;
+                    if (slotFood.id === ITEMS.karambwan) {
+                        karambwanReady = now + 3;
+                        delayedUntil = Math.max(delayedUntil, now + 4);
+                        nextAttack = Math.max(nextAttack, delayedUntil);
+                    }
+                    log(`PK eats for glory slot at HP ${me.hp}`);
+                } else if (!glory && wornGlory && ateThisTick && inv.length >= 28) {
+                    /* wait one tick for eaten food to free a pack slot */
+                } else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !state.dialog?.isOpen) {
+                    runSouth();
+                }
+                if (state.dialog?.isOpen && now >= delayedUntil && sentEvents < 5) {
+                    void sdk.clickDialogByText(/^Edgeville/i);
+                    sentEvents++;
+                }
+            }
+            continue;
         }
         // Chase: a target that flees covers 2 tiles a tick, and an attack that is done leaves us where we stand until
         // the next turn. While we stand, run after it: to its tile, or along its heading once it is out of view. A walk
@@ -1551,7 +1635,6 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             if (unattackableSince < 0) unattackableSince = now;
             else if (now - unattackableSince >= 6) { result.outcome = 'lost'; return result; }
         } else unattackableSince = -1;
-        const seen = observePlayer(s.client, target.index);
         const dying = isDying(seen);
         if (dying && o.stopOnDying) {
             log(`PK target dying (${targetName}): stopping early to avoid dead ticks`);
@@ -1559,54 +1642,6 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         // PK_TRACE=1: one line for each tick of what the loop reads, to find where two runs with one seed part.
         if (process.env.PK_TRACE === '1') log(`PKT ${result.ticks} hp=${me.hp} run=${me.runEnergy ?? '?'} at=${at.x},${at.z} t=${target.x},${target.z} th=${seen?.health}/${seen?.totalHealth} hi=${seen?.headicons} w=${seen?.worn.join('.')} pp=${state.prayers.prayerPoints} na=${nextAttack - start} hits=${hits.map(h => h.damage).join('.')} dealt=${result.dealt} ev=${state.combatEvents.length} inv=${inv.length}`);
-        const prayerBase = state.skills.find(k => k.name === 'Prayer')?.baseLevel ?? 99;
-        let lastHit: { tick: number; damage: number; src: number } | undefined;
-        for (let i = hits.length - 1; i >= 0; i--) {
-            const h = hits[i]!;
-            if (now - h.tick <= 5) { lastHit = h; break; }
-        }
-        const hitter = !o.facedPrayer && lastHit && lastHit.src !== target.index ? observePlayer(s.client, lastHit.src) : null;
-        if (seen) {
-            const shown = weaponStyle(seen.worn[3]);
-            predictor.observe(shown);
-            if (shown !== oppStyle) { oppStyle = shown; oppChangedAt = now; }
-        }
-        // An opponent that changes weapon attacks in the tick of the change, so its next attack is one attack delay later.
-        const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
-        // counterRead: an opponent that reads our overhead does not attack with the style it covers. One that has shown
-        // two styles then has one left, so its next attack is the style our overhead does not show now.
-        const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
-        let countered: Style | null = null;
-        if (o.counterRead && shownGuard && predictor.seen().size === 2) {
-            let otherCount = 0;
-            let otherStyle: Style | null = null;
-            for (const st of predictor.seen()) {
-                if (st !== shownGuard) { otherCount++; otherStyle = st; }
-            }
-            if (otherCount === 1) countered = otherStyle;
-        }
-        const predicted = o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
-        // crowdPrayer: two or more hostiles in multi-way facing US directly set the plurality overhead; a lone off-target direct facer sets offTargetFacer.
-        const pluralityStyle = (list: readonly NearbyPlayer[]) => {
-            const n = new Map<Style, number>();
-            for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }
-            return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-        };
-        const crowdStyle = o.crowdPrayer && !o.facedPrayer && isMulti(at.x, at.z) && directFacers.length >= 2 ? pluralityStyle(directFacers) : null;
-        const offTargetFacer = o.crowdPrayer && !o.facedPrayer && directFacers.length === 1 && directFacers[0]!.index !== target.index
-            ? weaponStyle(observePlayer(s.client, directFacers[0]!.index)?.worn[3]) : null;
-        // threatPrayer: the style of a threat that is not the opponent (the threat radar of scripts/pk-threat.ts). A hitter, the opponent's
-        // own hits, still come first.
-        const threatStyle = o.threatPrayer?.() ?? null;
-        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
-        if (o.prayerLag?.length) {
-            if (lagHas === undefined) lagWant = lagHas = wantedOverhead;
-            else if (wantedOverhead !== lagWant) { lagWant = wantedOverhead; lagAt = now + pickWeighted(o.prayerLag, rand); }
-            if (now >= lagAt) lagHas = lagWant;
-            wantedOverhead = lagHas ?? null;
-        }
-        if (wantedOverhead !== heldOverhead && (heldOverhead === null || now - overheadSince >= (o.overheadHold ?? 0))) { heldOverhead = wantedOverhead; overheadSince = now; }
-        const overhead = o.overheadHold ? heldOverhead : wantedOverhead;
         // An opponent that only has melee: hold it and stay out of its reach.
         // Only with a freeze that the carried runes can cast: with none, the loop would spend turns on a spell that
         // does not go out and kite an opponent that is not held.
@@ -1712,7 +1747,11 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 // The step: of the tiles 6 out in the 8 directions, the one with a path whose end is farthest from the
                 // target. A tile behind a wall has no path, and the client sends no click for it.
                 let best: { x: number; z: number } | null = null, bestScore = -Infinity;
-                for (const [ddx, ddz] of KITE_DIRS) {
+                const awayX = Math.sign(at.x - target.x), awayZ = Math.sign(at.z - target.z);
+                const kiteCandidates = [...KITE_DIRS]
+                    .sort(([ax, az], [bx, bz]) => (bx * awayX + bz * awayZ) - (ax * awayX + az * awayZ) || az - bz)
+                    .slice(0, 3);
+                for (const [ddx, ddz] of kiteCandidates) {
                     const to = { x: at.x + ddx * 6, z: Math.max(3530, at.z + ddz * 6) };
                     const path = kitePaths.findLongPath(level, at.x, at.z, to.x, to.z, 40);
                     const end = path[path.length - 1];

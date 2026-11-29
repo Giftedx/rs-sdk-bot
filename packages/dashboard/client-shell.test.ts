@@ -813,7 +813,7 @@ test('while the wall is open the page sends no step, roof, prewarm or follow mes
  expect(shell).toContain("  function warmPlaces(first){\n    if(wall||mode!=='3d'||VIEWER.state!=='ready')return;");
  expect(shell).toContain('if(e.data?.viewerTiming&&!wall)focusLanded();');
  expect(shell).toContain('const stuck=!!wall||');
- expect(readFileSync(new URL('./map-shell.js',import.meta.url),'utf8')).toContain("if(typeof name!=='string'||!S?.bots||window.atlasWallOn?.())return;");
+ expect(readFileSync(new URL('./map-shell.js',import.meta.url),'utf8')).toMatch(/if\s*\(\s*typeof name\s*!==\s*['"]string['"]\s*\|\|\s*!S\?\.bots\s*\|\|\s*window\.atlasWallOn\?\.\(\)\s*\)\s*return;/);
 });
 
 test('a gap between rows or columns of the grid sizes its two neighbours; the strip of the focus layout has a gap too',()=>{

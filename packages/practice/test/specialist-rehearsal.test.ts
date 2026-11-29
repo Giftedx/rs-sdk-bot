@@ -3,10 +3,12 @@ import {mkdtempSync, rmdirSync, unlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
+import {resolve} from 'node:path';
+import {capabilityRevision, workerEntries} from '../../core/src/worker-release';
 import {missionSignature} from '../../core/src/session-admission';
 import {xpForLevel} from '../../planner/src/curve';
 import {checkExpect, checkSpecialistSegment, ISOLATED_ENGINE_ENV, isolatedStackOptions, rehearsalChildEnv, rehearseLockstep, resolveSegmentSuppliers, stopHelperProcs, SUPPLIER_ONLINE_TIMEOUT_MS, TickWindow, waitForSuppliersOnline, type HelperProcHandle, type Segment} from '../src/rehearse';
-import {confirmLivingSession, observedSupplies, scoredClock, SPECIALIST_TICK_MS, successfulWorkerLog} from '../src/specialist-rehearsal';
+import {computeSuppliersDigest, confirmLivingSession, observedSupplies, parseAckEvidence, scoredClock, SPECIALIST_TICK_MS, successfulWorkerLog} from '../src/specialist-rehearsal';
 
 function engineSave(playtime = 305, levelTick = 300, tickMs = 400, level = 99) {
     // Version 10 fixed footer after the empty varps, inventories and ancillary fields.
@@ -119,7 +121,7 @@ test('isolated rehearsal defaults to no-gateway lockstep with 400ms scored playt
 
     const scored = isolatedStackOptions({ledger: 'trades.jsonl', market: 'market.sqlite'}, {});
     expect(scored.gateway).toBe(false);
-    expect(scored.lockstep).toEqual({ackMs: 30_000});
+    expect(scored.lockstep).toEqual({ackMs: 30_000, seed: 1});
     expect(scored.tickMs).toBe(SPECIALIST_TICK_MS);
     expect(scored.enginePreload?.env.TRADE_LEDGER_FILE).toBe('trades.jsonl');
 
@@ -130,16 +132,22 @@ test('isolated rehearsal defaults to no-gateway lockstep with 400ms scored playt
 
     const segEnv = {CAP: '4500', SUPPLIER: 'Moneyshot'};
     const missionBefore = missionSignature({account: 'hiltsdeep', script: 'scripts/attack-specialist.ts', env: {...segEnv, COORDINATOR_RUN_ID: ''}});
-    const workerEnv = rehearsalChildEnv({}, segEnv, {scored: true, role: 'worker', supplier: 'spatk1'});
-    const supplierEnv = rehearsalChildEnv({}, undefined, {scored: true, role: 'supplier'});
+    const workerEnv = rehearsalChildEnv({}, segEnv, {scored: true, role: 'worker', supplier: 'spatk1', ackFile: 'ack.log'});
+    const supplierEnv = rehearsalChildEnv({}, undefined, {scored: true, role: 'supplier', ackFile: 'ack.log'});
     expect(workerEnv.SIM_LOCKSTEP).toBe('1');
+    expect(workerEnv.SIM_TICK_MS).toBe('400');
+    expect(workerEnv.SIM_ACK_FILE).toBe('ack.log');
     expect(workerEnv.PRACTICE_SUPPLIER).toBe('spatk1');
     expect(supplierEnv.SIM_LOCKSTEP).toBe('1');
+    expect(supplierEnv.SIM_TICK_MS).toBe('400');
+    expect(supplierEnv.SIM_ACK_FILE).toBe('ack.log');
     expect(segEnv).toEqual({CAP: '4500', SUPPLIER: 'Moneyshot'});
     expect(missionSignature({account: 'hiltsdeep', script: 'scripts/attack-specialist.ts', env: {...segEnv, COORDINATOR_RUN_ID: ''}})).toBe(missionBefore);
 
     const realtimeWorkerEnv = rehearsalChildEnv({REHEARSE_REALTIME: '1', SIM_LOCKSTEP: '1'}, segEnv, {scored: true, role: 'worker'});
     expect(realtimeWorkerEnv.SIM_LOCKSTEP).toBeUndefined();
+    expect(realtimeWorkerEnv.SIM_ACK_FILE).toBeUndefined();
+    expect(realtimeWorkerEnv.SIM_TICK_MS).toBe('400');
 });
 
 test('TickWindow tracks final logout after relog interruptions and successfulWorkerLog accepts multi-session starts', () => {
@@ -293,4 +301,25 @@ test('checkExpect validates item container locations and min/max bounds upfront'
     expect(() => checkExpect(empty, {items: {'556': {min: -1}}})).toThrow(/min/);
     expect(() => checkExpect(empty, {items: {'556': {max: -1}}})).toThrow(/max/);
     expect(() => checkExpect(empty, {items: {'556': {min: 10, max: 5}}})).toThrow(/min > max/);
+});
+
+test('parseAckEvidence aggregates capped/held stats and computeSuppliersDigest hashes supplier closure + config', () => {
+    const ack = [
+        'ACK tick=5 bot=actor waits=1 held=12ms',
+        'ACK tick=8 bot=actor waits=0 held=425ms CAPPED',
+        'ACK_STAT {"ticks":50,"held":2,"heldMs":437,"capped":1,"pumpMs":3,"stateMs":1,"scriptMs":2}',
+    ].join('\n');
+    expect(parseAckEvidence(ack)).toEqual({ackCapped: 1, ackHeldMs: 437, maxSingleHoldMs: 425});
+
+    const repoRoot = resolve(import.meta.dir, '../../..');
+    const memo = new Map<string, unknown>();
+    const supA = {save: {position: {x: 3222, z: 3222, level: 0}}, script: 'scripts/measure/bench-budget.ts', args: ['{ACTOR}'], env: {A: '1', B: '2'}};
+    const supB = {save: {position: {x: 3222, z: 3222, level: 0}}, script: 'scripts/measure/bench-budget.ts', args: ['{ACTOR}'], env: {B: '2', A: '1'}};
+    const d1 = computeSuppliersDigest([supA], repoRoot, capabilityRevision, workerEntries, memo);
+    const d2 = computeSuppliersDigest([supB], repoRoot, capabilityRevision, workerEntries, memo);
+    expect(d1.source).toBeTruthy();
+    expect(d1.configHash).toBeTruthy();
+    expect(d1).toEqual(d2);
+    const dChanged = computeSuppliersDigest([{...supA, args: ['{ACTOR}', 'EXTRA=1']}], repoRoot, capabilityRevision, workerEntries, memo);
+    expect(dChanged.configHash).not.toBe(d1.configHash);
 });

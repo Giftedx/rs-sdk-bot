@@ -8,10 +8,10 @@ number of logged-in ticks from the first input to the level-99 stamp.
   CODE-READ. Compare in ticks only.
 - A preset loads the supplies. Delivery by helpers (trade 12 ticks realistic, `research/crafting-board.md`) is
   **not** in these figures. Herblore 1-3 and Magic 1-7 are not in them either (see each section).
-- Scripts: `scripts/measure/floor-<skill>.ts`, runner `scripts/measure/floor-run.ts` (one bot at a time, a fresh
+- Scripts: `tools/measure/floor-<skill>.ts`, runner `tools/measure/floor-run.ts` (one bot at a time, a fresh
   account per run, waits for `.practice/monitor.json` to show fewer than 6 bots and 5 GB free). Shared code:
-  `scripts/measure/floor-lib.ts`. Bands and exact supply counts: `scripts/measure/floor-bands.ts`
-  (`bun scripts/measure/floor-bands.ts <skill>`; curve `packages/planner/src/curve.ts`, 25x).
+  `tools/measure/floor-lib.ts`. Bands and exact supply counts: `tools/measure/floor-bands.ts`
+  (`bun tools/measure/floor-bands.ts <skill>`; curve `packages/planner/src/curve.ts`, 25x).
 - Presets: `floor_<skill>` in `packages/practice/src/presets.ts`.
 - Quoted lines are the scripts' `FLOOR`, `CYCLE`, `BAND` and `LEVELUP` output.
 
@@ -41,7 +41,7 @@ Each level-up queues `[label,levelup]` on the engine queue (`Player.ts:1944-1946
 `processQueues` before `processEngineQueue`, `World.ts:785-793`). A continue click resumes one page; the client
 allows one resume per page (`Client.ts:2537-2556`), so pages with unlock text cost a click each.
 
-Test: `scripts/measure/floor-levelup.ts`, preset `gems_dragonstone` (Crafting 55, 27 uncut dragonstones, 15 levels).
+Test: `tools/measure/floor-levelup.ts`, preset `gems_dragonstone` (Crafting 55, 27 uncut dragonstones, 15 levels).
 
 | Mode | Runs (clear ticks for 15 levels) | Ticks per level |
 |---|---|---|
@@ -385,7 +385,7 @@ Supplies: logs 2, oak 4, willow 7, maple 13, yew 24, magic 107, tinderbox.
 
 ### Smithing: helper trades bars at the anvil (FLIPPED on practice)
 
-`scripts/measure/floor-smith-trade.ts`, presets `floor_smith_trade` (smither beside the Varrock west anvil, hammer)
+`tools/measure/floor-smith-trade.ts`, presets `floor_smith_trade` (smither beside the Varrock west anvil, hammer)
 and `floor_smith_helper` (helper `<bot>b` at Varrock west bank with the bars). The smither never banks or walks. The
 helper banks for the next load while the smither works. The helper's ticks are not on the smither's board.
 
@@ -444,7 +444,7 @@ tick, T0 = C+26):
 ### Firemaking: ground logs, no banking (NOT flipped)
 
 - Measured: a helper drops one log per tile and the firemaker lights each where it lies (`[opobj4,_category_22]`,
-  `scripts/measure/floor-fm-ground.ts`). 27 magic logs on row z=3248 took 110 ticks, **4.07 per log**, the same as
+  `tools/measure/floor-fm-ground.ts`). 27 magic logs on row z=3248 took 110 ticks, **4.07 per log**, the same as
   from the pack. Player drops show to others after 100 ticks and last 300 (`WorldConfig.ts:115`, `drop.rs2:22`).
 - The hard floor is the roll: 157 logs x 4 ticks + the first 3-tick roll + low-level fails is about 645 ticks
   against #1 664. Any supply overhead above about 20 ticks loses.
@@ -460,8 +460,8 @@ tick, T0 = C+26):
 
 ### Firemaking on a line: line search and helper drops
 
-Scripts: `scripts/measure/fm-line-search.ts` (map scan), `scripts/measure/floor-fm-line.ts` (the burn),
-`scripts/measure/fm-line-run.ts` (builds the saves, one firemaker plus 5 helpers in one process, waits for
+Scripts: `tools/measure/fm-line-search.ts` (map scan), `tools/measure/floor-fm-line.ts` (the burn),
+`tools/measure/fm-line-run.ts` (builds the saves, one firemaker plus 5 helpers in one process, waits for
 `.practice/monitor.json` to show fewer than 6 bots). All runs: practice, `RANDOM_EVENTS=0`, fresh accounts,
 Firemaking 1, run on (varp 173).
 
@@ -482,7 +482,7 @@ Rules found on the way (CODE-READ `firemaking.rs2`, MEASURED practice):
 - At level 45+ every roll succeeds (`stat_random(64, 512)`), so the ticks over 4 per log there are overhead
   (`extraAt45`). It was 0 in 12 of the 13 runs below and 4 in one.
 
-Line search (`bun scripts/measure/fm-line-search.ts`, about 3 min with `--turns 5`): 4,042 west rows of 20+
+Line search (`bun tools/measure/fm-line-search.ts`, about 3 min with `--turns 5`): 4,042 west rows of 20+
 tiles on reachable level-0 land. No straight 157-tile row exists outside the Wilderness. Danger = spawns with a
 huntmode within huntrange + wanderrange (default 5); `--safe` drops Wilderness and desert-heat tiles.
 

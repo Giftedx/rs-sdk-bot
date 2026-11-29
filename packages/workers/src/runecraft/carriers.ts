@@ -1,5 +1,6 @@
 // Multi-account rune carrier orchestration: fresh body start, staged carriers, continuation, and measurement.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
 import { getWorld as defaultGetWorld, openBot as defaultOpenBot, serverFromEnv, settle as defaultSettle } from '../../../core/src/bot';
 import { assertSideOwns } from '../../../core/src/fleet';
@@ -375,7 +376,7 @@ export async function runRuneCarriers(
     let done = false, failure: unknown, monitor: (() => void) | undefined;
     const stop = () => {
         if (cancel.signal.aborted) return true;
-        if (done || failure || opened.some(s => s.tick() > cap) || names.some(n => existsSync(join(REPO_ROOT, '.practice/stop-' + n)))) {
+        if (done || failure || opened.some(s => s.tick() > cap) || names.some(n => isStopFilePresent(n))) {
             cancel.abort(failure ?? Error('carrier route stopped'));
             stopCarriers();
             return true;

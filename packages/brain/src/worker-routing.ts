@@ -282,6 +282,9 @@ export function resolveActivityWorkerRoute(
                         }
                     }
                 } else if (skill === 'cooking' && (rawMethod === 'food' || rawMethod === 'batch')) {
+                    if (rawMethod === 'batch' && !env.RECIPE && !env.FOOD_TYPE && args.length <= 2) {
+                        warnings.push('cooking:batch requires RECIPE or FOOD_TYPE');
+                    }
                     const rawUnits = extraEnv.TARGET_COUNT ?? extraEnv.BATCH_UNITS;
                     const units = Number(rawUnits);
                     if (rawUnits && extraEnv.MAX_MAKE === undefined && Number.isSafeInteger(units) && units > 0) {

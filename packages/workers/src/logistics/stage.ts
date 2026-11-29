@@ -9,7 +9,9 @@ import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { componentId } from '../../../core/src/logout';
+import { objPack } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { itemsByDebugname as catalogItemsByDebugname, itemsById as catalogItemsById, loadItems, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { resultCounters } from '../../../core/src/status';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -20,6 +22,7 @@ import { parseConfigs } from '../../../knowledge/src/config';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { FUND_AMOUNT, FUND_BELOW, FUND_RESERVE } from './trade-helpers';
+import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
 import { leaveRuneStarter } from './walk-helpers';
 
@@ -44,27 +47,25 @@ export function nativeKitItem(id: number) {
 }
 
 type NativeKitMeta = { id: number; name: string; debugname: string; src: string; members: boolean };
-type NativeToolTable = { axes: { id: number; paramLevelrequire?: number | null }[]; pickaxes: { id: number; miningLevel?: number | null }[] };
 type NativeSkillRow = { skill: string; level: number | null; outputs: string[] };
-let cachedNativeItems: NativeKitMeta[] | undefined;
 let cachedNativeSkills: NativeSkillRow[] | undefined;
 let cachedToolLevelById: Map<number, number | null> | undefined;
-let objPackById: Map<number, string> | undefined;
-let itemsById: Map<number, NativeKitMeta> | undefined;
-let itemsByDebug: Map<string, NativeKitMeta> | undefined;
+let objPackById: ReadonlyMap<number, string> | undefined;
+let itemsById: ReadonlyMap<number, NativeKitMeta> | undefined;
+let itemsByDebug: ReadonlyMap<string, NativeKitMeta> | undefined;
 let styleTabByCategory: Map<string, string> | undefined;
 let styleIndicesByTab: Map<string, number[]> | undefined;
 const objSourceFiles = new Map<string, string>();
 
-function getNativeItems(): NativeKitMeta[] {
-    return (cachedNativeItems ??= JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as NativeKitMeta[]);
+function getNativeItems(): readonly NativeKitMeta[] {
+    return loadItems();
 }
 function getNativeSkills(): NativeSkillRow[] {
     return (cachedNativeSkills ??= JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/skills.json'), 'utf8')) as NativeSkillRow[]);
 }
 function getToolLevelById(): Map<number, number | null> {
     if (!cachedToolLevelById) {
-        const tools = JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/skill-tools.json'), 'utf8')) as NativeToolTable;
+        const tools = loadSkillTools();
         cachedToolLevelById = new Map();
         for (const t of tools.axes) if (!cachedToolLevelById.has(t.id)) cachedToolLevelById.set(t.id, t.paramLevelrequire ?? null);
         for (const t of tools.pickaxes) if (!cachedToolLevelById.has(t.id)) cachedToolLevelById.set(t.id, t.miningLevel ?? null);
@@ -72,33 +73,12 @@ function getToolLevelById(): Map<number, number | null> {
     return cachedToolLevelById;
 }
 function ensureItemIndexes() {
-    if (!itemsById || !itemsByDebug) {
-        itemsById = new Map();
-        itemsByDebug = new Map();
-        for (const it of getNativeItems()) {
-            if (!itemsById.has(it.id)) itemsById.set(it.id, it);
-            if (!itemsByDebug.has(it.debugname)) itemsByDebug.set(it.debugname, it);
-        }
-    }
+    itemsById ??= catalogItemsById();
+    itemsByDebug ??= catalogItemsByDebugname();
 }
 
 function ensureNativeKitTables() {
-    if (!objPackById) {
-        const text = readFileSync(contentDir + 'pack/obj.pack', 'utf8');
-        objPackById = new Map();
-        let pos = 0;
-        while (pos < text.length) {
-            let end = text.indexOf('\n', pos);
-            if (end < 0) end = text.length;
-            const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-            const eq = text.indexOf('=', pos);
-            if (eq > pos && eq < lineEnd) {
-                const parsedId = Number(text.slice(pos, eq));
-                if (Number.isInteger(parsedId) && parsedId >= 0) objPackById.set(parsedId, text.slice(eq + 1, lineEnd));
-            }
-            pos = end + 1;
-        }
-    }
+    objPackById ??= objPack();
     ensureItemIndexes();
     if (!styleTabByCategory || !styleIndicesByTab) {
         const styles = readFileSync(contentDir + 'scripts/skill_combat/scripts/player/player_attackstyles.rs2', 'utf8');
@@ -176,7 +156,7 @@ export function validateOwnedKit(value: unknown): OwnedKit {
 }
 
 export function loadoutStopRequested(actor: string, stop: () => boolean = () => false, exists: (p: string) => boolean = existsSync) {
-    return stop() || exists('.practice/stop-all') || exists(`.practice/stop-${actor}`) || !!process.env.STOP_FILE && exists(process.env.STOP_FILE);
+    return stop() || isStopFilePresent(actor, [], exists);
 }
 
 async function withdrawObservedUnnoted(s: Session, id: number, amount: number) {
@@ -867,7 +847,7 @@ export async function sortNativeBank(s: Session, o: { cap: number; maxMoves: num
     if (!player || player.lifeId === undefined || !equipmentObserved(client)) throw Error('bank sort life/gear unobserved');
     const canon = (rows: readonly { id: number; count: number; slot: number }[]) => JSON.stringify([...rows].sort((a, b) => a.slot - b.slot).map(i => [i.slot, i.id, i.count]));
     const x = player.worldX, z = player.worldZ, plane = player.level, name = player.name?.toLowerCase();
-    const stopped = () => stop() || existsSync('.practice/stop-all') || !!name && existsSync(`.practice/stop-${name}`);
+    const stopped = () => stop() || isStopFilePresent(name);
     const pack = canon(initial.inventory), gear = canon(initial.equipment), xp = JSON.stringify(initial.skills.map(i => i.experience)), life = watchBankSortLife(s, stopped), began = s.tick();
     const unsafe = () => {
         const st = s.sdk.getState();

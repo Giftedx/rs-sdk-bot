@@ -81,7 +81,7 @@ test('an aborted child scope cannot dispatch through Session.direct', async () =
     let sends = 0;
     const s = owner.bind({ sdk: {}, bot: {}, direct: async () => { sends++; }, onTick: () => () => {} } as unknown as Session);
     child.abort('leg ended');
-    void executionContext.run({ signal: child.signal }, () => s.direct({ type: 'walkTo' }));
+    void executionContext.run({ signal: child.signal }, () => s.direct({ type: 'walkTo', x: 0, z: 0, reason: 'test' }));
     await flush();
     expect(sends).toBe(0);
     expect(owner.signal.aborted).toBe(false);
@@ -92,7 +92,7 @@ test('owner cancellation ends a direct walk promptly instead of waiting for a fa
     const s = owner.bind({ ...source, bot: {}, direct: async () => ({ success: true }) } as unknown as Session);
     let result: { ok: boolean; detail?: string } | undefined;
     const pending = owner.run(() => walkPath({ pos: () => ({ x: 0, z: 0, level: 0 }), onTick: s.onTick,
-        walk: () => s.direct({ type: 'walkTo' }), interactLoc: () => ({}), locs: () => [], plan: () => [{ x: 10, z: 0 }],
+        walk: () => s.direct({ type: 'walkTo', x: 0, z: 0, reason: 'test' }), interactLoc: () => ({}), locs: () => [], plan: () => [{ x: 10, z: 0 }],
     }, [{ x: 10, z: 0 }], { idleMs: 30 })).then(value => { result = value; });
     owner.stop('worker finished');
     await flush();

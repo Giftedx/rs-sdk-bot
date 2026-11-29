@@ -1,6 +1,7 @@
 // Unified firemaking workers: line firemaking order, multi-helper line drops, and Varrock GE regular-fire loop.
 // Supports banked normal logs ladder method.
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { openBot, finish, getWorld, accountOf, settle } from '../../../core/src/bot';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -737,7 +738,7 @@ export async function runFiremakingLineCli(
     if (!runnerName || !helperNames.length || !Number.isSafeInteger(target) || target < 2 || target > 99) {
         throw Error('usage: firemaking:line <runner> <helper> [helper ...]');
     }
-    const stopFile = (n: string) => existsSync(`.practice/stop-${n}`) || existsSync('.practice/stop-all');
+    const stopFile = (n: string) => isStopFilePresent(n);
     const helpers: Session[] = [];
     let runner: Session | undefined;
     let stop = false;
@@ -985,7 +986,7 @@ export function validateGeFiremakingOptions(o: FiremakingOptions) {
 }
 
 export const geFiremakingStop = (name: string, stop: () => boolean = () => false, exists: (p: string) => boolean = existsSync) =>
-    productionStopRequested(name, stop, exists) || exists('.practice/stop-microbot-ge-firemaking');
+    stop() || isStopFilePresent(name, ['.practice/stop-microbot-ge-firemaking'], exists);
 
 export async function runGeFiremaking(
     original: Session,

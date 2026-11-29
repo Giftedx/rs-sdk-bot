@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findStopFile, liveRoot, practiceRoot, repoRoot } from '../../core/src/practice-paths';
+import { squadItemId } from '../../planner/src/squad';
 import { accountOwnedItemCount } from '../../workers/src/contracts';
 import {
     missionEffectiveWeight,
@@ -39,41 +40,71 @@ export interface MissionShortfallsOptions {
     readonly itemValuesGp?: Readonly<Record<number, number>>;
 }
 
+function mustSquadItemId(key: string): number {
+    const id = squadItemId(key);
+    if (id === undefined) throw new Error(`Missing rev-289 squadItemId for "${key}"`);
+    return id;
+}
+
+const pkKit = (
+    key: string,
+    itemName: string,
+    countPerParticipant: number,
+    slot: string,
+): MissionKitTarget => ({
+    itemId: mustSquadItemId(key),
+    itemName,
+    countPerParticipant,
+    slot,
+});
+
+const pkCons = (
+    key: string,
+    itemName: string,
+    countPerParticipant: number,
+    minReservePerParticipant: number,
+): MissionConsumableTarget => ({
+    itemId: mustSquadItemId(key),
+    itemName,
+    countPerParticipant,
+    minReservePerParticipant,
+});
+
 export const DEFAULT_PK_KIT_TARGETS: readonly MissionKitTarget[] = [
-    { itemId: 1333, itemName: 'Rune scimitar', countPerParticipant: 1, slot: 'weapon' },
-    { itemId: 1231, itemName: 'Dragon dagger(p)', countPerParticipant: 1, slot: 'special_weapon' },
-    { itemId: 861, itemName: 'Magic shortbow', countPerParticipant: 1, slot: 'ranged_weapon' },
-    { itemId: 2503, itemName: 'Dragonhide body', countPerParticipant: 1, slot: 'body' },
-    { itemId: 2497, itemName: 'Dragonhide chaps', countPerParticipant: 1, slot: 'legs' },
-    { itemId: 2491, itemName: 'Dragon vambraces', countPerParticipant: 1, slot: 'hands' },
-    { itemId: 1163, itemName: 'Rune full helm', countPerParticipant: 1, slot: 'head' },
-    { itemId: 1079, itemName: 'Rune platelegs', countPerParticipant: 1, slot: 'melee_legs' },
-    { itemId: 1201, itemName: 'Rune kiteshield', countPerParticipant: 1, slot: 'shield' },
-    { itemId: 1712, itemName: 'Amulet of glory(4)', countPerParticipant: 1, slot: 'neck' },
-    { itemId: 1731, itemName: 'Amulet of power', countPerParticipant: 1, slot: 'neck_backup' },
-    { itemId: 1725, itemName: 'Amulet of strength', countPerParticipant: 1, slot: 'neck_melee' },
-    { itemId: 2550, itemName: 'Ring of recoil', countPerParticipant: 2, slot: 'ring_combat' },
-    { itemId: 2552, itemName: 'Ring of dueling(8)', countPerParticipant: 1, slot: 'ring' },
-    { itemId: 1387, itemName: 'Staff of fire', countPerParticipant: 1, slot: 'magic_weapon' },
-    { itemId: 3105, itemName: 'Climbing boots', countPerParticipant: 1, slot: 'feet' },
+    pkKit('rune scimitar', 'Rune scimitar', 1, 'weapon'),
+    pkKit('dragon dagger(p)', 'Dragon dagger(p)', 1, 'special_weapon'),
+    pkKit('magic_shortbow', 'Magic shortbow', 1, 'ranged_weapon'),
+    pkKit('black_dragonhide_body', 'Dragonhide body', 1, 'body'),
+    pkKit('black_dragonhide_chaps', 'Dragonhide chaps', 1, 'legs'),
+    pkKit('black_dragon_vambraces', 'Dragon vambraces', 1, 'hands'),
+    pkKit('rune full helm', 'Rune full helm', 1, 'head'),
+    pkKit('rune platelegs', 'Rune platelegs', 1, 'melee_legs'),
+    pkKit('rune kiteshield', 'Rune kiteshield', 1, 'shield'),
+    pkKit('amulet of glory(4)', 'Amulet of glory(4)', 1, 'neck'),
+    pkKit('amulet of power', 'Amulet of power', 1, 'neck_backup'),
+    pkKit('amulet of strength', 'Amulet of strength', 1, 'neck_melee'),
+    pkKit('ring of recoil', 'Ring of recoil', 2, 'ring_combat'),
+    pkKit('ring of dueling(8)', 'Ring of dueling(8)', 1, 'ring'),
+    pkKit('staff of fire', 'Staff of fire', 1, 'magic_weapon'),
+    pkKit('climbing boots', 'Climbing boots', 1, 'feet'),
 ];
 
 export const DEFAULT_PK_CONSUMABLES: readonly MissionConsumableTarget[] = [
-    { itemId: 385, itemName: 'Shark', countPerParticipant: 40, minReservePerParticipant: 20 },
-    { itemId: 3144, itemName: 'Cooked karambwan', countPerParticipant: 20, minReservePerParticipant: 8 },
-    { itemId: 2434, itemName: 'Prayer potion(4)', countPerParticipant: 6, minReservePerParticipant: 2 },
-    { itemId: 2436, itemName: 'Super attack(4)', countPerParticipant: 2, minReservePerParticipant: 1 },
-    { itemId: 2440, itemName: 'Super strength(4)', countPerParticipant: 2, minReservePerParticipant: 1 },
-    { itemId: 2442, itemName: 'Super defence(4)', countPerParticipant: 2, minReservePerParticipant: 1 },
-    { itemId: 2444, itemName: 'Ranging potion(4)', countPerParticipant: 2, minReservePerParticipant: 1 },
-    { itemId: 2448, itemName: 'Superantipoison(4)', countPerParticipant: 2, minReservePerParticipant: 1 },
-    { itemId: 892, itemName: 'Rune arrow', countPerParticipant: 150, minReservePerParticipant: 50 },
-    { itemId: 556, itemName: 'Air rune', countPerParticipant: 300, minReservePerParticipant: 100 },
-    { itemId: 555, itemName: 'Water rune', countPerParticipant: 150, minReservePerParticipant: 50 },
-    { itemId: 557, itemName: 'Earth rune', countPerParticipant: 150, minReservePerParticipant: 50 },
-    { itemId: 561, itemName: 'Nature rune', countPerParticipant: 50, minReservePerParticipant: 20 },
-    { itemId: 563, itemName: 'Law rune', countPerParticipant: 30, minReservePerParticipant: 10 },
-    { itemId: 564, itemName: 'Cosmic rune', countPerParticipant: 30, minReservePerParticipant: 10 },
+    pkCons('shark', 'Shark', 40, 20),
+    pkCons('cooked karambwan', 'Cooked karambwan', 20, 8),
+    pkCons('prayer potion(4)', 'Prayer potion(4)', 6, 2),
+    pkCons('super attack(4)', 'Super attack(4)', 2, 1),
+    pkCons('super strength(4)', 'Super strength(4)', 2, 1),
+    pkCons('super defence(4)', 'Super defence(4)', 2, 1),
+    pkCons('ranging potion(4)', 'Ranging potion(4)', 2, 1),
+    pkCons('superantipoison(4)', 'Superantipoison(4)', 2, 1),
+    pkCons('rune arrow', 'Rune arrow', 150, 50),
+    pkCons('air rune', 'Air rune', 300, 100),
+    pkCons('water rune', 'Water rune', 150, 50),
+    pkCons('earth rune', 'Earth rune', 150, 50),
+    pkCons('nature rune', 'Nature rune', 50, 20),
+    pkCons('law rune', 'Law rune', 30, 10),
+    pkCons('cosmic rune', 'Cosmic rune', 30, 10),
 ];
 
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;

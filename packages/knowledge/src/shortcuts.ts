@@ -30,5 +30,5 @@ export type {
 export { buildShortcuts, loadInput, movingScripts, parseCoord, parseScripts, stripComments };
 
 if (import.meta.main) {
-    runShortcutsCli();
+    runShortcutsCli(process.argv.slice(2));
 }

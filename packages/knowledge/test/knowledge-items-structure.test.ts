@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
@@ -278,7 +278,13 @@ test('item-sources facade preserves all external/test exports, hides internals, 
 
     const dir = mkdtempSync(join(tmpdir(), 'item-sources-struct-'));
     try {
-        const market = itemSourcesFacade.defaultMarket(dir);
+        const researchDir = join(dir, 'research');
+        mkdirSync(researchDir, { recursive: true });
+        writeFileSync(join(researchDir, 'market-live.json'), JSON.stringify({
+            takenAt: '2026-11-01T00:00:00.000Z',
+            items: { bronze_arrow: { market: { ask: 10, bid: 8, sellQuantity: 5 } } },
+        }));
+        const market = itemSourcesFacade.defaultMarket(dir, researchDir, Date.parse('2026-12-01T00:00:00.000Z'));
         expect(market).not.toBeNull();
         expect(market!.file).toMatch(/^research\/market-.*\.json$/);
     } finally {

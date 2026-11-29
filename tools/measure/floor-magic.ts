@@ -1,6 +1,6 @@
 // Magic 7 -> 99 floor: enchant jewellery at Draynor bank (preset floor_magic). enchant.rs2: XP on the cast tick,
 // then p_delay(1), so the next cast is accepted 3 ticks later. Magic 1-7 has no supply-only spell (ESTIMATE).
-// Usage: bun scripts/measure/floor-magic.ts <bot> [mode=every|three] [maxCasts=0]
+// Usage: bun tools/measure/floor-magic.ts <bot> [mode=every|three] [maxCasts=0]
 //   every: one cast input per tick (inputs in the delay are dropped); three: one cast every 3 ticks;
 //   burst: 3 cast inputs per tick on 3 different items (only the first is taken; the rest are dropped by the delay).
 // Runes stay in the pack as stacks; jewellery comes from the bank (withdraw-All fills the free slots).

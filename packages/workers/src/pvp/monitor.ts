@@ -5,29 +5,17 @@ import {loadActionSessionHelpers,type ActionSessionOwnerLike} from './runtime';
 import {watchProductionLife} from '../../../core/src/production-life';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {objPackIds} from '../../../core/src/obj-pack';
+import { isStopFilePresent } from '../stop';
 import {REPO_ROOT} from './types';
 type MonitorTeleportsDoc={wildernessZones:{from:{x:number;z:number;level:number};to:{x:number;z:number;level:number}}[];teleports:{id:string;wildernessMax:{level:number};charges:{id:number;next:string}[];to:{option:string;candidates:{x:number;z:number;level:number}[]}[]}[]};
 let cachedTeleportsDoc:MonitorTeleportsDoc|undefined;
 function teleportsDoc():MonitorTeleportsDoc{return cachedTeleportsDoc??=JSON.parse(readFileSync(join(REPO_ROOT,'knowledge/teleports.json'),'utf8')) as MonitorTeleportsDoc;}
-let cachedNativeItemIds:Map<string,number>|undefined;
-function nativeItemIds():Map<string,number>{
- if(cachedNativeItemIds)return cachedNativeItemIds;
- const text=readFileSync(join(REPO_ROOT,'vendor/rs-sdk/server/content/pack/obj.pack'),'utf8');
- const out=new Map<string,number>();
- let pos=0;
- while(pos<text.length){
-  let end=text.indexOf('\n',pos);
-  if(end<0)end=text.length;
-  const lineEnd=end>pos&&text.charCodeAt(end-1)===13?end-1:end;
-  const eq=text.indexOf('=',pos);
-  if(eq>pos&&eq<lineEnd){const id=Number(text.slice(pos,eq));if(Number.isInteger(id)&&id>=0)out.set(text.slice(eq+1,lineEnd),id);}
-  pos=end+1;
- }
- cachedNativeItemIds=out;
- return out;
+function nativeItemIds():ReadonlyMap<string,number>{
+ return objPackIds();
 }
 export function monitorStopRequested(name:string|undefined,stop:()=>boolean,fileExists:(path:string)=>boolean=existsSync,roleStop:string|undefined=process.env.STOP_FILE){
- return stop()||fileExists('.practice/stop-all')||!!name&&fileExists(`.practice/stop-${name}`)||!!roleStop&&fileExists(roleStop);
+ return stop()||isStopFilePresent(name,[],fileExists,roleStop);
 }
 export type MonitorItemAction={id?:number;name?:string;option:string;expectedDelta:Record<number,number>;teleport?:{destination:'Edgeville'|'Karamja'|'Draynor Village'|'Al Kharid'}};
 export type MonitorPolicy={radius:number;ignore:readonly string[];onlyNew:boolean;action:'stop'|'logout'|'item';itemAction?:MonitorItemAction;wildernessOnly?:boolean};

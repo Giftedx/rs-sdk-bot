@@ -1,7 +1,7 @@
 // Haggis travel model loader and teleport, spirit-tree, gnome-glider, and Wilderness lever leg routing.
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { leg, legTicks, loadTravel, type Place, type TravelModel } from '../travel';
-import { BOARDS_FILE } from './model';
+import { BOARDS_FILE, type Mode } from './model';
 
 interface TeleportSite {
     id: string;
@@ -56,10 +56,25 @@ export function legCacheFor(m: TravelModel | undefined): HaggisLegCache | undefi
     return cache;
 }
 
+// Measured walk legs (travel.ts MEASURED_LEGS) run ~1.01-1.06x ideal tiles/2; uncached Chebyshev estimates carry wider spread.
+const REALISTIC_TRAVEL_FACTOR = 1.05;
+const REALISTIC_ESTIMATE_FACTOR = 1.15;
+const realisticSpread = (ticks: number, method: string): number =>
+    ticks <= 0 ? 0 : Math.ceil(ticks * (method === 'estimate' ? REALISTIC_ESTIMATE_FACTOR : REALISTIC_TRAVEL_FACTOR));
+
+const placesCacheMemo = new Map<string, { sig: string; places: Record<string, Place> }>();
+
 // Places of haggis-boards.json and the leg cache haggis-travel.json. The run starts where the tutorial skip lands.
 export function haggisTravel(path = BOARDS_FILE, cachePath?: string): TravelModel {
-    const data = JSON.parse(readFileSync(path, 'utf8')) as { places?: Record<string, Place> };
-    const model = { ...loadTravel(data.places ?? {}, cachePath), start: 'lumbridge-spawn' };
+    const st = statSync(path);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    let hit = placesCacheMemo.get(path);
+    if (!hit || hit.sig !== sig) {
+        const data = JSON.parse(readFileSync(path, 'utf8')) as { places?: Record<string, Place> };
+        hit = { sig, places: data.places ?? {} };
+        placesCacheMemo.set(path, hit);
+    }
+    const model = { ...loadTravel(hit.places, cachePath), start: 'lumbridge-spawn' };
     HAGGIS_TRAVEL_MODELS.add(model);
     return model;
 }
@@ -73,8 +88,13 @@ export function bestHaggisLeg(
     doneAt: ReadonlyMap<string, number>,
     disableTeleports: boolean,
     legCache?: HaggisLegCache,
+    mode: Mode = 'floor',
 ): { ticks: number; method: string } {
-    if (!HAGGIS_TRAVEL_MODELS.has(m) || disableTeleports || from === to) return leg(m, from, to);
+    if (!HAGGIS_TRAVEL_MODELS.has(m) || from === to) return leg(m, from, to);
+    if (disableTeleports) {
+        const direct = leg(m, from, to);
+        return mode === 'realistic' ? { ticks: realisticSpread(direct.ticks, direct.method), method: direct.method } : direct;
+    }
 
     const hasPlagueCity = doneAt.has('plague-city');
     const hasTradeStart = doneAt.has('trade-start');
@@ -86,7 +106,8 @@ export function bestHaggisLeg(
     let stateMap: Map<string, Map<string, { ticks: number; method: string }>> | undefined;
     if (legCache) {
         const magicTier = magicLevel >= 51 ? 5 : magicLevel >= 45 ? 4 : magicLevel >= 37 ? 3 : magicLevel >= 31 ? 2 : magicLevel >= 25 ? 1 : 0;
-        stateKey = (magicTier << 4)
+        stateKey = (magicTier << 5)
+            | (mode === 'realistic' ? 16 : 0)
             | (hasPlagueCity ? 1 : 0)
             | (hasTradeStart ? 2 : 0)
             | (hasTree ? 4 : 0)
@@ -200,7 +221,10 @@ export function bestHaggisLeg(
         }
     }
 
-    const res = bestMethod === null ? direct : { ticks: bestTicks, method: bestMethod };
+    const raw = bestMethod === null ? direct : { ticks: bestTicks, method: bestMethod };
+    const res = mode === 'realistic'
+        ? { ticks: realisticSpread(raw.ticks, raw.method), method: raw.method }
+        : raw;
     if (legCache) {
         if (!stateMap) {
             stateMap = new Map();

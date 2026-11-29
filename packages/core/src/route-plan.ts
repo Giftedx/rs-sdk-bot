@@ -28,8 +28,13 @@ export function planClientTimeoutMs(budgetMs?: number): number {
 export const pendingRouteWork = (youngerThanMs = Infinity): number =>
     pendingLocalRouteWork(youngerThanMs) + pendingRemoteRouteWork(youngerThanMs);
 
+export type PlanTripStatus = 'ok' | 'no_route' | 'budget' | 'unavailable' | 'timeout';
+export type PlanTripOutcome =
+    | { status: 'ok'; plan: TripPlan }
+    | { status: Exclude<PlanTripStatus, 'ok'>; plan: null };
+
 type ServicePlanOutcome =
-    | { kind: 'ok'; plan: TripPlan | null }
+    | { kind: 'ok'; plan: TripPlan | null; reason?: 'no_route' | 'budget' }
     | { kind: 'timeout' }
     | { kind: 'unavailable' };
 
@@ -43,7 +48,7 @@ async function planByService(
 ): Promise<ServicePlanOutcome> {
     const timeout = AbortSignal.timeout(timeoutMs);
     const fetchSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    let out: { plan?: TripPlan | null; error?: string };
+    let out: { plan?: TripPlan | null; reason?: 'no_route' | 'budget'; error?: string };
     let httpStatus: number | undefined;
     try {
         const res = await fetch(`http://127.0.0.1:${info.port}/plan`, {
@@ -66,7 +71,49 @@ async function planByService(
         return { kind: 'unavailable' };
     }
     if (out.error) throw Error(`route worker: ${out.error}`);
-    return { kind: 'ok', plan: out.plan ?? null };
+    return { kind: 'ok', plan: out.plan ?? null, ...(out.reason ? { reason: out.reason } : {}) };
+}
+
+export async function planTripOffThreadOutcome(
+    from: Tile,
+    to: Tile,
+    acct: Account,
+    stock?: BankStock,
+    budgetMs?: number,
+    tol = 0,
+    opts: { timeoutMs?: number; priority?: 'normal' | 'low' } = {},
+): Promise<PlanTripOutcome> {
+    const signal = executionContext.getStore()?.signal;
+    if (signal?.aborted) throw signal.reason;
+    const maxTol = Math.max(0, tol);
+    if (from.level === to.level && Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) <= maxTol) {
+        return { status: 'ok', plan: { cost: 0, legs: [] } };
+    }
+    // The search counts as pending route work from the service lookup on (a lookup can wait for a new service), until
+    // the service answers or the plan goes to this process's own worker, which counts it from then.
+    if (serviceWanted()) {
+        const timeoutMs = opts.timeoutMs ?? planClientTimeoutMs(budgetMs);
+        const body = opts.priority === 'low'
+            ? { from, to, acct, stock, budgetMs, priority: 'low' as const }
+            : { from, to, acct, stock, budgetMs };
+        const outcome = await trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
+            const info = await discoverRouteService();
+            if (signal?.aborted) throw signal.reason;
+            return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
+        });
+        if (outcome.kind === 'ok') {
+            return outcome.plan
+                ? { status: 'ok', plan: outcome.plan }
+                : { status: outcome.reason === 'budget' ? 'budget' : 'no_route', plan: null };
+        }
+        if (outcome.kind === 'timeout') return { status: 'timeout', plan: null };
+        if (isHostedPool()) {
+            noteHostedPoolNoLocalWasm('plan', 'plan fallback blocked in hosted pool');
+            return { status: 'unavailable', plan: null };
+        }
+        return planLocallyOutcome(from, to, acct, stock, budgetMs, signal);
+    }
+    return planLocallyOutcome(from, to, acct, stock, budgetMs, signal);
 }
 
 export function planTripOffThread(
@@ -78,37 +125,24 @@ export function planTripOffThread(
     tol = 0,
     opts: { timeoutMs?: number; priority?: 'normal' | 'low' } = {},
 ): Promise<TripPlan | null> {
-    const signal = executionContext.getStore()?.signal;
-    if (signal?.aborted) return Promise.reject(signal.reason);
-    const maxTol = Math.max(0, tol);
-    if (from.level === to.level && Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) <= maxTol) {
-        return Promise.resolve({ cost: 0, legs: [] });
-    }
-    // The search counts as pending route work from the service lookup on (a lookup can wait for a new service), until
-    // the service answers or the plan goes to this process's own worker, which counts it from then.
-    if (serviceWanted()) return (async () => {
-        const timeoutMs = opts.timeoutMs ?? planClientTimeoutMs(budgetMs);
-        const body = opts.priority === 'low'
-            ? { from, to, acct, stock, budgetMs, priority: 'low' as const }
-            : { from, to, acct, stock, budgetMs };
-        const outcome = await trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
-            const info = await discoverRouteService();
-            if (signal?.aborted) throw signal.reason;
-            return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
-        });
-        if (outcome.kind === 'ok') return outcome.plan;
-        if (outcome.kind === 'timeout') return null;
-        if (isHostedPool()) {
-            noteHostedPoolNoLocalWasm('plan', 'plan fallback blocked in hosted pool');
-            return null;
-        }
-        return planLocally(from, to, acct, stock, budgetMs, signal);
-    })();
-    return planLocally(from, to, acct, stock, budgetMs, signal);
+    return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => r.plan);
 }
 
-function planLocally(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, budgetMs: number | undefined, signal: AbortSignal | undefined): Promise<TripPlan | null> {
-    return postToRouteWorker<TripPlan | null>((id, sharedAreas) => ({
+async function planLocallyOutcome(
+    from: Tile,
+    to: Tile,
+    acct: Account,
+    stock: BankStock | undefined,
+    budgetMs: number | undefined,
+    signal: AbortSignal | undefined,
+): Promise<PlanTripOutcome> {
+    const res = await postToRouteWorker<{ plan: TripPlan | null; reason?: 'no_route' | 'budget' } | TripPlan | null>((id, sharedAreas) => ({
         id, from, to, acct: JSON.parse(JSON.stringify(acct)), stock, budgetMs, ...(sharedAreas ? { sharedAreas } : {}),
-    }), signal, true);
+    }), signal, true, true);
+    if (res && typeof res === 'object' && 'plan' in res) {
+        return res.plan
+            ? { status: 'ok', plan: res.plan }
+            : { status: res.reason === 'budget' ? 'budget' : 'no_route', plan: null };
+    }
+    return res ? { status: 'ok', plan: res } : { status: 'no_route', plan: null };
 }

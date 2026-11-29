@@ -2,12 +2,12 @@
 // snapshot, resource claim, active plan view (swarm.json + Brain FleetState), controller lease heartbeat,
 // side card, and runs optional cross-side adoption cleanly via git fleet-data worktree.
 // Usage: bun packages/fleet/src/fleet-sync.ts [--no-push] [--adopt-dry [--capacity N]]
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, isFleetState, type FleetState } from '../../brain/src/index';
 import { handNamed, ruleRoster } from '../../core/src/army-roster';
 import { FLEET_WORKTREE, loadOwners, mySide, nextLease, readLease, leaseHeldElsewhere, thisHost, type Lease } from '../../core/src/fleet';
-import { describeMoves, planTransfers, type OwnerRow, type SideView } from '../../core/src/fleet-assign';
+import { describeMoves, exempt, planTransfers, STRANDED_MS, type ClaimRow, type OwnerRow, type SideView } from '../../core/src/fleet-assign';
 import { allLeaseLastSeen, fleetGitWindow } from '../../core/src/fleet-lease';
 import { transferFleetOwnersLocked, withFleetDataWrite } from '../../core/src/fleet-owner-claim';
 import { canonicalRows, readSnapshotFiles, type SnapshotFile } from '../../core/src/fleet-snapshots';
@@ -553,26 +553,91 @@ export function fleetDataReader(dir: string): (path: string) => any {
     };
 }
 
-function releaseSyncedTrades(dir: string, side: string, base = root) {
+export const ORDER_RETENTION_MS = 24 * 60 * 60_000;
+
+export function pruneExpiredOrdersAndReceipts(
+    dir: string,
+    held: readonly FleetTradeClaim[] | null,
+    opts?: { now?: number; retentionMs?: number },
+): { orders: number; receipts: number } {
+    if (held === null) return { orders: 0, receipts: 0 };
+    const now = opts?.now ?? Date.now();
+    const cutoff = now - (opts?.retentionMs ?? ORDER_RETENTION_MS);
+    const heldOrderIds = new Set(held.filter(c => c.phase === 'held').map(c => c.orderId.toLowerCase()));
+    const ordersDir = join(dir, 'fleet', 'orders');
+    const receiptsDir = join(dir, 'fleet', 'receipts');
+    const retainedOrderIds = new Set<string>();
+    let prunedOrders = 0;
+    let prunedReceipts = 0;
+
+    if (existsSync(ordersDir)) {
+        for (const f of readdirSync(ordersDir)) {
+            if (!f.endsWith('.json')) continue;
+            const orderId = f.slice(0, -5);
+            if (heldOrderIds.has(orderId.toLowerCase())) {
+                retainedOrderIds.add(orderId.toLowerCase());
+                continue;
+            }
+            const full = join(ordersDir, f);
+            try {
+                const order = JSON.parse(readFileSync(full, 'utf8'));
+                const id = typeof order?.id === 'string' ? order.id : orderId;
+                if (heldOrderIds.has(id.toLowerCase())) {
+                    retainedOrderIds.add(id.toLowerCase());
+                    continue;
+                }
+                const end = typeof order?.end === 'number' && Number.isFinite(order.end) ? order.end : null;
+                if (end !== null && end < cutoff) {
+                    unlinkSync(full);
+                    prunedOrders++;
+                } else {
+                    retainedOrderIds.add(id.toLowerCase());
+                }
+            } catch {
+                retainedOrderIds.add(orderId.toLowerCase());
+            }
+        }
+    }
+
+    if (existsSync(receiptsDir)) {
+        for (const f of readdirSync(receiptsDir)) {
+            if (!f.endsWith('.json')) continue;
+            const dot = f.lastIndexOf('.', f.length - 6);
+            const prefixId = dot > 0 ? f.slice(0, dot) : f.slice(0, -5);
+            if (heldOrderIds.has(prefixId.toLowerCase()) || retainedOrderIds.has(prefixId.toLowerCase())) continue;
+            const full = join(receiptsDir, f);
+            try {
+                const raw = JSON.parse(readFileSync(full, 'utf8'));
+                const id = typeof raw?.id === 'string' ? raw.id : prefixId;
+                if (heldOrderIds.has(id.toLowerCase()) || retainedOrderIds.has(id.toLowerCase())) continue;
+                const at = typeof raw?.at === 'number' && Number.isFinite(raw.at) ? raw.at : statSync(full).mtimeMs;
+                const terminalOrStale = raw?.state === 'settled' || raw?.state === 'failed' || raw?.ok === true || at < cutoff;
+                if (at < cutoff && terminalOrStale) {
+                    unlinkSync(full);
+                    prunedReceipts++;
+                }
+            } catch { /* skip unreadable receipt */ }
+        }
+    }
+
+    return { orders: prunedOrders, receipts: prunedReceipts };
+}
+
+export function releaseSyncedTrades(dir: string, side: string, base = root) {
     const receiptDir = join(dir, 'fleet', 'receipts');
     if (!existsSync(receiptDir)) return;
-    const accounts = readdirSync(receiptDir).filter(name => name.endsWith('.json')).flatMap(name => {
-        try {
-            const r = JSON.parse(readFileSync(join(receiptDir, name), 'utf8'));
-            return r?.version === 2 && r.side === side && typeof r.account === 'string' && /^[A-Za-z0-9]{1,12}$/.test(r.account)
-                && ['settled', 'failed', 'prepared', 'reconcile'].includes(r.state) ? [r.account] : [];
-        } catch { return []; }
-    });
-    if (!accounts.length) return;
+    const held = readHeldFleetTradeClaims(base).filter(claim => claim.phase === 'held' && claim.side === side);
+    if (!held.length) return;
+    const relevant = held.filter(claim => existsSync(join(receiptDir, `${claim.orderId}.${claim.role}.json`)));
+    if (!relevant.length) return;
     const read = fleetDataReader(dir);
-    const held = readHeldFleetTradeClaims(base, [...new Set(accounts)]);
-    releasePublishedTradeClaims(held, side, read, claim => releaseFleetTradeClaim(base, claim), Date.now(),
+    releasePublishedTradeClaims(relevant, side, read, claim => releaseFleetTradeClaim(base, claim), Date.now(),
         (claim, receipt) => confirmedTradeLogout(base, claim, receipt), pair => { releaseFleetTradeClaims(base, pair); });
-    for (const claim of droppedTradeClaims(held, side, read)) {
+    for (const claim of droppedTradeClaims(relevant, side, read)) {
         releaseFleetTradeClaim(base, claim);
         console.log(`FLEET_SYNC released the dropped trade claim of ${claim.account} for order ${claim.orderId}: the partner moved nothing (a failed receipt, or no claim by the end of the window)`);
     }
-    for (const pair of strandedTradePairs(held, side, read)) {
+    for (const pair of strandedTradePairs(relevant, side, read)) {
         releaseFleetTradeClaims(base, pair);
         console.log(`FLEET_SYNC released the stranded trade claims of ${pair[0].account} and ${pair[1].account} for order ${pair[0].orderId}: both workers died while prepared and the window ended an hour ago; what moved is not known`);
     }
@@ -692,6 +757,11 @@ export function runSync(push = true, base = root): string {
         if (JSON.stringify(published(cardFile)) !== JSON.stringify(card)) { mkdirSync(join(dir, 'fleet', 'sides'), { recursive: true }); writeFileSync(cardFile, JSON.stringify(card) + '\n'); }
     }
 
+    if (push) {
+        let heldForPrune: FleetTradeClaim[] | null = null;
+        try { heldForPrune = readHeldFleetTradeClaims(base); } catch { heldForPrune = null; }
+        pruneExpiredOrdersAndReceipts(dir, heldForPrune);
+    }
     git(dir, 'add', '--', 'fleet');
     if (existsSync(join(dir, 'fleet', 'vault'))) git(dir, 'add', '-f', '--', 'fleet/vault');
     const keptOrders = keepClaimedOrders(dir, () => readHeldFleetTradeClaims(base));
@@ -729,6 +799,68 @@ function adoptionPass(dir: string, side: string, capacity: number, base = root):
     return landed.length ? describeMoves(landed) : 'lost to another side';
 }
 
+export const DEAD_SIDE_SALVAGE_MS = 48 * 60 * 60_000;
+
+export function planAdoptionFromState(v: {
+    side: string;
+    capacity: number;
+    owners: Record<string, OwnerRow>;
+    sides: Record<string, SideView>;
+    claims: ReadonlyMap<string, ClaimRow | undefined>;
+    canLogin: (name: string) => boolean;
+    now?: number;
+    salvageMs?: number;
+}) {
+    const now = v.now ?? Date.now();
+    const salvageMs = v.salvageMs ?? DEAD_SIDE_SALVAGE_MS;
+    const isDeadSide = (s: string | undefined): boolean => {
+        if (!s || s === v.side) return false;
+        const seen = v.sides[s]?.seen;
+        return seen != null && now - seen >= salvageMs;
+    };
+    const salvagedClaims = new Map<string, ClaimRow | undefined>(v.claims);
+    for (const [acctKey, owner] of Object.entries(v.owners)) {
+        const lower = acctKey.toLowerCase();
+        const claim = salvagedClaims.get(lower);
+        const ownerDead = isDeadSide(owner.side);
+        if (claim === null) {
+            if (ownerDead) salvagedClaims.delete(lower);
+            continue;
+        }
+        if (claim?.phase === 'held' && claim.side !== v.side) {
+            const claimSideDead = isDeadSide(claim.side);
+            const claimSideMissingButStale = v.sides[claim.side]?.seen == null && now - claim.at >= salvageMs;
+            const ownerSideStranded = ownerDead || v.sides[owner.side]?.seen == null || now - (v.sides[owner.side]?.seen ?? 0) >= STRANDED_MS;
+            if ((claimSideDead || claimSideMissingButStale) && ownerSideStranded && now - claim.at >= salvageMs) {
+                salvagedClaims.set(lower, { ...claim, phase: 'released' });
+            }
+        }
+    }
+    const moves = planTransfers({ ...v, claims: salvagedClaims, now });
+    // Handback moves accounts away from v.side; keep handback isolated from adoption.
+    if (moves.some(m => m.from === v.side)) return moves;
+    // Salvage accounts stranded >= DEAD_SIDE_SALVAGE_MS on dead sides even when owned >= capacity.
+    const planned = new Set(moves.map(m => m.account));
+    const pausedOnSide = (n: string, s: string) =>
+        !!v.sides[s]?.stopped
+        || [...(v.sides[s]?.paused ?? []), ...(v.sides[s]?.died ?? [])].some(p => p.toLowerCase() === n.toLowerCase());
+    const extraSalvage = Object.keys(v.owners)
+        .filter(n => {
+            if (planned.has(n)) return false;
+            const o = v.owners[n]!;
+            if (o.side === v.side || o.reservation || exempt(n) || pausedOnSide(n, o.side) || !isDeadSide(o.side)) return false;
+            const c = salvagedClaims.get(n.toLowerCase());
+            if (c === null || c?.phase === 'held') return false;
+            return v.canLogin(n);
+        })
+        .sort((a, b) => Number(v.owners[b]!.home === v.side) - Number(v.owners[a]!.home === v.side) || a.localeCompare(b))
+        .map(n => {
+            const o = v.owners[n]!, home = o.home ?? o.side;
+            return { account: n, from: o.side, to: v.side, home: home === v.side ? null : home };
+        });
+    return [...moves, ...extraSalvage];
+}
+
 export function planAdoption(dir: string, side: string, capacity: number, base = root) {
     const gitWindow = fleetGitWindow(base, 'fleet adoption', 60_000);
     const seen = allLeaseLastSeen(gitWindow, join(dir, 'fleet', 'leases'));
@@ -746,7 +878,7 @@ export function planAdoption(dir: string, side: string, capacity: number, base =
             stopped: card?.stopped === true,
         };
     }
-    return planTransfers({ side, capacity, owners: raw, sides, claims: readAllFleetAccountClaims(gitWindow), canLogin: n => hasCredential(n), now: Date.now() });
+    return planAdoptionFromState({ side, capacity, owners: raw, sides, claims: readAllFleetAccountClaims(gitWindow), canLogin: n => hasCredential(n), now: Date.now() });
 }
 
 export async function runFleetSyncCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {

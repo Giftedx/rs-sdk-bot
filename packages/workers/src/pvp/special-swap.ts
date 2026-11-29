@@ -11,6 +11,7 @@ import {ClientProt} from '../../../../vendor/rs-sdk/server/webclient/src/io/Clie
 import {equipmentObserved} from '../../../core/src/container-observation';
 import {guardianLoadedSight} from '../quest/clue-guardian-travel';
 import {walkPath,sessionWalker} from '../../../core/src/walk';
+import { itemsById } from '../../../knowledge/src/runtime-catalog';
 import {REPO_ROOT} from './types';
 
 export function specialExit(value:string|undefined){
@@ -44,11 +45,7 @@ let swapDefaultEnergy: number | undefined;
 export function nativeSwapWeapon(id:number): NativeWeaponMeta {
  const hit = swapWeaponCache.get(id);
  if (hit) return hit;
- if (!swapItemsById) {
-  swapItemsById = new Map();
-  for (const row of JSON.parse(readFileSync(resolve(REPO_ROOT,'knowledge/items.json'),'utf8')) as {id:number;debugname:string;src:string;name:string}[]) swapItemsById.set(row.id, row);
- }
- const item = swapItemsById.get(id);
+ const item = itemsById().get(id);
  if(!item||!Number.isSafeInteger(id))throw Error('native special weapon absent');
  const block=readFileSync(resolve(REPO_ROOT,'vendor/rs-sdk/server/content',item.src.replace(/:\d+$/,'')),'utf8').split('['+item.debugname+']')[1]?.split('\n[')[0]??'';
  const param=(key:string)=>block.match(new RegExp('^param='+key+',([^\\r\\n]+)','m'))?.[1],category=block.match(/^category=([^\r\n]+)/m)?.[1];

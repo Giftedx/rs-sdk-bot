@@ -8,7 +8,7 @@ import { ALL_BOARDS } from '../world';
 
 // ---------- swarm controller (scripts/swarm.ts) ----------
 type SwarmJob = { account: string; script: string; role: string; goal: string; enabled: boolean; repeat: boolean; note: string; state: string; since: number | null };
-type Swarm = { at: number; freeGB: number; running: number; externalRunning?: number; pendingStartup?: number; pendingReserveGB?: number; minFreeGB?: number; maxBots: number; jobs: SwarmJob[] };
+type Swarm = { at: number; freeGB: number; running: number; externalRunning?: number; pendingStartup?: number; pendingStarts?: number; pendingReserveGB?: number; minFreeGB?: number; maxBots: number; jobs: SwarmJob[] };
 const swarm = () => cached<Swarm | null>(FILES.swarm, t => JSON.parse(t) as Swarm, null);
 
 // ---------- owner request queue (research/owner-requests.md) ----------
@@ -53,8 +53,15 @@ function parseRequests(text: string): Req[] {
 // working tree, newest first. Read with git, cached on the file's mtime.
 type ReqChange = { id: string; kind: string; request: string; at: number; where: string };
 let changesCache: { mtime: number; value: ReqChange[] } = { mtime: -1, value: [] };
-function requestChanges(all: Req[], mtime: number): ReqChange[] {
-    if (changesCache.mtime === mtime) return changesCache.value;
+let changesRefreshing = false;
+let changesAttemptedMtime = -1;
+async function spawnText(cmd: string[]): Promise<string> {
+    const p = Bun.spawn(cmd, { cwd: root, stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+    const text = p.stdout ? await new Response(p.stdout).text() : '';
+    await p.exited;
+    return text;
+}
+async function refreshRequestChanges(all: Req[], mtime: number): Promise<void> {
     const byId = new Map<string, Req>(all.map(x => [x.id, x]));
     const out: ReqChange[] = [], seen = new Set<string>();
     const take = (diff: string, at: number, where: string) => {
@@ -69,9 +76,9 @@ function requestChanges(all: Req[], mtime: number): ReqChange[] {
     };
     try {
         const rel = 'research/owner-requests.md';
-        const wt = Bun.spawnSync(['git', 'diff', '-U0', '--', rel], { cwd: root, stdout: 'pipe', stderr: 'ignore', windowsHide: true }).stdout.toString();
+        const wt = await spawnText(['git', 'diff', '-U0', '--', rel]);
         if (wt.trim()) take(wt, mtime, 'uncommitted');
-        const log = Bun.spawnSync(['git', 'log', '-n', '8', '-p', '-U0', '--format=@@C %h %ct', '--', rel], { cwd: root, stdout: 'pipe', stderr: 'ignore', windowsHide: true }).stdout.toString();
+        const log = await spawnText(['git', 'log', '-n', '8', '-p', '-U0', '--format=@@C %h %ct', '--', rel]);
         for (const part of log.split(/^@@C /m).filter(Boolean)) {
             const [head, ...rest] = part.split(NL);
             const [hash, ct] = head!.split(' ');
@@ -80,6 +87,14 @@ function requestChanges(all: Req[], mtime: number): ReqChange[] {
         }
     } catch { /* no git */ }
     changesCache = { mtime, value: out.slice(0, 3) };
+}
+function requestChanges(all: Req[], mtime: number): ReqChange[] {
+    if (changesCache.mtime === mtime) return changesCache.value;
+    if (!changesRefreshing && changesAttemptedMtime !== mtime) {
+        changesRefreshing = true;
+        changesAttemptedMtime = mtime;
+        void refreshRequestChanges(all, mtime).finally(() => { changesRefreshing = false; });
+    }
     return changesCache.value;
 }
 const EMPTY_REQUEST_DOC = { all: [] as Req[], evidence: requestEvidence('') };
@@ -141,6 +156,7 @@ const EMPTY_JSON_PLAN: { boards: { board: string; status: string; note?: string 
 // One source of truth: exactly the options of `bun packages/planner/src/haggis-cli.ts research/hiscores-live.json`,
 // scenario a (all techniques eligible, travel on). The headline is the realistic plan; the
 // floor plan is shown next to it.
+const SPECIALIST_HISCORES = join(root, '.practice', 'live', 'specialist-launch', 'hiscores.json');
 const LIVE_HISCORES = join(root, 'research', 'hiscores-live.json');
 const BOARDS_FILE = join(root, 'packages', 'planner', 'src', 'haggis-boards.json');
 const TRAVEL_FILE = join(root, 'packages', 'planner', 'src', 'haggis-travel.json');
@@ -152,12 +168,14 @@ const gapHistory: GapRec[] = tailJsonl<GapRec>(GAP_FILE, 300).filter(g => g.m ==
 let raceCache: { key: string; value: any } | null = null;
 const mt = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 function race() {
-    const liveMt = mt(LIVE_HISCORES);
+    const specMt = mt(SPECIALIST_HISCORES);
+    const hiscoreFile = specMt ? SPECIALIST_HISCORES : LIVE_HISCORES;
+    const liveMt = specMt || mt(LIVE_HISCORES);
     if (!liveMt) return null;
-    const key = `${liveMt}|${mt(BOARDS_FILE)}|${mt(TRAVEL_FILE)}`;
+    const key = `${hiscoreFile}|${liveMt}|${mt(BOARDS_FILE)}|${mt(TRAVEL_FILE)}`;
     if (raceCache?.key === key) return raceCache.value;
     try {
-        const boards = loadSnapshot(LIVE_HISCORES);
+        const boards = loadSnapshot(hiscoreFile);
         const acts = haggisActivities(), travel = haggisTravel();
         const run = (mode: 'floor' | 'realistic') => scheduleOverall(boards, acts, { travel, mode, tricks: new Set(TRICKS) });
         const fl = run('floor'), re = run('realistic');

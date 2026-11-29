@@ -1,9 +1,8 @@
 // Rev-289 skilling tool selection, bank tool swap reconciliation, and shop tool purchases.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Gear } from '../../../knowledge/src/gear';
 import { loadGear } from '../../../knowledge/src/gear-query';
-import type { Shop } from '../../../knowledge/src/shops';
+import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
+import { SHOP_GATES } from '../../../knowledge/src/shops';
 
 export const WOODCUTTING_AXES_DESC = [1359, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 export const MINING_PICKAXES_DESC = [1275, 1271, 1273, 1269, 1267, 1265] as const;
@@ -140,24 +139,14 @@ export interface SessionToolLike {
     bankObservation?: () => { generation: number; items: readonly { id: number; name: string; count: number; slot?: number }[] } | null | undefined;
 }
 
-const ROOT = resolve(import.meta.dir, '../../../..');
 const EXCLUDED_DEBUG_RE = /^macro_|^xmas_yoyoworn$|^ikov_bootsoflightnessworn$|^death_spikedboots$|^flowers_waterfall|^trollromance_rare_flower$/;
 const READ_SKILL_NAMES = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Hitpoints', 'Prayer', 'Woodcutting', 'Mining', 'Fishing'] as const;
 
 let cachedGear: Gear[] | undefined;
 let cachedGearById: Map<number, Gear> | undefined;
 let cachedShopsById: Map<number, ShopSource[]> | undefined;
-let cachedSkillTools: { axes: { id: number; woodcuttingLevel?: number | null; paramLevelrequire?: number | null }[]; pickaxes: { id: number; miningLevel?: number | null }[] } | undefined;
 let cachedAxeTierLevels: number[] | undefined;
 let cachedPickaxeTierLevels: number[] | undefined;
-
-const SHOP_GATES: Readonly<Record<string, Pick<ShopSource, 'requiresQuest' | 'requiresSkill' | 'requiresQuestPoints'>>> = {
-    dragonaxeshop: { requiresQuest: "Hero's Quest" },
-    legendsguildshop: { requiresQuest: 'Legends Quest' },
-    generallegends: { requiresQuest: 'Legends Quest' },
-    championshop: { requiresQuestPoints: 32 },
-    runiteshop: { requiresQuestPoints: 32 },
-};
 
 function gearCatalog(): readonly Gear[] {
     if (cachedGear) return cachedGear;
@@ -173,9 +162,8 @@ export function gearById(id: number): Gear | undefined {
 
 export function shopCatalog(): ReadonlyMap<number, readonly ShopSource[]> {
     if (cachedShopsById) return cachedShopsById;
-    const items = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string; cost?: number }[];
-    const shops = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'shops.json'), 'utf8')) as Shop[];
-    const byDebug = new Map(items.map(i => [i.debugname, i]));
+    const byDebug = itemsByDebugname();
+    const shops = loadShops();
     const out = new Map<number, ShopSource[]>();
     for (const shop of shops) {
         if (/^(skill_guide_|smithing_|crafting_make_)|_free$/.test(shop.inv)) continue;
@@ -204,7 +192,7 @@ export function shopCatalog(): ReadonlyMap<number, readonly ShopSource[]> {
 }
 
 function skillToolsData() {
-    return cachedSkillTools ??= JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'skill-tools.json'), 'utf8')) as {
+    return loadSkillTools() as {
         axes: { id: number; woodcuttingLevel?: number | null; paramLevelrequire?: number | null }[];
         pickaxes: { id: number; miningLevel?: number | null }[];
     };

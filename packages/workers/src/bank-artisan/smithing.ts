@@ -1,6 +1,7 @@
 // Unified smithing worker combining smelt-batch, smelt-bars, smith-batch, and cannonballs.
 // Usage: BAR_TYPE: iron | bronze | steel | gold | mithril | silver | adamantite | runite
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -2152,7 +2153,7 @@ export async function runCannonballsCli(
     let stopped = false;
     process.once('SIGINT', () => { stopped = true; });
     process.once('SIGTERM', () => { stopped = true; });
-    const stop = () => stopped || existsSync('.practice/stop-microbot-cannonballs');
+    const stop = () => stopped || isStopFilePresent(account, ['.practice/stop-microbot-cannonballs']);
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     const owner = actionSessionOwner(s, stop);
     try {

@@ -1,5 +1,6 @@
 // Shared session metering and bank-production helpers for floor probes and isolated practice rehearsals.
 import type { Session } from '../../core/src/inprocess';
+import type { DirectAction } from '../../core/src/session-types';
 import { waitTicks } from '../../core/src/ticks';
 
 export type Act = { type: string; [k: string]: unknown };
@@ -25,12 +26,12 @@ export function meter(s: Session, skill: string): Meter {
 const BANK_OP_RE = /^bank(Deposit|Withdraw)$/;
 
 export async function send(s: Session, m: Meter, a: Act): Promise<boolean> {
-    let r: any = await s.direct({ reason: 'SDK', ...a });
+    let r: any = await s.direct({ reason: 'SDK', ...a } as DirectAction);
     const isBankOp = BANK_OP_RE.test(a.type);
     for (let k = 0; k < 3 && r?.success === false && isBankOp; k++) {
         m.refused++;
         await waitTicks(s, 1);
-        r = await s.direct({ reason: 'SDK', ...a });
+        r = await s.direct({ reason: 'SDK', ...a } as DirectAction);
     }
     const ok = r?.success !== false;
     if (ok) { m.sent++; m.perTickSent.set(s.tick(), (m.perTickSent.get(s.tick()) ?? 0) + 1); } else m.refused++;
@@ -136,15 +137,94 @@ export function band(m: Meter, name: string, dxp: number, dticks: number, dactio
     m.bands.set(name, b);
 }
 
+export interface FloorBandReport {
+    name: string;
+    xp: number;
+    ticks: number;
+    actions: number;
+    xpPerTick: number;
+    actionsPerTick: number;
+}
+
+export interface FloorReport {
+    skill: string;
+    level: number;
+    xp: number;
+    ticks: number;
+    xpPerTick: number;
+    actions: number;
+    actionsPerTick: number;
+    sent: number;
+    refused: number;
+    sentPerActiveTick: number;
+    maxSentInTick: number;
+    levelTicks: number;
+    levelClears: number;
+    bankTicks: number;
+    bankCycles: number;
+    bands: FloorBandReport[];
+    extra?: string;
+}
+
+export function buildFloorReport(
+    m: Meter,
+    stats: { level: number; xp: number; ticks: number; extra?: string },
+): FloorReport {
+    const ticks = stats.ticks;
+    const safeTicks = Math.max(1, ticks);
+    const busy = [...m.perTickSent.values()];
+    const maxSentInTick = busy.length ? Math.max(...busy) : 0;
+    const bands: FloorBandReport[] = [...m.bands].map(([name, b]) => ({
+        name,
+        xp: Math.round(b.xp),
+        ticks: b.ticks,
+        actions: b.actions,
+        xpPerTick: +(b.xp / Math.max(1, b.ticks)).toFixed(1),
+        actionsPerTick: +(b.actions / Math.max(1, b.ticks)).toFixed(2),
+    }));
+    return {
+        skill: m.skill,
+        level: stats.level,
+        xp: stats.xp,
+        ticks,
+        xpPerTick: +(stats.xp / safeTicks).toFixed(1),
+        actions: m.actions,
+        actionsPerTick: +(m.actions / safeTicks).toFixed(2),
+        sent: m.sent,
+        refused: m.refused,
+        sentPerActiveTick: +(m.sent / Math.max(1, busy.length)).toFixed(2),
+        maxSentInTick,
+        levelTicks: m.levelTicks,
+        levelClears: m.levelClears,
+        bankTicks: m.bankTicks,
+        bankCycles: m.bankCycles,
+        bands,
+        ...(stats.extra ? { extra: stats.extra } : {}),
+    };
+}
+
+export function parseFloorJson(text: string): FloorReport[] {
+    const out: FloorReport[] = [];
+    for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.replace(/^run\d+\s+/, '');
+        if (!trimmed.startsWith('FLOOR_JSON ')) continue;
+        try {
+            const row = JSON.parse(trimmed.slice(11)) as FloorReport;
+            if (row && typeof row.skill === 'string' && typeof row.ticks === 'number') out.push(row);
+        } catch { /* ignore malformed lines */ }
+    }
+    return out;
+}
+
 export function report(s: Session, m: Meter, extra = ''): string {
     const ticks = s.tick() - m.t0;
-    for (const [name, b] of m.bands) {
-        console.log(`BAND ${m.skill} ${name} xp=${Math.round(b.xp)} ticks=${b.ticks} actions=${b.actions} xpPerTick=${(b.xp / Math.max(1, b.ticks)).toFixed(1)} actionsPerTick=${(b.actions / Math.max(1, b.ticks)).toFixed(2)}`);
+    const data = buildFloorReport(m, { level: level(s, m.skill), xp: xp(s, m.skill), ticks, extra });
+    for (const b of data.bands) {
+        console.log(`BAND ${m.skill} ${b.name} xp=${b.xp} ticks=${b.ticks} actions=${b.actions} xpPerTick=${b.xpPerTick.toFixed(1)} actionsPerTick=${b.actionsPerTick.toFixed(2)}`);
     }
-    const busy = [...m.perTickSent.values()];
-    const maxSent = busy.length ? Math.max(...busy) : 0;
-    const line = `FLOOR ${m.skill} level=${level(s, m.skill)} xp=${xp(s, m.skill)} ticks=${ticks} actions=${m.actions} actionsPerTick=${(m.actions / Math.max(1, ticks)).toFixed(2)} sent=${m.sent} refused=${m.refused} sentPerActiveTick=${(m.sent / Math.max(1, busy.length)).toFixed(2)} maxSentInTick=${maxSent} levelTicks=${m.levelTicks} levelClears=${m.levelClears} bankTicks=${m.bankTicks} bankCycles=${m.bankCycles}${extra ? ' ' + extra : ''}`;
+    const line = `FLOOR ${m.skill} level=${data.level} xp=${data.xp} ticks=${ticks} actions=${m.actions} actionsPerTick=${data.actionsPerTick.toFixed(2)} sent=${m.sent} refused=${m.refused} sentPerActiveTick=${data.sentPerActiveTick.toFixed(2)} maxSentInTick=${data.maxSentInTick} levelTicks=${m.levelTicks} levelClears=${m.levelClears} bankTicks=${m.bankTicks} bankCycles=${m.bankCycles}${extra ? ' ' + extra : ''}`;
     console.log(line);
+    console.log(`FLOOR_JSON ${JSON.stringify(data)}`);
     return line;
 }
 

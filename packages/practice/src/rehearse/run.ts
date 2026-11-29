@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { localFile } from '../../../core/src/launch-evidence';
@@ -14,17 +14,24 @@ import { addEntry, captureSave, loadSnapshot, onlineState, playerSavePath, rsSdk
 import { SPECIALIST_TICK_MS } from '../specialist-rehearsal';
 import type { Stack } from '../stack';
 import { pointBotAt, rehearsalChildEnv, rehearseLockstep, startIsolatedStack, stopHelperProcs, waitForSuppliersOnline } from './env';
-import { writeSpecialistReceipt } from './receipt';
+import { supplierDigest, writeSpecialistReceipt } from './receipt';
 import { ISOLATED, REHEARSE_ROOT, SUPPLIER_ONLINE_TIMEOUT_MS, type RehearsalReport, type ScoredRun, type Segment, type SupplierSpec } from './types';
 import { checkExpect, checkSpecialistSegment, findSegment, resolveSegmentSuppliers, TickWindow } from './validate';
+
+function cleanupEphemeralBot(name: string): void {
+    rmSync(playerSavePath(name), { force: true });
+    rmSync(join(practiceBotsRoot(), name), { recursive: true, force: true });
+    rmSync(join(rsSdkRoot(), 'bots', name), { recursive: true, force: true });
+}
 
 async function spawnSuppliers(
     seg: Segment,
     supplierSpecs: readonly SupplierSpec[],
     account: string,
-    opts: {out: string; scored?: ScoredRun},
+    opts: {out: string; scored?: ScoredRun; ackFile?: string},
     endpoints: {port: number; engine: number; gateway: number; host: string},
     helperProcs: ReturnType<typeof Bun.spawn>[],
+    helpersCreated: string[],
 ): Promise<string[]> {
     const seenHelpers = new Set<string>();
     const helperBase = 'sp' + seg.id.replace(/[^a-z0-9]/gi, '').slice(0, 3);
@@ -41,6 +48,7 @@ async function spawnSuppliers(
         if (existsSync(helperSave)) throw new Error('fresh supplier account already has an engine save');
         const helperState = await onlineState(helper, endpoints.port);
         if (helperState.online || helperState.pendingLogout) throw new Error('fresh supplier account already has an engine session');
+        helpersCreated.push(helper);
         const {envPath: helperEnvPath} = await createBot(helper);
         pointBotAt(helperEnvPath, endpoints.engine, endpoints.gateway, endpoints.host);
         await applyPreset(helper, sup.save);
@@ -49,7 +57,7 @@ async function spawnSuppliers(
         const sup = supplierSpecs[i]!;
         const helper = helpers[i]!;
         const helperArgs = (sup.args ?? []).map(a => a === '{ACTOR}' ? account : a);
-        const helperEnv = rehearsalChildEnv(process.env, sup.env, {scored: !!opts.scored, role: 'supplier'});
+        const helperEnv = rehearsalChildEnv(process.env, sup.env, {scored: !!opts.scored, role: 'supplier', ackFile: opts.ackFile});
         const logSuffix = supplierSpecs.length === 1 ? 'supplier' : `supplier-${i + 1}`;
         helperProcs.push(Bun.spawn(['bun', sup.script, helper, ...helperArgs], {
             cwd: REHEARSE_ROOT, env: helperEnv,
@@ -96,12 +104,16 @@ export async function rehearse(seg: Segment, opts: {out: string; port?: number; 
     const log = join(opts.out, `${seg.id}.log`);
     const captureRsSdk = seg.capture ? rsSdkRevision() : '';
     const supplierSpecs = resolveSegmentSuppliers(seg);
+    const lockstep = rehearseLockstep();
+    const ackFile = opts.scored && lockstep ? (opts.scored.ackFile ?? join(opts.out, `${seg.id}.ack.log`)) : undefined;
+    const preSupDigest = opts.scored ? supplierDigest(seg, REHEARSE_ROOT) : undefined;
     const helperProcs: ReturnType<typeof Bun.spawn>[] = [];
+    const helpersCreated: string[] = [];
     try {
         const helpers = supplierSpecs.length > 0
-            ? await spawnSuppliers(seg, supplierSpecs, account, opts, {port, engine, gateway, host}, helperProcs)
+            ? await spawnSuppliers(seg, supplierSpecs, account, {...opts, ackFile}, {port, engine, gateway, host}, helperProcs, helpersCreated)
             : [];
-        const env = rehearsalChildEnv(process.env, seg.env, {scored: !!opts.scored, role: 'worker', supplier: helpers.length ? helpers.join(',') : undefined});
+        const env = rehearsalChildEnv(process.env, seg.env, {scored: !!opts.scored, role: 'worker', supplier: helpers.length ? helpers.join(',') : undefined, ackFile});
         const proc = Bun.spawn(['bun', seg.script, account, ...(seg.args ?? [])], {cwd: REHEARSE_ROOT, env,
             stdout: Bun.file(log), stderr: Bun.file(join(opts.out, `${seg.id}.err`)), windowsHide: true});
         const window = new TickWindow(!!opts.scored);
@@ -169,7 +181,15 @@ export async function rehearse(seg: Segment, opts: {out: string; port?: number; 
         const used = window.ticks;
         let specialist: RehearsalReport['specialist'];
         if (opts.scored && Object.values(checks).every(Boolean)) {
-            try { specialist = await writeSpecialistReceipt(seg, opts.scored, account, `${host}:${engine}`, opts.out, log, savePath); }
+            const scoredWithMeta: ScoredRun = {
+                ...opts.scored,
+                ackFile,
+                lockstep: opts.scored.lockstep ?? lockstep,
+                seed: opts.scored.seed ?? (lockstep ? Number(process.env.SIM_SEED ?? 1) : null),
+                supplierSource: opts.scored.supplierSource !== undefined ? opts.scored.supplierSource : preSupDigest?.source,
+                supplierConfigHash: opts.scored.supplierConfigHash !== undefined ? opts.scored.supplierConfigHash : preSupDigest?.configHash,
+            };
+            try { specialist = await writeSpecialistReceipt(seg, scoredWithMeta, account, `${host}:${engine}`, opts.out, log, savePath); }
             catch (error) { captureError = String(error); }
         }
         if (opts.scored) checks.wholeClock = !!specialist;
@@ -182,6 +202,8 @@ export async function rehearse(seg: Segment, opts: {out: string; port?: number; 
         return report;
     } finally {
         await stopHelperProcs(helperProcs);
+        cleanupEphemeralBot(account);
+        for (const h of helpersCreated) cleanupEphemeralBot(h);
     }
 }
 
@@ -191,6 +213,7 @@ export async function runRehearseCli(args: string[]): Promise<void> {
     if (outFlag >= 0 && (!outArg || outArg.startsWith('--'))) throw Error('--out requires a directory path');
     const out = outFlag >= 0 ? resolve(outArg!) : join(practiceDir(), 'rehearse', String(Date.now()));
     let stack: Stack | undefined;
+    let marketPath: string | undefined;
     try {
         if (args[0] === '--specialist') {
             if (!args[1] || !args.includes('--start')) throw Error('usage: rehearse.ts --specialist <segment.json> --start [--out <dir>]');
@@ -199,6 +222,9 @@ export async function runRehearseCli(args: string[]): Promise<void> {
             const env = {...spec.env, CAP: spec.env?.CAP ?? '1600'};
             const mission = missionSignature({account, script: spec.script, args: spec.args, env: {...env, COORDINATOR_RUN_ID: ''}});
             const source = capabilityRevision(workerEntries(spec.script, spec.args ?? [], REHEARSE_ROOT), REHEARSE_ROOT);
+            const sup = supplierDigest(spec, REHEARSE_ROOT);
+            const lockstep = rehearseLockstep();
+            const seed = lockstep ? Number(process.env.SIM_SEED ?? 1) : null;
             if (existsSync(out)) throw Error('specialist rehearsal output directory already exists');
             const output = relative(REHEARSE_ROOT, out).replaceAll('\\', '/');
             if (!output.startsWith('.practice/')) throw Error('specialist rehearsal output must be in this checkout’s .practice directory');
@@ -206,11 +232,19 @@ export async function runRehearseCli(args: string[]): Promise<void> {
             localFile(REHEARSE_ROOT, output);
             const ledger = join(out, 'trades.jsonl');
             writeFileSync(ledger, '', {flag: 'wx'});
-            stack = await startIsolatedStack({ledger, market: join(out, 'market.sqlite')});
+            marketPath = join(out, 'market.sqlite');
+            stack = await startIsolatedStack({ledger, market: marketPath});
             const cache = await fetch(`http://127.0.0.1:${ISOLATED.engine}/crc`, {signal: AbortSignal.timeout(5000)});
             if (!cache.ok) throw Error('practice engine cache probe failed: HTTP ' + cache.status);
             await cache.arrayBuffer();
-            const report = await rehearse({...spec, env}, {out, scored: {account, board, source, mission, ledger, engineLog: stack.logs.engine}});
+            const report = await rehearse({...spec, env}, {
+                out,
+                scored: {
+                    account, board, source, mission, ledger, engineLog: stack.logs.engine,
+                    ackFile: lockstep ? join(out, `${spec.id}.ack.log`) : undefined,
+                    lockstep, seed, supplierSource: sup.source, supplierConfigHash: sup.configHash,
+                },
+            });
             console.log(`SPECIALIST_REHEARSAL ${report.ok ? 'ok' : 'fail'} report=${join(out, spec.id + '.json')}`);
             process.exitCode = report.ok ? 0 : 1;
         } else {
@@ -226,5 +260,10 @@ export async function runRehearseCli(args: string[]): Promise<void> {
             }
             process.exitCode = ok ? 0 : 1;
         }
-    } finally { await stack?.stop(); }
+    } finally {
+        await stack?.stop();
+        if (marketPath) {
+            for (const ext of ['', '-wal', '-shm']) rmSync(marketPath + ext, { force: true });
+        }
+    }
 }

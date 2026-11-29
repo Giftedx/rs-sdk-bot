@@ -221,6 +221,33 @@ export function evaluatePollState(view: { status?: string; jobs?: { name: string
     return { done: false };
 }
 
+export function mergeHostedBenchArgs(
+    args: string,
+    cli: { batch?: string; seedJobs?: string; noBatch?: boolean; arms?: string },
+    patternCount: number,
+    seedCount: number,
+): string {
+    const parsedArgs = checkArgs(args);
+    const hasFlag = (f: string) => parsedArgs.includes(f);
+    if ((cli.batch !== undefined || cli.noBatch) && hasFlag('--batch')) {
+        throw new Error('conflicting --batch: passed via CLI and inside --args');
+    }
+    if ((cli.seedJobs !== undefined || cli.noBatch) && hasFlag('--seed-jobs')) {
+        throw new Error('conflicting --seed-jobs: passed via CLI and inside --args');
+    }
+    const planOpts = autoPlanOptions(patternCount, seedCount, {
+        noBatch: cli.noBatch,
+        ...(cli.batch !== undefined ? {batch: parseBoundedIntFlag('--batch', cli.batch, 1, 8)} : {}),
+        ...(cli.seedJobs !== undefined ? {seedJobs: parseBoundedIntFlag('--seed-jobs', cli.seedJobs, 1, 4)} : {}),
+        ...(cli.arms !== undefined ? {arms: parseBoundedIntFlag('--arms', cli.arms, 1, 100)} : {}),
+    });
+    const extraPlanTokens = [
+        ...(planOpts.seedJobs && planOpts.seedJobs > 1 && !hasFlag('--seed-jobs') ? ['--seed-jobs', String(planOpts.seedJobs)] : []),
+        ...(planOpts.batch && planOpts.batch > 1 && !hasFlag('--batch') ? ['--batch', String(planOpts.batch)] : []),
+    ];
+    return [...parsedArgs, ...extraPlanTokens].join(' ');
+}
+
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..'), argv = process.argv.slice(2);
     const value = (flag: string) => {
@@ -230,12 +257,6 @@ if (import.meta.main) {
         return argv.splice(i, 2)[1];
     };
     const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
-    // The workflow's first job: the matrix as a step output.
-    if (has('--plan')) {
-        const argsEnv = process.env.BENCH_ARGS ?? '';
-        console.log(`matrix=${JSON.stringify({include: benchPlan(process.env.BENCH_PATTERN ?? '', process.env.BENCH_SEEDS ?? '', extractPlanOpts(argsEnv))})}`);
-        process.exit(0);
-    }
     const gh = (args: string[]) => { const r = Bun.spawnSync(['gh', ...args], {cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true}); return {ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString()}; };
     const runArg = value('--run');
     const startedFreshRun = runArg === undefined;
@@ -249,19 +270,13 @@ if (import.meta.main) {
         if (argv.length !== 1 || argv[0]!.startsWith('--')) { console.error("usage: bun tools/hosted-bench.ts '<pattern> [<pattern> ...]' [--seeds 7,8,9] [--args '--profile'] [--seed-jobs 1..4] [--batch 1..8] [--no-batch] [--ref <branch>] [--workflow-ref <branch>] [--no-wait] | --run <id>"); process.exit(2); }
         const patternCount = argv[0]!.split(/\s+/).filter(Boolean).length;
         const seedCount = (seeds.trim() || '7').split(',').filter(Boolean).length;
-        const parsedArgs = checkArgs(args);
-        const hasFlag = (f: string) => parsedArgs.includes(f);
-        const planOpts = autoPlanOptions(patternCount, seedCount, {
-            noBatch,
-            ...(cliBatch !== undefined ? {batch: parseBoundedIntFlag('--batch', cliBatch, 1, 8)} : {}),
-            ...(cliSeedJobs !== undefined ? {seedJobs: parseBoundedIntFlag('--seed-jobs', cliSeedJobs, 1, 4)} : {}),
-            ...(cliArms !== undefined ? {arms: parseBoundedIntFlag('--arms', cliArms, 1, 100)} : {}),
-        });
-        const extraPlanTokens = [
-            ...(planOpts.seedJobs && planOpts.seedJobs > 1 && !hasFlag('--seed-jobs') ? ['--seed-jobs', String(planOpts.seedJobs)] : []),
-            ...(planOpts.batch && planOpts.batch > 1 && !hasFlag('--batch') ? ['--batch', String(planOpts.batch)] : []),
-        ];
-        const dispatchArgs = [...parsedArgs, ...extraPlanTokens].join(' ');
+        let dispatchArgs: string;
+        try {
+            dispatchArgs = mergeHostedBenchArgs(args, {batch: cliBatch, seedJobs: cliSeedJobs, noBatch, arms: cliArms}, patternCount, seedCount);
+        } catch (err) {
+            console.error(`hosted-bench: ${err instanceof Error ? err.message : String(err)}`);
+            process.exit(2);
+        }
         const plan = benchPlan(argv[0]!, seeds, extractPlanOpts(dispatchArgs));
         const dispatchedAt = Date.now();
         const started = gh(['workflow', 'run', 'CI', '--ref', workflowRef, '-f', `bench_pattern=${argv[0]}`, '-f', `bench_seeds=${seeds}`, '-f', `bench_args=${dispatchArgs}`, '-f', `bench_ref=${ref}`]);

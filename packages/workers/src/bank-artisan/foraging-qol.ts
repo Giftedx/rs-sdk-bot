@@ -1,5 +1,6 @@
 // Unified foraging, care, Miscellania coffer, and combat QoL utility worker.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { componentId } from '../../../core/src/logout';
@@ -157,9 +158,7 @@ export async function weedMiscellania(s: Session, maximum: number, cap: number, 
             s.client !== client ||
             client.executeBotAction !== executor ||
             stop() ||
-            existsSync('.practice/stop-all') ||
-            (!!s.name && existsSync('.practice/stop-' + s.name)) ||
-            (!!process.env.STOP_FILE && existsSync(process.env.STOP_FILE)) ||
+            isStopFilePresent(s.name) ||
             !p ||
             p.isDead ||
             p.lifeId !== life ||
@@ -255,7 +254,7 @@ export async function fillDruidPouch(s: Session, maximum: number, cap: number, s
     }
     const life = watchProductionLife(s, stop);
     const began = s.tick();
-    const over = () => s.client !== client || (client as any).executeBotAction !== executor || life.stopped() || s.tick() - began >= cap || existsSync('.practice/stop-all') || existsSync(`.practice/stop-${s.name}`);
+    const over = () => s.client !== client || (client as any).executeBotAction !== executor || life.stopped() || s.tick() - began >= cap || isStopFilePresent(s.name);
     const totals = () => {
         const a: Record<number, number> = {};
         for (const r of s.sdk.getInventory()) a[r.id] = (a[r.id] ?? 0) + r.count;
@@ -754,9 +753,7 @@ function qolOwnedState(s: Session, stop: () => boolean) {
             s.client !== client ||
             client.executeBotAction !== executor ||
             stop() ||
-            existsSync('.practice/stop-all') ||
-            existsSync(`.practice/stop-${s.name}`) ||
-            (!!process.env.STOP_FILE && existsSync(process.env.STOP_FILE)) ||
+            isStopFilePresent(s.name) ||
             !me ||
             me.isDead ||
             me.lifeId !== life ||
@@ -908,7 +905,7 @@ export async function runForagingQolCli(
                 s,
                 Number(restArgs[0]),
                 Number(restArgs[1] ?? 120),
-                () => stopped || existsSync('.practice/stop-all') || existsSync('.practice/stop-' + account) || existsSync('.practice/stop-misc-coffer'),
+                () => stopped || isStopFilePresent(account, ['.practice/stop-misc-coffer']),
                 { collectResources: restArgs[2] === '--collect' },
             );
             console.log('MISC_COFFER ' + JSON.stringify(r));

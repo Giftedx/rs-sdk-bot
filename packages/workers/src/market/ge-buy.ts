@@ -215,7 +215,7 @@ export async function runOwnedItem(
     cancel: boolean,
     fillWaitTicks: number,
     rescueControl: RescueControl = { active: false, start: 0, lifeId: 0, respawnCount: 0 },
-    options: { leaveOpen?: boolean } = {},
+    options: { leaveOpen?: boolean; cap?: number } = {},
 ) {
     validateRequest(request);
     const quantity = orderQuantity(request);
@@ -297,8 +297,14 @@ export async function runOwnedItem(
         damaged ||= hp() < hpGuard || (!!p && !marketTileSafe({ x: p.worldX, z: p.worldZ, level: p.level }));
         died ||= !!p?.isDead || (p?.lifeId ?? p0.lifeId) !== p0.lifeId || (p?.respawnCount ?? 0) > (p0.respawnCount ?? 0);
     });
+    const settlementCap = options.cap !== undefined && Number.isSafeInteger(options.cap) && options.cap > 0
+        ? options.cap
+        : Math.max(600, fillWaitTicks + 120);
+    const cancelBudget = Math.max(1, settlementCap - 20);
+    const tripBudget = Math.max(500, settlementCap - 100);
+    const walkBudget = Math.max(680, settlementCap + 80);
     const terminal = () => ended || died;
-    const over = () => terminal() || damaged || stop() || s.tick() - start >= 500;
+    const over = () => terminal() || damaged || stop() || s.tick() - start >= tripBudget;
     const count = (a: readonly { id: number; name: string; count: number }[], match: (i: { id: number; name: string }) => boolean) => {
         let total = 0;
         for (let idx = 0; idx < a.length; idx++) {
@@ -330,7 +336,7 @@ export async function runOwnedItem(
         bankItems = bank.items.map(i => ({ id: i.id, name: i.name, count: i.count }));
     };
     const walk = async (to: { x: number; z: number }, cleanup = false) => {
-        const end = () => terminal() || (!cleanup && over()) || s.tick() - start >= 680;
+        const end = () => terminal() || (!cleanup && over()) || s.tick() - start >= walkBudget;
         if (end()) throw Error('market route stopped');
         const p = state()?.player;
         if (p && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 1) return;
@@ -596,9 +602,9 @@ export async function runOwnedItem(
                 const find = (v: OrderView) => v.offers.find(o => o.id === journal!.offerId);
                 let v = view();
                 let offer = find(v);
-                if (journal.phase === 'open' && journal.resting && offer && orderMatchesOffer(journal, offer)) {
-                    // Other jobs may move this account's coins or the ordered item while the offer rests offline. The offer
-                    // holds its own escrow, so the difference from the owned baseline is theirs: record it and rebase.
+                if (journal.phase === 'open' && offer && orderMatchesOffer(journal, offer)) {
+                    // Other jobs may move this account's coins or the ordered item while the offer rests offline or after a crash.
+                    // The offer holds its own escrow, so the difference from the owned baseline is theirs: record it and rebase.
                     const expected = roundBaseline(journal);
                     const coins = v.coins - (expected.coins - roundEscrow);
                     const items = v.items - expected.items;
@@ -627,7 +633,7 @@ export async function runOwnedItem(
                     break;
                 }
                 if (offer.state === 'open') {
-                    if (terminal() || s.tick() - start >= 580) throw Error('market settlement budget exhausted');
+                    if (terminal() || s.tick() - start >= cancelBudget) throw Error('market settlement budget exhausted');
                     journal.phase = 'cancelling';
                     save();
                     await s.bot.cancelGEOffer(offer.id, 15000);
@@ -647,7 +653,7 @@ export async function runOwnedItem(
                 if (s.sdk.getInventory().length > 26 || offer.items < 0 || offer.items > remaining || offer.coins < 0 || offer.coins > roundEscrow) {
                     throw Error('collection space or claim unproved');
                 }
-                if (terminal() || s.tick() - start >= 600) throw Error('market settlement budget exhausted');
+                if (terminal() || s.tick() - start >= settlementCap) throw Error('market settlement budget exhausted');
                 journal.claim = { coinsBefore: v.coins, itemsBefore: v.items, coins: offer.coins, items: offer.items };
                 journal.phase = 'collecting';
                 save();

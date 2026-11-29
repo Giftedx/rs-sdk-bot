@@ -9,6 +9,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
+import { baseProcessEnv } from './base-env';
 import { FLEET_WORKTREE } from './fleet';
 import { MAIN_ACCOUNT } from './haggisgate';
 
@@ -20,14 +21,16 @@ export const VAULT_DIR = join(FLEET_WORKTREE, 'fleet', 'vault');
 export const vaultDir = () => VAULT_DIR;
 const NAME = /^[A-Za-z0-9]{1,12}$/;
 const SERVER = /^[a-z0-9][a-z0-9.:-]{0,252}$/;
+const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export type VaultEntry = { v: 1; name: string; server: string; kid: string; iv: string; tag: string; ct: string; at: number };
 
 // The key from the environment, or null when this machine has none. A key of the wrong length is an error, not null:
 // a mistyped secret must not look like an absent one.
-export function vaultKey(env: Record<string, string | undefined> = process.env): Buffer | null {
+export function vaultKey(env: Record<string, string | undefined> = baseProcessEnv()): Buffer | null {
     const raw = env.FLEET_VAULT_KEY?.trim();
     if (!raw) return null;
+    if (!BASE64_RE.test(raw)) throw Error('fleet vault: FLEET_VAULT_KEY must be 32 bytes of base64');
     const key = Buffer.from(raw, 'base64');
     if (key.length !== 32) throw Error('fleet vault: FLEET_VAULT_KEY must be 32 bytes of base64');
     return key;
@@ -62,9 +65,17 @@ export function unseal(entry: VaultEntry, key: Buffer): string {
     checkName(entry.name);
     if (entry.v !== 1 || !SERVER.test(entry.server)) throw Error(`fleet vault: ${entry.name} has an unreadable entry`);
     if (entry.kid !== keyId(key)) throw Error(`fleet vault: ${entry.name} was sealed with another FLEET_VAULT_KEY`);
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(entry.iv, 'base64'));
+    if (typeof entry.iv !== 'string' || !BASE64_RE.test(entry.iv)
+        || typeof entry.tag !== 'string' || !BASE64_RE.test(entry.tag)
+        || typeof entry.ct !== 'string' || !BASE64_RE.test(entry.ct)) {
+        throw Error(`fleet vault: ${entry.name} has malformed base64 fields`);
+    }
+    const iv = Buffer.from(entry.iv, 'base64');
+    const tag = Buffer.from(entry.tag, 'base64');
+    if (iv.length !== 12 || tag.length !== 16) throw Error(`fleet vault: ${entry.name} has invalid GCM nonce/tag length`);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAAD(aad(entry.name, entry.server));
-    decipher.setAuthTag(Buffer.from(entry.tag, 'base64'));
+    decipher.setAuthTag(tag);
     const text = Buffer.concat([decipher.update(Buffer.from(entry.ct, 'base64')), decipher.final()]).toString('utf8');
     if (serverOf(text) !== entry.server) throw Error(`fleet vault: ${entry.name} entry names another server`);
     return text;
@@ -95,7 +106,7 @@ export function putCredential(name: string, key: Buffer, opts: { botsDir?: strin
     if (!opts.dir && !existsSync(join(FLEET_WORKTREE, '.git'))) throw Error('fleet vault: no fleet-data worktree; run scripts/fleet-sync.ts first');
     const prior = readEntry(name, dir);
     if (prior && prior.kid === keyId(key)) { try { if (unseal(prior, key) === envText) return 'unchanged'; } catch { /* reseal below */ } }
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeAtomic(join(dir, `${name.toLowerCase()}.json`), JSON.stringify(seal(name, envText, key, opts.now)) + '\n');
     return 'sealed';
 }
@@ -114,7 +125,7 @@ export function restoreCredential(name: string, opts: { botsDir?: string; dir?: 
     if (!entry) return 'missing';
     if (!key) return 'no-key';
     const text = unseal(entry, key);
-    mkdirSync(join(opts.botsDir ?? BOTS_DIR, name), { recursive: true });
+    mkdirSync(join(opts.botsDir ?? BOTS_DIR, name), { recursive: true, mode: 0o700 });
     writeAtomic(envFile, text);
     return 'restored';
 }

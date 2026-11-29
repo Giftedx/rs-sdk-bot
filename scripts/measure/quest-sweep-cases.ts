@@ -1,0 +1,321 @@
+// Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
+import { PRESETS } from '../../packages/practice/src/presets';
+import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
+import { aioCatalog } from '../aio';
+import { KITS, overBuild } from '../pk-kits';
+import type { BenchCase } from './bench-case-types';
+import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
+
+export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
+export const RANGED_PACK = 600;
+
+export const questKeepsBuild = (kit: string, before: Readonly<Record<string, number>>) => (s: string) => {
+  const line = s.match(/^RESULT ok\b.*$/m)?.[0];
+  if (!line || !/ died=false /.test(line)) return false;
+  const gains = Object.fromEntries((line.match(/ xp=(\S*)/)?.[1] ?? '').split(',').filter(Boolean).map(p => {
+    const [k, v] = p.split('=');
+    return [k!, Number(v)];
+  }));
+  return overBuild(kit, before, gains) === null;
+};
+
+const hallyQuestSkills = (quest: 'upass' | 'regicide'): Record<string, number> => ({
+  ...Object.fromEntries(Object.keys(PRESETS.quest_upass!.skills ?? {}).map(k => [k, 1])),
+  ...levelsBeforeRoute('pure-hally'),
+  Thieving: 50,
+  Agility: 68,
+  ...(quest === 'regicide' ? { Attack: kitSkills('pure-hally').Attack!, Crafting: 10 } : {}),
+});
+
+export const lostCityKeepsBuild = (s: string) => {
+  const line = s.match(/^RESULT ok\b.*$/m)?.[0];
+  return !!line && / milestones=\S*,6\b/.test(line) && / died=false /.test(line)
+    && !/\b(attack|defence|ranged|magic|prayer)=\d/.test(line.match(/ xp=(\S*)/)?.[1] ?? 'attack=1');
+};
+
+export const questSlug = (script: string) => script.replace('scripts/generated/', '').replace(/^quest-/, '').replace(/\.ts$/, '');
+
+const earlyDragonPass = (s: string) => {
+  const line = s.match(/^RESULT ok\b.*$/m)?.[0];
+  if (!line || !loggedOutOnce(s) || !/\bquestMsg=true\b/.test(line) || !/\bdied=false\b/.test(line)) return false;
+  const gains = new Map((line.match(/\bxp=(\S+)/)?.[1] ?? '').split(',').map(value => value.split('=') as [string, string]));
+  return ['strength', 'defence'].every(skill => Number(gains.get(skill)) >= 466250);
+};
+
+const earlyDragonReturnPass = (s: string) => {
+  if (!earlyDragonPass(s)) return false;
+  const nearVarrock = (x: number, z: number, level: number) => level === 0 && Math.max(Math.abs(x - 3212), Math.abs(z - 3424)) <= 6;
+  const final = s.match(/^RESULT ok\b.*\bat=(\d+),(\d+),(\d+)\b/m);
+  if (!final || !nearVarrock(Number(final[1]), Number(final[2]), Number(final[3]))) return false;
+  try {
+    const returns = [...s.matchAll(/^QUEST_TELEPORT (.*)$/gm)]
+      .map(match => JSON.parse(match[1]!))
+      .filter(row => row.label === 'dragon return varrock');
+    return returns.length === 1 && returns[0].comp === 'magic:varrock_teleport' && returns[0].magicXp === 875
+      && nearVarrock(returns[0].at?.x, returns[0].at?.z, returns[0].at?.level);
+  } catch {
+    return false;
+  }
+};
+
+const KNOWN_QUEST: Readonly<Record<string, string>> = {};
+const QUEST_COMPANIONS: Readonly<Record<string, { suffix: string; preset: string }[]>> = {
+  arrav: [{ suffix: 'p', preset: 'quest_arrav_helper' }],
+  hero: [{ suffix: 'p', preset: 'quest_hero_helper' }],
+  legends: [{ suffix: 'b', preset: 'quest_legends_kit_b' }, { suffix: 'c', preset: 'quest_legends_kit_c' }],
+};
+
+export function questCases(): BenchCase[] {
+  return aioCatalog().categories.quester.questScripts.map(questSlug)
+    .filter(s => !s.endsWith('-owned') && PRESETS[`quest_${s}`])
+    .map(s => ({
+      key: `quester:quest:${s}`, script: 'scripts/aio-quester.ts', preset: `quest_${s}`, scriptArgs: [s], pass: ok, timeoutMs: 900_000,
+      ...(KNOWN_QUEST[s] ? { known: KNOWN_QUEST[s] } : {}), ...(QUEST_COMPANIONS[s] ? { companions: QUEST_COMPANIONS[s] } : {}),
+    }));
+}
+
+export function buildQuestSweepCases(): BenchCase[] {
+  const EARLY_DRAGON_CASE: BenchCase = {
+    key: 'extra:dragon-post-mm', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['dragon'],
+    pass: earlyDragonPass, timeoutMs: 600_000,
+    presetConfig: {
+      ...PRESETS.quest_dragon!,
+      skills: { ...PRESETS.quest_dragon!.skills!, Attack: 99, Strength: 97, Defence: 89, Hitpoints: 97, Prayer: 99, Magic: 80, Ranged: 1 },
+      varps: { 29: 2, 80: 4, 62: 6, 144: 100, 111: 9, 150: 160, 17: 14, 365: 10, 0: 11, 159: 12, 131: 9, 31: 100 },
+      equipment: PRESETS.quest_dragon!.equipment!.map(item => item.id === 1127 ? { ...item, id: 1113 } : item),
+    },
+  };
+
+  return [
+    { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
+    { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
+      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
+    { key: 'quester:mode:items', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['items', 'cook', '--save={save}', 'CAP=600'], pass: s => ok(s) && /QUEST_ITEMS_ORDER_RESULT \{"ok":true/.test(s),
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }] } },
+    { key: 'quester:mode:cook-job', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['cook-job', 'CAP=1500'], pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s),
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }], varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } },
+    { key: 'extra:cook-job-gather', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['cook-job', 'CAP=1500'], pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s),
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 995, count: 25 }, { id: 1351, count: 1 }, { id: 590, count: 1 }, { id: 303, count: 1 }, { id: 1925, count: 1 }, { id: 1931, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }], varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } },
+    { key: 'extra:cook-job-spawn', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['cook-job', 'CAP=1500'], pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s),
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } },
+    { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
+      presetConfig: (() => {
+        const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
+        const inventory = (p.inventory ?? []).map(i => ({ ...i, count: i.count + (extra.get(i.id) ?? 0) }));
+        for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
+        return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
+      })() },
+    { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
+    { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
+      presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
+    { key: 'quester:mode:tbwt-owned', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { position: { x: 2781, z: 3086, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99, Prayer: 99, Agility: 99, Cooking: 99, Fishing: 99 }, varps: { 175: 12 },
+        equipment: [{ id: 579, count: 1, slot: 0 }, { id: 1381, count: 1, slot: 3 }, { id: 577, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1011, count: 1, slot: 7 }],
+        inventory: [{ id: 3150, count: 21 }, { id: 3032, count: 1 }, { id: 3171, count: 1 }, { id: 3128, count: 1 }, { id: 3164, count: 1 }, { id: 401, count: 1 }, { id: 379, count: 1 }, { id: 558, count: 25 }] } },
+    { key: 'quester:mode:watchtower-owned', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['watchtower-owned', 'WATCHTOWER_CAP=6000'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { position: { x: 2548, z: 3118, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Mining: 99, Herblore: 99, Thieving: 99, Agility: 99 }, varps: { 172: 1 },
+        equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1289, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
+        inventory: [{ id: 995, count: 20 }, { id: 954, count: 1 }, { id: 954, count: 1 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 }, { id: 91, count: 1 }, { id: 247, count: 1 }, { id: 2391, count: 1 }, { id: 33, count: 1 }, { id: 1265, count: 1 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'quester:mode:clue', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue', '3511', '60'], pass: ok,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 3511, count: 1 }] } },
+    { key: 'quester:mode:clue-puzzle', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue-puzzle', '2795', '400'], pass: ok,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 2795, count: 1 }] } },
+    { key: 'quester:mode:clue-guardian', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue-guardian', '2743', 'fire_blast', '30', '400'], pass: ok,
+      presetConfig: { position: { x: 3168, z: 3677, level: 0 }, skills: { Hitpoints: 99, Defence: 99, Magic: 99, Prayer: 99 }, varps: { 172: 1 },
+        equipment: [{ id: 1381, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [{ id: 2743, count: 1 }, { id: 952, count: 1 }, { id: 2574, count: 1 }, { id: 2575, count: 1 }, { id: 2576, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 379, count: 1 })), { id: 554, count: 151 }, { id: 556, count: 123 }, { id: 560, count: 30 }, { id: 563, count: 1 }] } },
+    { key: 'quester:mode:sweep', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['sweep', 'cook'], pass: ok },
+    ...([['bank', 0, /^MILESTONE 1 /m, /^QUEST_SWEEP_RESUME /m], ['resume-s2', 2, /^QUEST_SWEEP_RESUME .*"stage":2,"spent":\[\]/m, /^MILESTONE [12] /m],
+      ['resume-s6', 6, /^QUEST_SWEEP_RESUME .*"stage":6,"spent":\[2325\][\s\S]*^MILESTONE blurite [\s\S]*^MILESTONE 6 /m, /^MILESTONE (?:[1245]|portrait) /m]] as const).map(([mode, stage, has, hasNot]) =>
+      ({ key: `extra:sweep-squire-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['sweep', 'squire'], timeoutMs: 600_000,
+        presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_squire!.varps, 122: stage }, bank: [...(PRESETS.quest_squire!.inventory ?? [])] },
+        pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && new RegExp(`^SQUIRE_FROM ${stage}$`, 'm').test(s) && /^MILESTONE 100 /m.test(s) && has.test(s) && !hasNot.test(s) } as BenchCase)),
+    { key: 'extra:chain-squire-smelt-bars', script: 'scripts/chain.ts', preset: 'quest_squire', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=2 ORE_RESERVE=0 CAP=1000 TARGET_COUNT=2 PRODUCT_TARGET=2 STALL_TICKS=280 -- smithing smelt 1000 iron',
+        'scripts/aio-quester.ts DEMAND_ID=goal:quest_board:squire BATCH_UNITS=1 -- sweep squire'],
+      presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2351), { id: 440, count: 16 }] },
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| RESULT ok mode=iron .*"made":2,"banked":2/m.test(s)
+        && /^ {2}\| QUEST_SWEEP_WITHDRAW \{"id":2351,"count":2,/m.test(s) && /^ {2}\| QUEST_SWEEP_BANK_DONE /m.test(s) && /^ {2}\| MILESTONE 100 /m.test(s) && !/missing 2351/.test(s) },
+    { key: 'extra:sweep-arena-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
+        equipment: [...(PRESETS.quest_arena!.equipment ?? []), { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],
+        bank: [...(PRESETS.quest_arena!.inventory ?? []), { id: 995, count: PRESETS.quest_arena!.coins ?? 0 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^ARENA_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s)
+        && /^MILESTONE 4 /m.test(s) && /^MILESTONE complete /m.test(s) && !/^MILESTONE ([123]|armour again) /m.test(s) },
+    { key: 'extra:sweep-arena-resume-s6-refused', script: 'scripts/measure/quest-refusal-probe.ts', preset: 'quest_arena',
+      scriptArgs: ['arena', 'journal stage 6 has no resume from the start tile'], timeoutMs: 120_000,
+      presetConfig: { ...PRESETS.quest_arena!, position: { x: 2590, z: 3160, level: 0 }, varps: { ...PRESETS.quest_arena!.varps, 17: 6 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":6.*"kind":"refuse"/m.test(s) && !/^QUEST_SWEEP_BANK /m.test(s) },
+    { key: 'extra:sweep-crest-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 2 }, bank: [...(PRESETS.quest_crest!.inventory ?? [])] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^CREST_FROM 2$/m.test(s) && /^MILESTONE gauntlets /m.test(s)
+        && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    { key: 'extra:sweep-druid-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
+        && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
+      pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    { key: 'extra:sweep-imp-started-refused', script: 'scripts/measure/quest-refusal-probe.ts', preset: 'quest_imp',
+      scriptArgs: ['imp', 'journal is started and quest-imp.ts has no resume stage'], timeoutMs: 120_000,
+      presetConfig: { ...PRESETS.quest_imp!, varps: { ...PRESETS.quest_imp!.varps, 160: 1 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_ENTRY .*"journal":"started".*"entry":"refuse"/m.test(s) && !/^QUEST_SWEEP_BANK /m.test(s) },
+    { key: 'extra:sweep-merlin-resume-s4', script: 'scripts/aio-quester.ts', preset: 'quest_merlin', scriptArgs: ['sweep', 'merlin'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2809, z: 3439, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_merlin!.varps, 14: 4, 15: 0b10 },
+        bank: [...(PRESETS.quest_merlin!.inventory ?? []), { id: 995, count: PRESETS.quest_merlin!.coins ?? 0 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^MC_FROM 4$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":4/m.test(s)
+        && /^MC_ALTAR_WORDS false$/m.test(s) && /^MILESTONE 5 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE [1-4] /m.test(s) },
+    { key: 'extra:sweep-merlin-resume-s3-keep', script: 'scripts/aio-quester.ts', preset: 'quest_merlin', scriptArgs: ['sweep', 'merlin'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2768, z: 3409, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_merlin!.varps, 14: 3 },
+        bank: [...(PRESETS.quest_merlin!.inventory ?? []), { id: 995, count: PRESETS.quest_merlin!.coins ?? 0 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KEEP_LE_FAYE_EXIT .*"ok":true/m.test(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^MC_FROM 3$/m.test(s)
+        && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE [1-3] /m.test(s) },
+    { key: 'extra:sweep-dragon-resume-s22', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
+        && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
+        && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
+    ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
+      ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
+      ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
+        presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2618, z: 3332, level: 0 }, inventory: [], varps: { ...PRESETS.quest_ikov!.varps, 26: 10 },
+          equipment: [...(PRESETS.quest_ikov!.equipment ?? []), { id: 86, count: 1, slot: 2 }], bank: [...(PRESETS.quest_ikov!.inventory ?? []).filter(i => i.id !== 33), ...banked] },
+        pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^IK_FROM low$/m.test(s)
+          && /^QUEST_SWEEP_RESUME .*"stage":10,"spent":\[\],"from":1,/m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE 10 /m.test(s)
+          && has.test(s) && !hasNot.test(s) } as BenchCase)),
+    ...([['resume-s4', true], ['resume-s4-lost', false]] as const).map(([mode, banked]) =>
+      ({ key: `extra:sweep-grail-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 600_000,
+        presetConfig: { ...PRESETS.quest_grail!, position: { x: 2727, z: 3493, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_grail!.varps, 5: 4 },
+          bank: [...(PRESETS.quest_grail!.inventory ?? []).filter(i => banked || i.id !== 35), { id: 995, count: (PRESETS.quest_grail!.coins ?? 0) + 500 }] },
+        pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^HG_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":4/m.test(s)
+          && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE ([123]|whistles again) /m.test(s)
+          && /^MILESTONE excalibur again /m.test(s) !== banked } as BenchCase)),
+    { key: 'extra:sweep-ball-resume-s1', script: 'scripts/aio-quester.ts', preset: 'quest_ball', scriptArgs: ['sweep', 'ball'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_ball!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
+        varps: { ...PRESETS.quest_ball!.varps, 226: 1 }, bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 1059, count: 1 }, { id: 2409, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 1$/m.test(s) && /^MILESTONE 7 /m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":1[,}]/m.test(s) && !/^MILESTONE 1 /m.test(s) },
+    { key: 'extra:sweep-ball-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_ball', scriptArgs: ['sweep', 'ball'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_ball!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_ball!.varps, 226: 2 },
+        bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 2409, count: 1 }, { id: 2410, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 2$/m.test(s) && /^MILESTONE 7 /m.test(s)
+        && /^QUEST_SWEEP_RESUME .*"stage":2[,}]/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[2410\]/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    ...([['tele', [{ id: 563, count: 1 }, { id: 556, count: 5 }]], ['walk', []]] as const).map(([mode, runes]) =>
+      ({ key: `extra:sweep-elena-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
+        presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
+          bank: [...(PRESETS.quest_elena!.inventory ?? []), ...runes] } } as BenchCase)),
+    { key: 'extra:sweep-elena-upstairs-funded', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], presetConfig: questSweepElenaPreset(), timeoutMs: 600_000,
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"spell":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
+    { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
+        bank: [...(PRESETS.quest_elena!.inventory ?? []).filter(i => ![2126, 1975, 231].includes(i.id)), { id: 563, count: 1 }, { id: 556, count: 5 }, { id: 995, count: 5000 }] } },
+    { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
+        bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },
+    { key: 'extra:sweep-grandtree-course', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_grandtree!, position: { x: 2484, z: 3437, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Agility: 25 },
+        inventory: [{ id: 562, count: 127 }, { id: 556, count: 401 }, { id: 563, count: 2 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'extra:grandtree-route-state', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['grandtree'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_grandtree!, skills: { ...PRESETS.quest_grandtree!.skills, Attack: 91, Magic: 45, Prayer: 99 },
+        inventory: (PRESETS.quest_grandtree!.inventory ?? []).filter(i => i.id !== 2434) } },
+    { key: 'extra:grandtree-roots', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree_s140', scriptArgs: ['grandtree', 'GT_FROM=140'], pass: ok,
+      presetConfig: { ...PRESETS.quest_grandtree_s140!, position: { x: 2491, z: 9864, level: 0 }, skills: { ...PRESETS.quest_grandtree_s140!.skills, Attack: 91, Magic: 45, Prayer: 99 } } },
+    { key: 'extra:sweep-tree-kit-blast', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
+        inventory: [{ id: 562, count: 160 }, { id: 556, count: 500 }, { id: 563, count: 2 }, { id: 560, count: 60 }, ...Array.from({ length: 6 }, () => ({ id: 1511, count: 1 })), ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'extra:sweep-grandtree-course-blast', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_grandtree!, position: { x: 2484, z: 3437, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 60, Agility: 25 },
+        inventory: [{ id: 562, count: 127 }, { id: 556, count: 400 }, { id: 563, count: 2 }, { id: 560, count: 35 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'extra:sweep-arena-after-grandtree', script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_arena!, position: { x: 2464, z: 9895, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        skills: { ...PRESETS.quest_arena!.skills, Attack: 94, Magic: 73, Hitpoints: 36, Prayer: 99, Agility: 25 },
+        inventory: [{ id: 560, count: 60 }, { id: 556, count: 300 }, { id: 562, count: 160 }, { id: 995, count: 20 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
+      pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
+      timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2555, z: 3324, level: 0 }, coins: 300, varps: { ...PRESETS.quest_biohazard!.varps, 68: 7 },
+        equipment: [...PRESETS.quest_biohazard!.equipment!.filter(item => item.slot !== 4), { id: 430, count: 1, slot: 4 }],
+        inventory: [{ id: 426, count: 1 }, { id: 428, count: 1 }, { id: 420, count: 1 }, { id: 423, count: 1 }, { id: 563, count: 4 }, { id: 379, count: 1 }, { id: 379, count: 1 }] } },
+    EARLY_DRAGON_CASE,
+    { ...EARLY_DRAGON_CASE, key: 'extra:dragon-post-mm-return', scriptArgs: ['dragon', 'DS_RETURN=varrock'], pass: earlyDragonReturnPass,
+      presetConfig: { ...EARLY_DRAGON_CASE.presetConfig!, inventory: [...EARLY_DRAGON_CASE.presetConfig!.inventory!, { id: 554, count: 1 }] } },
+    ...([['tele', [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], []], ['walk', [], []], ['pack', [], [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }]]] as const).map(([mode, runes, pack]) =>
+      ({ key: `extra:sweep-doric-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok,
+        presetConfig: { ...PRESETS.quest_doric!, position: { x: 3092, z: 3243, level: 0 }, inventory: [...pack], skills: { Magic: 59 },
+          bank: [{ id: 434, count: 6 }, { id: 436, count: 4 }, { id: 440, count: 2 }, ...runes] } } as BenchCase)),
+    { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
+    { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,
+      pass: s => ok(s) && /QUEST_CORRIDOR_ROUTE \{[^\n]*"ok":true/.test(s),
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2905, z: 3536, level: 1 } } },
+    { key: 'extra:lostcity-pure-pray', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], pass: lostCityKeepsBuild, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_zanaris!, skills: { ...kitSkills('pure-pray'), Woodcutting: 56, Crafting: 51 } } },
+    { key: 'extra:priestperil-paterdomus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_priestperil', scriptArgs: ['priestperil'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3408, z: 3485, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 1 } },
+      pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 1') && s.includes('qp=1') },
+    { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
+      pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },
+    ...VIKING_BUILDS.flatMap(kit => (['', 'draugen', 'thorvald'] as const).map(stage => {
+      const preset = stage ? `quest_viking_${stage}` : 'quest_viking', before = levelsBeforeRoute(kit);
+      return {
+        key: `extra:viking-${kit}${stage ? `-${stage}` : ''}`, script: 'scripts/aio-quester.ts', preset, scriptArgs: ['viking'], pass: questKeepsBuild(kit, before), timeoutMs: 900_000,
+        presetConfig: { ...PRESETS[preset]!, skills: { ...PRESETS[preset]!.skills, ...before } },
+        ...(stage ? { known: `a stage of the quest: run it with --set VK_FROM=${stage}` } : {}),
+      };
+    })),
+    ...(['upass', 'regicide'] as const).map(quest => {
+      const preset = PRESETS[`quest_${quest}`]!, before = { ...levelsBeforeRoute('pure-hally'), ...(quest === 'regicide' ? { Attack: kitSkills('pure-hally').Attack! } : {}) };
+      const sharks = (preset.inventory ?? []).filter(i => i.id === 385), rest = (preset.inventory ?? []).filter(i => i.id !== 385);
+      const inventory = [...rest, ...(quest === 'upass' ? [...sharks.slice(2), { id: 2434, count: 1 }, { id: 2434, count: 1 }] : sharks), { id: 861, count: 1 }, { id: 892, count: RANGED_PACK }];
+      return {
+        key: `extra:${quest}-pure-hally`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, scriptArgs: [quest], pass: questKeepsBuild('pure-hally', before), timeoutMs: 900_000,
+        presetConfig: { ...preset, equipment: [], inventory, skills: hallyQuestSkills(quest) },
+      };
+    }),
+    { key: 'extra:sweep-upass-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: questKeepsBuild('pure-hally', levelsBeforeRoute('pure-hally')), timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [], skills: hallyQuestSkills('upass'),
+        bank: [...(PRESETS.quest_upass!.inventory ?? []).filter(i => i.id !== 385), { id: 385, count: 12 }, { id: 892, count: RANGED_PACK }, { id: 2434, count: 2 }] } },
+    { key: 'extra:sweep-regicide-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['sweep', 'regicide'], pass: questKeepsBuild('pure-hally', { ...levelsBeforeRoute('pure-hally'), Attack: kitSkills('pure-hally').Attack! }), timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [{ id: 3206, count: 1 }], skills: hallyQuestSkills('regicide'),
+        bank: [{ id: 995, count: 5000 }, { id: 385, count: 30 }, { id: 892, count: RANGED_PACK }, { id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }, { id: 453, count: 8 }, { id: 3228, count: 1 }, { id: 3211, count: 1 }, { id: 2532, count: 2 }, { id: 233, count: 1 }, { id: 954, count: 2 }] } },
+    { key: 'extra:upass-pure-iban', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['upass'], pass: questKeepsBuild('pure-iban', levelsBeforeRoute('pure-iban')), timeoutMs: 900_000,
+      known: 'the fights of the quest give 53,400 XP and 17,690 Hitpoints XP; the build has no skill at 99 to take them and Hitpoints 10',
+      presetConfig: { ...PRESETS.quest_upass!, skills: { ...PRESETS.quest_upass!.skills, ...levelsBeforeRoute('pure-iban') } } },
+    { key: 'extra:magearena-from-hut', script: 'scripts/aio-quester.ts', preset: 'quest_magearena', scriptArgs: ['magearena'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_magearena!, position: { x: 3090, z: 3956, level: 0 } },
+      pass: s => {
+        const line = s.match(/^RESULT ok\b.*$/m)?.[0] ?? '';
+        const milestones = (line.match(/\bmilestones=(\S+)/)?.[1] ?? '').split(',');
+        return milestones[0] === 'cellar' && milestones.includes('complete') && /\bdied=false\b/.test(line)
+          && /\bcape=true staff=true unlocked=true\b/.test(line) && s.includes('LOGOUT logged-out');
+      } },
+    ...(['pure-god', 'pure-rock'] as const).map((kit): BenchCase => {
+      const preset = PRESETS.quest_magearena!, before = levelsBeforeRoute(kit);
+      const sharks = [...(preset.inventory ?? []).filter(i => i.id !== 2434 && i.id !== 385), ...Array.from({ length: 23 }, () => ({ id: 385, count: 1 }))];
+      return {
+        key: `extra:magearena-${kit}`, script: 'scripts/aio-quester.ts', preset: 'quest_magearena', scriptArgs: ['magearena'], pass: questKeepsBuild(kit, before), timeoutMs: 900_000,
+        ...(KITS[kit]!.noRoute ? { known: KITS[kit]!.noRoute, scriptArgs: ['magearena', 'MA_MODE=leash'] } : {}),
+        presetConfig: { ...preset, skills: before, ...(KITS[kit]!.noRoute ? { inventory: sharks } : {}) },
+      };
+    }),
+    { key: 'extra:herogloves-owned', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['herogloves-owned'], pass: ok, timeoutMs: 900_000 },
+    { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
+        equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+  ];
+}
+
+export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
+  cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,
+  hunt: 268, blackknight: 286, fishingcompo: 322, seaslug: 383, chompybird: 482, squire: 500, merlin: 598,
+  ball: 654, scorpion: 876, ikov: 924, mortton: 944, grail: 1005, tree: 976, waterfall: 980, crest: 1019,
+  dragon: 1114, desertrescue: 1339, zanaris: 1376, troll: 1423, tbwt: 1493, hero: 1745, dwarfcannon: 1938,
+  grandtree: 1991, dig: 2120, runemysteries: 2930, legends: 3883,
+};
+
+export const rivalTicks = (key: string): number | undefined => RIVAL_QUEST_TICKS[key.replace(/^quester:quest:/, '')];

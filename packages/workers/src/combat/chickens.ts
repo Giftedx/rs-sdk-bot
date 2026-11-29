@@ -1,6 +1,6 @@
 // One-time qualification for the mixed ore mine. Rat6 ignores players above combat12 outside the Wilderness
 // (engine/entity/Npc.ts checkNotTooStrong). Train on Lumbridge chickens, then return the owned kit to its bank.
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { accountOf, finish, getWorld, openBot, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
@@ -316,7 +316,7 @@ export async function trainChickens(
     if (pos() && awayFromHome(pos())) {
         // The health rule is checked before the walk too: an account that the bank would refuse does not cross the map.
         chickenTrainingHealth(bank, hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, entry);
-        const travelStop = () => !!options.stop?.() || existsSync(`.practice/stop-${s.name}`);
+        const travelStop = () => !!options.stop?.() || isStopFilePresent(s.name);
         const to = { x: home.x, z: home.z, level: 0 };
         let moved: { ok: boolean; detail?: string };
         if (options.travel) moved = await options.travel(to, travelStop);
@@ -370,7 +370,7 @@ export async function trainChickens(
         previousHP = n;
     });
     const threat = () => state()?.nearbyNpcs.find(n => chickenTrainingThreat(n, bank));
-    const over = () => ended || hurt || !!options.stop?.() || !!threat() || s.tick() - start >= cap || existsSync(`.practice/stop-${s.name}`);
+    const over = () => ended || hurt || !!options.stop?.() || !!threat() || s.tick() - start >= cap || isStopFilePresent(s.name);
     const raw = () => s.sdk.getInventory().filter(i => i.id === 2138).reduce((n, i) => n + i.count, 0);
     const assets = () => {
         const totals = new Map<number, number>();
@@ -378,7 +378,7 @@ export async function trainChickens(
         return totals;
     };
     const xp = () => ['Attack', 'Strength', 'Defence'].reduce((n, name) => n + (s.sdk.getSkillXp(name) ?? 0), 0);
-    const halted = () => ended || hurt || !!options.stop?.() || !!threat() || existsSync(`.practice/stop-${s.name}`);
+    const halted = () => ended || hurt || !!options.stop?.() || !!threat() || isStopFilePresent(s.name);
     const walk =
         options.walk
         ?? (async (points: typeof ROUTE, homeward = false) => {

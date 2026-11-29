@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { offMap } from '../../../core/src/shop-index';
 import { knownBanks } from '../../../core/src/trip';
+import { loadItems, loadNpcs, loadShops } from '../../../knowledge/src/runtime-catalog';
 import type { ShopProfile } from './types';
 
 export type { ShopProfile };
@@ -18,8 +19,7 @@ export const SKILL_DOOR_SHOPS: Readonly<Record<string, { skill: string; level: n
     ranging_guild_tribalshop: { skill: 'Ranged', level: 40 },
 };
 
-const KNOWLEDGE_ROOT = resolve(import.meta.dir, '../../../../knowledge');
-const read = <T>(f: string) => JSON.parse(readFileSync(resolve(KNOWLEDGE_ROOT, f), 'utf8')) as T;
+const GEAR_SOURCES_PATH = resolve(import.meta.dir, '../../../../knowledge/gear-sources.json');
 
 let cache:
     | {
@@ -32,12 +32,15 @@ let cache:
 
 function load() {
     if (cache) return cache;
-    const shops = new Map(read<{ inv: string; stock: { item: string }[] }[]>('shops.json').map(s => [s.inv, s.stock.map(i => i.item)]));
+    const shops = new Map(loadShops().map(s => [s.inv, s.stock.map(i => i.item)]));
     const neededItems = new Set<string>();
     for (const stock of shops.values()) for (const item of stock) neededItems.add(item);
     const spawns = new Map<string, { npc: string; x: number; z: number; level: number }[]>();
     const neededNpcs = new Set<string>();
-    for (const n of read<{ shopNpcs: { shop: string; npc: string; spawns: { x: number; z: number; level: number }[] }[] }>('gear-sources.json').shopNpcs) {
+    const gearSources = JSON.parse(readFileSync(GEAR_SOURCES_PATH, 'utf8')) as {
+        shopNpcs: { shop: string; npc: string; spawns: { x: number; z: number; level: number }[] }[];
+    };
+    for (const n of gearSources.shopNpcs) {
         neededNpcs.add(n.npc);
         let list = spawns.get(n.shop);
         if (!list) {
@@ -47,11 +50,11 @@ function load() {
         for (const s of n.spawns) list.push({ npc: n.npc, ...s });
     }
     const npcs = new Map<string, string>();
-    for (const n of read<{ name: string; debugname: string }[]>('npcs.json')) {
+    for (const n of loadNpcs()) {
         if (neededNpcs.has(n.debugname)) npcs.set(n.debugname, n.name);
     }
     const items = new Map<string, string>();
-    for (const i of read<{ name?: string; debugname?: string }[]>('items.json')) {
+    for (const i of loadItems()) {
         if (i.debugname && i.name && neededItems.has(i.debugname)) items.set(i.debugname, i.name);
     }
     return (cache = { shops, npcs, items, spawns });

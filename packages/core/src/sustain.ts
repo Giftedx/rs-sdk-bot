@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {parseConfigs} from '../../knowledge/src/config';
+import {objPackIds} from './obj-pack';
 import {waitUntil,type TickSource} from './ticks';
 import {unwrapGuarded} from './worker-execution';
 
@@ -25,30 +26,12 @@ export const isComboFood=(id:number):boolean=>COMBO_FOOD_IDS.has(id);
 export const defaultEatAt=(maxHp:number)=>Math.min(40,Math.max(10,Math.floor(maxHp*0.6)));
 
 let definitions:Map<number,FoodDefinition>|undefined;
-let objIds:ReadonlyMap<string,number>|undefined;
 const chainCache=new Map<string,ReadonlySet<number>>();
 const contentDir=()=>resolve(import.meta.dir,'../../../vendor/rs-sdk/server/content');
 
 // Item id of a content debug name (pack/obj.pack), e.g. 'shark' 385.
 export function objIdByDebugName(name:string):number|undefined{
- if(!objIds){
-  const text=readFileSync(resolve(contentDir(),'pack/obj.pack'),'utf8');
-  const map=new Map<string,number>();
-  let pos=0;
-  while(pos<text.length){
-   let end=text.indexOf('\n',pos);
-   if(end<0)end=text.length;
-   const lineEnd=end>pos&&text.charCodeAt(end-1)===13?end-1:end;
-   const eq=text.indexOf('=',pos);
-   if(eq>pos&&eq<lineEnd){
-    const id=Number(text.slice(pos,eq));
-    if(Number.isInteger(id)&&id>=0)map.set(text.slice(eq+1,lineEnd),id);
-   }
-   pos=end+1;
-  }
-  objIds=map;
- }
- return objIds.get(name);
+ return objPackIds().get(name);
 }
 
 // The ids of a food from this stage to its last bite: a cake is cake, partial cake, cake slice.
@@ -69,8 +52,7 @@ export const cowFoodIds=():number[]=>COW_FOOD_ROOTS.flatMap(n=>foodStages(objIdB
 export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  if(definitions)return definitions;
  const content=contentDir();
- objIdByDebugName('');
- const ids=objIds!;
+ const ids=objPackIds();
  const foods=new Map<number,FoodDefinition>();
  const file='scripts/player/configs/consumption/consume_normal.dbrow';
  for(const block of parseConfigs(readFileSync(resolve(content,file),'utf8'),file)){

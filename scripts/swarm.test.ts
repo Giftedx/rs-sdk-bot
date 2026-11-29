@@ -197,7 +197,7 @@ test('explicit resume preserves death/no-progress/exhausted retries and does not
 test('mission identity includes actual work and canonical env but excludes display and enable fields', () => {
     const job = {account:'Ore',script:'scripts/gather-ore.ts',enabled:true,env:{B:'2',A:'1'}};
     const sig = missionSignature(job);
-    expect(missionSignature({...job,account:'ore',env:{A:'1',B:'2'},enabled:false,goal:'new label',note:'reviewed',role:'miner',repeat:true})).toBe(sig);
+    expect(missionSignature({...job,account:'ore',env:{A:'1',B:'2',BATCH_UNITS:'40',DEMAND_ID:'d:1',BRAIN_DEMAND_ID:'d:2'},enabled:false,goal:'new label',note:'reviewed',role:'miner',repeat:true})).toBe(sig);
     expect(missionSignature({...job,env:{A:'1',B:'3'}})).not.toBe(sig);
     expect(missionSignature({...job,script:'scripts/smelt-bars.ts'})).not.toBe(sig);
     expect(missionSignature({script:job.script,enabled:true,host:true,accounts:['Ore']})).not.toBe(sig);
@@ -1328,4 +1328,13 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(workerRouteServiceEnv({ ROUTE_SERVICE: '1' }, { ROUTE_SERVICE: '0' })).toEqual({ ROUTE_SERVICE: '0' });
     expect(workerRouteServiceEnv({ ROUTE_SERVICE: '0' }, { ROUTE_SERVICE: '1' })).toEqual({ ROUTE_SERVICE: '1' });
     expect(supervisorCommand(brainSkiller, ['Alice']).slice(0, 2)).toEqual(['bun', '--smol']);
+
+    // F-07: integer pendingStarts and exact MB-derived pendingReserveGB avoid IEEE-754 drift across 15 pooled starts.
+    const { pendingStartupStats } = await import('./swarm');
+    const pooled15 = Array.from({ length: 15 }, (_, i) => ({ started: now - 500, accounts: [`PoolBot${i}`], poolAttached: true }));
+    const stats = pendingStartupStats(pooled15, now);
+    expect(stats.pendingStarts).toBe(15);
+    expect(stats.pendingReserveMB).toBe(375);
+    expect(stats.pendingReserveGB).toBe(0.375);
+    expect(stats.pendingStartupUnits).toBe(1.5);
 });

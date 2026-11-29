@@ -1,9 +1,8 @@
 // Memoized rev-289 gear, shop, and skill-tool catalogs plus wearability, training-style, and shop-gate predicates.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Gear, Skill } from '../../../knowledge/src/gear';
-import type { Shop } from '../../../knowledge/src/shops';
+import { SHOP_GATES } from '../../../knowledge/src/shops';
 import { canWear, loadGear } from '../../../knowledge/src/gear-query';
+import { loadItems, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import {
     normalizeCompletedQuests,
     normalizeSkills,
@@ -13,45 +12,7 @@ import {
     type ShopSource,
 } from './model';
 
-const SHOP_GATES: Readonly<Record<string, Pick<ShopSource, 'requiresQuest' | 'requiresSkill' | 'requiresQuestPoints'>>> = {
-    runeplateshop: { requiresQuest: 'Dragon Slayer' },
-    dragonswordshop: { requiresQuest: 'Lost City' },
-    dragonaxeshop: { requiresQuest: "Hero's Quest" },
-    legendsguildshop: { requiresQuest: "Legends Quest" },
-    generallegends: { requiresQuest: "Legends Quest" },
-    viking_weapons_shop: { requiresQuest: 'The Fremennik Trials' },
-    viking_clothes_shop: { requiresQuest: 'The Fremennik Trials' },
-    regicide_general_shop: { requiresQuest: 'Regicide' },
-    regicide_general_shop_2: { requiresQuest: 'Regicide' },
-    ranging_guild_bowshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_armourshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_tribalshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    magicguildshop: { requiresSkill: { skill: 'magic', level: 66 } },
-    magearena_staffshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    magearena_runeshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    championshop: { requiresQuestPoints: 32 },
-    runiteshop: { requiresQuestPoints: 32 },
-    lathastrainingstore: { requiresQuest: 'Biohazard' },
-    mm_magic_shop: { requiresQuest: 'Monkey Madness' },
-    mm_scimitar_shop: { requiresQuest: 'Monkey Madness' },
-};
-
-// Exact rev-289 requirements omitted by scripts/levelrequire parser (multi-line blocks and
-// labels without explicit skill tokens in scripts/levelrequire/scripts/{tier30,tier45,tier50}.rs2).
-const REV289_REQUIREMENT_FIXES: Readonly<Record<number, { skills?: Partial<Record<Skill, number>>; quest?: string }>> = {
-    3749: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3751: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3753: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3755: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3748: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3757: { skills: { attack: 30 }, quest: 'The Fremennik Trials' },
-    3758: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3122: { skills: { defence: 50, strength: 50 } },
-    1052: { quest: "Legends Quest" },
-};
-
 const EXCLUDED_DEBUG_RE = /^macro_|^xmas_yoyoworn$|^ikov_bootsoflightnessworn$|^death_spikedboots$|^flowers_waterfall|^trollromance_rare_flower$/;
-const ROOT = resolve(import.meta.dir, '../../../..');
 
 let cachedGear: Gear[] | undefined;
 let cachedGearById: Map<number, Gear> | undefined;
@@ -70,28 +31,12 @@ export interface SkillToolRow {
 let cachedSkillTools: { axes: SkillToolRow[]; pickaxes: SkillToolRow[] } | undefined;
 
 export function skillTools(): { axes: SkillToolRow[]; pickaxes: SkillToolRow[] } {
-    return cachedSkillTools ??= JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'skill-tools.json'), 'utf8')) as {
-        axes: SkillToolRow[];
-        pickaxes: SkillToolRow[];
-    };
+    return cachedSkillTools ??= loadSkillTools() as unknown as { axes: SkillToolRow[]; pickaxes: SkillToolRow[] };
 }
 
 export function gearCatalog(): readonly Gear[] {
     if (cachedGear) return cachedGear;
-    cachedGear = loadGear()
-        .filter(g => !g.staffOnly && !EXCLUDED_DEBUG_RE.test(g.debugname))
-        .map(g => {
-            const fix = REV289_REQUIREMENT_FIXES[g.id];
-            if (!fix) return g;
-            return {
-                ...g,
-                requires: {
-                    ...g.requires,
-                    skills: { ...g.requires.skills, ...fix.skills },
-                    ...(fix.quest ? { quest: fix.quest } : {}),
-                },
-            };
-        });
+    cachedGear = loadGear().filter(g => !g.staffOnly && !EXCLUDED_DEBUG_RE.test(g.debugname));
     cachedGearById = new Map(cachedGear.map(g => [g.id, g]));
     cachedGearBySlot = new Map<string, Gear[]>();
     for (const g of cachedGear) {
@@ -130,8 +75,8 @@ export function gearIdByName(name: string | number): number | undefined {
 
 export function shopCatalog(): ReadonlyMap<number, readonly ShopSource[]> {
     if (cachedShopsById) return cachedShopsById;
-    const items = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string; cost?: number }[];
-    const shops = JSON.parse(readFileSync(resolve(ROOT, 'knowledge', 'shops.json'), 'utf8')) as Shop[];
+    const items = loadItems();
+    const shops = loadShops();
     const byDebug = new Map(items.map(i => [i.debugname, i]));
     const out = new Map<number, ShopSource[]>();
     for (const shop of shops) {

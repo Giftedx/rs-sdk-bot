@@ -193,9 +193,10 @@ export function spawnSyncTimed<
     return first;
 }
 
-const pidAlive = (pid: number): boolean => {
+export const pidAlive = (pid: number): boolean => {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
     try { process.kill(pid, 0); return true; }
-    catch (e) { return (e as NodeJS.ErrnoException)?.code !== 'ESRCH'; }
+    catch (e) { return (e as NodeJS.ErrnoException)?.code === 'EPERM'; }
 };
 
 // The command line of a live process, or null. Used to check that a saved PID is still our process:

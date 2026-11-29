@@ -1,7 +1,7 @@
 // Smithing 1 -> 99 floor with a helper: the smither never banks or walks. Preset floor_smith_trade (smither beside
 // the Varrock west smithy anvil (3188,3426), hammer) and helper <bot>b, preset floor_smith_helper (Varrock west bank,
-// every bar of the SMITHING bands in its bank). Run: FLOOR_HELPER=floor_smith_helper bun scripts/measure/floor-run.ts
-// scripts/measure/floor-smith-trade.ts floor_smith_trade 3
+// every bar of the SMITHING bands in its bank). Run: FLOOR_HELPER=floor_smith_helper bun tools/measure/floor-run.ts
+// tools/measure/floor-smith-trade.ts floor_smith_trade 3
 // Per load: both players send "Trade with" (opplayer4) every tick until the trade opens (trade.rs2: the second
 // request opens it; a busy partner, delayed or in a modal, refuses it), the helper offers All of each bar and
 // accepts, the smither accepts both screens, then uses a bar on the anvil and picks Make 5/10.

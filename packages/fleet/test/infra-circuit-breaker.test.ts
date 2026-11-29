@@ -121,7 +121,7 @@ describe('InfraCircuitBreaker', () => {
     test('two processes on one state file see and keep each other\'s buckets', () => {
         const stateFile = join(scratch(), 'live', 'infra-circuit-breaker.json');
         const now = 50_000;
-        const opts = { stateFile, now: () => now, random: () => 0.5, jitterRatio: 0 };
+        const opts = { stateFile, threshold: 1, now: () => now, random: () => 0.5, jitterRatio: 0 };
         const swarm = new InfraCircuitBreaker(opts);
         const agent = new InfraCircuitBreaker(opts);
 
@@ -142,6 +142,7 @@ describe('InfraCircuitBreaker', () => {
         let now = 10_000;
         const breaker = new InfraCircuitBreaker({
             baseMs: 1_000,
+            threshold: 1,
             jitterRatio: 0,
             now: () => now,
             random: () => 0.5,
@@ -182,11 +183,45 @@ describe('InfraCircuitBreaker', () => {
 
         now += 2_000;
         expect(recordAgentInfraResult(breaker, 'fatal: unable to access https://github.com/org/r: Could not resolve host', 128)).toBe(true);
+        expect(breaker.canProceed('remote_git_claim').allowed).toBe(true);
+        expect(recordAgentInfraResult(breaker, 'fatal: unable to access https://github.com/org/r: Could not resolve host', 128)).toBe(true);
+        expect(recordAgentInfraResult(breaker, 'fatal: unable to access https://github.com/org/r: Could not resolve host', 128)).toBe(true);
         expect(breaker.canProceed('remote_git_claim').allowed).toBe(false);
 
         now += 2_000;
         expect(recordAgentInfraResult(breaker, 'RESULT ok fleet-sync clean', 0)).toBe(false);
         expect(breaker.canProceed('remote_git_claim').allowed).toBe(true);
+    });
+
+    test('remote_git_claim defaults to threshold >= 3 with sliding window and caps initial backoff at 15s', () => {
+        let now = 1_000_000;
+        const breaker = new InfraCircuitBreaker({
+            baseMs: 30_000,
+            maxMs: 120_000,
+            jitterRatio: 0,
+            now: () => now,
+            random: () => 0.5,
+        });
+
+        // Two transient git faults inside window do not trip remote_git_claim.
+        expect(breaker.recordFailure('fleet swarm claim authority timed out').tripped).toBe(false);
+        now += 10_000;
+        expect(breaker.recordFailure('fleet swarm claim authority timed out').tripped).toBe(false);
+        expect(breaker.canProceed('remote_git_claim').allowed).toBe(true);
+
+        // Sliding window expiry resets consecutive count so isolated faults never accumulate into a trip.
+        now += 130_000;
+        expect(breaker.recordFailure('fleet swarm claim authority timed out').consecutiveFailures).toBe(1);
+        expect(breaker.canProceed('remote_git_claim').allowed).toBe(true);
+
+        // Three faults within the window trip with initial backoff capped at 15_000ms.
+        now += 5_000;
+        expect(breaker.recordFailure('fleet swarm claim authority timed out').tripped).toBe(false);
+        now += 5_000;
+        const f3 = breaker.recordFailure('fleet swarm claim authority timed out');
+        expect(f3.tripped).toBe(true);
+        expect(f3.backoffMs).toBe(15_000);
+        expect(breaker.canProceed('remote_git_claim').allowed).toBe(false);
     });
 
     test('persist retries transient Windows EPERM renames and cleans up .tmp on permanent failure', () => {

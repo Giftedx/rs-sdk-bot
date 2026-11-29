@@ -1,6 +1,7 @@
 // Unified fletching worker combining fletch-shafts, fletch-arrows, and fletch-worker.
 // Usage: [MODE: arrows | headless | steel | shafts | bows] [TIP_TYPE: rune | adamant | mithril | steel]
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
 import { accountOf, getWorld, openBot, finish, countItems, settle } from '../../../core/src/bot';
 import { longbowIds } from '../../../core/src/content-facts';
@@ -952,7 +953,7 @@ export function nativeArrowDetail(r: Awaited<ReturnType<typeof runNativeArrows>>
     const json = JSON.stringify(r);
     if (r.ok) return json;
     if (r.stop === 'input-insufficient' && r.made === 0 && r.actions === 0) {
-        return `native arrows missing owned inputs: MAX_MAKE ${o.maximum} needs ${r.profile.tipName} above ${o.tipReserve} (bank ${r.tipBank}) and Headless arrow above ${o.headlessReserve} (bank ${r.headlessBank}); ` + json;
+        return `native arrows missing owned inputs: MAX_MAKE ${o.maximum} needs ${r.profile.tipName} >= ${o.tipReserve + 15} (reserve ${o.tipReserve} + 15, bank ${r.tipBank}) and Headless arrow >= ${o.headlessReserve + 15} (reserve ${o.headlessReserve} + 15, bank ${r.headlessBank}); ` + json;
     }
     return `native arrows incomplete: stop=${r.stop} made=${r.made}/${o.maximum} failure=${r.failure}; ` + json;
 }
@@ -2015,7 +2016,7 @@ export async function runFletchWorkerCli(
 ) {
     if (!/^[A-Za-z0-9_ -]{1,12}$/.test(actor ?? '')) throw Error('invalid fletching account');
     const root = REPO_ROOT;
-    const stopped = () => existsSync(join(root, `.practice/stop-${actor}`));
+    const stopped = () => isStopFilePresent(actor);
     const flag = restArgs[0];
     if (flag === '--wood-job' || flag === '--drop-product') {
         let signalled = false;

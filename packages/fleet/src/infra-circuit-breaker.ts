@@ -20,13 +20,20 @@ export interface InfraCircuitSnapshot {
     faults: Record<InfraFaultKind, InfraBreakerBucket>;
 }
 
+export const DEFAULT_REMOTE_GIT_CLAIM_THRESHOLD = 3;
+export const DEFAULT_REMOTE_GIT_CLAIM_WINDOW_MS = 120_000;
+export const DEFAULT_REMOTE_GIT_CLAIM_INITIAL_BACKOFF_CAP_MS = 15_000;
+
 export interface InfraCircuitBreakerOptions {
     baseMs?: number;
     maxMs?: number;
     factor?: number;
     jitterRatio?: number;
     threshold?: number;
+    remoteGitClaimWindowMs?: number;
+    remoteGitClaimInitialBackoffCapMs?: number;
     stateFile?: string;
+    initialSnapshot?: InfraCircuitSnapshot;
     now?: () => number;
     random?: () => number;
     rename?: (from: string, to: string) => void;
@@ -114,6 +121,9 @@ export class InfraCircuitBreaker {
     private readonly factor: number;
     private readonly jitterRatio: number;
     private readonly threshold: number;
+    private readonly explicitThreshold: boolean;
+    private readonly remoteGitClaimWindowMs: number;
+    private readonly remoteGitClaimInitialBackoffCapMs: number;
     private readonly stateFile?: string;
     private readonly now: () => number;
     private readonly random: () => number;
@@ -128,12 +138,33 @@ export class InfraCircuitBreaker {
         this.maxMs = Math.max(this.baseMs, opts.maxMs ?? 15 * 60_000);
         this.factor = Math.max(1.5, opts.factor ?? 2);
         this.jitterRatio = Math.min(0.5, Math.max(0, opts.jitterRatio ?? 0.2));
+        this.explicitThreshold = opts.threshold !== undefined;
         this.threshold = Math.max(1, Math.trunc(opts.threshold ?? 1));
+        this.remoteGitClaimWindowMs = Math.max(1_000, Math.trunc(opts.remoteGitClaimWindowMs ?? DEFAULT_REMOTE_GIT_CLAIM_WINDOW_MS));
+        this.remoteGitClaimInitialBackoffCapMs = Math.max(
+            100,
+            Math.trunc(opts.remoteGitClaimInitialBackoffCapMs ?? DEFAULT_REMOTE_GIT_CLAIM_INITIAL_BACKOFF_CAP_MS),
+        );
         this.stateFile = opts.stateFile;
         this.now = opts.now ?? Date.now;
         this.random = opts.random ?? Math.random;
         this.rename = opts.rename;
-        this.state = this.load();
+        this.state = opts.initialSnapshot
+            ? {
+                  schema: 'infra-circuit-breaker/1',
+                  updatedAt: opts.initialSnapshot.updatedAt,
+                  faults: {
+                      remote_git_claim: { ...opts.initialSnapshot.faults.remote_git_claim },
+                      proxy: { ...opts.initialSnapshot.faults.proxy },
+                      server_drain: { ...opts.initialSnapshot.faults.server_drain },
+                  },
+              }
+            : this.load();
+    }
+
+    private thresholdFor(kind: InfraFaultKind): number {
+        if (this.explicitThreshold) return this.threshold;
+        return kind === 'remote_git_claim' ? DEFAULT_REMOTE_GIT_CLAIM_THRESHOLD : this.threshold;
     }
 
     private emptyState(): InfraCircuitSnapshot {
@@ -201,12 +232,17 @@ export class InfraCircuitBreaker {
         }
     }
 
-    private computeBackoffMs(consecutiveFailures: number): number {
-        const exponent = Math.max(0, consecutiveFailures - this.threshold);
+    private computeBackoffMs(consecutiveFailures: number, kind: InfraFaultKind): number {
+        const thresh = this.thresholdFor(kind);
+        const exponent = Math.max(0, consecutiveFailures - thresh);
         const raw = Math.min(this.maxMs, this.baseMs * Math.pow(this.factor, exponent));
         const r = Math.min(1, Math.max(0, this.random()));
         const jitter = 1 + (r * 2 - 1) * this.jitterRatio;
-        return Math.min(this.maxMs, Math.max(this.baseMs, Math.round(raw * jitter)));
+        let ms = Math.min(this.maxMs, Math.max(this.baseMs, Math.round(raw * jitter)));
+        if (kind === 'remote_git_claim' && consecutiveFailures === thresh) {
+            ms = Math.min(ms, this.remoteGitClaimInitialBackoffCapMs);
+        }
+        return ms;
     }
 
     recordFailure(errorOrMessage: unknown, kindOverride?: InfraFaultKind): InfraFailureOutcome {
@@ -217,11 +253,20 @@ export class InfraCircuitBreaker {
         this.refresh();
         const at = this.now();
         const bucket = this.state.faults[kind];
+        if (
+            kind === 'remote_git_claim'
+            && bucket.lastFailureAt > 0
+            && at - bucket.lastFailureAt > this.remoteGitClaimWindowMs
+            && at >= bucket.openUntil
+        ) {
+            bucket.consecutiveFailures = 0;
+        }
+        const thresh = this.thresholdFor(kind);
         bucket.consecutiveFailures += 1;
         bucket.lastFailureAt = at;
         bucket.lastError = sanitizeErrorText(errorOrMessage);
-        const tripped = bucket.consecutiveFailures >= this.threshold;
-        const backoffMs = tripped ? this.computeBackoffMs(bucket.consecutiveFailures) : 0;
+        const tripped = bucket.consecutiveFailures >= thresh;
+        const backoffMs = tripped ? this.computeBackoffMs(bucket.consecutiveFailures, kind) : 0;
         bucket.lastBackoffMs = backoffMs;
         bucket.openUntil = tripped ? at + backoffMs : 0;
         this.state.updatedAt = at;

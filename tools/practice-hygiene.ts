@@ -10,9 +10,10 @@
 // window ended more than FLEET_KEEP_DAYS ago, with its receipts (<id>.from.json, <id>.to.json), moves to
 // fleet/archive/<YYYY-MM>/{orders,receipts}. An order that is open or ended more recently stays, and so does a receipt whose
 // order is not archived. fleet-sync commits the move on the fleet-data branch: run --apply with the fleet-sync owner.
-// Usage: bun tools/practice-hygiene.ts [--root DIR] [--apply --archive-dir D:/rs-sdk-bot-archive]
+// Usage: bun tools/practice-hygiene.ts [--root DIR] [--apply --archive-dir DIR]
 //        bun tools/practice-hygiene.ts --fleet-orders [--keep-days 7] [--apply]
 //        bun tools/practice-hygiene.ts --phase0 [--root DIR] [--apply] [--json] [--grace-ms MS]
+//        bun tools/practice-hygiene.ts --prune-worktrees [--root DIR] [--apply] [--json]
 import {existsSync,lstatSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -32,7 +33,6 @@ export {
 };
 
 export const GRACE_MS=3600_000;
-export const DEFAULT_ARCHIVE_DIR='D:/rs-sdk-bot-archive';
 const SCRATCH_DIRS=/^(recovery-permit|session-recovery|recovery-cli-[a-z]+|recovery-stop)-[A-Za-z0-9]{6}$/;
 // The first words of the stop files that the native proofs write themselves (session-recovery-proof.ts, cow-progress-order-proof.ts).
 // Any other text is an owner's or an agent's note and stays.
@@ -138,9 +138,85 @@ export function applyFleetMoves(fleetDir:string,moves:FleetMove[]){
 
 export const fleetOrdersDir=(root:string)=>join(resolveFleetDataDir(root),'fleet');
 
+export type WorktreeEntry={path:string;head:string;branch?:string;detached:boolean;locked:boolean;prunable:boolean};
+export type WorktreeDecision={path:string;branch?:string;detached:boolean;action:'remove'|'prune-missing'|'keep';reason:string};
+export type GitRunner=(args:string[])=>{status:number|null;stdout:string;stderr:string};
+
+const defaultGitRunner:GitRunner=(args)=>{
+ const r=spawnSync('git',args,{encoding:'utf8',windowsHide:true});
+ return {status:r.status,stdout:r.stdout??'',stderr:r.stderr??''};
+};
+
+export function parseWorktreeList(porcelain:string):WorktreeEntry[]{
+ const entries:WorktreeEntry[]=[];
+ let cur:WorktreeEntry|null=null;
+ const flush=()=>{if(cur){entries.push(cur);cur=null;}};
+ for(const raw of porcelain.split(/\r?\n/)){
+  const line=raw.trim();
+  if(!line){flush();continue;}
+  if(line.startsWith('worktree ')){flush();cur={path:line.slice('worktree '.length),head:'',detached:false,locked:false,prunable:false};continue;}
+  if(!cur)continue;
+  if(line.startsWith('HEAD '))cur.head=line.slice('HEAD '.length).trim();
+  else if(line.startsWith('branch '))cur.branch=line.slice('branch '.length).replace(/^refs\/heads\//,'').trim();
+  else if(line==='detached')cur.detached=true;
+  else if(line==='locked'||line.startsWith('locked '))cur.locked=true;
+  else if(line==='prunable'||line.startsWith('prunable '))cur.prunable=true;
+ }
+ flush();
+ return entries;
+}
+
+export function scanPrunableWorktrees(root:string,git:GitRunner=defaultGitRunner,targetRef='master'):WorktreeDecision[]{
+ const listed=git(['-C',root,'worktree','list','--porcelain']);
+ if(listed.status!==0)throw Error('git worktree list failed: '+listed.stderr.trim());
+ const entries=parseWorktreeList(listed.stdout),curNorm=resolve(root).toLowerCase();
+ return entries.map((e,idx)=>{
+  const norm=resolve(e.path).toLowerCase();
+  if(idx===0)return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'main'};
+  if(norm===curNorm)return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'current'};
+  if(e.locked)return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'locked'};
+  if(e.prunable||!existsSync(e.path))return {path:e.path,branch:e.branch,detached:e.detached,action:'prune-missing',reason:'missing-dir'};
+  const dirty=git(['-C',e.path,'status','--porcelain','--ignore-submodules=dirty']);
+  if(dirty.status!==0||dirty.stdout.trim()!=='')return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'dirty'};
+  if(!e.head)return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'no-head'};
+  const merged=git(['-C',root,'merge-base','--is-ancestor',e.head,targetRef]);
+  if(merged.status!==0)return {path:e.path,branch:e.branch,detached:e.detached,action:'keep',reason:'unmerged'};
+  return {path:e.path,branch:e.branch,detached:e.detached,action:'remove',reason:e.detached?'detached-merged':'merged'};
+ });
+}
+
+export function applyWorktreePrune(root:string,decisions:readonly WorktreeDecision[],git:GitRunner=defaultGitRunner):{removed:number;prunedMissing:boolean;errors:string[]}{
+ let removed=0;
+ const errors:string[]=[];
+ for(const d of decisions){
+  if(d.action!=='remove')continue;
+  const r=git(['-C',root,'worktree','remove',d.path]);
+  if(r.status===0)removed++;
+  else errors.push(`${d.path}: ${r.stderr.trim()||`exit ${r.status}`}`);
+ }
+ let prunedMissing=false;
+ if(decisions.some(d=>d.action==='prune-missing')||removed>0){
+  const p=git(['-C',root,'worktree','prune']);
+  if(p.status===0)prunedMissing=true;
+  else errors.push(`worktree prune: ${p.stderr.trim()||`exit ${p.status}`}`);
+ }
+ return {removed,prunedMissing,errors};
+}
+
 if(import.meta.main){
  const args=process.argv.slice(2),arg=(k:string)=>{const i=args.indexOf(k);return i>=0?args[i+1]:undefined;};
  const root=resolve(arg('--root')??join(import.meta.dir,'..')),apply=args.includes('--apply');
+ if(args.includes('--prune-worktrees')){
+  const decisions=scanPrunableWorktrees(root);
+  const removable=decisions.filter(d=>d.action==='remove'),missing=decisions.filter(d=>d.action==='prune-missing'),kept=decisions.filter(d=>d.action==='keep');
+  const applied=apply?applyWorktreePrune(root,decisions):null;
+  if(args.includes('--json'))console.log(JSON.stringify({root,dry:!apply,remove:removable.length,pruneMissing:missing.length,kept:kept.length,decisions,applied},null,2));
+  else{
+   console.log(JSON.stringify({root,dry:!apply,remove:removable.length,pruneMissing:missing.length,kept:kept.length,errors:applied?.errors.length??0}));
+   console.log(`RESULT ${applied?.errors.length?'fail':'ok'} practice-hygiene prune-worktrees ${apply?`removed ${applied!.removed}`:`would remove ${removable.length} (+${missing.length} missing)`}, kept ${kept.length}`);
+  }
+  process.exit(applied?.errors.length?1:0);
+ }
  if(args.includes('--phase0')){
   const graceRaw=arg('--grace-ms'),fixtureGraceMs=graceRaw!==undefined&&Number.isFinite(Number(graceRaw))?Number(graceRaw):DEFAULT_FIXTURE_GRACE_MS;
   const r=applyPhase0Hygiene(root,{dry:!apply,fixtureGraceMs});
@@ -164,7 +240,9 @@ if(import.meta.main){
  console.log(JSON.stringify({root,total:entries.length,byRule:counts(entries),graceMs:GRACE_MS}));
  if(!apply)console.log(`RESULT ok practice-hygiene would archive then delete ${entries.length} entries (dry run)`);
  else{
-  const r=archiveThenDelete(root,entries,arg('--archive-dir')??DEFAULT_ARCHIVE_DIR);
+  const archiveDir=arg('--archive-dir');
+  if(!archiveDir){console.error('practice-hygiene: --apply requires --archive-dir <path>');process.exit(2);}
+  const r=archiveThenDelete(root,entries,archiveDir);
   console.log(`RESULT ok practice-hygiene archived ${entries.length} to ${r.archive} (${r.bytes} bytes), deleted ${r.deleted}`);
  }
 }

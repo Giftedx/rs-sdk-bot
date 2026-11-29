@@ -1,6 +1,5 @@
 // Static item, loc, NPC, mining, firemaking, use, combine and kill source tables for gathering.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { wildernessLevel } from '../prayer-guard';
 
 export type Item = { id: number; count: number };
@@ -146,10 +145,10 @@ let npcSpawnsById: Map<number, Tile[]> | undefined;
 const npcSpawnIndex = (): Map<number, Tile[]> => {
     if (!npcSpawnsById) {
         npcSpawnsById = new Map();
-        const rows = JSON.parse(readFileSync(resolve(import.meta.dir, '../../../../knowledge/npcs.json'), 'utf8')) as { id: number; spawns?: Tile[] }[];
+        const rows = loadNpcs();
         for (let i = 0; i < rows.length; i++) {
             const n = rows[i]!;
-            if (!n.spawns?.length) continue;
+            if (n.id === undefined || !n.spawns?.length) continue;
             const prev = npcSpawnsById.get(n.id);
             if (prev) prev.push(...n.spawns);
             else npcSpawnsById.set(n.id, [...n.spawns]);

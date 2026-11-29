@@ -13,7 +13,7 @@ import {RECOVERY_SCRIPT,heldRecoveryOwners,launchPermittedRecovery,recoveryPermi
 import {createRecoveryDispatch} from '../../core/src/session-recovery-dispatch';
 import {recoveryDiagnosticFromLog} from '../../core/src/session-recovery';
 import {accountDir,readLogoutProof,listAttempts} from '../../core/src/session-lifecycle';
-import {launchRevision,cachedLaunchRevision} from '../../core/src/worker-release';
+import {launchRevision,cachedLaunchRevision,cachedReleaseFor} from '../../core/src/worker-release';
 import {proveSwarmRecoveryContinuation} from './swarm-recovery-chain';
 import {admitRecovery} from '../../../scripts/swarm';
 import {missionSignature} from '../../core/src/session-admission';
@@ -284,16 +284,16 @@ async function run(directory:string){
    c.record('native-actual-cli',{oldPartialUnconfirmed:!!old?.receipt&&!old.receipt.events.some(e=>e.kind==='ended')});
   }
   const bindings=await runStockAndFinalizeGuards(ctx,{world,login,sealRequest,sealAck,authTrace},offline);
-  const checks=deriveChecks(cases);
+  const checks=deriveChecks(cases),proofRevision=cachedReleaseFor(['scripts/session-check.ts',RECOVERY_SCRIPT],root);
   const proof={ok:cases.every(c=>c.ok)&&Object.values(checks).every((c:any)=>c.ok)&&source===launchRevision()&&runnerSha256===hash(runner),
-   level:'native-controller-recovery',at:Date.now(),runtimeRevision:source,runnerSha256,bindings,
+   level:'native-controller-recovery',at:Date.now(),runtimeRevision:proofRevision,runnerSha256,bindings,
    server:{host:HOST,relay:RELAY,loginPort:LOGIN_PORT,tickMs:150,takeoverWindowMs:TAKEOVER_WINDOW_MS,world:sha(JSON.stringify(worldConfig)),observer:hash(observer)},
    starting:{at:startedAt,freeGiB:startFreeGiB,fenceSha256:null},controller:{pid:process.pid,marker:CONTROLLER_MARKER,argv:process.argv.slice(1)},
    scope:'Private native practice world only. Session cleanup is not game production, does not repair an account end and does not qualify any gameplay script. No live login.',
    capability,cases,checks};
   const proofPath=join(directory,'proof.json');writeFileSync(proofPath,JSON.stringify(proof,null,2));
   if(!proof.ok)throw Error('native recovery cases failed: '+cases.filter(c=>!c.ok).map(c=>c.id+':'+Object.entries(c.checks).filter(([,v])=>v!==true).map(([k])=>k).join('/')).join(', '));
-  verifyNativeRecoveryProof(proof,directory,{runtimeRevision:source,runnerSha256});
+  verifyNativeRecoveryProof(proof,directory,{runtimeRevision:proofRevision,runnerSha256});
   return {path:proofPath,sha256:hash(proofPath)};
  }catch(error){writeFileSync(join(directory,'failure.json'),JSON.stringify({at:Date.now(),reason:String(error),source,cases},null,2));throw error;}
  finally{

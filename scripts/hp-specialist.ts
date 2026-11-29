@@ -364,7 +364,7 @@ async function main(): Promise<void> {
 
         const wornGloves = s.sdk.getEquipment().find(e => e.id === 1059);
         if (wornGloves) {
-            await s.direct({ type: 'unequipItem', slot: wornGloves.slot, reason: 'SDK' });
+            await s.direct({ type: 'useEquipmentItem', slot: wornGloves.slot, optionIndex: 1, reason: 'SDK' });
             await waitUntil(s, () => s.sdk.getInventory().some(i => i.id === 1059) || stop(), { timeoutTicks: 5 });
         }
         const invGloves = s.sdk.getInventory().find(i => i.id === 1059);

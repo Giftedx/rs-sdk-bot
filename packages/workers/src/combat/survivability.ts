@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
+import { itemsByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import type { BotWorldState, GroundItem, NearbyNpc, NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -382,12 +384,7 @@ export async function runPotionCare(
                     || JSON.stringify(s.sdk.getState()?.skills.map(i => i.experience)) !== xp)
         );
     };
-    const stop = () =>
-        fatal()
-        || requestStop()
-        || existsSync('.practice/stop-all')
-        || existsSync(`.practice/stop-${s.name}`)
-        || (!!process.env.STOP_FILE && existsSync(process.env.STOP_FILE));
+    const stop = () => fatal() || requestStop() || isStopFilePresent(s.name);
     const level = (skill: string) => (skill === 'Prayer' ? s.sdk.getState()?.prayers.prayerPoints : s.sdk.getSkill(skill)?.level);
     const base = (skill: string) => (skill === 'Prayer' ? s.sdk.getState()?.prayers.prayerLevel : s.sdk.getSkill(skill)?.baseLevel);
     const cleanupReserve = 8 * Math.min(o.maximumVials, (packCounts(s)[229] ?? 0) + o.maximumDoses);
@@ -1052,19 +1049,11 @@ export interface MagicRecipe {
 }
 
 type SurvivabilityItemMeta = { id: number; debugname: string; cost?: number; tradeable?: boolean };
-let cachedItemsByDebug: Map<string, SurvivabilityItemMeta> | undefined;
-let cachedItemsById: Map<number, SurvivabilityItemMeta> | undefined;
+let cachedItemsByDebug: ReadonlyMap<string, SurvivabilityItemMeta> | undefined;
+let cachedItemsById: ReadonlyMap<number, SurvivabilityItemMeta> | undefined;
 function ensureSurvivabilityItems() {
-    if (!cachedItemsByDebug || !cachedItemsById) {
-        const rows = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/items.json'), 'utf8')) as SurvivabilityItemMeta[];
-        cachedItemsByDebug = new Map();
-        cachedItemsById = new Map();
-        for (let i = 0; i < rows.length; i++) {
-            const row = rows[i]!;
-            if (!cachedItemsByDebug.has(row.debugname)) cachedItemsByDebug.set(row.debugname, row);
-            if (!cachedItemsById.has(row.id)) cachedItemsById.set(row.id, row);
-        }
-    }
+    cachedItemsByDebug ??= itemsByDebugname();
+    cachedItemsById ??= itemsById();
 }
 
 const magicTexts = new Map<string, string>();
@@ -1435,9 +1424,7 @@ export function createCombatAlch(s: CombatSession, p: PreparedCombatAlch) {
             || !equipmentObserved(client)
             || st!.nearbyPlayers.length > 0
             || p.stop?.()
-            || existsSync('.practice/stop-all')
-            || existsSync(`.practice/stop-${s.name}`)
-            || (!!process.env.STOP_FILE && existsSync(process.env.STOP_FILE))
+            || isStopFilePresent(s.name)
         );
     };
     const afterPickup = async (item: { id: number; count: number }) => {
@@ -2612,8 +2599,7 @@ export async function runCombatBankProfile(
     const stop = () =>
         dead()
         || requestStop()
-        || existsSync(`.practice/stop-${s.name}`)
-        || existsSync('.practice/stop-all')
+        || isStopFilePresent(s.name)
         || s.tick() - start >= j.cap - j.returnTicks
         || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hp0;
     const returningStop = () => dead() || s.tick() - start >= j.cap;

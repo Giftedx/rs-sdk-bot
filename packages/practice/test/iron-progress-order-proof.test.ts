@@ -18,18 +18,32 @@ test('owned endpoints reach the stack, new fixture and finite CLI child and rest
  let calls=0,stops=0;
  const owned={logs:{engine:'',gateway:''},stop:async()=>{stops++;}};
  const stack=await startIronProofStack(p,async opts=>{
-  calls++;expect(opts).toEqual({ports:p.ports,instance:p.instance,tickMs:150,xpRate:25,readyTimeoutMs:60000});
-  for(const [k,v] of Object.entries(p.env))expect(process.env[k]).toBe(v);
+  calls++;expect(opts).toMatchObject({
+   ports:{engine:p.ports.engine,gateway:p.ports.gateway},
+   instance:p.instance,
+   tickMs:150,
+   xpRate:25,
+   readyTimeoutMs:60000,
+   gateway:false,
+   engineEnv:{
+    WEB_MANAGEMENT_PORT:p.env.WEB_MANAGEMENT_PORT,
+    NODE_PORT:p.env.NODE_PORT,
+    GE_DATABASE:p.env.GE_DATABASE,
+    BUILD_LIVE_RELOAD:'false',
+    BUILD_STARTUP:'false',
+   },
+  });
+  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
   return owned;
  });
- expect(calls).toBe(1);expect(stack).toBe(owned);await stack.stop();expect(stops).toBe(1);
+ expect(calls).toBe(1);expect(stack.logs).toEqual(owned.logs);await stack.stop();expect(stops).toBe(1);
  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
  await expect(startIronProofStack(p,async()=>{throw Error('startup refused');})).rejects.toThrow('startup refused');
  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
  const child=childConfiguration('fixture','anvil',{GATEWAY_URL:'ws://localhost:7780',WEB_MANAGEMENT_PORT:'8898',NODE_PORT:'43594'},p);
  expect(child.cmd).toEqual(['bun','scripts/aio-skiller.ts','fixture','artisan','smithing','smelt','1600','iron']);
  expect(child.env).toMatchObject({...p.env,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0',ORDER_ACTION:'smith',PRODUCT_ID:'1115',MAX_MAKE:'3',BAR_RESERVE:'334'});
- expect(child.env.GE_DATABASE).toBe(`data/market-${p.instance}.sqlite`);
+ expect(child.env.GE_DATABASE!.replace(/\\/g,'/')).toEndWith(`/.practice/sim/market/market-${p.instance}.sqlite`);
  expect(child.windowsHide).toBe(true);
  expect(()=>selectIronProofEndpoints(()=>false,()=>0)).toThrow('owned practice ports unavailable');
 });

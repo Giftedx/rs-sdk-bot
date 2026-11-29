@@ -14,6 +14,7 @@ import { liveHelperStatuses } from './supply-bill';
 import { MARKET_FILE, marketQuotes } from '../../core/src/market-cache';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import type { Rate } from '../../knowledge/src/ladders';
+import { loadItems, loadShops, loadSkillTools } from '../../knowledge/src/runtime-catalog';
 
 const root = resolve(import.meta.dir, '../../..');
 export type Rung = { id: string; skill: string; level: number; label: string; kind: string; xpPerAction: number | null; xpPerTick: number | null;
@@ -26,9 +27,9 @@ export type MethodSummary = Pick<Rung, 'id' | 'label' | 'level' | 'xpPerAction' 
 export type SkillRow = { account: string; skill: string; level: number; rankingBasis: string; best: (MethodSummary & { worker: boolean }) | null;
     blockers: Blocker[]; next: MethodSummary | null };
 
-// Measurements cover different tools, levels and resupply conditions; do not mix XP/tick with base XP/action.
-const score = (r: Rung) => (r.xpPerAction ?? 0) + r.level / 1000;
-const RANKING_BASIS = 'base XP/action + unlock level / 1000 (estimate)';
+// Rank methods by measured XP/tick when available, falling back to base XP/action + unlock level / 1000.
+const score = (r: Rung) => (r.xpPerTick !== null && r.xpPerTick > 0 ? 1_000_000 + r.xpPerTick : (r.xpPerAction ?? 0)) + r.level / 1000;
+const RANKING_BASIS = 'measured XP/tick when available, else base XP/action + unlock level / 1000';
 const rateText = (value: string) => value.length > 1000 ? value.slice(0, 1000) + '…' : value;
 function methodSummary(r: Rung): MethodSummary {
     const m = r.measuredRate;
@@ -140,12 +141,18 @@ export function shoppingList(rows: readonly SkillRow[]) {
 
 export type Prices = Record<string, { at: number; ask: number | null; bid: number | null; sell: number }>;
 export function buildUnlockBill(statuses: readonly any[], base = root, prices: Prices = {}) {
-    const items = JSON.parse(readFileSync(join(base, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string; name: string }[];
+    const items = base === root
+        ? loadItems()
+        : JSON.parse(readFileSync(join(base, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string; name: string }[];
     const idToName = new Map(items.map(i => [i.id, i.debugname]));
     const ladders = (JSON.parse(readFileSync(join(base, 'knowledge/ladders.json'), 'utf8')) as { ladders: Record<string, Rung[]> }).ladders;
     const toolsFile = join(base, 'knowledge/skill-tools.json');
-    const tools: Tool[] = existsSync(toolsFile) ? toolRecords(JSON.parse(readFileSync(toolsFile, 'utf8'))) : [];
-    const shops = JSON.parse(readFileSync(join(base, 'knowledge/shops.json'), 'utf8')) as { inv: string; stock: { item: string }[] }[];
+    const tools: Tool[] = base === root
+        ? toolRecords(loadSkillTools())
+        : existsSync(toolsFile) ? toolRecords(JSON.parse(readFileSync(toolsFile, 'utf8'))) : [];
+    const shops = base === root
+        ? loadShops()
+        : JSON.parse(readFileSync(join(base, 'knowledge/shops.json'), 'utf8')) as { inv: string; stock: { item: string }[] }[];
     const shopIndex = new Map<string, string[]>();
     // Skill-guide lists and quest-only stores are not shops a bot can buy from.
     for (const s of shops) if (!/^skill_guide|^tbwt|quest/i.test(s.inv)) for (const st of s.stock) {
@@ -216,7 +223,9 @@ export async function marketPrices(base = root, now = Date.now(), get: (url: str
     try { saved = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none yet */ }
     let shared: ReturnType<typeof marketQuotes> = {};
     try { shared = marketQuotes(JSON.parse(readFileSync(join(base, MARKET_FILE), 'utf8')), now); } catch { /* absent or partial cache */ }
-    const items = JSON.parse(readFileSync(join(base, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string }[];
+    const items = base === root
+        ? loadItems()
+        : JSON.parse(readFileSync(join(base, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string }[];
     const ladders = (JSON.parse(readFileSync(join(base, 'knowledge/ladders.json'), 'utf8')) as { ladders: Record<string, Rung[]> }).ladders;
     const names = new Set<string>();
     for (const list of Object.values(ladders)) for (const r of list) for (const i of [...r.inputs, ...r.requires]) names.add(i.debugname);

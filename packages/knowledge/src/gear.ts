@@ -100,6 +100,11 @@ export function paramDefaults(blocks: ConfigBlock[]): Map<string, number> {
     return out;
 }
 
+// Untradeable guild-only gear gated by quest completion at the guild shop rather than an opheld2 levelrequire script.
+const QUEST_ONLY_GEAR_GATES: Readonly<Record<string, Gear['requires']>> = {
+    cape_of_legends: { skills: {}, quest: 'Legends Quest', note: 'Sold only in Legends Guild shop (requires Legends Quest)' },
+};
+
 export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requirements: Map<string, Gear['requires']>, pvpSpecials: Set<string>, defaults = new Map<string, number>(), staff = new Set<string>()): Gear[] {
     const ids = invert(pack);
     const out: Gear[] = [];
@@ -123,7 +128,7 @@ export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requ
             ...(param('attackrange') !== undefined ? { attackRange: param('attackrange') } : {}),
             ...(param('levelrequire') !== undefined ? { tier: param('levelrequire') } : {}),
             ...(energy !== undefined ? { special: { energy, pvp: pvpSpecials.has(b.name) } } : {}),
-            requires: requirements.get(b.name) ?? { skills: {} },
+            requires: requirements.get(b.name) ?? QUEST_ONLY_GEAR_GATES[b.name] ?? { skills: {} },
             members: b.props.members?.[0] === 'yes',
             tradeable: b.props.tradeable?.[0] !== 'no',
             cost: Number(b.props.cost?.[0] ?? 1),

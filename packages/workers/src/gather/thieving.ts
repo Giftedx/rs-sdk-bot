@@ -14,8 +14,11 @@ import {
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionPrayer } from '../../../core/src/prayer-guard';
+import { isStopFilePresent } from '../stop';
+import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { objIdByDebugName, questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -394,11 +397,8 @@ export function validatePickpocketTrip(j: PickpocketTrip) {
     ) {
         throw Error('invalid finite native pickpocket trip/food budget');
     }
-    const spawns = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/npcs.json'), 'utf8')) as {
-        id: number;
-        spawns: { x: number; z: number; level: number }[];
-    }[];
-    if (!spawns.some(n => p.npcs.includes(n.id) && n.spawns.some(s => s.level === j.site!.level && Math.max(Math.abs(s.x - j.site!.x), Math.abs(s.z - j.site!.z)) <= 8))) {
+    const spawns = loadNpcs();
+    if (!spawns.some(n => n.id !== undefined && p.npcs.includes(n.id) && (n.spawns ?? []).some(s => s.level === j.site!.level && Math.max(Math.abs(s.x - j.site!.x), Math.abs(s.z - j.site!.z)) <= 8))) {
         throw Error('pickpocket site lacks declared native profile spawn');
     }
     return { profile: p, food };
@@ -409,13 +409,7 @@ export function pocketTripStop(
     stop: () => boolean = () => false,
     exists: (p: string) => boolean = existsSync,
 ) {
-    return (
-        stop() ||
-        exists('.practice/stop-all') ||
-        exists(`.practice/stop-${actor}`) ||
-        exists('.practice/stop-microbot-pickpocket-trip') ||
-        (!!process.env.STOP_FILE && exists(process.env.STOP_FILE))
-    );
+    return stop() || isStopFilePresent(actor, ['.practice/stop-microbot-pickpocket-trip'], exists);
 }
 
 export function pocketOwnedActions(s: Session, allowed: () => boolean) {
@@ -833,7 +827,7 @@ export function stallRecipes(): StallRecipe[] {
                 }),
         );
     const locs = pack('loc.pack');
-    const objs = pack('obj.pack');
+    const objs = objPackIds();
     const npcs = pack('npc.pack');
     cachedStallRecipes = parseConfigs(readFileSync(resolve(CONTENT, 'scripts/skill_thieving/configs/stalls/stealing.dbrow'), 'utf8'), 'stealing.dbrow').map(
         b => {
@@ -2291,7 +2285,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const t0 = s.tick();
     const now = () => s.tick() - t0;
     const coins0 = coins();
-    const stopFile = `.practice/stop-${s.name}`;
+    const stopFilePresent = () => isStopFilePresent(s.name);
 
     let picks = 0;
     let noops = 0;
@@ -2548,7 +2542,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         return lastTradeOk;
     };
 
-    const stunMuxStop = () => died || stop() || now() >= TICKS || existsSync(stopFile);
+    const stunMuxStop = () => died || stop() || now() >= TICKS || stopFilePresent();
     const stepStun = async (): Promise<boolean> => {
         if (stunMuxEnabled) {
             const act = await runStunMultiplexAction(s, {
@@ -2706,7 +2700,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         };
         try {
             while (food() < STALL_FILL && 28 - inv().length > 0 && s.tick() - s0 < 400 && !died && now() < TICKS) {
-                if (existsSync(stopFile) || stop()) return;
+                if (stopFilePresent() || stop()) return;
                 const hurt = guardHit(seen, hp(), picked);
                 seen = hp();
                 picked = false;
@@ -2872,7 +2866,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         let nextMark = 1000;
         while (now() < TICKS && !died && !ended && !stop()) {
-            if (existsSync(stopFile)) end(false, 'stop file');
+            if (stopFilePresent()) end(false, 'stop file');
             if (now() >= nextMark) {
                 console.log(
                     `MILESTONE t=${now()} banked=${banked} packCoins=${coins()} bigFood=${bigFood()} food=${food()} picks=${picks} fails=${fails} eaten=${eaten}`,
@@ -3033,7 +3027,7 @@ export async function runGoldfarmStableSession(
     const t0 = s.tick();
     const now = () => s.tick() - t0;
     const coins0 = coins();
-    const stopFile = `.practice/stop-${s.name}`;
+    const stopFilePresent = () => isStopFilePresent(s.name);
 
     const eatenById: Record<number, number> = {};
     let picks = 0;
@@ -3229,7 +3223,7 @@ export async function runGoldfarmStableSession(
         await refill();
         if (!cfg.deps?.receiveHandoff) throw Error('goldfarm courier check requires deps.receiveHandoff');
         const r = await cfg.deps.receiveHandoff(s, FOOD_FROM, farmServer, () =>
-            s.bot.serveTrades({ from: re, maxTrades: 1, timeout: 45_000, until: () => !inView() || existsSync(stopFile) || stop() }),
+            s.bot.serveTrades({ from: re, maxTrades: 1, timeout: 45_000, until: () => !inView() || stopFilePresent() || stop() }),
         );
         lastProactiveTrade = s.tick();
         lastCourierCheck = s.tick();
@@ -3239,7 +3233,7 @@ export async function runGoldfarmStableSession(
     };
 
     const replenishFood = () => replenishFarmFood(refill, foodCount, quickCourierCheck);
-    const stunMuxStop = () => stoppingPicks || died || stop() || existsSync(stopFile);
+    const stunMuxStop = () => stoppingPicks || died || stop() || stopFilePresent();
     const stepStun = async (): Promise<boolean> => {
         if (stunMuxEnabled) {
             const act = await runStunMultiplexAction(s, {
@@ -3357,7 +3351,7 @@ export async function runGoldfarmStableSession(
             ok = false;
             const outcome = await farmErrorCheckpoint(
                 why,
-                () => !died && hp() > 0 && !existsSync(stopFile) && farmStartProblem(pos(), s.sdk.getSkill('Thieving')?.baseLevel ?? 0) === null,
+                () => !died && hp() > 0 && !stopFilePresent() && farmStartProblem(pos(), s.sdk.getSkill('Thieving')?.baseLevel ?? 0) === null,
                 async () => {
                     const p = pos();
                     if (p && cheb(BANK_SPOT, p) > 4) await walk(KNIGHT_SPOT, 0);
@@ -3469,7 +3463,7 @@ export async function runGoldfarmStableSession(
         let nextMark = 1000;
         let foodWaitingSince: number | undefined;
         while (now() < TICKS && !died && !stoppingPicks && !stop()) {
-            if (existsSync(stopFile)) return await finalize(false, 'stop file');
+            if (stopFilePresent()) return await finalize(false, 'stop file');
             if (now() >= nextMark) {
                 console.log(
                     `MILESTONE t=${now()} banked=${banked} packCoins=${coins()} food=${foodCount()} picks=${picks} fails=${fails} eaten=${eaten}`,
@@ -3791,7 +3785,7 @@ export async function runThievingCli(account: string, cfg: NormalizedGatherConfi
     if (cfg.method === 'blood-chest') {
         const o = bloodOptions(cfg.args[0], cfg.env);
         const s = await openBot(account).catch(e => finish([], false, `login: ${String(e)}`));
-        const stop = () => existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+        const stop = () => isStopFilePresent(account);
         try {
             const outcome = await runThievingSession(s, { ...cfg, target: { ...cfg.target, capTicks: o.cap } }, stop);
             await finish([s], outcome.ok, outcome.summary ? JSON.stringify(outcome.summary) : (outcome.detail ?? ''));
@@ -3804,7 +3798,6 @@ export async function runThievingCli(account: string, cfg: NormalizedGatherConfi
     }
 
     let stopped = false;
-    const stopFile = `.practice/stop-${account}`;
     const s = await openBot(account, {
         onStop: async () => {
             stopped = true;
@@ -3814,7 +3807,7 @@ export async function runThievingCli(account: string, cfg: NormalizedGatherConfi
     void s.ended.then(() => {
         ended = true;
     });
-    const stop = () => ended || stopped || existsSync(stopFile) || existsSync('.practice/stop-all');
+    const stop = () => ended || stopped || isStopFilePresent(account);
     try {
         const outcome = await runThievingSession(s, cfg, stop);
         await finish([s], outcome.ok, outcome.resultLine ?? outcome.detail ?? '');

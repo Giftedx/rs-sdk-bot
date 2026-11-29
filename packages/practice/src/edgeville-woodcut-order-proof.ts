@@ -90,6 +90,7 @@ async function rehearse(dir: string) {
     copyFileSync(save, beforePath);
     const before = readPracticeSave(beforePath), expected = source();
     const stack = await startIronProofStack(endpoints, opts => startStack({ ...opts, xpRate: 25 }));
+    stack.trackAccount(name);
     try {
         const log = join(dir, 'edgeville-worker.log');
         const child = Bun.spawn([process.execPath, ENTRY, name, 'gather', 'woodcutting', 'edgeville'], {

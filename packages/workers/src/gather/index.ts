@@ -8,6 +8,7 @@ import {
     type WorkerWorldView,
 } from '../contracts';
 import { watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { runGather, runGatherCli } from './dispatch';
 import { gatherEstimate, gatherPreflight, toWorkerOutcome } from './preflight';
 import { type GatherConfig, normalizeGatherConfig } from './types';
@@ -34,30 +35,30 @@ export const gatherWorker: WorkerModule<GatherConfig, WorkerAccountView, WorkerW
         const { isStopped } = watchWorkerStop(s, (cfg as { stop?: () => boolean }).stop);
         await Promise.resolve();
         if (isStopped()) {
-            return toWorkerOutcome(
+            return emitRunOutcome(toWorkerOutcome(
                 { ok: false, kind: 'aborted', detail: 'stop or session end requested', delta: { elapsedTicks: 0 } },
                 s.name ?? 'unknown',
                 norm,
                 0,
                 { stopped: true },
-            );
+            ));
         }
         try {
             const outcome = await runGather(s, norm, isStopped);
             const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
-            return toWorkerOutcome(outcome, s.name ?? 'unknown', norm, ticksElapsed, { stopped: isStopped() });
+            return emitRunOutcome(toWorkerOutcome(outcome, s.name ?? 'unknown', norm, ticksElapsed, { stopped: isStopped() }));
         } catch (error) {
             await Promise.resolve();
             const detail = String(error);
             const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
             const stopped = isStopped();
-            return toWorkerOutcome(
+            return emitRunOutcome(toWorkerOutcome(
                 { ok: false, kind: stopped ? 'aborted' : 'failed', detail, delta: { elapsedTicks: ticksElapsed } },
                 s.name ?? 'unknown',
                 norm,
                 ticksElapsed,
                 { stopped },
-            );
+            ));
         }
     },
 };

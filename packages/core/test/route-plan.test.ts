@@ -192,3 +192,52 @@ test('planTripOffThread enforces hard client wall-clock timeout even while /plan
         expect(code).toBe(0);
     } finally { clearTimeout(deadline); }
 });
+
+test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and no_route statuses', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        let mode = 'no_route';
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: async () => {
+                if (mode === 'slow') await Bun.sleep(150);
+                if (mode === 'bad_json') return new Response('not-json', { status: 500 });
+                if (mode === 'budget') return Response.json({ plan: null, reason: 'budget' });
+                return Response.json({ plan: null, reason: 'no_route' });
+            },
+        });
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev',
+            routeServiceRevAsync: async () => 'rev',
+            readServiceInfo: () => ({ pid: process.pid, port: server.port, rev: 'rev', dataKey: 'k', workers: 1, started: 0 }),
+            usableService: i => i,
+            pidAlive: () => true,
+            launchService: () => {},
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
+        process.env.ROUTE_SERVICE = '1';
+        process.env.RS_HOST_POOL = '1';
+        const { planTripOffThreadOutcome } = await import('./packages/core/src/route-plan');
+        const from = { x: 1, z: 1, level: 0 }, to = { x: 9, z: 9, level: 0 };
+
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: null, status: 'no_route' });
+        mode = 'budget';
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: null, status: 'budget' });
+        mode = 'slow';
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 40 }), { plan: null, status: 'timeout' });
+        mode = 'bad_json';
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 1000 }), { plan: null, status: 'unavailable' });
+        server.stop(true);
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).toContain('ROUTE_SERVICE_POOL_NO_LOCAL_WASM');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
+});

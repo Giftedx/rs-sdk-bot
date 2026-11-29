@@ -1,13 +1,13 @@
 // Live supply costs per hiscore board.
 //
 // Fetch mode (read-only HTTP GETs, at most 2 requests per second):
-//   bun scripts/market-snapshot.ts [--out research/market-YYYY-MM-DD.json]
+//   bun tools/market-snapshot.ts [--out research/market-YYYY-MM-DD.json]
 // It reads item ids from the rev 289 content (pack/obj.pack), the fixed shops (*.inv) and the ground spawns
 // (maps/*.jm2) for every candidate supply item, then GETs /api/market/items/<id> and its 30-day history, the
 // active-item lists, and the Bank and Equipment hiscore leaders. It writes one JSON file.
 //
 // Cost mode (offline, reads the JSON):
-//   bun scripts/market-snapshot.ts --costs [research/market-YYYY-MM-DD.json]
+//   bun tools/market-snapshot.ts --costs [research/market-YYYY-MM-DD.json]
 // It prints, per board and method, the items needed from level 1 to 99 (packages/planner/src/curve.ts) and the
 // coins at the GE ask, as Markdown.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';

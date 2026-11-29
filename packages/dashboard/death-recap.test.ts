@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
-import { recapFromLines } from './death-recap';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { deathRecap, recapFromLines } from './death-recap';
 
 const line = (row: unknown) => JSON.stringify(row);
 const player = (t: number, hp: number, isDead = false) => ({ name: 'Alpha', hp, maxHp: 10, worldX: 3100, worldZ: 3700, level: 0, isDead });
@@ -42,4 +46,23 @@ test('a record with no death has no recap, and of two deaths the recap is of the
     ])!;
     expect(two.tick).toBe(9);
     expect(two.kept).toBeNull();
+});
+
+test('async deathRecap returns a root-relative path instead of leaking absolute host directories', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'recap-rel-'));
+    try {
+        const scriptDir = join(dir, '.practice', 'ticks', 'pk');
+        mkdirSync(scriptDir, { recursive: true });
+        const gz = gzipSync(Buffer.from([
+            line({ k: 'meta', v: 1, account: 'alpha', script: 'scripts/pk.ts', startedAt: 1000 }),
+            line({ k: 's', t: 1, d: { player: player(1, 10) } }),
+            line({ k: 's', t: 2, d: { player: player(2, 0, true) } }),
+        ].join('\n') + '\n'));
+        writeFileSync(join(scriptDir, 'alpha-1000.ticks.ndjson.gz'), gz);
+        const r = await deathRecap(dir, 'Alpha', 4, () => 600);
+        expect(r).not.toBeNull();
+        expect(r!.file).toBe('.practice/ticks/pk/alpha-1000.ticks.ndjson.gz');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

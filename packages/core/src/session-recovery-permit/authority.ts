@@ -167,12 +167,17 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         const delivery = evidence(r.qualification?.delivery, base), proof = evidence(r.qualification?.proof, base);
         const gate = delivery.checks?.find((c: any) => c.id === 'native-session-recovery' && c.phase === 'practice');
         const entry = scriptFromRecoverySpec(spec);
-        const expectedCapabilityRevision = (options.capability ?? (() => entry ? cachedReleaseFor([entry], base) : undefined))(spec.capability);
+        const recoveryEntries = entry === 'scripts/session-check.ts' ? ['scripts/session-check.ts', RECOVERY_SCRIPT] : entry ? [entry] : undefined;
+        const expectedCapabilityRevision = (options.capability ?? (() => recoveryEntries ? cachedReleaseFor(recoveryEntries, base) : undefined))(spec.capability);
         if (delivery.ok !== true || delivery.stage !== 'delivered' || delivery.id !== spec.capability || typeof delivery.runtimeRevision !== 'string' || delivery.runtimeRevision !== expectedCapabilityRevision
             || !Number.isFinite(delivery.at) || delivery.at <= r.endedAt || delivery.at > now
             || !gate || delivery.checks.some((c: any) => c.exitCode !== 0 || c.timedOut)
             || proof.ok !== true) throw Error('recovery lacks current controller-native qualification');
-        verifyNativeRecoveryProof(proof, dirname(realpathSync(resolve(base, r.qualification.proof.path))), { runtimeRevision: r.source, runnerSha256 });
+        // Native recovery proof binds to the recovery closure (session-check + session-recovery), not unrelated worker changes;
+        // synthetic unit fixtures that stub options.source keep testing r.source matching.
+        const expectedProofRevision = options.proofRevision?.()
+            ?? (options.source ? r.source : cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], base));
+        verifyNativeRecoveryProof(proof, dirname(realpathSync(resolve(base, r.qualification.proof.path))), { runtimeRevision: expectedProofRevision, runnerSha256 });
         const logPath = realpathSync(JSON.parse(gate.detail).stdout), deliveryDir = dirname(realpathSync(resolve(base, r.qualification.delivery.path))) + sep;
         if (!logPath.startsWith(deliveryDir)) throw Error('recovery native output outside delivery');
         const markers = readFileSync(logPath, 'utf8').split(/\r?\n/).filter(l => l.startsWith('RECOVERY_NATIVE_PROOF '));

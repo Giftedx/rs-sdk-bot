@@ -1,18 +1,18 @@
 import {readFileSync,writeFileSync,copyFileSync,existsSync,readdirSync,openSync,closeSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {freemem} from 'node:os';
-import {randomUUID} from 'node:crypto';
 import {createBot} from './bots';
 import {applyPreset} from './presets';
 import {runBotName} from './prove';
-import {startStack,PROOF_TICK_MS,type StackOptions} from './stack';
+import {PROOF_TICK_MS,type startStack,type StackOptions} from './stack';
 import {canBind} from './ports';
 import {rsSdkRoot,practiceDir,deliveryLockDir} from './paths';
 import {coordinatorStateFixture} from './coordinator-state-fixture';
+import {createIsolatedProofStack,proofAccountEnv,proofEndpointsFor,selectProofEndpoints,type IsolatedProofStack,type ProofEndpoints} from './order-proof-shared';
 import {killTree} from '../../core/src/proc';
 import {resolveBotEnvPath,simBotsDir} from '../../core/src/practice-paths';
-import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {workerSourceRevision} from '../../core/src/worker-release';
+import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 
 // Promoted from .practice/ammo-assembly/installed-native.ts. Exercise the actual
@@ -21,33 +21,20 @@ type Save=ReturnType<typeof readPracticeSave>;
 type Run={code:number;log:string};
 const qty=(s:Save,id:number,container=95)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
 export function ammoProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
-    const values=[ports?.engine,ports?.gateway,ports?.management,ports?.tcp];
-    if(!values.every(p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535&&![8888,7780,8898,43594].includes(p))
-        ||new Set(values).size!==4||!/^ammo-[a-z0-9-]{1,25}$/.test(instance))throw Error('owned practice endpoints required');
-    const server=`127.0.0.1:${ports.engine}`,gateway=`ws://127.0.0.1:${ports.gateway}`;
-    return{ports:{...ports},instance,server,gateway,env:{AGENT_PORT:String(ports.gateway),GATEWAY_URL:`http://127.0.0.1:${ports.gateway}`,
-        WEB_MANAGEMENT_PORT:String(ports.management),NODE_PORT:String(ports.tcp),GE_DATABASE:`data/market-${instance}.sqlite`}};
+    return proofEndpointsFor('ammo',ports,instance);
 }
-type ProofEndpoints=ReturnType<typeof ammoProofEndpoints>;
 export function selectAmmoProofEndpoints(bind:typeof canBind=canBind,random:()=>number=Math.random){
-    for(let i=0;i<100;i++){
-        const engine=20000+Math.floor(random()*20000),ports={engine,gateway:engine+1,management:engine+2,tcp:engine+3};
-        if(Object.values(ports).every(bind))return ammoProofEndpoints(ports,'ammo-'+randomUUID().replaceAll('-','').slice(0,20));
-    }
-    throw Error('owned practice ports unavailable');
+    return selectProofEndpoints('ammo',bind,random);
 }
 export function ammoProofAccountEnv(text:string,p:ProofEndpoints){
-    if(!/^SERVER=localhost:8888\r?$/m.test(text)||!/^GATEWAY_URL=ws:\/\/localhost:7780\r?$/m.test(text))throw Error('new practice account required');
-    return text.replace(/^SERVER=.*$/gm,`SERVER=${p.server}`).replace(/^GATEWAY_URL=.*$/gm,`GATEWAY_URL=${p.gateway}`);
+    return proofAccountEnv(text,p);
 }
-export async function startAmmoProofStack(p:ProofEndpoints,start:(opts:StackOptions)=>ReturnType<typeof startStack>=startStack){
-    const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
-    try{Object.assign(process.env,p.env);return await start({ports:p.ports,instance:p.instance,tickMs:PROOF_TICK_MS,xpRate:25,readyTimeoutMs:60000});}
-    finally{for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+export async function startAmmoProofStack(p:ProofEndpoints,start?:(opts:StackOptions)=>ReturnType<typeof startStack>):Promise<IsolatedProofStack>{
+    return createIsolatedProofStack('ammo',{endpoints:p,tickMs:PROOF_TICK_MS,xpRate:25,start});
 }
 export function ammoChildConfiguration(args:string[],env:Record<string,string>,p:ProofEndpoints,inherited:NodeJS.ProcessEnv=process.env){
     return{cmd:['bun',...args],cwd:resolve(import.meta.dir,'../../..'),windowsHide:true,
-        env:{...inherited,...env,...p.env,PROGRESSION_CONSUMER:env.PROGRESSION_CONSUMER,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0',LOOT_WATCH:'0'}};
+        env:{...inherited,...env,...p.env,PROGRESSION_CONSUMER:env.PROGRESSION_CONSUMER,GATEWAY_URL:p.gateway,DEMO_OK:'',RANDOM_EVENTS:'0',LOOT_WATCH:'0'} as Record<string,string|undefined>};
 }
 // The shared registration CLI admits only default ports. Keep its session owner
 // and tick wait, with session-check metadata and the generated profile bound to this proof's endpoints.
@@ -130,7 +117,7 @@ async function run(directory:string){
     const endpoints=selectAmmoProofEndpoints();
     const lock=join(deliveryLockDir(),'delivery-practice.lock'),fd=openSync(lock,'wx');
     writeFileSync(fd,JSON.stringify({pid:process.pid,task:'ammo-order',directory,at:Date.now()}));
-    let stack:Awaited<ReturnType<typeof startStack>>|undefined;
+    let stack:IsolatedProofStack|undefined;
     // The handoff worker checks the coordinator state for owners of its accounts; a checkout with none (a hosted runner) gets an empty one.
     const restoreState=coordinatorStateFixture(resolve(import.meta.dir,'../../..'));
     const command=async(args:string[],env:Record<string,string>,label:string,timeoutMs=180000):Promise<Run>=>{
@@ -145,7 +132,7 @@ async function run(directory:string){
         stack=await startAmmoProofStack(endpoints);
         for(const [i,name]of names.entries()){
             if(existsSync(join(simBotsDir(),name))||existsSync(join(rsSdkRoot(),'bots',name)))throw Error('practice name already exists');
-            const account=await createBot(name);
+            const account=await createBot(name);stack.trackAccount(name);
             writeFileSync(account.envPath,ammoProofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
             paths.push(await applyPreset(name,{position:{x:i?3253:3185,z:i?3421:3436,level:0},skills:{Fletching:i?42:1,Hitpoints:i?15:16},inventory:i?[{id:315,count:1},{id:2309,count:1},{id:1349,count:1},{id:1438,count:1}]:[{id:1265,count:1},{id:2347,count:1}],bank:i?[{id:53,count:390}]:[{id:40,count:90},{id:39,count:16}],equipment:i?[{id:1277,count:1,slot:3},{id:1171,count:1,slot:5}]:[]}));
             const auth=await command(ammoRegistrationArgs(name,endpoints,account.envPath),{},'auth-'+i);
@@ -166,7 +153,7 @@ async function run(directory:string){
         const repeat=await command(args,{HANDOFF_ORDER:order,HANDOFF_ITEM_ID:'40'},'repeat');
         const headlessName=runBotName('hord',1);
         if(existsSync(join(simBotsDir(),headlessName))||existsSync(join(rsSdkRoot(),'bots',headlessName)))throw Error('practice name already exists');
-        const account=await createBot(headlessName);
+        const account=await createBot(headlessName);stack.trackAccount(headlessName);
         writeFileSync(account.envPath,ammoProofAccountEnv(readFileSync(account.envPath,'utf8'),endpoints));
         const headlessPath=await applyPreset(headlessName,{position:{x:3185,z:3436,level:0},skills:{Fletching:42,Hitpoints:69},inventory:[{id:1277,count:1},{id:1985,count:3},{id:1171,count:1}],equipment:[{id:841,count:1,slot:3},{id:884,count:58,slot:13}],bank:[{id:1511,count:15},{id:52,count:35},{id:314,count:5705},{id:53,count:300},{id:946,count:1},{id:995,count:331135},{id:1521,count:8951},{id:2353,count:95}]});
         const auth=await command(ammoRegistrationArgs(headlessName,endpoints,account.envPath),{},'headless-auth');
@@ -182,7 +169,7 @@ async function run(directory:string){
         const plannedStart=plannedNames.map(()=>({...PLANNED_ENTRY}));
         for(const [i,name]of plannedNames.entries()){
             if(existsSync(join(simBotsDir(),name))||existsSync(join(rsSdkRoot(),'bots',name)))throw Error('practice name already exists');
-            const planned=await createBot(name);
+            const planned=await createBot(name);stack.trackAccount(name);
             writeFileSync(planned.envPath,ammoProofAccountEnv(readFileSync(planned.envPath,'utf8'),endpoints));
             plannedPaths.push(await applyPreset(name,{position:plannedStart[i]!,skills:{Hitpoints:i?47:16},inventory:i?[{id:1891,count:1},{id:1891,count:1},{id:1891,count:1}]:[{id:379,count:1},{id:379,count:1},{id:231,count:1},{id:995,count:100}],bank:i?[{id:995,count:175}]:[{id:379,count:173},{id:995,count:19885}]}));
             if((await command(ammoRegistrationArgs(name,endpoints,planned.envPath),{},'planned-auth-'+i)).code!==0)throw Error('planned registration failed');

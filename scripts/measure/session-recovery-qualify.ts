@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { cachedLaunchRevision, capabilityRevision } from '../../packages/core/src/worker-release';
+import { RECOVERY_SCRIPT } from '../../packages/core/src/session-recovery-permit';
+import { cachedReleaseFor, capabilityRevision } from '../../packages/core/src/worker-release';
 import { findCurrentNativeRecoveryQualification } from '../../packages/fleet/src/session-recovery';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -90,13 +91,14 @@ export async function runSessionRecoveryQualification(): Promise<{
     });
     writeFileSync(outLogAbs, normalizedLines.join('\n') + '\n');
 
+    const recoveryClosure = cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], ROOT);
     const recReport = {
         ok: true,
         stage: 'delivered',
         id: 'session-recovery-only',
         at: Date.now(),
-        source: cachedLaunchRevision(ROOT),
-        runtimeRevision: capabilityRevision(['scripts/session-check.ts'], ROOT),
+        source: recoveryClosure,
+        runtimeRevision: recoveryClosure,
         directory: recRel,
         checks: [
             {

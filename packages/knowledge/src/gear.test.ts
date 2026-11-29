@@ -75,4 +75,5 @@ test('the built gear holds the Fremennik blade, helm and shield wear rules of ti
     expect(rule(3757)).toMatchObject({ skills: { attack: 30 }, quest: 'The Fremennik Trials', src: 'scripts/levelrequire/scripts/tier30.rs2:24' });
     expect(rule(3748)).toMatchObject({ skills: { defence: 30 }, quest: 'The Fremennik Trials', src: 'scripts/levelrequire/scripts/tier30.rs2:40' });
     expect(rule(3758)).toMatchObject({ skills: { defence: 30 }, quest: 'The Fremennik Trials', src: 'scripts/levelrequire/scripts/tier30.rs2:47' });
+    expect(rule(1052)).toMatchObject({ skills: {}, quest: 'Legends Quest' });
 });

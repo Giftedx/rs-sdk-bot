@@ -1,6 +1,6 @@
 // Deterministic specialist launch CLI: refreshes hiscores, validates a hosted rehearsal receipt against WORKER_RELEASE and 2% margin, builds exact staging JSON from live holder bank/inventory, and writes .practice/specialist-launch/<acct>.json and .go.json.
 // Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
@@ -10,7 +10,8 @@ import { getSpecialistCampaignSpec, isReservedSpecialistAccount } from '../packa
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { loadOwners } from '../packages/core/src/fleet';
 import { fresh, localFile, sha, type Binding, type SupplyRequirement } from '../packages/core/src/launch-evidence';
-import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, statusReadDirs } from '../packages/core/src/practice-paths';
+import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths, statusReadDirs } from '../packages/core/src/practice-paths';
+export { resolveSpecialistHiscoresRel };
 import { missionSignature } from '../packages/core/src/session-admission';
 import {
     evaluateSpecialist,
@@ -165,10 +166,7 @@ function bindRepoFile(root: string, relPath: string): Binding {
 }
 
 function writeJsonAtomic(filePath: string, data: unknown): void {
-    mkdirSync(dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-    renameSync(tmp, filePath);
+    writeAtomicFile(filePath, JSON.stringify(data, null, 2) + '\n', { ensureDir: true });
 }
 
 interface HiscoreLeader {
@@ -189,10 +187,11 @@ export function validateHiscoreSnapshot(
     account: string,
     now: number,
 ): ValidatedHiscore {
-    const snapshotRel = '.practice/specialist-launch/hiscores.json';
+    const snapshotRel = resolveSpecialistHiscoresRel(root);
     const snapshotAbs = join(root, snapshotRel);
     if (!existsSync(snapshotAbs)) {
-        throw Error(`missing hiscore snapshot at ${snapshotRel}`);
+        const [preferred, legacy] = specialistHiscoresRelPaths();
+        throw Error(`missing hiscore snapshot at ${preferred} (or legacy ${legacy})`);
     }
     const snapshot = JSON.parse(readFileSync(snapshotAbs, 'utf8')) as Record<string, unknown>;
     const takenAt = typeof snapshot.takenAt === 'string' ? Date.parse(snapshot.takenAt) : NaN;
@@ -1203,14 +1202,16 @@ export function runSpecialistLaunch(
     const runId = resolveRunId(root, account, parsed.runId, now);
 
     const launchDir = join(practiceRoot(root), 'specialist-launch');
+    const targetHiscoresRel = specialistHiscoresRelPaths()[0]!;
     if (!parsed.dryRun) {
         mkdirSync(launchDir, { recursive: true });
+        mkdirSync(dirname(join(root, targetHiscoresRel)), { recursive: true });
         if (!parsed.skipHiscores) {
             const scout = spawn(
                 [
                     'bun',
                     'packages/planner/src/scout-cli.ts',
-                    '--out=.practice/specialist-launch/hiscores.json',
+                    `--out=${targetHiscoresRel}`,
                     `--fresh-account=${account}`,
                 ],
                 root,

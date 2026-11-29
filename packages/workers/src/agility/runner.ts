@@ -81,12 +81,14 @@ export async function weaveWhileRunning(
             const target = inv.find(i => alchIds.includes(i.id) && i.count > 0);
             if (target) {
                 const spell = high ? 'magic:highlvl_alchemy' : 'magic:lowlvl_alchemy';
-                const delay = high ? 4 : 2;
-                await s.direct({ type: 'spellOnItem', itemSlot: target.slot, spellComponent: componentId(spell), reason: 'SDK' });
-                weaveState.alchReadyAt = s.tick() + delay;
-                weaveState.needsReclick = true;
-                weaveState.alchs++;
-                return true;
+                const delay = high ? 5 : 3;
+                const sent = (await s.direct({ type: 'spellOnItem', slot: target.slot, spellComponent: componentId(spell), reason: 'SDK' })) as { success?: boolean } | null | undefined;
+                if (sent?.success) {
+                    weaveState.alchReadyAt = s.tick() + delay;
+                    weaveState.needsReclick = true;
+                    weaveState.alchs++;
+                    return true;
+                }
             }
         }
     }

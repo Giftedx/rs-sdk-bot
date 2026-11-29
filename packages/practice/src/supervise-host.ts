@@ -17,6 +17,7 @@ import {
 import { assertWorkerRelease, assertWorkerReleaseAsync, isWorkerReleaseHold } from '../../core/src/worker-release';
 import { fleetLeaseAllowsWorker } from '../../core/src/fleet-lease';
 import { hasStopFile } from '../../core/src/practice-paths';
+import { killTree } from '../../core/src/proc';
 import { workerDrain } from '../../core/src/live-update-pending';
 import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
 import { hostPoolBunEnv, poolSoftRssBytes } from '../../core/src/lean-bun-env';
@@ -45,12 +46,15 @@ export function classify(result: string | undefined, stopFile: boolean): Account
     return null;
 }
 
-// The lines of host output that the supervisor reads: the RESULT, the LEDGER and the HP_FLOOR escape line of each
-// account (the key is the kind and the account). Everything else is dropped as it arrives.
+// The lines of host output that the supervisor reads: the RESULT, the LEDGER, DEATH at=, and the HP_FLOOR escape line
+// of each account (the key is the kind and the account). Everything else is dropped as it arrives.
 const HOST_FLOOR_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?HP_FLOOR escape /;
+const HOST_DEATH_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?DEATH at=/;
 export function keptHostLine(line: string): string | null {
     const floor = line.match(HOST_FLOOR_RE);
     if (floor) return `H${floor[1]}`;
+    const death = line.match(HOST_DEATH_RE);
+    if (death) return `D${death[1]}`;
     const x = line.match(/^\[([^\]]+)\] (RESULT |LEDGER ticks=\d)/);
     return x ? `${x[2]![0]}${x[1]}` : null;
 }
@@ -60,6 +64,13 @@ export function keptHostLine(line: string): string | null {
 export function hpFloorAccounts(stdout: string): Set<string> {
     const out = new Set<string>();
     for (const l of stdout.split(/\r?\n/)) { const x = l.match(HOST_FLOOR_RE); if (x) out.add(x[1]!); }
+    return out;
+}
+
+// The accounts that reported a DEATH line in host output. A non-ok run with a death line ends as died without retry.
+export function deathAccounts(stdout: string): Set<string> {
+    const out = new Set<string>();
+    for (const l of stdout.split(/\r?\n/)) { const x = l.match(HOST_DEATH_RE); if (x) out.add(x[1]!); }
     return out;
 }
 
@@ -95,7 +106,7 @@ export async function superviseHost(accounts: string[], d: SuperviseHostDeps): P
         if (active.length === 0) return { ends, runs };
         runs++;
         const r = await d.run(active);
-        const results = lastResults(r.stdout), floors = hpFloorAccounts(r.stdout);
+        const results = lastResults(r.stdout), floors = hpFloorAccounts(r.stdout), deaths = deathAccounts(r.stdout);
         // A peer's work cannot reset this account's streak. Only its own last ledger counts, as in supervise.ts.
         const ledgers = new Map<string, string>();
         for (const line of r.stdout.split(/\r?\n/)) {
@@ -108,6 +119,7 @@ export async function superviseHost(accounts: string[], d: SuperviseHostDeps): P
             d.log?.(`SUPERVISE-HOST run ${runs} exit ${r.exitCode} ${a}: ${(res ?? '(no RESULT)').slice(0, 200)}`);
             const why = classify(res, d.stopped(a));
             if (why) { end(a, why, runs); continue; }
+            if (deaths.has(a)) { end(a, 'died', runs); continue; }
             if (floors.has(a)) { end(a, 'blocked', runs); continue; }
             const heldTries = res && isHeldClaimRefusal(res) ? (held.get(a) ?? 0) + 1 : 0;
             held.set(a, heldTries);
@@ -615,6 +627,57 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     return { launches: totalLaunches, ends };
 }
 
+export interface NonPoolHostProcess {
+    readonly pid: number;
+    readonly exitCode: number | null;
+    readonly stdout: ReadableStream<Uint8Array>;
+    readonly exited: Promise<number>;
+}
+
+export async function runNonPoolHost(
+    args: { script: string; active: readonly string[]; hostOpts: readonly string[]; env: Record<string, string | undefined> },
+    deps: {
+        stallMs?: number;
+        checkMs?: number;
+        now?: () => number;
+        newestStatus?: (accounts: readonly string[]) => number;
+        kill?: (pid: number) => Promise<void>;
+        log?: (line: string) => void;
+        spawn?: (cmd: string[], env: Record<string, string | undefined>) => NonPoolHostProcess;
+    } = {},
+): Promise<{ stdout: string; exitCode: number; stalled: boolean }> {
+    const stallMs = deps.stallMs ?? STALL_MS;
+    const checkMs = deps.checkMs ?? 30_000;
+    const now = deps.now ?? Date.now;
+    const newestStatus = deps.newestStatus ?? newestStatusWrite;
+    const kill = deps.kill ?? killTree;
+    const log = deps.log ?? (l => console.log(l));
+    const cmd = ['bun', '--smol', 'packages/core/src/host.ts', args.script, ...args.active, '--stagger-ms', '2000', ...args.hostOpts];
+    const p: NonPoolHostProcess = deps.spawn
+        ? deps.spawn(cmd, args.env)
+        : Bun.spawn(cmd, { stdout: 'pipe', stderr: 'inherit', env: args.env, windowsHide: true });
+    const startedAt = now();
+    let stalled = false;
+    const timer = stallMs > 0
+        ? setInterval(() => {
+            if (stalled || p.exitCode !== null) return;
+            const last = Math.max(startedAt, newestStatus(args.active));
+            if (now() - last >= stallMs) {
+                stalled = true;
+                log(`SUPERVISE-HOST stalled > ${Math.round(stallMs / 1000)}s; killing host pid ${p.pid}`);
+                void kill(p.pid).catch(() => {});
+            }
+        }, Math.max(10, Math.min(checkMs, stallMs)))
+        : undefined;
+    try {
+        const stdout = await keepOutput(p.stdout, keptHostLine);
+        const code = await p.exited;
+        return { stdout, exitCode: stalled ? 1 : code, stalled };
+    } finally {
+        if (timer) clearInterval(timer);
+    }
+}
+
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     let pool: PoolArgs | null = null;
@@ -631,9 +694,13 @@ if (import.meta.main) {
         run: async active => {
             // A standing owner job has no coordinator acceptance, so it runs the current source without the release pin.
             if(process.env.DEMO_OK==='1'&&process.env.STANDING!=='1')try{assertWorkerRelease();}catch(e){return {stdout:active.map(a=>`[${a}] RESULT fail ${String(e)}`).join('\n'),exitCode:1};}
-            const p = Bun.spawn(['bun', '--smol', 'packages/core/src/host.ts', script, ...active, '--stagger-ms', '2000', ...hostOptions(parsed, active)], { stdout: 'pipe', stderr: 'inherit', env: hostPoolBunEnv(process.env, active.length) ,windowsHide:true});
-            const stdout = await keepOutput(p.stdout, keptHostLine);
-            return { stdout, exitCode: await p.exited };
+            const res = await runNonPoolHost({
+                script,
+                active,
+                hostOpts: hostOptions(parsed, active),
+                env: hostPoolBunEnv(process.env, active.length),
+            });
+            return { stdout: res.stdout, exitCode: res.exitCode };
         },
         stopped: a => hostStopped(a, process.cwd()),
         pause: ms => Bun.sleep(ms),

@@ -1,8 +1,7 @@
 // Pure shared preflight evaluator for AccountPlanner and WorkerModules.
 // Evaluates tile reachability, ferry fares, wearable skill/quest gates, reserve-adjusted stock,
 // GE escrow + operating coin float math, max-level caps, cooldowns, spot capacity, and combat survivability.
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { PLAIN_FOOD } from '../../core/src/eat-guard';
 import { offMap as isEntranaTile } from '../../core/src/shop-index';
 import { carryableFood, combatAdmission, MIN_HITS_ABOVE_RETREAT, type CombatThreat } from '../../core/src/combat-admission';
@@ -17,6 +16,8 @@ import { routeFares, type Account as WorldAccount, type Tile, type World } from 
 import type { Gear, Skill } from '../../knowledge/src/gear';
 import { canWear } from '../../knowledge/src/gear-query';
 import { npcThreat } from '../../knowledge/src/npc-threat';
+import { loadGearCatalog, loadItems } from '../../knowledge/src/runtime-catalog';
+import { SHOP_GATES, type ShopGate } from '../../knowledge/src/shops';
 import { readJsonOnce } from './json-cache';
 import {
     accountOwnedItemCount,
@@ -69,7 +70,7 @@ export const ROUTE_DANGER_CARRY_MAX = 20;
 
 let stackableIds: ReadonlySet<number> | undefined;
 const isStackable = (id: number): boolean => (stackableIds ??= new Set(
-    (JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge', 'items.json'), 'utf8')) as { id: number; stackable?: boolean }[]).filter(i => i.stackable).map(i => i.id),
+    loadItems().filter(i => i.stackable).map(i => i.id),
 )).has(id);
 
 // Pack slots the account has free. The status rows (AccountState.packSlots: the slots of each base id, one for each
@@ -120,47 +121,8 @@ export interface KnowledgeQuestRow {
     readonly xp?: readonly { readonly skill: string; readonly xp: number }[];
 }
 
-export interface ShopGateRule {
-    readonly requiresQuest?: string;
-    readonly requiresSkill?: { readonly skill: string; readonly level: number };
-    readonly requiresQuestPoints?: number;
-}
-
-export const SHOP_GATES: Readonly<Record<string, ShopGateRule>> = {
-    runeplateshop: { requiresQuest: 'Dragon Slayer' },
-    dragonswordshop: { requiresQuest: 'Lost City' },
-    dragonaxeshop: { requiresQuest: "Hero's Quest" },
-    legendsguildshop: { requiresQuest: 'Legends Quest' },
-    generallegends: { requiresQuest: 'Legends Quest' },
-    viking_weapons_shop: { requiresQuest: 'The Fremennik Trials' },
-    viking_clothes_shop: { requiresQuest: 'The Fremennik Trials' },
-    regicide_general_shop: { requiresQuest: 'Regicide' },
-    regicide_general_shop_2: { requiresQuest: 'Regicide' },
-    ranging_guild_bowshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_armourshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    ranging_guild_tribalshop: { requiresSkill: { skill: 'ranged', level: 40 } },
-    magicguildshop: { requiresSkill: { skill: 'magic', level: 66 } },
-    fishingguild: { requiresSkill: { skill: 'fishing', level: 68 } },
-    magearena_staffshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    magearena_runeshop: { requiresSkill: { skill: 'magic', level: 60 } },
-    championshop: { requiresQuestPoints: 32 },
-    runiteshop: { requiresQuestPoints: 32 },
-    lathastrainingstore: { requiresQuest: 'Biohazard' },
-    mm_magic_shop: { requiresQuest: 'Monkey Madness' },
-    mm_scimitar_shop: { requiresQuest: 'Monkey Madness' },
-};
-
-const REV289_REQUIREMENT_FIXES: Readonly<Record<number, { skills?: Partial<Record<Skill, number>>; quest?: string }>> = {
-    3749: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3751: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3753: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3755: { skills: { defence: 45 }, quest: 'The Fremennik Trials' },
-    3748: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3757: { skills: { attack: 30 }, quest: 'The Fremennik Trials' },
-    3758: { skills: { defence: 30 }, quest: 'The Fremennik Trials' },
-    3122: { skills: { defence: 50, strength: 50 } },
-    1052: { quest: 'Legends Quest' },
-};
+export type ShopGateRule = ShopGate;
+export { SHOP_GATES };
 
 const QUEST_ALIASES: Readonly<Record<string, readonly string[]>> = {
     dragon: ['dragon', 'dragon slayer', 'dragonquest', 'quest_dragon'],
@@ -207,23 +169,11 @@ let cachedQuests: KnowledgeQuestRow[] | undefined;
 
 export function loadGearMap(): ReadonlyMap<number, Gear> {
     if (cachedGearById) return cachedGearById;
-    const raw = readJsonOnce<Gear[]>(resolve(REPO_ROOT, 'knowledge', 'gear.json')) ?? [];
+    const raw = loadGearCatalog();
     const map = new Map<number, Gear>();
     for (const g of raw) {
         if (g.staffOnly) continue;
-        const fix = REV289_REQUIREMENT_FIXES[g.id];
-        if (!fix) {
-            map.set(g.id, g);
-        } else {
-            map.set(g.id, {
-                ...g,
-                requires: {
-                    ...g.requires,
-                    skills: { ...g.requires.skills, ...fix.skills },
-                    ...(fix.quest ? { quest: fix.quest } : {}),
-                },
-            });
-        }
+        map.set(g.id, g);
     }
     cachedGearById = map;
     return map;
@@ -231,9 +181,8 @@ export function loadGearMap(): ReadonlyMap<number, Gear> {
 
 export function loadItemsMap(): ReadonlyMap<number, ItemMeta> {
     if (cachedItemsById) return cachedItemsById;
-    const rows = readJsonOnce<ItemMeta[]>(resolve(REPO_ROOT, 'knowledge', 'items.json')) ?? [];
     const map = new Map<number, ItemMeta>();
-    for (const r of rows) {
+    for (const r of loadItems()) {
         map.set(r.id, {
             id: r.id,
             name: r.name,
@@ -1705,7 +1654,7 @@ export function activityPreflightFromConfig(
         readonly maxConcurrentAccounts?: number;
         readonly location?: WorkerTile;
         readonly protectedAllowed?: boolean;
-        readonly inputs?: readonly { readonly itemId: number; readonly countPerUnit: number; readonly reserve?: number; readonly unlessOwned?: readonly number[] }[];
+        readonly inputs?: readonly { readonly itemId: number; readonly countPerUnit: number; readonly reserve?: number; readonly minInputSurplus?: number; readonly unlessOwned?: readonly number[] }[];
         readonly config?: Readonly<Record<string, unknown>>;
     },
     world: WorkerWorldView,
@@ -1730,7 +1679,8 @@ export function activityPreflightFromConfig(
         const mutableItems: RequiredItemSpec[] = [...requiredItems];
         for (const io of activity.inputs) {
             if (io.unlessOwned?.some(id => accountOwnedItemCount(acct, id, { includeBank: true, requireTrustedBank: true }) > 0)) continue;
-            const count = Math.max(1, Math.ceil(io.countPerUnit * clampedBatch)) + Math.max(0, io.reserve ?? 0);
+            const surplus = Math.max(Math.max(1, Math.ceil(io.countPerUnit * clampedBatch)), Math.max(0, io.minInputSurplus ?? 0));
+            const count = surplus + Math.max(0, io.reserve ?? 0);
             mutableItems.push({ itemId: io.itemId, count });
         }
         requiredItems = mutableItems;

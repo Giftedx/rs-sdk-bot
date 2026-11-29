@@ -1,4 +1,4 @@
-// Firemaking 1 -> 99 on one line from scripts/measure/fm-line-search.ts, with no banking. The firemaker starts on the
+// Firemaking 1 -> 99 on one line from tools/measure/fm-line-search.ts, with no banking. The firemaker starts on the
 // first tile with a tinderbox and the first 27 logs in the pack (logs, oak, willow, maple, 1 yew); helpers <bot>b..
 // each hold one 28-log chunk of the rest and drop it one log per tile ahead on the line. The firemaker lights each
 // ground log where it lies ([opobj4,_category_22] -> light_logs_ground). The push after a fire (firemaking.rs2
@@ -6,7 +6,7 @@
 // the last success, so a short walk should cost nothing).
 // A player drop shows to others after 100 ticks (WorldConfig.ts:115 objRevealTicks) and lasts 300
 // (drop.rs2: lootdrop_duration * 3 / 2), so helper k starts its chunk when the firemaker is LEAD logs before it.
-// Usage (through scripts/measure/fm-line-run.ts): bun scripts/measure/floor-fm-line.ts <bot> <rows> <helpers>
+// Usage (through tools/measure/fm-line-run.ts): bun tools/measure/floor-fm-line.ts <bot> <rows> <helpers>
 //   rows = "z,sx,ex;z,sx,ex;..." (each row runs west from sx to ex).
 // The clock starts at the first input; the helpers' ticks are not on the firemaker's board.
 import { openBot, finish } from '../../packages/core/src/bot';

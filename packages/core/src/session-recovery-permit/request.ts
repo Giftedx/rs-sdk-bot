@@ -44,6 +44,7 @@ export type RecoveryPermitChecks = {
     now?: () => number;
     matches?: (pid: number, marker: string) => boolean;
     source?: () => string;
+    proofRevision?: () => string;
     capability?: (capability: unknown) => string | undefined;
     nativeFixture?: boolean;
     processStarts?: ProcessStarts;

@@ -1,6 +1,6 @@
-// Runs scripts/measure/floor-fm-line.ts N times on the LOCAL practice server, one firemaker (plus its helpers) at a
+// Runs tools/measure/floor-fm-line.ts N times on the LOCAL practice server, one firemaker (plus its helpers) at a
 // time, each on fresh accounts with saves built here from the line (no entry in packages/practice/src/presets.ts).
-// Usage: RANDOM_EVENTS=0 bun scripts/measure/fm-line-run.ts "<z,sx,ex;...>" <runs>
+// Usage: RANDOM_EVENTS=0 bun tools/measure/fm-line-run.ts "<z,sx,ex;...>" <runs>
 // Firemaker: Firemaking 1 on the first tile, tinderbox + the first 27 logs. Helper k (<bot>b, c, ...): on the first
 // tile of its 28-log chunk with that chunk in the pack. Both have run on (varp 173 option_run = 1), so a turn walk
 // between rows takes half the ticks.

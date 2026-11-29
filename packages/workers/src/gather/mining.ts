@@ -1,6 +1,7 @@
 // Consolidated mining module: native at-site rocks + rotation/knife, drop mining, progressive tiers,
 // Varrock/Lumbridge ore & clay, Aubury Rune Essence, Lava Maze escorted Runite, and ground-loot pickup.
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { validateBankRouteJob } from '../../../core/src/bank-trip';
@@ -12,6 +13,7 @@ import { type LootPolicy } from '../../../core/src/loot-policy';
 import { componentId } from '../../../core/src/logout';
 import { RosterFeed } from '../../../core/src/roster-feed';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -379,7 +381,7 @@ function createMiningSessionDriver(s: Session, stop: () => boolean): MiningDropD
         mine: async l => (await s.sdk.sendInteractLoc(l.x, l.z, l.id, 1)).success,
         drop: async slot => (await s.sdk.sendDropItem(slot)).success,
         send: typeof s.direct === 'function'
-            ? async (acts: readonly { type: string; [k: string]: unknown }[]) => {
+            ? async acts => {
                   await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
               }
             : undefined,
@@ -594,8 +596,7 @@ export async function runProgressiveMining(
         const p = s.sdk.getState()?.player;
         return (
             stop() ||
-            existsSync('.practice/stop-all') ||
-            existsSync(`.practice/stop-${s.name}`) ||
+            isStopFilePresent(s.name) ||
             !p ||
             p.isDead ||
             p.lifeId !== life ||
@@ -1740,6 +1741,17 @@ export async function runEssenceGatherer(
     const essenceCount = () => inv().filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
     const freeSlots = () => 28 - inv().length;
 
+    const clientQuests = questFlags(s.client);
+    const mockQuests = (st() as { quests?: readonly { name?: string; state?: string }[] } | undefined)?.quests;
+    const rawQuests = clientQuests && clientQuests.some(q => q.state !== 'unknown')
+        ? clientQuests
+        : (mockQuests ?? clientQuests ?? []);
+    const runeMysteries = rawQuests.find(q => /rune\s*mysteries/i.test(q.name ?? ''));
+    if (runeMysteries && runeMysteries.state !== 'complete' && runeMysteries.state !== 'unknown') {
+        const msg = 'Rune Mysteries quest required: incomplete before essence mine';
+        return { ok: false, totalMined: 0, totalBanked: 0, held: essenceCount(), trips: 0, died: false, failure: msg };
+    }
+
     let ended = false;
     let died = false;
     let totalMined = 0;
@@ -2028,11 +2040,14 @@ export async function runEssenceGatherer(
         return best;
     };
     const exitMine = async () => {
+        if (!isInMine()) return;
         const first = getClosestPortal();
         const rest = EXIT_PORTALS.filter(p => p !== first).sort((a, b) => dist(a, pos() ?? a) - dist(b, pos() ?? b));
         const portals = [first, ...rest];
         for (const targetPortal of portals.slice(0, 2)) {
+            if (!isInMine()) return;
             const walked = await walk(targetPortal.x, targetPortal.z, 2);
+            if (!isInMine()) return;
             if (!walked) continue;
             let portalLoc = (st()?.nearbyLocs ?? []).find(
                 l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
@@ -2041,11 +2056,12 @@ export async function runEssenceGatherer(
                 await waitUntil(
                     s,
                     () =>
-                        !!(st()?.nearbyLocs ?? []).find(
+                        !isInMine() || !!(st()?.nearbyLocs ?? []).find(
                             l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
                         ),
                     { timeoutTicks: 15 },
                 );
+                if (!isInMine()) return;
                 portalLoc = (st()?.nearbyLocs ?? []).find(
                     l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
                 );
@@ -2058,6 +2074,7 @@ export async function runEssenceGatherer(
             if (exited && !isInMine()) return;
             if (over()) break;
         }
+        if (!isInMine()) return;
         const locs = (st()?.nearbyLocs ?? []).map(l => `${l.name}#${l.id}@${l.x},${l.z}`).join(';');
         throw new Error(`no essence progress: mine exit incomplete; nearby: ${locs}`);
     };
@@ -2531,8 +2548,9 @@ export async function runEscortedOre(
     const fixtureHolds = process.env.LAVA_ESCORT_HOLDS;
     if (fixtureHolds !== undefined) requireEscort(local && fixtureFeed && fixtureHolds === holdState(), 'Loopback hold snapshot differs');
     const stop = () =>
-        (local && fixtureHolds !== undefined ? fixtureHolds !== holdState() : holdPaths.some(p => existsSync(p))) ||
-        [...names, 'lava-maze-escorted-ore'].some(n => existsSync(resolve(ROOT, '.practice/stop-' + n)));
+        (local && fixtureHolds !== undefined
+            ? fixtureHolds !== holdState()
+            : holdPaths.some(p => existsSync(p)) || names.some(n => isStopFilePresent(n, [resolve(ROOT, '.practice/stop-lava-maze-escorted-ore')])));
     const route = readEscortRoute();
     const own = new Set(names.map(n => n.toLowerCase()));
     const sessions: Session[] = [];
@@ -3216,7 +3234,6 @@ export async function runMiningCli(account: string, cfg: NormalizedGatherConfig)
     }
 
     let requestedStop = '';
-    const stopFile = `.practice/stop-${account}`;
     const s = await openBot(account, {
         onStop: async (_session, reason) => {
             requestedStop = reason;
@@ -3226,7 +3243,7 @@ export async function runMiningCli(account: string, cfg: NormalizedGatherConfig)
     void s.ended.then(() => {
         ended = true;
     });
-    const stop = () => ended || !!requestedStop || existsSync(stopFile) || existsSync('.practice/stop-all');
+    const stop = () => ended || !!requestedStop || isStopFilePresent(account);
     try {
         const outcome = await runMiningSession(s, cfg, stop);
         await finish([s], outcome.ok, outcome.resultLine ?? outcome.detail ?? '');

@@ -227,6 +227,26 @@ export function capacityState(sw: any, freeGB: number, now: number) {
         headroomGB: free !== null && floorGB !== null && pendingReserveGB !== null ? free-floorGB-pendingReserveGB : null };
 }
 
+/** Projects the dashboard /api/state `swarm` summary from raw `swarm-state.json` data. */
+export function swarmSummaryView(sw: {
+    at: number; freeGB: number; running: number; externalRunning?: number; pendingStartup?: number;
+    pendingStarts?: number; pendingReserveGB?: number; minFreeGB?: number; maxBots: number; jobs: readonly unknown[];
+} | null | undefined) {
+    if (!sw) return null;
+    return {
+        at: sw.at,
+        freeGB: sw.freeGB,
+        running: sw.running,
+        externalRunning: sw.externalRunning ?? null,
+        pendingStartup: sw.pendingStartup ?? null,
+        pendingStarts: sw.pendingStarts ?? null,
+        pendingReserveGB: sw.pendingReserveGB ?? null,
+        minFreeGB: sw.minFreeGB ?? null,
+        maxBots: sw.maxBots,
+        jobs: sw.jobs.length,
+    };
+}
+
 export type NativeProof = { kind: 'host-stop-cleanup'; outcome: 'proved'; level: 'local-native'; label: string;
     actor: string; at: number; snapshot: string; workerOutcome: 'fail'; goalMet: false; scope: string;
     source: { hostSha256: string; workerSha256: string; harnessSha256: string; matchesCurrent: boolean } };

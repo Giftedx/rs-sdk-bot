@@ -1,10 +1,10 @@
 import { test, expect } from 'bun:test';
-import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board } from '../src/haggis';
+import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
 import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
-import { readFileSync } from 'node:fs';
+import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { supplyBill } from '../src/supply-bill';
 
 test.each([
@@ -22,9 +22,10 @@ test.each([
     ['fish', 'logs', 1511, 2511],
     ['fm-burn', 'logs', 1511, 2511],
 ] as const)('route supply identity: %s stages %s as native item %i', (activityId, item, itemId, otherId) => {
-    const catalog = JSON.parse(readFileSync(join(import.meta.dir, '../../../knowledge/items.json'), 'utf8'));
+    const catalog = loadItems();
     const activity = haggisActivities().find(a => a.id === activityId)!;
-    const demand = suppliesFor([activity], { mode: 'realistic', tricks: new Set() }).find(s => s.item === item)!;
+    const disable = activityId === 'magic' ? new Set(['pvp-relog-combat', 'charge-spam']) : undefined;
+    const demand = suppliesFor([activity], { mode: 'realistic', tricks: new Set(), ...(disable ? { disable } : {}) }).find(s => s.item === item)!;
     expect(demand).toMatchObject({ item, itemId });
     expect(demand.count).toBeGreaterThan(0);
     const otherStock = supplyBill([demand], catalog, [{ name: 'Other', bank: [{ id: otherId, count: demand.count }] }]);
@@ -195,7 +196,7 @@ test('Overall stages the started route rows and skips later goals and unchosen v
 });
 
 test('the real table loads, schedules without blocks, and covers all 24 boards', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     expect(boards).toHaveLength(24);
     const r = schedule(boards, haggisActivities(), { mode: 'realistic', tricks: new Set() });
     expect(r.blocked).toEqual([]);
@@ -211,7 +212,7 @@ test('content level gates: gold superheat after Smithing 40, herb rows after Dru
         expect(byId.get(id)!.minLevel?.herblore).toBe(3);
         expect(byId.get(id)!.requires).toContain('druid');
     }
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     for (const mode of ['floor', 'realistic'] as const) {
         const r = schedule(boards, acts, { mode, tricks: new Set(), force: { 'magic-smithing': 'superheat', 'herblore-method':'herb-drops' } });
         const at = (id: string) => r.order.find(p => p.id === id)!;
@@ -298,7 +299,7 @@ test('quest points: all points before the leader playtime is a secure win; more 
 });
 
 test('rival levers (research/rival-gap-list.md): ESTIMATE rows, no blocks on or off, no extra quest points', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     const acts = haggisActivities();
     const ids = new Set<string>();
     for (const a of acts) {
@@ -418,7 +419,7 @@ test('travel: a place on an island is reached through its port by boat', () => {
 });
 
 test('no gameplay or supply policy can exclude a route', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     const acts = haggisActivities();
     const out = acts.filter(a => a.out).map(a => a.id).sort();
     expect(out).toEqual([]);
@@ -457,14 +458,14 @@ test('every row of the real table has a known place, and the travel schedule has
         expect(a.at).toBeDefined();
         for (const p of [a.at!, a.endAt, ...(a.via ?? [])]) if (p && p !== 'anywhere' && p !== 'bank') expect(() => place(m, p)).not.toThrow();
     }
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     const r = schedule(boards, haggisActivities(), { mode: 'floor', tricks: new Set(), travel: m });
     expect(r.blocked).toEqual([]);
     expect(r.travel).toBeGreaterThan(0);
 });
 
 test('waterfall-late and def-at-ranged-spot (research/combat-measure.md section 7): each saves Overall ticks as the last lever', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     const acts = haggisActivities();
     const travel = haggisTravel();
     for (const mode of ['floor', 'realistic'] as const) {
@@ -486,7 +487,7 @@ test('waterfall-late and def-at-ranged-spot (research/combat-measure.md section 
 });
 
 test('anvil route finishes Magic and Smithing and beats Family Crest plus superheat', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-2026-10-22.json'));
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
     const run = (option: string) => schedule(boards, haggisActivities(), { mode: 'realistic', tricks: new Set(TRICKS), travel: haggisTravel(), force: { 'magic-smithing': option } });
     const anvil = run('anvil'), superheat = run('superheat');
     const at = (r: typeof anvil, id: string) => r.boards.find(b => b.id === id)!.finish;
@@ -655,4 +656,72 @@ test('schedule walks after an initial bank-at activity without start and tracks 
     expect(g1.end).toBe(45);
     expect(g2.start).toBe(45);
     expect(g2.end).toBe(55);
+});
+
+test('Overall route supplies map cleanly to rev-289 items and omit 0-tick train rows', () => {
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const acts = haggisActivities();
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel() };
+    const plan = scheduleOverall(boards, acts, options);
+    const { supplies } = overallRequirementsFor(acts, options, plan);
+    const bill = supplyBill(supplies, loadItems(), []);
+    expect(bill.filter(r => !r.ids.length)).toEqual([]);
+    // Zero-tick magic (patched to level 44 under pvp-relog-combat) must not inject 453 dragonstone amulets or high-tier enchant runes.
+    expect(supplies.some(s => s.item === 'dragonstone amulet')).toBe(false);
+    expect(supplies.some(s => s.item === 'varrock teleport')).toBe(false);
+    expect(supplies.some(s => s.item === 'chaos rune' && s.consumers.includes('vampire'))).toBe(true);
+    // Zero-tick synthetic train row is excluded from requirements when ticks === 0 and not absorbed inside a host.
+    const synthActs: Activity[] = [
+        { id: 't0', label: 'zero train', serves: ['magic'], train: { skill: 'magic', toLevel: 99, xpPerTick: { floor: 100, realistic: 100 } }, suppliesLadder: { skill: 'magic', margin: 1 }, at: 'anywhere', evidence: 'ESTIMATE', source: 'test' },
+        job('main', 'overall', 50, { at: 'anywhere' }),
+    ];
+    const synthPlan = {
+        overallFinish: 50,
+        order: [
+            { id: 't0', label: 'zero train', serves: ['magic'] as BoardId[], start: 0, ticks: 0, landsAt: 0, end: 0, deadline: 50 },
+            { id: 'main', label: 'main', serves: ['overall'] as BoardId[], start: 0, ticks: 50, landsAt: 50, end: 50, deadline: 50 },
+        ],
+        route: {},
+    };
+    expect(overallRequirementsFor(synthActs, { mode: 'realistic', tricks: new Set() }, synthPlan).supplies).toEqual([]);
+});
+
+test('insideIdx propagates guest deadlines to hosts and solo Prayer runs standalone without Woodcutting', () => {
+    const edfBoards: Board[] = [clock('woodcutting', 10_000), clock('mining', 500), clock('prayer', 100)];
+    const edfActs: Activity[] = [
+        job('wc', 'woodcutting', 80, { deadTicks: { floor: 40, realistic: 40 } }),
+        job('pry', 'prayer', 40, { inside: 'wc' }),
+        job('mine', 'mining', 40),
+    ];
+    const edfRes = schedule(edfBoards, edfActs, opts);
+    expect(edfRes.order.findIndex(p => p.id === 'wc')).toBeLessThan(edfRes.order.findIndex(p => p.id === 'mine'));
+
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const soloBoards = new Set(boards.filter(b => b.id !== 'prayer').map(b => b.id));
+    const soloPlan = schedule(boards, haggisActivities(), {
+        mode: 'realistic',
+        tricks: new Set(SCENARIOS[2]!.tricks),
+        travel: haggisTravel(),
+        disable: new Set(['pvp-relog-combat']),
+        sacrificed: soloBoards,
+    });
+    const prayerFinish = finish(soloPlan, 'prayer').finish!;
+    expect(prayerFinish).toBeLessThan(1500);
+    expect(soloPlan.order.find(p => p.id === 'prayer')!.end).toBe(prayerFinish);
+    expect(overallRequirementsFor(haggisActivities(), { mode: 'realistic', tricks: new Set(SCENARIOS[2]!.tricks), disable: new Set(['pvp-relog-combat']) }, { overallFinish: prayerFinish, order: soloPlan.order, route: soloPlan.route }).supplies.map(s => s.item)).toEqual(['dragon bones']);
+});
+
+test('craft schedules after trade-start at Castle Wars, realistic travel exceeds floor, and wilderness pockets are cached', () => {
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const acts = haggisActivities();
+    const travel = haggisTravel();
+    const floor = scheduleOverall(boards, acts, { mode: 'floor', tricks: new Set(TRICKS), travel });
+    const real = scheduleOverall(boards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel });
+    const trade = real.order.find(p => p.id === 'trade-start')!;
+    const craft = real.order.find(p => p.id === 'craft')!;
+    expect(craft.start).toBeGreaterThanOrEqual(trade.landsAt);
+    expect(craft.to).toBe('dueling-castle-wars');
+    expect(real.travel).toBeGreaterThan(floor.travel);
+    expect(place(travel, 'glider-karamja').island?.id).toBe('karamja');
+    expect(leg(travel, 'deserted-keep-lever', 'mage-arena-lever').method).toBe('path');
 });

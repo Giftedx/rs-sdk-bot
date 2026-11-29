@@ -3,10 +3,12 @@ import { resolve } from 'node:path';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { watchProductionLife } from '../../../core/src/production-life';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { listConfigFiles, parseConfigs } from '../../../knowledge/src/config';
+import { npcsByDebugname } from '../../../knowledge/src/runtime-catalog';
 import { discoverNativeClueNpcHandlers, nativeSpecialClueSearchHandlers } from './clue-handlers';
 import { REPO_ROOT } from './types';
 
@@ -81,12 +83,9 @@ export function nativeClueStepById(id: number): NativeClueStep | undefined {
 
 export function nativeClueSteps(): NativeClueStep[] {
     if (clueCache) return clueCache;
-    const objs = pack('obj.pack');
+    const objs = objPackIds();
     const npcs = pack('npc.pack');
-    const npcByDebug = new Map<string, any>();
-    for (const n of JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/npcs.json'), 'utf8')) as any[]) {
-        if (n.debugname && !npcByDebug.has(n.debugname)) npcByDebug.set(n.debugname, n);
-    }
+    const npcByDebug = npcsByDebugname();
     const out: NativeClueStep[] = [];
     const byId = new Map<number, NativeClueStep>();
     const byName = new Map<string, NativeClueStep>();

@@ -331,3 +331,7 @@ export {
 } from './runecraft';
 export * as bankArtisan from './bank-artisan';
 export { bankArtisanWorker, artisanPreflight, artisanEstimate, toArtisanWorkerOutcome, runArtisan, runArtisanCli } from './bank-artisan';
+export { UNIFIED_WORKER_IDS, resolveWorkerModule, createDefaultWorkerRegistry } from './registry';
+export * from './shared/bank-staging';
+export * from './shared/run-outcome';
+export * from './shared/specialist-common';

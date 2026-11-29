@@ -428,7 +428,7 @@ export async function runBlackDragonCli(args: readonly string[], env: Record<str
                 stopped = true;
             },
         });
-        const stop = () => stopped || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+        const stop = () => stopped || isStopFilePresent(account);
         const kills = Number(env.KILLS ?? 9);
         if (env.STAGED === '1') {
             const r = await runBlackDragonCamp(s, { cap: Number(cap ?? 6000), kills, stop });
@@ -820,7 +820,7 @@ export async function runKbdCli(args: readonly string[], env: Record<string, str
     }).catch(e => finish([], false, `login: ${String(e)}`));
     try {
         const { combatTrip } = loadTripKitMod();
-        const stop = () => stopped || existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all');
+        const stop = () => stopped || isStopFilePresent(name);
         const result =
             env.STAGED === '1'
                 ? await runKbdOne(s, { cap, stop })
@@ -1767,7 +1767,7 @@ export async function runTrawlerTripCli(args: readonly string[]) {
         const result = await runTrawlerTrip(s, {
             cap: Number(cap ?? 2200),
             collectOnly: args.includes('--collect-only'),
-            stop: () => existsSync('.practice/stop-all') || existsSync(`.practice/stop-${name}`),
+            stop: () => isStopFilePresent(name),
         });
         console.log('TRAWLER_TRIP ' + JSON.stringify(result));
         await finish([s], result.ok, JSON.stringify(result));
@@ -1811,7 +1811,7 @@ export async function runTrawlerSupportCli(args: readonly string[], env: Record<
             {
                 state: () => s.sdk.getState(),
                 tick: () => s.tick(),
-                stop: () => ended || existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all'),
+                stop: () => ended || isStopFilePresent(name),
                 object: async (x, z, id, op) => (await s.sdk.sendInteractLoc(x, z, id, op)).success,
                 item: async (slot, op) => (await s.sdk.sendUseItem(slot, op)).success,
                 wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),

@@ -25,7 +25,7 @@ const key=(s:string)=>{const name=s.trim().replace(/\s*\(noted\)$/i,'').toLowerC
 const integer=(n:unknown)=>Number.isSafeInteger(n)&&Number(n)>=0;
 
 type GearJob={account?:string;accounts?:string[];script:string;args?:readonly string[];goal?:string;role?:string;env?:Record<string,string>};
-const isGeBuyJob=(j:GearJob)=>j.script==='scripts/buy-owned-ge-item.ts'||(j.script==='scripts/aio-market.ts'&&j.args?.[0]==='ge-buy');
+const isGeBuyJob=(j:GearJob)=>j.script==='scripts/aio-market.ts'&&j.args?.[0]==='ge-buy';
 type GearReservation=GearCount&{account:string};
 function gearJobAccounts(job:GearJob):string[]{
  const names=job.accounts??(job.account?[job.account]:[]);

@@ -12,6 +12,7 @@ export const DIARY: { id: string; re: RegExp }[] = [
     { id: 'history-verb', re: /\b(?:was|were|has been|have been) (?:replaced|superseded|fixed|retired|removed|added|changed|moved|renamed|dropped|reverted|resolved|flipped|rejected|revoked)\b/i },
     { id: 'update-log', re: /\b(?:update[sd]?\s*[:(]|\*\*resolved\b|superseded\b|earlier (?:finding|version|script|run|claim|plan)|next owner|as of\b)/i },
     { id: 'attempt-story', re: /\b(?:first|second|third|another|retried|earlier|later) (?:attempt|try|tries|pass|session)\b|\b(?:this|last|that) (?:session|night|morning|week)\b|\b(?:today|yesterday|overnight|tonight)\b/i },
+    { id: 'run-log', re: /\b(?:each (?:trained|farmed|completed|ran)|(?:trained|farmed)\b[^.\n]{0,120}\bin [\d,]+(?:,\s*[\d,]+)* ticks\b|(?:two|three|four|five|\d+) such (?:ends|runs|attempts)\b|within \d+\s*s of its RESULT\b|over (?:two|three|four|five|\d+) [\d,]+-tick runs\b)/i },
 ];
 
 // Exempt spans: `code`, "quotes", link targets (...) after ], and bare file paths.

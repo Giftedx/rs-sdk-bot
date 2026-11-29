@@ -445,7 +445,7 @@ test('a side card lists its accounts whose last end was a death', () => {
 
 test('the pull keeps a rewritten committed receipt and a staged order removal, and takes the other side\'s commit', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-pull-'));
     const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
     Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
@@ -478,7 +478,7 @@ test('the pull keeps a rewritten committed receipt and a staged order removal, a
         for (const [k, v] of [['GIT_AUTHOR_NAME', saved.name], ['GIT_AUTHOR_EMAIL', saved.email], ['GIT_COMMITTER_NAME', saved.cname], ['GIT_COMMITTER_EMAIL', saved.cemail]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
         rmSync(base, { recursive: true, force: true });
     }
-});
+}, 30_000);
 
 test('a settled receipt left in an autostash entry by a failed pull comes back, and newer content wins', () => {
     // .practice/fleet-data: the pull at 22:28:26 logged 'pull: Created autostash: 35c5645fda' and failed. The settled

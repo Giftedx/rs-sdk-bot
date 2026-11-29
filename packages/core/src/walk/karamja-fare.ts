@@ -5,8 +5,7 @@
 // (2767,3122) to reach 30 coins or free a slot, falling back to dropping 1 cheapest non-quest/non-gear/non-rare item.
 // Picking 10 bananas from the free plantation trees (loc 2073..2077) and packing them into Luthas's crate (2072 at
 // 2943,3151) pays 30 coins on completion, unlocking the Musa Point -> Port Sarim ferry route.
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { gearById, itemsById } from '../walk-catalog';
 import { sharedLootTables, unitValue, type LootTables } from '../loot';
 import type { Tile } from '../world';
 import { waitTicks, waitUntil } from '../ticks';
@@ -16,9 +15,6 @@ import { sessionWalker } from './session';
 
 type Pos = { x: number; z: number; level: number };
 type InvItem = { id: number; slot: number; count?: number; name?: string };
-type ItemMeta = { id: number; name: string; debugname: string; cost: number; tradeable: boolean; stackable: boolean; src?: string; def?: string };
-
-const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
 
 export const KARAMJA_SHIP_FARE = 30;
 export const KARAMJA_BANANA_ID = 1963;
@@ -32,23 +28,6 @@ export const KARAMJA_MAX_STACKABLE_DISPENSABLE = 5;
 const BANANA_TREE_IDS = new Set([2073, 2074, 2075, 2076, 2077]);
 const PROTECTED_ITEM_NAME_RE = /\b(?:coins?|rune|talisman|tiara|key|teleport|clue|casket|lamp|ring|amulet|necklace|pickaxe|axe|hatchet|tinderbox|knife|chisel|hammer|spade|rope|net|rod|harpoon|cage|staff|wand|scimitar|sword|dagger|bow|arrow|bolt|shield|helm|plate|chain|robe|cape|boot|glove|herb|seed|gem|diamond|ruby|emerald|sapphire|dragonstone)\b/i;
 
-let itemMetaMap: Map<number, ItemMeta> | null = null;
-let gearIdSet: Set<number> | null = null;
-
-function loadItemMeta(): Map<number, ItemMeta> {
-    if (itemMetaMap) return itemMetaMap;
-    const raw = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'items.json'), 'utf8')) as ItemMeta[];
-    itemMetaMap = new Map(raw.map(i => [i.id, i]));
-    return itemMetaMap;
-}
-
-function loadGearIds(): Set<number> {
-    if (gearIdSet) return gearIdSet;
-    const raw = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'gear.json'), 'utf8')) as { id: number }[];
-    gearIdSet = new Set(raw.map(g => g.id));
-    return gearIdSet;
-}
-
 // Ranks cheap, non-quest, non-gear, non-rare dispensable items that are safe to sell at Jiminua's General Store
 // or drop (1 unit) to free a slot for Luthas's banana crate. Never returns coins, quest items, untradeables,
 // wearable gear, valuable items, or stackables above the threshold.
@@ -56,8 +35,8 @@ export function pickDispensableKaramjaItems(
     inventory: readonly InvItem[],
     opts: { allowStackable?: boolean; tables?: LootTables } = {},
 ): InvItem[] {
-    const items = loadItemMeta();
-    const gear = loadGearIds();
+    const items = itemsById();
+    const gear = gearById();
     const tables = opts.tables ?? sharedLootTables();
     const countsById = new Map<number, number>();
     for (const item of inventory) countsById.set(item.id, (countsById.get(item.id) ?? 0) + 1);

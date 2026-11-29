@@ -1,9 +1,10 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createCoalescedAtomicWriter, renameRetry, writeAtomicFile, type CoalescedAtomicWriter } from './atomic-file';
 export { renameRetry };
 import { isLocalServer } from './localserver';
 import { NAMES } from './names';
+import { baseId } from './obj-pack';
 import type { BankObservation } from './session-types';
 import { questFlags, questDefinitions, type QuestFlag } from './quest-status';
 import {guildActorFacts} from './guild-facts';
@@ -11,45 +12,13 @@ import {equipmentObserved} from './container-observation';
 import {readLogoutProof, resolveLifecycleRoot} from './session-lifecycle';
 import {observedDoorStates} from './door-policy';
 import {statusDirForServer} from './practice-paths';
-import { noteLoopPhase, startLoopWatchdog, watchStatusFile } from './loop-watchdog';
+import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
 import type { LedgerLiveSnapshot } from './ledger';
 
 // Live status for the dashboard (packages/dashboard): live bots write .practice/live/status/<name>.json
 // and practice bots write .practice/sim/status/<name>.json every few ticks.
 // Role: env BOT_ROLE, else the names list the account comes from. Goal: env BOT_GOAL, else the script file.
 // Phase: the last "MILESTONE <name>" line the script printed. The bank is kept from the last time it was open.
-
-let baseIds: Map<number, number> | undefined;
-function baseId(id: number): number {
-    if (!baseIds) {
-        baseIds = new Map();
-        const text = readFileSync(join(resolve(import.meta.dir, '../../..'), 'vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
-        const rows: [number, string][] = [];
-        const names = new Map<string, number>();
-        let pos = 0;
-        while (pos < text.length) {
-            let end = text.indexOf('\n', pos);
-            if (end < 0) end = text.length;
-            const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-            const eq = text.indexOf('=', pos);
-            if (eq > pos && eq < lineEnd) {
-                const parsedId = Number(text.slice(pos, eq));
-                if (Number.isInteger(parsedId) && parsedId >= 0) {
-                    const name = text.slice(eq + 1, lineEnd);
-                    rows.push([parsedId, name]);
-                    names.set(name, parsedId);
-                }
-            }
-            pos = end + 1;
-        }
-        for (const [rowId, name] of rows) {
-            if (!name.startsWith('cert_')) continue;
-            const resolved = names.get(name.slice(5));
-            if (resolved !== undefined && resolved !== rowId) baseIds.set(rowId, resolved);
-        }
-    }
-    return baseIds.get(id) ?? id;
-}
 
 // This is the current SDK observation, never a reconstruction from bank stock
 // or a prior session. Missing/invalid data is unknown; an explicit [] stays [].
@@ -113,12 +82,13 @@ export function noteStatusLine(name: string, line: string): void {
     const key = name.toLowerCase(), e = perBot.get(key) ?? emptyLines(true);
     e.attributed = true;
     // Hosted sessions (host.ts botSink) log here, not through console.log: the stall report names this line too.
-    noteLoopPhase(`[${name}] ${line}`);
+    noteLoopPhase(`[${name}] ${line}`, name);
     updateLines(e, line);
     perBot.set(key, e);
 }
 export function clearStatusLine(name: string): void {
     const key = name.toLowerCase(), e = perBot.get(key);
+    clearLoopBotPhase(name);
     if (e && !activeLines.has(e)) perBot.delete(key);
 }
 function captureMilestones() {
@@ -406,13 +376,32 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     // assertCompatibleWorkers) then reads an unfinished row older than 30 s as an unknown peer and refuses every other
     // login on the side. The row's `tick` still shows the stall.
     const beat = setInterval(() => write(false), statusHeartbeatMs());
+    (beat as { unref?(): void }).unref?.();
     // A main loop that blocks stops this heartbeat as well: the watchdog thread (loop-watchdog.ts) marks the row as
     // stalled and ends the process after LOOP_STALL_MS.
-    startLoopWatchdog();
+    if (!isLoopWatchdogRunning()) {
+        startLoopWatchdog(localServer ? {} : { onLag: createLiveLagSink({ server }) });
+        startedWatchdogByStatus = isLoopWatchdogRunning();
+    }
     const unwatch = watchStatusFile(file);
     activeLines.add(lines);
-    return { stop: () => { clearInterval(beat); unwatch(); write(true); off(); inputs.stop(); for (const restore of restoredBotMethods) restore(); activeLines.delete(lines); } };
+    return {
+        stop: () => {
+            clearInterval(beat);
+            unwatch();
+            write(true);
+            off();
+            inputs.stop();
+            for (const restore of restoredBotMethods) restore();
+            activeLines.delete(lines);
+            if (activeLines.size === 0 && startedWatchdogByStatus) {
+                startedWatchdogByStatus = false;
+                stopLoopWatchdog();
+            }
+        },
+    };
 }
+let startedWatchdogByStatus = false;
 export const GROUND_STATUS_MAX = 50;
 // The SDK lists the ground items of the player's own level, nearest first.
 export function groundStatus(items: unknown, level: unknown): [number, number, number, number, number][] {

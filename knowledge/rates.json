@@ -64,5 +64,60 @@
   "source": "measured",
   "evidence": "scripts/generated/thieveknights.ts (base XP read after 5 ticks), 6/6 runs at 150 ms: HP 10: 75870 / 69547 / 61117 XP; HP 50: 63225 / 59010 / 56902 XP, each in 300-303 ticks from Thieving 55 (median of the 6 rates)",
   "note": "Old value 378.65 counted the preset base XP (46534) as gained. HP 10 is not slower than HP 50 when eating lobsters at half HP."
+ },
+ {
+  "method": "agility_gnome_course",
+  "skill": "agility",
+  "level": 1,
+  "xpPerTick": 32.9,
+  "runs": 3,
+  "tickMs": 150,
+  "source": "measured",
+  "evidence": "research/agility.md Gnome Stronghold course: 3/3 runs 10 laps in 658t from level 1 (21,625 XP, scripts/measure/agility-laps.ts)",
+  "note": "no fail rolls; 65.8 ticks per lap"
+ },
+ {
+  "method": "agility_barbarian_course",
+  "skill": "agility",
+  "level": 35,
+  "xpPerTick": 52.4,
+  "runs": 3,
+  "tickMs": 150,
+  "source": "measured",
+  "evidence": "research/agility.md Barbarian Outpost course (matrix 2): 3/3 runs at level 35: 52.4 / 31.8 / 49.4 XP/tick (scripts/measure/agility-laps.ts)",
+  "note": "10 laps or 800 ticks; level 70-90 reaches 54.0 XP/tick"
+ },
+ {
+  "method": "agility_wilderness_course",
+  "skill": "agility",
+  "level": 52,
+  "xpPerTick": 196.0,
+  "runs": 40,
+  "tickMs": 150,
+  "source": "measured",
+  "evidence": "research/agility.md Wilderness V2 + 88-99: 40 runs weighted 52-99 = 196.0 XP/tick (52: 172.8, 60: 186.1, 76: 192.3, 88: 202.0)",
+  "note": "scripts/measure/agility-laps.ts V2, band-weighted"
+ },
+ {
+  "method": "combat_cow_strength",
+  "skill": "strength",
+  "level": 1,
+  "xpPerTick": 15.7,
+  "runs": 4,
+  "tickMs": 400,
+  "source": "measured",
+  "evidence": "research/combat-measure.md Live cow training: 4 live runs scripts/gather-combat.ts Dipstick cow (1,662 ticks, 26,100 Strength XP)",
+  "note": "fresh account Strength 1 -> 46 at north cow field"
+ },
+ {
+  "method": "combat_cow_hitpoints",
+  "skill": "hitpoints",
+  "level": 1,
+  "xpPerTick": 5.1,
+  "runs": 4,
+  "tickMs": 400,
+  "source": "measured",
+  "evidence": "research/combat-measure.md Live cow training: 4 live runs scripts/gather-combat.ts Dipstick cow (1,662 ticks, ~5.1 Hitpoints XP/tick)",
+  "note": "side Hitpoints XP during Strength 1 -> 46 cow training"
  }
 ]

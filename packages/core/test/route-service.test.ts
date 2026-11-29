@@ -10,7 +10,7 @@ import {
 import { serviceWanted } from '../src/route-plan';
 
 test('a slow plan answer sends spaces until the plan, and still reads as JSON', async () => {
-    const res = planResponse(Bun.sleep(70).then(() => ({ plan: { cost: 3 } })), 20);
+    const res = planResponse(Bun.sleep(160).then(() => ({ plan: { cost: 3 } })), 20);
     const text = await res.text();
     expect(text).toMatch(/^ {2,}\{/);
     expect(JSON.parse(text)).toEqual({ plan: { cost: 3 } });
@@ -834,4 +834,24 @@ test('serveRoutes /plan honors priority=low and /health reports liveInFlight, li
         s.stop('test');
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('routeServiceEnv strips FLEET_VAULT_KEY, FLEET_SEED, and token/secret/key vars while keeping non-secret runtime vars', () => {
+    const out = routeServiceEnv({
+        PATH: '/bin',
+        FLEET_VAULT_KEY: 'secret-vault-key',
+        FLEET_SEED: 'seed-phrase',
+        GITHUB_TOKEN: 'tok',
+        BOT_API_SECRET: 'sec',
+        CUSTOM_ACCESS_KEY: 'k',
+        WORKER_ENTRY: 'scripts/foo.ts',
+        TICKS: '100',
+    });
+    expect(out.FLEET_VAULT_KEY).toBeUndefined();
+    expect(out.FLEET_SEED).toBeUndefined();
+    expect(out.GITHUB_TOKEN).toBeUndefined();
+    expect(out.BOT_API_SECRET).toBeUndefined();
+    expect(out.CUSTOM_ACCESS_KEY).toBeUndefined();
+    expect(out.WORKER_ENTRY).toBe('scripts/foo.ts');
+    expect(out.TICKS).toBe('100');
 });

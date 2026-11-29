@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,utimesSync,readdir
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
-import {classify,scan,counts,archiveThenDelete,GRACE_MS,scanFleetOrders,applyFleetMoves,fleetOrdersDir} from './practice-hygiene';
+import {classify,scan,counts,archiveThenDelete,GRACE_MS,scanFleetOrders,applyFleetMoves,fleetOrdersDir,parseWorktreeList,scanPrunableWorktrees,applyWorktreePrune,type GitRunner} from './practice-hygiene';
 
 const now=1_800_000_000_000,old=now-2*GRACE_MS,named=new Set(['flrcvxkeep','trousersnake']);
 
@@ -122,4 +122,47 @@ test('fleetOrdersDir prefers .practice/live/fleet-data/fleet and falls back to l
   mkdirSync(join(root,'.practice','live','fleet-data','fleet'),{recursive:true});
   expect(fleetOrdersDir(root)).toBe(join(root,'.practice','live','fleet-data','fleet'));
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('scanPrunableWorktrees only flags clean detached/merged non-main non-current unlocked worktrees',()=>{
+ const base=mkdtempSync(join(tmpdir(),'wt-prune-'));
+ try{
+  const wtMain=join(base,'main'),wtCurrent=join(base,'cur'),wtMerged=join(base,'merged'),wtDetached=join(base,'detached'),wtDirty=join(base,'dirty'),wtUnmerged=join(base,'unmerged'),wtLocked=join(base,'locked'),wtMissing=join(base,'missing');
+  for(const d of [wtMain,wtCurrent,wtMerged,wtDetached,wtDirty,wtUnmerged,wtLocked])mkdirSync(d,{recursive:true});
+  const porcelain=[
+   `worktree ${wtMain}`,'HEAD 1111','branch refs/heads/master','',
+   `worktree ${wtCurrent}`,'HEAD 2222','branch refs/heads/feat','',
+   `worktree ${wtMerged}`,'HEAD 3333','branch refs/heads/done','',
+   `worktree ${wtDetached}`,'HEAD 4444','detached','',
+   `worktree ${wtDirty}`,'HEAD 5555','detached','',
+   `worktree ${wtUnmerged}`,'HEAD 6666','branch refs/heads/wip','',
+   `worktree ${wtLocked}`,'HEAD 7777','detached','locked','',
+   `worktree ${wtMissing}`,'HEAD 8888','detached','prunable gitdir file points to non-existent location','',
+  ].join('\n');
+  expect(parseWorktreeList(porcelain)).toHaveLength(8);
+  const removedPaths:string[]=[];let pruned=false;
+  const git:GitRunner=(args)=>{
+   if(args[2]==='worktree'&&args[3]==='list')return {status:0,stdout:porcelain,stderr:''};
+   if(args[2]==='status')return {status:0,stdout:args[1]===wtDirty?' M x.ts\n':'',stderr:''};
+   if(args[2]==='merge-base')return {status:args[4]==='6666'?1:0,stdout:'',stderr:''};
+   if(args[2]==='worktree'&&args[3]==='remove'){removedPaths.push(args[4]!);return {status:0,stdout:'',stderr:''};}
+   if(args[2]==='worktree'&&args[3]==='prune'){pruned=true;return {status:0,stdout:'',stderr:''};}
+   return {status:1,stdout:'',stderr:'unexpected'};
+  };
+  const decisions=scanPrunableWorktrees(wtCurrent,git);
+  expect(decisions.map(d=>[d.path,d.action,d.reason])).toEqual([
+   [wtMain,'keep','main'],
+   [wtCurrent,'keep','current'],
+   [wtMerged,'remove','merged'],
+   [wtDetached,'remove','detached-merged'],
+   [wtDirty,'keep','dirty'],
+   [wtUnmerged,'keep','unmerged'],
+   [wtLocked,'keep','locked'],
+   [wtMissing,'prune-missing','missing-dir'],
+  ]);
+  const res=applyWorktreePrune(wtCurrent,decisions,git);
+  expect(res).toEqual({removed:2,prunedMissing:true,errors:[]});
+  expect(removedPaths).toEqual([wtMerged,wtDetached]);
+  expect(pruned).toBe(true);
+ }finally{rmSync(base,{recursive:true,force:true});}
 });

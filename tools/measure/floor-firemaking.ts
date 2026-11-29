@@ -2,7 +2,7 @@
 // firemaking.rs2:98-116: the first attempt rolls 3 ticks later, every later roll 4 ticks after the last success or
 // failure, success = stat_random(64, 512). The push after a success (p_delay(0)) moves the player west, east, south
 // or north. Cycle: clear level-up pages, booth, withdraw logs, close, walk to a line start, then per log: tinderbox
-// on log, wait for the XP. Usage: bun scripts/measure/floor-firemaking.ts <bot> [x=3099] [z=3249] [maxLogs=0]
+// on log, wait for the XP. Usage: bun tools/measure/floor-firemaking.ts <bot> [x=3099] [z=3249] [maxLogs=0]
 import { openBot, finish } from '../../packages/core/src/bot';
 import { FIREMAKING, ladder, objId } from './floor-bands';
 import { meter, send, tick, xp, level, inv, report, band, clearDialogs, openBank, bankOpen, bankItems, withdrawN, dialogOpen, nearestLoc } from './floor-lib';

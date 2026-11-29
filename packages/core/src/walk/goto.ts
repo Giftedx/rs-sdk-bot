@@ -104,7 +104,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     const name = (s as { name?: string }).name, banker = s as unknown as Parameters<typeof import('../trip').takeItems>[0];
     if (opts.noJewelry) acct = withoutJewelry(acct);
     const hasBank = Boolean(name && typeof (banker.bot as { openBank?: unknown }).openBank === 'function');
-    const [{ bankStock, planTrip, takeItems }, routePlanMod] = await Promise.all([
+    const [{ bankStock, planTripOutcome, planTrip, takeItems }, routePlanMod] = await Promise.all([
         import('../trip'),
         world.offThread ? import('../route-plan') : Promise.resolve(null),
     ]);
@@ -124,18 +124,36 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const deadline = startedAt + budgetMs;
         why = '';
         try {
-            return routePlanMod ? await routePlanMod.planTripOffThread(from, to, a, stock, budgetMs)
-                : stock ? planTrip(world, from, to, a, stock, undefined, undefined, { deadline })
-                : (() => { const d = world.route(from, to, a, { deadline }); if (!d.ok) why = d.reason; return d.ok ? { cost: d.cost, legs: d.legs } as TripPlan : null; })();
+            if (routePlanMod) {
+                if (typeof routePlanMod.planTripOffThreadOutcome === 'function') {
+                    const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, budgetMs);
+                    if (out.status === 'ok') return out.plan;
+                    why = out.status;
+                    return null;
+                }
+                return await routePlanMod.planTripOffThread(from, to, a, stock, budgetMs);
+            }
+            if (stock) {
+                const out: { plan: TripPlan | null; reason?: string } = planTripOutcome
+                    ? planTripOutcome(world, from, to, a, stock, undefined, undefined, { deadline })
+                    : { plan: planTrip(world, from, to, a, stock, undefined, undefined, { deadline }) };
+                if (out.plan) return out.plan;
+                if (out.reason) why = out.reason;
+                return null;
+            }
+            const d = world.route(from, to, a, { deadline });
+            if (!d.ok) why = d.reason;
+            return d.ok ? { cost: d.cost, legs: d.legs } as TripPlan : null;
         } finally {
             planMsTotal += performance.now() - startedAt;
         }
     };
     let r = await plan(acct);
+    const infraFailure = why === 'unavailable' || why === 'timeout';
     // Quest varps never reach the client, so a gate that opens from a quest stage stays shut while the stage is unknown.
     // With no route, only unread journals that name such a stage (guild-facts.ts JOURNAL_STAGES) are read once per session,
     // and the trip is replanned only when a stage value changed.
-    if (!r && s.client) {
+    if (!r && !infraFailure && s.client) {
         const { refreshGuildEvidence, startedJournalQuests } = await import('../guild-observation');
         const unread = unreadJournalQuests(s.client, startedJournalQuests(s.client), acct.questStages);
         if (unread.length) {
@@ -157,7 +175,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // Pocket escapes that unlock a missing route item/fare when no route exists:
     // 1. Temple of Ikov Armadyl room / McGrubor shack without Shiny key (85): fetch key at 2628,9859.
     // 2. Karamja island with < 30 coins: earn 30 coins via Luthas's banana crate job at Musa Point.
-    if (!r && !opts.signal?.aborted && needsIkovShinyKeyExit(from, to, acct)) {
+    if (!r && why !== 'unavailable' && why !== 'timeout' && !opts.signal?.aborted && needsIkovShinyKeyExit(from, to, acct)) {
         const escaped = await leaveIkovArmadyl(s, to, acct, () => opts.signal?.aborted === true);
         if (escaped === 'picked') {
             const after = s.sdk.getState()?.player;
@@ -167,7 +185,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             r = await plan(acct);
         }
     }
-    if (!r && !opts.signal?.aborted && needsKaramjaFareEscape(from, to, acct.coins ?? 0)) {
+    if (!r && why !== 'unavailable' && why !== 'timeout' && !opts.signal?.aborted && needsKaramjaFareEscape(from, to, acct.coins ?? 0)) {
         const earned = await earnKaramjaFare(s, to, () => opts.signal?.aborted === true);
         if (earned === 'earned') {
             const after = s.sdk.getState()?.player;
@@ -182,8 +200,17 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     const planMs = Math.round(planMsTotal);
     if (r && planMs >= SLOW_PLAN_MS) console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: planMs, budgetMs, cost: r.cost, bank: !!r.bank })}`);
     if (!r) {
+        if (why === 'unavailable' || why === 'timeout') {
+            console.log(`WALK_ROUTE_INFRA ${JSON.stringify({ reason: why, from, to, ms: planMs, budgetMs })}`);
+            return {
+                ok: false,
+                reason: why === 'timeout' ? 'timeout' : 'precondition',
+                detail: why === 'timeout' ? `route-service timeout (${planMs} ms)` : 'route-service unavailable in hosted pool',
+                ticks: s.tick() - started,
+            };
+        }
         // What the failed search started from: a live "no route" names only its target otherwise.
-        console.log(`WALK_NO_ROUTE ${JSON.stringify({ from, to, ms: planMs, budgetMs, bank: !!stock, coins: acct.coins ?? 0 })}`);
+        console.log(`WALK_NO_ROUTE ${JSON.stringify({ from, to, ms: planMs, budgetMs, bank: !!stock, coins: acct.coins ?? 0, ...(why === 'budget' ? { why } : {}) })}`);
         return { ok: false, reason: 'precondition', detail: `no route${why === 'budget' ? ` (search over ${budgetMs} ms)` : ''} to ${to.x},${to.z},${to.level}`, ticks: 0 };
     }
     // Harm along the route (danger/exposure.ts): a route whose hunters would take the Hitpoints under the retreat line

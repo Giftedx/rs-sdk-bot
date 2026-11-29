@@ -58,6 +58,11 @@ const RATE_METHODS: Record<string, string> = {
     cut_dragonstone_trade_loop: 'crafting/dragonstone_cutting',
     pickpocket_guard: 'thieving/pickpocket_guard',
     pickpocket_knight: 'thieving/pickpocket_knight_of_ardougne',
+    agility_gnome_course: 'agility/course-gnome-stronghold-agility-course',
+    agility_barbarian_course: 'agility/course-barbarian-outpost-agility-course',
+    agility_wilderness_course: 'agility/course-wilderness-course',
+    combat_cow_strength: 'strength/target-cow',
+    combat_cow_hitpoints: 'hitpoints/target-cow',
 };
 
 // Skill guide rows that add rungs the skill dbtables in skills.json do not hold.

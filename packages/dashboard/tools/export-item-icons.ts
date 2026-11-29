@@ -33,9 +33,9 @@ const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(h
 const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(rows,{level:9})),chunk('IEND',Buffer.alloc(0))]);
 const out=resolve(import.meta.dir,'..'),page=out+'/index.html';
 const html=readFileSync(page,'utf8');
-const generated=`const ITEM_SPRITE_COUNT=${count};const LOCAL_ITEMS=${JSON.stringify(names)};`;
-if(!/(?:const ITEM_SPRITE_COUNT=\d+;)?const LOCAL_ITEMS=\{[^\r\n]+\};/.test(html))throw Error('Local item table not found');
+const generated=`const ITEM_SPRITE_COUNT=${count};`;
+if(!/const ITEM_SPRITE_COUNT=\d+;/.test(html))throw Error('Local item sprite count not found');
 writeFileSync(out+'/items.png',png);writeFileSync(out+'/items.json',JSON.stringify(names));
 const hash=createHash('sha256').update(png).digest('hex');
-writeFileSync(page,html.replace(/(?:const ITEM_SPRITE_COUNT=\d+;)?const LOCAL_ITEMS=\{[^\r\n]+\};/,()=>generated).replace(/\/items\.png(?:\?v=[a-f0-9]+)?/g,'/items.png?v='+hash));
+writeFileSync(page,html.replace(/const ITEM_SPRITE_COUNT=\d+;/,()=>generated).replace(/\/items\.png(?:\?v=[a-f0-9]+)?/g,'/items.png?v='+hash));
 console.log(JSON.stringify({count,names:Object.keys(names).length,width,height,bytes:png.length}));

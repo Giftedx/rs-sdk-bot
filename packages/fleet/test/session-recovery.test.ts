@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NATIVE_RECOVERY_CHECKS, RECOVERY_SCHEMA, RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
-import { cachedLaunchRevision, capabilityRevision } from '../../core/src/worker-release';
+import { cachedLaunchRevision, cachedReleaseFor } from '../../core/src/worker-release';
 import { InfraCircuitBreaker } from '../src/infra-circuit-breaker';
 import {
     END_SETTLE_MS,
@@ -19,6 +19,8 @@ import {
     readStandaloneHistory,
     recordStandaloneAttempt,
     passAhead,
+    RECOVERY_BUDGET_COOLDOWN_MS,
+    recoveryBudgetExhaustedAccounts,
     recoveryLeaseState,
     recoveryPassDir,
     refundStandaloneAttempts,
@@ -463,7 +465,7 @@ describe('fleet standalone session recovery', () => {
 
         const repo = join(import.meta.dir, '..', '..', '..');
         const source = cachedLaunchRevision(repo);
-        const capRev = capabilityRevision(['scripts/session-check.ts'], repo);
+        const capRev = cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], repo);
         const delivDir = join(root, '.practice', 'deliveries', 'rec-proof');
         mkdirSync(delivDir, { recursive: true });
         // Copy real runner file so findCurrentNativeRecoveryQualification hashes RECOVERY_SCRIPT under root
@@ -482,7 +484,7 @@ describe('fleet standalone session recovery', () => {
         writeFileSync(proofPath, JSON.stringify({
             ok: true,
             level: 'native-controller-recovery',
-            runtimeRevision: source,
+            runtimeRevision: capRev,
             runnerSha256: runnerSha,
             cases: [{ id: 'c1', ok: true, level: 'native-test', evidence: [{ path: 'ev.txt', sha256: evSha }] }],
             checks,
@@ -500,11 +502,14 @@ describe('fleet standalone session recovery', () => {
         }));
 
         // Validate findCurrentNativeRecoveryQualification positive path (matching report + proof + marker)
-        const foundQual = findCurrentNativeRecoveryQualification(root, source, endedAt, endedAt + 5_000, capRev);
+        const foundQual = findCurrentNativeRecoveryQualification(root, capRev, endedAt, endedAt + 5_000, capRev);
         expect(foundQual).not.toBeNull();
         expect(foundQual!.proof.path).toBe('.practice/deliveries/rec-proof/proof.json');
         expect(foundQual!.proof.sha256).toBe(proofSha);
-        expect(findCurrentNativeRecoveryQualification(root, source, endedAt + 2_000, endedAt + 5_000, capRev)).toBeNull();
+        expect(findCurrentNativeRecoveryQualification(root, capRev, endedAt + 2_000, endedAt + 5_000, capRev)).toBeNull();
+        // Recovery proof binds to the recovery closure, not the broader launch revision.
+        expect(capRev).not.toBe(source);
+        expect(findCurrentNativeRecoveryQualification(root, source, endedAt, endedAt + 5_000, capRev)).toBeNull();
 
         const qual = foundQual!;
         const runId = 'fleet-recovery-test-1';
@@ -593,7 +598,7 @@ describe('fleet standalone session recovery', () => {
 
         const repo = join(import.meta.dir, '..', '..', '..');
         const source = cachedLaunchRevision(repo);
-        const capRev = capabilityRevision(['scripts/session-check.ts'], repo);
+        const capRev = cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], repo);
         const delivDir = join(root, '.practice', 'deliveries', 'rec-wait');
         mkdirSync(delivDir, { recursive: true });
         const runnerDst = join(root, RECOVERY_SCRIPT);
@@ -609,7 +614,7 @@ describe('fleet standalone session recovery', () => {
         writeFileSync(proofPath, JSON.stringify({
             ok: true,
             level: 'native-controller-recovery',
-            runtimeRevision: source,
+            runtimeRevision: capRev,
             runnerSha256: runnerSha,
             cases: [{ id: 'c1', ok: true, level: 'native-test', evidence: [{ path: 'ev.txt', sha256: evSha }] }],
             checks,
@@ -625,7 +630,7 @@ describe('fleet standalone session recovery', () => {
             runtimeRevision: capRev,
             checks: [{ id: 'native-session-recovery', phase: 'practice', exitCode: 0, timedOut: false, detail: JSON.stringify({ stdout: '.practice/deliveries/rec-wait/gate.out.log' }) }],
         }));
-        const qual = findCurrentNativeRecoveryQualification(root, source, now - 20_000, now, capRev)!;
+        const qual = findCurrentNativeRecoveryQualification(root, capRev, now - 20_000, now, capRev)!;
         expect(qual).not.toBeNull();
 
         mkdirSync(lRoot, { recursive: true });
@@ -806,6 +811,25 @@ test('runStandaloneRecoveryPass executes eligible targets up to bounded maxConcu
         expect(ran.sort()).toEqual([...accounts].sort());
         expect(peakActive).toBeGreaterThanOrEqual(2);
         expect(peakActive).toBeLessThanOrEqual(3);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('recoveryBudgetExhaustedAccounts resets automatically when recoveryRelease advances or cooldown elapses', () => {
+    const dir = scratch();
+    try {
+        const endedAt = 1_800_000_000_000;
+        const ended = new Map([['bot1', { at: endedAt, reason: 'stopped' }]]);
+        const history = [
+            { at: endedAt + 1_000, account: 'bot1', endedAt, ok: false, recoveryRelease: 'rel-1', reason: 'fail-1' },
+            { at: endedAt + 2_000, account: 'bot1', endedAt, ok: false, recoveryRelease: 'rel-1', reason: 'fail-2' },
+        ];
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(true);
+        // Advancing recovery release resets budget immediately.
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-2', history, ended }).has('bot1')).toBe(false);
+        // Elapsing cooldown also resets budget automatically.
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 2_000 + RECOVERY_BUDGET_COOLDOWN_MS, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

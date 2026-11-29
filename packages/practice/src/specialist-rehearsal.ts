@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {createGunzip} from 'node:zlib';
@@ -94,4 +95,62 @@ export async function confirmLivingSession(files: string | readonly string[], ac
         if (inSegment) throw Error('specialist tick record has no complete observed life');
     }
     if (segments === 0 || life === undefined) throw Error('specialist tick record has no complete observed life');
+}
+
+export type AckEvidence = { ackCapped: number; ackHeldMs: number; maxSingleHoldMs: number };
+
+export function parseAckEvidence(ackText: string): AckEvidence {
+    let statCapped = 0;
+    let heldMs = 0;
+    let hasStat = false;
+    for (const m of ackText.matchAll(/^ACK_STAT (\{.*\})$/gm)) {
+        try {
+            const j = JSON.parse(m[1]!) as { capped?: unknown; heldMs?: unknown };
+            hasStat = true;
+            statCapped += Number(j.capped) || 0;
+            heldMs += Number(j.heldMs) || 0;
+        } catch { /* ignore partial line */ }
+    }
+    let lineCapped = 0;
+    let lineHeldMs = 0;
+    let maxSingleHoldMs = 0;
+    for (const line of ackText.split(/\r?\n/)) {
+        if (!line.startsWith('ACK ')) continue;
+        const m = /\bheld=(\d+(?:\.\d+)?)ms\b/.exec(line);
+        if (m) {
+            const ms = Number(m[1]);
+            if (Number.isFinite(ms)) {
+                lineHeldMs += ms;
+                if (ms > maxSingleHoldMs) maxSingleHoldMs = ms;
+            }
+        }
+        if (/\bCAPPED\b/.test(line)) lineCapped++;
+    }
+    return {
+        ackCapped: Math.max(statCapped, lineCapped),
+        ackHeldMs: Math.round(hasStat ? heldMs : lineHeldMs),
+        maxSingleHoldMs: Math.round(maxSingleHoldMs),
+    };
+}
+
+export type SupplierDigest = { count: number; source: string | null; configHash: string | null };
+
+export function computeSuppliersDigest(
+    specs: readonly { save: unknown; script: string; args?: string[]; env?: Record<string, string> }[],
+    rootDir: string,
+    hashClosure: (entries: string[], root: string, memo?: Map<string, unknown>) => string,
+    resolveEntries: (script: string, args: string[], root: string) => string[],
+    memo?: Map<string, unknown>,
+): SupplierDigest {
+    if (specs.length === 0) return {count: 0, source: null, configHash: null};
+    const entries = [...new Set(specs.flatMap(s => resolveEntries(s.script, s.args ?? [], rootDir)))].sort();
+    const source = memo !== undefined ? hashClosure(entries, rootDir, memo) : hashClosure(entries, rootDir);
+    const normalized = specs.map(s => ({
+        script: s.script,
+        args: s.args ?? [],
+        env: Object.entries(s.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+        save: s.save,
+    }));
+    const configHash = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+    return {count: specs.length, source, configHash};
 }

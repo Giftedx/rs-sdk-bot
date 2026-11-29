@@ -33,7 +33,7 @@ test('recovery accepts player_kit and requires an observed modal close within th
   } as unknown as Session;
   const pending=recoveryCloseModal(session,20);
   await Promise.resolve();
-  expect(actions).toEqual([modalInterface===3559?{type:'acceptCharacterDesign'}:{type:'closeModal',reason:'session recovery'}]);
+  expect(actions).toEqual([modalInterface===3559?{type:'acceptCharacterDesign',reason:'session recovery'}:{type:'closeModal',reason:'session recovery'}]);
   // Dispatch success leaves the observed screen open. Only a later game tick can prove closure.
   expect(listener).toBeDefined();
   for(let i=1;i<=10;i++){
@@ -117,7 +117,7 @@ test('modal diagnostics separate dispatch refusal, fallback selection and absent
    const client={mainModalId:3559,interfaces:{list:[{clientCode:326,layerId:100},{clientCode:326,layerId:mode==='fallback'?200:3559}]},password:'secret'};
    const session={client,sdk:{getState:()=>state},tick:()=>ticks,
     onTick:(cb:()=>void)=>{listener=cb;return()=>{listener=undefined;};},
-    direct:async(action:unknown)=>{calls++;expect(action).toEqual({type:'acceptCharacterDesign'});
+    direct:async(action:unknown)=>{calls++;expect(action).toEqual({type:'acceptCharacterDesign',reason:'session recovery'});
      if(mode==='threw')throw original;
      return {success:mode!=='refused',message:'PASSWORD=secret',extra:client};},
    } as unknown as Session;
@@ -221,7 +221,7 @@ test('tutorial recovery repairs the zero-kit initialization using enabled pinned
    const session={client,sdk:{getState:()=>state},tick:()=>tick,
     onTick:(cb:()=>void)=>{listener=cb;return()=>{listener=undefined;};},
     direct:async(action:unknown)=>{
-     expect(action).toEqual({type:'acceptCharacterDesign'});
+     expect(action).toEqual({type:'acceptCharacterDesign',reason:'session recovery'});
      expect(client.designGender).toBe(gender);
      expect(client.designKits.every((id,i)=>groups[i]!.includes(id))).toBe(true);
      expect(client.designColours.every((n,i)=>Number.isInteger(n)&&n>=0&&n<bounds[i]!)).toBe(true);

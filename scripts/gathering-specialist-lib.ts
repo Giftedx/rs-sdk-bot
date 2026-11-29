@@ -4,15 +4,56 @@ import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { walkPath, sessionWalker } from '../packages/core/src/walk';
 import { componentId } from '../packages/core/src/logout';
+import {
+    chebDist,
+    CWARS_TO_ARDY_MARKET_WAYPOINTS,
+    CWARS_TO_ARDY_ZOO_WAYPOINTS,
+    dismissModalsAndDialogs,
+    drinkEnergyIfLow,
+    dropTutorialJunk,
+    eatAnyFood,
+    eatPineapplePizza,
+    eatSharkIfHurt,
+    ENERGY_POTION_IDS,
+    foodBitesCount,
+    hasAnyFood,
+    HELPER_SPAWN,
+    itemQty,
+    LUMBRIDGE_COURTYARD as LUMBRIDGE_SPAWN,
+    RING_OF_DUELING_IDS,
+    rubTeleport,
+    slotOfId,
+    TRADE_CONFIRM_ACCEPT as TRADE_CONFIRM_ACCEPT_ID,
+    TRADE_MAIN_ACCEPT as TRADE_MAIN_ACCEPT_ID,
+    TRADE_OFFER_INV as TRADE_SIDE_INV_ID,
+} from '../packages/workers/src/shared/specialist-common';
 import { onStarterIsland } from './rune-starter';
 
-export const LUMBRIDGE_SPAWN = { x: 3222, z: 3222, level: 0 } as const;
-export const HELPER_SPAWN = { x: 3223, z: 3222, level: 0 } as const;
-export const SKILL_MULTI3_MAKE1_A = componentId('skill_multi3:make1_a');
+export {
+    chebDist,
+    CWARS_TO_ARDY_MARKET_WAYPOINTS,
+    CWARS_TO_ARDY_ZOO_WAYPOINTS,
+    dismissModalsAndDialogs,
+    drinkEnergyIfLow,
+    dropTutorialJunk,
+    eatAnyFood,
+    eatPineapplePizza,
+    eatSharkIfHurt,
+    ENERGY_POTION_IDS,
+    foodBitesCount,
+    hasAnyFood,
+    HELPER_SPAWN,
+    itemQty,
+    LUMBRIDGE_SPAWN,
+    RING_OF_DUELING_IDS,
+    rubTeleport,
+    slotOfId,
+    TRADE_CONFIRM_ACCEPT_ID,
+    TRADE_MAIN_ACCEPT_ID,
+    TRADE_SIDE_INV_ID,
+};
 
-export const TRADE_SIDE_INV_ID = 3322;
-export const TRADE_MAIN_ACCEPT_ID = 3420;
-export const TRADE_CONFIRM_ACCEPT_ID = 3546;
+export const SKILL_MULTI3_MAKE1_A = componentId('skill_multi3:make1_a');
 
 export const OBJ_COINS = 995;
 export const OBJ_KNIFE = 946;
@@ -20,10 +61,8 @@ export const OBJ_LOGS = 1511;
 export const OBJ_SHARK = 385;
 export const OBJ_GLORY_4 = 1712;
 export const OBJ_DUELING_8 = 2552;
-export const RING_OF_DUELING_IDS = [2552, 2554, 2556, 2558, 2560, 2562, 2564, 2566] as const;
 export const OBJ_GAMES_8 = 3853;
 export const OBJ_SUPER_ENERGY_4 = 3016;
-export const ENERGY_POTION_IDS = [3016, 3018, 3020, 3022] as const;
 export const OBJ_PINEAPPLE_PIZZA = 2301;
 export const OBJ_HALF_PINEAPPLE_PIZZA = 2303;
 export const OBJ_CAKE = 1891;
@@ -35,132 +74,10 @@ export const OBJ_CHOCOLATE_SLICE = 1901;
 export const OBJ_BREAD = 2309;
 const MULTI2_OPT1_ID = 2461;
 
-export const CWARS_TO_ARDY_ZOO_WAYPOINTS: readonly [number, number, number][] = [
-    [2451, 3151, 3],
-    [2463, 3178, 3],
-    [2478, 3190, 2],
-    [2476, 3197, 3],
-    [2486, 3214, 3],
-    [2506, 3233, 4],
-    [2555, 3234, 3],
-    [2603, 3234, 1],
-];
-
-export const CWARS_TO_ARDY_MARKET_WAYPOINTS: readonly [number, number, number][] = [
-    [2451, 3151, 3],
-    [2463, 3178, 3],
-    [2478, 3190, 2],
-    [2476, 3197, 3],
-    [2486, 3214, 3],
-    [2506, 3233, 4],
-    [2555, 3234, 3],
-    [2598, 3235, 3],
-    [2621, 3293, 2],
-];
-
 export const isLiveSupplyVariant = (
     env: Record<string, string | undefined> = process.env,
     argv: readonly string[] = process.argv,
 ): boolean => env.LIVE === '1' || argv.includes('--live');
-
-export const chebDist = (a: { x: number; z: number }, b: { x: number; z: number }): number =>
-    Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-
-export const itemQty = (s: Session, id: number): number =>
-    s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-
-export const slotOfId = (s: Session, id: number): number | undefined =>
-    s.sdk.getInventory().find(i => i.id === id)?.slot;
-
-export async function dismissModalsAndDialogs(s: Session, stop: () => boolean, maxTicks = 6): Promise<void> {
-    for (let i = 0; i < maxTicks && !stop(); i++) {
-        const st = s.sdk.getState();
-        const dlg = s.sdk.getDialog();
-        if (!st?.modalOpen && !st?.interface?.isOpen && !dlg?.isOpen) return;
-        if (st?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-        if (dlg?.isOpen && !dlg.isWaiting) {
-            if (dlg.options.length === 0 || dlg.options[0]?.buttonType === 6) {
-                await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
-            } else {
-                break;
-            }
-        }
-        await waitTicks(s, 1);
-    }
-}
-
-export async function eatSharkIfHurt(s: Session, minMissing = 3): Promise<boolean> {
-    const p = s.sdk.getState()?.player;
-    if (!p || p.hp > p.maxHp - minMissing) return false;
-    const slot = slotOfId(s, OBJ_SHARK);
-    if (slot === undefined) return false;
-    await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
-    return true;
-}
-
-/** Drink one dose of Super energy potion (no action/eat delay) whenever energy drops at or below threshold. */
-export async function drinkEnergyIfLow(s: Session, maxEnergy = 78): Promise<boolean> {
-    const p = s.sdk.getState()?.player;
-    if (!p || p.runEnergy > maxEnergy) return false;
-    const item = s.sdk.getInventory().find(it => (ENERGY_POTION_IDS as readonly number[]).includes(it.id));
-    if (!item) return false;
-    await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-    return true;
-}
-
-/** Eat half or whole pineapple pizza (10 HP bite on 10 HP specialist, 20 HP/slot). */
-export async function eatPineapplePizza(s: Session): Promise<boolean> {
-    const half = slotOfId(s, OBJ_HALF_PINEAPPLE_PIZZA);
-    const whole = slotOfId(s, OBJ_PINEAPPLE_PIZZA);
-    const slot = half ?? whole;
-    if (slot === undefined) return false;
-    await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
-    return true;
-}
-
-const HEALING_FOOD_IDS = [
-    OBJ_HALF_PINEAPPLE_PIZZA,
-    OBJ_PINEAPPLE_PIZZA,
-    OBJ_CHOCOLATE_SLICE,
-    OBJ_CHOCOLATE_CAKE_2_3,
-    OBJ_CHOCOLATE_CAKE,
-    OBJ_CAKE_SLICE,
-    OBJ_CAKE_2_3,
-    OBJ_CAKE,
-    OBJ_BREAD,
-    OBJ_SHARK,
-] as const;
-
-const FOOD_BITES_BY_ID: Readonly<Record<number, number>> = {
-    [OBJ_HALF_PINEAPPLE_PIZZA]: 1,
-    [OBJ_PINEAPPLE_PIZZA]: 2,
-    [OBJ_CHOCOLATE_SLICE]: 1,
-    [OBJ_CHOCOLATE_CAKE_2_3]: 2,
-    [OBJ_CHOCOLATE_CAKE]: 3,
-    [OBJ_CAKE_SLICE]: 1,
-    [OBJ_CAKE_2_3]: 2,
-    [OBJ_CAKE]: 3,
-    [OBJ_BREAD]: 1,
-    [OBJ_SHARK]: 1,
-};
-
-export const foodBitesCount = (s: Session): number =>
-    s.sdk.getInventory().reduce((sum, item) => sum + (FOOD_BITES_BY_ID[item.id] ?? 0) * item.count, 0);
-
-export const hasAnyFood = (s: Session): boolean =>
-    HEALING_FOOD_IDS.some(id => slotOfId(s, id) !== undefined);
-
-/** Eat partial/whole healing food (pizza, cake slices, bread, or shark), returning true if an eat packet was sent. */
-export async function eatAnyFood(s: Session): Promise<boolean> {
-    for (const id of HEALING_FOOD_IDS) {
-        const slot = slotOfId(s, id);
-        if (slot !== undefined) {
-            await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
-            return true;
-        }
-    }
-    return false;
-}
 
 /** Skip Tutorial Island in 2 ticks by chaining dialog continue + multi2:com_1 ("Yes please.") on tick 2. */
 export async function skipTutorialFast(s: Session, stop: () => boolean): Promise<number> {
@@ -206,19 +123,6 @@ export async function skipTutorialFast(s: Session, stop: () => boolean): Promise
         await waitTicks(s, 1);
     }
     throw Error('tutorial skip exceeded tick budget');
-}
-
-/** Drop up to `maxCount` matching slots in 5-per-tick bursts to clear tutorial items quickly. */
-export async function dropTutorialJunk(s: Session, stop: () => boolean, dropSlotsNeeded: number): Promise<void> {
-    let left = dropSlotsNeeded;
-    for (let tick = 0; tick < 10 && left > 0 && !stop(); tick++) {
-        const inv = s.sdk.getInventory();
-        const batch = inv.slice(0, Math.min(5, left));
-        if (!batch.length) return;
-        left -= batch.length;
-        await Promise.all(batch.map(item => s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' })));
-        if (left > 0) await waitTicks(s, 1);
-    }
 }
 
 export interface TradeHelperArm {
@@ -411,39 +315,6 @@ export async function receiveTradeFast(
     } finally {
         arm.close();
     }
-}
-
-export async function rubTeleport(
-    s: Session,
-    itemIds: readonly number[],
-    choice: number | RegExp,
-    inDest: (p: { worldX: number; worldZ: number; level: number }) => boolean,
-    stop: () => boolean,
-): Promise<void> {
-    const startP = s.sdk.getState()?.player;
-    if (startP && inDest(startP)) return;
-    let rubbed = false;
-    for (let i = 0; i < 20 && !stop(); i++) {
-        const st = s.sdk.getState();
-        if (st?.player && inDest(st.player)) return;
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) {
-            const matched = choice instanceof RegExp
-                ? dlg.options.find(o => choice.test(o.text))?.index
-                : (dlg.options.length >= choice && dlg.options[choice - 1] ? choice : undefined);
-            await s.direct({ type: 'clickDialogOption', optionIndex: matched ?? 0, reason: 'SDK' });
-        } else if (!rubbed || i % 6 === 0) {
-            const slot = s.sdk.getInventory().find(it => itemIds.includes(it.id))?.slot;
-            if (slot === undefined) throw Error(`teleport item missing (${itemIds.join(',')})`);
-            rubbed = true;
-            if (st?.dialog?.isOpen || st?.modalOpen) {
-                await s.direct({ type: 'closeModal', reason: 'SDK' });
-            }
-            await s.direct({ type: 'useInventoryItem', slot, optionIndex: 4, reason: 'SDK' });
-        }
-        await waitTicks(s, 1);
-    }
-    throw Error(`rubTeleport failed for items ${itemIds.join(',')}`);
 }
 
 export async function walkWaypointsSafe(

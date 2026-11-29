@@ -19083,315 +19083,315 @@
   "trigger": "oploc1",
   "subject": "mm_climbing_rope_bottom_eastern_warehouse",
   "name": "Climbing rope",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1000"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1011"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_eastern_warehouse_trapdoor",
   "name": "Trapdoor",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1007"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1018"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_climbing_rope_bottom_western_warehouse",
   "name": "Climbing rope",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1012"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1023"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_door",
   "name": "Bamboo Door",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1019"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1030"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bridge_ladder",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1022"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1033"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bridge_ladder_top",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1029"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1040"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_jumping_square",
   "name": "End of bridge",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1036"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1047"
  },
  {
   "domain": "quest/mm",
   "trigger": "opobj1",
   "subject": "mm_enchanted_gold_bar",
   "name": "Enchanted bar",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1045"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1056"
  },
  {
   "domain": "quest/mm",
   "trigger": "oplocu",
   "subject": "mm_pyre",
   "name": "Sacrificial Pyre",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1053"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1064"
  },
  {
   "domain": "quest/mm",
   "trigger": "oplocu",
   "subject": "mm_iban_firewall_straight",
   "name": "Wall of flame",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1063"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1074"
  },
  {
   "domain": "quest/mm",
   "trigger": "oplocu",
   "subject": "mm_iban_firewall_diagonal",
   "name": "Wall of flame",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1064"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1075"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_stairs_base",
   "name": "Stairs",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1091"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1102"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_stairs_top",
   "name": "Stairs",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1095"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1106"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bananatreeempty",
   "name": "Banana Tree",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1099"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1110"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_largedoor",
   "name": "Bamboo Gate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1110"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1121"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_largedoor_left",
   "name": "Bamboo Gate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1111"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1122"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "bunker_controlpanal",
   "name": "Reinitialisation Panel",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:638"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:649"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_reinitialisation_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:643"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:654"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "bunker_teleport",
   "name": "Teleportation Device",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:656"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:667"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "bunker_teleport_floor",
   "name": "Teleportation Device",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:657"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:668"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "bunker_teleport_corner",
   "name": "Teleportation Device",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:658"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:669"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:759"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:770"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_top",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:766"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:777"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_top_reverse",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:773"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:784"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_reverse",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:788"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:799"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_watchtower_west",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:803"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:814"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_top_watchtower_west",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:810"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:821"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_watchtower_east",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:817"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:828"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_ladder_top_watchtower_east",
   "name": "Bamboo Ladder",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:824"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:835"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bamboo_door_secure",
   "name": "Doorway",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:831"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:842"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_banana_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:834"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:845"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_banana_crates_stacked",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:844"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:855"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_iron_scimitar_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:854"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:865"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_bronze_scimitar_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:864"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:875"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_tinderbox_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:874"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:885"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_thread_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:884"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:895"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_needle_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:894"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:905"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_chisel_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:904"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:915"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_hammer_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:914"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:925"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_denture_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:924"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:935"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_monkey_amulet_mould_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:934"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:945"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_eye_of_gnome_crate",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:944"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:955"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc2",
   "subject": "mm_bookcase",
   "name": "Bamboo Bookcase",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:954"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:965"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_pineapple_plant_one",
   "name": "Pineapple Plant",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:957"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:968"
  },
  {
   "domain": "quest/mm",
   "trigger": "oploc1",
   "subject": "mm_crate_over_hole",
   "name": "Crate",
-  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:964"
+  "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:975"
  },
  {
   "domain": "quest/mortton",

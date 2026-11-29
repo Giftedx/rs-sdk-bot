@@ -107,7 +107,7 @@ test('the action boundary blocks unowned trades through both queue and direct ca
     const shim = createShim(c, sdk, a => tradeRefusal(a, state, new Set(['our mule'])));
     shim.start();
     expect((await sdk.sendTradeRequest(8)).success).toBe(false);
-    expect((await shim.direct({ type: 'clickComponent', componentId: 3546 }) as any).success).toBe(false);
+    expect((await shim.direct({ type: 'clickComponent', componentId: 3546, reason: 'test' }) as any).success).toBe(false);
     expect(c.executed).toHaveLength(0);
     expect((await sdk.sendTradeRequest(7)).success).toBe(true);
     expect(c.executed).toHaveLength(1);
@@ -152,7 +152,7 @@ test('startInProcessSession allows explicit allowTradePartners while keeping str
             );
             const brambleReq = await session.sdk.sendTradeRequest(8);
             const randomReq = await session.sdk.sendTradeRequest(9);
-            const confirmBramble = await session.direct({ type: 'clickComponent', componentId: 3546 });
+            const confirmBramble = await session.direct({ type: 'clickComponent', componentId: 3546, reason: 'test' });
             await session.close();
             return { brambleReq: brambleReq.success, randomReq: randomReq.success, confirmBramble: (confirmBramble as any).success, executed: client.executed.length };
         };

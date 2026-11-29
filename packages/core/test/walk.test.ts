@@ -165,13 +165,16 @@ test('aborting the walk (reflex) cancels the in-flight bot.walkTo through the SD
     const { executionContext } = await import('../../../vendor/rs-sdk/sdk/execution-context');
     const g = fakeGame({ x: 0, z: 0, level: 0 });
     let cancelled = false;
+    let markStarted!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
     g.bot.walkTo = async () => new Promise(resolve => {
+        markStarted();
         const sig = executionContext.getStore()?.signal;
         sig?.addEventListener('abort', () => { cancelled = true; resolve({ success: false }); });
     });
     const ac = new AbortController();
     const p = walkRoute(g as any, [{ kind: 'walk', to: { x: 50, z: 50, level: 0 } }], { signal: ac.signal, maxRetriesPerLeg: 1 });
-    await Bun.sleep(10);
+    await started;
     ac.abort('reflex');
     const r = await p;
     g.stop();

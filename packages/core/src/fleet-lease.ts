@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createExclusiveAtomic } from './atomic-file';
+import { createExclusiveAtomic, sleepSync } from './atomic-file';
 import { LEASE_MAX_AGE_MS, SIDE_NAME } from './fleet';
 import { renameRetry } from './status';
 import { maskUrlCredentials } from './url-mask';
@@ -48,7 +48,7 @@ export function gitErrorDetail(text: string): string {
     const first = clean.split(/\r?\n/).find(line => /\b(?:fatal|error|rejected|failed|unable|denied)\b/i.test(line)) ?? flat;
     return first.replace(/\s+/g, ' ').trim().slice(0, 155) + ' ... ' + flat.slice(-160);
 }
-const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pause = sleepSync;
 const asyncPause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 // Each Git command of an authority within one time budget. A failure names the authority and ends with Git's own error

@@ -1,8 +1,9 @@
 name: CI
-# The local gate proves a change: `bun tools/ci-gate.ts --post` runs the check steps below on the PC and posts the
-# `local-gate` status on HEAD. This hosted workflow uses standard runners, which cost no minutes on a public
-# repository. Dispatch it through the Actions tab or `gh workflow run CI --ref <branch>`.
+# Hosted CI runs on pull requests and workflow_dispatch using standard GitHub runners (no minutes cost on a public
+# repository). Dispatch manually through the Actions tab or `gh workflow run CI --ref <branch>`.
+# `tools/ci-gate.ts` extracts the single-line checks from the `linux` job for bounded or sharded execution.
 on:
+  pull_request:
   workflow_dispatch:
     inputs:
       native_practice:
@@ -55,11 +56,14 @@ on:
         type: string
         required: false
         default: ''
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   pvp-practice:
-    if: inputs.pvp_practice
+    if: github.event_name == 'workflow_dispatch' && inputs.pvp_practice
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -67,72 +71,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned practice dependencies
-        run: bun tools/worktree-setup.ts --bench
-      # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Each file is bound to
-      # the data named in the key and is checked on read. Without them each route search measures every leg again.
-      - name: Restore the route caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-      - name: Compute pack cache key
-        id: pack-key
-        run: |
-          hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-          echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
-      - name: Restore packed game assets
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
-      - name: Pack the public game assets
-        id: pack
-        timeout-minutes: 10
-        working-directory: vendor/rs-sdk/server/engine
-        run: |
-          if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
-             && [ -s data/pack/server/script.dat ] \
-             && [ -s data/pack/server/script.idx ] \
-             && [ -s data/pack/main_file_cache.dat ] \
-             && [ -s data/pack/main_file_cache.idx0 ] \
-             && [ -s data/pack/main_file_cache.idx4 ] \
-             && [ -s data/pack/ondemand.zip ] \
-             && [ -s data/pack/client/config ] \
-             && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
-            echo "Using cached packed assets"
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf data/pack
-            bun run build
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save packed game assets
-        if: steps.pack.outputs.built == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
+      - uses: ./.github/actions/setup-practice
       - name: Bind the proof to its source
         run: |
           mkdir -p .practice/pvp-sweep
@@ -157,7 +99,7 @@ jobs:
           bun run bench '^(?!quester:quest:(cook|imp|doric|gobdip|sheep|hetty|rj)$)' --smoke --parallel 1 --budget 10 | tee .practice/pvp-sweep/smoke-b.log
       - name: Retain the source-bound PvP evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pvp-practice-shard-${{ matrix.shard }}-${{ github.sha }}
           include-hidden-files: true
@@ -171,7 +113,7 @@ jobs:
   # `bun tools/hosted-bench.ts '<pattern> ...' [--seeds 7,8,9] [--args '--profile']` starts these two jobs and prints
   # the result of each case. The plan gives one runner to each pattern and seed.
   bench-plan:
-    if: inputs.bench_pattern != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.bench_pattern != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -241,73 +183,11 @@ jobs:
       matrix: ${{ fromJSON(needs.bench-plan.outputs.matrix) }}
     name: bench-cases ${{ matrix.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned practice dependencies
-        run: bun tools/worktree-setup.ts --bench
-      # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Restoring read-only
-      # avoids redundant cache uploads at the end of every bench job.
-      - name: Restore the route caches
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-      - name: Compute pack cache key
-        id: pack-key
-        run: |
-          hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-          echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
-      - name: Restore packed game assets
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
-      - name: Pack the public game assets
-        id: pack
-        timeout-minutes: 10
-        working-directory: vendor/rs-sdk/server/engine
-        run: |
-          if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
-             && [ -s data/pack/server/script.dat ] \
-             && [ -s data/pack/server/script.idx ] \
-             && [ -s data/pack/main_file_cache.dat ] \
-             && [ -s data/pack/main_file_cache.idx0 ] \
-             && [ -s data/pack/main_file_cache.idx4 ] \
-             && [ -s data/pack/ondemand.zip ] \
-             && [ -s data/pack/client/config ] \
-             && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
-            echo "Using cached packed assets"
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf data/pack
-            bun run build
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save packed game assets
-        if: steps.pack.outputs.built == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
+      - uses: ./.github/actions/setup-practice
       - name: Run the named bench cases
         timeout-minutes: 25
         run: |
@@ -358,7 +238,7 @@ jobs:
           BENCH_SKIP_PLANNERS: '1'
       - name: Retain the bench evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bench-${{ matrix.id }}-${{ github.sha }}
           include-hidden-files: true
@@ -372,35 +252,16 @@ jobs:
   # (scripts/measure/route-key-parity.ts).
   route-key-parity:
     # A dispatch for bench cases or for one measure script alone does not need it.
-    if: inputs.bench_pattern == '' && inputs.measure_script == ''
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-practice
         with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned dependencies
-        run: bun tools/worktree-setup.ts
-      - name: Restore the route caches
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
+          bench: 'false'
       - name: Plan each trip alone and with shared walk lengths
         timeout-minutes: 15
         run: |
@@ -408,101 +269,53 @@ jobs:
   # One script of scripts/measure/ on a clean runner (for example route-memory.ts: RSS, heap and time of the route steps).
   # Dispatch: gh workflow run CI --ref <branch> -f measure_script=scripts/measure/route-memory.ts
   measure:
-    if: inputs.measure_script != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.measure_script != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       MEASURE_SCRIPT: ${{ inputs.measure_script }}
       MEASURE_ARGS: ${{ inputs.measure_args }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned dependencies
-        run: bun tools/worktree-setup.ts --bench
-      - name: Restore the route caches
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-      - name: Compute pack cache key
-        id: pack-key
-        run: |
-          hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-          echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
-      - name: Restore packed game assets
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
-      - name: Pack the public game assets
-        id: pack
-        timeout-minutes: 10
-        working-directory: vendor/rs-sdk/server/engine
-        run: |
-          if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
-             && [ -s data/pack/server/script.dat ] \
-             && [ -s data/pack/server/script.idx ] \
-             && [ -s data/pack/main_file_cache.dat ] \
-             && [ -s data/pack/main_file_cache.idx0 ] \
-             && [ -s data/pack/main_file_cache.idx4 ] \
-             && [ -s data/pack/ondemand.zip ] \
-             && [ -s data/pack/client/config ] \
-             && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
-            echo "Using cached packed assets"
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf data/pack
-            bun run build
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save packed game assets
-        if: steps.pack.outputs.built == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
+      - uses: ./.github/actions/setup-practice
       - name: Run the measure script
         timeout-minutes: 15
         run: |
-          case "$MEASURE_SCRIPT" in
-            scripts/measure/[A-Za-z0-9_-]*.ts) ;;
-            *) echo "measure_script must be a file of scripts/measure/: $MEASURE_SCRIPT"; exit 1 ;;
-          esac
-          case "$MEASURE_SCRIPT" in *..*) echo "no .. in the path"; exit 1 ;; esac
-          [ -f "$MEASURE_SCRIPT" ] || { echo "no such script: $MEASURE_SCRIPT"; exit 1; }
-          bun "$MEASURE_SCRIPT" $MEASURE_ARGS
+          bun -e '
+            const fs = require("node:fs");
+            const script = (process.env.MEASURE_SCRIPT ?? "").trim();
+            if (!/^scripts\/measure\/[A-Za-z0-9_-]+\.ts$/.test(script)) {
+              throw new Error(`measure_script must match ^scripts/measure/[A-Za-z0-9_-]+\\.ts$, got: ${script}`);
+            }
+            if (!fs.existsSync(script)) {
+              throw new Error(`no such script: ${script}`);
+            }
+            const rawArgs = (process.env.MEASURE_ARGS ?? "").trim();
+            const args = rawArgs ? rawArgs.split(/\s+/).filter(Boolean) : [];
+            for (const a of args) {
+              if (a.includes("..") || !/^[A-Za-z0-9_.,:=+@\/^$|()-]+$/.test(a)) {
+                throw new Error(`disallowed measure_args token: ${a}`);
+              }
+            }
+            const p = Bun.spawnSync(["bun", script, ...args], { stdio: ["inherit", "inherit", "inherit"] });
+            process.exit(p.exitCode ?? 1);
+          '
       - name: Retain the measure evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: measure-${{ github.run_id }}-${{ github.sha }}
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 7
           path: |
             .practice/hosted-rehearse/**
             .practice/specialist-launch/**
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 also runs the other checks.
   linux:
-    if: inputs.bench_pattern == '' && inputs.measure_script == ''
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -510,14 +323,14 @@ jobs:
       matrix:
         part: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.5
       - name: Restore Bun install cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
@@ -533,7 +346,7 @@ jobs:
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
       # built from, so an older copy is safe. A cold route-leg cache made world-golden.test.ts take 188 s here.
       - name: Restore the content-keyed caches
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
@@ -541,6 +354,10 @@ jobs:
       - run: bun run check-pin
         if: matrix.part == 1
       - run: bun tools/check-no-diary.ts --list
+        if: matrix.part == 1
+      - run: bun tools/check-doc-links.ts
+        if: matrix.part == 1
+      - run: bun tools/check-rev289-parity.ts --strict
         if: matrix.part == 1
       # A Windows checkout (CRLF in the SDK submodule) and this runner give one release for one commit
       # (packages/core/src/release-digest.ts). Compare the line with `bun packages/core/src/worker-release.ts scripts/ranged-train.ts` on the PC.
@@ -561,7 +378,7 @@ jobs:
         if: matrix.part == 1
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
-    if: inputs.bench_pattern == '' && inputs.measure_script == ''
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -571,14 +388,14 @@ jobs:
     steps:
       - name: Keep SDK patch line endings
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.5
       - name: Restore Bun install cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
@@ -592,7 +409,7 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: vendor/rs-sdk/server/webclient
       - name: Restore the content-keyed caches
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
@@ -600,76 +417,15 @@ jobs:
       - name: Full Windows gate, one part of the test files
         run: bun tools/ci-gate.ts --full --part ${{ matrix.part }}/6
   preparation-practice:
-    if: inputs.preparation_practice
+    if: github.event_name == 'workflow_dispatch' && inputs.preparation_practice
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned practice dependencies
-        run: bun tools/worktree-setup.ts --bench
-      # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Each file is bound to
-      # the data named in the key and is checked on read. Without them each route search measures every leg again.
-      - name: Restore the route caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-      - name: Compute pack cache key
-        id: pack-key
-        run: |
-          hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-          echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
-      - name: Restore packed game assets
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
-      - name: Pack the public game assets
-        id: pack
-        timeout-minutes: 10
-        working-directory: vendor/rs-sdk/server/engine
-        run: |
-          if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
-             && [ -s data/pack/server/script.dat ] \
-             && [ -s data/pack/server/script.idx ] \
-             && [ -s data/pack/main_file_cache.dat ] \
-             && [ -s data/pack/main_file_cache.idx0 ] \
-             && [ -s data/pack/main_file_cache.idx4 ] \
-             && [ -s data/pack/ondemand.zip ] \
-             && [ -s data/pack/client/config ] \
-             && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
-            echo "Using cached packed assets"
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf data/pack
-            bun run build
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save packed game assets
-        if: steps.pack.outputs.built == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
+      - id: setup
+        uses: ./.github/actions/setup-practice
       - name: Prove shared preparation and funded batch behavior
         timeout-minutes: 10
         run: |
@@ -697,9 +453,19 @@ jobs:
           bun run bench '^(?!quester:quest:(cook|imp|doric|gobdip|sheep|hetty|rj)$)' --smoke --profile --budget 10
         env:
           BENCH_OUT: .practice/shared-preparation/smoke-b.json
+      - name: Save route caches
+        if: always() && steps.setup.outputs.route-cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .practice/cache/rsmod-pathfinding.snap
+            .practice/cache/route-areas.bin
+            .practice/cache/route-legs-v3.sqlite*
+          key: ${{ steps.setup.outputs.route-cache-key }}
       - name: Retain preparation and smoke evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shared-preparation-${{ github.sha }}
           include-hidden-files: true
@@ -712,76 +478,15 @@ jobs:
             .practice/sim/aio-bench/profile/*
             .practice/sim/logs/engine-aiobench-*.log
   native-practice:
-    if: inputs.native_practice
+    if: github.event_name == 'workflow_dispatch' && inputs.native_practice
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - name: Restore Bun install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Prepare the pinned practice dependencies
-        run: bun tools/worktree-setup.ts --bench
-      # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Each file is bound to
-      # the data named in the key and is checked on read. Without them each route search measures every leg again.
-      - name: Restore the route caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            .practice/cache/rsmod-pathfinding.snap
-            .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
-          restore-keys: |
-            route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}-
-      - name: Compute pack cache key
-        id: pack-key
-        run: |
-          hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-          echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
-      - name: Restore packed game assets
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
-      - name: Pack the public game assets
-        id: pack
-        timeout-minutes: 10
-        working-directory: vendor/rs-sdk/server/engine
-        run: |
-          if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
-             && [ -s data/pack/server/script.dat ] \
-             && [ -s data/pack/server/script.idx ] \
-             && [ -s data/pack/main_file_cache.dat ] \
-             && [ -s data/pack/main_file_cache.idx0 ] \
-             && [ -s data/pack/main_file_cache.idx4 ] \
-             && [ -s data/pack/ondemand.zip ] \
-             && [ -s data/pack/client/config ] \
-             && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
-            echo "Using cached packed assets"
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf data/pack
-            bun run build
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save packed game assets
-        if: steps.pack.outputs.built == 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: vendor/rs-sdk/server/engine/data/pack
-          key: ${{ steps.pack-key.outputs.key }}
+      - id: setup
+        uses: ./.github/actions/setup-practice
       - name: Qualify both Scorpion combat cases and refusal
         id: quest
         if: inputs.native_quest
@@ -792,18 +497,18 @@ jobs:
           trap 'rm -f .practice/delivery-native.lock' EXIT
           DELIVERY_DIR=.practice/deliveries/quest-sweep-ci bun packages/practice/src/quest-sweep-proof.ts --case=scorpion-barcrawl --case=scorpion-complete-refusal --case=elena-heckel-dust
       - name: Prove full-pack fleet receiver capacity
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         timeout-minutes: 5
         run: bun packages/practice/src/fleet-trade-capacity-proof.ts
       - name: Prove donor reserve and exact courier settlement
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           mkdir -p .practice/deliveries/coin-courier-ci
           DELIVERY_DIR=.practice/deliveries/coin-courier-ci bun packages/practice/src/coin-courier-proof.ts
       - name: Retain the source-bound practice evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-practice-${{ github.sha }}
           include-hidden-files: true

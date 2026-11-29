@@ -95,12 +95,110 @@ test('the prayer guard of the session sends no prayer input during a fight, so P
     expect(r.itemOff).toBe(0);
 });
 
-test('a run that only escapes sets no prayer, so the prayer guard keeps the prayers', async () => {
-    // `flee`: the loop walks out from its first tick and never reaches its prayer code (fight.ts escape branches).
+test('an escaping run still holds Protect Item and overhead prayers before walking out', async () => {
     const r = await arena({ guard: true, prayers: [PRAYER.item, PRAYER.steelSkin, PRAYER.melee], ticks: 30, fight: { flee: true } });
     expect(r.logs.some(l => /walks out of the Wilderness/.test(l))).toBe(true);
-    expect(r.guard!.flicks).toBeGreaterThan(3);
-    expect(r.itemOff).toBeLessThanOrEqual(Math.ceil(r.counted / 4));
+    expect(r.itemOff).toBe(0);
+    expect(r.guard!.flicks).toBe(0);
+});
+
+test('deep-Wilderness escape activates Protect Item, drinks emergency prayer restore, switches overhead, and gates glory teleport on karambwan delay', async () => {
+    let tick = 10;
+    let worldZ = 3760; // Wilderness level 30+ (above Edgeville glory limit, then drops <= 30 after walk)
+    let hp = 20;
+    let prayerPoints = 3; // Triggers emergency prayer restore during escape
+    const active: boolean[] = new Array(15).fill(false);
+    const actions: any[] = [];
+    let perTickActions = 0;
+    const listeners = new Set<() => void>();
+    const appearance = new Uint16Array(12);
+    appearance[3] = 1387 + 512; // Staff of fire (rev-289) -> mage threat -> Protect from Magic
+    let dialogOpen = false;
+    let inv = [
+        { slot: 0, id: 2434, name: 'Prayer potion(4)', count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+        { slot: 1, id: 1712, name: 'Amulet of glory(4)', count: 1, optionsWithIndex: [{ text: 'Rub', opIndex: 4 }] },
+        { slot: 2, id: 3144, name: 'Cooked karambwan', count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+    ];
+    const client: any = {
+        selfSlot: 7, var: { 300: 0, 301: 0, 172: 1 }, localPlayer: { headicons: 0 },
+        players: [null, { headicons: 0, appearance, health: 99, totalHealth: 99 }],
+        executeBotAction(a: any) {
+            perTickActions++;
+            actions.push({ tick, ...a });
+            if (a.type === 'togglePrayer') active[a.prayerIndex] = !active[a.prayerIndex];
+            if (a.type === 'useInventoryItem' && a.slot === 0) prayerPoints = 35;
+            if (a.type === 'useInventoryItem' && a.slot === 1) dialogOpen = true;
+            if (a.type === 'useInventoryItem' && a.slot === 2) {
+                inv = inv.filter(i => i.slot !== 2);
+                hp = 38;
+            }
+            if (a.type === 'clickDialogOption') {
+                dialogOpen = false;
+                worldZ = 3087; // Teleported to Edgeville
+            }
+            if (a.type === 'walkTo' && worldZ > 3750) worldZ = 3752; // Walked down into Wildy <= 30
+            return { success: true };
+        },
+    };
+    const state = () => ({
+        tick,
+        player: { worldX: 3094, worldZ, level: 0, combatLevel: 126, hp, maxHp: 99, runEnergy: 100, lifeId: 1, isDead: false, animId: 1979, combat: { inCombat: true, targetType: 'player', targetIndex: 1 } },
+        skills: ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Magic', 'Prayer'].map(name => ({ name, level: 99, baseLevel: 99 })),
+        prayers: { prayerPoints, prayerLevel: 99, activePrayers: [...active] },
+        inventory: inv,
+        equipment: [{ slot: 3, id: 1231, name: 'Dragon dagger(p)', count: 1, optionsWithIndex: [] }],
+        nearbyPlayers: [{ index: 1, name: 'MageThreat', combatLevel: 126, x: 3095, z: worldZ, distance: 1 }],
+        nearbyNpcs: [], combatEvents: [], gameMessages: [],
+        dialog: dialogOpen
+            ? { isOpen: true, isWaiting: false, options: [{ index: 1, text: 'Edgeville' }] }
+            : { isOpen: false },
+        interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false }, modalOpen: false,
+    });
+    const send = (a: any) => client.executeBotAction({ ...a, reason: 'SDK' });
+    const session: any = {
+        name: 'Escaper', client, tick: () => tick, ended: new Promise(() => {}),
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => client.executeBotAction(a),
+        sdk: {
+            getState: state,
+            sendTogglePrayer: (prayerIndex: number) => send({ type: 'togglePrayer', prayerIndex }),
+            sendInteractPlayer: (playerIndex: number, optionIndex: number) => send({ type: 'interactPlayer', playerIndex, optionIndex }),
+            sendSpellOnPlayer: (playerIndex: number, spell: number) => send({ type: 'spellOnPlayer', playerIndex, spell }),
+            sendUseItem: (slot: number, optionIndex: number) => send({ type: 'useInventoryItem', slot, optionIndex }),
+            sendClickComponent: (componentId: number) => send({ type: 'clickComponent', componentId }),
+            sendWalk: (x: number, z: number) => send({ type: 'walkTo', x, z }),
+            sendSetCombatStyle: (style: number) => send({ type: 'setCombatStyle', style }),
+            clickDialogByText: async (re: RegExp) => re.test('Edgeville') ? send({ type: 'clickDialogOption', optionIndex: 1 }) : { success: false },
+        },
+    };
+    const logs: string[] = [];
+    let maxEventsPerTick = 0;
+    let done = false;
+    const p = fightPlayer(session, 'MageThreat', {
+        kit: { melee: [1231] },
+        rotation: ['melee'],
+        eatAt: 45,
+        flee: true,
+        cap: 20,
+        log: l => logs.push(l),
+    }).finally(() => { done = true; });
+    while (!done) {
+        maxEventsPerTick = Math.max(maxEventsPerTick, perTickActions);
+        perTickActions = 0;
+        tick++;
+        for (const cb of [...listeners]) cb();
+        await new Promise(r => setTimeout(r, 0));
+    }
+    const res = await p;
+    expect(res.outcome).toBe('escaped');
+    expect(active[PRAYER.item]).toBe(true);
+    expect(prayerPoints).toBe(35);
+    expect(actions.some(a => a.type === 'togglePrayer' && a.prayerIndex === PRAYER.magic)).toBe(true);
+    // Karambwan ate on first escape tick -> glory rub & Edgeville click waited until after delayedUntil, and <=5 actions/tick.
+    const eatTick = actions.find(a => a.type === 'useInventoryItem' && a.slot === 2)?.tick ?? 0;
+    const rubTick = actions.find(a => a.type === 'useInventoryItem' && a.slot === 1)?.tick ?? 999;
+    expect(rubTick).toBeGreaterThanOrEqual(eatTick + 4);
+    expect(maxEventsPerTick).toBeLessThanOrEqual(5);
 });
 
 test('a prayer input that the server reads a tick late is not sent again, so Protect Item stays on', async () => {

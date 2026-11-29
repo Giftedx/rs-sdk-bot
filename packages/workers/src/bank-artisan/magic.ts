@@ -1,5 +1,6 @@
 // Unified magic worker: item magic, teleports, magic-trip, orbs, orb-trip, bones-to-bananas, earth-production, and alch-train.
 import { existsSync, readFileSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied, settle } from '../../../core/src/bot';
 import { bankTravelTolerance, fittingBankBatch, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
@@ -25,9 +26,9 @@ import {
     FIRE_PER,
     HIGH_LEVEL,
     itemStackable,
-    KNOWLEDGE_DIR,
     packMap,
     readSkillLevels,
+    REPO_ROOT,
     xpForLevel,
 } from './catalog';
 import {
@@ -594,7 +595,7 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
 }
 
 export function magicStopRequested(actor: string, stopped = false, exists: (path: string) => boolean = existsSync, stopFile = process.env.STOP_FILE) {
-    return stopped || ['.practice/stop-' + actor, '.practice/stop-all', '.practice/stop-microbot-magic', stopFile].some(path => !!path && exists(path));
+    return stopped || isStopFilePresent(actor, ['.practice/stop-microbot-magic'], exists, stopFile);
 }
 
 // ---- Magic Bank Trips (microbot-magic-trip.ts) ----
@@ -862,7 +863,7 @@ export async function chargeInventory(s: Session, kind: OrbKind, maximum: number
 }
 
 export function orbStopRequested(name: string, stopped = false, exists: (path: string) => boolean = existsSync, stopFile = process.env.STOP_FILE) {
-    return stopped || ['.practice/stop-' + name, '.practice/stop-all', '.practice/stop-microbot-orbs', stopFile].some(path => !!path && exists(path));
+    return stopped || isStopFilePresent(name, ['.practice/stop-microbot-orbs'], exists, stopFile);
 }
 
 export const orbSites = { air: { x: 3088, z: 3569 }, earth: { x: 3086, z: 9932 }, water: { x: 2844, z: 3422 }, fire: { x: 2819, z: 9828 } };
@@ -931,7 +932,7 @@ let cachedOrbGlory: { item: string; id: number; charges: number; next: string; n
 export function orbGloryList() {
     if (cachedOrbGlory) return cachedOrbGlory;
     const objPack = packMap('obj');
-    const entry = JSON.parse(readFileSync(join(KNOWLEDGE_DIR, 'teleports.json'), 'utf8')).teleports.find((t: any) => t.id === 'jewellery:amulet_of_glory');
+    const entry = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge/teleports.json'), 'utf8')).teleports.find((t: any) => t.id === 'jewellery:amulet_of_glory');
     cachedOrbGlory = (entry.charges as { item: string; id: number; charges: number; next: string }[]).map(g => {
         const next = objPack.get(g.next);
         if (next === undefined) throw Error('native Glory charge chain absent');
@@ -2263,7 +2264,7 @@ export async function runEarthProduction(
     void s.ended.then(() => { ended = true; });
     const ledger: EarthLedger = { consumed: 0, crafted: 0, air: 0, eaten: {}, found: {} };
     const terminal = () => ended || sessionDied(life, pos()) || hp() <= 0;
-    const stopped = () => o.stop() || existsSync(`.practice/stop-${s.name}`);
+    const stopped = () => o.stop() || isStopFilePresent(s.name);
     const over = () => terminal() || stopped() || s.tick() - start >= o.cap + (cleanup ? 1500 : 0);
     const off = s.onTick(() => { hpMin = Math.min(hpMin, hp()); });
     const sustain = startQuestSustain(
@@ -2908,7 +2909,7 @@ export async function runMagicCli(
                 count: Number(count ?? 1),
                 cap: Number(cap ?? 200),
                 members: env.MEMBERS === '1',
-                stop: () => stopped || existsSync('.practice/stop-microbot-magic'),
+                stop: () => stopped || isStopFilePresent(botName, ['.practice/stop-microbot-magic']),
             });
             console.log('ITEM_MAGIC_RESULT ' + JSON.stringify(result));
             await finish([s], result.ok, JSON.stringify(result));

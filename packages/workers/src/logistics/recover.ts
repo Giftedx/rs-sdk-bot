@@ -11,6 +11,7 @@ import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { DECK_REACH, goTo, leaveDeck, sessionWalker, walkPath, type Walker } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { isStopFilePresent } from '../stop';
 import { BANK_MEETS, classifyLocation, FLUFFS_FENCE, HUB_BANKS, hubTargetFor, inLumberYard, inPaterdomusTemple, isWildernessTile, type LocationClassification } from './location';
 import { REPO_ROOT } from './types';
 import { leaveTutorial, onTutorialIsland, walkTarget, walkTargetPersist } from './walk';
@@ -163,7 +164,7 @@ export async function runChargeGlory(
     const start = s.tick(), st = () => s.sdk.getState(), pos = () => st()?.player, initialLife = pos();
     let ended = false;
     void s.ended.then(() => { ended = true; });
-    const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || existsSync(`.practice/stop-${s.name}`) || s.tick() - start >= cap;
+    const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || isStopFilePresent(s.name) || s.tick() - start >= cap;
     const inv = () => s.sdk.getInventory();
     const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const totalUnchargedInv = () => GLORY_UNCHARGED.reduce((n, id) => n + count(id), 0);

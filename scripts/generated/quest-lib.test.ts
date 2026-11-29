@@ -13,6 +13,7 @@ import {
  createDialogueBurster,
  isContinueOnlyOptions,
  liveDialoguePage,
+ safeContinueRunLength,
  type DialoguePage,
 } from './quest-lib';
 
@@ -81,12 +82,14 @@ test('burst guards reject empty options, choice modals, input prompts, and non-c
   out: { p2: () => {} },
   getDialogOptions: () => liveOptions,
  };
+ let safeRun = 5;
  const burster = createDialogueBurster({
   enabled: true,
   client: () => client,
   tick: () => 10,
   textSeq: () => 1,
   continueRoots: CONTINUE_ROOTS,
+  safeContinueRun: () => safeRun,
  });
  const sdkPage: DialoguePage = {
   isOpen: true,
@@ -113,11 +116,53 @@ test('burst guards reject empty options, choice modals, input prompts, and non-c
  liveOptions = [{ text: 'Click here to continue', buttonType: BUTTON_OK }];
  expect(burster.tryBurst(sdkPage, undefined, false)).toBe(false);
 
- // Genuine continue root + continue button bursts cleanly and latches resumedPauseButton.
+ // Unverified/zero continue run refuses burst instead of blind 5-packet flooding.
  liveOptions = [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }];
+ safeRun = safeContinueRunLength([2461, 'R']);
+ expect(safeRun).toBe(0);
+ expect(burster.tryBurst(sdkPage, undefined, false)).toBe(false);
+
+ // Partial TALK_PLANS continue run stops cleanly before a choice token or fence.
+ safeRun = safeContinueRunLength(['R', 'R', 2461, 'R']);
+ expect(safeRun).toBe(2);
+ expect(burster.tryBurst(sdkPage, undefined, false)).toBe(true);
+ expect(writes).toHaveLength(2);
+
+ // Full continue run bursts up to maxBatch and latches resumedPauseButton.
+ writes.length = 0;
+ client.resumedPauseButton = false;
+ safeRun = 5;
  expect(burster.tryBurst(sdkPage, undefined, false)).toBe(true);
  expect(writes).toHaveLength(5);
  expect(client.resumedPauseButton).toBe(true);
+});
+
+test('createDialogueBurster without safeContinueRun or maxBatch never blind-floods 5 packets', () => {
+ const continueRoot = [...CONTINUE_ROOTS][0]!;
+ const writes: number[] = [];
+ const client = {
+  chatModalId: continueRoot,
+  resumedPauseButton: false,
+  dialogInputOpen: false,
+  writeOpcode: (op: number) => { writes.push(op); },
+  out: { p2: () => {} },
+  getDialogOptions: () => [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }],
+ };
+ const burster = createDialogueBurster({
+  enabled: true,
+  client: () => client,
+  tick: () => 10,
+  textSeq: () => 1,
+  continueRoots: CONTINUE_ROOTS,
+ });
+ const sdkPage: DialoguePage = {
+  isOpen: true,
+  isWaiting: false,
+  options: [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }],
+ };
+ burster.begin(true);
+ expect(burster.tryBurst(sdkPage, undefined, false)).toBe(true);
+ expect(writes).toHaveLength(1);
 });
 
 test('stopOpen=true disables burst and inspects every single-step dialogue page in place', async () => {

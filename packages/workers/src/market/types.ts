@@ -206,6 +206,7 @@ export interface BuyListRequest {
     deadline: number;
     fillWait: number;
     cap: number;
+    abortOnPartial?: boolean;
 }
 
 export interface BuyListJournal {
@@ -232,6 +233,7 @@ export interface GETripRequest {
     deadline: number;
     fillWait: number;
     cap: number;
+    abortOnPartial?: boolean;
 }
 
 export interface GETripJournal {

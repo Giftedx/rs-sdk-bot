@@ -25,8 +25,22 @@ test('isolated endpoints reach stack, generated account and actual CLI child wit
  const previous=Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]));
  let calls=0;
  const start=async(opts:any)=>{
-  calls++;expect(opts).toEqual({ports:p.ports,instance:p.instance,tickMs:75,xpRate:25,readyTimeoutMs:60000});
-  for(const [k,v] of Object.entries(p.env))expect(process.env[k]).toBe(v);
+  calls++;expect(opts).toMatchObject({
+   ports:{engine:p.ports.engine,gateway:p.ports.gateway},
+   instance:p.instance,
+   tickMs:75,
+   xpRate:25,
+   readyTimeoutMs:60000,
+   gateway:false,
+   engineEnv:{
+    WEB_MANAGEMENT_PORT:p.env.WEB_MANAGEMENT_PORT,
+    NODE_PORT:p.env.NODE_PORT,
+    GE_DATABASE:p.env.GE_DATABASE,
+    BUILD_LIVE_RELOAD:'false',
+    BUILD_STARTUP:'false',
+   },
+  });
+  expect(Object.fromEntries(Object.keys(p.env).map(k=>[k,process.env[k]]))).toEqual(previous);
   return{logs:{engine:'',gateway:''},stop:async()=>{}};
  };
  await startPrayerProofStack(p,start);expect(calls).toBe(1);
@@ -36,7 +50,7 @@ test('isolated endpoints reach stack, generated account and actual CLI child wit
  const child=childConfiguration('flprayx001',{GATEWAY_URL:'ws://localhost:7780',WEB_MANAGEMENT_PORT:'8898',NODE_PORT:'43594'},p);
  expect(child.cmd).toEqual(['bun','scripts/aio-skiller.ts','flprayx001','artisan','prayer','bury','60']);
  expect(child.env).toMatchObject({...p.env,GATEWAY_URL:p.gateway,DEMO_OK:'',CAP:'5000',MAX_BURY:'600',BONE_RESERVE:'384'});
- expect(child.env.GE_DATABASE).toBe(`data/market-${p.instance}.sqlite`);
+ expect(child.env.GE_DATABASE!.replace(/\\/g,'/')).toEndWith(`/.practice/sim/market/market-${p.instance}.sqlite`);
  expect(child.windowsHide).toBe(true);
  expect(()=>selectPrayerProofEndpoints(()=>false,()=>0)).toThrow('owned practice ports unavailable');
 });

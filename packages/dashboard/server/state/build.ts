@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal } from '../../collection';
+import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal, swarmSummaryView } from '../../collection';
 import { coordinationView } from '../../coordination';
 import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, scoreboardView } from '../../fleet-view';
 import { flowView } from '../../flow';
@@ -290,9 +290,23 @@ function buildState() {
                 if (!parsed || parsed.schemaVersion !== 1 || !parsed.accounts || typeof parsed.accounts !== 'object' || Array.isArray(parsed.accounts) || !parsed.activeChains || typeof parsed.activeChains !== 'object' || Array.isArray(parsed.activeChains)) {
                     return null;
                 }
-                const accounts: Record<string, { activeJob?: { startedAt?: number } }> = {};
+                const accounts: Record<string, {
+                    lifecycle?: string;
+                    activeJob?: { startedAt?: number };
+                    systemHolds?: { kind?: string; key?: string; reason?: string; expiresAt?: number }[];
+                    noRoutes?: { from?: string; to?: string; activityId?: string; expiresAt?: number }[];
+                }> = {};
                 for (const [k, a] of Object.entries(parsed.accounts as Record<string, any>)) {
-                    if (a?.activeJob) accounts[k] = { activeJob: { startedAt: a.activeJob.startedAt } };
+                    const entry: any = {};
+                    if (typeof a?.lifecycle === 'string') entry.lifecycle = a.lifecycle;
+                    if (a?.activeJob) entry.activeJob = { startedAt: a.activeJob.startedAt };
+                    if (Array.isArray(a?.systemHolds) && a.systemHolds.length) {
+                        entry.systemHolds = a.systemHolds.map((h: any) => ({ kind: h?.kind, key: h?.key, reason: h?.reason, expiresAt: h?.expiresAt }));
+                    }
+                    if (Array.isArray(a?.noRoutes) && a.noRoutes.length) {
+                        entry.noRoutes = a.noRoutes.map((r: any) => ({ from: r?.from, to: r?.to, activityId: r?.activityId, expiresAt: r?.expiresAt }));
+                    }
+                    if (Object.keys(entry).length) accounts[k] = entry;
                 }
                 return {
                     emittedAt: typeof parsed.emittedAt === 'number' && Number.isFinite(parsed.emittedAt) ? parsed.emittedAt : null,
@@ -303,8 +317,27 @@ function buildState() {
                         activeChains: parsed.activeChains,
                         goals: Array.isArray(parsed.goals) ? parsed.goals.map((g: any) => ({ id: g?.id, goalKind: g?.goalKind, active: g?.active })) : [],
                         quarantinedDefects: parsed.quarantinedDefects,
-                        campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns.map((c: any) => ({ id: c?.id, account: c?.account, board: c?.board, state: c?.state })) : [],
+                        campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns.map((c: any) => ({
+                            id: c?.id,
+                            account: c?.account,
+                            board: c?.board,
+                            state: c?.state,
+                            protectedClock: Boolean(c?.protectedClock),
+                            stagingHolder: c?.stagingHolder ?? null,
+                            requiredSupplies: Array.isArray(c?.requiredSupplies) ? c.requiredSupplies.map((s: any) => ({ itemId: s?.itemId, itemName: s?.itemName, count: s?.count, stage: s?.stage })) : [],
+                            rehearsalProof: c?.rehearsalProof ? { verified: Boolean(c.rehearsalProof.verified) } : null,
+                            hiscoreMargin: c?.hiscoreMargin ? { board: c.hiscoreMargin.board, meetsMargin: Boolean(c.hiscoreMargin.meetsMargin), marginTicks: c.hiscoreMargin.marginTicks } : null,
+                        })) : [],
                         missions: Array.isArray(parsed.missions) ? parsed.missions.map((m: any) => ({ id: m?.id, state: m?.state, participants: Array.isArray(m?.participants) ? [...m.participants] : [] })) : [],
+                        pendingTransfers: Array.isArray(parsed.pendingTransfers) ? parsed.pendingTransfers.map((t: any) => ({
+                            id: t?.id,
+                            from: t?.from,
+                            to: t?.to,
+                            state: t?.state,
+                            reason: t?.reason,
+                            items: Array.isArray(t?.items) ? t.items.slice(0, 4).map((it: any) => ({ itemId: it?.itemId, itemName: it?.itemName, count: it?.count })) : [],
+                        })) : [],
+                        heldAccounts: parsed.heldAccounts && typeof parsed.heldAccounts === 'object' && !Array.isArray(parsed.heldAccounts) ? parsed.heldAccounts : {},
                         idleReasons: parsed.idleReasons,
                         infraCircuitBreaker: parsed.infraCircuitBreaker,
                     },
@@ -320,11 +353,10 @@ function buildState() {
     return {
         now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
         coordination: brainState,
-        brain: brainState,
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
         results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name),nativeProof:resultProof(r,proofs) })), scripts: scripts(proofs), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(), mainPlan: haggisPlan(),
         capacity: capacityState(sw,sys.freeGB,now),
-        swarm: sw ? { at: sw.at, freeGB: sw.freeGB, running: sw.running, externalRunning: sw.externalRunning ?? null, pendingStartup: sw.pendingStartup ?? null, pendingReserveGB: sw.pendingReserveGB ?? null, minFreeGB: sw.minFreeGB ?? null, maxBots: sw.maxBots, jobs: sw.jobs.length } : null,
+        swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
         viewerTimings: viewerTimings.slice(0, 20),
         race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,
