@@ -76,6 +76,7 @@ import {
     clearAccountSwarmStops,
     clearAutoStop,
     clearSwarmStop,
+    dedupeEnded,
     endedForGood,
     failedScript,
     isAutoStopText,
@@ -459,7 +460,7 @@ export const START_BUDGET_GB = 0.25;
 // Measured marginal live session cost inside a shared host pool is ~1.4 MB private (~0.93 MB WS / ~0.53 MB heap);
 // 0.025 GiB (~25.6 MB) leaves >18x headroom while keeping the 4 GiB FREE_FLOOR_GB inviolate.
 export const POOL_ATTACH_BUDGET_GB = 0.025;
-export const POOL_MAX_BOTS = 6;
+export const POOL_MAX_BOTS = 4;
 export const POOL_MAX_LAUNCHES = 128;
 export const MAX_CONCURRENT_RECOVERIES = 3;
 export const POOL_IDLE_EXIT_MS = 30_000;
@@ -472,6 +473,7 @@ export const burstStartAllowed = (startedThisTick: number, cap = MAX_STARTS_PER_
 const START_RESERVE_MS = 30_000;
 
 const HOST_POOL_OVERRIDE_KEYS = [
+    'BUN_JSC_numberOfGCMarkers',
     'BUN_JSC_useConcurrentGC',
     'BUN_JSC_useDFGJIT',
     'BUN_JSC_forceMiniVMMode',
@@ -481,8 +483,8 @@ const HOST_POOL_OVERRIDE_KEYS = [
 ] as const;
 
 // Shared host pools run multiple live bots in one Bun process; clear inherited controller LEAN_BUN_ENV overrides and
-// delegate to hostPoolBunEnv(env, POOL_MAX_BOTS) so pools receive concurrent GC, DFG JIT, MiniVM=0, 4 libuv threads,
-// and a bounded RAM cap (640 MiB for 6 bots) instead of an unbounded heap.
+// delegate to hostPoolBunEnv(env, POOL_MAX_BOTS) so pools receive concurrent GC (2 markers), DFG JIT, MiniVM=0,
+// 4 libuv threads, and a bounded RAM cap (768 MiB for 4 bots) instead of an unbounded or tight heap.
 export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T): Record<string, string | undefined> {
     const stripped: Record<string, string | undefined> = { ...env };
     for (const k of HOST_POOL_OVERRIDE_KEYS) delete stripped[k];
@@ -1773,7 +1775,8 @@ export function persistHolds(file: string, holds: readonly ScriptHold[]): void {
 
 export function persistEnded(file: string, ended: ReadonlyMap<string, EndRecord>): void {
     const temporary = `${file}.tmp-${process.pid}`;
-    try { writeFileSync(temporary, JSON.stringify(Object.fromEntries(ended), null, 1)); renameRetry(temporary, file); }
+    const normalized = dedupeEnded(ended);
+    try { writeFileSync(temporary, JSON.stringify(Object.fromEntries(normalized), null, 1)); renameRetry(temporary, file); }
     catch (e) { try { rmSync(temporary, { force: true }); } catch { /* retain the original error */ } throw e; }
 }
 
@@ -1952,6 +1955,19 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     const repairFile = join(prac, 'swarm-repair.json');
     const ended = loadEnded(deathsFile);
     const tickProfiler = createTickProfiler();
+    let lastSwarmStateDoc: Record<string, unknown> | null = null;
+    let lastSwarmStateAt = 0;
+    const writeSwarmState = (doc: Record<string, unknown>) => {
+        const at = Date.now();
+        const next = { ...doc, at };
+        lastSwarmStateDoc = next;
+        lastSwarmStateAt = at;
+        writeStateFile(join(prac, 'swarm-state.json'), JSON.stringify(next));
+    };
+    const refreshSwarmHeartbeat = () => {
+        if (!lastSwarmStateDoc || Date.now() - lastSwarmStateAt < 1_500) return;
+        try { writeSwarmState(lastSwarmStateDoc); } catch { /* main tick will rewrite */ }
+    };
     const releasePauseWait = (account: string): number => {
         const lower = account.toLowerCase();
         const end = ended.get(account) ?? [...ended].find(([name]) => name.toLowerCase() === lower)?.[1];
@@ -1965,6 +1981,10 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     let holdsStamp = syncDeathHolds(holdsFile, holds, { mtimeMs: -1, size: -1 });
     const setEnded = ended.set.bind(ended);
     ended.set = (a, r) => {
+        const lower = a.toLowerCase();
+        for (const existing of [...ended.keys()]) {
+            if (existing !== a && existing.toLowerCase() === lower) ended.delete(existing);
+        }
         setEnded(a, r);
         persistEnded(deathsFile, ended);
         return ended;
@@ -2751,7 +2771,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         if (taskPid > 0) {
                             const warmKey = `${process.pid}:${taskPid}:${request.runId}`;
                             const warmAt = prewarmedRecoveryPids.get(warmKey) ?? 0;
-                            if (Date.now() - warmAt >= 2_500) {
+                            if (Date.now() - warmAt >= 6_000) {
                                 if (!prewarmingRecoveryPids.has(warmKey)) {
                                     prewarmingRecoveryPids.add(warmKey);
                                     void processInfoBatchAsync([process.pid, taskPid])
@@ -2767,6 +2787,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                             }
                         }
                     }
+                    // Refresh swarm-state.json right before permit issuance/child spawn so a slow brain cycle cannot
+                    // age the controller heartbeat past FLEET_HEARTBEAT_MAX_MS before the recovery child reads it.
+                    refreshSwarmHeartbeat();
                     const beforeActive = recoveryDispatch.activeList.length;
                     recoveryDispatch.handle(raw, _req => {
                         assertLease();
@@ -3071,8 +3094,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const writeT0 = performance.now();
         const pendingStartup = pendingCount();
         const infraStatus = infraBreaker.canProceed();
-        writeStateFile(join(prac, 'swarm-state.json'), JSON.stringify({
-            at: Date.now(), controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
+        writeSwarmState({
+            controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
             running: botsRunning(), recovery: recoveryDispatch.active ?? null, activeRecoveries: recoveryDispatch.activeList,
             recoverySlot: heldSlot.until > Date.now() ? heldSlot : null,
             inheritedRecoveries, externalRunning: externalCount(), pendingStartup, pendingReserveGB: pendingStartup * START_BUDGET_GB,
@@ -3080,7 +3103,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             infraBreaker: infraStatus,
             tickStats: tickProfiler.summary(),
             jobs: state,
-        }));
+        });
         writeMs = performance.now() - writeT0;
         const totalMs = performance.now() - tickT0;
         const tickSample = tickProfiler.record({ totalMs, brainMs, scanMs, startMs, writeMs });
@@ -3100,13 +3123,13 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     // Publish an initial controller heartbeat before the cold first tick so recovery children and status readers
     // observe the new controllerPid and fresh timestamp immediately during startup.
     try {
-        writeStateFile(join(prac, 'swarm-state.json'), JSON.stringify({
-            at: Date.now(), controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
+        writeSwarmState({
+            controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
             running: botsRunning(), recovery: null, activeRecoveries: [], recoverySlot: null,
             inheritedRecoveries: [], externalRunning: 0, pendingStartup: 0, pendingReserveGB: 0,
             minFreeGB: FREE_FLOOR_GB, maxBots: 0, infraBreaker: infraBreaker.canProceed(),
             tickStats: tickProfiler.summary(), jobs: [],
-        }));
+        });
     } catch { /* first tick will rewrite */ }
     console.log(`SWARM plan ${planFile}`);
     tick();

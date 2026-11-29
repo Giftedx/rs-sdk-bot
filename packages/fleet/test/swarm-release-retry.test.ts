@@ -15,6 +15,7 @@ import {
     releasePauseWaitMs,
     startable,
 } from '../src/swarm';
+import { dedupeEnded, setEndedCaseInsensitive, type EndRecord } from '../src/swarm-stop';
 
 const never = () => Infinity;
 
@@ -66,13 +67,14 @@ test('release-paused applies 15s->60s exponential backoff in startable before re
     expect(ready.start).toEqual(['Rod']);
 });
 
-test('swarm host pool env delegates to hostPoolBunEnv with bounded RAM cap, caps POOL_MAX_BOTS at 6, and bounds DRAIN_STOP_MS to 5 min', () => {
-    expect(POOL_MAX_BOTS).toBe(6);
+test('swarm host pool env delegates to hostPoolBunEnv with bounded RAM cap, caps POOL_MAX_BOTS at 4, and bounds DRAIN_STOP_MS to 5 min', () => {
+    expect(POOL_MAX_BOTS).toBe(4);
     expect(DRAIN_STOP_MS).toBe(5 * 60_000);
     expect(MAX_RECOVERY_DISPATCHES_PER_TICK).toBe(1);
     expect(FLEET_LEASE_GIT_BUDGET_MS).toBe(20_000);
     const env = hostPoolEnv({
         BUN_JSC_forceRAMSize: '268435456',
+        BUN_JSC_numberOfGCMarkers: '1',
         BUN_JSC_useConcurrentGC: '0',
         BUN_JSC_useDFGJIT: '0',
         BUN_JSC_forceMiniVMMode: '1',
@@ -80,7 +82,8 @@ test('swarm host pool env delegates to hostPoolBunEnv with bounded RAM cap, caps
         UV_THREADPOOL_SIZE: '2',
         DEMO_OK: '1',
     });
-    expect(env.BUN_JSC_forceRAMSize).toBe(String((256 + 6 * 64) * 1024 * 1024));
+    expect(env.BUN_JSC_forceRAMSize).toBe(String((256 + 4 * 128) * 1024 * 1024));
+    expect(env.BUN_JSC_numberOfGCMarkers).toBe('2');
     expect(env.BUN_JSC_useConcurrentGC).toBe('1');
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
     expect(env.BUN_JSC_forceMiniVMMode).toBe('0');
@@ -117,4 +120,20 @@ test('tick profiler tracks p50/p95/max and flags ticks over 2000ms; lease retry 
     const dMax = leaseRetryDelayMs(10, () => 1);
     expect(d2).toBeGreaterThan(d1);
     expect(dMax).toBeLessThanOrEqual(FLEET_LEASE_RETRY_MAX_MS);
+});
+
+test('setEndedCaseInsensitive and dedupeEnded prevent duplicate-case account keys in ended maps', () => {
+    const ended = new Map<string, EndRecord>([['Spitroaster', { at: 100, reason: 'blocked' }]]);
+    setEndedCaseInsensitive(ended, 'spitroaster', { at: 200, reason: 'done' });
+    expect([...ended.entries()]).toEqual([['spitroaster', { at: 200, reason: 'done' }]]);
+
+    const legacy = new Map<string, EndRecord>([
+        ['Spitroaster', { at: 300, reason: 'died' }],
+        ['spitroaster', { at: 200, reason: 'done' }],
+        ['Other', { at: 150, reason: 'stopped' }],
+    ]);
+    expect([...dedupeEnded(legacy).entries()]).toEqual([
+        ['Spitroaster', { at: 300, reason: 'died' }],
+        ['Other', { at: 150, reason: 'stopped' }],
+    ]);
 });

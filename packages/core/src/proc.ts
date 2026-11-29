@@ -223,20 +223,38 @@ export function processMatches(pid: number, marker: string): boolean {
 }
 
 // Observation only, never authorization to kill. One PowerShell start per lookup costs about 1.4 s on this PC, and a
-// recovery authority check asks for the same two command lines at permit issue and again at child binding a few
-// seconds later, so a command line is reused for a short time.
+// recovery authority check asks for the same command lines across permit issue, child binding, and lease sweeps, so a
+// command line is reused from recentCommandLines or processInfoCache for a short window.
 const recentCommandLines = new Map<number, { at: number; line: string | null }>();
-export const PROCESS_MATCH_CACHE_MS = 3000;
-export function processMatchesRecent(pid: number, marker: string, now = Date.now()): boolean {
+export const PROCESS_MATCH_CACHE_MS = 8_000;
+
+export function clearRecentCommandLines(): void {
+    recentCommandLines.clear();
+}
+
+export function recentCommandLine(
+    pid: number,
+    now = Date.now(),
+    read: (pid: number) => string | null = commandLine,
+): string | null {
+    if (!Number.isInteger(pid) || pid <= 0) return null;
     const hit = recentCommandLines.get(pid);
-    const line = hit && now - hit.at < PROCESS_MATCH_CACHE_MS ? hit.line : commandLine(pid);
-    if (!hit || now - hit.at >= PROCESS_MATCH_CACHE_MS) {
-        if (recentCommandLines.size > 256) {
-            for (const [k, v] of recentCommandLines) if (now - v.at >= PROCESS_MATCH_CACHE_MS) recentCommandLines.delete(k);
-        }
-        recentCommandLines.set(pid, { at: now, line });
+    if (hit && now - hit.at < PROCESS_MATCH_CACHE_MS) return hit.line;
+    const infoHit = processInfoCache.get(pid);
+    if (infoHit && now - infoHit.at < PROCESS_QUERY_CACHE_MS) {
+        recentCommandLines.set(pid, { at: now, line: infoHit.info.commandLine });
+        return infoHit.info.commandLine;
     }
-    return line?.includes(marker) ?? false;
+    const line = read(pid);
+    if (recentCommandLines.size > 256) {
+        for (const [k, v] of recentCommandLines) if (now - v.at >= PROCESS_MATCH_CACHE_MS) recentCommandLines.delete(k);
+    }
+    recentCommandLines.set(pid, { at: now, line });
+    return line;
+}
+
+export function processMatchesRecent(pid: number, marker: string, now = Date.now()): boolean {
+    return recentCommandLine(pid, now)?.includes(marker) ?? false;
 }
 
 // The start time (Unix ms) of each listed PID that runs, from one read of the process table. A process that started
@@ -248,8 +266,19 @@ export function processStartTimes(pids: readonly number[]): Map<number, number> 
     if (process.platform !== 'win32') return null;
     const liveIds = ids.filter(pidAlive);
     if (!liveIds.length) return out;
+    const now = Date.now();
+    const missing: number[] = [];
+    for (const pid of liveIds) {
+        const hit = processInfoCache.get(pid);
+        if (hit && now - hit.at < PROCESS_QUERY_CACHE_MS) {
+            if (hit.info.createdAt !== null) out.set(pid, hit.info.createdAt);
+        } else {
+            missing.push(pid);
+        }
+    }
+    if (!missing.length) return out;
     // The last line proves that the query ran to its end: a failed query stops the script before it.
-    const script = `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "${liveIds.map(p => `ProcessId=${p}`).join(' OR ')}" | ForEach-Object { if ($_.CreationDate) { '{0}|{1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }; 'read'`;
+    const script = `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "${missing.map(p => `ProcessId=${p}`).join(' OR ')}" | ForEach-Object { if ($_.CreationDate) { '{0}|{1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }; 'read'`;
     const r = spawnSyncTimed(['powershell', '-NoProfile', '-Command', script], { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
     const lines = r.stdout.toString().trim().split(/\r?\n/);
     if (r.exitCode !== 0 || lines.pop() !== 'read') return null;

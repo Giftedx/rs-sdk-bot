@@ -43,7 +43,7 @@ export const HOST_POOL_BUN_ENV: Readonly<Record<string, string>> = {
 
 const POOL_MIN_RAM_MB = 512;
 const POOL_BASE_RAM_MB = 256;
-const POOL_PER_BOT_RAM_MB = 64;
+const POOL_PER_BOT_RAM_MB = 128;
 const POOL_MAX_RAM_MB = 2048;
 const POOL_SOFT_RSS_RATIO = 0.75;
 

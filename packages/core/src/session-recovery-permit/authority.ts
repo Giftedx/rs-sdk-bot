@@ -8,7 +8,7 @@ import { processMatchesRecent } from '../proc';
 import { listAttempts, readLogoutProof } from '../session-lifecycle';
 import { missionSignature, RECOVERABLE_END, successfulEnd } from '../session-mission';
 import { savedProcessAlive } from '../session-takeover';
-import { cachedLaunchRevision, capabilityRevision } from '../worker-release';
+import { cachedLaunchRevision, cachedReleaseFor } from '../worker-release';
 import { assertFleetResolved, evidence, verifyNativeRecoveryProof } from './qualification';
 import {
     FLEET_HEARTBEAT_MAX_MS, RECOVERY_SCRIPT, assertNativeFixtureRoot, assertNoRecoveryLease, assertRecoveryNotStopped, json,
@@ -148,7 +148,7 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         const delivery = evidence(r.qualification?.delivery, base), proof = evidence(r.qualification?.proof, base);
         const gate = delivery.checks?.find((c: any) => c.id === 'native-session-recovery' && c.phase === 'practice');
         const entry = scriptFromRecoverySpec(spec);
-        const expectedCapabilityRevision = (options.capability ?? (() => entry ? capabilityRevision([entry], base) : undefined))(spec.capability);
+        const expectedCapabilityRevision = (options.capability ?? (() => entry ? cachedReleaseFor([entry], base) : undefined))(spec.capability);
         if (delivery.ok !== true || delivery.stage !== 'delivered' || delivery.id !== spec.capability || typeof delivery.runtimeRevision !== 'string' || delivery.runtimeRevision !== expectedCapabilityRevision
             || !Number.isFinite(delivery.at) || delivery.at <= r.endedAt || delivery.at > now
             || !gate || delivery.checks.some((c: any) => c.exitCode !== 0 || c.timedOut)

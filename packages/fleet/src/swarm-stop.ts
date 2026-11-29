@@ -80,20 +80,52 @@ export function endedForGood(end: { reason: string } | undefined, repeat: boolea
     return !!end && (!repeat || !successfulEnd(end.reason));
 }
 
+export function setEndedCaseInsensitive(ended: Map<string, EndRecord>, account: string, record: EndRecord): Map<string, EndRecord> {
+    const lower = account.toLowerCase();
+    for (const existing of [...ended.keys()]) {
+        if (existing !== account && existing.toLowerCase() === lower) ended.delete(existing);
+    }
+    return ended.set(account, record);
+}
+
+export function dedupeEnded(ended: ReadonlyMap<string, EndRecord>): Map<string, EndRecord> {
+    const out = new Map<string, EndRecord>();
+    const byLower = new Map<string, { key: string; at: number }>();
+    for (const [name, end] of ended) {
+        const lower = name.toLowerCase();
+        const prev = byLower.get(lower);
+        if (prev) {
+            if (end.at < prev.at) continue;
+            out.delete(prev.key);
+        }
+        byLower.set(lower, { key: name, at: end.at });
+        out.set(name, end);
+    }
+    return out;
+}
+
 export function loadEnded(file: string): Map<string, EndRecord> {
     if (!existsSync(file)) return new Map();
     const raw = JSON.parse(readFileSync(file, 'utf8'));
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid swarm end-state object');
     const entries = Object.entries(raw) as [string, EndRecord][];
-    const seen = new Set<string>();
+    const out = new Map<string, EndRecord>();
+    const byLower = new Map<string, { key: string; at: number }>();
     for (const [name, end] of entries) {
         if (
-            !ACCOUNT.test(name) || seen.has(name.toLowerCase()) || !end || !Number.isFinite(end.at) || end.at < 0
+            !ACCOUNT.test(name) || !end || !Number.isFinite(end.at) || end.at < 0
             || typeof end.reason !== 'string' || !end.reason.trim() || (end.revision !== undefined && typeof end.revision !== 'string')
         ) throw new Error('invalid swarm end-state record');
-        seen.add(name.toLowerCase());
+        const lower = name.toLowerCase();
+        const prev = byLower.get(lower);
+        if (prev) {
+            if (end.at < prev.at) continue;
+            out.delete(prev.key);
+        }
+        byLower.set(lower, { key: name, at: end.at });
+        out.set(name, end);
     }
-    return new Map(entries);
+    return out;
 }
 
 export const scriptKey = (script: string) => script.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileS
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { liveRoot } from '../practice-paths';
-import { commandLine, processMatchesRecent, processStartTimes } from '../proc';
+import { processMatchesRecent, processStartTimes, recentCommandLine } from '../proc';
 import { listAttempts, readLogoutProof } from '../session-lifecycle';
 import { savedProcessAlive, type ProcessStarts } from '../session-takeover';
 import {
@@ -30,7 +30,8 @@ export type LeaseReleaseChecks = { now?: () => number; matches?: (pid: number, m
 const childRunning = (pid: number, nonce: string) => {
     try { process.kill(pid, 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ESRCH') return false; }
     // A reused PID without the child's nonce on its command line is not the child. An unreadable command line counts as live.
-    const line = commandLine(pid); return line === null || line.includes(nonce);
+    // Reuse short-TTL command line cache to avoid spawning uncached synchronous PowerShell on every controller sweep.
+    const line = recentCommandLine(pid); return line === null || line.includes(nonce);
 };
 
 export function releaseExpiredRecoveryLease(account: string, base: string, options: LeaseReleaseChecks = {}) {
