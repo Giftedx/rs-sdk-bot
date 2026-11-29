@@ -62,14 +62,40 @@ const ownedNames=()=>{const d=join(root,'vendor','rs-sdk','bots');return existsS
 
 // ---------- the local dashboard: the collector ----------
 async function dash(path:string,init?:RequestInit,timeoutMs=30_000){return fetch(DASH+path,{...init,signal:AbortSignal.timeout(timeoutMs)});}
-async function ensureDashboard(){
- try{if((await dash('/api/viewer-health',undefined,5000)).ok)return;}catch{/* start it */}
- const out=openSync(join(prac,'dashboard.out.log'),'a'),err=openSync(join(prac,'dashboard.err.log'),'a');
- const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','server.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,err],env:leanBunEnv(process.env)});
- closeSync(out);closeSync(err);child.unref();
- log(`PUBLISH started the local dashboard pid ${child.pid}`);
- for(let i=0;i<30;i++){await Bun.sleep(1000);try{if((await dash('/api/viewer-health',undefined,3000)).ok)return;}catch{/* not yet */}}
+const isConnectRefused=(e:unknown)=>/ECONNREFUSED|Unable to connect|connection refused/i.test(String(e instanceof Error?`${e.message} ${(e as any).code??''}`:e));
+export async function ensureDashboardWith(opts:{
+ probe:(timeoutMs:number)=>Promise<boolean>;
+ start:()=>{pid?:number};
+ sleep:(ms:number)=>Promise<unknown>;
+ log:(line:string)=>void;
+ waitTries?:number;
+}){
+ const check=async(ms:number)=>{try{return {ok:await opts.probe(ms),refused:false};}catch(e){return {ok:false,refused:isConnectRefused(e)};}};
+ const first=await check(5_000);
+ if(first.ok)return;
+ // A busy server can miss one 5 s probe; retry once before spawning a duplicate that hits EADDRINUSE.
+ if(!first.refused){
+  await opts.sleep(2_000);
+  if((await check(10_000)).ok)return;
+ }
+ const child=opts.start();
+ opts.log(`PUBLISH started the local dashboard pid ${child.pid}`);
+ const tries=opts.waitTries??30;
+ for(let i=0;i<tries;i++){await opts.sleep(1_000);if((await check(3_000)).ok)return;}
  throw Error('the local dashboard did not answer within 30 s');
+}
+async function ensureDashboard(){
+ return ensureDashboardWith({
+  probe:async(ms)=>(await dash('/api/viewer-health',undefined,ms)).ok,
+  start:()=>{
+   const out=openSync(join(prac,'dashboard.out.log'),'a'),err=openSync(join(prac,'dashboard.err.log'),'a');
+   const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','server.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,err],env:leanBunEnv(process.env)});
+   closeSync(out);closeSync(err);child.unref();
+   return child;
+  },
+  sleep:ms=>Bun.sleep(ms),
+  log,
+ });
 }
 let mapWritten=false;
 async function collect(){

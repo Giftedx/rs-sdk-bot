@@ -6,6 +6,7 @@ import { runGate } from './plans';
 // One state for everyone: built every 2 s only while a client watches, serialized once, sent to each SSE client.
 let latest = { at: 0, json: '' };
 let lastGcAt = 0;
+let gcScheduled = false;
 const STATE_GC_INTERVAL_MS = 60_000;
 const STATE_GC_HEAP_HIGH_BYTES = 24 * 1024 * 1024;
 // A page that connects gets the last built state at once, and the next tick sends a new one. A build holds the
@@ -23,9 +24,10 @@ function current() {
             setBuildMs(Math.round(performance.now() - t0));
             const now = Date.now();
             latest = { at: now, json };
-            if (lastGcAt === 0 || now - lastGcAt >= STATE_GC_INTERVAL_MS || process.memoryUsage().heapUsed > STATE_GC_HEAP_HIGH_BYTES) {
+            if (!gcScheduled && (lastGcAt === 0 || now - lastGcAt >= STATE_GC_INTERVAL_MS || process.memoryUsage().heapUsed > STATE_GC_HEAP_HIGH_BYTES)) {
                 lastGcAt = now;
-                Bun.gc(true);
+                gcScheduled = true;
+                setTimeout(() => { gcScheduled = false; Bun.gc(true); }, 0);
             }
         } catch (e) {
             // A malformed status file or a transient read failure must not stop the dashboard for every client.

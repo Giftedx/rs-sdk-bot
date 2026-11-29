@@ -2549,3 +2549,51 @@ test('logout line: an unseen login counts from the worker start, not the frozen 
  clock+=60_000;b.inWorld=false;moments();
  expect(chat.map(c=>c.text)).toEqual(['Gamma has logged out after 780s.']);
 });
+
+test('syncOrbs reconciles orb DOM nodes in place and redraws canvases only when fill fraction changes',()=>{
+ const start=shell.indexOf('  function syncOrbs('),code=shell.slice(start,shell.indexOf('  function refresh(){'));
+ let draws=0;
+ const makeEl=()=>({title:'',children:[] as any[],firstElementChild:null as any,lastElementChild:null as any});
+ const orbBox:any={_ids:'',children:[] as any[],_innerSets:0};
+ Object.defineProperty(orbBox,'innerHTML',{set(html:string){
+  orbBox._innerSets++;
+  orbBox.children=[...html.matchAll(/data-orb="([^"]+)"/g)].map(m=>{
+   const row=makeEl(),canvas={dataset:{orb:m[1],frac:''}},num={textContent:'',style:{color:''}};
+   row.firstElementChild=canvas;row.lastElementChild=num;return row;
+  });
+ }});
+ let tick=0;
+ const syncOrbs=new Function('healthNote','regenHpText','prayerText','orbColour','drawOrb','Date',`${code};return syncOrbs;`)
+  (()=>'',()=>` · regen 0:${String(59-(++tick)).padStart(2,'0')}`,()=>'',()=>'rgb(0,255,0)',()=>{draws++;},{now:()=>1_000_000});
+ const rows=[['hp','Hitpoints',50,100],['run','Run energy',80,100]];
+ syncOrbs(orbBox,rows,{name:'Bot'},true);
+ expect(orbBox._innerSets).toBe(1);expect(draws).toBe(2);
+ const firstHpCanvas=orbBox.children[0].firstElementChild;
+ // Next tick changes only tooltip countdown; DOM canvases stay intact and drawOrb is skipped.
+ syncOrbs(orbBox,rows,{name:'Bot'},true);
+ expect(orbBox._innerSets).toBe(1);expect(draws).toBe(2);
+ expect(orbBox.children[0].firstElementChild).toBe(firstHpCanvas);
+ expect(orbBox.children[0].title).toContain('regen 0:57');
+ // Changing HP fraction redraws only the HP canvas in place.
+ syncOrbs(orbBox,[['hp','Hitpoints',45,100],['run','Run energy',80,100]],{name:'Bot'},true);
+ expect(orbBox._innerSets).toBe(1);expect(draws).toBe(3);
+ expect(orbBox.children[0].lastElementChild.textContent).toBe('45');
+});
+
+test('partyCard displays em dash for unknown run energy and dashboard CSS enforces worldmap/titlebar/narrow HUD invariants',()=>{
+ const code=shell.slice(shell.indexOf('  const PK_GOAL='),shell.indexOf('  function worldPanel(){'));
+ const card=new Function('S','E','safeName','itemStats','wildLevel','pvpState','Date',`${healthSource}${code};return partyCard;`)
+  ({bots:[]},String,String,{},()=>0,()=>null,{now:()=>1_000_000});
+ expect(card({name:'Scout',inWorld:true,combat:80,skills:[]})).toContain('Run <b>—</b>');
+ expect(card({name:'Scout',inWorld:true,combat:80,runEnergy:42,skills:[]})).toContain('Run <b>42%</b>');
+
+ const shellCss=readFileSync(new URL('./client-shell.css',import.meta.url),'utf8');
+ const opsCss=readFileSync(new URL('./operations.css',import.meta.url),'utf8');
+ expect(shellCss).toContain('.game-hud.worldmap-open .game-minimap.ready');
+ expect(shellCss).toContain('.game-hud.hud-narrow .game-opponent');
+ expect(shellCss).toContain('.game-hud.hud-narrow .game-places');
+ expect(shellCss).toContain('.game-hud.hud-narrow .chat-toggle');
+ expect(opsCss).toContain('.client-title .focus+[hidden]+:not([hidden])');
+ expect(opsCss).toContain('grid-template-columns:minmax(0,1fr)');
+ expect(opsCss).toContain('.fl-icon i{position:absolute;right:0;bottom:0;');
+});

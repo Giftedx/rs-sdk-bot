@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remoteBots, fleetSidesView } from './fleet-view';
@@ -13,7 +13,8 @@ import { buildItemPrices, itemPrice, priceItemKey } from './item-prices';
 import { isLocalServer } from '../core/src/localserver';
 import { createOperatorControl } from './operator-control';
 import { readReceipts } from './publish-commands';
-import { cached, shortPhase } from './server/config';
+import { cached, cachedOwnerOf, createLiveAccountsScanner, shortPhase } from './server/config';
+import { createOpenFleetOrderReader } from './fleet-order-reader';
 import { itemSources, npcDrops } from './gen-map-data';
 import { huntKinds, npcDefence, npcHunters } from './gen-npc-defence';
 import { npcBlocks, npcLoot } from './gen-npc-loot';
@@ -542,5 +543,115 @@ describe('dashboard perf invariants', () => {
         expect(cached(file, JSON.parse, null)).toEqual({ running: 2 });
         rmSync(file);
         expect(cached(file, JSON.parse, null)).toBeNull();
+    });
+
+    test('createOpenFleetOrderReader skips settled order stats on warm ticks and tracks receipt mutations and expiry', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'dash-orders-reader-'));
+        tempDashDirs.push(dir);
+        mkdirSync(join(dir, 'orders'), { recursive: true });
+        mkdirSync(join(dir, 'receipts'), { recursive: true });
+        let now = 1_700_000_000_000;
+        const openId = 'ord-open';
+        const past = new Date(now - 5_000);
+        for (let i = 0; i < 20; i++) {
+            const id = `ord-settled-${i}`;
+            const of = join(dir, 'orders', `${id}.json`);
+            const rf = join(dir, 'receipts', `${id}.from.json`);
+            const rt = join(dir, 'receipts', `${id}.to.json`);
+            writeFileSync(of, JSON.stringify({
+                id, server: 'rs-sdk-demo.fly.dev', from: 'local', to: 'cloud', item: 'Shark', count: 10, start: now - 60_000, end: now - 10_000,
+            }));
+            writeFileSync(rf, JSON.stringify({ order: id, role: 'from', ok: true, at: now - 5_000 }));
+            writeFileSync(rt, JSON.stringify({ order: id, role: 'to', ok: true, at: now - 5_000 }));
+            utimesSync(of, past, past);
+            utimesSync(rf, past, past);
+            utimesSync(rt, past, past);
+        }
+        const openFile = join(dir, 'orders', `${openId}.json`);
+        writeFileSync(openFile, JSON.stringify({
+            id: openId, server: 'rs-sdk-demo.fly.dev', from: 'local', to: 'cloud', item: 'Coal', count: 50, start: now - 1_000, end: now + 60_000,
+        }));
+        utimesSync(openFile, past, past);
+
+        let statCalls = 0;
+        const reader = createOpenFleetOrderReader(dir, {
+            listMs: 10_000,
+            cycle: 60,
+            now: () => now,
+            statFile: (p) => { statCalls++; return statSync(p); },
+        });
+        try {
+            const first = reader.read(now);
+            expect(first.orders.map(o => o.id)).toEqual([openId]);
+            expect(first.receipts).toHaveLength(0);
+
+            // Warm tick with no file changes stats only the open order plus folderScan's small rotating slice (far below 61 files).
+            statCalls = 0;
+            now += 15_000;
+            const warm = reader.read(now);
+            expect(warm.orders.map(o => o.id)).toEqual([openId]);
+            expect(statCalls).toBeLessThanOrEqual(10);
+
+            // Advance past openId expiry with no receipts: remains returned as a compact expired-unsettled entry.
+            now += 120_000;
+            const afterExpiry = reader.read(now);
+            expect(afterExpiry.orders.map(o => o.id)).toEqual([openId]);
+
+            // Adding both receipts settles the expired order on the next scan.
+            writeFileSync(join(dir, 'receipts', `${openId}.from.json`), JSON.stringify({ order: openId, role: 'from', ok: true, at: now + 1_000 }));
+            writeFileSync(join(dir, 'receipts', `${openId}.to.json`), JSON.stringify({ order: openId, role: 'to', ok: true, at: now + 1_000 }));
+            now += 15_000;
+            const afterReceipt = reader.read(now);
+            expect(afterReceipt.orders).toEqual([]);
+        } finally {
+            reader.close();
+        }
+    });
+
+    test('createLiveAccountsScanner seeds from local cache, detects new live accounts, and respects readOnly', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'dash-live-scan-'));
+        tempDashDirs.push(dir);
+        const botsDir = join(dir, 'bots');
+        const cacheFile = join(dir, 'live-cache.json');
+        mkdirSync(join(botsDir, 'livebot'), { recursive: true });
+        mkdirSync(join(botsDir, 'practicebot'), { recursive: true });
+        writeFileSync(join(botsDir, 'livebot', 'bot.env'), 'SERVER=rs-sdk-demo.fly.dev\n');
+        writeFileSync(join(botsDir, 'practicebot', 'bot.env'), 'SERVER=localhost:8888\n');
+
+        const firstScan = createLiveAccountsScanner({ botsDir, cacheFile, readOnly: false });
+        try {
+            expect(firstScan()).toEqual(['livebot']);
+        } finally {
+            firstScan.close();
+        }
+
+        // Add a second live account and verify a fresh seeded scanner picks up both while honoring the seed file.
+        mkdirSync(join(botsDir, 'newlive'), { recursive: true });
+        writeFileSync(join(botsDir, 'newlive', 'bot.env'), 'SERVER=rs-sdk-demo.fly.dev\n');
+        const seededScan = createLiveAccountsScanner({ botsDir, cacheFile, readOnly: false });
+        try {
+            expect(seededScan()).toEqual(['livebot', 'newlive']);
+        } finally {
+            seededScan.close();
+        }
+
+        const readOnlyCache = join(dir, 'readonly-cache.json');
+        const roScan = createLiveAccountsScanner({ botsDir, cacheFile: readOnlyCache, readOnly: true });
+        try {
+            expect(roScan()).toEqual(['livebot', 'newlive']);
+            expect(() => readFileSync(readOnlyCache, 'utf8')).toThrow();
+        } finally {
+            roScan.close();
+        }
+    });
+
+    test('cachedOwnerOf reads owners.json and refreshes on modification', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'dash-owners-cache-'));
+        tempDashDirs.push(dir);
+        const file = join(dir, 'owners.json');
+        writeFileSync(file, JSON.stringify({ version: 1, accounts: { WorkerA: { side: 'local', server: 'rs-sdk-demo.fly.dev' } } }));
+        expect(cachedOwnerOf(dir)('workera')).toBe('local');
+        writeFileSync(file, JSON.stringify({ version: 1, accounts: { WorkerA: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' } } }));
+        expect(cachedOwnerOf(dir)('workera')).toBe('cloud');
     });
 });

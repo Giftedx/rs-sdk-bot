@@ -1,5 +1,5 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='CF4A3E62FC61115CA772F48E6D4FAC2718F3BD213DB9611EE39BE04C576979EA';
+export const VIEWER_MANIFEST_SHA256='5C861C27C4EC1C28962A303E0634D012D24ACB8DC0C61E5F35703ADD73304BB8';
 
 export function viewerAssetRoute(pathname:string):{root:'static'|'caches';relative:string}|'bad'|null {
     let decoded:string;try{decoded=decodeURIComponent(pathname);}catch{return 'bad';}
@@ -362,20 +362,37 @@ export function installViewerBridge(host:any) {
     const layoutRules:Record<string,(v:any)=>boolean>={rows:multiShares,cols:multiShares,strip:v=>v===0||typeof v==='number'&&v>=0.1&&v<=0.45,mode:v=>['grid','main','focus','columns'].includes(v),main:multiView,gap:v=>Number.isInteger(v)&&v>=0&&v<=24,ratio:v=>typeof v==='number'&&v>=0.5&&v<=0.8,animate:v=>typeof v==='boolean',color:v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)};
     const multiRules:Record<string,(v:any)=>boolean>={multi:validMulti,multiOrder:validMulti,multiDistance:v=>Number.isInteger(v)&&v>=16&&v<=128,multiFocus:multiView,multiChrome:v=>typeof v==='boolean',
         multiLayout:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>Object.hasOwn(layoutRules,k)&&layoutRules[k]!(v[k]))};
+    const validPanTo=(v:any)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&typeof v.x==='number'&&Number.isFinite(v.x)&&v.x>=0&&v.x<16384&&typeof v.z==='number'&&Number.isFinite(v.z)&&v.z>=0&&v.z<16384&&(v.level===undefined||(Number.isInteger(v.level)&&v.level>=0&&v.level<=3));
+    const closeWorldMap=()=>{
+        const modal=host.document?.querySelector?.('.worldmap-modal-overlay');
+        if(!modal)return;
+        const closeBtn=modal.querySelector?.('.worldmap-close-button,.worldmap-close,.close,button');
+        if(closeBtn?.click)closeBtn.click();
+        else if(typeof host.KeyboardEvent==='function')(modal.querySelector?.('.worldmap-modal')??modal).dispatchEvent?.(new host.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        if(!host.document?.querySelector?.('.worldmap-modal-overlay')&&publishedWorldMap){publishedWorldMap=false;if(privacyReady&&renderReady&&!failed&&host.parent!==host)host.parent.postMessage({atlasWorldMap:false},host.location.origin);}
+    };
     host.addEventListener('message',(event:any)=>{
         const data=event.data,keys=data&&typeof data==='object'?Object.keys(multiRules).filter(k=>k in data):[];
         if(keys.length){
             const ours=event.origin===host.location.origin&&event.source===host.parent;
             if(!ours||keys.some(k=>!multiRules[k]!(data[k]))){event.stopImmediatePropagation();return;}
-            if('multi' in data){multiAsked=data.multi.slice();multiHover=-1;}
+            if('multi' in data){multiAsked=data.multi.slice();multiHover=-1;if(multiAsked.length)closeWorldMap();}
             // The viewer puts the listed views first and keeps the others in their order: the view numbers follow.
             if('multiOrder' in data){const left=multiAsked.slice(),first:string[]=[];for(const n of data.multiOrder){const i=left.findIndex(a=>a.toLowerCase()===n.toLowerCase());if(i>=0)first.push(left.splice(i,1)[0]!);}multiAsked=[...first,...left];}
+        }
+        if(data&&typeof data==='object'&&'panTo' in data){
+            const ours=event.origin===host.location.origin&&event.source===host.parent;
+            if(!ours||!validPanTo(data.panTo)){event.stopImmediatePropagation();return;}
+            freeCameraPolls=0;pageFollow='';pageFollowPolls=0;publishedFollow=null;
+            const cur=new host.URL(host.location.href);
+            if(cur.searchParams.has('follow')&&host.history?.replaceState){cur.searchParams.delete('follow');host.history.replaceState(host.history.state,'',cur.href);}
         }
         if(event.origin!==host.location.origin||event.source!==host.parent||!event.data||typeof event.data!=='object')return;
         if('botGround' in event.data){const rows=event.data.botGround;if(Array.isArray(rows)&&rows.length<=1000&&rows.every(groundRow)){botGround=rows.map((r:number[])=>r.slice());groundVersion++;}}
         if('respawnWatch' in event.data){const ids=event.data.respawnWatch;if(Array.isArray(ids)&&ids.length<=64&&ids.every((n:any)=>Number.isSafeInteger(n)&&n>=0&&n<65536)){const next=new Set<number>(ids);if(next.size!==respawnWatch.size||[...next].some(n=>!respawnWatch.has(n))){respawnWatch=next;clearDepleted();}}}
         if(event.data.atlasCompass===true)host.document?.querySelector('.minimap-container .compass')?.click();
         if(event.data.atlasOpenWorldMap===true)host.document?.querySelector('.minimap-container .worldmap-icon')?.click();
+        if(event.data.atlasCloseWorldMap===true)closeWorldMap();
         // The viewer writes its URL only when its camera rests. The name in the URL at a page follow is the old one.
         if(typeof event.data.follow==='string'){freeCameraPolls=0;publishedFollow=new host.URL(host.location.href).searchParams.get('follow');pageFollow=event.data.follow.toLowerCase();pageFollowPolls=20;}
         if(event.data.atlasFreeCamera===true){freeCameraPolls=10;pageFollow='';releaseFollow();}

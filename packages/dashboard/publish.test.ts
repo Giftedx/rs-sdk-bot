@@ -4,7 +4,7 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync,cpSync,existsSync,readFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkPages,clearStaleGitIndexLock,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {publicView} from './publish-relay';
 
 // A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
@@ -439,4 +439,32 @@ test('clearStaleGitIndexLock removes stale or empty index.lock in repos and work
   expect(clearStaleGitIndexLock(wt,{now:now+STALE_INDEX_LOCK_MS+1000,isGitRunning:()=>false,log:()=>{}})).toBe(true);
   expect(existsSync(wtLock)).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('ensureDashboardWith retries once after a timeout before spawning and spawns immediately on ECONNREFUSED',async()=>{
+ const timeouts:number[]=[],sleeps:number[]=[];
+ let spawned=0,attempt=0;
+ await ensureDashboardWith({
+  probe:async(ms)=>{timeouts.push(ms);if(++attempt===1){const err:any=new Error('The operation timed out.');err.name='TimeoutError';throw err;}return true;},
+  sleep:async(ms)=>{sleeps.push(ms);},
+  start:()=>{spawned++;return {pid:12345};},
+  log:()=>{},
+  waitTries:2,
+ });
+ expect(timeouts).toEqual([5000,10000]);
+ expect(sleeps).toEqual([2000]);
+ expect(spawned).toBe(0);
+
+ // Non-timeout error (such as ECONNREFUSED) skips the retry wait and starts the server once.
+ let refusedCalls=0,refusedSpawns=0;
+ const refusedSleeps:number[]=[];
+ await ensureDashboardWith({
+  probe:async()=>{refusedCalls++;if(refusedCalls===1)throw new Error('Unable to connect (ECONNREFUSED)');return true;},
+  sleep:async(ms)=>{refusedSleeps.push(ms);},
+  start:()=>{refusedSpawns++;return {pid:54321};},
+  log:()=>{},
+  waitTries:2,
+ });
+ expect(refusedSpawns).toBe(1);
+ expect(refusedSleeps).toEqual([1000]);
 });

@@ -798,3 +798,48 @@ test('multi-view pointerup ignores cleared pane arrays without throwing',async()
  expect(b.states().at(-1).state).toBe('ready');
  expect(b.messages.some(m=>'viewerMultiPick'in m.data)).toBe(false);
 });
+
+test('panTo messages require parent origin and valid coordinates and clear stale follow URL params',()=>{
+ const b=multiBridge('&follow=OldBot');
+ const replaced:string[]=[];
+ b.host.history={state:null,replaceState:(_s:any,_t:any,next:string)=>{replaced.push(next);b.host.location.href=next;}};
+ expect(b.send({panTo:{x:3222,z:3218}})).toBe(true);
+ expect(replaced.at(-1)).not.toContain('follow=');
+ expect(b.send({panTo:{x:3100,z:3525,level:2}})).toBe(true);
+ // Rejects untrusted origins, non-parent senders, and invalid coordinates/levels.
+ expect(b.send({panTo:{x:3222,z:3218}},b.host.parent,'https://evil.example')).toBe(false);
+ expect(b.send({panTo:{x:3222,z:3218}},{},'http://localhost:3102')).toBe(false);
+ for(const bad of [null,{x:-1,z:100},{x:16384,z:100},{x:NaN,z:100},{x:3200,z:3200,level:4},{x:3200,z:3200,level:1.5}])
+  expect(b.send({panTo:bad})).toBe(false);
+});
+
+test('opening the Fleet wall or sending atlasCloseWorldMap closes an open 2D world map overlay',async()=>{
+ const b=multiBridge();
+ let open=true,clicks=0,escapes=0,hasCloseBtn=true;
+ const modalBox={dispatchEvent:(ev:any)=>{if(ev?.key==='Escape'&&ev?.bubbles===true){escapes++;open=false;}}};
+ b.host.KeyboardEvent=class{key:string;bubbles:boolean;constructor(_t:string,init:any){this.key=init.key;this.bubbles=!!init.bubbles;}};
+ b.host.document={
+  querySelector:(sel:string)=>sel==='.worldmap-modal-overlay'&&open?{
+   querySelector:(q:string)=>{
+    const parts=q.split(',').map(s=>s.trim());
+    if(hasCloseBtn&&parts.includes('.worldmap-close-button'))return {click:()=>{clicks++;open=false;}};
+    if(parts.includes('.worldmap-modal'))return modalBox;
+    return null;
+   },
+  }:null,
+  querySelectorAll:()=>[],
+ };
+ await b.ready();
+ expect(b.send({multi:['Ann','Bob']})).toBe(true);
+ expect(open).toBe(false);
+ expect(clicks).toBe(1);
+ open=true;
+ expect(b.send({atlasCloseWorldMap:true})).toBe(true);
+ expect(open).toBe(false);
+ expect(clicks).toBe(2);
+ // Fallback dispatches Escape on .worldmap-modal when no close button element exists.
+ open=true;hasCloseBtn=false;
+ expect(b.send({atlasCloseWorldMap:true})).toBe(true);
+ expect(open).toBe(false);
+ expect(escapes).toBe(1);
+});

@@ -80,7 +80,8 @@ function nativeProofs(now: number): Map<string,ProofEntry> {
     // The inputs are the three hashed sources, the proof files and the status files of their actors: unchanged stats, same answer.
     const stamp=(()=>{try{const proofDir=join(practice,'fleet-proof'),parts:string[]=[];
         for(const f of ['packages/core/src/host.ts','packages/workers/src/bank-artisan/prayer.ts','scripts/measure/fleet-host-stop.ts']){const t=statSync(join(root,f));parts.push(f+t.size+':'+t.mtimeMs);}
-        for(const f of readdirSync(proofDir)){const t=statSync(join(proofDir,f));parts.push(f+t.size+':'+t.mtimeMs);const m=/^host-stop-(fl[a-z0-9]+)-snapshot\.json$/i.exec(f);if(m){const sp=findStatusFile(m[1]!);if(sp)try{const t2=statSync(sp);parts.push('s'+t2.size+':'+t2.mtimeMs);}catch{/* no status */}}}
+        const PROOF_ENTRY_RE = /^(?:host-stop-fl[a-z0-9]+(?:-snapshot\.json|\.log)|prayer-fl[a-z0-9]+-source\.json)$/i;
+        for(const f of readdirSync(proofDir)){if(!PROOF_ENTRY_RE.test(f))continue;const t=statSync(join(proofDir,f));parts.push(f+t.size+':'+t.mtimeMs);const m=/^host-stop-(fl[a-z0-9]+)-snapshot\.json$/i.exec(f);if(m){const sp=findStatusFile(m[1]!);if(sp)try{const t2=statSync(sp);parts.push('s'+t2.size+':'+t2.mtimeMs);}catch{/* no status */}}}
         return parts.join('|');}catch{return '';}})();
     if(stamp&&stamp===proofStamp)return proofCache;
     proofStamp=stamp;
