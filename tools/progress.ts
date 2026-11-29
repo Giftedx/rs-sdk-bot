@@ -10,7 +10,7 @@
 // - campaigns: the launch gates that hold each `staging` campaign in .practice/live/fleet-state.json.
 // Usage: bun tools/progress.ts [hours]
 // tools/now.ts prints the one-line form (progressLine).
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { errorKey, readRecentResults, type ResultRow } from '../packages/core/src/fail-loops';
 import { mySide } from '../packages/core/src/fleet';
@@ -294,15 +294,29 @@ export function readAttempts(roots: readonly string[], since: number): Attempt[]
     return [...out.values()];
 }
 
-// The result rows that finished at or after `since`. The file grows for good, so read its end in larger parts until the
-// first row is older than the window or the whole file is read.
+function firstResultAt(file: string, size: number, bytes: number): number | null {
+    const start = Math.max(0, size - bytes), len = Math.min(65_536, size - start);
+    if (len <= 0) return null;
+    const buf = Buffer.alloc(len), fd = openSync(file, 'r');
+    try { readSync(fd, buf, 0, len, start); } finally { closeSync(fd); }
+    const lines = buf.toString('utf8').split('\n');
+    if (start > 0) lines.shift();
+    for (const l of lines) {
+        if (!l.trim()) continue;
+        try { const r = JSON.parse(l) as ResultRow; if (finite(r.at)) return r.at; } catch { /* cut or bad line */ }
+    }
+    return null;
+}
+
+// The result rows that finished at or after `since`. The file grows for good, so probe the start of larger tail chunks
+// until the first timestamp is older than the window (or the whole file is covered), then parse once.
 export function readResultsSince(file: string, since: number): ResultRow[] {
     if (!existsSync(file)) return [];
     const size = statSync(file).size;
     for (let bytes = 4_000_000; ; bytes *= 4) {
-        const rows = readRecentResults(file, bytes);
-        const first = rows.find(r => finite(r.at));
-        if (bytes >= size || (first && first.at! < since)) return rows.filter(r => finite(r.at) && r.at >= since);
+        if (bytes >= size) return readRecentResults(file, bytes).filter(r => finite(r.at) && r.at >= since);
+        const firstAt = firstResultAt(file, size, bytes);
+        if (firstAt !== null && firstAt < since) return readRecentResults(file, bytes).filter(r => finite(r.at) && r.at >= since);
     }
 }
 
@@ -317,17 +331,23 @@ async function git(dir: string, args: string[]): Promise<string | null> {
 export async function readSnapshots(fleetData: string, side: string, since: number): Promise<{ from: Snapshot; to: Snapshot }> {
     const path = `fleet/snapshots/${side}.json`;
     const to = JSON.parse(readFileSync(join(fleetData, path), 'utf8')) as Snapshot;
-    let sha = (await git(fleetData, ['rev-list', '-1', `--before=${new Date(since).toISOString()}`, 'HEAD', '--', path]))?.trim();
-    if (!sha) sha = (await git(fleetData, ['log', '--diff-filter=A', '--format=%H', '-1', '--', path]))?.trim();
-    if (!sha) throw Error(`no git version of ${path}`);
-    const text = await git(fleetData, ['show', `${sha}:${path}`]);
-    if (text == null) throw Error(`git show ${sha.slice(0, 10)}:${path} failed`);
+    const beforeIso = new Date(since).toISOString();
+    // Resolving HEAD at `since` without a pathspec avoids scanning tree diffs across tens of thousands of commits.
+    let sha = (await git(fleetData, ['rev-list', '-1', `--before=${beforeIso}`, 'HEAD']))?.trim();
+    let text = sha ? await git(fleetData, ['show', `${sha}:${path}`]) : null;
+    if (text == null) {
+        sha = (await git(fleetData, ['rev-list', '-1', `--before=${beforeIso}`, 'HEAD', '--', path]))?.trim()
+            || (await git(fleetData, ['log', '--diff-filter=A', '--format=%H', '-1', '--', path]))?.trim();
+        if (!sha) throw Error(`no git version of ${path}`);
+        text = await git(fleetData, ['show', `${sha}:${path}`]);
+        if (text == null) throw Error(`git show ${sha.slice(0, 10)}:${path} failed`);
+    }
     return { from: JSON.parse(text) as Snapshot, to };
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 120);
 
-export async function readProgress(main: string, hours: number, now = Date.now()): Promise<ProgressReport> {
+export async function readProgress(main: string, hours: number, now = Date.now(), options: { resultRows?: readonly ResultRow[] } = {}): Promise<ProgressReport> {
     const w = { since: now - hours * HOUR_MS, now };
     const errors: string[] = [];
     const part = <T>(name: string, read: () => T): T | null => {
@@ -345,7 +365,7 @@ export async function readProgress(main: string, hours: number, now = Date.now()
         return n;
     });
     const sessions = part('online', () => sessionStats(readAttempts(lifecycleReadRoots(main), w.since), w));
-    const runs = part('runs', () => runStats(readResultsSince(join(main, '.practice', 'results.jsonl'), w.since), w));
+    const runs = part('runs', () => runStats(options.resultRows ?? readResultsSince(join(main, '.practice', 'results.jsonl'), w.since), w));
     const state = part('work', () => JSON.parse(readFileSync(fleetStateFile(main), 'utf8')));
     const work = state == null ? null : part('work', () => workStats(state));
     const campaigns = state == null ? null : part('campaigns', () => campaignGates(state.campaigns, now));

@@ -11,8 +11,8 @@
 import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
 import {uptime} from 'node:os';
 import {join,resolve} from 'node:path';
-import {crossAccountFaults,crossAccountLines,failLoops,loopLines,readRecentResults,LOOP_WINDOW_MS,type CrossAccountFault,type FailLoop} from './fail-loops';
-import {progressLine,readProgress,sharedIdleBlockers,SHARED_IDLE_MIN,type ProgressReport} from './progress';
+import {crossAccountFaults,crossAccountLines,failLoops,loopLines,LOOP_WINDOW_MS,type CrossAccountFault,type FailLoop,type ResultRow} from './fail-loops';
+import {progressLine,readProgress,readResultsSince,sharedIdleBlockers,SHARED_IDLE_MIN,type ProgressReport} from './progress';
 import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
 import {findStopFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
@@ -353,9 +353,11 @@ if(import.meta.main){
     const mainPromise=same?Promise.resolve(null):readCheckoutAsync(main);
     const stops=readSwarmStops(main);
     let loops:FailLoop[]|null=null,repeats:CrossAccountFault[]|null=null,loopStalls:LoopStallSummary|null=null;
+    let resultRows:ResultRow[]|undefined;
     try{
-        // The default 4 MB tail holds many days: 24 h of results is about 0.5 MB at the fleet rate.
-        const rows=readRecentResults(join(main,'.practice','results.jsonl'));
+        // Read the 24 h result window once and share it across fail-loops, repeats, stalls and progress.
+        const rows=readResultsSince(join(main,'.practice','results.jsonl'),now-86_400_000);
+        resultRows=rows;
         loops=failLoops(rows,now);
         repeats=crossAccountFaults(rows,now);
         const stallAccounts=new Set<string>();
@@ -371,7 +373,7 @@ if(import.meta.main){
     let noops:NoOpRecord[]|null=null;
     try{noops=readNoOpRuns(noOpRunsFile(join(main,'.practice','live')));}catch{/* unreadable records hide only this line */}
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
-    const progressPromise=readProgress(main,24,now).catch(()=>null);
+    const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers('rs-sdk-demo.fly.dev',main,Date.now());}catch{/* unreadable rows print as not known */}
     const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);

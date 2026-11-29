@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    campaignGates, failClass, goalKey, progressLine, progressLines, readAttempts, readProgress, readResultsSince, runStats, sessionStats, snapshotDiff, workStats,
+    campaignGates, failClass, goalKey, progressLine, progressLines, readAttempts, readProgress, readResultsSince, readSnapshots, runStats, sessionStats, snapshotDiff, workStats,
     HOUR_MS, type Attempt, type ProgressReport, type Snapshot,
 } from './progress';
 
@@ -236,7 +236,41 @@ test('readProgress reads every source of a main checkout, and names the ones tha
         expect(empty.errors.map(e => e.split(':')[0]).sort()).toEqual(['gains', 'maxBots', 'work']);
         expect(empty.sessions!.botMs).toBe(0);
         expect(empty.runs!.ok).toBe(0);
+
+        const sharedRows = [{ started: NOW - 2 * HOUR_MS, at: NOW - HOUR_MS, name: 'B', goal: 'aio-skiller', ok: false, text: 'fail' }];
+        const reused = await readProgress(main, 24, NOW, { resultRows: sharedRows });
+        expect([reused.runs!.ok, reused.runs!.failed]).toEqual([0, 1]);
+
+        // Unrelated commits after local.json and before `since` still resolve the exact local.json snapshot at `since`.
+        const chrono = temp('progress-chrono-'), chronoSnaps = join(chrono, 'fleet', 'snapshots');
+        mkdirSync(chronoSnaps, { recursive: true });
+        git(chrono, ['init', '-q']);
+        writeFileSync(join(chronoSnaps, 'local.json'), snap(SINCE - 2 * HOUR_MS, 100, 50));
+        git(chrono, ['add', 'fleet/snapshots/local.json'], SINCE - 2 * HOUR_MS);
+        git(chrono, ['commit', '-q', '-m', 'local old'], SINCE - 2 * HOUR_MS);
+        writeFileSync(join(chronoSnaps, 'cloud.json'), snap(SINCE - HOUR_MS, 500, 90));
+        git(chrono, ['add', 'fleet/snapshots/cloud.json'], SINCE - HOUR_MS);
+        git(chrono, ['commit', '-q', '-m', 'cloud only'], SINCE - HOUR_MS);
+        writeFileSync(join(chronoSnaps, 'local.json'), snap(SINCE + HOUR_MS, 300, 70));
+        git(chrono, ['add', 'fleet/snapshots/local.json'], SINCE + HOUR_MS);
+        git(chrono, ['commit', '-q', '-m', 'local in window'], SINCE + HOUR_MS);
+        const snapPair = await readSnapshots(chrono, 'local', SINCE);
+        expect(snapPair.from.at).toBe(SINCE - 2 * HOUR_MS);
     } finally {
         if (prev === undefined) delete process.env.FLEET_SIDE; else process.env.FLEET_SIDE = prev;
     }
+});
+
+test('readResultsSince probes multi-MB files cleanly across chunk boundaries', () => {
+    const file = join(temp('progress-large-results-'), 'results.jsonl');
+    const pad = 'x'.repeat(200);
+    const oldLine = JSON.stringify({ started: SINCE - 3 * HOUR_MS, at: SINCE - 2 * HOUR_MS, name: 'Old', ok: true, text: pad }) + '\n';
+    const inWinOld = JSON.stringify({ started: SINCE + 1000, at: SINCE + 2000, name: 'InWinFirst', ok: true, text: pad }) + '\n';
+    const inWinNew = JSON.stringify({ started: NOW - 2000, at: NOW - 1000, name: 'InWinLast', ok: false, text: pad }) + '\n';
+    const fillerCount = Math.ceil(4_500_000 / inWinOld.length);
+    writeFileSync(file, oldLine + inWinOld.repeat(fillerCount) + inWinNew);
+    const rows = readResultsSince(file, SINCE);
+    expect(rows).toHaveLength(fillerCount + 1);
+    expect(rows[0]!.name).toBe('InWinFirst');
+    expect(rows.at(-1)!.name).toBe('InWinLast');
 });
