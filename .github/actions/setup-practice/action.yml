@@ -1,0 +1,97 @@
+name: Setup practice environment
+description: Installs Bun, restores caches, runs worktree-setup, and restores/builds engine pack when requested.
+inputs:
+  bench:
+    description: Whether to run worktree-setup --bench and prepare vendor/rs-sdk/server/engine/data/pack
+    required: false
+    default: 'true'
+outputs:
+  route-cache-hit:
+    description: Whether the route caches matched the primary key
+    value: ${{ steps.route-cache.outputs.cache-hit }}
+  route-cache-key:
+    description: Primary cache key for route-caches-v3
+    value: ${{ steps.route-key.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: 1.4.5
+    - name: Restore Bun install cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.bun/install/cache
+        key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
+        restore-keys: |
+          bun-cache-${{ runner.os }}-
+    - name: Prepare the pinned dependencies
+      shell: bash
+      run: |
+        if [ "${{ inputs.bench }}" = "true" ]; then
+          bun tools/worktree-setup.ts --bench
+        else
+          bun tools/worktree-setup.ts
+        fi
+    # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Restoring read-only
+    # avoids redundant cache uploads at the end of sharded/bench jobs.
+    - name: Compute route cache key
+      id: route-key
+      shell: bash
+      run: |
+        echo "key=route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}" >> "$GITHUB_OUTPUT"
+    - name: Restore the route caches
+      id: route-cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          .practice/cache/rsmod-pathfinding.snap
+          .practice/cache/route-areas.bin
+          .practice/cache/route-legs-v3.sqlite*
+        key: ${{ steps.route-key.outputs.key }}
+        restore-keys: |
+          ${{ steps.route-key.outputs.key }}-
+          route-caches-v3-${{ runner.os }}-
+    - name: Compute pack cache key
+      if: inputs.bench == 'true'
+      id: pack-key
+      shell: bash
+      run: |
+        hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
+        echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
+    - name: Restore packed game assets
+      if: inputs.bench == 'true'
+      id: pack-cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: vendor/rs-sdk/server/engine/data/pack
+        key: ${{ steps.pack-key.outputs.key }}
+    - name: Pack the public game assets
+      if: inputs.bench == 'true'
+      id: pack
+      shell: bash
+      working-directory: vendor/rs-sdk/server/engine
+      run: |
+        if [ "${{ steps.pack-cache.outputs.cache-hit }}" = "true" ] \
+           && [ -s data/pack/server/script.dat ] \
+           && [ -s data/pack/server/script.idx ] \
+           && [ -s data/pack/main_file_cache.dat ] \
+           && [ -s data/pack/main_file_cache.idx0 ] \
+           && [ -s data/pack/main_file_cache.idx4 ] \
+           && [ -s data/pack/ondemand.zip ] \
+           && [ -s data/pack/client/config ] \
+           && { [ -s data/pack/.cache/maps-server.zip ] || [ -d data/pack/server/maps ]; }; then
+          echo "Using cached packed assets"
+          echo "built=false" >> "$GITHUB_OUTPUT"
+        else
+          rm -rf data/pack
+          bun run build
+          echo "built=true" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Save packed game assets
+      if: inputs.bench == 'true' && steps.pack.outputs.built == 'true'
+      continue-on-error: true
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: vendor/rs-sdk/server/engine/data/pack
+        key: ${{ steps.pack-key.outputs.key }}

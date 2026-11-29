@@ -2,7 +2,7 @@ import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {expect, test} from 'bun:test';
-import {autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, parseBoundedIntFlag, parseRunId, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
+import {autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, mergeHostedBenchArgs, parseBoundedIntFlag, parseRunId, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
 
 test('the plan gives one runner to each pattern and seed', () => {
     expect(benchPlan('^pvp:squad$  ^quester:quest:crest$', '7,8')).toEqual([
@@ -140,25 +140,38 @@ test('ci.yml bench-plan node planner matches benchPlan and enforces arg checks',
     expect(bad.exitCode).not.toBe(0);
 });
 
-test('ci.yml caches Bun/route/pack across route-key-parity, measure, and rebalanced windows parts', () => {
+test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and rebalanced windows parts', () => {
     const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+    const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
     const winMatch = /\n  windows:[\s\S]*?part:\s*\[([^\]]+)\][\s\S]*?--part \$\{\{ matrix\.part \}\}\/(\d+)/.exec(yml);
     expect(winMatch).not.toBeNull();
     const parts = winMatch![1]!.split(',').map(s => Number(s.trim()));
     expect(parts).toEqual(Array.from({length: Number(winMatch![2]!)}, (_, i) => i + 1));
     expect(parts.length).toBe(6);
 
+    expect(setupAction).toContain('~/.bun/install/cache');
+    expect(setupAction).toContain('actions/cache/restore@');
+    expect(setupAction).toContain('route-caches-v3');
+    expect(setupAction).toContain('engine-pack-v3');
+    expect(setupAction).not.toContain('github.run_id');
+    expect(yml).not.toMatch(/route-caches-v3[^\n]*github\.run_id/);
+
     const measureSection = /\n  measure:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
-    expect(measureSection).toContain('~/.bun/install/cache');
-    expect(measureSection).toContain('actions/cache/restore@v4');
-    expect(measureSection).toContain('engine-pack-v3');
+    expect(measureSection).toContain('./.github/actions/setup-practice');
     expect(measureSection).toContain('.practice/hosted-rehearse/**');
     expect(measureSection).toContain('.practice/specialist-launch/**');
 
     const paritySection = /\n  route-key-parity:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
-    expect(paritySection).toContain('~/.bun/install/cache');
-    expect(paritySection).toContain('actions/cache/restore@v4');
-    expect(paritySection).toContain('route-caches-v3');
+    expect(paritySection).toContain('./.github/actions/setup-practice');
+    expect(paritySection).toContain("bench: 'false'");
+});
+
+test('mergeHostedBenchArgs rejects conflicting --batch/--seed-jobs between CLI and --args', () => {
+    expect(mergeHostedBenchArgs('--profile', {batch: '2'}, 4, 1)).toBe('--profile --batch 2');
+    expect(() => mergeHostedBenchArgs('--batch 3', {batch: '2'}, 4, 1)).toThrow(/conflicting --batch/);
+    expect(() => mergeHostedBenchArgs('--batch 3', {noBatch: true}, 4, 1)).toThrow(/conflicting --batch/);
+    expect(() => mergeHostedBenchArgs('--seed-jobs 2', {seedJobs: '4'}, 2, 4)).toThrow(/conflicting --seed-jobs/);
+    expect(() => mergeHostedBenchArgs('--seed-jobs 2', {noBatch: true}, 2, 4)).toThrow(/conflicting --seed-jobs/);
 });
 
 test('run id and bounded flag validation reject malformed inputs and evaluatePollState detects bench-plan failure', () => {

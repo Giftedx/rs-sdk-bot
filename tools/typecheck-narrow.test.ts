@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {compilerModules,narrowConfig,tsFiles} from './typecheck-narrow';
+import {compilerModules,expandWithReverseImporters,narrowConfig,reverseImporters,tsFiles} from './typecheck-narrow';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -43,4 +43,33 @@ test('narrowConfig checks only the named files and takes the options of the root
         incremental:true,
         tsBuildInfoFile:'F:/repo/.practice/typecheck-narrow/tsconfig.tsbuildinfo',
     });
+});
+
+test('reverseImporters discovers 1-hop callers across relative imports, index barrels, and dynamic imports', () => {
+    const root=mkdtempSync(join(tmpdir(),'narrow-rev-'));
+    try{
+        const put=(rel:string,content:string)=>{
+            const abs=join(root,rel);
+            mkdirSync(join(abs,'..'),{recursive:true});
+            writeFileSync(abs,content);
+        };
+        put('packages/core/src/base.ts','export const x=1;');
+        put('packages/core/src/index.ts',"export {x} from './base';\n");
+        put('packages/workers/src/caller.ts',"import { x } from '../../core/src/base';\nexport const y=x;\n");
+        put('scripts/barrel-caller.ts',"import { x } from '../packages/core/src';\nexport const z=x;\n");
+        put('tools/dyn.ts',"export async function load(){ return import('../packages/core/src/base'); }\n");
+        put('tools/unrelated.ts',"import { a } from './other';\nexport const u=a;\n");
+        put('tools/other.ts','export const a=1;\n');
+
+        const candidates=['packages/core/src/base.ts','packages/core/src/index.ts','packages/workers/src/caller.ts','scripts/barrel-caller.ts','tools/dyn.ts','tools/unrelated.ts','tools/other.ts'];
+        expect(reverseImporters(['packages/core/src/base.ts'],root,candidates)).toEqual([
+            'packages/core/src/index.ts',
+            'packages/workers/src/caller.ts',
+            'tools/dyn.ts',
+        ]);
+        expect(expandWithReverseImporters(['packages/core/src/index.ts'],root,candidates)).toEqual([
+            'packages/core/src/index.ts',
+            'scripts/barrel-caller.ts',
+        ]);
+    }finally{rmSync(root,{recursive:true,force:true});}
 });

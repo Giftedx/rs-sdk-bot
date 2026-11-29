@@ -1,8 +1,8 @@
 # Main launch evidence
 
-Game execution remains paused. Local records do not prove live competition conditions or authorize a resumed run.
+Live work is authorized through the existing controllers and current launch gates (`docs/plans/joined-plan.md`); local records alone do not prove live competition conditions or authorize an unvalidated main-account run.
 
-`bun scripts/haggis-gate.ts --check` prints readiness without writing. The default writes `.practice/haggis-readiness.json`; it cannot replace `.practice/haggis-go.json` authorization. After execution resumes, `--authorize` can issue permission only when every gate passes. Main login also requires `HAGGIS_RUN=1`.
+`bun scripts/haggis-gate.ts --check` prints readiness without writing. The default writes `.practice/haggis-readiness.json`; it cannot replace `.practice/haggis-go.json` authorization. `--authorize` issues permission only when every gate passes. Main login also requires `HAGGIS_RUN=1`.
 
 Version 2 file references contain repository-relative `path` and lowercase `sha256`. Context binds runnable source, planner data, item catalog, upstream pin and target rules/leaders. A timestamp-only target refresh preserves rehearsal context. Changed evidence bytes invalidate permission.
 

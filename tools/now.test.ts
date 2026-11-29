@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {age,isPortUnbound,nowLines,procRows,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
+import {age,isPortUnbound,nowLines,procRows,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
 import type {ProgressReport} from './progress';
 import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
@@ -247,4 +247,33 @@ test('the ticks and stalls lines surface live standing-still, dialog/window stal
     expect(lines).toContain('ticks   WARN 1 standing still (Dipstick 42t after:interactNpc); 1 dialog stall (Fingerblastr 35t); 1 window stall (OreElse shop 24t); 1 high-waste (Ballbag 86% bank)');
     expect(lines).toContain('stalls  WARN 3 LOOP_STALL event(s) in 24 h (Moneyshot, OreElse)');
     expect(nowLines(state(), local({ loopStalls: { count: 0, accounts: [] } }), NOW).some(l => l.startsWith('ticks') || l.startsWith('stalls'))).toBe(false);
+});
+
+test('swarm pendingStarts / pendingReserveGB format without float drift, and loop-lag.jsonl warnings surface', () => {
+    const floatNoise: DashState = {
+        ...state(),
+        swarm: { at: NOW - 2000, running: 10, maxBots: 29, pendingStartup: 0.30000000000000004, jobs: 24 },
+    };
+    expect(nowLines(floatNoise, local(), NOW)).toContain('swarm   10 of 29 bots, 0.3 pending starts, 24 jobs; state 2 s old');
+
+    const splitPending: DashState = {
+        ...state(),
+        swarm: { at: NOW - 2000, running: 10, maxBots: 29, pendingStartup: 0.3, pendingStarts: 1, pendingReserveGB: 0.275, jobs: 24 },
+    };
+    expect(nowLines(splitPending, local(), NOW)).toContain('swarm   10 of 29 bots, 1 pending starts (0.28 GiB reserve), 24 jobs; state 2 s old');
+
+    const base = mkdtempSync(join(tmpdir(), 'now-lag-'));
+    try {
+        const lagFile = join(base, 'loop-lag.jsonl');
+        writeFileSync(lagFile, [
+            JSON.stringify({ at: NOW - 90_000_000, lagMs: 999, tier: 'critical', lastPhase: 'old' }),
+            JSON.stringify({ at: NOW - 60_000, lagMs: 145, tier: 'warn', lastPhase: 'brainCycle' }),
+            JSON.stringify({ at: NOW - 30_000, lagMs: 420, tier: 'severe', lastPhase: 'worldSave' }),
+        ].join('\n') + '\n');
+        const loopLag = readLoopLagSummary(lagFile, NOW - 86_400_000);
+        expect(loopLag).toEqual({ count: 2, maxLagMs: 420, tiers: { warn: 1, severe: 1 }, phases: ['brainCycle', 'worldSave'] });
+        expect(nowLines(state(), local({ loopLag }), NOW)).toContain('lag     WARN 2 LOOP_LAG event(s) in 24 h (max 420 ms; warn 1, severe 1) [brainCycle, worldSave]');
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });

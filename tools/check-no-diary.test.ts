@@ -13,8 +13,9 @@ test('dates in code comments are flagged; dates in code, URLs and paths are not'
 
 test('history in prose is flagged; paths, code, quotes and plain facts are not', () => {
     const t = ['Superheat gives 412 XP per tick.', 'Measured on 2026-10-29.', 'The row (was 45,570) is faster.', 'This replaced the old loop and was replaced by V2.',
-        'Update: the gate opens.', 'The first attempt failed.', 'Logs in `.practice/x-20261029/runs.log`.', 'The wall text "was reduced to rubble" ends it.', '```', 'retried 2026-10-29', '```'].join('\n');
-    expect(flag(t).map(f => [f.line, f.id])).toEqual([[2, 'date'], [3, 'before-after'], [4, 'history-verb'], [5, 'update-log'], [6, 'attempt-story']]);
+        'Update: the gate opens.', 'The first attempt failed.', 'Logs in `.practice/x-20261029/runs.log`.', 'The wall text "was reduced to rubble" ends it.', '```', 'retried 2026-10-29', '```',
+        'Each trained Thieving 1 to 55 in 1,285 ticks (five such ends).'].join('\n');
+    expect(flag(t).map(f => [f.line, f.id])).toEqual([[2, 'date'], [3, 'before-after'], [4, 'history-verb'], [5, 'update-log'], [6, 'attempt-story'], [12, 'run-log']]);
 });
 
 test('the project docs and swarm.json hold no diary text', () => {

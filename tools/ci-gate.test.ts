@@ -10,11 +10,40 @@ test('a posted status needs the SDK patch and no changed or untracked files',()=
  expect(checkoutProblem('',false,false)).toContain('rs-sdk-working.patch');
 });
 
-test('the gate runs exactly the workflow\'s one-line bun checks, with their env',()=>{
+test('the gate runs exactly the workflow\'s one-line bun checks from the linux job, with resolved env',()=>{
  const steps=gateSteps(readFileSync(join(import.meta.dir,'..','.github','workflows','ci.yml'),'utf8'));
- expect(steps.map(s=>s.cmd.join(' '))).toEqual(['bun run check-pin','bun tools/check-no-diary.ts --list','bun run typecheck','bun test ./scripts ./packages ./tools','bun test ./packages/dashboard']);
- expect(steps[2].env).toEqual({NODE_OPTIONS:'--max-old-space-size=6144'});
- expect(steps[0].env).toEqual({});
+ expect(steps.map(s=>s.cmd.join(' '))).toEqual([
+  'bun run check-pin',
+  'bun tools/check-no-diary.ts --list',
+  'bun tools/check-doc-links.ts',
+  'bun tools/check-rev289-parity.ts --strict',
+  'bun run typecheck',
+  'bun test ./scripts ./packages ./tools',
+  'bun test ./packages/dashboard',
+ ]);
+ expect(steps[4]!.env).toEqual({NODE_OPTIONS:'--max-old-space-size=6144'});
+ expect(steps[5]!.env).toEqual({});
+ expect(steps[0]!.env).toEqual({});
+});
+
+test('gateSteps ignores non-linux jobs and strips GitHub template env vars',()=>{
+ const yml=[
+  'jobs:',
+  '  preparation-practice:',
+  '    steps:',
+  '      - run: bun run bench-only',
+  '  linux:',
+  '    steps:',
+  '      - run: bun tools/test-shards.ts --part $TEST_PART ./scripts',
+  '        env:',
+  '          TEST_PART: ${{ matrix.part }}/2',
+  '          CUSTOM_FLAG: 1',
+  '  windows:',
+  '    steps:',
+  '      - run: bun run win-only',
+ ].join('\n');
+ expect(gateSteps(yml)).toEqual([{name:'bun tools/test-shards.ts --part $TEST_PART ./scripts',cmd:['bun','test','./scripts'],env:{CUSTOM_FLAG:'1'}}]);
+ expect(gateSteps('jobs:\n  windows:\n    steps:\n      - run: bun run win-only\n')).toEqual([]);
 });
 
 test('setup steps and multi-line scripts are not gate checks',()=>{
@@ -45,20 +74,25 @@ test('a CI test-shards step is the bun test step that it splits, and --part spli
  expect(partSteps(local,undefined)).toEqual(local);
 });
 
-test('every repo file referenced by sha256sum or bun in ci.yml exists on disk',()=>{
+test('every repo file referenced by sha256sum or bun in ci.yml and setup-practice exists on disk',()=>{
  const root=join(import.meta.dir,'..');
- const yml=readFileSync(join(root,'.github','workflows','ci.yml'),'utf8');
+ const files=[
+  readFileSync(join(root,'.github','workflows','ci.yml'),'utf8'),
+  readFileSync(join(root,'.github','actions','setup-practice','action.yml'),'utf8'),
+ ];
  const refs=new Set<string>();
- for(const raw of yml.split(/\r?\n/)){
-  const line=raw.replace(/#.*$/,'').trim();
-  if(!line)continue;
-  for(const m of line.matchAll(/\bsha256sum\s+([^>|&;]+)/g)){
-   for(const tok of m[1]!.trim().split(/\s+/)){
-    if(/^(?:scripts|packages|tools|patches|knowledge|docs|\.gitmodules)\b/.test(tok))refs.add(tok);
+ for(const yml of files){
+  for(const raw of yml.split(/\r?\n/)){
+   const line=raw.replace(/#.*$/,'').trim();
+   if(!line)continue;
+   for(const m of line.matchAll(/\bsha256sum\s+([^>|&;]+)/g)){
+    for(const tok of m[1]!.trim().split(/\s+/)){
+     if(/^(?:scripts|packages|tools|patches|knowledge|docs|\.gitmodules)\b/.test(tok))refs.add(tok);
+    }
    }
-  }
-  for(const m of line.matchAll(/\bbun\s+((?:scripts|packages|tools)\/[^\s'"]+\.ts)\b/g)){
-   refs.add(m[1]!);
+   for(const m of line.matchAll(/\bbun\s+((?:scripts|packages|tools)\/[^\s'"]+\.ts)\b/g)){
+    refs.add(m[1]!);
+   }
   }
  }
  expect(refs.size).toBeGreaterThan(5);

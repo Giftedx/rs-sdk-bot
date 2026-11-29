@@ -10,6 +10,7 @@ node_modules/
 .env
 bot.env
 .claude/settings.local.json
+.claude/worktrees/
 /.superpowers/
 .practice/
 # Sealed credentials live only on the fleet-data branch (packages/core/src/fleet-vault.ts); never on master.
