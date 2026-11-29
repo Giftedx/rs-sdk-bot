@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795918462097,
+ "at": 1795918877290,
  "jobs": [
   {
    "account": "Balls",
@@ -45,205 +45,88 @@
    "role": "pvp"
   },
   {
-   "account": "shaftsinker",
-   "script": "scripts/aio-logistics.ts",
+   "account": "fingersmith",
+   "script": "scripts/chain.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=83 -- woodcutting yews"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "role": "auto"
-  },
-  {
-   "account": "bowbeforeme",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
+   "goal": "campaign:haggis:item:1513",
    "role": "army"
   },
   {
-   "account": "dipstick",
-   "script": "scripts/aio-logistics.ts",
+   "account": "quickhandjob",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "sweep",
+    "fluffs"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "DEMAND_ID": "goal:quest_board:fluffs",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
+   "goal": "goal:quest_board:fluffs",
    "role": "army"
-  },
-  {
-   "account": "knightstick",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "sausagefest",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "tacklebox",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "helper"
-  },
-  {
-   "account": "ballbag",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "wool"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:1759",
-    "BATCH_UNITS": "89"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1759",
-   "role": "helper"
   },
   {
    "account": "bigpackage",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Mining TARGET_LEVEL=40 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=gold CAP=3000 DEMAND_ID=goal:supply_chain:444 BATCH_UNITS=68 MAX_ORE=68 -- mining ore"
+    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=83 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:444",
+   "goal": "campaign:haggis:item:1513",
    "role": "army"
   },
   {
-   "account": "fingerblastr",
-   "script": "scripts/chain.ts",
+   "account": "knightstick",
+   "script": "scripts/aio-market.ts",
    "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=74 PRODUCT_TARGET=74 BANK_PACK=1 -- druid",
-    "scripts/aio-skiller.ts MAX_MAKE=74 CAP=1000 DEMAND_ID=goal:supply_chain:1601 BATCH_UNITS=74 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-diamond"
+    "ge-buy"
    ],
    "env": {
-    "ROUNDS": "1"
+    "ORDER_KEY": "brain-562-1-o0-p259",
+    "ITEM_ID": "562",
+    "QUANTITY": "1",
+    "CASH_RESERVE": "1000",
+    "COIN_RESERVE": "1000",
+    "LIMIT_PRICE": "259",
+    "EXPECTED_OWNED": "0",
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:1601",
+   "goal": "campaign:haggis:item:562",
    "role": "army"
   },
   {
-   "account": "fingersmith",
+   "account": "spitroaster",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1515 BATCH_UNITS=28 -- woodcutting yews"
+    "scripts/aio-market.ts ORDER_KEY=brain-436-2-o0-p23 ITEM_ID=436 QUANTITY=2 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=23 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-market.ts ORDER_KEY=brain-438-2-o0-p23 ITEM_ID=438 QUANTITY=2 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=23 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-skiller.ts BAR_TYPE=bronze MAX_MAKE=2 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2349 BATCH_UNITS=2 STALL_TICKS=280 -- smithing smelt 1500 bronze"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1515",
-   "role": "army"
-  },
-  {
-   "account": "fishandchips",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Crafting TARGET_LEVEL=27 STALL_TICKS=160 ORDER_MODE=level -- crafting inventory",
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=17 PRODUCT_TARGET=17 BANK_PACK=1 -- druid",
-    "scripts/aio-skiller.ts MAX_MAKE=17 CAP=1000 DEMAND_ID=goal:supply_chain:1605 BATCH_UNITS=17 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory cut-emerald"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1605",
+   "goal": "campaign:haggis:item:2349",
    "role": "auto"
-  },
-  {
-   "account": "pocketpool",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-market.ts ITEM_ID=52 \"ITEMS=Arrow shaft\" MAX_ITEMS=2100 STOCK_TARGET=2100 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy ranging_guild_bowshop 3000",
-    "scripts/aio-fighter.ts CAP=21000 TARGET_COUNT=2100 PRODUCT_TARGET=2100 -- chicken",
-    "scripts/aio-skiller.ts MODE=headless SHAFT_RESERVE=100 FEATHER_RESERVE=100 DEMAND_ID=campaign:haggis:item:53 BATCH_UNITS=2000 MAX_MAKE=2010 STALL_TICKS=150 -- fletching arrows"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:53",
-   "role": "army"
   }
  ],
  "army": [
@@ -259,7 +142,10 @@
   "UnderMyKilt",
   "ballspinner",
   "billionaire",
+  "bowbeforeme",
+  "dipstick",
   "fatstack",
+  "fingerblastr",
   "hocuspokeus",
   "kiltlifter",
   "knightrider",
@@ -269,9 +155,10 @@
   "moneyshot",
   "oreelse",
   "pickpockdick",
+  "pocketpool",
   "pocketpython",
   "pocketrocket",
-  "quickhandjob",
+  "sausagefest",
   "sporrandip",
   "woodpecker",
   "yewfirst"
