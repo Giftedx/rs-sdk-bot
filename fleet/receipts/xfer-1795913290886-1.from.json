@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795913290886-1",
+ "account": "dropmyload",
+ "partner": "fishandchips",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "9472dfaf-d361-4a56-bb7c-a86d5cb4dfda",
+ "count": 0,
+ "ok": false,
+ "at": 1795913365867,
+ "detail": "trade claimed"
+}
