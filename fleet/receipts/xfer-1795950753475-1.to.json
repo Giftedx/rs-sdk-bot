@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795950753475-1",
  "account": "ballbag",
  "partner": "nockitoff",
@@ -12,6 +12,12 @@
  "claim": "2e34dd32-8c7f-4335-8981-0f88f4985755",
  "count": 0,
  "ok": false,
- "at": 1795950785519,
- "detail": "trade claimed"
+ "at": 1795950930598,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1795950785529-0000005832-0000000001",
+  "at": 1795950930586,
+  "sha256": "9219144478bfccefe78087e7459158f11cfa793354488441a8d77f85793e12a1"
+ },
+ "screen": false
 }
