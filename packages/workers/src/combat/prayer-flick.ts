@@ -6,7 +6,7 @@ import { releasePrayerGuard } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { waitUntil } from '../../../core/src/ticks';
-import type { CombatSession } from './types';
+import { isPrayerWrappedAttack, registerPrayerWrappedAttack, type CombatSession } from './types';
 
 let cachedBotMod: typeof import('../../../core/src/bot') | undefined;
 let cachedSdkActionsMod: typeof import('../../../../vendor/rs-sdk/sdk/actions') | undefined;
@@ -20,6 +20,8 @@ const loadSdkActionsMod = (): typeof import('../../../../vendor/rs-sdk/sdk/actio
 const loadMagicMod = (): typeof import('./magic') => (cachedMagicMod ??= require('./magic'));
 const loadMeleeMod = (): typeof import('./melee-gather') => (cachedMeleeMod ??= require('./melee-gather'));
 const loadSurvMod = (): typeof import('./survivability') => (cachedSurvMod ??= require('./survivability'));
+
+export { isPrayerWrappedAttack };
 
 export type CombatPrayerOptions = {
     prayer: number;
@@ -173,6 +175,7 @@ export async function withCombatPrayer<T>(s: CombatSession, o: CombatPrayerOptio
             throw error;
         }
     };
+    registerPrayerWrappedAttack(workerAttack);
     s.bot.attack = workerAttack;
     const resume = async (ticket: number) => {
         if (stop() || !accepting || !bound || bound.epoch !== ticket) return;

@@ -1,0 +1,764 @@
+import { describe, expect, test } from 'bun:test';
+import { startPrayerGuard } from '../../core/src/prayer-guard';
+import {
+    COOKED_KARAMBWAN_ID,
+    TickInputBudget,
+    USER_EVENT_CAP,
+    attackNpcNonBlocking,
+    canUseFastBankDirect,
+    createCombatSwingTracker,
+    createPvmPrayerFlicker,
+    depositFastOrBot,
+    hasOpenBotPrayerGuard,
+    inferWeaponSpeedTicks,
+    pollPotionsWithinBudget,
+    selectEligiblePvmPrayers,
+    sustainCombatTick,
+    weaveCooldownTick,
+    withdrawFastOrBot,
+} from '../src/combat/tick-combat';
+import { bankCombatLoot, withdrawCombatFood } from '../src/combat/melee-gather';
+import { isPrayerWrappedAttack, withCombatPrayer } from '../src/combat/prayer-flick';
+import { eatBetweenCasts } from '../src/combat/survivability';
+import type { CombatSession } from '../src/combat/types';
+
+function makeDirectHarness(init: {
+    tick?: number;
+    hp?: number;
+    maxHp?: number;
+    prayerPoints?: number;
+    prayerLevel?: number;
+    activePrayers?: boolean[];
+    selfSlot?: number;
+    inventory?: Array<{ id: number; name: string; count: number; slot: number; optionsWithIndex?: Array<{ text: string; opIndex: number }> }>;
+    equipment?: Array<{ id: number; name: string; count: number; slot: number }>;
+    skills?: Array<{ name: string; level: number; baseLevel: number; experience?: number }>;
+    nearbyNpcs?: any[];
+    groundItems?: any[];
+    bankOpen?: boolean;
+    bankItems?: Array<{ id: number; name: string; count: number; slot: number }>;
+    combatEvents?: any[];
+    gameMessages?: any[];
+    playerCombat?: { inCombat: boolean; targetType: string; targetIndex: number };
+} = {}) {
+    let tick = init.tick ?? 100;
+    const listeners = new Set<() => void>();
+    const directActions: any[] = [];
+    const activePrayers = init.activePrayers ?? Array(15).fill(false);
+
+    const state: any = {
+        tick,
+        player: {
+            worldX: 3200,
+            worldZ: 3200,
+            level: 0,
+            lifeId: 1,
+            respawnCount: 0,
+            combat: init.playerCombat ?? { inCombat: false, targetType: 'none', targetIndex: -1 },
+        },
+        skills: init.skills ?? [
+            { name: 'Hitpoints', level: init.hp ?? 50, baseLevel: init.maxHp ?? 70, experience: 1000 },
+            { name: 'Attack', level: 60, baseLevel: 60, experience: 300000 },
+            { name: 'Strength', level: 60, baseLevel: 60, experience: 300000 },
+            { name: 'Defence', level: 60, baseLevel: 60, experience: 300000 },
+            { name: 'Ranged', level: 60, baseLevel: 60, experience: 300000 },
+            { name: 'Prayer', level: init.prayerPoints ?? 43, baseLevel: init.prayerLevel ?? 43, experience: 55000 },
+        ],
+        prayers: {
+            prayerPoints: init.prayerPoints ?? 43,
+            prayerLevel: init.prayerLevel ?? 43,
+            activePrayers,
+        },
+        inventory: init.inventory ?? [],
+        equipment: init.equipment ?? [{ id: 4587, name: 'Dragon scimitar', count: 1, slot: 3 }],
+        nearbyNpcs: init.nearbyNpcs ?? [],
+        nearbyPlayers: [],
+        groundItems: init.groundItems ?? [],
+        combatEvents: init.combatEvents ?? [],
+        gameMessages: init.gameMessages ?? [],
+        combatStyle: { currentStyle: 1 },
+        bank: {
+            isOpen: init.bankOpen ?? false,
+            items: init.bankItems ?? [],
+        },
+        dialog: { isOpen: false },
+        modalOpen: false,
+    };
+
+    const advanceTick = (steps = 1) => {
+        for (let i = 0; i < steps; i++) {
+            tick++;
+            state.tick = tick;
+            for (const fn of [...listeners]) fn();
+        }
+    };
+
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        client: init.selfSlot !== undefined ? { selfSlot: init.selfSlot } : {},
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        direct: async (action: any) => {
+            directActions.push({ tick, ...action });
+            if (action.type === 'togglePrayer') {
+                activePrayers[action.prayerIndex] = !activePrayers[action.prayerIndex];
+            } else if (action.type === 'bankWithdraw') {
+                const row = state.bank.items.find((b: any) => b.slot === action.slot);
+                if (row && row.count > 0) {
+                    const take = action.amount === -1 ? row.count : Math.min(row.count, action.amount);
+                    row.count -= take;
+                    if (row.count <= 0) state.bank.items = state.bank.items.filter((b: any) => b !== row);
+                    const nextSlot = state.inventory.length;
+                    state.inventory.push({ id: row.id, name: row.name, count: take, slot: nextSlot });
+                }
+            } else if (action.type === 'bankDeposit') {
+                const row = state.inventory.find((i: any) => i.slot === action.slot);
+                if (row) {
+                    const put = action.amount === -1 ? row.count : Math.min(row.count, action.amount);
+                    row.count -= put;
+                    if (row.count <= 0) state.inventory = state.inventory.filter((i: any) => i !== row);
+                    state.bank.items.push({ id: row.id, name: row.name, count: put, slot: state.bank.items.length });
+                }
+            } else if (action.type === 'useInventoryItem') {
+                const idx = state.inventory.findIndex((i: any) => i.slot === action.slot);
+                if (idx >= 0) {
+                    const [eaten] = state.inventory.splice(idx, 1);
+                    const hpSkill = state.skills.find((k: any) => k.name === 'Hitpoints');
+                    if (hpSkill && (eaten.id === 385 || eaten.id === COOKED_KARAMBWAN_ID)) {
+                        const heal = eaten.id === 385 ? 20 : 18;
+                        hpSkill.level = Math.min(hpSkill.baseLevel, hpSkill.level + heal);
+                    }
+                }
+            } else if (action.type === 'pickupItem') {
+                state.groundItems = state.groundItems.filter((g: any) => g.id !== action.itemId);
+                state.inventory.push({ id: action.itemId, name: 'Loot', count: 1, slot: state.inventory.length });
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => state.inventory,
+            getEquipment: () => state.equipment,
+            getPrayerState: () => state.prayers,
+            isPrayerActive: (i: number) => !!activePrayers[i],
+            getSkill: (name: string) => state.skills.find((k: any) => k.name === name),
+            sendCloseModal: async () => {
+                state.bank.isOpen = false;
+                return { success: true };
+            },
+        },
+        bot: {},
+    };
+
+    return { s: s as CombatSession, state, directActions, advanceTick };
+}
+
+describe('tick-combat efficiency', () => {
+    describe('attackNpcNonBlocking', () => {
+        test('uses direct interactNpc and resolves immediately on engagement without calling s.bot.attack', async () => {
+            const npc = {
+                index: 12,
+                id: 112,
+                name: 'Moss giant',
+                hp: 60,
+                inCombat: false,
+                targetIndex: -1,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+            };
+            const { s, state, directActions, advanceTick } = makeDirectHarness({ nearbyNpcs: [npc], selfSlot: 4 });
+            let botAttackCalls = 0;
+            (s.bot as any).attack = async () => {
+                botAttackCalls++;
+                return { success: true };
+            };
+
+            const promise = attackNpcNonBlocking(s, npc, { timeoutTicks: 2 });
+            await Promise.resolve();
+            state.player.combat = { inCombat: true, targetType: 'npc', targetIndex: 12 };
+            advanceTick(1);
+            const res = await promise;
+
+            expect(botAttackCalls).toBe(0);
+            expect(res.success).toBe(true);
+            expect(res.engaged).toBe(true);
+            expect(directActions.map(a => a.type)).toEqual(['interactNpc']);
+            expect(directActions[0]).toMatchObject({ npcIndex: 12, optionIndex: 1 });
+        });
+
+        test('aborts in 1 tick on refusal message instead of stalling', async () => {
+            const npc = {
+                index: 19,
+                id: 100,
+                name: 'Goblin',
+                hp: 5,
+                inCombat: false,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+            };
+            const { s, state, advanceTick } = makeDirectHarness({ nearbyNpcs: [npc] });
+
+            const start = s.tick();
+            const promise = attackNpcNonBlocking(s, npc, { timeoutTicks: 5 });
+            await Promise.resolve();
+            state.gameMessages.push({ tick: s.tick() + 1, observationId: 10, text: 'Someone else is fighting that.' });
+            advanceTick(1);
+            const res = await promise;
+
+            expect(res.success).toBe(false);
+            expect(res.engaged).toBe(false);
+            expect(res.reason).toBe('refused');
+            expect(s.tick() - start).toBe(1);
+        });
+
+        test('aborts immediately when target is stolen by another player or dies without XP', async () => {
+            const npc = {
+                index: 21,
+                id: 101,
+                name: 'Hill giant',
+                hp: 35,
+                inCombat: false,
+                targetIndex: -1,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+            };
+            const { s, state, advanceTick } = makeDirectHarness({ nearbyNpcs: [npc], selfSlot: 3 });
+
+            const p1 = attackNpcNonBlocking(s, npc, { timeoutTicks: 4 });
+            await Promise.resolve();
+            npc.inCombat = true;
+            npc.targetIndex = 32768 + 9;
+            advanceTick(1);
+            const r1 = await p1;
+            expect(r1.success).toBe(false);
+            expect(r1.reason).toBe('stolen');
+
+            const p2 = attackNpcNonBlocking(s, { ...npc, inCombat: false, targetIndex: -1 }, { timeoutTicks: 4, xp: () => 500 });
+            await Promise.resolve();
+            state.nearbyNpcs = [];
+            advanceTick(1);
+            const r2 = await p2;
+            expect(r2.success).toBe(false);
+            expect(r2.reason).toBe('target_gone');
+        });
+
+        test('delegates to prayer-flick wrapped s.bot.attack when active', async () => {
+            const npc = {
+                index: 33,
+                id: 81,
+                name: 'Cow',
+                hp: 8,
+                inCombat: false,
+                distance: 1,
+                reachable: true,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+            };
+            const { s, state, directActions } = makeDirectHarness({
+                selfSlot: 4,
+                nearbyNpcs: [npc],
+                skills: [
+                    { name: 'Hitpoints', level: 50, baseLevel: 50, experience: 1000 },
+                    { name: 'Prayer', level: 43, baseLevel: 43, experience: 55000 },
+                ],
+            });
+            let innerCalls = 0;
+            (s.bot as any).attack = async () => {
+                innerCalls++;
+                return { success: true };
+            };
+            (s.sdk as any).sendClickPrayer = async () => {};
+            state.combatEvents = [];
+
+            let stopped = false;
+            const res = await withCombatPrayer(
+                s,
+                { prayer: 10, cap: 500, hpFloor: 10, mode: 'flick', stop: () => stopped },
+                async () => {
+                    expect(isPrayerWrappedAttack(s.bot.attack)).toBe(true);
+                    const r = await attackNpcNonBlocking(s, npc);
+                    stopped = true;
+                    return r;
+                },
+            );
+
+            expect(innerCalls).toBe(1);
+            expect(res.result?.success).toBe(true);
+            expect(directActions.length).toBe(0);
+        });
+    });
+
+    describe('Karambwan combo-eating and cooldown sustain', () => {
+        test('combo-eats shark + karambwan + re-attack in a single tick on heavy damage', async () => {
+            const { s, directActions } = makeDirectHarness({
+                hp: 30,
+                maxHp: 70,
+                inventory: [
+                    { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                    {
+                        id: COOKED_KARAMBWAN_ID,
+                        name: 'Cooked karambwan',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Eat', opIndex: 1 }],
+                    },
+                ],
+                playerCombat: { inCombat: true, targetType: 'npc', targetIndex: 12 },
+            });
+
+            const res = await sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 40,
+                urgentAt: 32,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+            });
+
+            expect(res.ate).toBe(true);
+            expect(res.combo).toBe(true);
+            expect(res.items).toEqual([385, COOKED_KARAMBWAN_ID]);
+            expect(res.totalHeal).toBe(38);
+            expect(directActions.length).toBe(3);
+            expect(new Set(directActions.map(a => a.tick)).size).toBe(1);
+            expect(directActions[2].type).toBe('interactNpc');
+        });
+
+        test('eats karambwan solo on moderate damage for 0 attack delay', async () => {
+            const { s, directActions } = makeDirectHarness({
+                hp: 52,
+                maxHp: 70,
+                inventory: [
+                    { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                    {
+                        id: COOKED_KARAMBWAN_ID,
+                        name: 'Cooked karambwan',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Eat', opIndex: 1 }],
+                    },
+                ],
+                playerCombat: { inCombat: true, targetType: 'npc', targetIndex: 12 },
+            });
+
+            const res = await sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 55,
+                urgentAt: 30,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+            });
+
+            expect(res.ate).toBe(true);
+            expect(res.combo).toBe(false);
+            expect(res.items).toEqual([COOKED_KARAMBWAN_ID]);
+            expect(directActions.map(a => a.type)).toEqual(['useInventoryItem', 'interactNpc']);
+        });
+
+        test('defers normal food by 1 tick when a swing is imminent and HP is above urgentAt, then eats on cooldown', async () => {
+            const { s, directActions, advanceTick } = makeDirectHarness({
+                tick: 100,
+                hp: 40,
+                maxHp: 70,
+                inventory: [{ id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+                playerCombat: { inCombat: true, targetType: 'npc', targetIndex: 12 },
+            });
+            const tracker = createCombatSwingTracker(s);
+            tracker.markSwing(97); // 4t scimitar -> next swing at 101 (cooldownRemaining = 1)
+
+            const deferred = await sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 45,
+                urgentAt: 25,
+                tracker,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+            });
+            expect(deferred.deferred).toBe(true);
+            expect(deferred.ate).toBe(false);
+            expect(directActions.length).toBe(0);
+
+            advanceTick(1); // tick 101: swing fires
+            tracker.markSwing(101);
+            const eaten = await sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 45,
+                urgentAt: 25,
+                tracker,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+            });
+            expect(eaten.ate).toBe(true);
+            expect(eaten.deferred).toBe(false);
+            expect(directActions.map(a => a.type)).toEqual(['useInventoryItem', 'interactNpc']);
+            tracker.dispose();
+        });
+
+        test('reserves TickInputBudget synchronously across await comboEat and pollPotionsWithinBudget within 5/tick cap', async () => {
+            const { s, directActions } = makeDirectHarness({
+                tick: 150,
+                hp: 30,
+                maxHp: 70,
+                prayerPoints: 43,
+                prayerLevel: 43,
+                inventory: [
+                    { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                    {
+                        id: COOKED_KARAMBWAN_ID,
+                        name: 'Cooked karambwan',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Eat', opIndex: 1 }],
+                    },
+                ],
+                groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
+            });
+            const budget = new TickInputBudget(() => s.tick());
+            const flicker = createPvmPrayerFlicker(s, { protectIndex: 14, style: 'melee', mode: '1t', allowWhenGuardDisabled: true });
+
+            // Fire sustainCombatTick concurrently without awaiting first: budget (3 inputs) must be reserved synchronously!
+            const pEat = sustainCombatTick(s, {
+                foodIds: [385],
+                eatAt: 40,
+                urgentAt: 32,
+                reAttack: { npcIndex: 12, optionIndex: 1 },
+                budget,
+            });
+            expect(budget.remaining()).toBe(2);
+            await flicker.tick(true, undefined, budget); // turns on both prayers = 2 inputs -> remaining = 0
+            expect(budget.remaining()).toBe(0);
+            await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, budget, allowLoot: true, lootFilter: g => g.id === 592 });
+            await pEat;
+            expect(directActions.filter(a => a.tick === 150).length).toBeLessThanOrEqual(USER_EVENT_CAP);
+
+            const potBudget = new TickInputBudget(() => 151);
+            const mockPotions = {
+                doses: 0,
+                vials: 0,
+                resumes: 0,
+                async poll() {
+                    this.doses += 1;
+                    this.vials += 1;
+                    this.resumes += 1;
+                },
+            };
+            await pollPotionsWithinBudget(mockPotions, potBudget);
+            expect(potBudget.remaining()).toBe(2);
+        });
+
+        test('eatBetweenCasts in survivability.ts uses comboEat when karambwan is carried', async () => {
+            const { s, directActions, advanceTick } = makeDirectHarness({
+                hp: 30,
+                maxHp: 70,
+                inventory: [
+                    { id: 385, name: 'Shark', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                    {
+                        id: COOKED_KARAMBWAN_ID,
+                        name: 'Cooked karambwan',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Eat', opIndex: 1 }],
+                    },
+                ],
+                playerCombat: { inCombat: true, targetType: 'npc', targetIndex: 12 },
+            });
+
+            const p = eatBetweenCasts(s as any, {
+                food: [385],
+                eatAt: 45,
+                timeoutTicks: 4,
+                attempts: 1,
+                attack: { type: 'interactNpc', npcIndex: 12, optionIndex: 1 },
+            });
+            await Promise.resolve();
+            advanceTick(1);
+            const res = await p;
+            expect(res).not.toBeNull();
+            expect(res!.hpAfter - res!.hpBefore).toBe(38);
+            expect(directActions.filter(a => a.type === 'useInventoryItem').length).toBe(2);
+            expect(directActions[directActions.length - 1].type).toBe('interactNpc');
+        });
+    });
+
+    describe('PvM prayer flicking & openBot prayer guard exclusion', () => {
+        test('flicks eligible prayers at 1t and 4t cadence within 5 USER_EVENT/tick cap and disables off-combat', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 50,
+                prayerPoints: 43,
+                prayerLevel: 43,
+                activePrayers: Array(15).fill(false),
+            });
+            const flicker = createPvmPrayerFlicker(s, {
+                protectIndex: 14,
+                style: 'melee',
+                mode: '4t',
+                allowWhenGuardDisabled: true,
+            });
+            expect(flicker.isManagedExternally()).toBe(false);
+
+            // Tick 50: turns on Protect from Melee (14) + Superhuman Strength (10)
+            await flicker.tick(true, { npcIndex: 12, optionIndex: 1 });
+            expect(state.prayers.activePrayers[14]).toBe(true);
+            expect(state.prayers.activePrayers[10]).toBe(true);
+            expect(directActions.filter(a => a.tick === 50).length).toBe(3);
+
+            // Ticks 51-53: waits for 4-tick cadence
+            advanceTick(1);
+            await flicker.tick(true);
+            expect(directActions.filter(a => a.tick === 51).length).toBe(0);
+
+            advanceTick(3); // Tick 54: 4 ticks elapsed -> same-tick off+on flick + re-attack = 5 inputs
+            await flicker.tick(true, { npcIndex: 12, optionIndex: 1 });
+            const tick54 = directActions.filter(a => a.tick === 54);
+            expect(tick54.length).toBe(USER_EVENT_CAP);
+            expect(tick54.filter(a => a.type === 'togglePrayer').length).toBe(4);
+            expect(state.prayers.activePrayers[14]).toBe(true);
+            expect(state.prayers.activePrayers[10]).toBe(true);
+            expect(flicker.flickCount()).toBe(1);
+
+            // Combat stops -> turns owned prayers back off
+            advanceTick(1);
+            await flicker.tick(false);
+            expect(state.prayers.activePrayers[14]).toBe(false);
+            expect(state.prayers.activePrayers[10]).toBe(false);
+            expect(selectEligiblePvmPrayers({ prayerPoints: 0, prayerLevel: 43 }, { protectIndex: 14, style: 'melee' })).toEqual([]);
+        });
+
+        test('yields completely when openBot prayer guard is active across session prototypes', async () => {
+            const { s, directActions } = makeDirectHarness({ prayerPoints: 43, prayerLevel: 43 });
+            (s.client as any).executeBotAction = function executeBotAction() {
+                return { success: true };
+            };
+            const guard = startPrayerGuard(s as any, {
+                offence: false,
+                melee: () => true,
+            });
+            const child = Object.create(s);
+            try {
+                expect(hasOpenBotPrayerGuard(child)).toBe(true);
+                const flicker = createPvmPrayerFlicker(child, {
+                    protectIndex: 14,
+                    style: 'melee',
+                    mode: '1t',
+                    allowWhenGuardDisabled: true,
+                });
+                expect(flicker.isManagedExternally()).toBe(true);
+                await flicker.tick(true, { npcIndex: 12, optionIndex: 1 });
+                expect(directActions.length).toBe(0);
+            } finally {
+                await guard.release();
+            }
+            expect(hasOpenBotPrayerGuard(child)).toBe(false);
+        });
+    });
+
+    describe('Attack-cooldown tick weaving', () => {
+        test('infers rev-289 weapon speeds accurately', () => {
+            expect(inferWeaponSpeedTicks(806, 'Bronze dart', 1)).toBe(2);
+            expect(inferWeaponSpeedTicks(841, 'Shortbow', 1)).toBe(3);
+            expect(inferWeaponSpeedTicks(4587, 'Dragon scimitar', 1)).toBe(4);
+            expect(inferWeaponSpeedTicks(undefined, 'Rune longsword', 0)).toBe(5);
+            expect(inferWeaponSpeedTicks(undefined, 'Rune 2h sword', 0)).toBe(7);
+        });
+
+        test('weaves boost sip, bone bury, and adjacent pickup only during cooldown and preserves 5/tick cap', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 200,
+                inventory: [
+                    {
+                        id: 2440,
+                        name: 'Super strength(4)',
+                        count: 1,
+                        slot: 0,
+                        optionsWithIndex: [{ text: 'Drink', opIndex: 1 }],
+                    },
+                    {
+                        id: 526,
+                        name: 'Bones',
+                        count: 1,
+                        slot: 1,
+                        optionsWithIndex: [{ text: 'Bury', opIndex: 1 }],
+                    },
+                ],
+                groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
+            });
+            const tracker = createCombatSwingTracker(s);
+            tracker.markSwing(200); // 4t scimitar: cooldownRemaining = 4 at tick 200, 1 at tick 203
+            const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
+
+            // Tick 200 (cooldown=4): sips boost potion + re-attacks
+            const r1 = await weaveCooldownTick(s, {
+                target: { index: 12, optionIndex: 1 },
+                tracker,
+                allowBoostPotions: true,
+                allowBury: true,
+                allowLoot: true,
+                lootFilter: g => g.id === 592,
+                cooldownState,
+            });
+            expect(r1).toEqual({ acted: true, kind: 'boost', reattacked: true });
+
+            // Tick 201 (cooldown=3): buries bones WITHOUT same-tick reAttack (bury_bone.rs2 p_stopaction; p_delay(0))
+            advanceTick(1);
+            const r2 = await weaveCooldownTick(s, {
+                target: { npcIndex: 12, optionIndex: 1 },
+                tracker,
+                allowBoostPotions: true,
+                allowBury: true,
+                allowLoot: true,
+                lootFilter: g => g.id === 592,
+                cooldownState,
+            });
+            expect(r2).toEqual({ acted: true, kind: 'bury', reattacked: false });
+            expect(directActions.filter(a => a.tick === 201).map(a => a.type)).toEqual(['useInventoryItem']);
+
+            // Tick 202 (cooldown=2): loots adjacent tile item + re-attacks
+            advanceTick(1);
+            const budget = new TickInputBudget(() => s.tick());
+            const r3 = await weaveCooldownTick(s, {
+                target: { npcIndex: 12, optionIndex: 1 },
+                tracker,
+                budget,
+                allowLoot: true,
+                lootFilter: g => g.id === 592,
+                cooldownState,
+            });
+            expect(r3).toEqual({ acted: true, kind: 'loot', reattacked: true });
+            expect(budget.remaining()).toBe(3);
+
+            // Tick 203 (cooldown=1): outside cooldown window -> skips
+            advanceTick(1);
+            state.groundItems.push({ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 });
+            const r4 = await weaveCooldownTick(s, {
+                target: { npcIndex: 12, optionIndex: 1 },
+                tracker,
+                allowLoot: true,
+                lootFilter: g => g.id === 592,
+            });
+            expect(r4).toEqual({ acted: false, reattacked: false });
+            expect(directActions.filter(a => a.tick === 203).length).toBe(0);
+            tracker.dispose();
+        });
+    });
+
+    describe('Fast batch banking (withdrawBatchFast / depositBatchFast)', () => {
+        test('batches 5 bankWithdraw and bankDeposit actions in a single tick on direct sessions', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 10,
+                bankOpen: true,
+                bankItems: [
+                    { id: 1001, name: 'Item A', count: 5, slot: 0 },
+                    { id: 1002, name: 'Item B', count: 5, slot: 1 },
+                    { id: 1003, name: 'Item C', count: 5, slot: 2 },
+                    { id: 1004, name: 'Item D', count: 5, slot: 3 },
+                    { id: 1005, name: 'Item E', count: 5, slot: 4 },
+                ],
+            });
+            expect(canUseFastBankDirect(s)).toBe(true);
+
+            const wPromise = withdrawFastOrBot(s, [
+                { id: 1001, amount: 1 },
+                { id: 1002, amount: 1 },
+                { id: 1003, amount: 1 },
+                { id: 1004, amount: 1 },
+                { id: 1005, amount: 1 },
+            ]);
+            await Promise.resolve();
+            advanceTick(1);
+            const wRes = await wPromise;
+
+            expect(wRes.ok).toBe(true);
+            const withdrawActions = directActions.filter(a => a.type === 'bankWithdraw');
+            expect(withdrawActions.length).toBe(5);
+            expect(new Set(withdrawActions.map(a => a.tick)).size).toBe(1);
+            expect(state.inventory.length).toBe(5);
+
+            const dPromise = depositFastOrBot(s, [
+                { id: 1001, amount: -1 },
+                { id: 1002, amount: -1 },
+                { id: 1003, amount: -1 },
+                { id: 1004, amount: -1 },
+                { id: 1005, amount: -1 },
+            ]);
+            await Promise.resolve();
+            advanceTick(1);
+            const dRes = await dPromise;
+
+            expect(dRes.ok).toBe(true);
+            const depositActions = directActions.filter(a => a.type === 'bankDeposit');
+            expect(depositActions.length).toBe(5);
+            expect(new Set(depositActions.map(a => a.tick)).size).toBe(1);
+            expect(state.inventory.length).toBe(0);
+        });
+
+        test('withdrawCombatFood and bankCombatLoot in melee-gather.ts use fast batch banking when available', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 20,
+                bankOpen: true,
+                bankItems: [
+                    { id: 385, name: 'Shark', count: 10, slot: 0 },
+                    { id: 373, name: 'Swordfish', count: 10, slot: 1 },
+                ],
+            });
+            let bankGen = 1;
+            (s as any).bankObservation = () => ({ generation: bankGen, items: state.bank.items });
+            (s.bot as any).openBank = async () => {
+                state.bank.isOpen = true;
+                bankGen++;
+                return { success: true };
+            };
+            const driveTicks = async <T>(promise: Promise<T>, max = 12): Promise<T> => {
+                let done = false;
+                const wrapped = promise.finally(() => {
+                    done = true;
+                });
+                for (let i = 0; i < max && !done; i++) {
+                    await Promise.resolve();
+                    await Promise.resolve();
+                    if (!done) advanceTick(1);
+                }
+                return wrapped;
+            };
+
+            const withdrawnCount = await driveTicks(withdrawCombatFood(s, 4));
+            expect(withdrawnCount).toBe(4);
+            expect(directActions.some(a => a.type === 'bankWithdraw')).toBe(true);
+
+            state.inventory.push(
+                { id: 1739, name: 'Cowhide', count: 1, slot: 1 },
+                { id: 526, name: 'Bones', count: 1, slot: 2 },
+            );
+            await driveTicks(bankCombatLoot(s, /cowhide|bones/i));
+            expect(directActions.filter(a => a.type === 'bankDeposit').length).toBe(2);
+        });
+
+        test('falls back cleanly to s.bot.withdrawItem / depositItem when legacy mock overrides exist', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                bankOpen: true,
+                bankItems: [{ id: 385, name: 'Shark', count: 3, slot: 0 }],
+            });
+            let botWithdrawCalls = 0;
+            let botDepositCalls = 0;
+            (s.bot as any).withdrawItem = async (row: any, amount: number) => {
+                botWithdrawCalls++;
+                state.inventory.push({ id: row.id, name: row.name, count: amount, slot: state.inventory.length });
+                return { success: true };
+            };
+            (s.bot as any).depositItem = async (row: any) => {
+                botDepositCalls++;
+                state.inventory = state.inventory.filter((i: any) => i.id !== row.id);
+                return { success: true };
+            };
+            expect(canUseFastBankDirect(s)).toBe(false);
+
+            const wPromise = withdrawFastOrBot(s, [{ id: 385, amount: 2 }]);
+            await Promise.resolve();
+            advanceTick(1);
+            const w = await wPromise;
+            expect(w.ok).toBe(true);
+            expect(botWithdrawCalls).toBe(1);
+
+            const dPromise = depositFastOrBot(s, [{ id: 385, amount: -1 }]);
+            await Promise.resolve();
+            advanceTick(1);
+            const d = await dPromise;
+            expect(d.ok).toBe(true);
+            expect(botDepositCalls).toBe(1);
+            expect(directActions.length).toBe(0);
+        });
+    });
+});

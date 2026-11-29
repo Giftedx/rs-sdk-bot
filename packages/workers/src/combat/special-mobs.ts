@@ -29,6 +29,15 @@ import {
     type LootQuoteSnapshot,
 } from './survivability';
 import { withdrawFireOwned } from './trip-kit';
+import {
+    COOKED_KARAMBWAN_ID,
+    TickInputBudget,
+    createCombatSwingTracker,
+    findAttackOp,
+    hasComboKarambwan,
+    sustainCombatTick,
+    weaveCooldownTick,
+} from './tick-combat';
 import type { CombatSession } from './types';
 
 // Shared Waterfall dialogue helper (keeps combat workers free of scripts/ imports)
@@ -1392,14 +1401,18 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
         const old = ground();
         const fightStart = s.tick();
         const ownXp = xp();
-        const option = fresh.optionsWithIndex.find(opt => /^attack$/i.test(opt.text));
-        if (!option || !(await s.sdk.sendInteractNpc(fresh.index, option.opIndex)).success) throw new Error('attack dispatch failed');
+        const fireSwing = createCombatSwingTracker(s);
+        const fireCooldown = { lastPotTick: -10, lastBuryTick: -10 };
+        const fireOption = fresh.optionsWithIndex.find(opt => /^attack$/i.test(opt.text));
+        if (!fireOption || !(await s.sdk.sendInteractNpc(fresh.index, fireOption.opIndex)).success) throw new Error('attack dispatch failed');
         phase = 'fight';
         let lastAttack = s.tick();
         let lastProgress = s.tick();
         let observedXp = ownXp;
         let foodAtAttack = held(FIRE_FOOD);
+        try {
         while (!over()) {
+            fireSwing.observe();
             fightTicks = s.tick() - fightStart;
             await guard();
             if (!fireFightSafe(hp(), held(FIRE_FOOD), fightTicks)) throw new Error('fight time/food/HP retreat');
@@ -1454,8 +1467,21 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
             }
             if (!death && s.tick() - lastProgress >= 60) throw new Error('no Fire progress: no own damage for60 ticks');
             const me = p()?.combat;
+            const fireOp = current ? findAttackOp(current) : undefined;
+            const fireRef = current && fireOp !== undefined ? { npcIndex: current.index, optionIndex: fireOp } : undefined;
+            const fireBudget = new TickInputBudget(() => s.tick());
+            if (current && !death && hasComboKarambwan(inv()) && hp() <= 40) {
+                await sustainCombatTick(s, {
+                    foodIds: [FIRE_FOOD, COOKED_KARAMBWAN_ID],
+                    eatAt: 40,
+                    reAttack: fireRef,
+                    tracker: fireSwing,
+                    budget: fireBudget,
+                    allowNormalFood: false,
+                });
+            }
             const needsAttack = held(FIRE_FOOD) !== foodAtAttack || me?.targetType !== 'npc' || me.targetIndex !== targetIndex || s.tick() - lastProgress >= 8;
-            if (current && !death && needsAttack && s.tick() - lastAttack >= 8) {
+            if (current && !death && needsAttack && (held(FIRE_FOOD) !== foodAtAttack || s.tick() - lastAttack >= 8)) {
                 const attack = current.optionsWithIndex.find(opt => /^attack$/i.test(opt.text));
                 if (!attack || !(await s.sdk.sendInteractNpc(current.index, attack.opIndex)).success) {
                     throw Error('no Fire progress: resumed attack dispatch failed');
@@ -1463,9 +1489,22 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
                 lastAttack = s.tick();
                 foodAtAttack = held(FIRE_FOOD);
                 capture('attack-resumed');
+            } else if (current && !death) {
+                await weaveCooldownTick(s, {
+                    target: fireRef,
+                    tracker: fireSwing,
+                    budget: fireBudget,
+                    allowBoostPotions: true,
+                    allowBury: false,
+                    allowLoot: false,
+                    cooldownState: fireCooldown,
+                });
             }
             await s.bot.dismissBlockingUI();
             await waitTicks(s, 1);
+        }
+        } finally {
+            fireSwing.dispose();
         }
         if (creditedKills !== 1) throw new Error('no complete hero corpse');
     } catch (e) {

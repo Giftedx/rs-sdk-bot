@@ -13,6 +13,21 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, type PathDeps, type PathPoint, type PathTile } from '../../../core/src/walk';
 import { COW_BEAR_BOXES, guardCowWalker } from '../logistics/walk-helpers';
 import {
+    COOKED_KARAMBWAN_ID,
+    TickInputBudget,
+    attackNpcNonBlocking,
+    canUseFastBankDirect,
+    createCombatSwingTracker,
+    createPvmPrayerFlicker,
+    depositFastOrBot,
+    findAttackOp,
+    hasComboKarambwan,
+    pollPotionsWithinBudget,
+    sustainCombatTick,
+    weaveCooldownTick,
+    withdrawFastOrBot,
+} from './tick-combat';
+import {
     ELEMENTAL_STAFF_RUNES,
     gearLevelWatch,
     GIANT_AMMO_RUN,
@@ -244,6 +259,25 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         const state: { id: number; name: string; count: number; slot: number }[] = s.sdk.getState()?.bank?.items ?? [];
         return state.length ? state : (s.bankObservation?.()?.items ?? []).map(i => ({ ...i, slot: -1 }));
     };
+    if (canUseFastBankDirect(s) && s.sdk.getState()?.bank?.isOpen) {
+        const requests: { id: number; amount: number }[] = [];
+        let planned = held();
+        let freeSlots = Math.max(0, 28 - s.sdk.getInventory().length - 2);
+        for (const id of combatFoodByHeal()) {
+            const need = Math.min(want - planned, freeSlots);
+            if (need <= 0) break;
+            const row = rows().find(i => i.id === id && i.count > 0);
+            if (!row) continue;
+            const take = Math.min(need, row.count);
+            requests.push({ id, amount: take >= row.count ? -1 : take });
+            planned += take;
+            freeSlots -= take;
+        }
+        if (requests.length) {
+            await withdrawFastOrBot(s, requests, { timeoutTicks: 6 });
+        }
+        return held();
+    }
     for (const id of combatFoodByHeal()) {
         const before = held();
         const need = Math.min(want - before, 28 - s.sdk.getInventory().length - 2);
@@ -277,9 +311,16 @@ export async function bankCombatLoot(s: CombatSession, drops: RegExp, extraIds: 
     }
     const matches = new RegExp(drops.source, drops.flags.replace(/[gy]/g, ''));
     const ids = new Set([...s.sdk.getInventory().filter(i => matches.test(i.name)).map(i => i.id), ...extraIds]);
-    for (const id of ids) {
-        const row = s.sdk.getInventory().find(i => i.id === id);
-        if (row) await depositObserved(s as Session, row);
+    if (canUseFastBankDirect(s)) {
+        const reqs = [...ids]
+            .filter(id => s.sdk.getInventory().some(i => i.id === id))
+            .map(id => ({ id, amount: -1 }));
+        if (reqs.length) await depositFastOrBot(s, reqs, { timeoutTicks: 8 });
+    } else {
+        for (const id of ids) {
+            const row = s.sdk.getInventory().find(i => i.id === id);
+            if (row) await depositObserved(s as Session, row);
+        }
     }
     if (s.sdk.getInventory().some(i => matches.test(i.name) || extraIds.includes(i.id))) throw Error('combat outputs not banked');
 }
@@ -531,7 +572,26 @@ export async function runCows(
         return ended || died || !!o.stop?.() || s.tick() - start >= o.cap;
     };
     const potions = o.potions ? createCombatPotions(s, o.potions, [training.skill, 'Hitpoints'], over) : undefined;
-    const eat = async () => {
+    const swingTracker = createCombatSwingTracker(s);
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t', paused: () => !!potions });
+    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
+        if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
+            const beforeKaram = held(COOKED_KARAMBWAN_ID);
+            const beforeBites = bites();
+            const res = await sustainCombatTick(s, {
+                foodIds: Object.keys(COW_FOOD_BITES).map(Number),
+                eatAt: 6,
+                urgentAt: 4,
+                reAttack,
+                tracker: swingTracker,
+                budget,
+            });
+            if (res.ate) {
+                await waitUntil(s, () => bites() < beforeBites || held(COOKED_KARAMBWAN_ID) < beforeKaram || over(), { timeoutTicks: 6 });
+                eaten += Math.max(0, beforeBites - bites()) + Math.max(0, beforeKaram - held(COOKED_KARAMBWAN_ID));
+                if (hp() > 6 || over()) return;
+            }
+        }
         const food = cowFoodPick(inv());
         if (!food) {
             stop = 'low-hp';
@@ -728,18 +788,36 @@ export async function runCows(
         }
     };
     const bank = async (reEquip = false) => {
+        await prayerFlicker.tick(false);
         retreating = true;
         const p = state()?.player;
         if (p) bankDistances.push(Math.max(Math.abs(p.worldX - profile.bank.x), Math.abs(p.worldZ - profile.bank.z)));
         if (!(await walk(profile.bank.x, profile.bank.z, profile.north ? 1 : 2))) throw Error('no cow progress: bank retreat failed');
         await open();
-        for (const id of [...ids, ...(potions?.depositIds ?? [])]) {
-            const item = inv().find(i => i.id === id);
-            if (item) {
-                const before = bankCount(id);
-                const amount = held(id);
-                if (!(await s.bot.depositItem(item, -1)).success || held(id) > 0 || !(await waitUntil(s, () => bankCount(id) === before + amount, { timeoutTicks: 20 }))) {
+        const depositIds = [...ids, ...(potions?.depositIds ?? [])];
+        if (canUseFastBankDirect(s)) {
+            const beforeCounts = new Map(depositIds.map(id => [id, bankCount(id)]));
+            const expectedCounts = new Map(depositIds.map(id => [id, held(id)]));
+            const reqs = depositIds.filter(id => held(id) > 0).map(id => ({ id, amount: -1 }));
+            if (reqs.length) {
+                const dep = await depositFastOrBot(s, reqs, { timeoutTicks: 20 });
+                if (
+                    !dep.ok
+                    || depositIds.some(id => held(id) > 0)
+                    || !(await waitUntil(s, () => depositIds.every(id => bankCount(id) === (beforeCounts.get(id) ?? 0) + (expectedCounts.get(id) ?? 0)), { timeoutTicks: 10 }))
+                ) {
                     throw Error('no cow progress: deposit failed');
+                }
+            }
+        } else {
+            for (const id of depositIds) {
+                const item = inv().find(i => i.id === id);
+                if (item) {
+                    const before = bankCount(id);
+                    const amount = held(id);
+                    if (!(await s.bot.depositItem(item, -1)).success || held(id) > 0 || !(await waitUntil(s, () => bankCount(id) === before + amount, { timeoutTicks: 20 }))) {
+                        throw Error('no cow progress: deposit failed');
+                    }
                 }
             }
         }
@@ -816,10 +894,13 @@ export async function runCows(
             activeIndex = target.index;
             attackStarted = s.tick();
             capture('before-attack', x, z);
-            if (!(await s.bot.attack(attackTarget)).success) {
+            if (!(await attackNpcNonBlocking(s, attackTarget, { xp: selectedXp, stop: over })).success) {
                 await waitTicks(s, 1);
                 continue;
             }
+            const attackOp = findAttackOp(attackTarget);
+            const attackRef = attackOp !== undefined ? { npcIndex: target.index, optionIndex: attackOp } : undefined;
+            const cowBudget = new TickInputBudget(() => s.tick());
             let observedXp = beforeXp;
             lastProgress = s.tick();
             let gone = false;
@@ -829,8 +910,16 @@ export async function runCows(
             let lastActive = s.tick();
             while (!over()) {
                 if (healthCutoff) throw Error('no cow progress: banked-food HP40 cutoff; retreat');
-                if (hp() <= 6) await eat();
-                if (potions && state()?.player?.combat.targetType === 'npc' && state()?.player?.combat.targetIndex === target.index) await potions.poll(target);
+                swingTracker.observe();
+                if (hp() <= 6) await eat(attackRef, cowBudget);
+                if (
+                    potions
+                    && state()?.player?.combat.targetType === 'npc'
+                    && state()?.player?.combat.targetIndex === target.index
+                    && (swingTracker.lastSwingTick() < 0 || swingTracker.cooldownRemaining() >= 2)
+                ) {
+                    await pollPotionsWithinBudget(potions, cowBudget, target);
+                }
                 const current = gone ? undefined : state()?.nearbyNpcs.find(n => n.index === target.index);
                 if (current) {
                     x = current.tileX ?? current.x;
@@ -848,6 +937,9 @@ export async function runCows(
                 const ours = combat?.targetType === 'npc' && combat.targetIndex === target.index;
                 if (!current?.inCombat || ours) lastEngaged = s.tick();
                 if (ours) lastActive = s.tick();
+                if (current && !gone) {
+                    await prayerFlicker.tick(true, ours ? attackRef : undefined, cowBudget);
+                }
                 capture('await-credit', x, z, gone);
                 const drops = ids.map(id => count((state()?.groundItems ?? []).filter(i => i.x === x && i.z === z), id) - (groundBefore.get(`${id}:${x}:${z}`) ?? 0));
                 if (cowCredit(gone, selectedXp() - beforeXp, drops)) break;
@@ -896,6 +988,8 @@ export async function runCows(
         capture('failure');
         console.log(`COW_DIAGNOSTIC ${JSON.stringify(diagnostics)}`);
     } finally {
+        await prayerFlicker.stop().catch(() => undefined);
+        swingTracker.dispose();
         if (!died && !ended) {
             try {
                 if (potionScope) await potionScope.withCombatPotionCleanup(() => bank(false));
@@ -1212,12 +1306,34 @@ export async function runGiants(
         observeLife();
         return ended || died || !!o.stop?.() || s.tick() - start >= o.cap;
     };
+    const swingTracker = createCombatSwingTracker(s);
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t' });
+    const giantCooldownState = { lastPotTick: -10, lastBuryTick: -10 };
     let lastEat = -Infinity;
     const eatGap = async () => {
         const wait = EAT_DELAY + 1 - (s.tick() - lastEat);
         if (wait > 0) await waitTicks(s, wait);
     };
-    const eat = async () => {
+    const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
+        if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
+            const beforeFood = heldFood();
+            const beforeKaram = held(COOKED_KARAMBWAN_ID);
+            const res = await sustainCombatTick(s, {
+                foodIds: site.foods,
+                eatAt,
+                urgentAt: Math.max(8, Math.floor(eatAt * 0.6)),
+                reAttack,
+                tracker: swingTracker,
+                budget,
+            });
+            if (res.deferred) return true;
+            if (res.ate) {
+                await waitUntil(s, () => heldFood() < beforeFood || held(COOKED_KARAMBWAN_ID) < beforeKaram || over(), { timeoutTicks: 6 });
+                eaten += Math.max(0, beforeFood - heldFood()) + Math.max(0, beforeKaram - held(COOKED_KARAMBWAN_ID));
+                lastEat = s.tick();
+                return true;
+            }
+        }
         for (let attempt = 0; attempt < 3; attempt++) {
             const food = site.foods.map(id => inv().find(i => i.id === id)).find(i => !!i);
             if (!food) return false;
@@ -1383,7 +1499,24 @@ export async function runGiants(
     };
     const bankCount = (id: number) => count(s.bankObservation?.()?.items ?? [], id);
     const deposit = async () => {
-        for (const id of [...site.drops, COINS, ...(bury ? [BONES] : [])]) {
+        const depIds = [...site.drops, COINS, ...(bury ? [BONES] : [])];
+        if (canUseFastBankDirect(s)) {
+            const beforeCounts = new Map(depIds.map(id => [id, bankCount(id)]));
+            const expectedCounts = new Map(depIds.map(id => [id, held(id)]));
+            const reqs = depIds.filter(id => held(id) > 0).map(id => ({ id, amount: -1 }));
+            if (reqs.length) {
+                const dep = await depositFastOrBot(s, reqs, { timeoutTicks: 20 });
+                if (
+                    !dep.ok
+                    || depIds.some(id => held(id) > 0)
+                    || !(await waitUntil(s, () => depIds.every(id => bankCount(id) === (beforeCounts.get(id) ?? 0) + (expectedCounts.get(id) ?? 0)), { timeoutTicks: 10 }))
+                ) {
+                    throw Error(`no ${label} progress: deposit failed`);
+                }
+            }
+            return;
+        }
+        for (const id of depIds) {
             const item = inv().find(i => i.id === id);
             if (!item) continue;
             const before = bankCount(id);
@@ -1394,6 +1527,24 @@ export async function runGiants(
         }
     };
     const restock = async () => {
+        if (canUseFastBankDirect(s)) {
+            const reqs: { id: number; amount: number }[] = [];
+            let planned = heldPieces();
+            let freeSlots = Math.max(0, 28 - inv().length);
+            for (const id of site.foods) {
+                const take = Math.min(carry - planned, bankCount(id), freeSlots);
+                if (take < 1) continue;
+                reqs.push({ id, amount: take >= bankCount(id) ? -1 : take });
+                planned += take;
+                freeSlots -= take;
+            }
+            if (reqs.length) {
+                const w = await withdrawFastOrBot(s, reqs, { timeoutTicks: 20 });
+                if (!w.ok) throw Error(`no ${label} progress: shark withdraw failed`);
+            }
+            bankFood = site.foods.reduce((n, id) => n + bankCount(id) * bitesOf(id), 0);
+            return;
+        }
         for (const id of site.foods) {
             const take = Math.min(carry - heldPieces(), bankCount(id), 28 - inv().length);
             if (take < 1) continue;
@@ -1600,11 +1751,14 @@ export async function runGiants(
             }
             const beforeXp = selectedXp();
             const groundBefore = cowGroundCounts(state()?.groundItems ?? []);
-            if (!(await s.bot.attack(target)).success) {
+            if (!(await attackNpcNonBlocking(s, target, { xp: selectedXp, stop: over })).success) {
                 retry.set(target.index, s.tick() + 20);
                 await waitTicks(s, 1);
                 continue;
             }
+            const targetOp = findAttackOp(target);
+            const targetRef = targetOp !== undefined ? { npcIndex: target.index, optionIndex: targetOp } : undefined;
+            const giantBudget = new TickInputBudget(() => s.tick());
             let x = target.tileX ?? target.x;
             let z = target.tileZ ?? target.z;
             let observedXp = beforeXp;
@@ -1617,7 +1771,8 @@ export async function runGiants(
             lastProgress = s.tick();
             const fresh = (id: number) => count((state()?.groundItems ?? []).filter(i => i.x === x && i.z === z), id) - (groundBefore.get(`${id}:${x}:${z}`) ?? 0);
             while (!over()) {
-                if (hp() <= eatAt && !(await eat())) {
+                swingTracker.observe();
+                if (hp() <= eatAt && !(await eat(targetRef, giantBudget))) {
                     if (roam) {
                         hungry = true;
                         break;
@@ -1661,7 +1816,23 @@ export async function runGiants(
                 if (state()?.dialog?.isOpen) {
                     await s.bot.dismissBlockingUI();
                     const again = state()?.nearbyNpcs.find(n => n.index === target.index);
-                    if (again) await s.bot.attack(again);
+                    if (again) await attackNpcNonBlocking(s, again, { xp: selectedXp, stop: over });
+                } else if (current && !gone) {
+                    const ours = state()?.player?.combat?.targetType === 'npc' && state()?.player?.combat?.targetIndex === target.index;
+                    await prayerFlicker.tick(true, ours ? targetRef : undefined, giantBudget);
+                    await weaveCooldownTick(s, {
+                        target: targetRef,
+                        tracker: swingTracker,
+                        budget: giantBudget,
+                        allowBury: bury,
+                        buryBoneIds: [BONES],
+                        allowBoostPotions: true,
+                        allowLoot: false,
+                        cooldownState: giantCooldownState,
+                        onBuried: () => {
+                            buried++;
+                        },
+                    });
                 }
                 if (s.tick() - lastProgress >= (o.noProgress ?? 200)) throw Error(`no ${label} progress: target/loot timeout`);
                 await waitTicks(s, 1);
@@ -1698,6 +1869,8 @@ export async function runGiants(
         failure = String(e);
         if (stop === 'cap' && o.stop?.()) stop = 'stop-file';
     } finally {
+        await prayerFlicker.stop().catch(() => undefined);
+        swingTracker.dispose();
         if (!died && !ended) {
             try {
                 if (!near(site.bank.x, site.bank.z, 6)) await leave();
@@ -2105,6 +2278,145 @@ export async function ensureSurfaceGroundEntry(
     }
 }
 
+async function prepareGenericCombatBankExtras(
+    s: CombatSession,
+    targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean },
+): Promise<void> {
+    if (targetConf.dragonShield && !(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
+        if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
+            await withdrawFastOrBot(s, [{ id: TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, amount: 1 }], { timeoutTicks: 6 });
+            if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
+        }
+        const shield = s.sdk.getInventory().find(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
+        if (!shield) throw Error('Anti-dragon shield (1540) required');
+        await s.bot.closeInterface();
+        await s.bot.equipItem(shield);
+        if (!(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
+        await s.bot.openBank();
+        if (!s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
+    }
+    const batchReqs: { id: number; amount: number }[] = [];
+    if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
+        batchReqs.push({ id: TAVERLEY_ROUTE.DUSTY_KEY_ID, amount: 1 });
+    }
+    const hasAirStaff = (s.sdk.getState()?.equipment ?? []).some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
+    if (targetConf.requireTelegrab) {
+        if (countItems(s as Session, /^law rune$/i) < 10) batchReqs.push({ id: 563, amount: 25 });
+        if (!hasAirStaff && countItems(s as Session, /^air rune$/i) < 10) batchReqs.push({ id: 556, amount: 25 });
+    }
+    if (batchReqs.length) {
+        await withdrawFastOrBot(s, batchReqs, { timeoutTicks: 6 });
+        if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
+            throw Error('Dusty key (1590) required');
+        }
+        if (targetConf.requireTelegrab) {
+            const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
+            const hasAir = hasAirStaff || s.sdk.getInventory().some(i => i.id === 556);
+            if (!hasLaw || !hasAir) throw Error('Law and Air runes required for Telekinetic Grab');
+        }
+    }
+}
+
+async function engageGenericCombatTarget(
+    s: CombatSession,
+    monster: NonNullable<ReturnType<CombatSession['sdk']['getState']>>['nearbyNpcs'][number],
+    ctx: {
+        targetKey: string;
+        selfSlot: number | undefined;
+        foodWant: number;
+        prayerFloor: CombatPrayerFloor | undefined;
+        hp: () => number;
+        maxHp: () => number;
+        prayer: () => number;
+        over: () => boolean;
+        stopCheck: () => boolean;
+        lifeDied: () => boolean;
+        potions: ReturnType<typeof createCombatPotions> | undefined;
+        admissionGuard: ReturnType<typeof createCombatAdmissionGuard> | undefined;
+        swingTracker: ReturnType<typeof createCombatSwingTracker>;
+        prayerFlicker: ReturnType<typeof createPvmPrayerFlicker>;
+        cooldownState: { lastPotTick: number; lastBuryTick: number };
+        allowBury: boolean;
+        drops: RegExp;
+    },
+): Promise<{ dead: boolean; leaveFight: boolean }> {
+    const a = await attackNpcNonBlocking(s, monster, { stop: () => ctx.over() || ctx.stopCheck() || ctx.lifeDied() });
+    if (!a.success) {
+        await waitTicks(s, 1);
+        return { dead: false, leaveFight: false };
+    }
+    const attackOp = findAttackOp(monster);
+    const attackRef = attackOp !== undefined ? { npcIndex: monster.index, optionIndex: attackOp } : undefined;
+    const budget = new TickInputBudget(() => s.tick());
+    const began = s.tick();
+    let engaged = a.engaged;
+    let idleTicks = 0;
+    let dead = false;
+    let leaveFight = false;
+    while (!ctx.over() && !ctx.stopCheck() && !ctx.lifeDied() && s.tick() - began < 100) {
+        ctx.swingTracker.observe();
+        const st = s.sdk.getState();
+        const npc = st?.nearbyNpcs.find(n => n.index === monster.index);
+        if (npc && ((st?.player?.combat?.targetType === 'npc' && st.player.combat.targetIndex === monster.index) || npc.inCombat)) engaged = true;
+        const outcome = combatTargetFinished(st, monster.index, ctx.selfSlot, idleTicks, 2);
+        if (outcome.done) {
+            dead = outcome.dead;
+            break;
+        }
+        if (
+            (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodHeld(s.sdk.getInventory())))
+            || combatPrayerShort(ctx.targetKey, ctx.prayer(), ctx.prayerFloor, 'leave')
+        ) {
+            break;
+        }
+        const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
+        if (active) idleTicks = 0;
+        else if (engaged || (npc?.distance ?? 99) <= 2 || s.tick() - began >= 15) idleTicks++;
+
+        if (hasComboKarambwan(s.sdk.getInventory())) {
+            await sustainCombatTick(s, {
+                foodIds: PLAIN_FOOD,
+                eatAt: defaultEatAt(ctx.maxHp() || 10),
+                reAttack: attackRef,
+                tracker: ctx.swingTracker,
+                budget,
+                allowNormalFood: false,
+            });
+        }
+        if (
+            ctx.potions
+            && st?.player?.combat.targetType === 'npc'
+            && st.player.combat.targetIndex === monster.index
+            && (ctx.swingTracker.lastSwingTick() < 0 || ctx.swingTracker.cooldownRemaining() >= 2)
+        ) {
+            await pollPotionsWithinBudget(ctx.potions, budget, monster);
+        }
+        if (!ctx.over() && !ctx.stopCheck() && npc) {
+            await ctx.prayerFlicker.tick(true, attackRef, budget);
+            await weaveCooldownTick(s, {
+                target: attackRef,
+                tracker: ctx.swingTracker,
+                budget,
+                allowBury: ctx.allowBury,
+                allowBoostPotions: !ctx.potions,
+                allowLoot: s.sdk.getInventory().length < 27,
+                lootFilter: g => ctx.drops.test(g.name),
+                maxLootDistance: 0,
+                cooldownState: ctx.cooldownState,
+            });
+        }
+        const danger = ctx.admissionGuard?.tick(s.tick());
+        if (danger) {
+            const end = ctx.admissionGuard!.left(danger);
+            if (end) throw Error(end);
+            leaveFight = true;
+            break;
+        }
+        await waitTicks(s, 1);
+    }
+    return { dead, leaveFight };
+}
+
 export async function runGenericCombatSession(
     ownedSession: CombatSession,
     opts: {
@@ -2227,8 +2539,18 @@ export async function runGenericCombatSession(
             }
             return false;
         };
+        const swingTracker = createCombatSwingTracker(s);
+        const prayerFlicker = createPvmPrayerFlicker(s, {
+            protectIndex: targetConf.prayer ? 14 : undefined,
+            style: 'melee',
+            mode: '4t',
+            paused: () => !!potions,
+        });
+        const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
+        const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
                 return false;
@@ -2236,33 +2558,7 @@ export async function runGenericCombatSession(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? [])]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-            if (targetConf.dragonShield && !(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-                    await s.bot.withdrawItem(TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, 1);
-                    if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-                }
-                const shield = s.sdk.getInventory().find(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
-                if (!shield) throw Error('Anti-dragon shield (1540) required');
-                await s.bot.closeInterface();
-                await s.bot.equipItem(shield);
-                if (!(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-                await s.bot.openBank();
-                if (!s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
-            }
-            if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
-                await s.bot.withdrawItem(TAVERLEY_ROUTE.DUSTY_KEY_ID, 1);
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) await waitTicks(s, 1);
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) throw Error('Dusty key (1590) required');
-            }
-            if (targetConf.requireTelegrab) {
-                if (countItems(s as Session, /^law rune$/i) < 10) await s.bot.withdrawItem(563, 25);
-                const hasAirStaff = (s.sdk.getState()?.equipment ?? []).some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
-                if (!hasAirStaff && countItems(s as Session, /^air rune$/i) < 10) await s.bot.withdrawItem(556, 25);
-                if (!s.sdk.getInventory().some(i => i.id === 563) || (!hasAirStaff && !s.sdk.getInventory().some(i => i.id === 556))) await waitTicks(s, 1);
-                const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
-                const hasAir = hasAirStaff || s.sdk.getInventory().some(i => i.id === 556);
-                if (!hasLaw || !hasAir) throw Error('Law and Air runes required for Telekinetic Grab');
-            }
+            await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;
@@ -2306,7 +2602,8 @@ export async function runGenericCombatSession(
         };
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
-        while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
+        try {
+            while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
@@ -2393,48 +2690,31 @@ export async function runGenericCombatSession(
                 continue;
             }
             justBanked = false;
-            let leaveFight = false;
-            const a = await s.bot.attack(monster);
-            if (a.success) {
-                const began = s.tick();
-                let engaged = false;
-                let idleTicks = 0;
-                let dead = false;
-                while (!over() && !stopCheck() && !lifeDied() && s.tick() - began < 100) {
-                    const st = s.sdk.getState();
-                    const npc = st?.nearbyNpcs.find(n => n.index === monster.index);
-                    if (npc && ((st?.player?.combat?.targetType === 'npc' && st.player.combat.targetIndex === monster.index) || npc.inCombat)) engaged = true;
-                    const outcome = combatTargetFinished(st, monster.index, selfSlot, idleTicks, 2);
-                    if (outcome.done) {
-                        dead = outcome.dead;
-                        break;
-                    }
-                    // Out of food at the eat level, or out of Prayer points: the run leaves the fight for the bank.
-                    if (
-                        (foodWant > 0 && combatOutOfFood(hp(), maxHp(), combatFoodHeld(s.sdk.getInventory())))
-                        || combatPrayerShort(TARGET_KEY, prayer(), targetConf.prayer, 'leave')
-                    ) {
-                        break;
-                    }
-                    const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
-                    if (active) idleTicks = 0;
-                    else if (engaged || (npc?.distance ?? 99) <= 2 || s.tick() - began >= 15) idleTicks++;
-                    if (potions && st?.player?.combat.targetType === 'npc' && st.player.combat.targetIndex === monster.index) await potions.poll(monster);
-                    // The retreat line and the crowd rule (admission.ts): leave the fight for the bank.
-                    const danger = admissionGuard?.tick(s.tick());
-                    if (danger) {
-                        const end = admissionGuard!.left(danger);
-                        if (end) throw Error(end);
-                        leaveFight = true;
-                        break;
-                    }
-                    await waitTicks(s, 1);
-                }
-                if (dead) kills++;
-                if (leaveFight) await bankUntil();
-            } else {
-                await waitTicks(s, 1);
-            }
+            const res = await engageGenericCombatTarget(s, monster, {
+                targetKey: TARGET_KEY,
+                selfSlot,
+                foodWant,
+                prayerFloor: targetConf.prayer,
+                hp,
+                maxHp,
+                prayer,
+                over,
+                stopCheck,
+                lifeDied,
+                potions,
+                admissionGuard,
+                swingTracker,
+                prayerFlicker,
+                cooldownState,
+                allowBury,
+                drops: conf.drops,
+            });
+            if (res.dead) kills++;
+            if (res.leaveFight) await bankUntil();
+        }
+        } finally {
+            await prayerFlicker.stop().catch(() => undefined);
+            swingTracker.dispose();
         }
         if (untilInPack()) untilDeposited = true;
         if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
@@ -2735,8 +3015,19 @@ export async function runMeleeGatherCli(
             return false;
         };
 
+        const swingTracker = createCombatSwingTracker(s);
+        const prayerFlicker = createPvmPrayerFlicker(s, {
+            protectIndex: targetConf.prayer ? 14 : undefined,
+            style: 'melee',
+            mode: '4t',
+            paused: () => !!potions,
+        });
+        const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
+        const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
+
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
                 return false;
@@ -2744,34 +3035,7 @@ export async function runMeleeGatherCli(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? [])]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-
-            if (targetConf.dragonShield && !(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-                    await s.bot.withdrawItem(TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, 1);
-                    if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-                }
-                const shield = s.sdk.getInventory().find(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
-                if (!shield) throw Error('Anti-dragon shield (1540) required');
-                await s.bot.closeInterface();
-                await s.bot.equipItem(shield);
-                if (!(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-                await s.bot.openBank();
-                if (!s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
-            }
-            if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
-                await s.bot.withdrawItem(TAVERLEY_ROUTE.DUSTY_KEY_ID, 1);
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) await waitTicks(s, 1);
-                if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) throw Error('Dusty key (1590) required');
-            }
-            if (targetConf.requireTelegrab) {
-                if (countItems(s as Session, /^law rune$/i) < 10) await s.bot.withdrawItem(563, 25);
-                const hasAirStaff = (s.sdk.getState()?.equipment ?? []).some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
-                if (!hasAirStaff && countItems(s as Session, /^air rune$/i) < 10) await s.bot.withdrawItem(556, 25);
-                if (!s.sdk.getInventory().some(i => i.id === 563) || (!hasAirStaff && !s.sdk.getInventory().some(i => i.id === 556))) await waitTicks(s, 1);
-                const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
-                const hasAir = hasAirStaff || s.sdk.getInventory().some(i => i.id === 556);
-                if (!hasLaw || !hasAir) throw Error('Law and Air runes required for Telekinetic Grab');
-            }
+            await prepareGenericCombatBankExtras(s, targetConf);
 
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
@@ -2821,7 +3085,8 @@ export async function runMeleeGatherCli(
 
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
-        while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
+        try {
+            while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
@@ -2909,50 +3174,32 @@ export async function runMeleeGatherCli(
                 continue;
             }
             justBanked = false;
-            let leaveFight = false;
-            const a = await s.bot.attack(monster);
-            if (a.success) {
-                const began = s.tick();
-                let engaged = false;
-                let idleTicks = 0;
-                let dead = false;
-                while (!over() && !cowStop.stop() && !lifeDied() && s.tick() - began < 100) {
-                    const st = s.sdk.getState();
-                    const npc = st?.nearbyNpcs.find(n => n.index === monster.index);
-                    if (npc && ((st?.player?.combat?.targetType === 'npc' && st.player.combat.targetIndex === monster.index) || npc.inCombat)) engaged = true;
-                    const outcome = combatTargetFinished(st, monster.index, selfSlot, idleTicks, 2);
-                    if (outcome.done) {
-                        dead = outcome.dead;
-                        break;
-                    }
-                    // Out of food at the eat level, or out of Prayer points: the run leaves the fight for the bank.
-                    if (
-                        (foodWant > 0 && combatOutOfFood(hp(), maxHp(), combatFoodHeld(s.sdk.getInventory())))
-                        || combatPrayerShort(TARGET_KEY, prayer(), targetConf.prayer, 'leave')
-                    ) {
-                        break;
-                    }
-                    const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
-                    if (active) idleTicks = 0;
-                    else if (engaged || (npc?.distance ?? 99) <= 2 || s.tick() - began >= 15) idleTicks++;
-                    if (potions && st?.player?.combat.targetType === 'npc' && st.player.combat.targetIndex === monster.index) await potions.poll(monster);
-                    // The retreat line and the crowd rule (admission.ts): leave the fight for the bank.
-                    const danger = admissionGuard?.tick(s.tick());
-                    if (danger) {
-                        const end = admissionGuard!.left(danger);
-                        if (end) throw Error(end);
-                        leaveFight = true;
-                        break;
-                    }
-                    await waitTicks(s, 1);
-                }
-                if (dead) kills++;
-                if (leaveFight) await bankUntil();
-            } else {
-                await waitTicks(s, 1);
-            }
+            const res = await engageGenericCombatTarget(s, monster, {
+                targetKey: TARGET_KEY,
+                selfSlot,
+                foodWant,
+                prayerFloor: targetConf.prayer,
+                hp,
+                maxHp,
+                prayer,
+                over,
+                stopCheck: cowStop.stop,
+                lifeDied,
+                potions,
+                admissionGuard,
+                swingTracker,
+                prayerFlicker,
+                cooldownState,
+                allowBury,
+                drops: conf.drops,
+            });
+            if (res.dead) kills++;
+            if (res.leaveFight) await bankUntil();
         }
-
+        } finally {
+            await prayerFlicker.stop().catch(() => undefined);
+            swingTracker.dispose();
+        }
         if (untilInPack()) untilDeposited = true;
         if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
         if (potions) {

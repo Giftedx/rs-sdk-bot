@@ -27,6 +27,7 @@ import { MARKET_FILE, marketQuotes } from '../../../core/src/market-cache';
 import { bestFood, BIS_SWITCH_GEAR, castableFreeze, dangerReason, defaultSpec, estMaxHit, fightPlayer, freezeSpell, getObjNames, isMulti, MAGIC_FREEZE_SWITCH_IDS, MELEE_ARMOUR_SWITCH_IDS, observePlayer, packGain, RANGED_ARMOUR_SWITCH_IDS, recordKillLoot } from './fight';
 export { castableFreeze, freezeSpell };
 import { armourDefence } from './pk-read';
+import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { REPO_ROOT, type FightOptions, type Kit } from './types';
 
 // Surface Wilderness (content area_wilderness wilderness_zones: 0_46_55 to 3_52_99, 8 tiles per level).
@@ -681,25 +682,45 @@ export async function bankTrip(session: Session, walker: Awaited<ReturnType<type
     const { sdk, bot } = session;
     const walk = await walkPath(walker, [{ ...EDGEVILLE_BANK_TILE, tol: 3 }], { maxTicks: 900, idleMs: 9000, stop: stopped });
     if (!walk.ok) { emit({ e: 'bank-failed', why: 'walk', detail: walk.detail }); return false; }
-    if (!(await bot.openBank()).success) { emit({ e: 'bank-failed', why: 'open' }); return false; }
+    if (!(await ensureBankOpenFast(session as any)).ok) { emit({ e: 'bank-failed', why: 'open' }); return false; }
     // Each item beyond the pack's count at the start goes in the bank.
     const deposited: string[] = [];
     const held = new Map<number, { item: ReturnType<typeof sdk.getInventory>[number]; count: number }>();
     for (const i of sdk.getInventory()) { const h = held.get(i.id); held.set(i.id, { item: h?.item ?? i, count: (h?.count ?? 0) + i.count }); }
     const kitLeft = new Map(startPack);
     for (const w of sdk.getEquipment()) kitLeft.set(kitKey(w), (kitLeft.get(kitKey(w)) ?? 0) - w.count);
+    const depositPlan: { item: ReturnType<typeof sdk.getInventory>[number]; id: number; amount: number }[] = [];
     for (const { item, count } of held.values()) {
         const k = kitKey(item), keepN = Math.min(count, kitLeft.get(k) ?? 0);
         kitLeft.set(k, (kitLeft.get(k) ?? 0) - keepN);
         if (count - keepN <= 0) continue;
-        const r = await bot.depositItem(item, count - keepN);
-        if (r.success) deposited.push(`${item.name} x${count - keepN}`);
+        depositPlan.push({ item, id: item.id, amount: keepN === 0 ? -1 : count - keepN });
+    }
+    if (canUseFastBankDirect(session)) {
+        if (depositPlan.length) {
+            const dep = await depositFastOrBot(session as any, depositPlan.map(d => ({ id: d.id, amount: d.amount })));
+            for (const d of depositPlan) {
+                const n = dep.deposited[d.id] ?? 0;
+                if (n > 0) deposited.push(`${d.item.name} x${n}`);
+            }
+        }
+    } else {
+        for (const d of depositPlan) {
+            const qty = d.amount === -1 ? (held.get(d.id)?.count ?? 0) : d.amount;
+            const r = await bot.depositItem(d.item, qty);
+            if (r.success) deposited.push(`${d.item.name} x${qty}`);
+        }
     }
     let restocked = 0;
     const have = foodId === undefined ? 0 : sdk.getInventory().filter(i => i.id === foodId).length;
     if (foodId !== undefined && have < foodCount) {
-        const r = await bot.withdrawItem(foodId, foodCount - have);
-        if (r.success) restocked = foodCount - have;
+        if (canUseFastBankDirect(session)) {
+            const w = await withdrawFastOrBot(session as any, [{ id: foodId, amount: foodCount - have }]);
+            restocked = w.withdrawn[foodId] ?? 0;
+        } else {
+            const r = await bot.withdrawItem(foodId, foodCount - have);
+            if (r.success) restocked = foodCount - have;
+        }
     }
     await bot.closeBank();
     emit({ e: 'banked', deposited, restocked });

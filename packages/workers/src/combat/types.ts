@@ -154,3 +154,13 @@ export type RangedExternalHooks = {
 };
 
 export type CombatBankSnapshot = BankObservation;
+
+const PRAYER_WRAPPED_ATTACKS = new WeakSet<Function>();
+
+export function registerPrayerWrappedAttack(fn: Function): void {
+    PRAYER_WRAPPED_ATTACKS.add(fn);
+}
+
+export function isPrayerWrappedAttack(fn: unknown): boolean {
+    return typeof fn === 'function' && PRAYER_WRAPPED_ATTACKS.has(fn);
+}

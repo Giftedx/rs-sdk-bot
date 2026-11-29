@@ -5,6 +5,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { canUseFastBankDirect, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { escapeStep, hasVarrockTeleport, wearGlory, wildLevel } from './wild-rules';
 
 const bank = { x: 3252, z: 3420, level: 0 };
@@ -140,7 +141,7 @@ export async function runWildernessStandby(
             }
             check(await waitUntil(session, () => session.sdk.getState()?.autoRetaliateEnabled === false,
                 { timeoutTicks: 8 }), 'auto-retaliation state unconfirmed');
-            check((await session.bot.openBank()).success && await waitUntil(session,
+            check((await ensureBankOpenFast(session as any)).ok && await waitUntil(session,
                 () => Boolean(session.bankObservation?.()), { timeoutTicks: 14 }), 'staging bank did not open');
             const stock = session.bankObservation?.()?.items ?? [];
             const hasGear = (gear: typeof meleeKit[number]) => session.sdk.getEquipment()
@@ -149,11 +150,17 @@ export async function runWildernessStandby(
             const needed = [...kit, ...gearNeeded];
             check(ammo() === 0 && needed.every(item => held(item.id) === 0 &&
                 stock.some(row => row.id === item.id && row.count >= item.count)), 'standby kit stock changed');
-            for (const item of needed) {
+            if (canUseFastBankDirect(session)) {
                 check(!stopped() && hp() === profile.hp, 'standby kit withdrawal stopped');
-                await session.bot.withdrawItem(item.item, item.count, { asNote: false });
-                check(await waitUntil(session, () => held(item.id) === item.count, { timeoutTicks: 10 }),
-                    'standby withdrawal missing item ' + item.id);
+                const w = await withdrawFastOrBot(session as any, needed.map(item => ({ id: item.id, amount: item.count })), { timeoutTicks: 10 });
+                check(w.ok && needed.every(item => held(item.id) === item.count), 'standby withdrawal missing item ' + (w.missing ?? needed.find(i => held(i.id) !== i.count)?.id ?? 'unknown'));
+            } else {
+                for (const item of needed) {
+                    check(!stopped() && hp() === profile.hp, 'standby kit withdrawal stopped');
+                    await session.bot.withdrawItem(item.item, item.count, { asNote: false });
+                    check(await waitUntil(session, () => held(item.id) === item.count, { timeoutTicks: 10 }),
+                        'standby withdrawal missing item ' + item.id);
+                }
             }
             await session.bot.closeBank();
             for (const gear of gearNeeded) {

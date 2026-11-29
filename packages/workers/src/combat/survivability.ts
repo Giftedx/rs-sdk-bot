@@ -37,12 +37,15 @@ import {
 } from '../../../core/src/loot-policy';
 import { potionCareRecipe } from '../../../core/src/native-potion';
 import {
+    COOKED_KARAMBWAN_ID,
     COW_FOOD_ROOTS,
+    comboEat,
     cowFoodIds,
     defaultEatAt,
     foodStages,
     holdSessionEater,
     questFoodDefinitions,
+    selectComboFood,
     selectQuestFood,
     totalAvailableHeal,
 } from '../../../core/src/sustain';
@@ -124,7 +127,7 @@ export interface EatEffect {
 
 export async function eatBetweenCasts(
     s: TickSource & { direct(action: { type: string; [k: string]: unknown }): Promise<unknown> },
-    o: { food: readonly number[]; eatAt: number; timeoutTicks: number; attempts: number },
+    o: { food: readonly number[]; eatAt: number; timeoutTicks: number; attempts: number; attack?: { type: string; [k: string]: unknown } },
 ): Promise<EatEffect | null> {
     const count = (id: number) =>
         (s.sdk.getState()?.inventory ?? [])
@@ -132,14 +135,35 @@ export async function eatBetweenCasts(
             .reduce((n: number, i: { count: number }) => n + i.count, 0);
     const hp = () => s.sdk.getState()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? 0;
     const modal = (st: any) => !!st?.dialog?.isOpen || !!st?.modalOpen;
-    if (!selectQuestFood(s.sdk.getState(), { food: o.food, eatAt: o.eatAt })) return null;
+    const foodWithKaram = o.food.includes(COOKED_KARAMBWAN_ID) || count(COOKED_KARAMBWAN_ID) === 0 ? o.food : [...o.food, COOKED_KARAMBWAN_ID];
+    if (!selectQuestFood(s.sdk.getState(), { food: foodWithKaram, eatAt: o.eatAt })) return null;
     let last: { id: number; before: number } | undefined;
     for (let attempt = 1; attempt <= o.attempts; attempt++) {
         if (modal(s.sdk.getState())) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
             if (!(await waitUntil(s, st => !modal(st), { timeoutTicks: o.timeoutTicks }))) continue;
         }
-        const choice = selectQuestFood(s.sdk.getState(), { food: o.food, eatAt: o.eatAt });
+        const stateNow = s.sdk.getState();
+        const comboPair = count(COOKED_KARAMBWAN_ID) > 0
+            ? selectComboFood(stateNow, { food: foodWithKaram, eatAt: o.eatAt, comboFood: [COOKED_KARAMBWAN_ID], comboAt: o.eatAt })
+            : null;
+        if (comboPair) {
+            const primaryId = comboPair.primary.item.id;
+            const before = count(primaryId);
+            const karamBefore = count(COOKED_KARAMBWAN_ID);
+            const hpBefore = hp();
+            last = { id: primaryId, before };
+            const res = await comboEat(
+                s as any,
+                stateNow,
+                { food: foodWithKaram, eatAt: o.eatAt, comboFood: [COOKED_KARAMBWAN_ID], comboAt: o.eatAt },
+                o.attack,
+            );
+            if (res.dispatched && (await waitUntil(s, () => count(primaryId) !== before || count(COOKED_KARAMBWAN_ID) !== karamBefore, { timeoutTicks: o.timeoutTicks }))) {
+                return { id: primaryId, before, after: count(primaryId), hpBefore, hpAfter: hp(), attempts: attempt };
+            }
+        }
+        const choice = selectQuestFood(stateNow, { food: foodWithKaram, eatAt: o.eatAt });
         if (!choice) return null;
         const id = choice.item.id;
         const before = count(id);

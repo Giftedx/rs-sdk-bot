@@ -15,6 +15,7 @@ import { createTickRecorder } from '../packages/core/src/tick-record';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { escortGate } from '../packages/workers/src/pvp/escort';
+import { weaveCooldownTick } from '../packages/workers/src/combat';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
 export interface SpecialistBoardTarget {
@@ -600,8 +601,17 @@ export async function trainCourtyardMagicTo25(s: Session, stop: StopFn): Promise
             lastCastTick = -10;
             continue;
         }
+        const courtyardCooldown = { lastPotTick: -10, lastBuryTick: -10 };
         while (!stop() && skillInfo(s, 'Magic').baseLevel < 25 && s.tick() - castAt < 5) {
             if (activeContinueDialog(s)) await s.sdk.sendClickDialog(0);
+            else {
+                await weaveCooldownTick(s as any, {
+                    allowBury: true,
+                    allowBoostPotions: true,
+                    allowLoot: false,
+                    cooldownState: courtyardCooldown,
+                });
+            }
             await waitTicks(s, 1);
         }
     }
@@ -2090,6 +2100,7 @@ async function runWildyMagicDefenceLoop(
         chargeExpiresTick = s.tick() + 680;
     };
 
+    const wildCooldown = { lastPotTick: -10, lastBuryTick: -10 };
     while (!opts.stop() && skillInfo(s, 'Defence').baseLevel < opts.targetLevel) {
         if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
         if (countById(s.sdk.getInventory(), 565) < 2 || countById(s.sdk.getInventory(), 554) < 4 || countById(s.sdk.getInventory(), 556) < 1) {
@@ -2114,6 +2125,13 @@ async function runWildyMagicDefenceLoop(
             const target = tanks[0]!;
             lastCastTick = s.tick();
             await s.direct({ type: 'spellOnPlayer', playerIndex: target.index, spellComponent: SPELLS.flamesOfZamorak, reason: 'SDK' });
+        } else if (tanks.length > 0) {
+            await weaveCooldownTick(s as any, {
+                allowBoostPotions: true,
+                allowBury: true,
+                allowLoot: false,
+                cooldownState: wildCooldown,
+            });
         } else if (tanks.length === 0 && d8({ x: posOf(s)?.worldX ?? 0, z: posOf(s)?.worldZ ?? 0 }, DESERTED_KEEP) > 3) {
             await walkWaypoints(s, [{ ...DESERTED_KEEP, tol: 1 }], 40, opts.stop, 'recenter deserted keep');
         }

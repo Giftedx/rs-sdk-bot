@@ -21,6 +21,7 @@ import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { sparOptions } from './pk-spar';
+import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { loadAltarOps, loadGangCollectTap, loadGangFidelityOps } from './runtime';
 import { REPO_ROOT } from './types';
 
@@ -160,16 +161,32 @@ export function bankTrip(at: { x: number; z: number }, back: { x: number; z: num
         }
         const boosts = () => a.sdk.getInventory().filter(i => PREPOT.some(doses => (doses as readonly number[]).includes(i.id)));
         for (const potion of boosts()) { const op = potion.optionsWithIndex.find(o => /^drink$/i.test(o.text)); if (op) { await a.sdk.sendUseItem(potion.slot, op.opIndex); await pause(3); } }
-        if (!(await a.bot.openBank()).success) {
+        if (!(await ensureBankOpenFast(a as any)).ok) {
             if (halt()) return 'stopped';
             await go([at]);
-            if (!(await a.bot.openBank()).success) return 'bank did not open for the second visit';
+            if (!(await ensureBankOpenFast(a as any)).ok) return 'bank did not open for the second visit';
         }
-        for (const potion of boosts()) await a.bot.depositItem(potion, -1);
-        let room = more.fill === false ? pack.food - a.sdk.getInventory().filter(edible).length : 27 - a.sdk.getInventory().length;
-        for (const kind of FOOD_LIST) {
-            const row = a.sdk.getBankItems().find(b => b.id === kind.id);
-            if (row && room > 0) { const n = Math.min(room, row.count); await a.bot.withdrawItem(row, n, { asNote: false }); room -= n; }
+        if (canUseFastBankDirect(a)) {
+            const boostIds = [...new Set(boosts().map(p => p.id))];
+            if (boostIds.length) await depositFastOrBot(a as any, boostIds.map(id => ({ id, amount: -1 })));
+            let room = more.fill === false ? pack.food - a.sdk.getInventory().filter(edible).length : 27 - a.sdk.getInventory().length;
+            const foodReqs: { id: number; amount: number }[] = [];
+            for (const kind of FOOD_LIST) {
+                const row = a.sdk.getBankItems().find(b => b.id === kind.id && b.count > 0);
+                if (row && room > 0) {
+                    const n = Math.min(room, row.count);
+                    foodReqs.push({ id: kind.id, amount: n >= row.count ? -1 : n });
+                    room -= n;
+                }
+            }
+            if (foodReqs.length) await withdrawFastOrBot(a as any, foodReqs);
+        } else {
+            for (const potion of boosts()) await a.bot.depositItem(potion, -1);
+            let room = more.fill === false ? pack.food - a.sdk.getInventory().filter(edible).length : 27 - a.sdk.getInventory().length;
+            for (const kind of FOOD_LIST) {
+                const row = a.sdk.getBankItems().find(b => b.id === kind.id);
+                if (row && room > 0) { const n = Math.min(room, row.count); await a.bot.withdrawItem(row, n, { asNote: false }); room -= n; }
+            }
         }
         await a.bot.closeBank();
         for (const item of a.sdk.getInventory()) { const op = /arrow/i.test(item.name) ? item.optionsWithIndex.find(o => /^wield$/i.test(o.text)) : undefined; if (op) await a.sdk.sendUseItem(item.slot, op.opIndex); }
