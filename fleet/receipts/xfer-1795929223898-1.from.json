@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795929223898-1",
+ "account": "mmsmk1232",
+ "partner": "meatntwoveg",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "e6035acc-00ef-487b-a9a2-e3e24f430075",
+ "count": 0,
+ "ok": false,
+ "at": 1795929435492,
+ "detail": "trade claimed"
+}

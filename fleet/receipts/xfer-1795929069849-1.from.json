@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795929069849-1",
+ "account": "knightstick",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Tarromin",
+ "requested": 2,
+ "claim": "83724f00-2b9a-4dbb-8ba5-1dcf13dbf03c",
+ "count": 0,
+ "ok": false,
+ "at": 1795929388901,
+ "detail": "trade claimed"
+}
