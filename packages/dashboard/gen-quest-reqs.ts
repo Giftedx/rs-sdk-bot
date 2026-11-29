@@ -15,19 +15,22 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { VARP_FOLDER, questJournalNames } from '../core/src/quest-status';
+import { SKILLS as KNOWLEDGE_SKILLS } from '../knowledge/src/ladders';
+import { parseConstants as parseKnowledgeConstants } from '../knowledge/src/quests';
 
 export type Reqs = { s: [string, number, 1 | 2][]; qp?: [number, 1 | 2]; q: [string, 1 | 2][]; i?: [string, number, 0 | 1][] };
 
-const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing',
-    'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
-const SKILL_SET = new Set(SKILLS);
 const cap = (s: string) => s.replace(/^./, c => c.toUpperCase());
+const SKILLS = KNOWLEDGE_SKILLS.map(cap);
+const SKILL_SET = new Set(SKILLS);
 export const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/['’]/g, '').replace(/\bquest\b|\bthe\b/g, '').replace(/[^a-z0-9]/g, '');
 
 // The ^constants of the content (`^name = value` in *.constant files), for checks written against a constant.
 export function parseConstants(files: string[]): Map<string, number> {
     const out = new Map<string, number>();
-    for (const t of files) for (const m of t.matchAll(/^\^([a-z0-9_]+)\s*=\s*(-?\d+)\s*$/gm)) out.set(m[1]!, Number(m[2]));
+    for (let i = 0; i < files.length; i++) {
+        for (const [k, v] of parseKnowledgeConstants(files[i]!, `file-${i}.constant`)) out.set(k, v.value);
+    }
     return out;
 }
 const value = (v: string, constants: Map<string, number>) => v.startsWith('^') ? constants.get(v.slice(1)) : Number(v);

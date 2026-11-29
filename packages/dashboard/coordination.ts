@@ -1,5 +1,13 @@
 import type { FleetState, PlannedStep } from '../brain/src/contracts';
 
+export const DEFAULT_BRAIN_CYCLE_MS = 15_000;
+export const DEFAULT_COORDINATION_FRESH_MS = 45_000;
+export function coordinationFreshnessMs(env: NodeJS.ProcessEnv = process.env): number {
+ const raw = Number(env.BRAIN_CYCLE_MS);
+ const cycleMs = Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_BRAIN_CYCLE_MS;
+ return Math.max(DEFAULT_COORDINATION_FRESH_MS, Math.round(cycleMs * 3));
+}
+
 function describeStep(step: PlannedStep): string {
  switch (step.stepKind) {
   case 'work':
@@ -39,17 +47,26 @@ export function coordinationView(state: unknown, at: number, now: number, paused
    activeChains: 0,
    goals: 0,
    defects: 0,
+   campaigns: [] as any[],
+   missions: [] as any[],
+   idleReasons: {} as Record<string, string>,
    infraOpen: false,
-   chains: [] as { account: string; goal: string; step: string; demandId?: string; scorePerHour: number; running: boolean }[],
+   infraFaults: 0,
+   chains: [] as { account: string; goal: string; step: string; steps?: string[]; demandId?: string; scorePerHour: number; running: boolean }[],
+   lifecycles: { dead: [] as string[], byAccount: {} as Record<string, string>, counts: {} as Record<string, number> },
+   systemHolds: [] as { account: string; kind: string; key: string; reason: string; expiresAt: number | null }[],
+   noRoutes: { count: 0, samples: [] as { account: string; activityId: string; from: string; to: string }[] },
+   pendingTransfers: { count: 0, items: [] as { id: string; from: string; to: string; state: string; reason: string; items: { itemId: number; itemName?: string; count: number }[] }[] },
+   heldAccounts: [] as { account: string; reason: string }[],
   };
  }
 
  const stampedAt = Number.isFinite(at) ? at : Number.isFinite(s.emittedAt) ? (s.emittedAt as number) : NaN;
- const fresh = Number.isFinite(stampedAt) && now >= stampedAt && now - stampedAt < 10_000;
+ const fresh = Number.isFinite(stampedAt) && now >= stampedAt && now - stampedAt < coordinationFreshnessMs();
  const goalsList = Array.isArray(s.goals) ? s.goals : [];
  const goalById = new Map(goalsList.map(g => [g.id, g]));
  const defectsList = Array.isArray(s.quarantinedDefects) ? s.quarantinedDefects : [];
- const chains: { account: string; goal: string; step: string; demandId?: string; scorePerHour: number; running: boolean }[] = [];
+ const chains: { account: string; goal: string; step: string; steps: string[]; demandId?: string; scorePerHour: number; running: boolean }[] = [];
  const tasks: any[] = [];
 
  for (const [account, plan] of Object.entries(s.activeChains)) {
@@ -59,7 +76,8 @@ export function coordinationView(state: unknown, at: number, now: number, paused
   const demandId = plan.demandId ?? workStep?.demandId;
   const goalRec = demandId ? goalById.get(demandId) : undefined;
   const goalLabel = goalRec?.goalKind ?? demandId ?? 'fleet';
-  const step = describeStep(firstStep);
+  const steps = plan.steps.map(describeStep);
+  const step = steps[0]!;
   const acct = s.accounts[account] ?? s.accounts[account.toLowerCase()];
   const running = Boolean(acct?.activeJob);
   const startedAt = acct?.activeJob?.startedAt;
@@ -70,6 +88,7 @@ export function coordinationView(state: unknown, at: number, now: number, paused
    account,
    goal: goalLabel,
    step,
+   steps,
    ...(demandId ? { demandId } : {}),
    scorePerHour,
    running,
@@ -81,6 +100,7 @@ export function coordinationView(state: unknown, at: number, now: number, paused
    kind: firstStep.stepKind,
    status: running ? 'running' : 'pending',
    why: step,
+   steps,
    dependsOn: [] as string[],
    attempts: 0,
    ...(capability ? { capability } : {}),
@@ -120,6 +140,70 @@ export function coordinationView(state: unknown, at: number, now: number, paused
   paused,
  }];
 
+ const lifecycleByAccount: Record<string, string> = {};
+ const lifecycleCounts: Record<string, number> = {};
+ const deadAccounts: string[] = [];
+ const systemHolds: { account: string; kind: string; key: string; reason: string; expiresAt: number | null }[] = [];
+ let noRouteCount = 0;
+ const noRouteSamples: { account: string; activityId: string; from: string; to: string }[] = [];
+ for (const [acctKey, acct] of Object.entries(s.accounts)) {
+  if (!acct || typeof acct !== 'object') continue;
+  const name = typeof (acct as any).name === 'string' && (acct as any).name ? (acct as any).name : acctKey;
+  if (typeof (acct as any).lifecycle === 'string' && (acct as any).lifecycle) {
+   const lc = (acct as any).lifecycle;
+   lifecycleByAccount[name] = lc;
+   lifecycleCounts[lc] = (lifecycleCounts[lc] ?? 0) + 1;
+   if (lc === 'dead') deadAccounts.push(name);
+  }
+  if (Array.isArray((acct as any).systemHolds)) {
+   for (const h of (acct as any).systemHolds) {
+    if (!h || typeof h !== 'object') continue;
+    if (systemHolds.length < 24) {
+     systemHolds.push({
+      account: name,
+      kind: String(h.kind ?? ''),
+      key: String(h.key ?? ''),
+      reason: String(h.reason ?? ''),
+      expiresAt: typeof h.expiresAt === 'number' && Number.isFinite(h.expiresAt) ? h.expiresAt : null,
+     });
+    }
+   }
+  }
+  if (Array.isArray((acct as any).noRoutes)) {
+   for (const r of (acct as any).noRoutes) {
+    if (!r || typeof r !== 'object') continue;
+    noRouteCount++;
+    if (noRouteSamples.length < 16) {
+     noRouteSamples.push({
+      account: name,
+      activityId: String(r.activityId ?? ''),
+      from: String(r.from ?? ''),
+      to: String(r.to ?? ''),
+     });
+    }
+   }
+  }
+ }
+ const rawTransfers = Array.isArray(s.pendingTransfers) ? s.pendingTransfers : [];
+ const pendingTransfers = {
+  count: rawTransfers.length,
+  items: rawTransfers.slice(0, 12).map((t: any) => ({
+   id: String(t?.id ?? ''),
+   from: String(t?.from ?? ''),
+   to: String(t?.to ?? ''),
+   state: String(t?.state ?? ''),
+   reason: String(t?.reason ?? ''),
+   items: Array.isArray(t?.items) ? t.items.slice(0, 4).map((it: any) => ({
+    itemId: Number(it?.itemId ?? 0),
+    ...(typeof it?.itemName === 'string' ? { itemName: it.itemName } : {}),
+    count: Number(it?.count ?? 0),
+   })) : [],
+  })),
+ };
+ const heldAccounts = s.heldAccounts && typeof s.heldAccounts === 'object' && !Array.isArray(s.heldAccounts)
+  ? Object.entries(s.heldAccounts).map(([account, reason]) => ({ account, reason: String(reason ?? '') }))
+  : [];
+
  return {
   available: true,
   at: Number.isFinite(stampedAt) ? stampedAt : null,
@@ -131,10 +215,27 @@ export function coordinationView(state: unknown, at: number, now: number, paused
   activeChains: chains.length,
   goals: goalsList.filter(g => g?.active).length,
   defects: defectsList.filter(d => d?.quarantined).length,
-  campaigns: Array.isArray(s.campaigns) ? s.campaigns.map(c => ({ id: c.id, account: c.account, board: c.board, state: c.state })) : [],
+  campaigns: Array.isArray(s.campaigns) ? s.campaigns.map((c: any) => ({
+   id: c.id,
+   account: c.account,
+   board: c.board,
+   state: c.state,
+   protectedClock: Boolean(c.protectedClock),
+   stagingHolder: c.stagingHolder ?? null,
+   suppliesCount: Array.isArray(c.requiredSupplies) ? c.requiredSupplies.length : 0,
+   rehearsalVerified: c.rehearsalProof ? Boolean(c.rehearsalProof.verified) : null,
+   marginMet: c.hiscoreMargin ? Boolean(c.hiscoreMargin.meetsMargin) : null,
+   marginTicks: typeof c.hiscoreMargin?.marginTicks === 'number' ? c.hiscoreMargin.marginTicks : null,
+  })) : [],
   missions: Array.isArray(s.missions) ? s.missions.map(m => ({ id: m.id, state: m.state, participants: [...(m.participants ?? [])] })) : [],
   idleReasons: s.idleReasons && typeof s.idleReasons === 'object' ? { ...s.idleReasons } : {},
   infraOpen: Boolean(s.infraCircuitBreaker?.open),
+  infraFaults: typeof s.infraCircuitBreaker?.consecutiveFaults === 'number' && Number.isFinite(s.infraCircuitBreaker.consecutiveFaults) ? s.infraCircuitBreaker.consecutiveFaults : 0,
+  lifecycles: { dead: deadAccounts, byAccount: lifecycleByAccount, counts: lifecycleCounts },
+  systemHolds,
+  noRoutes: { count: noRouteCount, samples: noRouteSamples },
+  pendingTransfers,
+  heldAccounts,
   chains,
  };
 }

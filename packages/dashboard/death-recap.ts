@@ -4,9 +4,12 @@
 // player.isDead true after one without; the recap is of the last death in the record. The recap holds the tile, the hits taken in the 30 ticks before it with their
 // source, the hitpoints of the last 20 publications, the last actions, what the account carried before it and what it
 // still held after the respawn.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { constants, gunzipSync } from 'node:zlib';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { basename, join, relative } from 'node:path';
+import { promisify } from 'node:util';
+import { constants, gunzip } from 'node:zlib';
+
+const gunzipAsync = promisify(gunzip);
 
 export type Item = { name: string; count: number };
 export type DeathRecap = {
@@ -85,13 +88,13 @@ export function recapFromLines(lines: string[], file = '', script = '', tickMs: 
 }
 
 // The newest death of an account over its newest records, at most `files` of them. Practice and live records alike.
-export function deathRecap(root: string, account: string, files = 8, tickMsOf: (server: string) => number | null = () => null): DeathRecap | null {
+export async function deathRecap(root: string, account: string, files = 8, tickMsOf: (server: string) => number | null = () => null): Promise<DeathRecap | null> {
     const dir = join(root, '.practice', 'ticks'), prefix = account.toLowerCase() + '-', found: { file: string; script: string; started: number }[] = [];
     let scripts: string[] = [];
-    try { scripts = readdirSync(dir); } catch { return null; }
+    try { scripts = await readdir(dir); } catch { return null; }
     for (const script of scripts) {
         let names: string[] = [];
-        try { names = readdirSync(join(dir, script)); } catch { continue; }
+        try { names = await readdir(join(dir, script)); } catch { continue; }
         for (const name of names) if (name.startsWith(prefix) && name.endsWith('.ticks.ndjson.gz')) {
             const started = Number(name.slice(prefix.length, -'.ticks.ndjson.gz'.length));
             if (Number.isFinite(started)) found.push({ file: join(dir, script, name), script, started });
@@ -101,10 +104,13 @@ export function deathRecap(root: string, account: string, files = 8, tickMsOf: (
     let newest: DeathRecap | null = null;
     for (const f of found.slice(0, files)) {
         try {
-            if (statSync(f.file).size > MAX_FILE_BYTES) continue;
-            const text = gunzipSync(readFileSync(f.file), { finishFlush: constants.Z_SYNC_FLUSH }).toString('utf8');
+            if ((await stat(f.file)).size > MAX_FILE_BYTES) continue;
+            const raw = await gunzipAsync(await readFile(f.file), { finishFlush: constants.Z_SYNC_FLUSH });
+            const text = raw.toString('utf8');
             const lines = text.split('\n'), server = (() => { try { return String(JSON.parse(lines[0] ?? '{}').server ?? ''); } catch { return ''; } })();
-            const r = recapFromLines(lines, f.file, f.script, tickMsOf(server));
+            const rel = relative(root, f.file).replaceAll('\\', '/');
+            const displayFile = !rel || rel.startsWith('..') ? basename(f.file) : rel;
+            const r = recapFromLines(lines, displayFile, f.script, tickMsOf(server));
             // The last death in the newest record that has one.
             if (r) { newest = r; break; }
         } catch { /* a damaged record */ }

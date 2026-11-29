@@ -98,16 +98,16 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     return typeof value==='string'&&value.trim()?value:null;
   }
   // Item stats (RuneLite's item stats): what a food or a potion does, from the server's consumption table (client-assets/item-stats.json, made by gen-item-stats.ts). The tooltip of an item shows it.
-  let itemStats={};fetch(asset('item-stats.json')).then(r=>r.ok?r.json():{}).then(j=>{itemStats=j||{};},()=>{});
-  window.atlasItemStats=()=>itemStats;
-  function statTip(item){const t=itemStats[item.name];return (t?' · '+t:'')+(typeof cookTip==='function'?cookTip(item):'');}
+  let itemStats={},itemStatsLoad=null;function loadItemStats(){if(itemStatsLoad||typeof asset!=='function'||typeof fetch!=='function')return itemStatsLoad;return itemStatsLoad=fetch(asset('item-stats.json')).then(r=>r.ok?r.json():{}).then(j=>{itemStats=j||{};if(typeof refresh==='function')refresh();},()=>{});}
+  window.atlasItemStats=()=>{loadItemStats();return itemStats;};
+  function statTip(item){if(typeof loadItemStats==='function')loadItemStats();const t=itemStats[item.name];return (t?' · '+t:'')+(typeof cookTip==='function'?cookTip(item):'');}
   // Cooking burn chance (RuneLite's cooking plugin, with the server's roll): client-assets/cooking.json (gen-cooking.ts)
   // has the [low, high] of each raw food on a fire, a range and with cooking gauntlets. The engine (STAT_RANDOM) cooks
   // when floor(low*(99-L)/98) + floor(high*(L-1)/98) + 1 beats a roll of 0-255; L is the current Cooking level.
   // The tooltip of a raw food gives the followed account's burn chance and the level where a range stops burning it.
-  let cookData={};fetch(asset('cooking.json')).then(r=>r.ok?r.json():{}).then(j=>{cookData=j||{};},()=>{});
+  let cookData={},cookDataLoad=null;function loadCookData(){if(cookDataLoad||typeof asset!=='function'||typeof fetch!=='function')return cookDataLoad;return cookDataLoad=fetch(asset('cooking.json')).then(r=>r.ok?r.json():{}).then(j=>{cookData=j||{};if(typeof refresh==='function')refresh();},()=>{});}
   function cookOk(p,L){const [lo,hi]=p;if(!lo&&!hi)return 0;if(lo===1&&hi===1)return 1;L=Math.min(L,99);return Math.min(Math.floor(lo*(99-L)/98)+Math.floor(hi*(L-1)/98)+1,256)/256;}
-  function cookTip(item){const r=cookData[item?.name];if(!r)return '';const b=typeof account==='function'?account():null,L=typeof curLevel==='function'?curLevel(b,'Cooking'):null;
+  function cookTip(item){if(typeof loadCookData==='function')loadCookData();const r=cookData[item?.name];if(!r)return '';const b=typeof account==='function'?account():null,L=typeof curLevel==='function'?curLevel(b,'Cooking'):null;
     if(!Number.isFinite(L))return ' · cooks to '+r.c+' at Cooking '+r.lv;if(L<r.lv)return ' · Cooking '+r.lv+' needed to cook';
     const pct=p=>Math.round((1-cookOk(p,L))*100)+'%',range=r.r||r.f,parts=[r.r?'fire '+pct(r.f)+', range '+pct(r.r):'fire or range '+pct(r.f)];if(r.g)parts.push('gauntlets '+pct(r.g));
     let stop=null;for(let l=r.lv;l<=99;l++)if(cookOk(range,l)>=1){stop=l;break;}
@@ -115,8 +115,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // High alchemy (RuneLite's item prices, the HA value): the server pays max(scale(6, 10, cost), 1) coins
   // (skill_magic/scripts/spells/alchemy.rs2), with the cost from client-assets/item-alch.json (gen-item-alch.ts). Coins cannot be alched.
   // The profit of one cast buys the item at the market ask and pays one nature rune; a fire staff gives the fire runes. Only a profit shows.
-  let itemAlch={};fetch(asset('item-alch.json')).then(r=>r.ok?r.json():{}).then(j=>{itemAlch=j||{};},()=>{});
-  function alchOf(item){const name=typeof item==='string'?item:item?.name,has=!!item&&typeof item==='object'&&(Object.hasOwn(item,'id')||Object.hasOwn(item,'baseId')),id=has?(Object.hasOwn(item,'baseId')?item.baseId:item.id):null;if(id===995||!has&&/^coins$/i.test(name||''))return null;const c=has?(Number.isSafeInteger(id)&&id>=0?itemAlch[id]:null):itemAlch[name];return c>0?Math.max(Math.floor(c*6/10),1):null;}
+  let itemAlch={},itemAlchLoad=null;function loadItemAlch(){if(itemAlchLoad||typeof asset!=='function'||typeof fetch!=='function')return itemAlchLoad;return itemAlchLoad=fetch(asset('item-alch.json')).then(r=>r.ok?r.json():{}).then(j=>{itemAlch=j||{};if(typeof refresh==='function')refresh();},()=>{});}
+  function alchOf(item){if(typeof loadItemAlch==='function')loadItemAlch();const name=typeof item==='string'?item:item?.name,has=!!item&&typeof item==='object'&&(Object.hasOwn(item,'id')||Object.hasOwn(item,'baseId')),id=has?(Object.hasOwn(item,'baseId')?item.baseId:item.id):null;if(id===995||!has&&/^coins$/i.test(name||''))return null;const c=has?(Number.isSafeInteger(id)&&id>=0?itemAlch[id]:null):itemAlch[name];return c>0?Math.max(Math.floor(c*6/10),1):null;}
   function alchTip(item){const h=alchOf(item);if(!h)return '';const p=price(item),nat=price('Nature rune'),supplies=typeof S!=='undefined'?(S?.economy?.supplies||[]):[];
     const id=Object.hasOwn(item,'baseId')?item.baseId:item.id,identified=Number.isSafeInteger(id)&&id>=0,quote=identified?supplies.find(q=>q.id===id):null;
     const rune=supplies.find(q=>q.id===561)?.ask??(nat?(nat.ask??nat.value):null),buy=identified?(typeof S!=='undefined'&&Object.hasOwn(S?.economy||{},'itemPricesById')?p?.ask??null:quote?.ask??null):p?.ask??null;
@@ -132,15 +132,15 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const chargeTag=item=>{const c=item&&!(item.count>1)?itemCharges(item.name):null;return c==null?'':`<span class="qty item-charge">${c}</span>`;};
   // Inventory Tags (RuneLite's Inventory Tags): an outline in the colour of the item's group: food green, potions blue,
   // teleports purple, runes orange (item-stats.json for food and potions).
-  const invTag=item=>{if(!item||typeof hl==='undefined'||!hl.invTags)return '';const n=item.name||'',st=itemStats[n]||'';return /\bheals\b/i.test(st)?' tag-food':/\(\d\)$/.test(n)&&st?' tag-potion':/teleport|^Amulet of glory|^Ring of dueling|^Games necklace|^Enchanted lyre/i.test(n)?' tag-tele':/ rune$/i.test(n)?' tag-rune':'';};
+  const invTag=item=>{if(typeof loadItemStats==='function')loadItemStats();if(!item||typeof hl==='undefined'||!hl.invTags)return '';const n=item.name||'',st=itemStats[n]||'';return /\bheals\b/i.test(st)?' tag-food':/\(\d\)$/.test(n)&&st?' tag-potion':/teleport|^Amulet of glory|^Ring of dueling|^Games necklace|^Enchanted lyre/i.test(n)?' tag-tele':/ rune$/i.test(n)?' tag-rune':'';};
   // Equipment Stats (the game's Equipment Stats screen): the sum of the worn items' bonuses (client-assets/item-bonuses.json,
   // from the server's .obj params) and the max hits by the server's formula (combat.rs2, player_combat_stat.rs2):
   // effective level = current level + 8 + the attack style bonus (0 to 3); max hit = floor((effective × (bonus + 64) + 320) / 640).
   // The attack style is not reported, so a max hit is the range from no style bonus to the +3 style. Unobserved
   // equipment (equipmentObserved false: the hosted publisher has no worn items) shows no panel, not an empty loadout.
-  let itemBonusData=null,spellbookData=null;
-  fetch(asset('item-bonuses.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')itemBonusData=j;},()=>{});
-  fetch(asset('spellbook.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.spells))spellbookData=j;},()=>{});
+  let itemBonusData=null,spellbookData=null,itemBonusLoad=null,spellbookLoad=null;
+  function loadItemBonuses(){if(itemBonusData||itemBonusLoad||typeof asset!=='function'||typeof fetch!=='function')return itemBonusLoad;return itemBonusLoad=fetch(asset('item-bonuses.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object'){itemBonusData=j;if(typeof refresh==='function')refresh();}},()=>{});}
+  function loadSpellbook(){if(spellbookData||spellbookLoad||typeof asset!=='function'||typeof fetch!=='function')return spellbookLoad;return spellbookLoad=fetch(asset('spellbook.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.spells)){spellbookData=j;if(typeof refresh==='function')refresh();}},()=>{});}
   window.atlasCurrentHp=currentHp;window.atlasRecordedHp=recordedHp;
   // Dated hitpoints may be shown after they age out. Current danger and timer estimates require a recent sample.
   function recordedHp(b,now=Date.now()){
@@ -157,13 +157,14 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const curLevel=(b,n)=>{const s=(b?.skills||[]).find(x=>x.name===n);return Number.isFinite(s?.currentLevel)?s.currentLevel:s?.level;};
   // Exact item IDs are authoritative. Name-only legacy rows use aliases whose variants all share the same facts.
   function equipmentValue(data,it){if(!data||!it)return null;const id=Number.isInteger(it.baseId)?it.baseId:it.id;return Number.isInteger(id)&&id>=0?data[id]??null:data[it.name]??null;}
-  function wornBonuses(b){if(!itemBonusData||!Array.isArray(b?.equipment)||b.equipmentObserved===false)return null;const t=new Array(13).fill(0);for(const it of b.equipment){const v=equipmentValue(itemBonusData,it);if(!Array.isArray(v)||v.length!==13||!v.every(Number.isFinite))return null;v.forEach((x,i)=>{t[i]+=x;});}return t;}
+  function wornBonuses(b){if(!itemBonusData&&typeof loadItemBonuses==='function')loadItemBonuses();if(!itemBonusData||!Array.isArray(b?.equipment)||b.equipmentObserved===false)return null;const t=new Array(13).fill(0);for(const it of b.equipment){const v=equipmentValue(itemBonusData,it);if(!Array.isArray(v)||v.length!==13||!v.every(Number.isFinite))return null;v.forEach((x,i)=>{t[i]+=x;});}return t;}
   // prayer is the server's percent (100 none, 115 for +15%): floor(level × prayer / 100) before the +8. The active prayer
   // is not reported, so the range shown is without one, and the melee top with +15% follows it.
   const maxHit=(level,bonus,style,prayer=100)=>Math.floor(((Math.floor(level*Math.max(100,prayer)/100)+8+style)*(bonus+64)+320)/640);
   // Accurate stance to aggressive stance; one number when both stances hit the same.
   const hitSpan=(level,bonus)=>{const lo=maxHit(level,bonus,0),hi=maxHit(level,bonus,3);return lo===hi?String(lo):lo+'–'+hi;};
   function equipStats(b){
+    if(typeof loadWeaponSpeed==='function')loadWeaponSpeed();
     const t=wornBonuses(b);if(!t)return '';
     const sg=v=>(v>0?'+':'')+v,cells=(from,names)=>names.map((n,i)=>'<i title="'+n+'">'+sg(t[from+i])+'</i>').join('');
     const str=curLevel(b,'Strength'),rng=curLevel(b,'Ranged'),weapon=b.equipment.find(e=>e.slot===3),ranged=(equipmentValue(itemBonusData,weapon)?.[4]||0)>0;
@@ -186,6 +187,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // prayer list is said so, not guessed.
   const STRENGTH_PRAYERS=[[1,105,'Burst of Strength'],[4,110,'Superhuman Strength'],[10,115,'Ultimate Strength']];
   function combatPreviewLines(b){
+    if(typeof loadWeaponSpeed==='function')loadWeaponSpeed();
     const t=typeof wornBonuses==='function'?wornBonuses(b):null;if(!t)return [];
     const ctx=b?.progressionContext||{},cs=ctx.style,prayers=Array.isArray(ctx.prayers)?ctx.prayers:null;
     const active=cs&&cs.known!==false&&Array.isArray(cs.styles)?cs.styles.find(s=>s&&s.index===cs.currentStyle)||null:null;
@@ -208,11 +210,12 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // Teleport casts: how many casts of each teleport spell the pack's runes give (a wielded staff gives its rune without
   // limit; client-assets/spellbook.json); a spell above the account's current Magic level is dim.
   // How many casts the pack's runes give for a rune list ([[rune, count], ...]); a wielded staff gives its rune without limit.
-  function runeCasts(b,runes){const have=n=>(b.inventory||[]).filter(i=>i?.name===n).reduce((t,i)=>t+(i.count||1),0),weapon=b.equipmentObserved===false?null:b.equipment?.find(e=>e.slot===3)?.name;const free=new Set(Object.entries(spellbookData?.staffs||{}).filter(([,s])=>Array.isArray(s)&&s.includes(weapon)).map(([r])=>r));return Math.min(...runes.map(([r,c])=>free.has(r)?Infinity:Math.floor(have(r)/c)));}
+  function runeCasts(b,runes){if(!spellbookData&&typeof loadSpellbook==='function')loadSpellbook();const have=n=>(b.inventory||[]).filter(i=>i?.name===n).reduce((t,i)=>t+(i.count||1),0),weapon=b.equipmentObserved===false?null:b.equipment?.find(e=>e.slot===3)?.name;const free=new Set(Object.entries(spellbookData?.staffs||{}).filter(([,s])=>Array.isArray(s)&&s.includes(weapon)).map(([r])=>r));return Math.min(...runes.map(([r,c])=>free.has(r)?Infinity:Math.floor(have(r)/c)));}
   // Magic max hit (Equipment Stats): the combat spell with the highest max hit (spellbook.json, the server's
   // magic_combat_spells.dbrow) that the account can cast now: its current Magic level, the runes for one cast, the staff
   // a spell needs worn. A spell's max hit is fixed in this game (no magic damage bonus).
   function bestSpell(b){
+    if(!spellbookData&&typeof loadSpellbook==='function')loadSpellbook();
     if(!spellbookData?.combat?.length||!Array.isArray(b?.inventory))return null;
     const mg=curLevel(b,'Magic');if(!Number.isFinite(mg))return null;
     const invCounts=new Map();for(const i of b.inventory)if(i?.name)invCounts.set(i.name,(invCounts.get(i.name)||0)+(i.count||1));
@@ -224,6 +227,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     return best;
   }
   function teleCasts(b){
+    if(!spellbookData&&typeof loadSpellbook==='function')loadSpellbook();
     if(!spellbookData||!Array.isArray(b?.inventory))return [];
     const invCounts=new Map();for(const i of b.inventory)if(i?.name)invCounts.set(i.name,(invCounts.get(i.name)||0)+(i.count||1));
     const weapon=b.equipmentObserved===false?null:b.equipment?.find(e=>e.slot===3)?.name;
@@ -342,6 +346,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     return '<h3>Quest Journal</h3>'+questScopeBar()+'<p style="text-align:center">'+any+' of '+rows.length+' done by an account · '+every+' by all '+bots.length+'</p><div class="quest-filter">'+[['all','All'],['completed','All done'],['in progress','Some'],['not started','None'],['unknown','Unknown']].map(([id,label])=>`<button data-quest-filter="${id}" class="${questFilter===id?'on':''}">${label} ${id==='all'?rows.length:rows.filter(r=>kind(r)===id).length}</button>`).join('')+'</div><input class="quest-search" data-quest-search placeholder="Find a quest…" aria-label="Search quests" value="'+E(questQuery)+'"><div class="game-list">'+shown.map(r=>`<button class="quest-fleet-row" style="color:${colour[kind(r)]}" data-quest="${E(r.name)}" title="${r.done.length} done, ${r.started.length} started, ${r.todo.length} not started, ${r.unknown.length} unknown"><span>${E(r.name)}</span><span>${r.done.length}/${bots.length}</span></button>`).join('')+(!shown.length?'<p class="game-muted" role="status">No quests match your search or filter.</p>':'')+'</div>';
   }
   function gamePanel(){
+    if(typeof loadSpellbook==='function'&&(selectedTab==='magic'||selectedTab==='equipment'))loadSpellbook();
+    if(typeof loadItemBonuses==='function'&&(selectedTab==='equipment'||selectedTab==='prayer'))loadItemBonuses();
+    if(typeof loadQuestData==='function'&&(selectedTab==='quests'||selectedPlugin==='quests'||selectedPlugin==='goals'))loadQuestData();
+    if(typeof loadSkillData==='function'&&(selectedTab==='skills'||selectedPlugin==='xp'||calcSkill))loadSkillData();
     const b=account(),panel=$('#game-panel');let html='';
     if(selectedTab==='inventory'){const dm=deathMarks(b);if(dm)for(const it of b.equipment||[])deathCls(dm,it);if(Array.isArray(b?.inventory)){const layout=inventoryLayout(b.inventory);html='<div class="inventory-grid">'+layout.cells.map(({item,index,slot})=>itemCell(item,index,deathCls(dm,item),slot)).join('')+'</div>'+(layout.note?'<p class="game-muted">'+E(layout.note)+'</p>':'')+invWorth(b.inventory)+teleLine(b);}else html='<p class="game-muted">Select an account with a reported inventory.</p>';}
     if(selectedTab==='skills'){html='<div class="skill-grid">'+skills.filter(n=>reported(b,n)).map(n=>{const s=level(n);return `<button class="game-skill" data-skill="${n}" title="${n}${s?(s.xp!=null?' · '+s.xp.toLocaleString()+' XP':' · level '+s.level):' · not reported by this game'}${n==='Hitpoints'?healthNote(b):''}"><img src="${asset('skill-'+skillFile(n)+'.png')}" alt=""><span>${s?n==='Hitpoints'?recordedHp(b)?.now??'—':s.currentLevel??s.level:'—'}<small>／${s?s.level:'—'}</small></span></button>`;}).join('')+'</div><div class="skill-total">Total level: '+(reportedTotal(b)??'—')+'</div>'+combatLine(b)+bankedLine(b);}
@@ -419,13 +427,14 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // The XP Tracker plugin (RuneLite's): gains since the account's login, XP an hour, level progress, time to level.
   // Quest rewards (Quest Journal): each quest's quest points and XP on this server (client-assets/quest-rewards.json, the
   // base XP times the XP rate), as the tooltip of its row and on its page; the header counts the quest points left.
-  let questRewardData=null;
-  fetch(asset('quest-rewards.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')questRewardData=j;},()=>{});
+  let questRewardData=null,questRewardLoad=null;
+  function loadQuestRewards(){if(questRewardData||questRewardLoad||typeof asset!=='function'||typeof fetch!=='function')return questRewardLoad;return questRewardLoad=fetch(asset('quest-rewards.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object'){questRewardData=j;if(typeof refresh==='function')refresh();}},()=>{});}
   // Quest requirements (RuneLite's Quest Helper): client-assets/quest-reqs.json (gen-quest-reqs.ts) has each quest's
   // skills [skill, level, src], quest points [n, src] and quests [name, src]; src 1 the server checks it and the wiki
   // lists it, 2 only the quest's scripts check it (the generator writes no row that only the wiki lists; 0 stays for old files). A skill counts its base level.
-  let questReqData=null;
-  fetch(asset('quest-reqs.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')questReqData=j;},()=>{});
+  let questReqData=null,questReqLoad=null;
+  function loadQuestReqs(){if(questReqData||questReqLoad||typeof asset!=='function'||typeof fetch!=='function')return questReqLoad;return questReqLoad=fetch(asset('quest-reqs.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object'){questReqData=j;if(typeof refresh==='function')refresh();}},()=>{});}
+  function loadQuestData(){loadQuestRewards();loadQuestReqs();}
   const REQ_SRC=['only the wiki lists this','the server checks this','the quest scripts check this; the wiki does not list it'];
   // Current API selections are authoritative, including explicit unknown. The rank fallback serves older snapshots
   // without this field; it never borrows a date for an explicitly undated or invalid rank observation.
@@ -447,7 +456,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const legacy=ranks.filter(r=>!Object.hasOwn(r,'at')&&!Object.hasOwn(b,'ranksAt'));
     return legacy.length&&new Set(legacy.map(r=>r.level)).size===1?observed({points:legacy[0].level,at:null,source:'hiscores'},legacy[0]):null;
   }
-  function questReqs(b,name){const r=questReqData?.[name];if(!r)return [];const lv=n=>(b?.skills||[]).find(x=>x.name===n)?.level,qs=b?.quests||[],qp=questPointsOf(b)?.points;
+  function questReqs(b,name){if(typeof loadQuestReqs==='function')loadQuestReqs();const r=questReqData?.[name];if(!r)return [];const lv=n=>(b?.skills||[]).find(x=>x.name===n)?.level,qs=b?.quests||[],qp=questPointsOf(b)?.points;
     const done=n=>{const state=questState(qs.find(x=>x.name===n));return state==='unknown'?null:state==='completed';};
     return [...r.s.map(([k,n,src])=>{const have=lv(k);return {text:n+' '+k,ok:Number.isFinite(have)?have>=n:null,have:Number.isFinite(have)?have:null,src};}),
       ...(r.qp?[{text:r.qp[0]+' quest points',ok:Number.isFinite(qp)?qp>=r.qp[0]:null,have:Number.isFinite(qp)?qp:null,src:r.qp[1]}]:[]),
@@ -457,17 +466,17 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const questReady=(b,q)=>!!questReqData&&['not started','in progress'].includes(questState(q))&&questReqs(b,q.name).every(x=>x.ok===true);
   // Quest items: i [[item, count, src]] (src 1 the quest's scripts name the item, 0 only the wiki lists it), held across
   // the pack, worn gear and the bank (the bank as last observed). Items do not count for Ready: they can be bought.
-  function questItems(b,name){const l=questReqData?.[name]?.i;if(!l)return [];const all=[...(b?.inventory||[]),...(b?.equipmentObserved===false?[]:b?.equipment||[]),...(b?.bank||[])].filter(Boolean);
+  function questItems(b,name){if(typeof loadQuestReqs==='function')loadQuestReqs();const l=questReqData?.[name]?.i;if(!l)return [];const all=[...(b?.inventory||[]),...(b?.equipmentObserved===false?[]:b?.equipment||[]),...(b?.bank||[])].filter(Boolean);
     return l.map(([n,c,src])=>{const have=all.filter(x=>x.name===n).reduce((t,x)=>t+(x.count||1),0);return {text:(c>1?c+' ':'')+n,ok:have>=c?true:b?.equipmentObserved===false?null:false,have,src};});}
   const itemHtml=(b,name)=>{const l=questItems(b,name);return l.length?'<p class="quest-reqs">Items: '+l.map(x=>'<span class="'+(x.ok===true?'req-ok':x.ok===false?'req-miss':'req-unknown')+(x.src===1?'':' req-soft')+'" title="'+E((x.src===1?'the quest scripts use this item':'only the wiki lists this')+(b?.equipmentObserved===false?' · reported holdings ':' · holds ')+x.have+(b?.equipmentObserved===false?'; equipment not reported':'')+(b?.bankAt?'':' (no bank snapshot)'))+'">'+E(x.text)+(!x.ok&&x.have?' ('+x.have+')':'')+'</span>').join(', ')+'</p>':'';};
   const reqHtml=(b,name)=>{const l=questReqs(b,name);return l.length?'<p class="quest-reqs">Needs: '+l.map(x=>'<span class="'+(x.ok===true?'req-ok':x.ok===false?'req-miss':'req-unknown')+(x.src===1?'':' req-soft')+'" title="'+E(REQ_SRC[x.src]+(x.have!=null&&!x.ok?' · has '+x.have:''))+'">'+E(x.text)+(x.have!=null&&x.ok===false?' ('+x.have+')':'')+'</span>').join(', ')+'</p>':'';};
   // The third list is XP that is one of several outcomes (a random reward): "one of".
-  const rewardText=name=>{const r=questRewardData?.[name];if(!r)return '';const alt=r[2]||[];return [r[0]?r[0]+(r[0]===1?' quest point':' quest points'):'',...r[1].map(([s,x])=>nf(x)+' '+s+' XP'),alt.length?'one of: '+alt.map(([s,x])=>nf(x)+' '+s).join(', ')+' XP':''].filter(Boolean).join(' · ');};
+  const rewardText=name=>{if(typeof loadQuestRewards==='function')loadQuestRewards();const r=questRewardData?.[name];if(!r)return '';const alt=r[2]||[];return [r[0]?r[0]+(r[0]===1?' quest point':' quest points'):'',...r[1].map(([s,x])=>nf(x)+' '+s+' XP'),alt.length?'one of: '+alt.map(([s,x])=>nf(x)+' '+s).join(', ')+' XP':''].filter(Boolean).join(' · ');};
   // Inventory Setups (RuneLite's) in the Equipment tab: choose a PvP kit (client-assets/pk-kits.json, from
   // scripts/pk-kits.ts). The doll marks each slot green when the account wears the kit's item, red when it does not, and
   // yellow when it wears something the kit leaves empty; the list below shows what the kit carries against the pack.
-  let pkKits=null,setupKit=(()=>{try{return localStorage.getItem('atlas-setup-kit')||'';}catch{return '';}})();
-  fetch(asset('pk-kits.json?v=2')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j))pkKits=j;},()=>{});
+  let pkKits=null,pkKitsLoad=null,setupKit=(()=>{try{return localStorage.getItem('atlas-setup-kit')||'';}catch{return '';}})();
+  function loadPkKits(){if(pkKitsLoad||typeof asset!=='function'||typeof fetch!=='function')return pkKitsLoad;return pkKitsLoad=fetch(asset('pk-kits.json?v=2')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j)){pkKits=j;if(typeof refresh==='function')refresh();}},()=>{});}
   const setupOf=()=>pkKits?.find(k=>k.name===setupKit)||null;
   const setupId=want=>Number.isSafeInteger(want?.[2])&&want[2]>=0?want[2]:null;
   const setupItem=want=>setupId(want)==null?{name:want[0]}:{id:want[2],name:want[0]};
@@ -482,6 +491,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const setupCount=(items,want,bank=false)=>{if(!Array.isArray(items)||setupId(want)==null)return null;let count=0,unknown=false;for(const it of items){if(!it)continue;const match=setupIdentity(it,want,bank);if(match===true)count+=it.count||1;else if(match==null)unknown=true;}return unknown?null:count;};
   const setupSlot=(b,id,it)=>{const k=setupOf();if(!k||!b?.equipment||b.equipmentObserved===false)return {cls:'',tip:''};const want=k.worn[id];if(want){const match=sameItem(it,want);return match==null?{cls:'',tip:' · kit match unverified: item ID not reported'}:match?{cls:' setup-ok',tip:' · kit: '+want[0]}:{cls:' setup-miss',tip:' · kit wants '+want[0]+(want[1]>1?' × '+want[1]:'')};}return it?{cls:' setup-extra',tip:' · the kit leaves this slot empty'}:{cls:'',tip:''};};
   function setupPanel(b){
+    loadPkKits();
     if(!pkKits?.length)return '';
     const k=setupOf(),opts='<option value="">No setup</option>'+pkKits.map(x=>`<option value="${E(x.name)}" ${x.name===setupKit?'selected':''}>${E(x.name)}</option>`).join('');
     let rows='';
@@ -550,16 +560,18 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // XP, a target level (the goal level, else 99), the XP left on this server's curve, the time at the account's rate,
   // and each action of the skill (client-assets/skill-actions.json, from the server's tables) with how many it takes
   // and the items they use. Actions above the current level are greyed, as RuneLite greys them.
-  let calcSkill=null,calcTarget=null,calcAccount=null,skillActions=null;
-  fetch(asset('skill-actions.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')skillActions=j;},()=>{});
+  let calcSkill=null,calcTarget=null,calcAccount=null,skillActions=null,skillActionsLoad=null;
+  function loadSkillActions(){if(skillActions||skillActionsLoad||typeof asset!=='function'||typeof fetch!=='function')return skillActionsLoad;return skillActionsLoad=fetch(asset('skill-actions.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object'){skillActions=j;if(typeof refresh==='function')refresh();}},()=>{});}
   // Runes per essence (RuneLite's Runecraft overlay, with the server's count): client-assets/runecraft.json (gen-runecraft.ts)
   // has [level, multiplier] by rune; runecraft.rs2 crafts floor(L / multiplier) + 1 runes from each essence at the current
   // Runecraft level L, and 1 when the rune has no multiplier. The Runecraft To level line shows it and the next step.
-  let runecraftData={};if(typeof asset==='function'&&typeof fetch==='function')fetch(asset('runecraft.json')).then(r=>r.ok?r.json():{}).then(j=>{runecraftData=j||{};},()=>{});
-  function perEssence(rune,L){const r=runecraftData[rune];if(!r||!Number.isFinite(L))return '';const m=r[1];if(!m)return '1 per essence';const n=Math.floor(L/m)+1,next=n*m;return n+' per essence'+(next<=99?' ('+(n+1)+' at '+next+')':'');}
+  let runecraftData={},runecraftLoad=null;
+  function loadRunecraft(){if(runecraftLoad||typeof asset!=='function'||typeof fetch!=='function')return runecraftLoad;return runecraftLoad=fetch(asset('runecraft.json')).then(r=>r.ok?r.json():{}).then(j=>{runecraftData=j||{};if(typeof refresh==='function')refresh();},()=>{});}
+  function perEssence(rune,L){if(typeof loadRunecraft==='function')loadRunecraft();const r=runecraftData[rune];if(!r||!Number.isFinite(L))return '';const m=r[1];if(!m)return '1 per essence';const n=Math.floor(L/m)+1,next=n*m;return n+' per essence'+(next<=99?' ('+(n+1)+' at '+next+')':'');}
   // Skill guide (RuneLite's Skill Calculator, in the Skills tab tooltip and the XP globes): the best action the account
   // can do now with how many it takes to the next level, and the next actions it unlocks.
   function skillGuide(skill,xp){
+    if(typeof loadSkillActions==='function')loadSkillActions();
     const X=window.atlasXp,acts=skillActions?.[String(skill).toLowerCase()];if(!X||!acts?.length||xp==null)return null;
     const lvl=X.levelForXp(xp),left=lvl>=99?0:Math.max(0,X.xpForLevel(lvl+1)-xp);
     const best=acts.filter(a=>a[1]<=lvl&&a[2]>0).sort((a,b)=>b[2]-a[2])[0]||null,next=acts.filter(a=>a[1]>lvl).sort((a,b)=>a[1]-b[1]||b[2]-a[2]).slice(0,3);
@@ -571,7 +583,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // action's last field), as the four dragon leathers share one name. An action whose input is its own output (a bow named as its unstrung form)
   // does not count. The level is where the account's XP plus the banked XP reaches. Fishing has none: its input is the
   // bait, and a feather is no fish until it is caught.
-  function bankedXp(b,skill){const acts=skillActions?.[String(skill).toLowerCase()],X=window.atlasXp;if(!acts||!Array.isArray(b?.bank)||!X||/^fishing$/i.test(String(skill)))return null;
+  function bankedXp(b,skill){if(typeof loadSkillActions==='function')loadSkillActions();const acts=skillActions?.[String(skill).toLowerCase()],X=window.atlasXp;if(!acts||!Array.isArray(b?.bank)||!X||/^fishing$/i.test(String(skill)))return null;
     const s=(b.skills||[]).find(x=>x.name.toLowerCase()===String(skill).toLowerCase()),lvl=s?.xp!=null?X.levelForXp(s.xp):(s?.level??1),best=new Map();
     for(const a of acts){const ids=a[5]||[],id=ids[0];if(!id||!ids.every(x=>x===id)||a[1]>lvl||!(a[2]>0)||a[4].includes(a[3][0]))continue;const k=ids.length,cur=best.get(id);if(!cur||a[2]/k>cur.xp/cur.k)best.set(id,{k,xp:a[2]});}
     if(!best.size)return null;
@@ -580,6 +592,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // Best training spot (Skill Calculator): for woodcutting or mining, the best tree or rock the account can use at its
   // level (skill-actions.json, resources.json; normal trees are not in resources.json) and the nearest one on its floor.
   function bestSpot(b,skill,lvl){
+    if(typeof loadResources==='function')loadResources();
     if(typeof resources==='undefined'||!resources||!/^(woodcutting|mining)$/i.test(String(skill||'')))return null;
     const kinds=resources.kinds||{},p=b?.live||b?.pos||null;
     for(const a of (skillActions?.[String(skill).toLowerCase()]||[]).filter(a=>a[1]<=lvl).sort((x,y)=>y[2]-x[2])){
@@ -599,9 +612,11 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // A tree counts the best axe the account holds or wears; a pickaxe changes how often a rock is tried, not the roll.
   // Fish have one [low, high] each (fishing.struct). The Skills tab tooltip's To level line and the Best now line show it,
   // for Fishing, Mining and Woodcutting only: Firemaking's logs are its input, not a catch.
-  let gatherData={};if(typeof asset==='function'&&typeof fetch==='function')fetch(asset('gather-chance.json')).then(r=>r.ok?r.json():{}).then(j=>{gatherData=j||{};},()=>{});
+  let gatherData={},gatherLoad=null;
+  function loadGatherData(){if(gatherLoad||typeof asset!=='function'||typeof fetch!=='function')return gatherLoad;return gatherLoad=fetch(asset('gather-chance.json')).then(r=>r.ok?r.json():{}).then(j=>{gatherData=j||{};if(typeof refresh==='function')refresh();},()=>{});}
+  function loadSkillData(){loadSkillActions();loadRunecraft();loadGatherData();}
   // The roll uses the current level (a boost or a drain counts), else the level from the XP.
-  function gatherText(b,item,lvl,skill){const g=gatherData[item],cur=skill&&typeof curLevel==='function'?curLevel(b,skill):null;if(Number.isFinite(cur))lvl=cur;if(!g||!Number.isFinite(lvl))return '';
+  function gatherText(b,item,lvl,skill){if(typeof loadGatherData==='function')loadGatherData();const g=gatherData[item],cur=skill&&typeof curLevel==='function'?curLevel(b,skill):null;if(Number.isFinite(cur))lvl=cur;if(!g||!Number.isFinite(lvl))return '';
     const roll=([lo,hi])=>{const l=Math.min(lvl,99);return Math.min(Math.floor(lo*(99-l)/98)+Math.floor(hi*(l-1)/98)+1,256)/256;};
     if(g.roll)return Math.round(roll(g.roll)*100)+'% a try';
     const held=new Set([...(b?.inventory||[]),...(b?.equipmentObserved===false?[]:b?.equipment||[])].filter(Boolean).map(i=>i.name));
@@ -610,6 +625,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const bestSpotLine=(b,lvl)=>{const s=bestSpot(b,calcSkill,lvl);return s?'<div class="calc-best">Best now: <b>'+E(s.name)+'</b> (level '+s.level+')'+(gatherText(b,s.item,lvl,calcSkill)?' · '+E(gatherText(b,s.item,lvl,calcSkill)):'')+(s.near?' · nearest '+nf(s.near.d)+' tiles':'')+' <button class="xp-reset" data-best-pin="'+E(s.name)+'">'+(sourcePin?.key==='best|'+s.name?'Shown':'Show on map')+'</button></div>':'';};
   const guideText=g=>!g?'':(g.best?' · '+nf(g.best.count)+' × '+g.best.name+' to level':'')+(g.next.length?' · next: '+g.next[0].name+' at '+g.next[0].level:'');
   function calcBox(b,row){
+    if(typeof loadSkillData==='function')loadSkillData();
     const X=window.atlasXp,k=(b.skills||[]).find(x=>x.name===calcSkill);
     if(!calcSkill||!k||!Number.isFinite(k.xp))return '';
     const lvl=X.levelForXp(k.xp),goal=b.goalSkill===calcSkill&&b.goalLevel>lvl?b.goalLevel:99,target=Math.min(99,Math.max(lvl+1,calcTarget??goal));
@@ -830,26 +846,26 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   if(typeof window!=='undefined')window.atlasWildVisible=!!hl.wildOverlay;
   const saveHl=()=>{try{localStorage.setItem(HL_KEY,JSON.stringify(hl));}catch{/* private window */}};
   // recentTargets belong to one watched account (targetsFor); another account starts an empty list.
-  let multiLines=null,recentTargets=[],targetsFor=null,sentOverlay='',sentOverlayAt=0;
+  let multiLines=null,multiLoad=null,recentTargets=[],targetsFor=null,sentOverlay='',sentOverlayAt=0;
+  function loadMultiLines(){if(multiLines||multiLoad||typeof asset!=='function'||typeof fetch!=='function')return multiLoad;return multiLoad=fetch(asset('multiway.json')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j)){multiLines=j;if(typeof overlaySync==='function')overlaySync();if(typeof minimapSoon==='function')minimapSoon();}},()=>{});}
   // The part of a level or upright line inside the square of half-side r around (cx, cz), or null: a long line keeps
   // its part near the camera, so its middle is near too (the viewer and the minimap skip a line by its middle).
   const clipLine=(x0,z0,x1,z1,cx,cz,r)=>{const lx=Math.round(cx-r),hx=Math.round(cx+r),lz=Math.round(cz-r),hz=Math.round(cz+r);if(z0===z1){if(z0<lz||z0>hz)return null;const a=Math.max(Math.min(x0,x1),lx),b=Math.min(Math.max(x0,x1),hx);return a<b?[a,z0,b,z1]:null;}if(x0===x1){if(x0<lx||x0>hx)return null;const a=Math.max(Math.min(z0,z1),lz),b=Math.min(Math.max(z0,z1),hz);return a<b?[x0,a,x1,b]:null;}return null;};
-  fetch(asset('multiway.json')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j))multiLines=j;},()=>{});
   // Skilling highlights (RuneLite's Woodcutting, Mining and Fishing plugins): the resource that the watched account works
   // is outlined in cyan within 15 tiles of it. Which resource: its top loot item (Yew logs: Yew tree; Iron ore: Iron
   // rock), else every tree or rock for a woodcutting or mining goal. A fishing goal marks the fishing spots
   // (npc-names.json lists npc names by type).
-  let fishingTypes=[];
-  fetch(asset('npc-names.json')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j))fishingTypes=j.flatMap((v,i)=>v&&/^fishing spot$/i.test(Array.isArray(v)?v[0]:v)?[i]:[]).slice(0,200);},()=>{});
+  let fishingTypes=[],fishingTypesLoaded=false;
+  function loadFishingTypes(){if(fishingTypesLoaded||typeof loadNpcNames!=='function')return;fishingTypesLoaded=true;Promise.resolve(loadNpcNames()).then(j=>{if(Array.isArray(j))fishingTypes=j.flatMap((v,i)=>v&&/^fishing spot$/i.test(Array.isArray(v)?v[0]:v)?[i]:[]).slice(0,200);else if(j&&typeof j==='object')fishingTypes=Object.entries(j).flatMap(([k,v])=>v&&/^fishing spot$/i.test(Array.isArray(v)?v[0]:v)?[Number(k)]:[]).filter(Number.isFinite).slice(0,200);if(fishingTypes.length&&typeof overlaySync==='function')overlaySync();},()=>{});}
   // Agility obstacles (RuneLite's Agility plugin): for an agility goal or role, the course obstacles and agility
   // shortcuts within 15 tiles are outlined in green with the game's menu option (client-assets/agility.json).
-  let agilityTiles=null;
+  let agilityTiles=null,agilityLoad=null;
+  function loadAgilityTiles(){if(agilityTiles||agilityLoad||typeof asset!=='function'||typeof fetch!=='function')return agilityLoad;return agilityLoad=fetch(asset('agility.json')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j)){agilityTiles=j;if(typeof overlaySync==='function')overlaySync();}},()=>{});}
   // An obstacle that can fail carries [low, high] (gen-world-points.ts, from its handler's stat_random(agility, low,
   // high)); the label adds the fail chance at the account's current Agility level: 1 - (floor(low*(99-L)/98) +
   // floor(high*(L-1)/98) + 1) / 256, none when the roll always passes.
   function agilityLabel(label,roll,b){if(!roll)return label;const L=typeof curLevel==='function'?curLevel(b,'Agility'):null;if(!Number.isFinite(L))return label;
     const l=Math.min(L,99),pass=Math.min(Math.floor(roll[0]*(99-l)/98)+Math.floor(roll[1]*(l-1)/98)+1,256)/256,fail=Math.round((1-pass)*100);return fail>0?label+' · '+fail+'% fail':label;}
-  fetch(asset('agility.json')).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j))agilityTiles=j;},()=>{});
   const agilityFor=b=>String(b?.goalSkill||'').toLowerCase()==='agility'||String(b?.role||'').toLowerCase()==='agility';
   // Ground markers (RuneLite's Ground Markers): tiles that the viewer marks with shift+click on the minimap or with the
   // World plugin's button, in the chosen colour, kept in this browser (the newest 200).
@@ -961,16 +977,20 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(hl.npcs&&recentTargets.length)o.npcs.push({types:recentTargets.slice(),colour:'#00ffff'});
     if(hl.ground)o.ground={prices:S?.economy?.itemValues||{},min:hl.groundMin};
     if(hl.multi&&at){
+      if(typeof loadMultiLines==='function')loadMultiLines();
       for(const [x0,z0,x1,z1,l] of multiLines||[]){const c=clipLine(x0,z0,x1,z1,at.x,at.z,60);if(c)o.lines.push({x0:c[0],z0:c[1],x1:c[2],z1:c[3],l,colour:'#ff0000'});}
       for(const lv of [1,10,20,30,40,50]){const z=3520+8*(lv-1),c=clipLine(2944,z,3392,z,at.x,at.z,60);if(c)o.lines.push({x0:c[0],z0:c[1],x1:c[2],z1:c[3],l:0,colour:'#ffff00',label:'Level '+lv});}
     }
-    if(hl.skilling&&b?.inWorld&&b.pos&&typeof resources!=='undefined'&&resources){
-      const want=resourceOf(topLoot(b)?.name||''),skill=String(b.goalSkill||'').toLowerCase(),kinds=resources.kinds||{};
-      const fits=id=>{const n=kinds[id]?.name||'';return want?n.toLowerCase()===want.toLowerCase():skill==='woodcutting'?/ tree$/.test(n):skill==='mining'?/ rock$/.test(n):false;};
-      for(const [x,z,l,id] of resources.tiles)if(l===(b.pos.level||0)&&Math.abs(x-b.pos.x)<=15&&Math.abs(z-b.pos.z)<=15&&fits(id))o.tiles.push({x,z,l,colour:'#00ffff'});
-      if(skill==='fishing'&&fishingTypes.length)o.npcs.push({types:fishingTypes,colour:'#00ffff'});
+    if(hl.skilling&&b?.inWorld&&b.pos){
+      if(typeof loadResources==='function')loadResources();
+      if(typeof resources!=='undefined'&&resources){
+        const want=resourceOf(topLoot(b)?.name||''),skill=String(b.goalSkill||'').toLowerCase(),kinds=resources.kinds||{};
+        const fits=id=>{const n=kinds[id]?.name||'';return want?n.toLowerCase()===want.toLowerCase():skill==='woodcutting'?/ tree$/.test(n):skill==='mining'?/ rock$/.test(n):false;};
+        for(const [x,z,l,id] of resources.tiles)if(l===(b.pos.level||0)&&Math.abs(x-b.pos.x)<=15&&Math.abs(z-b.pos.z)<=15&&fits(id))o.tiles.push({x,z,l,colour:'#00ffff'});
+        if(skill==='fishing'){if(typeof loadFishingTypes==='function')loadFishingTypes();if(fishingTypes.length)o.npcs.push({types:fishingTypes,colour:'#00ffff'});}
+      }
     }
-    if(hl.skilling&&b?.inWorld&&b.pos&&agilityTiles&&agilityFor(b))for(const [x,z,l,label,roll] of agilityTiles)if(l===(b.pos.level||0)&&Math.abs(x-b.pos.x)<=15&&Math.abs(z-b.pos.z)<=15)o.tiles.push({x,z,l,colour:'#00ff00',label:agilityLabel(label,roll,b)});
+    if(hl.skilling&&b?.inWorld&&b.pos&&agilityFor(b)){if(typeof loadAgilityTiles==='function')loadAgilityTiles();if(agilityTiles)for(const [x,z,l,label,roll] of agilityTiles)if(l===(b.pos.level||0)&&Math.abs(x-b.pos.x)<=15&&Math.abs(z-b.pos.z)<=15)o.tiles.push({x,z,l,colour:'#00ff00',label:agilityLabel(label,roll,b)});}
     if(hl.trail&&b){const t=trails.get(b.name)||[];for(let i=1;i<t.length;i++)if(t[i].l===t[i-1].l)o.lines.push({x0:t[i-1].x,z0:t[i-1].z,x1:t[i].x,z1:t[i].z,l:t[i].l,colour:t.length-i<=20?'#ffff00':'#9a9a00'});}
     if(hl.wildOverlay&&at&&typeof window!=='undefined'&&window.atlasWildOverlay?.resolveTarget){const bp=b?.live||b?.pos,dest=bp?window.atlasWildOverlay.resolveTarget(b):null;if(dest&&(dest.level||0)===(bp.level||0)&&(dest.x!==bp.x||dest.z!==bp.z)){const c=clipLine(bp.x,bp.z,dest.x,dest.z,at.x,at.z,60);if(c)o.lines.push({x0:c[0],z0:c[1],x1:c[2],z1:c[3],l:dest.level||0,colour:'#58d5ff',label:dest.label});}}
     if(hl.tiles){
@@ -1001,8 +1021,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // Pickpocket (RuneLite's Thieving overlay, with the server's roll): client-assets/thieving.json (gen-thieving.ts) has
   // [level, xp, low, high, stun ticks, stun damage] by NPC name. thieving.rs2 passes when floor(low*(99-L)/98) +
   // floor(high*(L-1)/98) + 1 beats a roll of 0-255; L is the current Thieving level of the followed account.
-  let thieveData={};fetch(asset('thieving.json')).then(r=>r.ok?r.json():{}).then(j=>{thieveData=j||{};},()=>{});
-  function thieveText(name){const t=thieveData[name];if(!t)return '';const [lv,xp,lo,hi,stun,dmg]=t,b=typeof account==='function'?account():null,L=typeof curLevel==='function'?curLevel(b,'Thieving'):null;
+  let thieveData={},thieveLoad=null;
+  function loadThieveData(){if(thieveLoad||typeof asset!=='function'||typeof fetch!=='function')return thieveLoad;return thieveLoad=fetch(asset('thieving.json')).then(r=>r.ok?r.json():{}).then(j=>{thieveData=j||{};if(typeof finderResults==='function')finderResults();},()=>{});}
+  function thieveText(name){if(typeof loadThieveData==='function')loadThieveData();const t=thieveData[name];if(!t)return '';const [lv,xp,lo,hi,stun,dmg]=t,b=typeof account==='function'?account():null,L=typeof curLevel==='function'?curLevel(b,'Thieving'):null;
     if(!Number.isFinite(L))return 'Pickpocket: Thieving '+lv+' · '+nf(xp)+' XP';if(L<lv)return 'Pickpocket: Thieving '+lv+' needed (has '+L+')';
     const l=Math.min(L,99),p=Math.min(Math.floor(lo*(99-l)/98)+Math.floor(hi*(l-1)/98)+1,256)/256;
     return 'Pickpocket at Thieving '+L+': '+Math.round(p*100)+'% · '+nf(Math.round(p*xp))+' XP a try'+(p<1?' · a fail stuns '+stun+' ticks and hits '+dmg:'');}
@@ -1012,8 +1033,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // not reported (player_combat_stat.rs2); the NPC's is (defence + 9) x (defence bonus + 64) (npc_combat.rs2). A hit
   // beats the roll, both drawn from 0 up to it: A > D gives 1 - (D + 2) / (2(A + 1)), else A / (2(D + 1)). The best of
   // stab, slash and crush shows; several variants show the range.
-  let npcDefData={};if(typeof asset==='function'&&typeof fetch==='function')fetch(asset('npc-defence.json')).then(r=>r.ok?r.json():{}).then(j=>{npcDefData=j||{};},()=>{});
-  function meleeHitText(name){const list=npcDefData[name],b=typeof account==='function'?account():null;if(!list?.length||typeof wornBonuses!=='function')return '';const bon=wornBonuses(b),L=typeof curLevel==='function'?curLevel(b,'Attack'):null;if(!bon||!Number.isFinite(L))return '';
+  let npcDefData={},npcDefLoad=null;
+  function loadNpcDef(){if(npcDefLoad||typeof asset!=='function'||typeof fetch!=='function')return npcDefLoad;return npcDefLoad=fetch(asset('npc-defence.json')).then(r=>r.ok?r.json():{}).then(j=>{npcDefData=j||{};if(typeof finderResults==='function')finderResults();},()=>{});}
+  function meleeHitText(name){if(typeof loadNpcDef==='function')loadNpcDef();const list=npcDefData[name],b=typeof account==='function'?account():null;if(!list?.length||typeof wornBonuses!=='function')return '';const bon=wornBonuses(b),L=typeof curLevel==='function'?curLevel(b,'Attack'):null;if(!bon||!Number.isFinite(L))return '';
     const hit=(A,D)=>A>D?1-(D+2)/(2*(A+1)):A/(2*(D+1)),styles=['stab','slash','crush'];
     const best=list.map(v=>styles.map((st,i)=>({st,p:hit((L+8)*(bon[i]+64),(v[1]+9)*(v[3+i]+64))})).sort((x,y)=>y.p-x.p)[0]);
     const lo=Math.round(Math.min(...best.map(x=>x.p))*100),hi=Math.round(Math.max(...best.map(x=>x.p))*100),st=[...new Set(best.map(x=>x.st))];
@@ -1028,7 +1050,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // Its melee against the account (npc_combat_melee.rs2): max hit floor(((strength + 9) x (strength bonus + 64) + 320) /
   // 640), and its attack roll (attack + 9) x (attack bonus + 64) against the account's (current Defence + 8) x (worn
   // defence bonus of the NPC's damage type + 64). An NPC with another damage type (ranged, magic) shows nothing.
-  function npcHitsText(name){const list=(npcDefData[name]||[]).filter(v=>v.length>12&&v[12]>=0),b=typeof account==='function'?account():null;if(!list.length||typeof wornBonuses!=='function')return '';
+  function npcHitsText(name){if(typeof loadNpcDef==='function')loadNpcDef();const list=(npcDefData[name]||[]).filter(v=>v.length>12&&v[12]>=0),b=typeof account==='function'?account():null;if(!list.length||typeof wornBonuses!=='function')return '';
     const bon=wornBonuses(b),D=typeof curLevel==='function'?curLevel(b,'Defence'):null;if(!bon||!Number.isFinite(D))return '';
     const hit=(A,Dr)=>A>Dr?1-(Dr+2)/(2*(A+1)):A/(2*(Dr+1)),span=a=>{const lo=Math.min(...a),hi=Math.max(...a);return lo===hi?String(lo):lo+'–'+hi;};
     const max=list.map(v=>Math.floor(((v[9]+9)*(v[11]+64)+320)/640)),p=list.map(v=>Math.round(hit((v[8]+9)*(v[10]+64),(D+8)*(bon[5+v[12]]+64))*100));
@@ -1039,7 +1061,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // Hitpoints level follow, as every style trains it. The respawn time is the respawn rate in ticks of the
   // live server's length (S.world.tickMs, as respawnRows; 600 ms when it is not reported: the demo server runs 400).
   // A name that also has normal variants leaves out its random-event ones (multiplier under 1000: the event Zombies).
-  function killXpText(name){let list=(npcDefData[name]||[]).filter(v=>v.length>14&&v[13]>0);if(list.some(v=>v[14]>=1000))list=list.filter(v=>v[14]>=1000);if(!list.length)return '';
+  function killXpText(name){if(typeof loadNpcDef==='function')loadNpcDef();let list=(npcDefData[name]||[]).filter(v=>v.length>14&&v[13]>0);if(list.some(v=>v[14]>=1000))list=list.filter(v=>v[14]>=1000);if(!list.length)return '';
     const one=list.map(v=>Math.round(v[13]*100*v[14]/1000)),hp=list.map(v=>v[13]*33.25*v[14]/1000),span=a=>{const lo=Math.min(...a),hi=Math.max(...a);return lo===hi?nf(lo):nf(lo)+'–'+nf(hi);};
     let text='A kill: '+span(one)+' XP in one style + about '+span(hp.map(Math.round))+' Hitpoints';
     const tickSec=((typeof S!=='undefined'&&S?.world?.tickMs)||600)/1000,respawn=list.filter(v=>v.length>15&&v[15]>0).map(v=>Math.round(v[15]*tickSec));if(respawn.length)text+=' · respawns in '+span(respawn)+' s';
@@ -1050,8 +1072,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // NPC name's expected drops of one kill [item, expected count, optional item id] from the server's drop tables. The value is the sum of
   // expected count x item value (price(): the vault price, coins 1); the items with the most value follow. Items with
   // no price count nothing and are said.
-  let npcLootData={};if(typeof asset==='function'&&typeof fetch==='function')fetch(asset('npc-loot.json')).then(r=>r.ok?r.json():{}).then(j=>{npcLootData=j||{};},()=>{});
-  function lootText(name){const list=npcLootData[name];if(!list?.length||typeof price!=='function')return '';let total=0,unpriced=0;const parts=[];
+  let npcLootData={},npcLootLoad=null;
+  function loadNpcLoot(){if(npcLootLoad||typeof asset!=='function'||typeof fetch!=='function')return npcLootLoad;return npcLootLoad=fetch(asset('npc-loot.json')).then(r=>r.ok?r.json():{}).then(j=>{npcLootData=j||{};if(typeof finderResults==='function')finderResults();},()=>{});}
+  function lootText(name){if(typeof loadNpcLoot==='function')loadNpcLoot();const list=npcLootData[name];if(!list?.length||typeof price!=='function')return '';let total=0,unpriced=0;const parts=[];
     for(const row of list){const [item,e]=row,p=price(row.length>2?{id:row[2],name:item}:item);if(!p){unpriced++;continue;}const v=p.value*e;total+=v;parts.push([item,v]);}
     if(!parts.length)return '';parts.sort((a,b)=>b[1]-a[1]);
     return 'Loot about '+nf(Math.round(total))+' gp a kill ('+parts.slice(0,3).map(([i])=>i).join(', ')+')'+(unpriced?' · '+unpriced+' unpriced':'');}
@@ -1060,9 +1083,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // gen-combat-data.ts; 4 ticks without a weapon or param) in ticks of the live server's length. Non-stop fighting with no
   // respawn wait or walk, and overkill not counted, so it is an upper figure. The max hit is the current Strength with the
   // worn strength bonus and no style bonus; XP an hour is one style, gold an hour the loot value of a kill.
-  let weaponSpeedData={};if(typeof asset==='function'&&typeof fetch==='function')fetch(asset('weapon-speed.json')).then(r=>r.ok?r.json():{}).then(j=>{weaponSpeedData=j||{};},()=>{});
-  function lootTotal(name){const list=npcLootData[name];if(!list?.length||typeof price!=='function')return 0;let t=0;for(const row of list){const [item,e]=row,p=price(row.length>2?{id:row[2],name:item}:item);if(p)t+=p.value*e;}return t;}
-  function hourRates(name,safeOnly){let list=(npcDefData[name]||[]).filter(v=>v.length>14&&v[13]>0);if(list.some(v=>v[14]>=1000))list=list.filter(v=>v[14]>=1000);const b=typeof account==='function'?account():null;
+  let weaponSpeedData={},weaponSpeedLoad=null;
+  function loadWeaponSpeed(){if(weaponSpeedLoad||typeof asset!=='function'||typeof fetch!=='function')return weaponSpeedLoad;return weaponSpeedLoad=fetch(asset('weapon-speed.json')).then(r=>r.ok?r.json():{}).then(j=>{weaponSpeedData=j||{};if(typeof refresh==='function')refresh();},()=>{});}
+  function lootTotal(name){if(typeof loadNpcLoot==='function')loadNpcLoot();const list=npcLootData[name];if(!list?.length||typeof price!=='function')return 0;let t=0;for(const row of list){const [item,e]=row,p=price(row.length>2?{id:row[2],name:item}:item);if(p)t+=p.value*e;}return t;}
+  function hourRates(name,safeOnly){if(typeof loadNpcDef==='function')loadNpcDef();if(typeof loadWeaponSpeed==='function')loadWeaponSpeed();let list=(npcDefData[name]||[]).filter(v=>v.length>14&&v[13]>0);if(list.some(v=>v[14]>=1000))list=list.filter(v=>v[14]>=1000);const b=typeof account==='function'?account():null;
     if(!list.length||typeof wornBonuses!=='function'||typeof maxHit!=='function')return null;const bon=wornBonuses(b);if(!bon)return null;
     // A ranged weapon (a range attack bonus, as equipStats tells it) rolls ranged: the max hit is the current Ranged with
     // the worn ranged strength (ammo counts), and its roll (Ranged + 8) x (range attack + 64) meets the NPC's (defence + 9)
@@ -1155,8 +1179,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // resource tile its name and base respawn ticks; the bridge reports the depleted tiles of the main view's feed. The
   // server scales a respawn by the players online: base * (4000 - min(players, 2000)) / 4000 ticks. A tick is the
   // live server's own length (S.world.tickMs: 400 ms on the demo server).
-  let resources=null,depletedNow={tick:0,list:[],at:0};
-  fetch(asset('resources.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.tiles)&&Array.isArray(j.depleted))resources={...j,byTile:new Map(j.tiles.map(t=>[t[0]+','+t[1]+','+t[2],t[3]]))};},()=>{});
+  let resources=null,resourcesLoad=null,depletedNow={tick:0,list:[],at:0};
+  function loadResources(){if(resources||resourcesLoad||typeof asset!=='function'||typeof fetch!=='function')return resourcesLoad;return resourcesLoad=fetch(asset('resources.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.tiles)&&Array.isArray(j.depleted)){resources={...j,byTile:new Map(j.tiles.map(t=>[t[0]+','+t[1]+','+t[2],t[3]]))};respawnSync();if(typeof overlaySync==='function')overlaySync();if(typeof refresh==='function')refresh();}},()=>{});}
   function respawnSync(){if(resources&&typeof VIEWER!=='undefined'&&VIEWER.state==='ready')$('#rsw')?.contentWindow?.postMessage({respawnWatch:resources.depleted},location.origin);}
   function respawnRows(now=Date.now()){
     if(!resources)return [];
@@ -2010,8 +2034,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const priorPlugin=selectedPlugin;window.atlasBeforePluginChange?.(priorPlugin,id);selectedPlugin=id;app.classList.remove('client-collapsed');app.classList.add('mobile-plugin');for(const el of [fleet,inspect,boards,allocation,journal])parked.append(el);body.replaceChildren();body._h=null;if(priorPlugin!==id)enter(body);$('#client-plugin-name').textContent=window.atlasPlugins?.[id]?.label||window.atlasPluginNames?.[id]||plugins.find(p=>p[0]===id)?.[1]||({raw:'Raw evidence'}[id]||'Settings');
     // Activity opens with the death recap of the watched account when it died.
     if(id==='activity'){const da=account();if(recapStale(da))loadRecap(da.name);}
-    body.dataset.plugin=id;plugin.dataset.plugin=id;if(window.atlasPlugins?.[id]){window.atlasPlugins[id].render(body);}else if(['xp','gear','boards','info'].includes(id))renderSnapshotPlugin(id);else if(id==='ge')body.innerHTML=gePanel();else if(id==='prs')body.innerHTML=prsPanel();else if(id==='fleet')body.append(fleet);else if(id==='world')body.innerHTML=worldPanel();else if(id==='activity'){body.append(journal);journal.style.setProperty('display','block','important');journal.style.position='static';journal.style.width='100%';journal.style.height='auto';}else{body.append(inspect);choose(id==='settings'?'machine':id);if(id==='goals'&&window.atlasOperator()){const form=document.createElement('form');form.className='goal-request';form.innerHTML='<input name="text" maxlength="500" placeholder="Tell the agents what you want next..." aria-label="New owner request"><button>Send</button><small>Goes to research/owner-requests.md as the next numbered row.</small>';body.prepend(form);}}
-    rail.querySelectorAll('[data-client-plugin]').forEach(b=>{b.classList.toggle('on',b.dataset.clientPlugin===id);b.setAttribute('aria-pressed',String(b.dataset.clientPlugin===id));});syncSidebar();if(S&&id==='fleet')roster();window.atlasAfterPluginChange?.(priorPlugin,id);
+    body.dataset.plugin=id;plugin.dataset.plugin=id;if(id==='world')loadResources();if(window.atlasPlugins?.[id]){window.atlasPlugins[id].render(body);}else if(['xp','gear','boards','info'].includes(id))renderSnapshotPlugin(id);else if(id==='ge')body.innerHTML=gePanel();else if(id==='prs')body.innerHTML=prsPanel();else if(id==='fleet')body.append(fleet);else if(id==='world')body.innerHTML=worldPanel();else if(id==='activity'){body.append(journal);journal.style.setProperty('display','block','important');journal.style.position='static';journal.style.width='100%';journal.style.height='auto';}else{body.append(inspect);choose(id==='settings'?'machine':id);if(id==='goals'&&window.atlasOperator()){const form=document.createElement('form');form.className='goal-request';form.innerHTML='<input name="text" maxlength="500" placeholder="Tell the agents what you want next..." aria-label="New owner request"><button>Send</button><small>Goes to research/owner-requests.md as the next numbered row.</small>';body.prepend(form);}}
+    rail.querySelectorAll('[data-client-plugin]').forEach(b=>{b.classList.toggle('on',b.dataset.clientPlugin===id);b.setAttribute('aria-pressed',String(b.dataset.clientPlugin===id));});syncSidebar();if(S&&id==='fleet')roster();if(S&&id==='boards'&&typeof boardGrid==='function')boardGrid();if(S&&id==='activity'&&typeof window.atlasJournal==='function')window.atlasJournal();window.atlasAfterPluginChange?.(priorPlugin,id);
   }
   function openBank(){
     if(!window.atlasOperator()){toast('Sign in as owner to see banks.');return;}
@@ -3199,6 +3223,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // One shared table load; while it loads, only the newest update draws, into the one box.
   // An NPC opponent's route-item drops retain its exact type and each source's quantity and conditions.
   let npcNames=null,npcNamesLoad=null,opponentHide=0,opponentLatest=null,npcDrops=null,npcDropsLoad=null;
+  function loadNpcNames(){
+    if(npcNames)return Promise.resolve(npcNames);
+    if(npcNamesLoad)return npcNamesLoad;
+    if(typeof fetch!=='function'||typeof asset!=='function')return Promise.resolve(null);
+    npcNamesLoad=fetch(asset('npc-names.json'),{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null).then(j=>{if(j)npcNames=j;return npcNames;}).catch(()=>null).finally(()=>{npcNamesLoad=null;});
+    return npcNamesLoad;
+  }
   const loadNpcDrops=()=>{
     if(npcDrops||npcDropsLoad||typeof fetch!=='function'||typeof asset!=='function')return npcDropsLoad;
     npcDropsLoad=fetch(asset('npc-drops.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')npcDrops=j.byId?j:Object.fromEntries(Object.entries(j).map(([k,v])=>[k.toLowerCase(),v]));},()=>{}).finally(()=>{npcDropsLoad=null;});
@@ -3220,7 +3251,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(!o){clearTimeout(opponentHide);opponentHide=setTimeout(()=>{const el=hud.querySelector('.game-opponent');if(el)el.hidden=true;},5000);return;}
     clearTimeout(opponentHide);
     if(o.kind==='npc'){
-      if(!npcNames){npcNamesLoad??=fetch(asset('npc-names.json'),{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null).catch(()=>null).finally(()=>{npcNamesLoad=null;});npcNames=await npcNamesLoad;if(opponentLatest!==o)return;}
+      if(!npcNames){await loadNpcNames();if(opponentLatest!==o)return;}
       if(npcNames&&!npcDrops){await loadNpcDrops();if(opponentLatest!==o)return;}
     }
     const [cur,max]=o.hp,npc=o.kind==='npc'?npcNames?.[o.type]:null,name=o.kind==='player'?String(o.name).slice(0,12):npc?.[0]??'Unknown npc',lvl=npc?.[1];

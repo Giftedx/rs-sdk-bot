@@ -299,3 +299,91 @@ test('main account commands are refused, stop files stay unchanged on enqueue co
   f.close();
  }
 });
+
+test('set-campaign-state rejects campaign:haggis and protectedClock campaigns while permitting non-protected campaigns', async () => {
+ const f = fixture();
+ try {
+  writeFileSync(join(f.liveDir, 'fleet-state.json'), JSON.stringify({
+   schemaVersion: 1,
+   emittedAt: Date.now(),
+   side: 'local',
+   server: 'localhost:8888',
+   maxBots: 4,
+   accounts: {},
+   activeChains: {},
+   idleReasons: {},
+   goals: [],
+   campaigns: [
+    { id: 'campaign:haggis', account: 'Haggis', protectedClock: true, board: 'Overall', requiredSupplies: [], stagingHolder: null, rehearsalProof: null, hiscoreMargin: null, state: 'staging' },
+    { id: 'campaign:custom-prot', account: 'CustomBot', protectedClock: true, board: 'Mining', requiredSupplies: [], stagingHolder: null, rehearsalProof: null, hiscoreMargin: null, state: 'staging' },
+    { id: 'campaign:helper-prep', account: 'Worker', protectedClock: false, board: 'Cooking', requiredSupplies: [], stagingHolder: null, rehearsalProof: null, hiscoreMargin: null, state: 'staging' },
+   ],
+   missions: [],
+   pendingTransfers: [],
+   quarantinedDefects: [],
+  }));
+
+  for (const campaignId of ['campaign:haggis', 'campaign:rocksolid', 'campaign:custom-prot']) {
+   const badId = randomUUID();
+   const res = await f.send({ id: badId, action: 'set-campaign-state', campaignId, state: 'paused' });
+   expect(res.status).toBe(400);
+   expect(existsSync(join(f.liveDir, 'operator-commands', `${badId}.json`))).toBe(false);
+  }
+
+  const okId = randomUUID();
+  const okRes = await f.send({ id: okId, action: 'set-campaign-state', campaignId: 'campaign:helper-prep', state: 'paused' });
+  expect(okRes.status).toBe(200);
+  const queued = JSON.parse(readFileSync(join(f.liveDir, 'operator-commands', `${okId}.json`), 'utf8'));
+  expect(queued).toMatchObject({ kind: 'set_campaign_state', campaignId: 'campaign:helper-prep', state: 'paused' });
+ } finally {
+  f.close();
+ }
+});
+
+test('clear-dead and account-release clearDead:true release Brain dead accounts without stop files while still refusing external stops', async () => {
+ const f = fixture();
+ try {
+  mkdirSync(join(f.root, 'vendor/rs-sdk/bots/DeadBot'), { recursive: true });
+  mkdirSync(join(f.root, 'vendor/rs-sdk/bots/LiveBot'), { recursive: true });
+  writeFileSync(join(f.liveDir, 'fleet-state.json'), JSON.stringify({
+   schemaVersion: 1,
+   emittedAt: Date.now(),
+   side: 'local',
+   server: 'localhost:8888',
+   maxBots: 4,
+   accounts: {
+    DeadBot: { name: 'DeadBot', side: 'local', role: 'helper', protectedClock: false, lifecycle: 'dead', skills: {}, quests: {}, pos: null, inventory: {}, equipment: {}, bank: { coins: 0, items: {}, observedAt: null } },
+    LiveBot: { name: 'LiveBot', side: 'local', role: 'helper', protectedClock: false, lifecycle: 'idle', skills: {}, quests: {}, pos: null, inventory: {}, equipment: {}, bank: { coins: 0, items: {}, observedAt: null } },
+   },
+   activeChains: {},
+   idleReasons: {},
+   goals: [],
+   campaigns: [],
+   missions: [],
+   pendingTransfers: [],
+   quarantinedDefects: [],
+  }));
+
+  expect((await f.send({ id: randomUUID(), action: 'clear-dead', account: 'LiveBot' })).status).toBe(400);
+
+  const id1 = randomUUID();
+  const r1 = await f.send({ id: id1, action: 'clear-dead', account: 'DeadBot' });
+  expect(r1.status).toBe(200);
+  expect(JSON.parse(readFileSync(join(f.liveDir, 'operator-commands', `${id1}.json`), 'utf8'))).toMatchObject({
+   kind: 'resume_account',
+   account: 'DeadBot',
+   clearDead: true,
+  });
+
+  const id2 = randomUUID();
+  const r2 = await f.send({ id: id2, action: 'account-release', account: 'DeadBot', clearDead: true });
+  expect(r2.status).toBe(200);
+
+  writeFileSync(join(f.root, '.practice/stop-DeadBot'), 'external owner stop');
+  const blockedId = randomUUID();
+  expect((await f.send({ id: blockedId, action: 'clear-dead', account: 'DeadBot' })).status).toBe(400);
+  expect(existsSync(join(f.liveDir, 'operator-commands', `${blockedId}.json`))).toBe(false);
+ } finally {
+  f.close();
+ }
+});

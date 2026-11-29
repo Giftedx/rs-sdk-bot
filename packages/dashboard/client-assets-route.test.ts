@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { append } from './server/config';
 import { createFetchHandler } from './server/routes';
 
 // Every JSON file that the page fetches from /client-assets/ must pass the server's asset allowlist.
@@ -40,7 +43,60 @@ test('missing client assets return 404 instead of 304 and oversized viewer timin
 
     const tooBig = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
         method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'application/json' },
         body: 'x'.repeat(5000),
     }), server);
     expect(tooBig.status).toBe(413);
+
+    const nonLoopback = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
+        method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'application/json' },
+        body: '{"ms":10}',
+    }), { requestIP: () => ({ address: '10.0.0.5' }) });
+    expect(nonLoopback.status).toBe(403);
+
+    const badOrigin = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+        body: '{"ms":10}',
+    }), server);
+    expect(badOrigin.status).toBe(403);
+
+    const badType = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
+        method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'text/plain' },
+        body: '{"ms":10}',
+    }), server);
+    expect(badType.status).toBe(415);
+
+    const hidden = await fetch(new Request('http://127.0.0.1:3100/api/hidden-names'), server);
+    expect(hidden.status).toBe(200);
+    expect(hidden.headers.get('access-control-allow-origin')).toBeNull();
+
+    const versioned = await fetch(new Request('http://127.0.0.1:3100/client-assets/resources.json?v=1'), server);
+    expect(versioned.status).toBe(200);
+    expect(versioned.headers.get('cache-control')).toBe('public,max-age=86400');
+    const tag = versioned.headers.get('etag');
+    expect(tag).toBeTruthy();
+    const versioned304 = await fetch(new Request('http://127.0.0.1:3100/client-assets/resources.json?v=1', {
+        headers: { 'if-none-match': tag! },
+    }), server);
+    expect(versioned304.status).toBe(304);
+});
+
+test('append trims oversized jsonl logs atomically on newline boundaries', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jsonl-trim-'));
+    const prevReadOnly = process.env.DASH_READ_ONLY;
+    delete process.env.DASH_READ_ONLY;
+    try {
+        const log = join(dir, 'events.jsonl');
+        for (let i = 0; i < 30; i++) append(log, { i, msg: 'x'.repeat(40) }, 600, 300);
+        const lines = readFileSync(log, 'utf8').trim().split(/\r?\n/);
+        expect(lines.length).toBeLessThan(15);
+        for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
+        expect(JSON.parse(lines.at(-1)!).i).toBe(29);
+    } finally {
+        if (prevReadOnly !== undefined) process.env.DASH_READ_ONLY = prevReadOnly;
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

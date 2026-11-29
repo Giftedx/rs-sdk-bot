@@ -1,9 +1,9 @@
 import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
+import {handleMapShellKey} from './client-vm';
 
 const shell=readFileSync(new URL('./client-shell.js',import.meta.url),'utf8');
 const operations=readFileSync(new URL('./operations.js',import.meta.url),'utf8');
-const mapShell=readFileSync(new URL('./map-shell.js',import.meta.url),'utf8');
 const escape=(value:unknown)=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
 const attrs=(markup:string)=>Object.fromEntries([...markup.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2].replaceAll('&quot;','"').replaceAll('&amp;','&')]));
 
@@ -112,13 +112,12 @@ test('GE role buttons retain Enter and Space while the fleet wall keeps its canv
 });
 
 test('the legacy document listener also leaves native dialogs and Bank keyboard events alone',()=>{
- const code=mapShell.split('\n').find(line=>line.includes("document.addEventListener('keydown'"))!;
  for(const where of ['dialog','bank','plain']){
-  let handler:any,mutations=0,focuses=0;
-  const body={tagName:'BODY',closest:()=>null},env:any={document:{body,querySelector:()=>where==='dialog'?{}:null,addEventListener:(_kind:string,fn:any)=>{handler=fn;}},focusMap:()=>{mutations++;},app:{classList:{contains:()=>true,add:()=>{mutations++;},remove:()=>{mutations++;},toggle:()=>{mutations++;}}},$:(q:string)=>({focus:()=>{focuses++;},select:()=>{}}),innerWidth:600};
-  new Function(...Object.keys(env),code)(...Object.values(env));
-  for(const key of ['/','Escape'])handler({key,target:{tagName:'BUTTON',closest:(q:string)=>where==='bank'&&q.includes('.game-bank')?{}:null},preventDefault(){}});
-  if(where!=='bank')handler({key:'Tab',target:body,preventDefault(){}});
+  let mutations=0,focuses=0;
+  const body={tagName:'BODY',closest:()=>null};
+  const ctx={document:{body,querySelector:()=>where==='dialog'?{}:null},focusMap:()=>{mutations++;},app:{classList:{contains:()=>true,add:()=>{mutations++;},remove:()=>{mutations++;},toggle:()=>{mutations++;}}},$:(q:string)=>({focus:()=>{focuses++;},select:()=>{}})};
+  for(const key of ['/','Escape'])handleMapShellKey({key,target:{tagName:'BUTTON',closest:(q:string)=>where==='bank'&&q.includes('.game-bank')?{}:null},preventDefault(){}},ctx);
+  if(where!=='bank')handleMapShellKey({key:'Tab',target:body,preventDefault(){}},ctx);
   if(where==='plain'){expect(mutations).toBeGreaterThan(0);expect(focuses).toBeGreaterThan(0);}else{expect(mutations).toBe(0);expect(focuses).toBe(0);}
  }
 });

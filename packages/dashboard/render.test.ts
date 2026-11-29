@@ -1,6 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {gameDialAddress} from '../core/src/websocket-proxy';
+import {allocation,latestGain,nextAction,workMetric} from './client-vm';
 const html=readFileSync(process.env.DASH_PAGE || new URL('./index.html',import.meta.url),'utf8');
 
 test('the 3D viewer retains the canonical feed address supplied by its health URL',()=>{
@@ -83,40 +84,32 @@ for(const chain of [null,{cook:null,courier:null,farmers:[]},
 
 const escape=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 test('next action selects explicit instructions instead of presenting old proof as future work',()=>{
- const code=html.slice(html.indexOf('function nextAction(b){'),html.indexOf('function latestGain('));
- const run=new Function('b',code+';return nextAction(b);');
- expect(run({planJob:{note:'Two batches passed. Next: qualify iron production. Keep stocks.'}})).toBe('qualify iron production');
- expect(run({planJob:{note:'Next qualification: saved-state quest entry; keep main offline.'}})).toBe('saved-state quest entry; keep main offline');
- expect(run({planJob:{note:'Stock met. Before re-enable, prove refill.'}})).toBe('Before re-enable, prove refill');
- expect(run({planJob:{note:'Old proof passed.'}})).toBe('Review assignment note; next action not explicit');
- expect(run({})).toBe('Not assigned');
- expect(run({planJob:{note:'Next qualify gear.'},job:{note:'Next farm oak.'}})).toBe('qualify gear');
+ expect(nextAction({planJob:{note:'Two batches passed. Next: qualify iron production. Keep stocks.'}})).toBe('qualify iron production');
+ expect(nextAction({planJob:{note:'Next qualification: saved-state quest entry; keep main offline.'}})).toBe('saved-state quest entry; keep main offline');
+ expect(nextAction({planJob:{note:'Stock met. Before re-enable, prove refill.'}})).toBe('Before re-enable, prove refill');
+ expect(nextAction({planJob:{note:'Old proof passed.'}})).toBe('Review assignment note; next action not explicit');
+ expect(nextAction({})).toBe('Not assigned');
+ expect(nextAction({planJob:{note:'Next qualify gear.'},job:{note:'Next farm oak.'}})).toBe('qualify gear');
 });
 test('latest level gain requires recent successful live counters, not a heartbeat or old goal',()=>{
- const code=html.slice(html.indexOf('function latestGain('),html.indexOf('function roster(){'));
- const run=new Function('bots','now',code+';return latestGain(bots,now);');
  const good={name:'Worker',at:1000,result:'ok mode=cow trainSkill=Defence targetLevel=10',counters:{startLevel:1,finalLevel:14,selectedXp:1800}};
- expect(run([good],2000)?.name).toBe('Worker');
- for(const change of [{practice:true},{reserved:true},{at:3000},{at:0},{result:'fail trainSkill=Defence'},{result:''},{counters:{startLevel:14,finalLevel:14,selectedXp:1}},{counters:{startLevel:1,finalLevel:100,selectedXp:1}}])expect(run([{...good,...change}],2000)).toBeNull();
- expect(run([good],3601000)).toBeNull();
+ expect(latestGain([good],2000)?.name).toBe('Worker');
+ for(const change of [{practice:true},{reserved:true},{at:3000},{at:0},{result:'fail trainSkill=Defence'},{result:''},{counters:{startLevel:14,finalLevel:14,selectedXp:1}},{counters:{startLevel:1,finalLevel:100,selectedXp:1}}])expect(latestGain([{...good,...change}],2000)).toBeNull();
+ expect(latestGain([good],3601000)).toBeNull();
 });
 test('allocation separates useful demand waits, finished batches and repair holds',()=>{
- const source=html.slice(html.indexOf('function allocation(b){'),html.indexOf('const ALLOCATION='));
- const classify=new Function('b',source+';return allocation(b);');
- expect(classify({operation:'offline',planJob:{enabled:true,state:'waiting offline: no fresh demand'}})).toBe('demand');
- expect(classify({operation:'offline',planJob:{enabled:true,state:'ended: done after 1 runs'}})).toBe('next');
- expect(classify({operation:'blocked',planJob:{enabled:true,state:'ended: done after 1 runs'}})).toBe('repair');
- expect(classify({operation:'active-stale',planJob:{state:'running'}})).toBe('repair');
- expect(classify({operation:'offline',planJob:{enabled:false,state:'disabled'},job:{state:'ended: done'}})).toBe('held');
- expect(classify({operation:'reserved',planJob:{enabled:false}})).toBe('reserved');
- expect(classify({operation:'observed',planJob:{enabled:false}})).toBe('observed');
- expect(classify({operation:'offline'})).toBe('unknown');
- expect(classify({operation:'offline',job:{enabled:true,state:'ended: done'}})).toBe('next');
+ expect(allocation({operation:'offline',planJob:{enabled:true,state:'waiting offline: no fresh demand'}})).toBe('demand');
+ expect(allocation({operation:'offline',planJob:{enabled:true,state:'ended: done after 1 runs'}})).toBe('next');
+ expect(allocation({operation:'blocked',planJob:{enabled:true,state:'ended: done after 1 runs'}})).toBe('repair');
+ expect(allocation({operation:'active-stale',planJob:{state:'running'}})).toBe('repair');
+ expect(allocation({operation:'offline',planJob:{enabled:false,state:'disabled'},job:{state:'ended: done'}})).toBe('held');
+ expect(allocation({operation:'reserved',planJob:{enabled:false}})).toBe('reserved');
+ expect(allocation({operation:'observed',planJob:{enabled:false}})).toBe('observed');
+ expect(allocation({operation:'offline'})).toBe('unknown');
+ expect(allocation({operation:'offline',job:{enabled:true,state:'ended: done'}})).toBe('next');
 });
 test('work metric shows capped earners coin stock without claiming earnings',()=>{
- const source=html.slice(html.indexOf('function workMetric(b){'),html.indexOf('function roster(){'));
- const metric=new Function('b','observedAt','compact','nf',source+';return workMetric(b);');
- const run=(b:any,fresh=true)=>metric(b,()=>fresh,String,String);
+ const run=(b:any,fresh=true)=>workMetric(b,()=>fresh,String,String);
  expect(run({role:'thieving',inventory:[{id:995,count:100},{id:995,count:50}],xpPerTick:0}).text).toBe('150 gp');
  expect(run({role:'thieving',inventory:[]}).text).toBe('0 gp');
  expect(run({role:'thieving'}).text).toBe('?');

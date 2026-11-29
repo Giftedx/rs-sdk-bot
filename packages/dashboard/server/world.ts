@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWorn } from '../appearance';
 import { type DeathRecap } from '../death-recap';
@@ -154,16 +154,24 @@ async function refreshLiveTops() {
 }
 const snapshotTopByBoard = new Map<string, { name: string; level: number; ticks: number }>();
 const snapshot: { takenAt: string } | null = (() => {
-    try {
-        const parsed = JSON.parse(readFileSync(join(root, 'research', 'hiscores-2026-10-22.json'), 'utf8'));
-        for (const entry of parsed?.boards ?? []) {
-            const row = entry?.rows?.[0];
-            if (entry?.board && row) {
-                snapshotTopByBoard.set(entry.board, { name: row.name, level: row.level, ticks: row.ticks });
+    const candidates = [
+        join(root, '.practice', 'live', 'specialist-launch', 'hiscores.json'),
+        join(root, 'research', 'hiscores-live.json'),
+    ];
+    for (const file of candidates) {
+        try {
+            if (!existsSync(file)) continue;
+            const parsed = JSON.parse(readFileSync(file, 'utf8'));
+            for (const entry of parsed?.boards ?? []) {
+                const row = entry?.rows?.[0];
+                if (entry?.board && row) {
+                    snapshotTopByBoard.set(entry.board, { name: row.name, level: row.level, ticks: row.ticks });
+                }
             }
-        }
-        return typeof parsed?.takenAt === 'string' ? { takenAt: parsed.takenAt } : null;
-    } catch { return null; }
+            return typeof parsed?.takenAt === 'string' ? { takenAt: parsed.takenAt } : null;
+        } catch { /* try fallback */ }
+    }
+    return null;
 })();
 const snapshotTakenAt = snapshot?.takenAt ? (Date.parse(snapshot.takenAt) || 0) : 0;
 function topOf(board: string): { name: string; level: number; ticks: number; at: number; live: boolean } | null {

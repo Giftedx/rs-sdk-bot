@@ -4,7 +4,8 @@ import { clients, refreshPrs, sampleCpu, scanProcs, setBuildMs } from './host';
 import { runGate } from './plans';
 
 // One state for everyone: built every 2 s only while a client watches, serialized once, sent to each SSE client.
-let latest = { at: 0, json: '' };
+let latest = { at: 0, json: '', tag: '' };
+const sseTags = new WeakMap<ReadableStreamDefaultController, string>();
 let lastGcAt = 0;
 let gcScheduled = false;
 const STATE_GC_INTERVAL_MS = 60_000;
@@ -23,7 +24,7 @@ function current() {
             const json = serializeState().replace(SECRET_RE, SECRET_MARK);
             setBuildMs(Math.round(performance.now() - t0));
             const now = Date.now();
-            latest = { at: now, json };
+            latest = { at: now, json, tag: `W/"${Bun.hash(json.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
             if (!gcScheduled && (lastGcAt === 0 || now - lastGcAt >= STATE_GC_INTERVAL_MS || process.memoryUsage().heapUsed > STATE_GC_HEAP_HIGH_BYTES)) {
                 lastGcAt = now;
                 gcScheduled = true;
@@ -37,19 +38,21 @@ function current() {
                 try {
                     const stale = JSON.parse(latest.json);
                     stale.stateError = String(e).replace(SECRET_RE, SECRET_MARK);
-                    latest = { at: Date.now(), json: JSON.stringify(stale) };
+                    const nextJson = JSON.stringify(stale);
+                    latest = { at: Date.now(), json: nextJson, tag: `W/"${Bun.hash(nextJson.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
                 } catch {
                     // If the previous state cannot be parsed, fall through to a minimal error state.
                 }
             }
             if (!latest.json) {
-                latest = { at: Date.now(), json: JSON.stringify({
+                const errJson = JSON.stringify({
                     now: Date.now(), stateError: String(e).replace(SECRET_RE, SECRET_MARK), bots: [], boards: [], events: [], results: [],
                     scripts: [], alerts: [], requests: [], mainPlan: null, capacity: null, swarm: null,
                     viewerTimings: [], race: null, gates: [], chain: null, gapHistory: [], economy: null,
                     pageVersion: 0, icons: {}, vault: null, collection: null, map: { ...MAP, ready: false },
                     sys: null, snapshotAt: null, liveTopsAt: 0, liveTops: 0, world: {}, worldPlayers: 0,
-                }) };
+                });
+                latest = { at: Date.now(), json: errJson, tag: `W/"${Bun.hash(errJson.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
             }
         }
     }
@@ -59,14 +62,14 @@ function serializeState() {
     return JSON.stringify(buildState());
 }
 // ---------- SSE broadcast ----------
-function getLatest() { return latest; }
+function getLatest() { return { ...latest, tags: sseTags }; }
 function startStateBackground() {
     setInterval(sampleCpu, 4000);
     setInterval(() => {
         void scanProcs();
         // Release stale multi-MB serialized state when no browser client is connected.
         if (!clients.size && latest.json && Date.now() - latest.at >= FIRST_STATE_MAX_AGE_MS) {
-            latest = { at: 0, json: '' };
+            latest = { at: 0, json: '', tag: '' };
             Bun.gc(true);
         }
     }, 30_000);
@@ -76,11 +79,18 @@ function startStateBackground() {
     setTimeout(() => void runGate(), 20_000);
     setInterval(() => {
         if (!clients.size) return;
-        const msg = `data: ${current()}\n\n`;
+        const body = current();
+        const tag = latest.tag;
+        const fullMsg = `data: ${body}\n\n`;
+        const pingMsg = `data: ${JSON.stringify({ unchanged: true, now: Date.now(), tag })}\n\n`;
         for (const c of clients) {
             // A client that holds the socket open and does not read would queue each state without limit.
             if ((c.desiredSize ?? 1) < -64) { clients.delete(c); try { c.close(); } catch { /* closed */ } continue; }
-            try { c.enqueue(msg); } catch { clients.delete(c); }
+            const unchanged = tag && sseTags.get(c) === tag;
+            try {
+                c.enqueue(unchanged ? pingMsg : fullMsg);
+                if (!unchanged && tag) sseTags.set(c, tag);
+            } catch { clients.delete(c); }
         }
     }, 2000);
     // The first build reads every status file and every bot.env, which takes seconds. Do it at the start, so the

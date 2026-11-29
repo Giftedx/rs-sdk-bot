@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { loadContentTable } from '../appearance';
 import { folderScan } from '../folder-scan';
@@ -37,7 +37,7 @@ export const HOST = process.env.DASH_HOST ?? '127.0.0.1';
 export const DEMO = 'https://rs-sdk-demo.fly.dev';
 export const BANKER = 'Moneyshot';
 export const MAIN = 'Haggis';
-export const SECRET_RE = new RegExp(MAIN, 'gi');
+export const SECRET_RE = new RegExp(`\\b${MAIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
 export const SECRET_MARK = '⟦MAIN⟧';
 // A script started by hand (outside the swarm) reports its file name as the goal, and the swarm still lists the
 // account's old job. This map names what the script does, so the roster shows the run, not the stale job.
@@ -89,9 +89,42 @@ export const OBJS = loadContentTable(join(root, 'vendor', 'rs-sdk', 'server', 'c
 
 export function tailJsonl<T>(file: string, n: number): T[] { return tailJsonlFile<T>(file, n); }
 export function scanJsonl<T>(file: string, n: number, visit: (row: T) => void): void { scanJsonlTail<T>(file, n, visit); }
-export function append(file: string, doc: unknown) {
+const DEFAULT_JSONL_MAX_BYTES = 4 * 1024 * 1024;
+const DEFAULT_JSONL_KEEP_BYTES = 2 * 1024 * 1024;
+
+function trimJsonlTail(file: string, maxBytes = DEFAULT_JSONL_MAX_BYTES, keepBytes = DEFAULT_JSONL_KEEP_BYTES): boolean {
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) return false;
+    try {
+        const size = statSync(file).size;
+        if (size <= maxBytes) return false;
+        const readBytes = Math.min(size, Math.max(256, Math.min(keepBytes, maxBytes)));
+        const fd = openSync(file, 'r');
+        let tail = '';
+        try {
+            const buf = Buffer.alloc(readBytes);
+            const n = readSync(fd, buf, 0, readBytes, size - readBytes);
+            tail = buf.subarray(0, n).toString('utf8');
+        } finally { closeSync(fd); }
+        const firstNl = tail.indexOf('\n');
+        const trimmed = firstNl >= 0 ? tail.slice(firstNl + 1) : '';
+        const tmp = `${file}.trim-${process.pid}-${Date.now()}`;
+        writeFileSync(tmp, trimmed, 'utf8');
+        try { renameSync(tmp, file); } catch {
+            try { unlinkSync(tmp); } catch { /* ignore */ }
+            return false;
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function append(file: string, doc: unknown, maxBytes = DEFAULT_JSONL_MAX_BYTES, keepBytes = DEFAULT_JSONL_KEEP_BYTES) {
     if (process.env.DASH_READ_ONLY === '1') return;
-    try { appendFileSync(file, JSON.stringify(doc) + NL); } catch { /* locked or full: memory still has it */ }
+    try {
+        appendFileSync(file, JSON.stringify(doc) + NL);
+        trimJsonlTail(file, maxBytes, keepBytes);
+    } catch { /* locked or full: memory still has it */ }
 }
 // Runs a slow read at most once per `ms` for a key; between runs the last value is returned.
 const everyCache = new Map<string, { at: number; value: unknown }>();
@@ -124,7 +157,7 @@ export function cached<T>(file: string, parse: (text: string) => T, empty: T): T
 export const MAP = { x0: 2368, z0: 2880, w: 560, h: 416, scale: 2 };
 let mapBytes: Uint8Array | null = null;
 export function getMapBytes(): Uint8Array | null { return mapBytes; }
-function buildMap() {
+async function buildMap() {
     const t0 = Date.now();
     const collisionFile = join(root, 'vendor', 'rs-sdk', 'sdk', 'collision-data.json');
     const cacheFile = join(practice, 'dashboard-map.bin');
@@ -136,11 +169,13 @@ function buildMap() {
     }
     if (process.env.DASH_READ_ONLY !== '1') {
         try {
-            const p = Bun.spawnSync(
+            const p = Bun.spawn(
                 [process.execPath, '--smol', join(import.meta.dir, 'build-map.ts'), collisionFile, cacheFile, String(MAP.x0), String(MAP.z0), String(MAP.w), String(MAP.h), String(MAP.scale)],
-                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', timeout: 30_000, windowsHide: true },
+                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', windowsHide: true },
             );
-            if (p.exitCode === 0) {
+            const timer = setTimeout(() => { try { p.kill(); } catch { /* exited */ } }, 30_000);
+            const exitCode = await p.exited.finally(() => clearTimeout(timer));
+            if (exitCode === 0) {
                 const built = readCachedMapBytes(cacheFile, collisionFile, MAP);
                 if (built) {
                     mapBytes = built;
@@ -151,6 +186,7 @@ function buildMap() {
         } catch { /* fall back to in-process build */ }
     }
     try {
+        await Promise.resolve();
         mapBytes = process.env.DASH_READ_ONLY === '1'
             ? buildMapBytesFromCollision(collisionFile, MAP)
             : writeMapCacheFile(collisionFile, cacheFile, MAP);
@@ -160,7 +196,7 @@ function buildMap() {
     setTimeout(() => Bun.gc(true), 0);
 }
 export function startMapBuild() {
-    setTimeout(buildMap, 100);
+    setTimeout(() => { void buildMap(); }, 100);
 }
 
 // The bots folder holds thousands of practice bot dirs, so track only live accounts in memory and let the watcher pick up new dirs.

@@ -197,18 +197,19 @@ function itemNamer(s:any):ItemNamer{
  if(Array.isArray(s?.economy?.supplies))for(const x of s.economy.supplies)if(Number.isSafeInteger(x?.id)&&typeof x?.name==='string')supplies.set(x.id,x.name);
  return id=>{const n=byId&&Object.hasOwn(byId,id)?byId[id]?.name:supplies.get(id);return typeof n==='string'&&n.trim()?n.trim():null;};
 }
+const stripMainMark=(s:string)=>s.replaceAll(MAIN_MARK,'').replace(/\s{2,}/g,' ').trim();
 const publicGoal=(g:any,itemName:ItemNamer=()=>null)=>{
  if(typeof g!=='string')return g;
  const brain=brainGoal(g.trim(),itemName);
- if(brain)return brain;
+ if(brain)return stripMainMark(brain);
  // A specialist run id names the account, then the skill: "run-nockandload-fletching-specialist-1795166115412".
  const specialist=/^run-[a-z0-9]+-([a-z]+)-specialist\b/i.exec(g.trim());
- if(specialist)return specialist[1]![0]!.toUpperCase()+specialist[1]!.slice(1).toLowerCase()+' specialist';
+ if(specialist)return stripMainMark(specialist[1]![0]!.toUpperCase()+specialist[1]!.slice(1).toLowerCase()+' specialist');
  const run=/^run-([a-z]+)-/.exec(g.trim());
- if(run)return RUN_KIND[run[1]!]??run[1]+' run';
+ if(run)return stripMainMark(RUN_KIND[run[1]!]??run[1]+' run');
  // A script file name ("magic-order.ts") reads as its words.
- if(/^[\w-]+\.ts$/.test(g.trim()))return g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' ');
- return g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,'').trim();
+ if(/^[\w-]+\.ts$/.test(g.trim()))return stripMainMark(g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' '));
+ return stripMainMark(g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,''));
 };
 // The server has read the market and the board tops since it started: what the public page shows first.
 // The server starts with pricesAt 0 and sets it when a market read finishes.
@@ -348,6 +349,11 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  // Other sides' accounts and sync times are public; their coins are bank stock.
  out.fleetSides=s.fleetSides&&Array.isArray(s.fleetSides.sides)?{at:s.fleetSides.at??null,sides:s.fleetSides.sides.map((side:any)=>({...side,accounts:(side.accounts??[]).filter((a:any)=>!isMain(a?.name)).map(({coins:_coins,...a}:any)=>a)}))}:null;
  // Other players are public game data (world feed, hiscores); the main account leaves every list.
+ if(Array.isArray(out.boards))out.boards=out.boards.map((b:any)=>{
+  if(!b||typeof b!=='object')return b;
+  const hideTop=isMain(b?.top?.name),hideBest=isMain(b?.best?.name);
+  return hideTop||hideBest?{...b,top:hideTop?null:b.top??null,best:hideBest?null:b.best??null,gap:null}:b;
+ });
  if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0]));
  if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name))}));
  // A claim with no tile has no place on the public map or the World panel's spot list (the owner's view names it).
@@ -366,9 +372,11 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  // An icon entry names an item. The public keeps the icons of items it can see: packs, worn items and lookups.
  if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>[b.inventory,b.equipment]),out.lookups]);
  out.hosted={at:Date.now(),kind:'public'};
+ const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  let secretRe=secretReCache.get(main);
  if(!secretRe){
-  secretRe=new RegExp(main.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');
+  const mainPart=main?esc(main):'',markPart=esc(MAIN_MARK);
+  secretRe=new RegExp(mainPart?`(?:${mainPart}|${markPart})`:markPart,'i');
   if(secretReCache.size>=32)secretReCache.clear();
   secretReCache.set(main,secretRe);
  }

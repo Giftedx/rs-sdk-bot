@@ -7,16 +7,20 @@
 // cross-origin isolation, so it needs no headers Pages cannot set.
 // Usage: bun packages/dashboard/tools/export-viewer.ts <out dir> [rs-world dir] [fleet owners.json]
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { VIEWER_MANIFEST_SHA256, checkViewerBundle, once, viewerBridgeSource, viewerEntry } from '../viewer';
 import { MAIN_ACCOUNT } from '../publish-relay';
 
-// The same hash as the bridge (viewer.ts): FNV-1a over the lower-case name.
+// The same hash as the bridge (viewer.ts): FNV-1a over the lower-case name, plus salted HMAC-SHA256 for hosted exports.
 export function nameHash(name: string) {
     let h = 0x811c9dc5;
     for (const c of name.toLowerCase()) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(16).padStart(8, '0');
+}
+export function saltedNameHash(name: string, salt = randomBytes(16).toString('hex')) {
+    const mac = createHmac('sha256', salt).update(name.toLowerCase()).digest('hex').slice(0, 32);
+    return `s:${salt}:${mac}`;
 }
 // The viewer keeps its cache files in the browser (Cache API, one store per cache name), so only a first visit
 // downloads them, and that download starts after the main script has loaded and run. This script starts it with
@@ -73,7 +77,7 @@ export function exportViewer(out: string, world: string, ownersFile: string | nu
     writeFileSync(join(viewer, 'bridge.js'), viewerBridgeSource());
     cpSync(join(import.meta.dir, '..', 'client-viewer.css'), join(viewer, 'client-viewer.css'));
     mkdirSync(join(out, 'api'), { recursive: true });
-    writeFileSync(join(out, 'api', 'hidden-names'), JSON.stringify([`h:${nameHash(MAIN_ACCOUNT)}`]));
+    writeFileSync(join(out, 'api', 'hidden-names'), JSON.stringify([saltedNameHash(MAIN_ACCOUNT)]));
     const owners = ownersFile && existsSync(ownersFile) ? Object.keys(JSON.parse(readFileSync(ownersFile, 'utf8')).accounts ?? {}) : [];
     writeFileSync(join(out, 'api', 'our-names'), JSON.stringify(owners.filter(n => n.toLowerCase() !== MAIN_ACCOUNT.toLowerCase()).sort()));
     return { viewer, names: owners.length };
