@@ -5,6 +5,6 @@
  "account": "knightstick",
  "partner": "wandwaver",
  "server": "rs-sdk-demo.fly.dev",
- "at": 1795937967515,
+ "at": 1795938334744,
  "detail": "Error: account plan writer waits for its existing owner"
 }

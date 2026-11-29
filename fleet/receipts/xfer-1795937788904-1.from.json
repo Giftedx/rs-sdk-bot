@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937788904-1",
+ "account": "fishandchips",
+ "partner": "wellhung",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Trout",
+ "requested": 2,
+ "claim": "dca6e7b4-cd7c-4bff-ba19-191e707f284d",
+ "count": 0,
+ "ok": false,
+ "at": 1795938329031,
+ "detail": "trade claimed"
+}

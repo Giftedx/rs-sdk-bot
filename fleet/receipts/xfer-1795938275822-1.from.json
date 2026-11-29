@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938275822-1",
+ "account": "mmtha0205",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ball of wool",
+ "requested": 1,
+ "claim": "156674cb-e7df-4586-8c05-2467346b47dc",
+ "count": 0,
+ "ok": false,
+ "at": 1795938336700,
+ "detail": "trade claimed"
+}
