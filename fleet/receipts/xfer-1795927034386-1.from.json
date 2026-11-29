@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795927034386-1",
+ "account": "deeppockets",
+ "partner": "abracadickra",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 159,
+ "claim": "6efe0cfa-789a-4e8d-a8b9-6a82dedf06b4",
+ "count": 0,
+ "ok": false,
+ "at": 1795927323168,
+ "detail": "trade claimed"
+}

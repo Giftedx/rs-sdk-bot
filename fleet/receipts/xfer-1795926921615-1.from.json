@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795926921615-1",
+ "account": "pocketpool",
+ "partner": "oreelse",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Diamond",
+ "requested": 1,
+ "claim": "67f87701-dd02-4270-ba48-1cfbbd783769",
+ "count": 0,
+ "ok": false,
+ "at": 1795927278844,
+ "detail": "trade claimed"
+}
