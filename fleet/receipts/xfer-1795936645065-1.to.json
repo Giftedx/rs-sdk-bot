@@ -1,0 +1,39 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795936645065-1",
+ "account": "shaftsinker",
+ "partner": "bigpackage",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrow",
+ "requested": 234,
+ "claim": "92ced713-c3c2-430e-811f-6bdbfc028824",
+ "count": 0,
+ "ok": false,
+ "at": 1795937272304,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Lobster",
+   "requested": 5,
+   "count": 0
+  },
+  {
+   "item": "Shortbow",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Iron arrow",
+   "requested": 115,
+   "count": 0
+  },
+  {
+   "item": "Dragon bones",
+   "requested": 6,
+   "count": 0
+  }
+ ]
+}
