@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795972592458,
+ "at": 1795972659432,
  "jobs": [
   {
    "account": "Balls",
@@ -65,6 +65,25 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "20",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "spitroaster",
