@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1795937369080-1",
+ "role": "to",
+ "account": "unsheathed",
+ "partner": "spitroaster",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1795937973514,
+ "detail": "Error: account plan writer waits for its existing owner"
+}

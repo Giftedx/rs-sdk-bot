@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795937889373-4",
+ "account": "oreelse",
+ "partner": "kiltlifter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nails",
+ "requested": 12,
+ "claim": "d514f051-9910-46ad-accd-46bc7ab2a9c1",
+ "count": 0,
+ "ok": false,
+ "at": 1795937974582,
+ "detail": "trade claimed"
+}

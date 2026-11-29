@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795937889373-2",
  "account": "masterbaiter",
  "partner": "mmsmk1232",
@@ -12,8 +12,8 @@
  "claim": "0559467c-71bd-4426-9e0d-4106c92ee937",
  "count": 0,
  "ok": false,
- "at": 1795937964503,
- "detail": "trade claimed",
+ "at": 1795937984737,
+ "detail": "Error: route to 3183, 3440: precondition bank stop at 2809,3441: withdraw outcome unknown 556:0/5",
  "lines": [
   {
    "item": "Rune scimitar",
@@ -50,5 +50,11 @@
    "requested": 32,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1795937964509-0000023652-0000000001",
+  "at": 1795937984684,
+  "sha256": "297223162e4145746f7e2670c567cdba33d9ce45b5f36262c38cf12f50d75243"
+ },
+ "screen": false
 }
