@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1795916731378-2",
  "account": "deeppockets",
  "partner": "ballbag",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "ea8cf502-c074-4c13-8f6b-35f12e2c6d75",
- "count": 0,
- "ok": false,
- "at": 1795916936010,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1795917041215,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1795916944099
+ },
+ "logout": {
+  "attemptId": "1795916936020-0000026096-0000000001",
+  "at": 1795917041203,
+  "sha256": "56a47a1f04c89d893e91e9d327aa048d00412aa56ea0b188b9f58e8876e88e65"
+ },
+ "screen": true
 }

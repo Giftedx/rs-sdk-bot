@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795916935709-1",
+ "account": "hocuspokeus",
+ "partner": "bigchopper",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ring of dueling(8)",
+ "requested": 9,
+ "claim": "0b9f6a9b-834a-487c-8909-0fe045bd69a7",
+ "count": 0,
+ "ok": false,
+ "at": 1795917268926,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Ring of recoil",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Cosmic rune",
+   "requested": 143,
+   "count": 0
+  }
+ ]
+}
