@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795920924994,
+ "at": 1795921011544,
  "jobs": [
   {
    "account": "Balls",
@@ -61,6 +61,42 @@
    "enabled": true,
    "repeat": false,
    "role": "army"
+  },
+  {
+   "account": "woodpecker",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
+  },
+  {
+   "account": "woodenstaff",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "auto"
   },
   {
    "account": "bigchopper",
@@ -158,7 +194,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "60"
+    "BATCH_UNITS": "62"
    },
    "enabled": true,
    "repeat": false,
@@ -191,19 +227,20 @@
    "role": "army"
   },
   {
-   "account": "fishandchips",
-   "script": "scripts/chain.ts",
+   "account": "wellhung",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1000 TARGET_COUNT=20 PRODUCT_TARGET=39 MAX_COOKED=20 SHARK_COUNT=20 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=39 MAX_MAKE=39 CAP=1500 STALL_TICKS=255 -- cooking food"
+    "sweep",
+    "fluffs"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:quest_board:fluffs",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "auto"
+   "goal": "goal:quest_board:fluffs",
+   "role": "helper"
   },
   {
    "account": "deeppockets",
@@ -222,6 +259,21 @@
    "role": "army"
   },
   {
+   "account": "fishandchips",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1620 TARGET_COUNT=162 PRODUCT_TARGET=181 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=181 MAX_MAKE=181 CAP=1848 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "auto"
+  },
+  {
    "account": "sporranbulge",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -229,7 +281,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:564",
-    "BATCH_UNITS": "1317",
+    "BATCH_UNITS": "1324",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -271,7 +323,6 @@
   "quickhandjob",
   "sausagefest",
   "sporrandip",
-  "woodpecker",
   "yewfirst"
  ],
  "builds": {
