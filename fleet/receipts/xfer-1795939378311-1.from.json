@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795939378311-1",
+ "account": "pocketpool",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nature rune",
+ "requested": 28,
+ "claim": "d1b36ac9-1de0-430c-adcc-86d96aaa123e",
+ "count": 0,
+ "ok": false,
+ "at": 1795939433521,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795939386314-1",
+ "account": "quickhandjob",
+ "partner": "nockitoff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Mithril pickaxe",
+ "requested": 1,
+ "claim": "76b3fd1a-1748-4745-b71b-1a2a6d6379a2",
+ "count": 0,
+ "ok": false,
+ "at": 1795939423689,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Logs",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 14,
+   "count": 0
+  }
+ ]
+}
