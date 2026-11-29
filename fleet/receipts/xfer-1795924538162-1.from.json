@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795924538162-1",
+ "account": "fingersmith",
+ "partner": "fishandchips",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "0917c7fe-3b40-4295-b378-7c76364fc320",
+ "count": 0,
+ "ok": false,
+ "at": 1795924857345,
+ "detail": "trade claimed"
+}
