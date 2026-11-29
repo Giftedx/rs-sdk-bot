@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { openBot, randomEventsOf } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -346,6 +347,12 @@ export async function runOwnedItem(
     };
     const openBank = async () => {
         await s.bot.dismissBlockingUI();
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 15, requireObservation: true });
+            if (!opened.ok || terminal()) throw Error('market bank open unproved');
+            capture();
+            return;
+        }
         const gen = bankObservation()?.generation ?? 0;
         if (!state()?.bank.isOpen
             && (!(await s.bot.openBank()).success
@@ -356,7 +363,21 @@ export async function runOwnedItem(
         capture();
     };
     const bankPack = async () => {
-        for (const id of new Set([995, ...preparationFood, ...s.sdk.getInventory().filter(isItem).map(i => i.id)])) {
+        const ids = [...new Set([995, ...preparationFood, ...s.sdk.getInventory().filter(isItem).map(i => i.id)])];
+        const nonCoins = ids.filter(id => id !== 995 && s.sdk.getInventory().some(i => i.id === id));
+        if (nonCoins.length > 1 && hasFastBankDirect(s)) {
+            const res = await depositBatchFast(s, nonCoins.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true });
+            if (!res.ok || nonCoins.some(id => s.sdk.getInventory().some(i => i.id === id))) throw Error('market bank credit mismatch');
+            capture();
+            const coinsItem = s.sdk.getInventory().find(i => i.id === 995);
+            if (coinsItem) {
+                const amount = held(995);
+                if (await depositObserved(s, coinsItem) !== amount) throw Error('market bank credit mismatch');
+                capture();
+            }
+            return;
+        }
+        for (const id of ids) {
             const item = s.sdk.getInventory().find(i => i.id === id);
             if (item) {
                 const amount = held(id);
@@ -399,7 +420,11 @@ export async function runOwnedItem(
             const live = state()?.bank.items.find(i => i.id === food.id);
             if (!live) throw Error('market health preparation food missing from open bank');
             const eaten = () => held(food.id) === n && hp() > beforeHp;
-            await s.bot.withdrawItem(live, 1, { asNote: false });
+            if (hasFastBankDirect(s)) {
+                await withdrawBatchFast(s, [{ id: food.id, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true, asNote: false });
+            } else {
+                await s.bot.withdrawItem(live, 1, { asNote: false });
+            }
             if (!await waitUntil(s, () => {
                 const bank = bankObservation();
                 return terminal() || ((held(food.id) === n + 1 || eaten()) && (bank?.generation ?? 0) > gen && count(bank?.items ?? [], i => i.id === food.id) === bankBefore - 1);
@@ -463,7 +488,11 @@ export async function runOwnedItem(
                     return held(995) === roundEscrow && (bank?.generation ?? 0) > gen && count(bank?.items ?? [], i => i.id === 995) === beforeBank - roundEscrow;
                 };
                 if (!coins) throw Error('owned order funding unobserved');
-                await s.bot.withdrawItem(coins, roundEscrow, { asNote: false }).catch(() => undefined);
+                if (hasFastBankDirect(s) && isInstantBankAmount(roundEscrow)) {
+                    await withdrawBatchFast(s, [{ id: 995, amount: roundEscrow }], fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true, asNote: false });
+                } else {
+                    await s.bot.withdrawItem(coins, roundEscrow, { asNote: false }).catch(() => undefined);
+                }
                 let okFunded = await waitUntil(s, funded, { timeoutTicks: 10 }) && funded();
                 if (!okFunded && !over() && state()?.bank.isOpen && held(995) === 0 && count(bankObservation()?.items ?? [], i => i.id === 995) === beforeBank) {
                     const retryCoins = s.sdk.findBankItem(/^coins$/i);

@@ -1,5 +1,6 @@
 // World walking, ferry fallbacks, bank/knight relocation, Edgeville walking, and Draynor staging.
 import type { Outcome } from '../../../core/src/act';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -94,17 +95,28 @@ export async function bankFare(s: Session, need: number, walk: (to: Tile, budget
     const there = await walk(bank, FERRY_LEG_PLAN_MS);
     if (!there.ok) return { ...there, ticks: s.tick() - start };
     const generation = s.bankObservation?.()?.generation ?? 0;
-    if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 20 })) {
+    const opened = hasFastBankDirect(s)
+        ? await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 20, requireObservation: true })
+        : { ok: (await s.bot.openBank()).success && await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 20 }) };
+    if (!opened.ok) {
         return done(false, `ferry fare: the bank at ${bank.x},${bank.z} did not open`);
     }
     const missing = need - held(), row = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
     const spare = missing > 0 ? fareSpare(s.sdk.getInventory()) : null, item = spare && s.sdk.getInventory().find(i => i.id === spare.id);
-    if (spare && (!item || !(await s.bot.depositItem(item, spare.all ? -1 : 1)).success || !await waitUntil(s, () => s.sdk.getInventory().length < PACK_SLOTS, { timeoutTicks: 10 }))) {
-        await s.bot.closeBank();
-        return done(false, `ferry fare: a full pack and the deposit of item ${spare.id} failed`);
+    if (spare) {
+        const depAmount = spare.all ? -1 : 1;
+        const depOk = item && (hasFastBankDirect(s)
+            ? (await depositBatchFast(s, [{ id: spare.id, amount: depAmount }], fastBankWaitUntil(s), { timeoutTicks: 10 })).ok
+            : (await s.bot.depositItem(item, depAmount)).success && await waitUntil(s, () => s.sdk.getInventory().length < PACK_SLOTS, { timeoutTicks: 10 }));
+        if (!depOk || s.sdk.getInventory().length >= PACK_SLOTS) {
+            await s.bot.closeBank();
+            return done(false, `ferry fare: a full pack and the deposit of item ${spare.id} failed`);
+        }
     }
     const took = missing <= 0
-        || !!row && row.count >= missing && (await s.bot.withdrawItem(row, missing, { asNote: false })).success && await waitUntil(s, () => held() >= need, { timeoutTicks: 20 });
+        || !!row && row.count >= missing && (hasFastBankDirect(s) && isInstantBankAmount(missing)
+            ? (await withdrawBatchFast(s, [{ id: COINS, amount: missing }], fastBankWaitUntil(s), { timeoutTicks: 20, asNote: false })).ok && held() >= need
+            : (await s.bot.withdrawItem(row, missing, { asNote: false })).success && await waitUntil(s, () => held() >= need, { timeoutTicks: 20 }));
     await s.bot.closeBank();
     return took ? done(true, '') : done(false, fareFault(need, missing, row?.count ?? 0));
 }

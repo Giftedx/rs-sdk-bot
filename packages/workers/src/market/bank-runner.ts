@@ -1,6 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { bankTravelTolerance, fittingBankBatch, planBankTripSchedule, validateBankRouteJob, type BankProfile, type BankRouteJob, type Tile } from '../../../core/src/bank-trip';
+import {
+    bankTravelTolerance,
+    depositBatchFast,
+    ensureBankOpen,
+    fastBankWaitUntil,
+    fittingBankBatch,
+    hasFastBankDirect,
+    isInstantBankAmount,
+    planBankTripSchedule,
+    validateBankRouteJob,
+    withdrawBatchFast,
+    type BankProfile,
+    type BankRouteJob,
+    type Tile,
+} from '../../../core/src/bank-trip';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -116,6 +130,11 @@ export async function runMarketBankProfile(
         if (s.sdk.getState()?.bank.isOpen && s.bankObservation?.()) return;
         await s.sdk.sendCloseModal();
         await waitUntil(s, () => !s.sdk.getState()?.interface.isOpen && !s.sdk.getState()?.dialog.isOpen, { timeoutTicks: 8 });
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s, { waitUntilFn: fastBankWaitUntil(s), timeoutTicks: 12, requireObservation: true });
+            if (!opened.ok) throw Error('bank job fresh bank unavailable');
+            return;
+        }
         const g = s.bankObservation?.()?.generation ?? -1;
         const result = await s.bot.openBank();
         if (!result.success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > g, { timeoutTicks: 12 })) {
@@ -125,7 +144,17 @@ export async function runMarketBankProfile(
 
     const secure = async (credit: boolean) => {
         await open();
-        for (const id of related) {
+        const presentIds = [...related].filter(id => inv().some(i => i.id === id));
+        if (presentIds.length > 1 && hasFastBankDirect(s) && !presentIds.includes(995)) {
+            const beforeById = new Map(presentIds.map(id => [id, count(id)]));
+            const bankBeforeById = new Map(presentIds.map(id => [id, bankCount(id)]));
+            const res = await depositBatchFast(s, presentIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true });
+            if (res.ok && presentIds.every(id => count(id) === 0 && bankCount(id) === bankBeforeById.get(id)! + beforeById.get(id)!)) {
+                if (credit) for (const id of presentIds) if (p.outputs.includes(id)) banked[id] = (banked[id] ?? 0) + (res.deposited[id] ?? 0);
+                return;
+            }
+        }
+        for (const id of presentIds) {
             const item = inv().find(i => i.id === id);
             if (item) {
                 const n = await depositObserved(s, item);
@@ -185,8 +214,29 @@ export async function runMarketBankProfile(
             const withdrawals = new Map<number, number>();
             for (const id of new Set(p.tools)) withdrawals.set(id, count(id) ? 0 : 1);
             for (const [id, n] of Object.entries(p.inputs)) withdrawals.set(Number(id), (withdrawals.get(Number(id)) ?? 0) + n * amount);
+            const instantBatch: { id: number; amount: number; before: number; stored: number }[] = [];
+            const customWithdraws: [number, number][] = [];
             for (const [id, n] of withdrawals) {
                 if (!n) continue;
+                if (stop()) throw Error('bank job stopped before withdrawal');
+                const row = s.sdk.getState()?.bank.items.find(i => i.id === id);
+                if (!row || bankCount(id) - n < (Object.hasOwn(p.inputs, id) ? (j.reserve ?? 0) : 0)) throw Error('bank job stock short ' + id);
+                if (hasFastBankDirect(s) && isInstantBankAmount(n)) {
+                    instantBatch.push({ id, amount: n, before: count(id), stored: bankCount(id) });
+                } else {
+                    customWithdraws.push([id, n]);
+                }
+            }
+            if (instantBatch.length) {
+                const res = await withdrawBatchFast(s as any, instantBatch.map(w => ({ id: w.id, amount: w.amount })), fastBankWaitUntil(s as any), { timeoutTicks: 10, requireObservation: true, asNote: false });
+                if (!res.ok) throw Error('bank job withdrawal does not reconcile ' + (res.missing ?? instantBatch.map(w => w.id).join(',')));
+                for (const w of instantBatch) {
+                    if (count(w.id) !== w.before + w.amount || bankCount(w.id) !== w.stored - w.amount) {
+                        throw Error('bank job withdrawal does not reconcile ' + w.id);
+                    }
+                }
+            }
+            for (const [id, n] of customWithdraws) {
                 if (stop()) throw Error('bank job stopped before withdrawal');
                 const row = s.sdk.getState()?.bank.items.find(i => i.id === id);
                 if (!row || bankCount(id) - n < (Object.hasOwn(p.inputs, id) ? (j.reserve ?? 0) : 0)) throw Error('bank job stock short ' + id);

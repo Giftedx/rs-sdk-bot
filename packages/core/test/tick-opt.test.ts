@@ -763,3 +763,107 @@ test('startQuestSustain honors comboAt during eat_delay instead of burning karam
     expect(sent).toEqual([0, 1]);
     eater.stop();
 });
+
+test('withdrawBatchFast syncs sticky noteMode=true to unnoted before batching', async () => {
+    let tick = 0;
+    let noteMode = true;
+    const bankItems = [{ slot: 0, id: 385, count: 10 }];
+    const inv: { slot: number; id: number; count: number }[] = [];
+    const actions: any[] = [];
+    const listeners = new Set<() => void>();
+    const s = {
+        tick: () => tick,
+        sdk: { getState: () => ({ bank: { isOpen: true, noteMode, items: bankItems }, inventory: inv }) },
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => {
+            actions.push(a);
+            if (a.type === 'clickComponent' && a.componentId === 5387) noteMode = false;
+            else if (a.type === 'bankWithdraw') {
+                const row = bankItems.find(b => b.slot === a.slot)!;
+                const amt = Math.min(a.amount, row.count);
+                row.count -= amt;
+                inv.push({ slot: inv.length, id: row.id, count: amt });
+            }
+            return { success: true };
+        },
+    };
+    const waitUntilFn = (pred: () => boolean, limit: number) => new Promise<boolean>(resolve => {
+        if (pred()) return resolve(true);
+        let seen = 0;
+        const off = s.onTick(() => {
+            seen++;
+            if (pred()) { off(); resolve(true); }
+            else if (seen >= limit) { off(); resolve(false); }
+        });
+    });
+    const work = withdrawBatchFast(s, [{ id: 385, amount: 5 }], waitUntilFn);
+    for (let i = 0; i < 6; i++) {
+        await Promise.resolve();
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }
+    const res = await work;
+    expect(res.ok).toBe(true);
+    expect(actions[0]).toEqual({ type: 'clickComponent', componentId: 5387, reason: 'SDK' });
+    expect(actions[1]).toEqual({ type: 'bankWithdraw', slot: 0, amount: 5, reason: 'SDK' });
+    expect(noteMode).toBe(false);
+});
+
+test('takeItems batches instant {1,5,10} route items in 1 tick and falls back for custom coin amounts', async () => {
+    let tick = 0, generation = 1, open = true;
+    const bankItems = [
+        { slot: 0, id: 995, count: 1000 },
+        { slot: 1, id: 563, count: 10 }, // lawrune
+        { slot: 2, id: 556, count: 20 }, // airrune
+        { slot: 3, id: 554, count: 30 }, // firerune
+    ];
+    const inv: { id: number; count: number }[] = [];
+    const directCalls: any[] = [];
+    const botWithdraws: number[] = [];
+    const listeners = new Set<() => void>();
+    const inbox: any[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => (open ? { generation, items: bankItems.map(i => ({ id: i.id, count: i.count })) } : null),
+        sdk: { getState: () => ({ inventory: inv.map(i => ({ ...i })), bank: { isOpen: open, items: bankItems } }) },
+        direct: async (a: any) => { directCalls.push(a); inbox.push(a); return { success: true }; },
+        bot: {
+            openBank: async () => { open = true; generation++; return { success: true }; },
+            withdrawItem: async (row: any, n: number) => {
+                botWithdraws.push(n);
+                row.count -= n;
+                inv.push({ id: row.id, count: n });
+                generation++;
+                return { success: true };
+            },
+            closeBank: async () => { open = false; },
+        },
+    };
+    const waitTicks = async (n: number) => {
+        for (let k = 0; k < n; k++) {
+            tick++;
+            for (const a of inbox.splice(0, BANK_BATCH_MAX)) {
+                if (a.type === 'bankWithdraw') {
+                    const row = bankItems.find(b => b.slot === a.slot)!;
+                    row.count -= a.amount;
+                    inv.push({ id: row.id, count: a.amount });
+                    generation++;
+                }
+            }
+            for (const cb of [...listeners]) cb();
+        }
+    };
+    const r = await takeItems(s, 250, { lawrune: 1, airrune: 5, firerune: 10 }, waitTicks, { keepOpen: true });
+    expect(r.ok).toBe(true);
+    // 3 instant items batched in 1 tick via s.direct; custom 250 coins fell back safely to bot.withdrawItem.
+    expect(directCalls.map(c => c.amount)).toEqual([1, 5, 10]);
+    expect(botWithdraws).toEqual([250]);
+    expect(tick).toBe(1);
+    expect(inv).toEqual([
+        { id: 563, count: 1 },
+        { id: 556, count: 5 },
+        { id: 554, count: 10 },
+        { id: 995, count: 250 },
+    ]);
+});
