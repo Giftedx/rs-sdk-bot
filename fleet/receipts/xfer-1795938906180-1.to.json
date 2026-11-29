@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795938906180-1",
  "account": "quickhandjob",
  "partner": "wandwaver",
@@ -12,8 +12,8 @@
  "claim": "04c2a976-670a-46cc-8d68-7be790e5e83e",
  "count": 0,
  "ok": false,
- "at": 1795939013009,
- "detail": "trade claimed",
+ "at": 1795939093416,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Law rune",
@@ -35,5 +35,11 @@
    "requested": 244,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1795939013016-0000005700-0000000001",
+  "at": 1795939093407,
+  "sha256": "6002e67cbb69e30f2ccd89ca2c40d50ee85c9911361f034e31d26959c1135800"
+ },
+ "screen": false
 }

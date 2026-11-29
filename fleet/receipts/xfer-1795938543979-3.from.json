@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795938543979-3",
+ "account": "meatntwoveg",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon bones",
+ "requested": 48,
+ "claim": "f45f850f-b39a-4b96-8826-c0c57a29b4f1",
+ "count": 0,
+ "ok": false,
+ "at": 1795939094286,
+ "detail": "trade claimed"
+}
