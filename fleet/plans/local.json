@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795950818203,
+ "at": 1795950897853,
  "jobs": [
   {
    "account": "Balls",
@@ -58,6 +58,22 @@
    "repeat": false,
    "goal": "goal:supply_chain:2481",
    "role": "army"
+  },
+  {
+   "account": "bonetopick",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "barcrawl"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:barcrawl",
+   "role": "auto"
   },
   {
    "account": "quickhandjob",
@@ -138,22 +154,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
-  },
-  {
-   "account": "bonetopick",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "barcrawl"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
    "role": "auto"
   }
  ],
