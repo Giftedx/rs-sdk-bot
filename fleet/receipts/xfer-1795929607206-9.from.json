@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795929607206-9",
+ "account": "kiltlifter",
+ "partner": "swordswallow",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "b6da480f-0108-42be-9727-78f11bdd2b49",
+ "count": 0,
+ "ok": false,
+ "at": 1795930060667,
+ "detail": "trade claimed"
+}
