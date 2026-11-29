@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795926056588,
+ "at": 1795926079511,
  "jobs": [
   {
    "account": "Balls",
@@ -168,7 +168,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "165",
+    "BATCH_UNITS": "164",
     "BANK_PACK": "1"
    },
    "enabled": true,

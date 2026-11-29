@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795925593667-1",
+ "account": "wandwaver",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 2,
+ "claim": "5cb99f8b-cf94-41f9-b29d-b4908aa54ce8",
+ "count": 0,
+ "ok": false,
+ "at": 1795926070403,
+ "detail": "trade claimed"
+}
