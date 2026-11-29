@@ -108,6 +108,11 @@ export type WorkerPoolOptions = {
     onBusyErrors?: (count: number) => void;
 };
 
+const defaultRssBytes = (): number => {
+    const m = process.memoryUsage();
+    return Math.max(m.rss, m.heapUsed);
+};
+
 // The pool: steady-state load stays on slot 0. Live ('normal') requests always preempt background ('low', e.g.
 // route-prewarm) requests: low-priority work runs only on slot 0 when no live work is active or queued and never opens
 // an overflow worker. If slot 0 is busy with a low-priority search when a live request arrives, an available overflow
@@ -125,7 +130,7 @@ export function workerPool(
     const recycleMinRequests = Math.max(0, Math.floor(opts.recycleMinRequests ?? 0));
     const recycleCooldownMs = Math.max(0, opts.recycleCooldownMs ?? 0);
     const now = opts.now ?? Date.now;
-    const readRss = opts.rssBytes ?? (() => process.memoryUsage().rss);
+    const readRss = opts.rssBytes ?? defaultRssBytes;
     const getSharedAreas = opts.sharedAreas;
     const slots: (Slot | null)[] = Array.from({ length: size }, () => null);
     const normalQueue: QueuedRequest[] = [];
@@ -443,7 +448,7 @@ export function serveRoutes(opts: {
         planLatencyMs: latencyStats(planLatencies),
         queryLatencyMs: latencyStats(queryLatencies),
         sqliteBusyErrors: workerSqliteBusyErrors + legCacheStats().busyErrors,
-        rssMb: Math.round((opts.rssBytes ?? (() => process.memoryUsage().rss))() / (1024 * 1024)),
+        rssMb: Math.round((opts.rssBytes ?? defaultRssBytes)() / (1024 * 1024)),
     });
     const server = Bun.serve({
         hostname: '127.0.0.1',

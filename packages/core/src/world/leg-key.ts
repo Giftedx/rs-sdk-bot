@@ -125,6 +125,9 @@ export const NO_CHANGES = changeBuilder().build();
 
 // The changes of all tables inside the chunks that the tile box (inclusive) touches on one level, as text.
 export function boxKey(tables: readonly ChangeTable[], level: number, x0: number, z0: number, x1: number, z1: number): string {
+    let hasLevel = false;
+    for (let t = 0; t < tables.length; t++) if (tables[t]!.levels[level]) { hasLevel = true; break; }
+    if (!hasLevel) return '0.0';
     let a = 0, b = 0;
     for (let t = 0; t < tables.length; t++) {
         const l = tables[t]!.levels[level];
@@ -147,6 +150,9 @@ type Tile = { x: number; z: number; level: number };
 // are one run; `runs` holds the first and last chunk column of each row (rows cz0.., an empty row as 1, 0).
 let runs = new Int32Array(256);
 export function legKey(tables: readonly ChangeTable[], from: Tile, to: Tile, len: number, span: number): string {
+    let hasLevel = false;
+    for (let t = 0; t < tables.length; t++) if (tables[t]!.levels[from.level]) { hasLevel = true; break; }
+    if (!hasLevel) return '0.0';
     const c = len + span + PATH_MARGIN;
     const gx0 = to.x - 1, gx1 = to.x + span, gz0 = to.z - 1, gz1 = to.z + span;
     const cx0 = (from.x - c) >> CHUNK_SHIFT, cx1 = (from.x + c) >> CHUNK_SHIFT, cz0 = (from.z - c) >> CHUNK_SHIFT, cz1 = (from.z + c) >> CHUNK_SHIFT;
@@ -188,13 +194,13 @@ export function windowKey(tables: readonly ChangeTable[], from: Tile): string {
 }
 
 // The saved exact lengths of one leg: the newest two, packed in one number.
-const HINT = 2 ** 26;
+export const HINT_MOD = 2 ** 26;
 export const hintLengths = (hint: number): number[] => {
-    const newest = hint % HINT, older = Math.floor(hint / HINT) - 1;
+    const newest = hint % HINT_MOD, older = Math.floor(hint / HINT_MOD) - 1;
     return older >= 0 && older !== newest ? [newest, older] : [newest];
 };
 export const withHint = (hint: number | null | undefined, len: number): number => {
     if (typeof hint !== 'number') return len;
-    const newest = hint % HINT;
-    return newest === len ? hint : len + (newest + 1) * HINT;
+    const newest = hint % HINT_MOD;
+    return newest === len ? hint : len + (newest + 1) * HINT_MOD;
 };

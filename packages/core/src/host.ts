@@ -940,6 +940,7 @@ async function runInstance(inst: Instance): Promise<{ code: number; result: stri
     inst.sessions.length = 0;
     inst.openings.clear();
     inst.argv.length = 0;
+    inst.env = {};
     return { code, result: inst.result };
 }
 

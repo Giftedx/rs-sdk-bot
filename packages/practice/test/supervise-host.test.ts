@@ -517,3 +517,66 @@ test('runHostPool awaits async release checks without blocking and triggers non-
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('runHostPool triggers GC hints when heapBytes exceeds softRssBytes even with trimmed working-set rssBytes', async () => {
+    const { mkdirSync, mkdtempSync, rmSync } = await import('node:fs');
+    const { join, resolve } = await import('node:path');
+    const { runHostPool, writePoolCommand } = await import('../src/supervise-host');
+
+    const prac = resolve(import.meta.dir, '..', '..', '..', '.practice');
+    mkdirSync(prac, { recursive: true });
+    const root = mkdtempSync(join(prac, 'host-pool-heap-gc-'));
+    const logDir = join(root, 'logs');
+    const logs: string[] = [];
+    let fakeNow = 100_000;
+    let fakeHeap = 120 * 1024 * 1024;
+    let gcHints = 0;
+
+    try {
+        const poolPromise = runHostPool(
+            { poolId: 'p-heap-gc', maxBots: 4, maxLaunches: 8, idleExitMs: 5000, source: 'rev-1', startStaggerMs: 0 },
+            {
+                root,
+                pollMs: 15,
+                stallMs: 0,
+                softRssBytes: 400 * 1024 * 1024,
+                gcCheckMs: 1_000,
+                gcCooldownMs: 10_000,
+                now: () => fakeNow,
+                rssBytes: () => 150 * 1024 * 1024,
+                heapBytes: () => fakeHeap,
+                gcHint: () => { gcHints++; },
+                pause: async () => {},
+                leaseAllows: () => true,
+                stopped: () => false,
+                drainStopped: () => false,
+                drained: () => [],
+                swarmStopped: () => false,
+                log: l => logs.push(l),
+                runBot: async (bot, opts) => {
+                    await Bun.sleep(25);
+                    fakeHeap = 430 * 1024 * 1024;
+                    fakeNow += 2_000;
+                    await Bun.sleep(30);
+                    opts.out?.(`RESULT ok bot=${bot.name}`);
+                    return { name: bot.name, ok: true, code: 0, result: `RESULT ok bot=${bot.name}`, stalled: false };
+                },
+            },
+        );
+
+        writePoolCommand(root, 'p-heap-gc', {
+            op: 'start', id: 's1', bot: 'alpha', script: 'scripts/noop.ts', args: [], maxRestarts: 1,
+            env: {}, logPath: join(logDir, 'alpha.log'),
+        });
+        writePoolCommand(root, 'p-heap-gc', { op: 'drain', id: 'd-heap-gc' });
+
+        const summary = await poolPromise;
+        expect(summary.ends.alpha).toBe('done after 1 runs');
+        const hintLogs = logs.filter(l => l.startsWith('HOST-POOL gc-hint '));
+        expect(hintLogs.length).toBe(1);
+        expect(hintLogs[0]).toContain('heapMb=430');
+        expect(gcHints).toBeGreaterThanOrEqual(1);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

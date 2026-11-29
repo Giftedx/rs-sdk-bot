@@ -174,10 +174,12 @@ test('overflow workers terminate after overflowIdleMs while slot 0 stays warm, a
     } finally { pool.stop(); }
 });
 
-test('routeServiceEnv keeps DFG JIT enabled and clears low bot RAM cap inherited from caller env', () => {
-    const env = routeServiceEnv({ BUN_JSC_useDFGJIT: '0', BUN_JSC_forceRAMSize: '268435456', PATH: 'x' });
+test('routeServiceEnv keeps DFG JIT enabled and clears low bot RAM cap and host pool flags inherited from caller env', () => {
+    const env = routeServiceEnv({ BUN_JSC_useDFGJIT: '0', BUN_JSC_forceRAMSize: '268435456', RS_HOST_POOL: '1', HOST_POOL: '1', PATH: 'x' });
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
     expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
+    expect(env.RS_HOST_POOL).toBeUndefined();
+    expect(env.HOST_POOL).toBeUndefined();
     expect(env.BUN_JSC_numberOfWasmCompilerThreads).toBe('1');
     expect(env.BUN_JSC_numberOfGCMarkers).toBe('1');
 });

@@ -150,3 +150,22 @@ test('legCache configures PRAGMA busy_timeout=5000 by default and counts/logs SQ
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('legCache readMemo holds working sets above 4096 keys in memory without SQLite thrash', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-leg-memo-')), file = join(dir, 'legs.sqlite');
+    const writer = legCache(file, 'source');
+    let reader: ReturnType<typeof legCache> | undefined;
+    try {
+        for (let i = 0; i < 10_000; i++) writer.set(`k:${i}`, i);
+        writer.save();
+        reader = legCache(file, 'source');
+        for (let i = 0; i < 10_000; i++) expect(reader.get(`k:${i}`)).toBe(i);
+        const rawDb = new Database(file);
+        try { rawDb.exec('DELETE FROM legs'); } finally { rawDb.close(); }
+        for (let i = 0; i < 10_000; i++) expect(reader.get(`k:${i}`)).toBe(i);
+    } finally {
+        writer.close();
+        reader?.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
