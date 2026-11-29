@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795935692935-1",
+ "account": "sporranbulge",
+ "partner": "spitroaster",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 12,
+ "claim": "0d0b8a40-bdef-4bb2-a3f8-243e7af6bf8f",
+ "count": 0,
+ "ok": false,
+ "at": 1795936045874,
+ "detail": "trade claimed"
+}

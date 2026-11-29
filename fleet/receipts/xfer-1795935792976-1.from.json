@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795935792976-1",
+ "account": "pocketpool",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Chisel",
+ "requested": 1,
+ "claim": "6d2019a1-245e-4b8c-99c1-02db547a0836",
+ "count": 0,
+ "ok": false,
+ "at": 1795935936576,
+ "detail": "trade claimed"
+}
