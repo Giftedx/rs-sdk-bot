@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795949706898-1",
+ "account": "deeppockets",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "4d6e4a1a-af35-4fed-90f3-683da6393333",
+ "count": 0,
+ "ok": false,
+ "at": 1795949736454,
+ "detail": "trade claimed"
+}
