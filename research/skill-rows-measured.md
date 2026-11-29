@@ -4,7 +4,7 @@ This file records practice measurements for three planner rows in `packages/plan
 All three rows are MEASURED.
 
 All runs were on the local practice server (150 ms tick). Each run used a fresh preset account, made with
-`RANDOM_EVENTS=0 bun scripts/measure/floor-run.ts <script> <preset> 1 ...`, and each run was deleted after it
+`RANDOM_EVENTS=0 bun tools/measure/floor-run.ts <script> <preset> 1 ...`, and each run was deleted after it
 finished. A preset run is not a fresh-account run and not a live run. Paths that start with `skill_` are under
 `vendor/rs-sdk/server/content/scripts/`. Paths that start with `engine/` are under `vendor/rs-sdk/server/engine/src/`.
 
@@ -25,7 +25,7 @@ this server (`research/gathering-tricks.md`), so the fish row has no flinch floo
 
 ## Magic: teleport ladder
 
-Script: `scripts/measure/floor-teleport.ts`. Presets: `floor_tele1` (Magic 1, Lumbridge chicken pen) and
+Script: `tools/measure/floor-teleport.ts`. Presets: `floor_tele1` (Magic 1, Lumbridge chicken pen) and
 `floor_tele25` (Magic 25, Lumbridge). Both presets have a staff of air worn and rune stacks in the pack.
 
 Mechanism (CODE-READ): `skill_magic/scripts/spells/teleport.rs2:9-48` does nothing unless `p_finduid` succeeds,
@@ -51,7 +51,7 @@ The superheat route still wins the Magic + Smithing comparison, so `magic-telepo
 
 ## Woodcutting: delayed-click 3-tick
 
-Script: `scripts/measure/floor-woodcut.ts`. Presets: `floor_wc1` (level 1, east of Draynor) and `floor_wc85` (85,
+Script: `tools/measure/floor-woodcut.ts`. Presets: `floor_wc1` (level 1, east of Draynor) and `floor_wc85` (85,
 Draynor willows). Each preset has a rune axe, a knife and 15 logs, and Attack, Strength, Defence and Hitpoints at 70.
 
 Method changes, with code evidence:
@@ -88,7 +88,7 @@ checked here.
 
 ## Fishing: fly 3-tick from the Sea Slug level
 
-Script: `scripts/measure/floor-fish.ts` (modes `fly`, `cage`, `harpoon`). Preset: `floor_fish_fly74` (Fishing 74,
+Script: `tools/measure/floor-fish.ts` (modes `fly`, `cage`, `harpoon`). Preset: `floor_fish_fly74` (Fishing 74,
 the level after the Sea Slug XP of 179,375; Lumbridge river; fly rod, 2,000 feathers, knife, 10 logs; combat 70).
 
 Mechanism: in tick T, send 4 inputs in this order: drop one fish, knife on log, Make 1, Lure. The engine takes 5

@@ -74,7 +74,7 @@ export function smeltEntryRoute(p:{worldX:number;worldZ:number;level:number}) {
 }
 
 // Anvil staging: Varrock West bank and the smithy anvils (m49_53.jm2 loc 2783 at 3188,3421/3424/3426),
-// the pair scripts/measure/floor-smithing.ts uses. Al Kharid has no anvil. From Al Kharid the route reverses
+// the pair tools/measure/floor-smithing.ts uses. Al Kharid has no anvil. From Al Kharid the route reverses
 // the toll corridor: the east-side guard (borderguard2, npc 926) passes the player to 3267,3227.
 export const SMITH_BANK={x:3185,z:3436},SMITH_ANVIL={x:3189,z:3422};
 export function smithStageRoute(p:{worldX:number;worldZ:number;level:number}) {

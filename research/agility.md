@@ -38,7 +38,7 @@ The Overall #1 is stunbaron at 35,916. The no-Wilderness row does not model the 
 ## Wilderness V2 (MEASURED practice)
 
 Script: `scripts/measure/agility-laps.ts`. `AGI_V1=1` runs the first version ("before"); the default is V2 ("after").
-Runner: `RANDOM_EVENTS=0 bun scripts/measure/floor-run.ts scripts/measure/agility-laps.ts agility_wilderness_<L> 10 wilderness 20 2600`.
+Runner: `RANDOM_EVENTS=0 bun tools/measure/floor-run.ts scripts/measure/agility-laps.ts agility_wilderness_<L> 10 wilderness 20 2600`.
 Each run is a new account, 20 laps. The level climbs in the run (52 to 82, 60 to 83, 76 to 88), so the band rates
 below split the XP and ticks by the current level at the start of each obstacle.
 
@@ -150,7 +150,7 @@ The 10 new accounts were deleted (bot folders by `floor-run.ts`, server saves by
 - Script: `scripts/measure/agility-laps.ts`. The bot sends the next obstacle click on the tick it sees the
   obstacle XP, and sends it again after 2 still ticks. It climbs out of the pit after a fall and eats below
   half HP.
-- Runner: `bun scripts/measure/floor-run.ts scripts/measure/agility-laps.ts agility_<course>_<level> 3 <course> 10 800`,
+- Runner: `bun tools/measure/floor-run.ts scripts/measure/agility-laps.ts agility_<course>_<level> 3 <course> 10 800`,
   with `RANDOM_EVENTS=0`. Each run is 10 laps or 800 ticks, whichever comes first.
 - Presets: `agility_<course>_<level>` in `packages/practice/src/presets.ts` (Hitpoints 70, Defence 70, food).
 - `xpPerTick` is all XP divided by all ticks of the run. `lapXpPerTick` counts only full laps.
