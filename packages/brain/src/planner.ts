@@ -1601,19 +1601,26 @@ function planAccountCore(
     // one that uses an input of the work activity.
     const chooseSkillUnlock = (
         skill: string,
+        targetLevel: number,
         needXp: number,
         work: ActivityDefinition,
         acquireRoom: number,
         committed: number,
     ): SkillUnlockChoice | null => {
+        const skLower = skill.toLowerCase();
         const workInputs = new Set((work.inputs ?? []).map((io) => io.itemId));
-        const key = `${skill.toLowerCase()}:${Math.ceil(needXp)}:${acquireRoom}:${committed}:${[...workInputs].sort((a, b) => a - b).join(',')}`;
+        const key = `${skLower}:${targetLevel}:${Math.ceil(needXp)}:${acquireRoom}:${committed}:${[...workInputs].sort((a, b) => a - b).join(',')}`;
         const hit = skillUnlockChoiceCache.get(key);
         if (hit !== undefined) return hit;
         let choice: SkillUnlockChoice | null = null;
         const candidates = skillUnlockCandidates(skill);
         for (const pass of ['stock', 'buy'] as const) {
             for (const { activity: a, rate: r } of candidates) {
+                const maxCfg = a.config?.maxSkillLevel as Record<string, unknown> | undefined;
+                if (maxCfg && typeof maxCfg === 'object') {
+                    const capEntry = Object.entries(maxCfg).find(([k]) => k.toLowerCase() === skLower);
+                    if (typeof capEntry?.[1] === 'number' && capEntry[1] < targetLevel) continue;
+                }
                 const inputs = (a.inputs ?? []).filter((io) => io.countPerUnit > 0);
                 const isDynamicHerblore = a.config?.skill === 'herblore' && a.config?.method === 'potions';
                 let units: number | undefined;
@@ -2053,7 +2060,7 @@ function planAccountCore(
                         const needXp = Math.max(1, xpForLevel(blocker.required) - (curXp + bonusXp));
                         // One step stays for the unlock and one for the work.
                         const acquireRoom = MAX_ACCOUNT_PLAN_STEPS - 2 - prepSteps.length;
-                        const choice = chooseSkillUnlock(blocker.skill, needXp, activity, acquireRoom, committedCoins);
+                        const choice = chooseSkillUnlock(blocker.skill, blocker.required, needXp, activity, acquireRoom, committedCoins);
                         if (!choice) {
                             noteBlocker(skillUnlockCandidates(blocker.skill).length > 0
                                 ? `unlock_inputs_unavailable:${blocker.skill}`

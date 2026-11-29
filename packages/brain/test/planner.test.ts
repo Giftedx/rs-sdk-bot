@@ -1855,3 +1855,43 @@ test('a coin demand never sends PvP work: the Wilderness gold is a model guess t
     const plan = planAccount(acct, { world, activities: pvp, demands: [coinFund] });
     expect(plan.steps.filter((s) => s.stepKind === 'work' && s.activityId.startsWith('pvp:'))).toEqual([]);
 });
+
+test('chooseSkillUnlock skips level-capped trainers like fresh45 when unlocking higher skill requirements', () => {
+    const catalog = createActivityCatalog();
+    const freshWc = makeAcct({
+        name: 'WoodLearner',
+        pos: { x: 3092, z: 3243, level: 0 },
+        skills: {
+            Attack: { level: 20, xp: xpForLevel(20) },
+            Hitpoints: { level: 20, xp: xpForLevel(20) },
+            Woodcutting: { level: 1, xp: 0 },
+        },
+        bank: { items: { 995: 5000, 1351: 1, 1359: 1 }, observedAt: NOW - 10_000, trusted: true },
+    });
+    const yewAct = catalog.require('gather:woodcutting-yews');
+    const fresh45 = catalog.require('gather:woodcutting-fresh45');
+    const normalAct = catalog.require('gather:woodcutting-normal');
+    const demand: GoalDemand = {
+        id: 'campaign:lightmylog:item:1515',
+        goalKind: 'main_supply',
+        valueScore: 500,
+        target: { kind: 'item', itemId: 1515, itemName: 'Yew logs', count: 28 },
+        fulfilled: 0,
+        remaining: 28,
+        priorityWeight: 1,
+        active: true,
+    };
+    const plan = planAccount(freshWc, {
+        world: { schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: { WoodLearner: freshWc } },
+        activities: [fresh45, normalAct, yewAct],
+        demands: [demand],
+    });
+    expect(plan.steps[0]).toMatchObject({
+        stepKind: 'unlock',
+        unlockKind: 'skill',
+        activityId: 'gather:woodcutting-normal',
+        skill: 'Woodcutting',
+        targetLevel: 60,
+    });
+    expect(plan.steps.some((s) => 'activityId' in s && s.activityId === 'gather:woodcutting-fresh45')).toBe(false);
+});

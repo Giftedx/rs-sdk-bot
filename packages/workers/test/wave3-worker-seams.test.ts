@@ -358,6 +358,26 @@ describe('Banked karambwanji/karambwan fishing & multiobj2 karambwan cooking', (
             expect(bank.find(i => i.id === 3150)?.count).toBe(3);
             expect(visited).toContain('2801,3009');
 
+            // Fare coins added during outbound travel shrink freeSpace() at the spot without crashing capacity.
+            const netRow = bank.find(i => i.id === 303);
+            if (netRow) netRow.count = 1;
+            inv.length = 0;
+            (player as any).animId = -1;
+            const walkWithFare = async (sess: any, to: { x: number; z: number; level: number }) => {
+                if (to.x === 2801 && to.z === 3009 && !inv.some(i => i.id === 995)) {
+                    inv.push({ id: 995, name: 'Coins', count: 240, slot: inv.length });
+                }
+                return walkDep(sess, to);
+            };
+            const resFare = await runFishingSession(
+                s,
+                normalizeGatherConfig({ skill: 'fishing', method: 'staged', env: { METHOD: 'karambwanji', BANKED: '1', AMOUNT: '30', CAP: '400' }, deps: { walkTargetPersist: walkWithFare } }),
+                () => false,
+            );
+            expect(resFare.resultLine).toMatch(/ok=true/);
+            expect(resFare.ok).toBe(true);
+            expect(resFare.delta?.items).toEqual({ 3150: 30 });
+
             // Deposit small fishing net so karambwan trip starts clean from bank.
             inv.length = 0;
             const res2 = await runFishingSession(

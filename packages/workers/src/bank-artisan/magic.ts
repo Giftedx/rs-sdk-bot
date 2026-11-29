@@ -272,10 +272,14 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
             }
         }
         if (effect !== 'cast') throw Error('item spell effect ' + effect);
+        const effectTick = s.tick();
         casts++;
-        console.log('ITEM_MAGIC_CAST ' + JSON.stringify({ cast: casts, tick: s.tick(), mode: recipe.name, inputs: costs, product: recipe.product, output: recipe.output }));
-        const gap = Number(process.env.ITEM_MAGIC_GAP ?? spellDelay(recipe.name));
-        const remainingDelay = Math.max(0, gap - Math.max(0, s.tick() - castTick));
+        console.log('ITEM_MAGIC_CAST ' + JSON.stringify({ cast: casts, tick: effectTick, mode: recipe.name, inputs: costs, product: recipe.product, output: recipe.output }));
+        // Server p_delay(d) clears in processPlayers after processClientsIn at effectTick + 1 + d.
+        const gapEnv = process.env.ITEM_MAGIC_GAP;
+        const remainingDelay = gapEnv !== undefined
+            ? Math.max(0, Number(gapEnv) - Math.max(0, s.tick() - castTick))
+            : Math.max(0, spellDelay(recipe.name) + 1 - Math.max(0, s.tick() - effectTick));
         if (remainingDelay > 0 && casts < o.count && !over()) {
             await waitTicks(s, Math.min(remainingDelay, Math.max(1, o.cap - (s.tick() - start))));
         }
