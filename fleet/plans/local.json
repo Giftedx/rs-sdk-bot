@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795949789218,
+ "at": 1795949864693,
  "jobs": [
   {
    "account": "Balls",
@@ -43,6 +43,25 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
+  },
+  {
+   "account": "deeppockets",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "90",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "pocketrocket",
@@ -124,23 +143,25 @@
    "role": "army"
   },
   {
-   "account": "deeppockets",
-   "script": "scripts/aio-fighter.ts",
+   "account": "spitroaster",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "druid"
+    "magic",
+    "alch-train",
+    "90",
+    "3000"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "48",
-    "BANK_PACK": "1"
+    "TRAIN_SKILL": "Magic",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:spitroaster",
+    "BATCH_UNITS": "229",
+    "STALL_TICKS": "280"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:563",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
+   "goal": "goal:pk_army:spitroaster",
+   "role": "auto"
   }
  ],
  "army": [

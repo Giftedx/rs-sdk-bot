@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795949786938-1",
+ "account": "tacklebox",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "75743c02-c497-44c5-b1c3-a3f01b452f7d",
+ "count": 0,
+ "ok": false,
+ "at": 1795949831958,
+ "detail": "trade claimed"
+}
