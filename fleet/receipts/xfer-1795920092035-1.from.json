@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795920092035-1",
+ "account": "knightrider",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Adamant pickaxe",
+ "requested": 1,
+ "claim": "0e009b8f-d8ce-4440-b07f-cc6ede48db1e",
+ "count": 0,
+ "ok": false,
+ "at": 1795920291562,
+ "detail": "trade claimed"
+}
