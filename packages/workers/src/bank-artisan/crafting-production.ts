@@ -23,6 +23,7 @@ import { CONTENT_DIR, isItemStackable, packMap, xpForLevel } from './catalog';
 import { cookingRecipes, registerDefaultInventoryBankRunner, type CookRecipe } from './cooking';
 import { inventoryRecipeExp, inventoryRecipes, type InventoryRecipe } from './recipes';
 import { nearestBank, productionStopRequested, watchProductionLife } from './runtime';
+import { stageAtBank } from '../shared/bank-staging';
 import type { ArtisanExternalDeps, Session } from './types';
 
 // ---- Inventory Production (microbot-production.ts) ----
@@ -192,6 +193,7 @@ export async function runInventoryBank(
         // needs the level, so the unlock passes only at it, and a chain rerun at the level makes nothing.
         targetLevel?: number;
         levelOrder?: boolean;
+        depositUnrelated?: boolean;
         stop?: () => boolean;
     },
 ) {
@@ -376,11 +378,22 @@ export async function runInventoryBank(
                     if (depositIds.some(id => count(id) > 0)) await depositOutputs();
                     await open();
                     if (stopped()) break;
-                    const occupiedOther = inv().filter(i => !inputIdSet.has(i.id) && !retainedIds.has(i.id)).length;
+                    let occupiedOther = inv().filter(i => !inputIdSet.has(i.id) && !retainedIds.has(i.id)).length;
+                    if (occupiedOther > 0 && o.depositUnrelated !== false && typeof s.bot?.depositItem === 'function') {
+                        await stageAtBank(s, {
+                            keepIds: new Set([...inputIdSet, ...retainedIds]),
+                            depositUnrelated: true,
+                            stop: over,
+                            label: 'production bank staging',
+                        });
+                        occupiedOther = inv().filter(i => !inputIdSet.has(i.id) && !retainedIds.has(i.id)).length;
+                    }
                     const freeForBatch = Math.max(0, 28 - occupiedOther - (r.extraSlot ? 1 : 0));
                     const missingRetained = [...retainedIds].filter(id => count(id) < 1);
                     const batchLimit = fittingBankBatch(inputsMap, [...retainedIds], remActions, freeForBatch, isItemStackable, outputsMap);
-                    if (batchLimit < 1) throw Error('production inputs unavailable');
+                    if (batchLimit < 1) {
+                        throw Error(`production inputs unavailable: pack full (occupiedOther=${occupiedOther}, freeForBatch=${freeForBatch}, extraSlot=${Boolean(r.extraSlot)})`);
+                    }
                     let feasible = Math.min(remActions, batchLimit);
                     for (const inp of r.inputs) {
                         const inInv = count(inp.id);
@@ -392,11 +405,14 @@ export async function runInventoryBank(
                             spent = true;
                             break;
                         }
-                        throw Error('production inputs unavailable');
+                        const shortDesc = r.inputs
+                            .map(inp => `${inp.id}:need=${inp.units},inv=${count(inp.id)},bank=${bankStockCount(inp.id)},res=${reserves[inp.id] ?? 0}`)
+                            .join(';');
+                        throw Error(`production inputs unavailable: insufficient bank inputs (${shortDesc})`);
                     }
                     for (const id of missingRetained) {
                         if (bankStockCount(id) - 1 < (reserves[id] ?? 0)) {
-                            throw Error('production inputs unavailable');
+                            throw Error(`production inputs unavailable: missing tool/retained item ${id} (bank=${bankStockCount(id)}, reserve=${reserves[id] ?? 0})`);
                         }
                     }
                     const withdrawReqs = [
@@ -414,16 +430,21 @@ export async function runInventoryBank(
                     ];
                     if (withdrawReqs.length) {
                         const wRes = await withdrawItemsBatchFast(s, withdrawReqs, { stop: over, timeoutTicks: 8 });
-                        if (!wRes.ok) throw Error('production inputs unavailable');
+                        if (!wRes.ok) {
+                            throw Error(`production inputs unavailable: withdraw failed (${wRes.missing !== undefined ? `missing=${wRes.missing}` : 'unknown'})`);
+                        }
                     }
-                    if (stopped() || (r.extraSlot && inv().length >= 28)) throw Error('production inputs unavailable');
+                    if (stopped()) throw Error('production session stopped');
+                    if (r.extraSlot && inv().length >= 28) {
+                        throw Error(`production inputs unavailable: extra slot overflow (inv=${inv().length})`);
+                    }
                     await s.bot.closeBank();
                     let closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 });
                     if (!closed && !stopped()) {
                         await s.direct({ type: 'closeModal', reason: 'production bank close' });
                         closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
                     }
-                    if (!closed) throw Error('production inputs unavailable');
+                    if (!closed) throw Error('production inputs unavailable: bank close failed');
                     if (over() || reached()) break;
                 }
 

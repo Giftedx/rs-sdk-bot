@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { loadItems, loadNpcs, loadShops } from '../../../knowledge/src/runtime-catalog';
 import type { ShopRule } from './types';
 
 export type { ShopRule };
@@ -32,9 +33,18 @@ const cache = new Map<string, Data>();
 function load(root: string): Data {
     const hit = cache.get(root);
     if (hit) return hit;
-    const read = (file: string) => JSON.parse(readFileSync(join(root, 'knowledge', file), 'utf8'));
+    const defaultRoot = root === REPO_ROOT;
+    const rawItems = defaultRoot
+        ? loadItems()
+        : (JSON.parse(readFileSync(join(root, 'knowledge/items.json'), 'utf8')) as { name?: string; debugname: string; cost?: number }[]);
+    const rawShops = defaultRoot
+        ? loadShops()
+        : (JSON.parse(readFileSync(join(root, 'knowledge/shops.json'), 'utf8')) as { inv: string; stock: { item: string; count: number }[] }[]);
+    const rawNpcs = defaultRoot
+        ? loadNpcs()
+        : (JSON.parse(readFileSync(join(root, 'knowledge/npcs.json'), 'utf8')) as NpcRow[]);
     const items = new Map<string, { debugname: string; cost: number }[]>();
-    for (const i of read('items.json') as { name?: string; debugname: string; cost?: number }[]) {
+    for (const i of rawItems) {
         if (typeof i.name === 'string' && (i.cost ?? 0) > 0) {
             const key = i.name.toLowerCase();
             let list = items.get(key);
@@ -46,7 +56,7 @@ function load(root: string): Data {
         }
     }
     const stock = new Map(
-        (read('shops.json') as { inv: string; stock: { item: string; count: number }[] }[]).map(s => [
+        rawShops.map(s => [
             s.inv,
             new Map(s.stock.map(row => [row.item, row.count])),
         ]),
@@ -87,7 +97,7 @@ function load(root: string): Data {
         walk(base);
         return (indexedScripts = byNpc);
     };
-    const data: Data = { npcs: read('npcs.json'), stock, items, npcBlocks: new Map(), scriptsByNpc };
+    const data: Data = { npcs: rawNpcs as NpcRow[], stock, items, npcBlocks: new Map(), scriptsByNpc };
     cache.set(root, data);
     return data;
 }

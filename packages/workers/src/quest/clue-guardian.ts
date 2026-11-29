@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { elementalRuneCost, nativeNpcSpell, nativeTeleport } from '../../../core/src/magic-data';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { productionStopRequested as guardianStopRequested } from '../../../core/src/production-life';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { guardianSaraLandingTail, guardianWalk, recoverGuardian, setupSaradominMage } from './clue-guardian-travel';
@@ -54,7 +55,7 @@ export function nativeGuardianClue(id: number): GuardianClueSpec {
     const cached = guardianClueCache.get(id);
     if (cached) return { ...cached, point: { ...cached.point }, tools: cached.tools.slice() };
     const row = nativeClueStepById(id);
-    const objs = pack('obj.pack');
+    const objs = objPackIds();
     const npcs = pack('npc.pack');
     const field = (key: string) => row?.nativeParams?.find((v) => v.startsWith(key + ','))?.slice(key.length + 1);
     if (!row || !field('trail_guardian') || !field('trail_coord') || !field('trail_casket')) {

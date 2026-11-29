@@ -15,8 +15,11 @@ import {
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { claimOrderJournal, settleOrderJournal } from '../../../core/src/order-journal';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { questFlags } from '../../../core/src/quest-status';
+import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { type PathDeps, type PathPoint, type PathTile, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -1777,7 +1780,7 @@ function parsePackNameMap(file: string): Map<string, number> {
 
 function readNativeVillageRecipes(): readonly NativeCookRecipe[] {
     if (cachedNativeCookRecipes) return cachedNativeCookRecipes;
-    const objPack = parsePackNameMap(resolve(CONTENT, 'pack/obj.pack'));
+    const objPack = objPackIds();
     const dbFile = 'scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow';
     const text = readFileSync(resolve(CONTENT, dbFile), 'utf8');
     const out: NativeCookRecipe[] = [];
@@ -3612,12 +3615,22 @@ export async function runBankedKarambwanFishing(
         const msg = `no fishing progress: ${method} requires Fishing ${profile.level}, observed ${fishingLevel}`;
         return { ok: false, kind: 'refused', detail: msg, delta: { elapsedTicks: used() }, recoverable: false, resultLine: msg };
     }
+    const clientQuests = questFlags(s.client);
+    const mockQuests = (s.sdk.getState() as { quests?: readonly { name?: string; state?: string }[] } | undefined)?.quests;
+    const rawQuests = clientQuests && clientQuests.some(q => q.state !== 'unknown')
+        ? clientQuests
+        : (mockQuests ?? clientQuests ?? []);
     const completedQuests = new Set<string>(
-        (((s.sdk.getState() as { quests?: readonly { name?: string; state?: string }[] } | undefined)?.quests) ?? [])
+        rawQuests
             .filter(q => typeof q.name === 'string' && q.state === 'complete')
             .map(q => q.name!.toLowerCase()),
     );
     const bankSpot = karambwanBankTile(completedQuests, resolveSetting(cfg, 'KARAMBWAN_BANK'));
+    const needsDraynorFare = bankSpot.x === DRAYNOR_FISH_BANK.x && bankSpot.z === DRAYNOR_FISH_BANK.z;
+    const DRAYNOR_FERRY_FARE = 60;
+    const COINS_ID = 995;
+    const fishKnifeOn = resolveSetting(cfg, 'FISH_KNIFE') !== '0';
+    const preserveKnifeReset = fishKnifeOn && FISH_KNIFE_RESET[method] !== null;
     const fishSpot = method === 'karambwanji' ? KARAMBWANJI_LAKE : KARAMBWAN_POINT;
     const xpRate = Number(resolveSetting(cfg, 'FISHING_XP_RATE') ?? 25);
     const progressTicks = Number(resolveSetting(cfg, 'PROGRESS_TICKS') ?? 420);
@@ -3640,16 +3653,7 @@ export async function runBankedKarambwanFishing(
         if (!res.ok) throw Error(`banked ${method} route to ${label} failed: ${res.detail ?? 'unreachable'}`);
     };
 
-    const openBank = async () => {
-        const gen = s.bankObservation?.()?.generation ?? 0;
-        if (!(await s.bot.openBank()).success) throw Error(`banked ${method}: openBank failed`);
-        await waitUntil(
-            s,
-            () => over() || (!!s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || (s.bankObservation()?.generation ?? 0) > gen)),
-            { timeoutTicks: 15 },
-        );
-        if (!s.sdk.getState()?.bank?.isOpen) throw Error(`banked ${method}: bank did not open`);
-    };
+    const openBank = () => ensureSessionBankOpen(s, over, 15, `banked ${method}`);
 
     const closeBank = async () => {
         await s.bot.closeBank();
@@ -3671,16 +3675,34 @@ export async function runBankedKarambwanFishing(
     let trips = 0;
     let failure = '';
     const keepSet = method === 'karambwanji' ? new Set([303]) : new Set([3157, 3159, 3150]);
+    if (needsDraynorFare) keepSet.add(COINS_ID);
+    if (preserveKnifeReset) keepSet.add(KNIFE);
+    const depositExtras = async () => {
+        const keepLogSlot = preserveKnifeReset ? protectedLogSlot(inv(), true) : undefined;
+        for (const item of [...inv()]) {
+            if (keepSet.has(item.id)) continue;
+            if (keepLogSlot !== undefined && item.id === NORMAL_LOGS && item.slot === keepLogSlot) continue;
+            const live = inv().find(i => i.id === item.id && i.slot === item.slot);
+            if (!live) continue;
+            if (keepLogSlot !== undefined && item.id === NORMAL_LOGS) {
+                const beforeLogs = held(NORMAL_LOGS);
+                if (beforeLogs > 1) {
+                    const dep = await s.bot.depositItem(live, 1);
+                    if (dep.success) {
+                        await waitUntil(s, () => over() || held(NORMAL_LOGS) < beforeLogs, { timeoutTicks: 10 });
+                    }
+                }
+            } else {
+                await depositObserved(s, live);
+            }
+        }
+    };
     try {
         while (banked < target && !over()) {
             await travel(bankSpot, 'bank');
             await openBank();
             const primaryBeforeDeposit = held(primaryId);
-            for (const id of new Set(inv().map(i => i.id))) {
-                if (keepSet.has(id)) continue;
-                const item = inv().find(i => i.id === id);
-                if (item) await depositObserved(s, item);
-            }
+            await depositExtras();
             if (method === 'karambwanji') {
                 // Also deposit any pre-existing karambwanji before starting a fresh trip.
                 const heldBait = inv().find(i => i.id === 3150);
@@ -3690,6 +3712,9 @@ export async function runBankedKarambwanFishing(
             if (banked >= target || over()) {
                 await closeBank();
                 break;
+            }
+            if (needsDraynorFare && held(COINS_ID) < DRAYNOR_FERRY_FARE) {
+                await withdrawOne(COINS_ID, DRAYNOR_FERRY_FARE - held(COINS_ID));
             }
             if (method === 'karambwanji') {
                 if (held(303) < 1) {
@@ -3726,10 +3751,8 @@ export async function runBankedKarambwanFishing(
                 break;
             }
             const remainingTicks = Math.max(1, cap - used());
-            const fishKnifeOn = resolveSetting(cfg, 'FISH_KNIFE') !== '0';
             const autoKarambwanjiKnife =
-                fishKnifeOn &&
-                FISH_KNIFE_RESET[method] !== null &&
+                preserveKnifeReset &&
                 hasKnifeAndLogs(inv())
                     ? { make1: componentId('skill_multi3:make1_a'), drop: false }
                     : undefined;
@@ -3755,14 +3778,15 @@ export async function runBankedKarambwanFishing(
             await travel(bankSpot, 'bank');
             await openBank();
             const beforeBank = held(primaryId);
-            const keepLogSlot = fishKnifeOn ? protectedLogSlot(inv(), true) : undefined;
-            for (const id of new Set(inv().map(i => i.id))) {
-                if (method === 'karambwanji' && id === 303) continue;
-                if (method === 'karambwan' && (id === 3157 || id === 3159)) continue;
-                if (fishKnifeOn && id === KNIFE) continue;
-                if (keepLogSlot !== undefined && id === NORMAL_LOGS) continue;
-                const item = inv().find(i => i.id === id);
-                if (item) await depositObserved(s, item);
+            const keepLogSlot = preserveKnifeReset ? protectedLogSlot(inv(), true) : undefined;
+            for (const item of [...inv()]) {
+                if (method === 'karambwanji' && item.id === 303) continue;
+                if (method === 'karambwan' && (item.id === 3157 || item.id === 3159)) continue;
+                if (needsDraynorFare && item.id === COINS_ID) continue;
+                if (preserveKnifeReset && item.id === KNIFE) continue;
+                if (keepLogSlot !== undefined && item.id === NORMAL_LOGS && item.slot === keepLogSlot) continue;
+                const live = inv().find(i => i.id === item.id && i.slot === item.slot);
+                if (live) await depositObserved(s, live);
             }
             const deposited = Math.max(0, beforeBank - held(primaryId));
             banked += deposited;

@@ -14,6 +14,7 @@ import {
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
@@ -833,7 +834,7 @@ export function stallRecipes(): StallRecipe[] {
                 }),
         );
     const locs = pack('loc.pack');
-    const objs = pack('obj.pack');
+    const objs = objPackIds();
     const npcs = pack('npc.pack');
     cachedStallRecipes = parseConfigs(readFileSync(resolve(CONTENT, 'scripts/skill_thieving/configs/stalls/stealing.dbrow'), 'utf8'), 'stealing.dbrow').map(
         b => {

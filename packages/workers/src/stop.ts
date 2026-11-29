@@ -1,19 +1,50 @@
 // Shared worker stop-file and session-disconnect checks across WorkerModule families.
-import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SessionCore } from './contracts';
 
 export const STOP_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+const DIR_CACHE_TTL_MS = 350;
+const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin';
+type DirCacheEntry = { checkedAt: number; mtimeMs: number; files: ReadonlySet<string>; lowerFiles: ReadonlySet<string> };
+const dirCache = new Map<string, DirCacheEntry>();
+
+export function clearStopFileCache(): void {
+    dirCache.clear();
+}
+
+function cachedExistsSync(target: string): boolean {
+    const dir = resolve(dirname(target));
+    const file = basename(target);
+    const now = Date.now();
+    const cached = dirCache.get(dir);
+    try {
+        const st = statSync(dir);
+        if (cached && cached.mtimeMs === st.mtimeMs && now - cached.checkedAt < DIR_CACHE_TTL_MS) {
+            return CASE_INSENSITIVE_FS ? cached.lowerFiles.has(file.toLowerCase()) : cached.files.has(file);
+        }
+        const entries = readdirSync(dir);
+        const files = new Set(entries);
+        const lowerFiles = CASE_INSENSITIVE_FS ? new Set(entries.map(e => e.toLowerCase())) : files;
+        dirCache.set(dir, { checkedAt: now, mtimeMs: st.mtimeMs, files, lowerFiles });
+        return CASE_INSENSITIVE_FS ? lowerFiles.has(file.toLowerCase()) : files.has(file);
+    } catch {
+        dirCache.delete(dir);
+        return false;
+    }
+}
 
 function checkCandidate(
     rel: string,
     exists: (path: string) => boolean,
     checkRepoRoot: boolean,
 ): boolean {
-    if (exists(rel)) return true;
+    const check = exists === existsSync ? cachedExistsSync : exists;
+    if (check(rel)) return true;
     if (checkRepoRoot && !rel.startsWith('/') && !(rel.length >= 3 && rel.charCodeAt(1) === 58 && (rel.charCodeAt(2) === 92 || rel.charCodeAt(2) === 47))) {
-        if (exists(join(STOP_REPO_ROOT, rel))) return true;
+        if (check(join(STOP_REPO_ROOT, rel))) return true;
     }
     return false;
 }

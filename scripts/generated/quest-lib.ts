@@ -1,6 +1,6 @@
-// Shared helpers for the short-quest scripts (scripts/generated/quest-*.ts). The helpers are the ones proved in
-// dwarfcannon.ts and waterfall.ts: walkPath first (it opens doors; SDK collision treats doors as open), clicks sent
-// again when the server drops them inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, a death check.
+// Shared helpers for the hand-authored quest scripts in `scripts/generated/` (`quest-*.ts`, `dwarfcannon.ts`, `waterfall.ts`):
+// walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
+// inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -20,8 +20,7 @@ import { magicKit, type MagicKit } from '../../packages/core/src/gather';
 import { PRESETS } from '../../packages/practice/src/presets';
 import { giantStyle, GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/workers/src/combat';
 import { wornWeaponStyle } from '../../packages/core/src/opponent';
-import { parsePack } from '../../packages/knowledge/src/pack';
-import { contentRoot } from '../../packages/knowledge/src/paths';
+import { objPack } from '../../packages/core/src/obj-pack';
 
 type DialogueClickSdk = {
     clickDialogByText(pattern: string | RegExp): Promise<{ success: boolean; message?: string }>;
@@ -100,11 +99,22 @@ export type DialogueBurstDeps = {
     textSeq(): number;
     continueRoots?: ReadonlySet<number>;
     maxBatch?: number;
+    safeContinueRun?: () => number;
     settleTicks?: number;
-    onBurst?(textSeq: number, tick: number): void;
+    onBurst?(textSeq: number, tick: number, count?: number): void;
 };
-// Safe Q_BURST state machine: bursts only continue-only chat modals, latches client.resumedPauseButton,
-// and falls back to single-step for the rest of the conversation when a burst stalls or reopens unchanged.
+// Count leading consecutive continue ('R') tokens in a TALK_PLANS / plan tail before any choice modal or fence.
+export function safeContinueRunLength(plan: readonly PlanToken[] | undefined): number {
+    if (!plan?.length) return 0;
+    let count = 0;
+    for (const token of plan) {
+        if (token !== 'R') break;
+        count++;
+    }
+    return count;
+}
+// Safe Q_BURST state machine: bursts only continue-only chat modals bounded by safeContinueRun / maxBatch,
+// latches client.resumedPauseButton, and falls back to single-step when a burst stalls or hits an unverified run.
 export function createDialogueBurster(deps: DialogueBurstDeps) {
     const maxBatch = deps.maxBatch ?? 5;
     const settleTicks = deps.settleTicks ?? BURST_SETTLE_TICKS;
@@ -149,17 +159,22 @@ export function createDialogueBurster(deps: DialogueBurstDeps) {
         if (deps.continueRoots && !deps.continueRoots.has(c.chatModalId)) return false;
         const live = liveDialoguePage(c);
         if (!live?.isOpen || live.isWaiting || !isContinueOnlyOptions(live.options, true)) return false;
+        const allowedRun = deps.safeContinueRun
+            ? Math.max(0, Math.floor(deps.safeContinueRun()))
+            : (deps.maxBatch !== undefined ? maxBatch : 1);
+        const batch = Math.min(maxBatch, allowedRun);
+        if (batch <= 0) return false;
         const seq = deps.textSeq();
         const t = deps.tick();
         const modalId = c.chatModalId;
-        for (let k = 0; k < maxBatch; k++) {
+        for (let k = 0; k < batch; k++) {
             c.writeOpcode(RESUME);
             c.out.p2(modalId);
         }
         c.flush?.();
         c.resumedPauseButton = true;
         pending = { tick: t, seq, modalId };
-        deps.onBurst?.(seq, t);
+        deps.onBurst?.(seq, t, batch);
         return true;
     };
     return { begin, settle, onRefused, tryBurst, isSingleStep: () => singleStep };
@@ -234,11 +249,32 @@ export async function converseDialogue(
 // Root interface ids of every interface interface_chat/scripts/chat.rs2 sets text on, from content/pack/interface.pack.
 const CONTINUE_CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|objbox[1-4](?:_special)?|doubleobjbox|inter_213)$/;
 const CHAT_NAMES = /^(chat[1-4]|npcchat[1-4]|message[1-5]|multi[2-5](?:dupe)?|multiobj[2-4]|multiobj3_close|objbox[1-4](?:_special)?|doubleobjbox|inter_213|skill_multi[2-5])$/;
-const INTERFACE_PACK_ROWS = readFileSync(join(import.meta.dir, '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'pack', 'interface.pack'), 'utf8')
-    .split(/\r?\n/).map(l => l.split('=')).filter((parts): parts is [string, string] => parts.length >= 2 && !!parts[1]?.trim());
-const CHAT_ROOTS = new Set(INTERFACE_PACK_ROWS.filter(([, n]) => CHAT_NAMES.test(n.trim())).map(([id]) => Number(id)));
-export const CONTINUE_ROOTS = new Set(INTERFACE_PACK_ROWS.filter(([, n]) => CONTINUE_CHAT_NAMES.test(n.trim())).map(([id]) => Number(id)));
-export const CHOICE_ROOTS = new Set([...CHAT_ROOTS].filter(id => !CONTINUE_ROOTS.has(id)));
+let cachedChatRootSets: { chatRoots: Set<number>; continueRoots: Set<number>; choiceRoots: Set<number> } | null = null;
+function loadChatRootSets(): { chatRoots: Set<number>; continueRoots: Set<number>; choiceRoots: Set<number> } {
+    if (cachedChatRootSets) return cachedChatRootSets;
+    const rows = readFileSync(join(import.meta.dir, '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'pack', 'interface.pack'), 'utf8')
+        .split(/\r?\n/).map(l => l.split('=')).filter((parts): parts is [string, string] => parts.length >= 2 && !!parts[1]?.trim());
+    const chatRoots = new Set(rows.filter(([, n]) => CHAT_NAMES.test(n.trim())).map(([id]) => Number(id)));
+    const continueRoots = new Set(rows.filter(([, n]) => CONTINUE_CHAT_NAMES.test(n.trim())).map(([id]) => Number(id)));
+    const choiceRoots = new Set([...chatRoots].filter(id => !continueRoots.has(id)));
+    cachedChatRootSets = { chatRoots, continueRoots, choiceRoots };
+    return cachedChatRootSets;
+}
+function lazyReadonlySet(loader: () => Set<number>): ReadonlySet<number> {
+    return new Proxy(new Set<number>(), {
+        get(_target, prop) {
+            const real = loader();
+            const val = Reflect.get(real, prop, real);
+            return typeof val === 'function' ? val.bind(real) : val;
+        },
+        has(_target, prop) {
+            return Reflect.has(loader(), prop);
+        },
+    });
+}
+const CHAT_ROOTS = lazyReadonlySet(() => loadChatRootSets().chatRoots);
+export const CONTINUE_ROOTS = lazyReadonlySet(() => loadChatRootSets().continueRoots);
+export const CHOICE_ROOTS = lazyReadonlySet(() => loadChatRootSets().choiceRoots);
 const RESUME = ClientProt.RESUME_PAUSEBUTTON;
 // Magic level per spell: skill_magic/scripts/magic.rs2 refuses a cast while stat(magic) < levelrequired.
 export const parseSpellLevels = (dbrow: string): Map<string, number> => {
@@ -249,10 +285,19 @@ export const parseSpellLevels = (dbrow: string): Map<string, number> => {
     }
     return levels;
 };
-const SPELL_LEVELS = parseSpellLevels(readFileSync(join(import.meta.dir, '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'scripts', 'skill_magic', 'configs', 'magic_spells.dbrow'), 'utf8'));
+let cachedSpellLevels: Map<string, number> | null = null;
+function getSpellLevels(): ReadonlyMap<string, number> {
+    if (!cachedSpellLevels) {
+        cachedSpellLevels = parseSpellLevels(
+            readFileSync(join(import.meta.dir, '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'scripts', 'skill_magic', 'configs', 'magic_spells.dbrow'), 'utf8'),
+        );
+    }
+    return cachedSpellLevels;
+}
 // Why a teleport component cannot be cast (the caller walks instead), or undefined when it can. Every teleport here costs one law rune.
-export const teleportRefusal = (comp: string, magic: number, laws: number, levels: ReadonlyMap<string, number> = SPELL_LEVELS): string | undefined => {
-    const need = levels.get(comp.replace(/^magic:/, ''));
+export const teleportRefusal = (comp: string, magic: number, laws: number, levels?: ReadonlyMap<string, number>): string | undefined => {
+    const map = levels ?? getSpellLevels();
+    const need = map.get(comp.replace(/^magic:/, ''));
     if (need === undefined) return `no pinned level for ${comp}`;
     if (magic < need) return `Magic ${magic} < ${need}`;
     if (laws < 1) return 'no law rune';
@@ -297,7 +342,15 @@ export const CHOICE: Readonly<Record<2 | 3 | 4 | 5, readonly number[]>> = { 2: [
 // The quest script in use: the sweep runs a quest script inside its own process and names it in QUEST_SCRIPT_ID.
 const questId = (): string => (globalThis as { QUEST_SCRIPT_ID?: string }).QUEST_SCRIPT_ID ?? basename(process.argv[1] ?? '', '.ts');
 const PLAN_FILE = join(import.meta.dir, 'talk-plans.json');
-const TALK_PLANS: Record<string, Record<string, PlanToken[]>> = process.env.TALK_PLANS !== 'off' && existsSync(PLAN_FILE) ? JSON.parse(readFileSync(PLAN_FILE, 'utf8')) : {};
+let cachedTalkPlans: Record<string, Record<string, PlanToken[]>> | null = null;
+function getTalkPlans(): Record<string, Record<string, PlanToken[]>> {
+    if (!cachedTalkPlans) {
+        cachedTalkPlans = process.env.TALK_PLANS !== 'off' && existsSync(PLAN_FILE)
+            ? JSON.parse(readFileSync(PLAN_FILE, 'utf8'))
+            : {};
+    }
+    return cachedTalkPlans!;
+}
 const TALK_RECORD = process.env.TALK_RECORD;
 const recordedPlans: Record<string, PlanToken[]> = {};
 if (TALK_RECORD) process.on('exit', () => { try { mkdirSync(TALK_RECORD, { recursive: true }); writeFileSync(join(TALK_RECORD, `${questId()}.json`), JSON.stringify(recordedPlans)); } catch { /* a record is optional */ } });
@@ -342,8 +395,7 @@ const WEAPON_SLOT = 3, AMMO_SLOT = 13;
 // Melee weapons by object name (content pack/obj.pack), including wieldable tools. Certificates cannot be wielded.
 // A staff hits in melee too, so a worn staff with no runes fights.
 const MELEE_NAME = /(^|_)(scimitar|sword|longsword|2h_sword|dagger|mace|axe|pickaxe|battleaxe|warhammer|spear|halberd|claws|staff|battlestaff)(_|$|p)/;
-let dropObjNames: Map<number, string> | undefined;
-const objName = (id: number): string => (dropObjNames ??= parsePack(readFileSync(join(contentRoot(), 'pack/obj.pack'), 'utf8'))).get(id) ?? '';
+const objName = (id: number): string => objPack().get(id) ?? '';
 const isRangedWeapon = (id: number): boolean => bowLevel(id) !== undefined || wornWeaponStyle(id) === 'ranged';
 const isMeleeWeapon = (id: number): boolean => !objName(id).startsWith('cert_') && !isRangedWeapon(id) && MELEE_NAME.test(objName(id));
 const bowLevel = (id: number): number | undefined => GIANT_BOWS.find(t => (t.ids as readonly number[]).includes(id))?.level;
@@ -722,16 +774,19 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     let recording: PlanToken[] | null = null;
     const plannedLabels = new Set<string>();
     let burstSentAt = -100;
+    let activePlanTail: PlanToken[] | undefined;
     const burster = createDialogueBurster({
         enabled: BURST,
         client: () => (s as any).client,
         tick: () => s.tick(),
         textSeq: () => textSeq,
         continueRoots: CONTINUE_ROOTS,
-        onBurst: (seq, tick) => {
+        safeContinueRun: () => safeContinueRunLength(activePlanTail),
+        onBurst: (seq, tick, count = 1) => {
             bursts++;
             answeredSeq = seq;
             burstSentAt = tick;
+            if (activePlanTail) activePlanTail = activePlanTail.slice(count);
         },
     });
     const converse = (pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst = true): Promise<boolean> => {
@@ -856,11 +911,21 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             // recorded plan the first time it runs: a later talk with the same label can be at another stage.
             const first = i === 0 && !plannedLabels.has(label);
             plannedLabels.add(label);
-            const planned = first ? plan ?? TALK_PLANS[questId()]?.[label] : undefined;
-            if (planned && dialogOpen()) await waitTicks(s, sendPlan(planned));
+            const talkPlan = plan ?? getTalkPlans()[questId()]?.[label];
+            const planned = first ? talkPlan : undefined;
+            if (planned && dialogOpen()) {
+                activePlanTail = undefined;
+                await waitTicks(s, sendPlan(planned));
+            } else {
+                activePlanTail = talkPlan ? [...talkPlan] : undefined;
+            }
             recording = TALK_RECORD && first && !planned ? [] : null;
             let shut = 0;
-            await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
+            try {
+                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
+            } finally {
+                activePlanTail = undefined;
+            }
             if (ok()) { if (recording?.length) recordedPlans[label] = recording; recording = null; return; }
             recording = null;
         }

@@ -3,6 +3,7 @@
 // (magic_staff.dbrow), and the spell's level against the current Magic level (stat(magic), teleport.rs2).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { itemsById } from '../../../knowledge/src/runtime-catalog';
 
 type Tele = { trigger?: string; runes?: { id: number; count: number; item: string }[]; requires?: { type: string; skill?: string; level?: number }[] };
 type Staff = { rune: string; staffs: string[] };
@@ -10,7 +11,6 @@ type Staff = { rune: string; staffs: string[] };
 const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 let data: { teleports: Tele[]; staffs: Staff[] } | undefined;
 let teleportByTrigger: Map<string, Tele> | undefined;
-let names: Map<number, string> | undefined;
 
 const load = () => {
     if (!data) {
@@ -20,14 +20,7 @@ const load = () => {
     }
     return data!;
 };
-const debugname = (id: number) => {
-    if (!names) {
-        const raw = JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string }[];
-        names = new Map();
-        for (let i = 0; i < raw.length; i++) names.set(raw[i]!.id, raw[i]!.debugname);
-    }
-    return names.get(id);
-};
+const debugname = (id: number) => itemsById().get(id)?.debugname;
 
 function findTeleport(comp: string, teleports?: readonly Tele[]): Tele | undefined {
     const trigger = `[if_button,${comp}]`;

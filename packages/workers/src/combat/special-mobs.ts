@@ -4,7 +4,7 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { MarketClient } from '../../../../vendor/rs-sdk/sdk/market';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
-import { finish, openBot, releasePrayerGuard, sessionDied, settle } from '../../../core/src/bot';
+import { finish, getWorld, openBot, releasePrayerGuard, sessionDied, settle, accountOf } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { objId } from '../../../core/src/content-facts';
 import { depositObserved } from '../../../core/src/deposit';
@@ -15,7 +15,10 @@ import { lootListed, lootMatches, lootNameMatches, validLootFilters, type LootPo
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { applyKnownDoorBlocks, expandPath, sessionWalker, walkPath, type PathDeps, type PathPoint, type PathTile } from '../../../core/src/walk';
+import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, type PathDeps, type PathPoint, type PathTile } from '../../../core/src/walk';
+import { stageAtBank } from '../shared/bank-staging';
+import { objPack } from '../../../core/src/obj-pack';
+import { itemsByDebugname, itemsById, loadDoors } from '../../../knowledge/src/runtime-catalog';
 import { selectFireWeapon } from './gear';
 import { equipCowKit, guardCowWalker } from './melee-gather';
 import {
@@ -163,40 +166,17 @@ const COMBAT_KIT_SLOTS: Readonly<Record<string, number>> = {
     ring: 12,
     quiver: 13,
 };
-let kitObjPackById: Map<number, string> | undefined;
-let kitItemsById: Map<number, CombatKitMeta> | undefined;
-let kitItemsByDebug: Map<string, CombatKitMeta> | undefined;
+let kitObjPackById: ReadonlyMap<number, string> | undefined;
+let kitItemsById: ReadonlyMap<number, CombatKitMeta> | undefined;
+let kitItemsByDebug: ReadonlyMap<string, CombatKitMeta> | undefined;
 let kitStyleTabByCategory: Map<string, string> | undefined;
 let kitStyleIndicesByTab: Map<string, number[]> | undefined;
 const kitObjSourceFiles = new Map<string, string>();
 
 function ensureCombatKitTables() {
-    if (!kitObjPackById) {
-        const text = readFileSync(CONTENT_DIR + 'pack/obj.pack', 'utf8');
-        kitObjPackById = new Map();
-        let pos = 0;
-        while (pos < text.length) {
-            let end = text.indexOf('\n', pos);
-            if (end < 0) end = text.length;
-            const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-            const eq = text.indexOf('=', pos);
-            if (eq > pos && eq < lineEnd) {
-                const parsedId = Number(text.slice(pos, eq));
-                if (Number.isInteger(parsedId) && parsedId >= 0) kitObjPackById.set(parsedId, text.slice(eq + 1, lineEnd));
-            }
-            pos = end + 1;
-        }
-    }
-    if (!kitItemsById || !kitItemsByDebug) {
-        const rows = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/items.json'), 'utf8')) as CombatKitMeta[];
-        kitItemsById = new Map();
-        kitItemsByDebug = new Map();
-        for (let i = 0; i < rows.length; i++) {
-            const it = rows[i]!;
-            if (!kitItemsById.has(it.id)) kitItemsById.set(it.id, it);
-            if (!kitItemsByDebug.has(it.debugname)) kitItemsByDebug.set(it.debugname, it);
-        }
-    }
+    kitObjPackById ??= objPack();
+    kitItemsById ??= itemsById();
+    kitItemsByDebug ??= itemsByDebugname();
     if (!kitStyleTabByCategory || !kitStyleIndicesByTab) {
         const styles = readFileSync(CONTENT_DIR + 'scripts/skill_combat/scripts/player/player_attackstyles.rs2', 'utf8');
         kitStyleTabByCategory = new Map();
@@ -1764,13 +1744,26 @@ export async function runImps(s: CombatSession, o: ImpOptions) {
     if (!(await waitUntil(s, () => hp() > 0 && (s.sdk.getSkill('Attack')?.baseLevel ?? 0) > 0, { timeoutTicks: 15 }))) {
         throw new Error('no imp progress: skills unknown');
     }
-    const initialPlayer = state()?.player;
+    let initialPlayer = state()?.player;
     const start = s.tick();
     const initialXp = xp();
-    const foodHeldInitial = held(IMP_FOOD);
-    if (!initialPlayer || initialPlayer.level !== 0 || Math.max(Math.abs(initialPlayer.worldX - IMP_BANK.x), Math.abs(initialPlayer.worldZ - IMP_BANK.z)) > 3 || held(IMP_FOOD) < 2) {
-        throw new Error('no imp progress: stage Ardy bank with2working Trout');
+    if (!initialPlayer) {
+        throw new Error('no imp progress: player position unknown');
     }
+    if (initialPlayer.level !== 0 || Math.max(Math.abs(initialPlayer.worldX - IMP_BANK.x), Math.abs(initialPlayer.worldZ - IMP_BANK.z)) > 3) {
+        if (o.walk) {
+            throw new Error('no imp progress: stage Ardy bank with 2 working Trout');
+        }
+        const moved = await goTo(sess, await getWorld(), { x: IMP_BANK.x, z: IMP_BANK.z, level: 0 }, accountOf(sess));
+        if (!moved.ok) {
+            throw new Error(`no imp progress: route to Ardy bank failed: ${moved.detail ?? moved.reason ?? 'unreachable'}`);
+        }
+        initialPlayer = state()?.player;
+        if (!initialPlayer || initialPlayer.level !== 0 || Math.max(Math.abs(initialPlayer.worldX - IMP_BANK.x), Math.abs(initialPlayer.worldZ - IMP_BANK.z)) > 3) {
+            throw new Error('no imp progress: stage Ardy bank with 2 working Trout');
+        }
+    }
+    let foodHeldInitial = held(IMP_FOOD);
     let ended = false;
     let died = false;
     let hpMin = hp();
@@ -1994,8 +1987,18 @@ export async function runImps(s: CombatSession, o: ImpOptions) {
     };
     try {
         await open();
-        initial = totals();
         await deposit();
+        if (held(IMP_FOOD) < 2) {
+            await stageAtBank(sess, {
+                depositUnrelated: false,
+                requireItems: [{ id: IMP_FOOD, amount: 2, label: 'Trout' }],
+                stop: over,
+                label: 'imp food staging',
+            });
+            await open();
+            foodHeldInitial = held(IMP_FOOD);
+        }
+        initial = totals();
         if (!(await s.bot.closeBank()).success) throw new Error('no imp progress: bank close failed');
         await equipCowKit(s, over);
         if (state()?.autoRetaliateEnabled === true) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'imp auto-retaliate off' });
@@ -4728,11 +4731,11 @@ export async function runChompyTripCli(args: readonly string[], env: Record<stri
 }
 
 // ============================================================================
-let cachedShadeDoors: { id: number; x: number; z: number; level: number }[] | undefined;
+let cachedShadeDoors: readonly { id: number; x: number; z: number; level: number }[] | undefined;
 let cachedShadeAllowedDoors: Set<string> | undefined;
 function shadeDoorsData() {
     if (!cachedShadeDoors || !cachedShadeAllowedDoors) {
-        cachedShadeDoors = JSON.parse(readFileSync(resolve(ROOT, 'knowledge/doors.json'), 'utf8')) as { id: number; x: number; z: number; level: number }[];
+        cachedShadeDoors = loadDoors();
         cachedShadeAllowedDoors = new Set();
         for (const v of cachedShadeDoors) {
             if ((v.id === 4106 || v.id === 4107 || v.id === 4108 || v.id === 4109) && v.level === 0 && v.x >= 3450 && v.x <= 3510 && v.z >= 9690 && v.z <= 9730) {
@@ -4760,24 +4763,8 @@ export interface LootTripJob {
 let cachedLootIds: { set: Set<number>; list: number[] } | undefined;
 function lootIds(): { set: ReadonlySet<number>; list: readonly number[] } {
     if (cachedLootIds) return cachedLootIds;
-    const text = readFileSync(resolve(ROOT, 'vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
-    const set = new Set<number>();
-    const list: number[] = [];
-    let pos = 0;
-    while (pos < text.length) {
-        let end = text.indexOf('\n', pos);
-        if (end < 0) end = text.length;
-        const eq = text.indexOf('=', pos);
-        if (eq > pos && eq < end) {
-            const id = Number(text.slice(pos, eq));
-            if (Number.isInteger(id) && id >= 0) {
-                set.add(id);
-                list.push(id);
-            }
-        }
-        pos = end + 1;
-    }
-    cachedLootIds = { set, list };
+    const list = [...objPack().keys()];
+    cachedLootIds = { set: new Set(list), list };
     return cachedLootIds;
 }
 

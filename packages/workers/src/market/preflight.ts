@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import type { BankSellerPolicy, BuyListRequest, GEPricePlan, GETripRequest, ItemRequest, SaleRequest, ShopProfile } from './types';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../../..');
@@ -30,12 +30,11 @@ export function orderPaths(server: string, actor: string, goal: string) {
 
 type CatalogueEntry = { id: number; name: string; tradeable?: boolean; members?: boolean; cost?: number; debugname?: string; baseId?: number };
 
-let cachedGeItemCatalogue: readonly CatalogueEntry[] | undefined;
 let cachedCatalogueNameById: ReadonlyMap<number, string> | undefined;
 let cachedTradeableIds: ReadonlySet<number> | undefined;
 
 export function getGeItemCatalogue(): readonly CatalogueEntry[] {
-    return (cachedGeItemCatalogue ??= JSON.parse(readFileSync(new URL('../../../../knowledge/items.json', import.meta.url), 'utf8')) as CatalogueEntry[]);
+    return loadItems();
 }
 
 export function loadGeItemCatalogue(): { id: number; name: string }[] {

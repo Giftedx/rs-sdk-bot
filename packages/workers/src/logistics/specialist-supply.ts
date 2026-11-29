@@ -5,7 +5,9 @@ import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect,
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
+import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -584,15 +586,10 @@ const STATIC_KIT_ITEM_NAMES: Readonly<Record<number, string>> = {
     3853: 'Games necklace(8)',
 };
 
-let cachedItemCatalogMap: Map<number, { id: number; name: string }> | undefined;
 function itemCatalogName(id: number): string | undefined {
     const known = STATIC_KIT_ITEM_NAMES[id];
     if (known !== undefined) return known;
-    if (!cachedItemCatalogMap) {
-        const nativeItems = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge', 'items.json'), 'utf8')) as { id: number; name: string }[];
-        cachedItemCatalogMap = new Map(nativeItems.map(i => [i.id, i]));
-    }
-    return cachedItemCatalogMap.get(id)?.name;
+    return catalogItemsById().get(id)?.name;
 }
 
 export const HERBLORE_SPECIALIST_KIT: readonly KitSpecItem[] = (() => {
@@ -750,29 +747,8 @@ export function resolveSupplierKit(kitName: SpecialistKitName): readonly KitSpec
     return SPECIALIST_KITS[kitName];
 }
 
-let certToBaseMap: Map<number, number> | null = null;
 export function resolveBaseId(id: number): number {
-    if (!certToBaseMap) {
-        const packPath = resolve(REPO_ROOT, 'vendor/rs-sdk/server/content/pack/obj.pack');
-        const byName = new Map<string, number>();
-        const certs: Array<[number, string]> = [];
-        for (const line of readFileSync(packPath, 'utf8').split(/\r?\n/)) {
-            const eq = line.indexOf('=');
-            if (eq <= 0) continue;
-            const parsedId = Number(line.slice(0, eq));
-            const name = line.slice(eq + 1).trim();
-            if (!Number.isFinite(parsedId) || !name) continue;
-            if (name.startsWith('cert_')) certs.push([parsedId, name.slice(5)]);
-            else byName.set(name, parsedId);
-        }
-        const map = new Map<number, number>();
-        for (const [certId, baseName] of certs) {
-            const base = byName.get(baseName);
-            if (base !== undefined) map.set(certId, base);
-        }
-        certToBaseMap = map;
-    }
-    return certToBaseMap.get(id) ?? id;
+    return baseId(id);
 }
 
 const isNotedId = (id: number): boolean => resolveBaseId(id) !== id;

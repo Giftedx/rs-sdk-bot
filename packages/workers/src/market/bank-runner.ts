@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { objPack } from '../../../core/src/obj-pack';
 import {
     bankTravelTolerance,
     depositBatchFast,
@@ -27,21 +27,7 @@ export type BankBatchPreparation =
 
 let nativeItemIds: Set<number> | undefined;
 function loadNativeItemIds(): Set<number> {
-    if (nativeItemIds) return nativeItemIds;
-    const text = readFileSync(resolve(import.meta.dir, '../../../../vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
-    nativeItemIds = new Set<number>();
-    let pos = 0;
-    while (pos < text.length) {
-        let end = text.indexOf('\n', pos);
-        if (end < 0) end = text.length;
-        const eq = text.indexOf('=', pos);
-        if (eq > pos && eq < end) {
-            const id = Number(text.slice(pos, eq));
-            if (Number.isInteger(id) && id >= 0) nativeItemIds.add(id);
-        }
-        pos = end + 1;
-    }
-    return nativeItemIds;
+    return (nativeItemIds ??= new Set(objPack().keys()));
 }
 
 export async function runMarketBankProfile(

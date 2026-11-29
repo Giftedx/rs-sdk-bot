@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, countItems, getWorld, sessionDied } from '../../../core/src/bot';
 import { pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
@@ -777,7 +777,7 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         if (!cfg.onShelf) return;
         const rows = items.filter(i => conf.items.some(t => t.re.test(i.name))).map(i => ({ id: i.id, count: i.count }));
         const sig = JSON.stringify(rows);
-        if (!rows.length || sig === shelfSent) return;
+        if (sig === shelfSent) return;
         shelfSent = sig;
         try { cfg.onShelf(profileKey, rows); } catch (e) { console.log(`WARN shelf record failed: ${String(e)}`); }
     };
@@ -1046,7 +1046,12 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                 stopReason = 'stock-wait';
                 break;
             }
-            if (!blindWaits && waiting.waitTicks > 1 && planTargets.length > 0 && s.sdk.getState()?.shop?.isOpen) {
+            if (!blindWaits && waiting.waitTicks > 5 && s.sdk.getState()?.shop?.isOpen) {
+                if (typeof s.bot.closeShop === 'function') await s.bot.closeShop();
+                else if (typeof s.bot.closeInterface === 'function') await s.bot.closeInterface();
+                else await s.direct?.({ type: 'closeShop', reason: 'shop restock wait' });
+                await waitUntil(s, () => over() || ended || courierWaiting(s.name), { timeoutTicks: waiting.waitTicks });
+            } else if (!blindWaits && waiting.waitTicks > 1 && planTargets.length > 0 && s.sdk.getState()?.shop?.isOpen) {
                 await waitUntil(
                     s,
                     () =>
@@ -1209,7 +1214,7 @@ export async function runEarthRefill(
     let ended = false;
     void s.ended.then(() => { ended = true; });
     const terminal = () => ended || sessionDied(life, pos()) || hp() <= 6;
-    const stopped = () => o.stop() || existsSync(`.practice/stop-${s.name}`);
+    const stopped = () => o.stop() || isStopFilePresent(s.name);
     const over = () => terminal() || stopped() || s.tick() - start >= o.cap;
     const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const bankItems = retainedEarthBank(() => s.bankObservation?.());

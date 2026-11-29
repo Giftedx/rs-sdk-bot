@@ -7,9 +7,7 @@
 // - prayer.rs2 prayer_drain: at 0 prayer points every prayer goes off, Protect Item too. Protect Item has no head icon, so
 //   an overhead that stays off while the account fights is the visible sign of 0 points.
 //   SQUAD_DAGGER=1  SQUAD_DAGGER_OFF_READS=<reads> (default 6)  SQUAD_DAGGER_HOLD=<fraction>,<ticks> or off (default 0.7,300)
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { REPO_ROOT } from './types';
+import { loadGearCatalog } from '../../../knowledge/src/runtime-catalog';
 import { ENEMY_WEAPON_IDS, ENEMY_WEAPON_LIST, HIGH_VALUE_ARMOUR_AND_GEAR_LIST } from './zero-risk';
 
 export const DAGGER_IDS: ReadonlySet<number> = new Set([1215, 1231]);
@@ -51,7 +49,7 @@ function prayerBonusById(): Map<number, number> {
     if (gearPrayerTable) return gearPrayerTable;
     const map = new Map<number, number>();
     try {
-        const rows = JSON.parse(readFileSync(join(REPO_ROOT, 'knowledge', 'gear.json'), 'utf8')) as { id: number; bonuses?: { prayer?: number } }[];
+        const rows = loadGearCatalog();
         for (let i = 0; i < rows.length; i++) {
             const p = rows[i]!.bonuses?.prayer;
             if (typeof p === 'number' && p !== 0) map.set(rows[i]!.id, p);

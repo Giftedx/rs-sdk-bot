@@ -24,6 +24,7 @@ import {
 } from '../contracts';
 import { HUB_BANKS, isWildernessTile } from './location';
 import { watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import {
     GLORY_UNCHARGED,
     altarText,
@@ -1037,8 +1038,8 @@ export const logisticsWorker: WorkerModule<LogisticsConfig> = {
     estimate(acct, cfg, world) {
         return estimateLogistics(acct, cfg, world);
     },
-    run(session, cfg) {
-        return runLogisticsWorkerSession(session, cfg);
+    async run(session, cfg) {
+        return emitRunOutcome(await runLogisticsWorkerSession(session, cfg));
     },
 };
 

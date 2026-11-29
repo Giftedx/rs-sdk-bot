@@ -12,6 +12,7 @@ import { type LootPolicy } from '../../../core/src/loot-policy';
 import { componentId } from '../../../core/src/logout';
 import { RosterFeed } from '../../../core/src/roster-feed';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -1740,6 +1741,17 @@ export async function runEssenceGatherer(
     const essenceCount = () => inv().filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
     const freeSlots = () => 28 - inv().length;
 
+    const clientQuests = questFlags(s.client);
+    const mockQuests = (st() as { quests?: readonly { name?: string; state?: string }[] } | undefined)?.quests;
+    const rawQuests = clientQuests && clientQuests.some(q => q.state !== 'unknown')
+        ? clientQuests
+        : (mockQuests ?? clientQuests ?? []);
+    const runeMysteries = rawQuests.find(q => /rune\s*mysteries/i.test(q.name ?? ''));
+    if (runeMysteries && runeMysteries.state !== 'complete' && runeMysteries.state !== 'unknown') {
+        const msg = 'Rune Mysteries quest required: incomplete before essence mine';
+        return { ok: false, totalMined: 0, totalBanked: 0, held: essenceCount(), trips: 0, died: false, failure: msg };
+    }
+
     let ended = false;
     let died = false;
     let totalMined = 0;
@@ -2028,11 +2040,14 @@ export async function runEssenceGatherer(
         return best;
     };
     const exitMine = async () => {
+        if (!isInMine()) return;
         const first = getClosestPortal();
         const rest = EXIT_PORTALS.filter(p => p !== first).sort((a, b) => dist(a, pos() ?? a) - dist(b, pos() ?? b));
         const portals = [first, ...rest];
         for (const targetPortal of portals.slice(0, 2)) {
+            if (!isInMine()) return;
             const walked = await walk(targetPortal.x, targetPortal.z, 2);
+            if (!isInMine()) return;
             if (!walked) continue;
             let portalLoc = (st()?.nearbyLocs ?? []).find(
                 l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
@@ -2041,11 +2056,12 @@ export async function runEssenceGatherer(
                 await waitUntil(
                     s,
                     () =>
-                        !!(st()?.nearbyLocs ?? []).find(
+                        !isInMine() || !!(st()?.nearbyLocs ?? []).find(
                             l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
                         ),
                     { timeoutTicks: 15 },
                 );
+                if (!isInMine()) return;
                 portalLoc = (st()?.nearbyLocs ?? []).find(
                     l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
                 );
@@ -2058,6 +2074,7 @@ export async function runEssenceGatherer(
             if (exited && !isInMine()) return;
             if (over()) break;
         }
+        if (!isInMine()) return;
         const locs = (st()?.nearbyLocs ?? []).map(l => `${l.name}#${l.id}@${l.x},${l.z}`).join(';');
         throw new Error(`no essence progress: mine exit incomplete; nearby: ${locs}`);
     };

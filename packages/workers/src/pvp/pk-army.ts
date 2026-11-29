@@ -9,7 +9,7 @@
 // each follower's fights.
 // With two or more followers on the dragon spear the army opens with the spear lock (ARMY_PROFILE army-alpha,
 // OPEN_TOGETHER=1, OPEN_RANGE=1; research/pvp-fight-loop.md finding 67) unless those settings are given.
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -227,7 +227,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const names = all.filter(a => !a.includes('=')), args = all.filter(a => a.includes('='));
     const [leaderName, ...followerNames] = names;
     if (!leaderName || !followerNames.length) { console.log('RESULT fail usage: bun scripts/pk-army.ts <leader> <follower ...> [KEY=value ...]'); return 2; }
-    const stop = () => existsSync('.practice/stop-pk-hunt') || names.some(n => existsSync('.practice/stop-' + n));
+    const stop = () => names.some(n => isStopFilePresent(n, ['.practice/stop-pk-hunt']));
     if (stop()) throw new Error('PK stop file present');
     const army = names.map(n => n.toLowerCase());
     const friendList = args.some(a => a.startsWith('FRIENDS=')) ? arg(args, 'FRIENDS', '').split(',').filter(Boolean) : undefined;

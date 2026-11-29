@@ -4,6 +4,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
 import type { CombatSession } from './types';
 
@@ -12,34 +13,13 @@ export { combatTeleportAllowed };
 export type CombatKit = { id: number; count: number; slot?: number; native?: string };
 
 const CONTENT = resolve(import.meta.dir, '../../../../vendor/rs-sdk/server/content');
-let cachedNativeItems: Map<string, number> | undefined;
 let cachedNativeItemIds: Set<number> | undefined;
 let cachedTierRequirements: Map<string, { skill: string; level: number }> | undefined;
 
-function ensureNativeItems(): { byName: Map<string, number>; ids: Set<number> } {
-    if (!cachedNativeItems || !cachedNativeItemIds) {
-        const text = readFileSync(resolve(CONTENT, 'pack/obj.pack'), 'utf8');
-        const byName = new Map<string, number>();
-        const ids = new Set<number>();
-        let pos = 0;
-        while (pos < text.length) {
-            let end = text.indexOf('\n', pos);
-            if (end < 0) end = text.length;
-            const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-            const eq = text.indexOf('=', pos);
-            if (eq > pos && eq < lineEnd) {
-                const id = Number(text.slice(pos, eq));
-                if (Number.isInteger(id) && id >= 0) {
-                    byName.set(text.slice(eq + 1, lineEnd), id);
-                    ids.add(id);
-                }
-            }
-            pos = end + 1;
-        }
-        cachedNativeItems = byName;
-        cachedNativeItemIds = ids;
-    }
-    return { byName: cachedNativeItems, ids: cachedNativeItemIds };
+function ensureNativeItems(): { byName: ReadonlyMap<string, number>; ids: Set<number> } {
+    const byName = objPackIds();
+    cachedNativeItemIds ??= new Set(objPack().keys());
+    return { byName, ids: cachedNativeItemIds };
 }
 
 function tierRequirements(): Map<string, { skill: string; level: number }> {

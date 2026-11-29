@@ -26,7 +26,7 @@
 // Live: openBot refuses a non-local server without DEMO_OK=1 and an account of another fleet side. The main account
 // is refused. Stop: touch .practice/stop-<account> for one account, or .practice/stop-pk-squad for all.
 // First: it sets STALL_TICKS before packages/core/src/bot.ts loads (see the file).
-import { existsSync } from 'node:fs';
+import { isStopFilePresent } from '../stop';
 import * as os from 'node:os';
 import { FREE_FLOOR_GB, HOST_DEFERRED_EXIT } from '../../../core/src/memory';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -251,7 +251,7 @@ export function squadStopHandlers(halt: (detail: string) => void, dropped: Map<s
 // A kill line of the fight loop, not its proof lines (`PK kill receipt ...`, `PK kill feed ...`).
 export const isKillLine = (line: string) => /PK kill (?!receipt |feed )\S+ after \d+ ticks/.test(line);
 export const killLineVictim = (line: string): string | null => /PK kill (?!receipt |feed )(\S+) after \d+ ticks/.exec(line)?.[1] ?? null;
-export const squadPaused = (name: string, exists: (path: string) => boolean = existsSync) => exists('.practice/stop-pk-squad') || exists(`.practice/stop-${name}`);
+export const squadPaused = (name: string, exists?: (path: string) => boolean) => isStopFilePresent(name, ['.practice/stop-pk-squad'], exists);
 
 // Connected members share one monotonic coordination clock after a member disconnects.
 export function watchSquadTicks(squad: readonly Session[], dropped: (name: string) => boolean, onTick: (tick: number) => void): () => void {
@@ -2490,8 +2490,9 @@ export async function runPkSquadCli(
     }
     const ledgerRefusal = pvpDeathRefusal({ accounts: ours, server: squadServer });
     if (ledgerRefusal) { console.log(`RESULT fail died ${ledgerRefusal}`); return 1; }
-    const paused = ours.filter(n => existsSync(`.practice/stop-${n}`));
-    if (existsSync('.practice/stop-pk-squad') || paused.length) { console.log(`RESULT fail stop file present: ${existsSync('.practice/stop-pk-squad') ? 'stop-pk-squad' : paused.map(n => `stop-${n}`).join(' ')}`); return 2; }
+    const squadStop = isStopFilePresent(undefined, ['.practice/stop-pk-squad']);
+    const paused = ours.filter(n => isStopFilePresent(n, ['.practice/stop-pk-squad']));
+    if (squadStop || paused.length) { console.log(`RESULT fail stop file present: ${squadStop ? (isStopFilePresent(undefined) ? 'stop-all' : 'stop-pk-squad') : paused.map(n => `stop-${n}`).join(' ')}`); return 2; }
     let fightOverrides: Partial<FightOptions>, threatConfig: ReturnType<typeof threatOptions> | undefined, daggerOptions: ReturnType<typeof daggerOptionsOf>, neverSkull: boolean;
     try {
         neverSkull = neverSkullOf(get, true);
@@ -2555,7 +2556,7 @@ export async function runPkSquadCli(
         if (gangOutAt < 0) gangOutAt = t;
         return t - gangOutAt >= outGrace;
     };
-    const stopped = () => squadDone || halted !== undefined || existsSync('.practice/stop-pk-squad') || (holdMode ? released : gangGone());
+    const stopped = () => squadDone || halted !== undefined || isStopFilePresent(undefined, ['.practice/stop-pk-squad']) || (holdMode ? released : gangGone());
     const deadline = squad[0]!.tick() + Math.round(Number(get('MAX_MINUTES', '30')) * 100);
     const maxKills = Number(get('MAX_KILLS', '0'));
     let kills = 0;
@@ -2871,7 +2872,7 @@ export async function runPkSquadCli(
             allies: ours.filter(n => n !== s.name).map(n => n.toLowerCase()), pickup, pull: get('PULL', '1') === '1', tripping, aim, trips: Number(get('TRIPS', '10')), maxDeaths: maxDeathsOf(get('SQUAD_MAX_DEATHS', '1'), 1), run: runDeaths,
             locs: squadLocs.get(s),
             onDeath: near => { recordPvpDeath({ account: s.name, server: squadServer, at: Date.now(), script: 'scripts/pk-squad.ts', near }); }, deadline,
-            stopped: () => stopped() || dropped.has(s.name) || existsSync(`.practice/stop-${s.name}`), exitStopped: () => halted !== undefined || dropped.has(s.name) || existsSync('.practice/stop-pk-squad') || existsSync(`.practice/stop-${s.name}`), killsLeft: () => !maxKills || kills < maxKills, log: l => { if (isKillLine(l)) { kills++; const victim = killLineVictim(l); if (victim) escort?.kill(victim, s.tick()); } log(l); },
+            stopped: () => stopped() || dropped.has(s.name) || isStopFilePresent(s.name), exitStopped: () => halted !== undefined || dropped.has(s.name) || isStopFilePresent(s.name, ['.practice/stop-pk-squad']), killsLeft: () => !maxKills || kills < maxKills, log: l => { if (isKillLine(l)) { kills++; const victim = killLineVictim(l); if (victim) escort?.kill(victim, s.tick()); } log(l); },
         }).finally(() => { finished.add(s.name); });
     }));
     squadDone = true;

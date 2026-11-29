@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { objPackIds } from '../../../core/src/obj-pack';
 import { watchProductionLife } from '../../../core/src/production-life';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { parseConfigs } from '../../../knowledge/src/config';
@@ -38,7 +39,7 @@ let pieces: Map<number, { tile: number; family: string }> | undefined;
 function nativePieces() {
     if (pieces) return pieces;
     pieces = new Map();
-    const ids = pack('obj.pack');
+    const ids = objPackIds();
     for (const b of parseConfigs(readFileSync(resolve(root, 'scripts/minigames/game_trail/configs/trail.obj'), 'utf8'), 'trail.obj')) {
         if (b.props.category?.[0] !== 'trail_puzzle_piece') continue;
         const family = b.name.match(/^trail_slidingpuzzle([bcd])\d+$/)?.[1];
@@ -141,7 +142,7 @@ const puzzleRecipeCache = new Map<number, PuzzleRecipe>();
 
 function puzzleBoxIndex(): PuzzleBoxIndex {
     if (puzzleBoxIndexCache) return puzzleBoxIndexCache;
-    const ids = pack('obj.pack');
+    const ids = objPackIds();
     const byPuzzleId = new Map<number, { name: string; family: string }>();
     const familyByBoxName = new Map<string, string>();
     for (const file of ['trail.obj', 'trail_hard.obj']) {
@@ -165,7 +166,7 @@ export function nativePuzzleRecipe(puzzleId: number): PuzzleRecipe {
     const { byPuzzleId, familyByBoxName } = puzzleBoxIndex();
     const box = byPuzzleId.get(puzzleId);
     if (!box) throw Error('unknown native puzzle box');
-    const ids = pack('obj.pack');
+    const ids = objPackIds();
     const npcs = pack('npc.pack');
     const clueName = box.name.replace(/_puzzlebox$/, '');
     const clue = ids.get(clueName);

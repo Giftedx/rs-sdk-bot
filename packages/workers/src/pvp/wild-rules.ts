@@ -28,6 +28,7 @@ import { bestFood, BIS_SWITCH_GEAR, castableFreeze, dangerReason, defaultSpec, e
 export { castableFreeze, freezeSpell };
 import { armourDefence } from './pk-read';
 import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
+import { itemsById } from '../../../knowledge/src/runtime-catalog';
 import { REPO_ROOT, type FightOptions, type Kit } from './types';
 
 // Surface Wilderness (content area_wilderness wilderness_zones: 0_46_55 to 3_52_99, 8 tiles per level).
@@ -601,6 +602,7 @@ export function accountServerBeforeLogin(name: string, deps: { assertOwn: (n: st
 // (a practice server or a failed request) the item cost in knowledge/items.json. Coins are 1 gp each.
 const costsByRoot = new Map<string, Map<number, number>>();
 export function itemCost(id: number, root = REPO_ROOT): number {
+    if (root === REPO_ROOT) return itemsById().get(id)?.cost ?? 0;
     let costs = costsByRoot.get(root);
     if (!costs) {
         const rows = JSON.parse(readFileSync(join(root, 'knowledge/items.json'), 'utf8')) as { id: number; cost?: number }[];

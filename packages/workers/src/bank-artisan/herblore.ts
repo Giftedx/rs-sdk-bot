@@ -17,7 +17,8 @@ import {
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
-import { isItemStackable, KNOWLEDGE_DIR } from './catalog';
+import { isItemStackable, REPO_ROOT } from './catalog';
+import { isStopFilePresent } from '../stop';
 import { nearestBank, productionStopRequested } from './runtime';
 import type { Session } from './types';
 import {
@@ -806,7 +807,7 @@ const packDownCoord = (level: number, x: number, z: number) => level * 268_435_4
 const transports = (): readonly Transport[] => {
     const now = Date.now();
     if (transportRows && now >= transportRows.checkedAt && now - transportRows.checkedAt < 1000) return transportRows.rows;
-    const path = join(KNOWLEDGE_DIR, 'transports.json');
+    const path = join(REPO_ROOT, 'knowledge/transports.json');
     const st = statSync(path);
     const key = `${st.mtimeMs}:${st.size}`;
     if (transportRows && transportRows.key === key) {
@@ -1215,7 +1216,7 @@ export async function runHerbloreCli(
         try {
             const r = await runDruidMeats(s, {
                 cap: Number(env.CAP ?? 4000),
-                stop: () => existsSync(join(KNOWLEDGE_DIR, '..', '.practice', `stop-${botName}`)),
+                stop: () => isStopFilePresent(botName),
             });
             console.log(`DRUID_MEATS_RESULT ${JSON.stringify(r)}`);
             await finish([s], true, 'mode=druid-meats banked=2132,2134,2136,2138');

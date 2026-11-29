@@ -10,6 +10,7 @@ import {
     type WorkerWorldView,
 } from '../contracts';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
+import { emitRunOutcome } from '../shared/run-outcome';
 import { craftAirRunes, exitAirAltar } from './air';
 import { carrierAltar, insideAirAltar } from './altars';
 import { runeBankOptions, runeBankTarget, runRuneBankCraft } from './bank-craft';
@@ -150,28 +151,28 @@ export const runecraftWorker: WorkerModule<RunecraftConfig, WorkerAccountView, W
         const { isStopped } = watchWorkerStop(s, cfg.stop);
         await Promise.resolve();
         if (isStopped()) {
-            return toRunecraftWorkerOutcome(
+            return emitRunOutcome(toRunecraftWorkerOutcome(
                 { ok: false, kind: 'stopped', mode: norm.mode, detail: 'stop or session end requested' },
                 s.name ?? 'unknown',
                 norm,
                 0,
-            );
+            ));
         }
         try {
             const outcome = await runRunecraftSession(s, norm, isStopped);
             const finalOutcome = !outcome.ok && isStopped() ? { ...outcome, kind: 'stopped' as const } : outcome;
             const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
-            return toRunecraftWorkerOutcome(finalOutcome, s.name ?? 'unknown', norm, ticksElapsed);
+            return emitRunOutcome(toRunecraftWorkerOutcome(finalOutcome, s.name ?? 'unknown', norm, ticksElapsed));
         } catch (error) {
             await Promise.resolve();
             const detail = String(error);
             const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
-            return toRunecraftWorkerOutcome(
+            return emitRunOutcome(toRunecraftWorkerOutcome(
                 { ok: false, kind: isStopped() ? 'stopped' : outcomeFromFailure(norm.mode, detail), mode: norm.mode, detail },
                 s.name ?? 'unknown',
                 norm,
                 ticksElapsed,
-            );
+            ));
         }
     },
 };
