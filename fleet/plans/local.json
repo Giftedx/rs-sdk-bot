@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795938964996,
+ "at": 1795939050382,
  "jobs": [
   {
    "account": "Balls",
@@ -53,20 +53,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "57",
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "162",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
-    "NO_BUY_TICKS": "5",
+    "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "57"
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "162"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:560",
+   "goal": "campaign:haggis:item:562",
    "role": "army"
   },
   {
@@ -82,7 +82,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "44"
+    "BATCH_UNITS": "47"
    },
    "enabled": true,
    "repeat": false,
@@ -93,6 +93,86 @@
    ]
   },
   {
+   "account": "masterbaiter",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1370 TARGET_COUNT=137 PRODUCT_TARGET=141 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=141 MAX_MAKE=141 CAP=1528 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "army"
+  },
+  {
+   "account": "mmtha0205",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=47 -- woodcutting yews"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1513",
+   "role": "army"
+  },
+  {
+   "account": "dropmyload",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=47 -- woodcutting yews"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1513",
+   "role": "helper"
+  },
+  {
+   "account": "billionaire",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "125",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
+   "account": "rearentry",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
+  },
+  {
    "account": "kiltlifter",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -100,7 +180,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "45",
+    "BATCH_UNITS": "125",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -118,63 +198,38 @@
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "45",
+    "DEMAND_ID": "mission:mission:pk-squad:item:563",
+    "BATCH_UNITS": "94",
     "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:231",
+   "goal": "mission:mission:pk-squad:item:563",
    "role": "helper",
    "resources": [
     "chaos-druids"
    ]
   },
   {
-   "account": "dropmyload",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=44 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper"
-  },
-  {
-   "account": "rearentry",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=44 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper"
-  },
-  {
-   "account": "woodenstaff",
+   "account": "deeppockets",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "runecraft",
-    "supply"
+    "magic",
+    "items",
+    "enchant:sapphire_ring",
+    "-",
+    "2",
+    "1200"
    ],
    "env": {
-    "DEMAND_ID": "campaign:fullblooded:item:556",
-    "BATCH_UNITS": "27"
+    "DEMAND_ID": "mission:mission:pk-squad:item:2550",
+    "BATCH_UNITS": "2",
+    "STALL_TICKS": "224"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:fullblooded:item:556",
-   "role": "auto"
+   "goal": "mission:mission:pk-squad:item:2550",
+   "role": "army"
   },
   {
    "account": "unsheathed",
@@ -199,39 +254,48 @@
    "role": "army"
   },
   {
-   "account": "masterbaiter",
+   "account": "ballbag",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "cooking",
-    "food"
+    "crafting",
+    "inventory",
+    "strip:swamp-toad"
    ],
    "env": {
-    "FOOD_TYPE": "shark",
-    "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "28",
-    "MAX_MAKE": "28",
-    "CAP": "1500",
-    "STALL_TICKS": "255"
+    "MAX_MAKE": "1",
+    "CAP": "1000",
+    "MEMBERS": "1",
+    "DEMAND_ID": "campaign:haggis:item:2152",
+    "BATCH_UNITS": "1",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "army"
+   "goal": "campaign:haggis:item:2152",
+   "role": "helper"
   },
   {
-   "account": "mmsmk1232",
-   "script": "scripts/chain.ts",
+   "account": "moneyshot",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=67 TARGET_COUNT=46 CAP=1000 STALL_TICKS=200 -- herblore potions",
-    "scripts/aio-skiller.ts MAX_MAKE=2 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:2481 BATCH_UNITS=2 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:lantadyme"
+    "woodcutting",
+    "yews"
    ],
    "env": {
-    "ROUNDS": "1"
+    "REGION": "draynor",
+    "TREE": "normal",
+    "CAP": "3000",
+    "DEMAND_ID": "campaign:lochnessrod:item:1511",
+    "BATCH_UNITS": "27"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:2481",
-   "role": "army"
+   "goal": "campaign:lochnessrod:item:1511",
+   "role": "army",
+   "resources": [
+    "draynor-normal-trees"
+   ]
   }
  ],
  "army": [
@@ -246,7 +310,6 @@
   "Deeppockets",
   "UnderMyKilt",
   "ballspinner",
-  "billionaire",
   "bowbeforeme",
   "dipstick",
   "fatstack",
@@ -255,9 +318,7 @@
   "hocuspokeus",
   "knightrider",
   "mineyourbiz",
-  "mmtha0205",
   "mmthv2350",
-  "moneyshot",
   "oreelse",
   "pickpockdick",
   "pocketpool",
