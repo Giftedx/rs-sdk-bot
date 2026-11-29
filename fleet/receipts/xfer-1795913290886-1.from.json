@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1795913290886-1",
  "account": "dropmyload",
  "partner": "fishandchips",
@@ -12,6 +12,12 @@
  "claim": "9472dfaf-d361-4a56-bb7c-a86d5cb4dfda",
  "count": 0,
  "ok": false,
- "at": 1795913365867,
- "detail": "trade claimed"
+ "at": 1795913409763,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1795913366017-0000015220-0000000001",
+  "at": 1795913409752,
+  "sha256": "0442b5cd0023995c4282e4865bda2339e268cb433adae8647fa81a7770ac3754"
+ },
+ "screen": false
 }
