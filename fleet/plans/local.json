@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1795950897853,
+ "at": 1795950992689,
  "jobs": [
   {
    "account": "Balls",
@@ -134,27 +134,6 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
-  },
-  {
-   "account": "spitroaster",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "alch-train",
-    "90",
-    "3000"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Magic",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "226",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
   }
  ],
  "army": [
