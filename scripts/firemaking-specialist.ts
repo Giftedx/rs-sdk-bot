@@ -503,6 +503,7 @@ if (import.meta.main) {
             }
         };
         let waitLogs = 0;
+        let nextLightReadyTick = -1;
 
         await ensureRunOn();
         for (let i = 0; i < plan.length && !isStopped(); i++) {
@@ -524,14 +525,17 @@ if (import.meta.main) {
                 const prevStep = i > 0 ? plan[i - 1]! : undefined;
                 while (!isStopped()) {
                     const p = main.sdk.getState()?.player;
-                    if (p && p.worldX === step.x && p.worldZ === step.z) break;
-                    if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) {
-                        await main.direct({ type: 'closeModal', reason: 'SDK' });
-                    }
+                    if (p && p.worldX === step.x && p.worldZ === step.z && main.tick() >= nextLightReadyTick) break;
                     // On consecutive West steps, ~push_player moves spec onto step.x during the p_delay(0) tick.
-                    if (prevStep && prevStep.x - 1 === step.x && prevStep.z === step.z && p?.worldX === prevStep.x && p?.worldZ === prevStep.z) {
+                    if (
+                        (prevStep && prevStep.x - 1 === step.x && prevStep.z === step.z && p?.worldX === prevStep.x && p?.worldZ === prevStep.z)
+                        || main.tick() < nextLightReadyTick
+                    ) {
                         await waitTicks(main, 1);
                         continue;
+                    }
+                    if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) {
+                        await main.direct({ type: 'closeModal', reason: 'SDK' });
                     }
                     await main.bot.walkTo(step.x, step.z, 0);
                 }
@@ -541,24 +545,16 @@ if (import.meta.main) {
                 if (tboxSlot === undefined || logSlot === undefined) {
                     throw Error(`missing tinderbox/log for Wave 0 step ${step.index} tbox=${tboxSlot} log=${logSlot}`);
                 }
-                const lightInvOp = {
+                await main.direct({
                     type: 'useItemOnItem',
                     sourceSlot: tboxSlot,
                     targetSlot: logSlot,
                     reason: 'SDK',
-                } as const;
-                if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) {
-                    await Promise.all([
-                        main.direct({ type: 'closeModal', reason: 'SDK' }),
-                        main.direct(lightInvOp),
-                    ]);
-                } else {
-                    await main.direct(lightInvOp);
-                }
+                });
                 if (i === wave0.length - 1) console.log(`PHASE fm_wave0_end tick=${main.tick() - t0}`);
             } else {
-                while (!groundHas() && !isStopped()) {
-                    waitLogs++;
+                while ((!groundHas() || main.tick() < nextLightReadyTick) && !isStopped()) {
+                    if (!groundHas()) waitLogs++;
                     if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) {
                         await main.direct({ type: 'closeModal', reason: 'SDK' });
                     }
@@ -597,7 +593,10 @@ if (import.meta.main) {
 
             while (!isStopped() && (main.sdk.getSkillXp('Firemaking') ?? 0) === beforeXp) {
                 await waitTicks(main, 1);
-                if ((main.sdk.getSkillXp('Firemaking') ?? 0) !== beforeXp) break;
+                if ((main.sdk.getSkillXp('Firemaking') ?? 0) !== beforeXp) {
+                    nextLightReadyTick = main.tick() + 1;
+                    break;
+                }
                 const dlgOpen = !!(main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen);
                 const elapsed = main.tick() - sentTick;
                 if (elapsed === 12) {

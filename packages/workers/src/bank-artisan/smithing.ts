@@ -11,6 +11,7 @@ import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { parseConfigs } from '../../../knowledge/src/config';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
+import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
@@ -867,9 +868,19 @@ export async function runSmeltBatch(
         if (!state()?.bank.isOpen) await observeBank();
         if (!await waitUntil(s, () => !!state()?.bank.isOpen && !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('smelt bank observation unready');
         initial ??= totals();
-        for (const id of material) {
-            const item = inv().find(i => i.id === id);
-            if (item) await depositObserved(s, item);
+        if (hasDirectChannel(s)) {
+            const matIds = [...material].filter(id => held(id) > 0 && id !== 995);
+            if (matIds.length) {
+                const res = await depositItemsBatchFast(s, matIds.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 });
+                if (!res.ok) throw Error('smelt material deposit failed');
+            }
+            const coinRow = material.has(995) ? inv().find(i => i.id === 995) : undefined;
+            if (coinRow) await depositObserved(s, coinRow);
+        } else {
+            for (const id of material) {
+                const item = inv().find(i => i.id === id);
+                if (item) await depositObserved(s, item);
+            }
         }
         for (const id of r.tools ?? []) {
             if (refill && !held(id)) {
@@ -936,11 +947,24 @@ export async function runSmeltBatch(
         }
         const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, o.maximum - made, reserved).planned;
         if (!batch) return 0;
-        for (const ingredient of r.ingredients) {
-            const item = state()?.bank.items.find(i => i.id === ingredient.id);
-            const amount = batch * ingredient.units;
-            if (!item || !(await s.bot.withdrawItem(item, amount, { asNote: false })).success || !await waitUntil(s, () => held(ingredient.id) === amount, { timeoutTicks: 8 })) {
-                throw Error('smelt withdrawal unobserved ' + ingredient.id);
+        if (hasDirectChannel(s)) {
+            const reqs = r.ingredients.map(ingredient => {
+                const item = state()?.bank.items.find(i => i.id === ingredient.id);
+                if (!item) throw Error('smelt withdrawal unobserved ' + ingredient.id);
+                return { id: ingredient.id, amount: batch * ingredient.units, name: item.name, fillAllIfFreeSlotsMatch: r.ingredients.length === 1 };
+            });
+            const res = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 8 });
+            if (!res.ok || r.ingredients.some(ingredient => held(ingredient.id) !== batch * ingredient.units)) {
+                const bad = r.ingredients.find(ingredient => held(ingredient.id) !== batch * ingredient.units) ?? r.ingredients[0]!;
+                throw Error('smelt withdrawal unobserved ' + bad.id);
+            }
+        } else {
+            for (const ingredient of r.ingredients) {
+                const item = state()?.bank.items.find(i => i.id === ingredient.id);
+                const amount = batch * ingredient.units;
+                if (!item || !(await s.bot.withdrawItem(item, amount, { asNote: false })).success || !await waitUntil(s, () => held(ingredient.id) === amount, { timeoutTicks: 8 })) {
+                    throw Error('smelt withdrawal unobserved ' + ingredient.id);
+                }
             }
         }
         if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
@@ -1419,11 +1443,22 @@ export async function runBronze(
         if (!r.ok) throw new Error(`bronze walk ${r.detail}`);
     };
     const open = async () => {
+        if (hasDirectChannel(s)) {
+            if (!(await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 6 })).ok) throw new Error('bronze bank open failed');
+            return;
+        }
         if (!(await s.bot.openBank()).success) throw new Error('bronze bank open failed');
         if (!s.sdk.getState()?.bank?.isOpen) await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 5 });
     };
     const deposit = async (ids: number[]) => {
         const unique = [...new Set(ids)];
+        if (hasDirectChannel(s)) {
+            if (unique.length) {
+                const res = await depositItemsBatchFast(s, unique.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                if (!res.ok) throw new Error(`bronze deposit failed id=${unique.find(id => cnt(inv(), id) > 0) ?? unique[0]}`);
+            }
+            return;
+        }
         for (const id of unique) {
             const item = inv().find(i => i.id === id);
             if (item) {
@@ -1451,9 +1486,23 @@ export async function runBronze(
         initialBars = cnt(bankItems(), 2349);
         planned = planBronze(initialCopper, initialTin, 28 - inv().length, options.maximum, options.reserve);
         if (planned < options.maximum) throw new Error(`bronze input insufficient planned=${planned} target=${options.maximum}`);
-        for (const [id, name] of [[436, 'Copper ore'], [438, 'Tin ore']] as const) {
-            await s.bot.withdrawItem(new RegExp(`^${name}$`, 'i'), planned);
-            if (cnt(inv(), id) !== planned) throw new Error(`bronze partial withdrawal id=${id}`);
+        if (hasDirectChannel(s)) {
+            const wRes = await withdrawItemsBatchFast(
+                s,
+                [
+                    { id: 436, amount: planned, name: /^Copper ore$/i },
+                    { id: 438, amount: planned, name: /^Tin ore$/i },
+                ],
+                { stop: over, timeoutTicks: 6 },
+            );
+            if (!wRes.ok || cnt(inv(), 436) !== planned || cnt(inv(), 438) !== planned) {
+                throw new Error(`bronze partial withdrawal id=${cnt(inv(), 436) !== planned ? 436 : 438}`);
+            }
+        } else {
+            for (const [id, name] of [[436, 'Copper ore'], [438, 'Tin ore']] as const) {
+                await s.bot.withdrawItem(new RegExp(`^${name}$`, 'i'), planned);
+                if (cnt(inv(), id) !== planned) throw new Error(`bronze partial withdrawal id=${id}`);
+            }
         }
         await s.bot.closeBank();
         await walk(FURNACE_SPOT.x, FURNACE_SPOT.z);
@@ -1703,7 +1752,18 @@ export async function runSmithBatch(
     const withdraw = async (id: number, amount: number) => {
         const item = state()?.bank.items.find(i => i.id === id);
         const before = held(id);
-        if (!item || !(await s.bot.withdrawItem(item, amount, { asNote: false })).success || !await waitUntil(s, () => held(id) === before + amount, { timeoutTicks: 8 })) {
+        if (!item) throw Error('smith withdrawal unobserved ' + id);
+        if (hasDirectChannel(s)) {
+            const free = Math.max(0, 28 - inv().length);
+            const res = await withdrawItemsBatchFast(
+                s,
+                [{ id, amount, name: item.name, fillAllIfFreeSlotsMatch: amount >= free && id !== 2347 }],
+                { timeoutTicks: 8 },
+            );
+            if (!res.ok || held(id) !== before + amount) throw Error('smith withdrawal unobserved ' + id);
+            return;
+        }
+        if (!(await s.bot.withdrawItem(item, amount, { asNote: false })).success || !await waitUntil(s, () => held(id) === before + amount, { timeoutTicks: 8 })) {
             throw Error('smith withdrawal unobserved ' + id);
         }
     };
@@ -1713,6 +1773,18 @@ export async function runSmithBatch(
         }
     };
     const depositMaterial = async (extra: number[] = []) => {
+        if (hasDirectChannel(s)) {
+            const ids = [...new Set([...material, ...extra].filter(id => held(id) > 0 && id !== 995))];
+            if (ids.length) {
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 });
+                if (!res.ok) throw Error('smith material deposit failed');
+            }
+            if ([...material, ...extra].includes(995)) {
+                const coinItem = inv().find(i => i.id === 995);
+                if (coinItem) await depositObserved(s, coinItem);
+            }
+            return;
+        }
         for (const id of [...material, ...extra]) {
             const item = inv().find(i => i.id === id);
             if (item) await depositObserved(s, item);

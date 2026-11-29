@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Session } from '../packages/core/src/inprocess';
+import { depositBatchFast, ensureBankOpen, isInstantBankAmount, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
@@ -293,7 +294,7 @@ export async function clearBlockingModal(s: Session): Promise<void> {
  }
 }
 
-// Drops up to 5 unwanted items per tick (drop.rs2 has no p_delay and USER_EVENT.limit is 5).
+// Drops up to 5 unwanted items per tick (drop.rs2 has no p_delay and OPHELD5 dismisses level-up dialogs automatically).
 export async function dropItemsFast(
  s: Session,
  keepIds: ReadonlySet<number>,
@@ -301,20 +302,12 @@ export async function dropItemsFast(
  leaveCount = 0,
 ): Promise<number[]> {
  while (s.tick() < deadlineTick) {
-  const st = s.sdk.getState();
   const dropSlots = s.sdk.getInventory().filter(i => !keepIds.has(i.id)).map(i => i.slot);
   if (dropSlots.length <= leaveCount) return dropSlots;
-  const actions: Promise<unknown>[] = [];
-  let budget = 5;
-  if (st?.dialog?.isOpen && !st?.trade?.isOpen) {
-   actions.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
-   budget = 4;
-  }
-  const toDrop = Math.min(budget, dropSlots.length - leaveCount);
-  for (const slot of dropSlots.slice(0, toDrop)) {
-   actions.push(s.direct({ type: 'dropItem', slot, reason: 'SDK' }));
-  }
-  await Promise.all(actions);
+  const toDrop = Math.min(5, dropSlots.length - leaveCount);
+  await Promise.all(
+   dropSlots.slice(0, toDrop).map(slot => s.direct({ type: 'dropItem', slot, reason: 'SDK' })),
+  );
   await waitTicks(s, 1);
  }
  throw Error('dropItemsFast exceeded cap');
@@ -716,10 +709,10 @@ export async function restockAtBank(
  await navigateWorld(s, bankTile.x, bankTile.z, bankTile.level ?? 0, Math.max(10, deadline - s.tick()), signal);
  while (!done() && !signal?.aborted && s.tick() < deadline && !s.sdk.getState()?.bank?.isOpen) {
   const gen = s.bankObservation?.()?.generation ?? -1;
-  const res = await s.bot.openBank();
+  const res = await ensureBankOpen(s);
   if (s.sdk.getState()?.bank?.isOpen) break;
   const sentTick = s.tick();
-  if (res.success) {
+  if (res.ok) {
    await waitUntil(s, () => s.tick() > sentTick && !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, {
     timeoutTicks: 6,
    });
@@ -729,21 +722,42 @@ export async function restockAtBank(
  }
  if (done() || signal?.aborted || s.tick() >= deadline || !s.sdk.getState()?.bank?.isOpen) return false;
 
- const seenUnwanted = new Set<number>();
- for (const item of s.sdk.getInventory()) {
-  if (item.id === itemId || keepIds.has(item.id) || seenUnwanted.has(item.id)) continue;
-  seenUnwanted.add(item.id);
-  const current = s.sdk.getInventory().find(i => i.id === item.id);
-  if (current) await s.bot.depositItem(current, -1);
+ const unwantedIds = [...new Set(s.sdk.getInventory().filter(item => item.id !== itemId && !keepIds.has(item.id)).map(item => item.id))];
+ if (unwantedIds.length) {
+  const pred = (fn: () => boolean, timeout: number) =>
+   waitUntil(s, () => fn() || done() || !!signal?.aborted || s.tick() >= deadline, { timeoutTicks: timeout });
+  const depRes = await depositBatchFast(s, unwantedIds.map(id => ({ id, amount: -1 })), pred, { timeoutTicks: 6 });
+  if (!depRes.ok) {
+   for (const id of unwantedIds) {
+    const current = s.sdk.getInventory().find(i => i.id === id);
+    if (current) await s.bot.depositItem(current, -1);
+   }
+  }
  }
 
  const bankItem = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === itemId);
  if (bankItem && bankItem.count > 0) {
   const need = Math.min(targetCount - countItem(s.sdk.getInventory(), itemId), bankItem.count);
   if (need > 0) {
-   const sentTick = s.tick();
-   await s.bot.withdrawItem(bankItem, need, { asNote: false });
-   await waitUntil(s, () => s.tick() > sentTick && countItem(s.sdk.getInventory(), itemId) >= targetCount, { timeoutTicks: 5 });
+   if (s.sdk.getState()?.bank?.noteMode) {
+    await s.direct({ type: 'clickComponent', componentId: 5387, reason: 'SDK' }).catch(() => undefined);
+    await waitUntil(s, () => !s.sdk.getState()?.bank?.noteMode, { timeoutTicks: 4 });
+   }
+   const free = Math.max(0, 28 - s.sdk.getInventory().length);
+   const useAll = !s.sdk.getState()?.bank?.noteMode && need >= free && free > 0 && bankItem.count <= need;
+   const withdrawAmount = useAll ? -1 : need;
+   if (isInstantBankAmount(withdrawAmount) && !s.sdk.getState()?.bank?.noteMode) {
+    await withdrawBatchFast(
+     s,
+     [{ id: itemId, amount: withdrawAmount }],
+     (fn, timeout) => waitUntil(s, () => fn() || done() || !!signal?.aborted || s.tick() >= deadline, { timeoutTicks: timeout }),
+     { timeoutTicks: 5 },
+    );
+   } else {
+    const sentTick = s.tick();
+    await s.bot.withdrawItem(bankItem, need, { asNote: false });
+    await waitUntil(s, () => s.tick() > sentTick && countItem(s.sdk.getInventory(), itemId) >= targetCount, { timeoutTicks: 5 });
+   }
   }
  }
  if (s.sdk.getState()?.bank?.isOpen) {

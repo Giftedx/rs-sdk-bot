@@ -13,6 +13,7 @@ import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { depositObserved } from '../../../core/src/deposit';
 import { planShopPurchases, buyWithBudget, maximumUnitCost } from '../market/shop-buy';
+import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { xpForLevel, levelForXp, REPO_ROOT } from './catalog';
 import { productionStopRequested } from './runtime';
 
@@ -398,6 +399,22 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         const b0 = banked(id);
         const g = s.bankObservation?.()?.generation ?? 0;
         if (!item || n < 1) throw Error(`bank item ${id} unavailable`);
+        if (hasDirectChannel(s)) {
+            const free = Math.max(0, 28 - inv().length);
+            const res = await withdrawItemsBatchFast(
+                s,
+                [{ id, amount: n, name: item.name, fillAllIfFreeSlotsMatch: n >= free }],
+                { timeoutTicks: 10 },
+            );
+            live();
+            const done = () => {
+                const b = s.bankObservation?.();
+                return !!b && b.generation > g && held(id) === h0 + n && b.items.filter(i => i.id === id).reduce((k, i) => k + i.count, 0) === b0 - n;
+            };
+            if (!res.ok || !await waitUntil(s, done, { timeoutTicks: 10 })) throw Error(`withdraw ${id} x${n} unobserved`);
+            refresh();
+            return;
+        }
         const w = await s.bot.withdrawItem(item, n, { asNote: false });
         live();
         const done = () => {
@@ -410,7 +427,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
     const deposit = async (id: number) => {
         const item = inv().find(i => i.id === id);
         if (!item) return;
-        await depositObserved(s, { id, name: item.name });
+        if (hasDirectChannel(s) && id !== COINS) {
+            await depositItemsBatchFast(s, [{ id, amount: -1 }], { timeoutTicks: 6 });
+        } else {
+            await depositObserved(s, { id, name: item.name });
+        }
         live();
         refresh();
     };
@@ -457,11 +478,17 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         await walk([...TINDER_SHOP.route].reverse().slice(1).concat([{ ...bank, tol: 2 }]), `walk back to ${site.name} bank`, 600);
         await openBank();
     };
+    // ~push_player calls p_delay(0) when a log lights on L1, clearing in processPlayers() at L1+1;
+    // wait until L1+1 before sending the next OPHELDU so it lands in L1+2 decodeIn() without dropping.
+    let nextLightReadyTick = -1;
     const light = async (): Promise<number | 'blocked'> => {
+        while (hasDirectChannel(s) && s.tick() < nextLightReadyTick) {
+            await waitTicks(s, 1);
+            live();
+        }
         const tb = inv().find(i => i.id === TINDERBOX);
         const log = inv().find(i => i.id === L.id);
         if (!tb || !log) throw Error('tinderbox or log missing from pack');
-        if (st()?.dialog?.isOpen || st()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const inventoryTotals = () => {
             const out: Record<number, number> = {};
             for (const i of inv()) out[i.id] = (out[i.id] ?? 0) + i.count;
@@ -483,6 +510,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             live();
             if (xp() > x0) {
                 await waitUntil(s, () => held(L.id) === n0 - 1, { timeoutTicks: 3 });
+                nextLightReadyTick = s.tick() + 1;
                 if (guarded) {
                     live();
                     const actual = inventoryTotals();
@@ -500,7 +528,6 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             if (fresh(/need a firemaking level|need a tinderbox/i)) throw Error('light refused by server');
             if (!guarded && held(L.id) === n0 && s.tick() - sent >= 4 * (resends + 1) && resends < 3) {
                 resends++;
-                if (st()?.dialog?.isOpen || st()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
                 const t = inv().find(i => i.id === TINDERBOX);
                 const l = inv().find(i => i.id === L.id);
                 if (t && l) await s.sdk.sendUseItemOnItem(t.slot, l.slot);
@@ -725,10 +752,16 @@ export async function runFiremakingLineCli(
         const holds: Record<number, number>[] = [];
         for (const h of helpers) {
             await walkPath(await sessionWalker(h), [{ ...DRAYNOR_BANK, tol: 2 }], { maxTicks: 400 });
-            if (!(await h.bot.openBank()).success || !await waitUntil(h, () => !!h.bankObservation?.(), { timeoutTicks: 20 })) {
+            if (!(await ensureFreshBankOpen(h, { waitObservation: true, stop: () => stop, timeoutTicks: 20 })).ok) {
                 throw Error(`helper ${h.name}: bank did not open`);
             }
-            for (const it of [...h.sdk.getInventory()]) if (h.sdk.getInventory().some(i => i.id === it.id)) await depositObserved(h, it);
+            const invIds = [...new Set(h.sdk.getInventory().map(i => i.id))];
+            if (invIds.length) {
+                if (hasDirectChannel(h)) {
+                    await depositItemsBatchFast(h, invIds.filter(id => id !== COINS).map(id => ({ id, amount: -1 })), { stop: () => stop });
+                }
+                for (const it of [...h.sdk.getInventory()]) if (h.sdk.getInventory().some(i => i.id === it.id)) await depositObserved(h, it);
+            }
             if (h.sdk.getInventory().length) throw Error(`helper ${h.name}: pack not empty after the deposit`);
             const mine: Record<number, number> = {};
             for (const t of LINE_TIERS) {
@@ -773,14 +806,28 @@ export async function runFiremakingLineCli(
                 const batch = work[b]!;
                 if (!h.sdk.getState()?.bank?.isOpen) {
                     await walkPath(await sessionWalker(h), [{ ...DRAYNOR_BANK, tol: 2 }], { maxTicks: 200 });
-                    await h.bot.openBank();
-                    await waitUntil(h, () => !!h.bankObservation?.(), { timeoutTicks: 20 });
+                    await ensureFreshBankOpen(h, { waitObservation: true, stop: () => stop, timeoutTicks: 20 });
                 }
-                for (const [id, n] of Object.entries(batch.counts)) {
-                    const need = n - lineCount(h, Number(id));
-                    const row = h.sdk.getState()?.bank?.items.find(i => i.id === Number(id));
-                    if (need > 0 && (!row || !(await h.bot.withdrawItem(row, need, { asNote: false })).success || !await waitUntil(h, () => lineCount(h, Number(id)) >= n, { timeoutTicks: 10 }))) {
-                        return fail(`helper ${h.name}: withdraw ${need} of ${id} for batch ${b}`);
+                const batchReqs = Object.entries(batch.counts)
+                    .map(([id, n]) => ({ id: Number(id), need: n - lineCount(h, Number(id)), total: n }))
+                    .filter(r => r.need > 0);
+                if (batchReqs.length && hasDirectChannel(h)) {
+                    const free = Math.max(0, 28 - h.sdk.getInventory().length);
+                    const wRes = await withdrawItemsBatchFast(
+                        h,
+                        batchReqs.map(r => ({ id: r.id, amount: r.need, fillAllIfFreeSlotsMatch: batchReqs.length === 1 && r.need >= free })),
+                        { stop: () => stop, timeoutTicks: 10 },
+                    );
+                    if (!wRes.ok || batchReqs.some(r => lineCount(h, r.id) < r.total)) {
+                        const bad = batchReqs.find(r => lineCount(h, r.id) < r.total) ?? batchReqs[0]!;
+                        return fail(`helper ${h.name}: withdraw ${bad.need} of ${bad.id} for batch ${b}`);
+                    }
+                } else {
+                    for (const r of batchReqs) {
+                        const row = h.sdk.getState()?.bank?.items.find(i => i.id === r.id);
+                        if (!row || !(await h.bot.withdrawItem(row, r.need, { asNote: false })).success || !await waitUntil(h, () => lineCount(h, r.id) >= r.total, { timeoutTicks: 10 })) {
+                            return fail(`helper ${h.name}: withdraw ${r.need} of ${r.id} for batch ${b}`);
+                        }
                     }
                 }
                 await h.bot.closeBank();
@@ -828,6 +875,7 @@ export async function runFiremakingLineCli(
         let waited = 0;
         let retries = 0;
         let lost = 0;
+        let nextLineLightReadyTick = -1;
         for (let i = 0; i < plan.length && level() < target && !stop; i++) {
             if (r.tick() - start >= cap) { fail('cap'); break; }
             if (stopFile(runnerName)) { fail('stop file'); break; }
@@ -845,6 +893,8 @@ export async function runFiremakingLineCli(
                 }
                 await waitTicks(r, 1);
             }
+            if (halt()) { fail(halt()); break; }
+            while (!stop && !halt() && r.tick() < nextLineLightReadyTick) await waitTicks(r, 1);
             if (halt()) { fail(halt()); break; }
             waited += r.tick() - w0;
             const t = tileOf[i];
@@ -865,7 +915,10 @@ export async function runFiremakingLineCli(
                 if (xp() === before && lineGroundAt(r, t, id)) retries++;
             }
             lit = i + 1;
-            if (xp() > before) lightTicks.push(r.tick());
+            if (xp() > before) {
+                lightTicks.push(r.tick());
+                nextLineLightReadyTick = r.tick() + 1;
+            }
             if (xp() === before) {
                 lost++;
                 console.log(`FM_LINE_WARN log ${i} at ${t.x},${t.z} not lit`);

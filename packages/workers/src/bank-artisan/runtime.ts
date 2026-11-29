@@ -16,6 +16,7 @@ import {
 } from '../../../core/src/bank-trip';
 import { knownBanks } from '../../../core/src/trip';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
+import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { itemStackable, REPO_ROOT } from './catalog';
 import { isStopFilePresent } from '../stop';
 
@@ -282,6 +283,12 @@ export async function runArtisanBankProfile(
     };
     const openFreshBank = async () => {
         if (!await walkTile(p.bank, bankTravelTolerance(j.family, false) + 2)) throw Error('failed to reach bank');
+        if (hasDirectChannel(s)) {
+            if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop, timeoutTicks: 15 })).ok) {
+                throw Error('bank did not open');
+            }
+            return;
+        }
         const gen = s.bankObservation?.()?.generation ?? 0;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, { timeoutTicks: 15 })) {
             throw Error('bank did not open');
@@ -289,6 +296,20 @@ export async function runArtisanBankProfile(
     };
     const depositOutputs = async () => {
         const keep = new Set(p.tools);
+        if (hasDirectChannel(s)) {
+            const ids = [...new Set(inv().filter(row => !keep.has(row.id) && !(row.id in p.inputs)).map(row => row.id))];
+            const hasCoins = ids.includes(995);
+            const batchIds = ids.filter(id => id !== 995);
+            if (batchIds.length) {
+                const res = await depositItemsBatchFast(s, batchIds.map(id => ({ id, amount: -1 })), { stop, timeoutTicks: 8 });
+                if (!res.ok) throw Error('bank deposit failed');
+            }
+            if (hasCoins) {
+                const row = inv().find(i => i.id === 995);
+                if (row) await depositObserved(s, row);
+            }
+            return;
+        }
         for (const row of [...inv()]) {
             if (keep.has(row.id) || (row.id in p.inputs && countInv(row.id) > 0)) continue;
             if (inv().some(i => i.id === row.id)) await depositObserved(s, row);
@@ -304,11 +325,25 @@ export async function runArtisanBankProfile(
             if (remTicks <= j.returnTicks) break;
             await openFreshBank();
             await depositOutputs();
-            for (const tool of p.tools) {
-                if (countInv(tool) > 0) continue;
-                const row = bankItems().find(i => i.id === tool);
-                if (!row || !(await s.bot.withdrawItem(row.id, 1, { asNote: false })).success || !await waitUntil(s, () => countInv(tool) >= 1, { timeoutTicks: 8 })) {
-                    throw Error(`missing bank tool ${tool}`);
+            if (hasDirectChannel(s)) {
+                const toolReqs: { id: number; amount: number }[] = [];
+                for (const tool of p.tools) {
+                    if (countInv(tool) > 0) continue;
+                    const row = bankItems().find(i => i.id === tool);
+                    if (!row) throw Error(`missing bank tool ${tool}`);
+                    toolReqs.push({ id: tool, amount: 1 });
+                }
+                if (toolReqs.length) {
+                    const tRes = await withdrawItemsBatchFast(s, toolReqs, { stop, timeoutTicks: 8 });
+                    if (!tRes.ok || toolReqs.some(t => countInv(t.id) < 1)) throw Error(`missing bank tool ${toolReqs.find(t => countInv(t.id) < 1)?.id ?? toolReqs[0]!.id}`);
+                }
+            } else {
+                for (const tool of p.tools) {
+                    if (countInv(tool) > 0) continue;
+                    const row = bankItems().find(i => i.id === tool);
+                    if (!row || !(await s.bot.withdrawItem(row.id, 1, { asNote: false })).success || !await waitUntil(s, () => countInv(tool) >= 1, { timeoutTicks: 8 })) {
+                        throw Error(`missing bank tool ${tool}`);
+                    }
                 }
             }
             const free = Math.max(0, 28 - inv().length);
@@ -317,15 +352,43 @@ export async function runArtisanBankProfile(
                 fittingBankBatch(p.inputs, p.tools, j.batch, free, id => itemStackable(s.client, id), p.capacityOutputs),
             );
             if (batch < 1) throw Error('no fitting bank batch capacity');
-            for (const [idStr, perUnit] of Object.entries(p.inputs)) {
-                const id = Number(idStr);
-                const need = batch * perUnit - countInv(id);
-                if (need <= 0) continue;
-                const avail = countBank(id) - (j.reserve ?? 0);
-                if (avail < need) throw Error(`short bank input ${id}: need ${need}, available ${Math.max(0, avail)}`);
-                const row = bankItems().find(i => i.id === id);
-                if (!row || !(await s.bot.withdrawItem(row.id, need, { asNote: false })).success || !await waitUntil(s, () => countInv(id) >= batch * perUnit, { timeoutTicks: 8 })) {
-                    throw Error(`withdraw input ${id} failed`);
+            if (hasDirectChannel(s)) {
+                const inputReqs: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+                const expectedCounts = new Map<number, number>();
+                const inputEntries = Object.entries(p.inputs);
+                for (const [idStr, perUnit] of inputEntries) {
+                    const id = Number(idStr);
+                    const need = batch * perUnit - countInv(id);
+                    if (need <= 0) continue;
+                    const avail = countBank(id) - (j.reserve ?? 0);
+                    if (avail < need) throw Error(`short bank input ${id}: need ${need}, available ${Math.max(0, avail)}`);
+                    const row = bankItems().find(i => i.id === id);
+                    if (!row) throw Error(`withdraw input ${id} failed`);
+                    expectedCounts.set(id, batch * perUnit);
+                    inputReqs.push({
+                        id,
+                        amount: need,
+                        fillAllIfFreeSlotsMatch: inputEntries.length === 1 && !itemStackable(s.client, id) && need >= free,
+                    });
+                }
+                if (inputReqs.length) {
+                    const wRes = await withdrawItemsBatchFast(s, inputReqs, { stop, timeoutTicks: 8 });
+                    if (!wRes.ok || inputReqs.some(req => countInv(req.id) < (expectedCounts.get(req.id) ?? 0))) {
+                        const bad = inputReqs.find(req => countInv(req.id) < (expectedCounts.get(req.id) ?? 0)) ?? inputReqs[0]!;
+                        throw Error(`withdraw input ${bad.id} failed`);
+                    }
+                }
+            } else {
+                for (const [idStr, perUnit] of Object.entries(p.inputs)) {
+                    const id = Number(idStr);
+                    const need = batch * perUnit - countInv(id);
+                    if (need <= 0) continue;
+                    const avail = countBank(id) - (j.reserve ?? 0);
+                    if (avail < need) throw Error(`short bank input ${id}: need ${need}, available ${Math.max(0, avail)}`);
+                    const row = bankItems().find(i => i.id === id);
+                    if (!row || !(await s.bot.withdrawItem(row.id, need, { asNote: false })).success || !await waitUntil(s, () => countInv(id) >= batch * perUnit, { timeoutTicks: 8 })) {
+                        throw Error(`withdraw input ${id} failed`);
+                    }
                 }
             }
             await s.bot.closeBank();
@@ -338,10 +401,17 @@ export async function runArtisanBankProfile(
             trips++;
             await openFreshBank();
             await depositOutputs();
-            for (const idStr of Object.keys(p.inputs)) {
-                const id = Number(idStr);
-                const left = inv().find(i => i.id === id);
-                if (left) await depositObserved(s, left);
+            if (hasDirectChannel(s)) {
+                const leftoverIds = Object.keys(p.inputs).map(Number).filter(id => countInv(id) > 0);
+                if (leftoverIds.length) {
+                    await depositItemsBatchFast(s, leftoverIds.map(id => ({ id, amount: -1 })), { stop, timeoutTicks: 8 });
+                }
+            } else {
+                for (const idStr of Object.keys(p.inputs)) {
+                    const id = Number(idStr);
+                    const left = inv().find(i => i.id === id);
+                    if (left) await depositObserved(s, left);
+                }
             }
             await s.bot.closeBank();
             if (made === 0) break;

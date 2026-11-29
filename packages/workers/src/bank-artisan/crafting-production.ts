@@ -2,13 +2,24 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot, settle } from '../../../core/src/bot';
+import { fittingBankBatch } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { CONTENT_DIR, packMap } from './catalog';
+import {
+    burstUseInventoryItem,
+    burstUseItemOnItem,
+    depositItemsBatchFast,
+    dismissDialogs,
+    ensureFreshBankOpen,
+    hasDirectChannel,
+    USER_EVENT_CAP,
+    withdrawItemsBatchFast,
+} from './burst';
+import { CONTENT_DIR, isItemStackable, packMap } from './catalog';
 import { cookingRecipes, registerDefaultInventoryBankRunner, type CookRecipe } from './cooking';
 import { inventoryRecipeExp, inventoryRecipes, type InventoryRecipe } from './recipes';
 import { nearestBank, productionStopRequested, watchProductionLife } from './runtime';
@@ -267,6 +278,224 @@ export async function runInventoryBank(
             console.log('MICROBOT_PRODUCTION ' + JSON.stringify({ ...met, productTarget: o.productTarget, owned }));
             return met;
         }
+    }
+    const maxAttempts = o.maxAttempts ?? maximum;
+    if (!r.menu && r.inputs.length <= 2 && hasDirectChannel(s)) {
+        const units = r.productUnits ?? 1;
+        if (
+            ![maximum, o.cap, maxAttempts].every(n => Number.isSafeInteger(n) && n > 0) ||
+            maximum % units ||
+            maxAttempts < maximum / units
+        ) {
+            throw Error('invalid production limits or output batch multiple');
+        }
+        const startTick = s.tick();
+        const over = () => stopped() || s.tick() - startTick >= o.cap;
+        const levelNow = () => s.sdk.getSkill(r.skill)?.level ?? 0;
+        const reached = () => o.targetLevel !== undefined && levelNow() >= o.targetLevel;
+        let made = 0;
+        let banked = 0;
+        let losses = 0;
+        let attempts = 0;
+        let failure = '';
+        let spent = false;
+        const bankStockCount = (id: number) =>
+            (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [])
+                .filter((i: { id: number }) => i.id === id)
+                .reduce((n: number, i: { count: number }) => n + i.count, 0);
+        const retainedIds = new Set([...r.tools, ...(r.optionalInputs ?? [])]);
+        const inputIdSet = new Set(r.inputs.map(i => i.id));
+        const depositIds = [
+            r.product,
+            ...(r.lossProduct !== undefined ? [r.lossProduct] : []),
+            ...(r.byproducts ?? []).map(b => b.id),
+        ];
+        const depositOutputs = async () => {
+            const toDeposit = depositIds.filter(id => count(id) > 0);
+            if (!toDeposit.length) return;
+            await dismissDialogs(s, over);
+            await open();
+            if (stopped()) throw Error('production session stopped');
+            const beforeBankProduct = bankStockCount(r.product);
+            const expectedProductDelta = count(r.product);
+            const res = await depositItemsBatchFast(
+                s,
+                toDeposit.map(id => ({ id, amount: -1 })),
+                { stop: over, timeoutTicks: 8 },
+            );
+            if (!res.ok) throw Error('production bank deposit failed');
+            if (s.bankObservation) {
+                const waitCredit = await waitUntil(
+                    s,
+                    () => over() || bankStockCount(r.product) >= beforeBankProduct + expectedProductDelta,
+                    { timeoutTicks: 6 },
+                );
+                if (!waitCredit || bankStockCount(r.product) < beforeBankProduct + expectedProductDelta) {
+                    throw Error('production bank credit mismatch');
+                }
+            }
+            banked += expectedProductDelta;
+        };
+
+        try {
+            if (levelNow() < r.level) throw Error('production level missing');
+            const inputsMap = Object.fromEntries(r.inputs.map(i => [i.id, i.units]));
+            const outputsMap: Record<number, number> = {
+                [r.product]: units,
+                ...(r.byproducts ? Object.fromEntries(r.byproducts.map(b => [b.id, b.units])) : {}),
+            };
+            while (made < maximum && attempts < maxAttempts && !over() && !reached()) {
+                const remActions = Math.min(Math.ceil((maximum - made) / units), maxAttempts - attempts);
+                const canCraftInInv = r.inputs.every(i => count(i.id) >= i.units)
+                    && [...retainedIds].every(id => count(id) >= 1)
+                    && (!r.extraSlot || inv().length < 28);
+                if (!canCraftInInv) {
+                    if (depositIds.some(id => count(id) > 0)) await depositOutputs();
+                    await open();
+                    if (stopped()) break;
+                    const occupiedOther = inv().filter(i => !inputIdSet.has(i.id) && !retainedIds.has(i.id)).length;
+                    const freeForBatch = Math.max(0, 28 - occupiedOther - (r.extraSlot ? 1 : 0));
+                    const missingRetained = [...retainedIds].filter(id => count(id) < 1);
+                    const batchLimit = fittingBankBatch(inputsMap, [...retainedIds], remActions, freeForBatch, isItemStackable, outputsMap);
+                    if (batchLimit < 1) throw Error('production inputs unavailable');
+                    let feasible = Math.min(remActions, batchLimit);
+                    for (const inp of r.inputs) {
+                        const inInv = count(inp.id);
+                        const availBank = Math.max(0, bankStockCount(inp.id) - (reserves[inp.id] ?? 0));
+                        feasible = Math.min(feasible, Math.floor((inInv + availBank) / inp.units));
+                    }
+                    if (feasible < 1) {
+                        if (o.levelOrder || (o.partial && made > 0)) {
+                            spent = true;
+                            break;
+                        }
+                        throw Error('production inputs unavailable');
+                    }
+                    for (const id of missingRetained) {
+                        if (bankStockCount(id) - 1 < (reserves[id] ?? 0)) {
+                            throw Error('production inputs unavailable');
+                        }
+                    }
+                    const withdrawReqs = [
+                        ...missingRetained.map(id => ({ id, amount: 1 })),
+                        ...r.inputs
+                            .map(inp => {
+                                const need = Math.max(0, inp.units * feasible - count(inp.id));
+                                return {
+                                    id: inp.id,
+                                    amount: need,
+                                    fillAllIfFreeSlotsMatch: !isItemStackable(inp.id) && r.inputs.length === 1 && !r.extraSlot && feasible === batchLimit,
+                                };
+                            })
+                            .filter(req => req.amount > 0),
+                    ];
+                    if (withdrawReqs.length) {
+                        const wRes = await withdrawItemsBatchFast(s, withdrawReqs, { stop: over, timeoutTicks: 8 });
+                        if (!wRes.ok) throw Error('production inputs unavailable');
+                    }
+                    if (stopped() || (r.extraSlot && inv().length >= 28)) throw Error('production inputs unavailable');
+                    await s.bot.closeBank();
+                    let closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 });
+                    if (!closed && !stopped()) {
+                        await s.direct({ type: 'closeModal', reason: 'production bank close' });
+                        closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
+                    }
+                    if (!closed) throw Error('production inputs unavailable');
+                    if (over() || reached()) break;
+                }
+
+                let idleTicks = 0;
+                while (made < maximum && attempts < maxAttempts && !over() && !reached()) {
+                    const remCap = Math.min(USER_EVENT_CAP, Math.ceil((maximum - made) / units), maxAttempts - attempts);
+                    const curInv = inv();
+                    const snapBefore = read();
+                    let dispatched = 0;
+                    if (r.itemOption !== undefined) {
+                        const slots = curInv.filter(i => i.id === r.inputs[0]!.id).map(i => i.slot);
+                        if (!slots.length) break;
+                        dispatched = await burstUseInventoryItem(s, slots, r.itemOption, remCap);
+                    } else if (r.tools.length) {
+                        const toolRow = curInv.find(i => i.id === r.tools[0]);
+                        const inputRows = curInv.filter(i => i.id === r.inputs[0]!.id);
+                        if (!toolRow || !inputRows.length) break;
+                        const inputId = r.inputs[0]!.id;
+                        const pairs = isItemStackable(inputId)
+                            ? Array.from({ length: Math.min(remCap, Math.floor(count(inputId) / r.inputs[0]!.units)) }, () => ({
+                                  sourceSlot: toolRow.slot,
+                                  targetSlot: inputRows[0]!.slot,
+                              }))
+                            : inputRows.slice(0, remCap).map(row => ({ sourceSlot: toolRow.slot, targetSlot: row.slot }));
+                        if (!pairs.length) break;
+                        dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                    } else if (r.inputs.length === 2) {
+                        const id0 = r.inputs[0]!.id;
+                        const id1 = r.inputs[1]!.id;
+                        const rows0 = curInv.filter(i => i.id === id0);
+                        const rows1 = curInv.filter(i => i.id === id1);
+                        if (!rows0.length || !rows1.length) break;
+                        let pairs: { sourceSlot: number; targetSlot: number }[] = [];
+                        if (isItemStackable(id0) || isItemStackable(id1)) {
+                            const possible = Math.min(
+                                remCap,
+                                Math.floor(count(id0) / r.inputs[0]!.units),
+                                Math.floor(count(id1) / r.inputs[1]!.units),
+                            );
+                            pairs = Array.from({ length: possible }, () => ({
+                                sourceSlot: rows0[0]!.slot,
+                                targetSlot: rows1[0]!.slot,
+                            }));
+                        } else {
+                            const n = Math.min(remCap, rows0.length, rows1.length);
+                            pairs = Array.from({ length: n }, (_, k) => ({
+                                sourceSlot: rows0[k]!.slot,
+                                targetSlot: rows1[k]!.slot,
+                            }));
+                        }
+                        if (!pairs.length) break;
+                        dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                    } else {
+                        break;
+                    }
+                    if (dispatched <= 0) break;
+                    const snapAfter = read();
+                    const prodDelta = Math.max(0, (snapAfter.items[r.product] ?? 0) - (snapBefore.items[r.product] ?? 0));
+                    const lossDelta = r.lossProduct !== undefined
+                        ? Math.max(0, (snapAfter.items[r.lossProduct] ?? 0) - (snapBefore.items[r.lossProduct] ?? 0))
+                        : 0;
+                    const madeActions = Math.floor(prodDelta / units);
+                    const totalActions = madeActions + lossDelta;
+                    if (totalActions > 0) {
+                        idleTicks = 0;
+                        made += prodDelta;
+                        losses += lossDelta;
+                        attempts += totalActions;
+                    } else {
+                        idleTicks++;
+                        if (idleTicks >= 6) throw Error('production action receipt none');
+                    }
+                    if (r.extraSlot && inv().length >= 28) break;
+                }
+            }
+            if (depositIds.some(id => count(id) > 0)) await depositOutputs();
+            if (banked !== made) throw Error('production target incomplete');
+            if (o.levelOrder) {
+                if (!reached()) throw Error(spent ? 'production inputs ended below target level' : 'production target level unreached');
+            } else if (!reached() && ((made !== maximum && !spent) || over())) {
+                throw Error('production target incomplete');
+            }
+        } catch (e) {
+            failure = String(e);
+        } finally {
+            try {
+                await dismissDialogs(s, () => stopped());
+                if (!stopped() && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+            } catch (e) {
+                failure ||= String(e);
+            }
+        }
+        const fastResult = { ok: !failure && !stopped(), recipe: r.name, made, banked, losses, attempts, ticks: s.tick() - startTick, failure: stopped() ? 'production session stopped' : failure || '-' };
+        console.log('MICROBOT_PRODUCTION ' + JSON.stringify(fastResult));
+        return fastResult;
     }
     const result = await runInventoryProduction(
         {
@@ -969,6 +1198,12 @@ export async function runBankedTanning(
         (s.bankObservation?.()?.items ?? st()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const waitFor = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, () => over() || pred(), { timeoutTicks });
     const openBank = async (label: string) => {
+        if (hasDirectChannel(s)) {
+            if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 20 })).ok) {
+                throw Error(`${label}: bank did not open`);
+            }
+            return;
+        }
         const generation = s.bankObservation?.()?.generation ?? 0;
         if (
             !(await s.bot.openBank()).success ||
@@ -982,11 +1217,11 @@ export async function runBankedTanning(
         await waitFor(() => !st()?.bank?.isOpen, 10);
     };
     const bankPack = async (label: string) => {
-        for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
-            const row = s.sdk.getInventory().find(i => i.id === id);
-            if (row && (!(await s.bot.depositItem(row, held(id))).success || !(await waitFor(() => held(id) === 0, 10)))) {
-                throw Error(`${label}: deposit of item ${id}`);
-            }
+        const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        if (!ids.length) return;
+        const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 10 });
+        if (!res.ok || ids.some(id => held(id) > 0)) {
+            throw Error(`${label}: deposit of item ${ids.find(id => held(id) > 0) ?? ids[0]}`);
         }
     };
     const take = async (id: number, n: number) => {
@@ -994,7 +1229,12 @@ export async function runBankedTanning(
         const row = (st()?.bank?.items ?? []).find((i: { id: number }) => i.id === id);
         const before = held(id);
         if (!row || banked(id) < n) throw Error(`withdraw: ${n} of item ${id} short in bank (${banked(id)} banked)`);
-        if (!(await s.bot.withdrawItem(row, n, { asNote: false })).success || !(await waitFor(() => held(id) >= before + n, 10))) {
+        const res = await withdrawItemsBatchFast(
+            s,
+            [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: true }],
+            { stop: over, timeoutTicks: 10 },
+        );
+        if (!res.ok || held(id) < before + n) {
             throw Error(`withdraw ${n} of item ${id}`);
         }
     };
@@ -1171,14 +1411,18 @@ export async function runSoftenClay(s: Session, options: { cap: number; maximum:
         if (!r.ok) throw new Error(`soft clay route: ${r.detail}`);
     };
     const open = async () => {
+        if (hasDirectChannel(s)) {
+            if (!(await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 8 })).ok) throw new Error('soft clay bank failed');
+            return;
+        }
         if (!(await s.bot.openBank()).success) throw new Error('soft clay bank failed');
         await waitTicks(s, 1);
     };
     const deposit = async () => {
-        for (const id of new Set(inv().filter(i => i.id === CLAY || i.id === SOFT).map(i => i.id))) {
-            await s.bot.depositItem(inv().find(i => i.id === id)!, -1);
-        }
-        await waitTicks(s, 1);
+        const ids = [...new Set(inv().filter(i => i.id === CLAY || i.id === SOFT).map(i => i.id))];
+        if (!ids.length) return;
+        const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+        if (!res.ok) throw new Error('soft clay bank deposit failed');
     };
     const bankCount = (id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
@@ -1205,12 +1449,18 @@ export async function runSoftenClay(s: Session, options: { cap: number; maximum:
             planned = planSoftClay(bankCount(CLAY), options.maximum, options.reserve);
         }
         if (planned && !over()) {
-            if (!held(BUCKET) && !held(WATER)) await s.bot.withdrawItem(/^bucket$/i, 1, { asNote: false });
+            if (!held(BUCKET) && !held(WATER)) {
+                await withdrawItemsBatchFast(s, [{ id: BUCKET, amount: 1, name: /^bucket$/i }], { stop: over, timeoutTicks: 6 });
+            }
             if (!held(BUCKET) && !held(WATER)) throw new Error('no soft clay progress: owned bucket missing');
             // One trip: the clay fits only the free pack slots beside the bucket and kept items.
             planned = Math.min(planned, 28 - inv().length);
             if (planned < 1) throw new Error('no soft clay progress: no free pack slots');
-            await s.bot.withdrawItem(/^clay$/i, planned, { asNote: false });
+            await withdrawItemsBatchFast(
+                s,
+                [{ id: CLAY, amount: planned, name: /^clay$/i, fillAllIfFreeSlotsMatch: true }],
+                { stop: over, timeoutTicks: 6 },
+            );
             if (held(CLAY) !== planned) throw new Error('no soft clay progress: incomplete clay withdrawal');
             await s.bot.closeBank();
             await walk(FOUNTAIN.x, FOUNTAIN.z);
@@ -1458,6 +1708,12 @@ export async function runBlackDhideSetsSession(
         if (level < reqLevel) throw Error(`Crafting ${level}, ${pieceName || 'a set'} asks ${reqLevel}`);
         const waitFor = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, () => stop() || pred(), { timeoutTicks });
         const openBank = async (label: string) => {
+            if (hasDirectChannel(s)) {
+                if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop, timeoutTicks: 20 })).ok) {
+                    throw Error(`${label}: bank did not open`);
+                }
+                return;
+            }
             const generation = s.bankObservation?.()?.generation ?? 0;
             if (!(await s.bot.openBank()).success || !await waitFor(() => !!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, 20)) {
                 throw Error(`${label}: bank did not open`);
@@ -1468,11 +1724,11 @@ export async function runBlackDhideSetsSession(
             await waitFor(() => !st()?.bank?.isOpen, 10);
         };
         const bankPack = async (label: string) => {
-            for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
-                const row = s.sdk.getInventory().find(i => i.id === id);
-                if (row && (!(await s.bot.depositItem(row, held(id))).success || !await waitFor(() => held(id) === 0, 10))) {
-                    throw Error(`${label}: deposit of item ${id}`);
-                }
+            const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+            if (!ids.length) return;
+            const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop, timeoutTicks: 10 });
+            if (!res.ok || ids.some(id => held(id) > 0)) {
+                throw Error(`${label}: deposit of item ${ids.find(id => held(id) > 0) ?? ids[0]}`);
             }
         };
         const take = async (id: number, n: number) => {
@@ -1480,7 +1736,12 @@ export async function runBlackDhideSetsSession(
             const row = (st()?.bank?.items ?? []).find((i: { id: number }) => i.id === id);
             const before = held(id);
             if (!row || banked(id) < n) throw Error(`withdraw: ${n} of item ${id} short in the bank (${banked(id)} banked)`);
-            if (!(await s.bot.withdrawItem(row, n, { asNote: false })).success || !await waitFor(() => held(id) >= before + n, 10)) {
+            const res = await withdrawItemsBatchFast(
+                s,
+                [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: true }],
+                { stop, timeoutTicks: 10 },
+            );
+            if (!res.ok || held(id) < before + n) {
                 throw Error(`withdraw ${n} of item ${id}`);
             }
         };

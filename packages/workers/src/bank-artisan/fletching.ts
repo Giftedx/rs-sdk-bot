@@ -11,6 +11,15 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
+import {
+    burstUseItemOnItem,
+    depositItemsBatchFast,
+    dismissDialogs,
+    ensureFreshBankOpen,
+    hasDirectChannel,
+    USER_EVENT_CAP,
+    withdrawItemsBatchFast,
+} from './burst';
 import { CONTENT_DIR, packMap, REPO_ROOT } from './catalog';
 import { productionStopRequested } from './runtime';
 import type { Session } from './types';
@@ -159,26 +168,36 @@ export async function runShafts(
     };
     const open = async () => {
         if (!s.sdk.getState()?.bank.isOpen) {
-            const generation = s.bankObservation?.()?.generation ?? 0;
-            if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
-                throw Error('shafts bank unavailable');
+            if (hasDirectChannel(s)) {
+                if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) {
+                    throw Error('shafts bank unavailable');
+                }
+            } else {
+                const generation = s.bankObservation?.()?.generation ?? 0;
+                if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
+                    throw Error('shafts bank unavailable');
+                }
             }
             bankTrips++;
         }
         capture();
     };
     const deposit = async () => {
-        let deposited = false;
-        for (const id of [LOG, SHAFT]) {
-            if (held(id)) {
-                hold();
-                if (!(await s.bot.depositItem(inv().find(i => i.id === id)!, -1)).success || !await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) {
-                    throw Error('shafts deposit incomplete');
+        const ids = [LOG, SHAFT].filter(id => held(id) > 0);
+        if (ids.length) {
+            hold();
+            if (hasDirectChannel(s)) {
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                if (!res.ok || ids.some(id => held(id) > 0)) throw Error('shafts deposit incomplete');
+            } else {
+                for (const id of ids) {
+                    if (!(await s.bot.depositItem(inv().find(i => i.id === id)!, -1)).success || !await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) {
+                        throw Error('shafts deposit incomplete');
+                    }
                 }
-                deposited = true;
             }
+            if (!s.bankObservation?.()) await waitTicks(s, 1);
         }
-        if (deposited && !s.bankObservation?.()) await waitTicks(s, 1);
         capture();
     };
     try {
@@ -211,7 +230,7 @@ export async function runShafts(
             if (!held(KNIFE)) {
                 hold();
                 const knife = s.sdk.getState()!.bank.items.find(i => i.id === KNIFE);
-                if (!knife || !(await s.bot.withdrawItem(knife, 1, { asNote: false })).success || !await waitUntil(s, () => held(KNIFE) === 1, { timeoutTicks: 5 })) {
+                if (!knife || !(await withdrawItemsBatchFast(s, [{ id: KNIFE, amount: 1, name: knife.name }], { stop: over, timeoutTicks: 5 })).ok || held(KNIFE) !== 1) {
                     throw Error('shafts owned knife required');
                 }
             }
@@ -220,7 +239,7 @@ export async function runShafts(
                 if (batch < 1) throw Error('shafts kit leaves no input slots');
                 hold();
                 const logs = s.sdk.getState()!.bank.items.find(i => i.id === LOG);
-                if (!logs || !(await s.bot.withdrawItem(logs, batch, { asNote: false })).success || !await waitUntil(s, () => held(LOG) === batch, { timeoutTicks: 5 })) {
+                if (!logs || !(await withdrawItemsBatchFast(s, [{ id: LOG, amount: batch, name: logs.name, fillAllIfFreeSlotsMatch: batch >= 27 - inv().length }], { stop: over, timeoutTicks: 5 })).ok || held(LOG) !== batch) {
                     throw Error('shafts withdrawal incomplete');
                 }
                 await s.bot.closeBank();
@@ -393,21 +412,38 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
     let bankSnapshot: { id: number; count: number }[] | undefined;
     const open = async () => {
         if (!s.sdk.getState()?.bank?.isOpen) {
-            const result = await s.bot.openBank();
-            if (!result.success) throw new Error(`headless bank: ${result.message}`);
-            bankTrips++;
-            await waitTicks(s, 1);
+            const hadClosed = true;
+            if (hasDirectChannel(s)) {
+                if (!(await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 6 })).ok) throw new Error('headless bank open failed');
+            } else {
+                const result = await s.bot.openBank();
+                if (!result.success) throw new Error(`headless bank: ${result.message}`);
+                await waitTicks(s, 1);
+            }
+            if (hadClosed) bankTrips++;
         }
         if (!s.sdk.getState()?.bank?.isOpen) throw new Error('headless bank state not observed');
     };
     const deposit = async () => {
-        for (const id of new Set(inv().filter(i => MATERIALS.has(i.id)).map(i => i.id))) {
+        const ids = [...new Set(inv().filter(i => MATERIALS.has(i.id)).map(i => i.id))];
+        if (ids.length) {
             hold();
-            const item = inv().find(i => i.id === id)!;
-            await s.bot.depositItem(item, -1);
-            if (held(id) > 0) throw new Error(`headless deposit incomplete: ${item.name}`);
+            if (hasDirectChannel(s)) {
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                if (!res.ok || ids.some(id => held(id) > 0)) {
+                    throw new Error(`headless deposit incomplete: ${ids.find(id => held(id) > 0)}`);
+                }
+            } else {
+                for (const id of ids) {
+                    const item = inv().find(i => i.id === id)!;
+                    await s.bot.depositItem(item, -1);
+                    if (held(id) > 0) throw new Error(`headless deposit incomplete: ${item.name}`);
+                }
+                await waitTicks(s, 1);
+            }
+        } else {
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
         bankSnapshot = (s.sdk.getState()?.bank?.items ?? []).map(i => ({ id: i.id, count: i.count }));
     };
     const bankCount = (id: number) => bankSnapshot?.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? 0;
@@ -418,11 +454,22 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
         planned = planHeadless(bankCount(SHAFT), bankCount(FEATHER), options.maximum, options.shaftReserve, options.featherReserve);
         if (planned > 0 && !over()) {
             if (28 - inv().length < 3) throw new Error('headless needs three free slots; protected kit stays held');
-            for (const id of [SHAFT, FEATHER]) {
-                hold();
-                const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
-                await s.bot.withdrawItem(item, planned, { asNote: false });
-                if (held(id) !== planned) throw new Error(`no progress: headless withdrawal incomplete for ${item.name}`);
+            hold();
+            if (hasDirectChannel(s)) {
+                const res = await withdrawItemsBatchFast(
+                    s,
+                    [SHAFT, FEATHER].map(id => ({ id, amount: planned })),
+                    { stop: over, timeoutTicks: 6 },
+                );
+                if (!res.ok || held(SHAFT) !== planned || held(FEATHER) !== planned) {
+                    throw new Error('no progress: headless withdrawal incomplete');
+                }
+            } else {
+                for (const id of [SHAFT, FEATHER]) {
+                    const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
+                    await s.bot.withdrawItem(item, planned, { asNote: false });
+                    if (held(id) !== planned) throw new Error(`no progress: headless withdrawal incomplete for ${item.name}`);
+                }
             }
             await s.bot.closeBank();
             let misses = 0;
@@ -433,20 +480,47 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
                 const beforeOutput = held(HEADLESS);
                 const beforeShaft = held(SHAFT);
                 const beforeFeather = held(FEATHER);
-                if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-                await s.sdk.sendUseItemOnItem(shafts.slot, feathers.slot);
-                actions++;
-                await waitUntil(s, () => held(HEADLESS) > beforeOutput || over(), { timeoutTicks: 5 });
-                const gained = held(HEADLESS) - beforeOutput;
-                if (gained > 0) {
-                    if (gained !== 15 || beforeShaft - held(SHAFT) !== gained || beforeFeather - held(FEATHER) !== gained) {
-                        throw new Error('headless input/output accounting mismatch');
+                if (hasDirectChannel(s)) {
+                    const possible = Math.min(
+                        USER_EVENT_CAP,
+                        Math.floor((planned - made) / 15),
+                        Math.floor(beforeShaft / 15),
+                        Math.floor(beforeFeather / 15),
+                    );
+                    if (possible < 1) break;
+                    await burstUseItemOnItem(
+                        s,
+                        Array.from({ length: possible }, () => ({ sourceSlot: shafts.slot, targetSlot: feathers.slot })),
+                        possible,
+                    );
+                    actions += possible;
+                    const gained = held(HEADLESS) - beforeOutput;
+                    if (gained > 0) {
+                        if (gained % 15 !== 0 || beforeShaft - held(SHAFT) !== gained || beforeFeather - held(FEATHER) !== gained) {
+                            throw new Error('headless input/output accounting mismatch');
+                        }
+                        made += gained;
+                        misses = 0;
+                    } else if (++misses >= 3) {
+                        stop = 'no-progress';
+                        throw new Error('no progress: headless item-on-item failed three times');
                     }
-                    made += gained;
-                    misses = 0;
-                } else if (++misses >= 3) {
-                    stop = 'no-progress';
-                    throw new Error('no progress: headless item-on-item failed three times');
+                } else {
+                    if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await s.sdk.sendUseItemOnItem(shafts.slot, feathers.slot);
+                    actions++;
+                    await waitUntil(s, () => held(HEADLESS) > beforeOutput || over(), { timeoutTicks: 5 });
+                    const gained = held(HEADLESS) - beforeOutput;
+                    if (gained > 0) {
+                        if (gained !== 15 || beforeShaft - held(SHAFT) !== gained || beforeFeather - held(FEATHER) !== gained) {
+                            throw new Error('headless input/output accounting mismatch');
+                        }
+                        made += gained;
+                        misses = 0;
+                    } else if (++misses >= 3) {
+                        stop = 'no-progress';
+                        throw new Error('no progress: headless item-on-item failed three times');
+                    }
                 }
             }
             stop = made === options.maximum ? 'max-make' : over() ? (options.stop?.() || options.pause?.() ? 'stopped' : 'cap') : 'input-insufficient';
@@ -611,20 +685,38 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
     };
     const open = async () => {
         if (!s.sdk.getState()?.bank?.isOpen) {
-            const result = await s.bot.openBank();
-            if (!result.success) throw new Error(`steel bank: ${result.message}`);
+            if (hasDirectChannel(s)) {
+                if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 8 })).ok) {
+                    throw new Error('steel bank state not observed');
+                }
+            } else {
+                const result = await s.bot.openBank();
+                if (!result.success) throw new Error(`steel bank: ${result.message}`);
+                await waitTicks(s, 1);
+            }
             bankTrips++;
-            await waitTicks(s, 1);
         }
         if (!s.sdk.getState()?.bank?.isOpen) throw new Error('steel bank state not observed');
     };
     const deposit = async () => {
-        for (const id of new Set(inv().filter(i => STEEL_MATERIALS.has(i.id) && i.count > 0).map(i => i.id))) {
-            const item = inv().find(i => i.id === id)!;
-            await depositObserved(s, item);
-            if (held(id) > 0) throw new Error(`steel deposit incomplete: ${item.name}`);
+        const ids = [...new Set(inv().filter(i => STEEL_MATERIALS.has(i.id) && i.count > 0).map(i => i.id))];
+        if (ids.length) {
+            if (hasDirectChannel(s) && !options.exact) {
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                if (!res.ok || ids.some(id => held(id) > 0)) {
+                    throw new Error(`steel deposit incomplete: ${ids.find(id => held(id) > 0)}`);
+                }
+            } else {
+                for (const id of ids) {
+                    const item = inv().find(i => i.id === id)!;
+                    await depositObserved(s, item);
+                    if (held(id) > 0) throw new Error(`steel deposit incomplete: ${item.name}`);
+                }
+                await waitTicks(s, 1);
+            }
+        } else {
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
         capture();
     };
     const bankCount = (id: number) => bankSnapshot?.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? 0;
@@ -637,10 +729,21 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
         if (!qualified()) stop = 'skill-required';
         if (planned > 0 && !over()) {
             if (28 - inv().length < 3) throw new Error('steel needs three free slots; protected kit stays held');
-            for (const id of [HEADLESS, STEEL_TIP]) {
-                const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
-                await s.bot.withdrawItem(item, planned, { asNote: false });
-                if (held(id) !== planned) throw new Error(`no progress: steel withdrawal incomplete for ${item.name}`);
+            if (hasDirectChannel(s)) {
+                const res = await withdrawItemsBatchFast(
+                    s,
+                    [HEADLESS, STEEL_TIP].map(id => ({ id, amount: planned })),
+                    { stop: over, timeoutTicks: 6 },
+                );
+                if (!res.ok || held(HEADLESS) !== planned || held(STEEL_TIP) !== planned) {
+                    throw new Error('no progress: steel withdrawal incomplete');
+                }
+            } else {
+                for (const id of [HEADLESS, STEEL_TIP]) {
+                    const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
+                    await s.bot.withdrawItem(item, planned, { asNote: false });
+                    if (held(id) !== planned) throw new Error(`no progress: steel withdrawal incomplete for ${item.name}`);
+                }
             }
             await s.bot.closeBank();
             let misses = 0;
@@ -656,21 +759,33 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
                 const beforeOutput = held(STEEL_ARROW);
                 const beforeHeadless = held(HEADLESS);
                 const beforeTip = held(STEEL_TIP);
-                if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                const cap = options.exact ? 1 : Math.min(USER_EVENT_CAP, Math.floor((planned - made) / 15), Math.floor(beforeHeadless / 15), Math.floor(beforeTip / 15));
                 uncertain = !!options.exact;
-                await s.sdk.sendUseItemOnItem(headless.slot, tips.slot);
-                actions++;
-                await waitUntil(s, () => held(STEEL_ARROW) > beforeOutput || over(), { timeoutTicks: 5 });
+                if (hasDirectChannel(s) && cap > 0) {
+                    await burstUseItemOnItem(
+                        s,
+                        Array.from({ length: cap }, () => ({ sourceSlot: headless.slot, targetSlot: tips.slot })),
+                        cap,
+                    );
+                    actions += cap;
+                } else {
+                    if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await s.sdk.sendUseItemOnItem(headless.slot, tips.slot);
+                    actions++;
+                    await waitUntil(s, () => held(STEEL_ARROW) > beforeOutput || over(), { timeoutTicks: 5 });
+                }
                 const gained = held(STEEL_ARROW) - beforeOutput;
                 const usedHeadless = beforeHeadless - held(HEADLESS);
                 const usedTips = beforeTip - held(STEEL_TIP);
                 headlessUsed += usedHeadless;
                 tipsUsed += usedTips;
                 if (gained > 0) {
-                    if (gained !== 15 || usedHeadless !== gained || usedTips !== gained) throw new Error('steel input/output accounting mismatch');
+                    if (gained % 15 !== 0 || (!hasDirectChannel(s) && gained !== 15) || usedHeadless !== gained || usedTips !== gained) {
+                        throw new Error('steel input/output accounting mismatch');
+                    }
                     if (beforePack) {
                         const ids = new Set([...beforePack.keys(), ...inv().map(i => i.id)]);
-                        if ([...ids].some(id => held(id) - (beforePack.get(id) ?? 0) !== (id === STEEL_ARROW ? 15 : id === HEADLESS || id === STEEL_TIP ? -15 : 0))) {
+                        if ([...ids].some(id => held(id) - (beforePack.get(id) ?? 0) !== (id === STEEL_ARROW ? gained : id === HEADLESS || id === STEEL_TIP ? -gained : 0))) {
                             throw Error('native arrows whole-pack effect differs');
                         }
                     }
@@ -896,19 +1011,35 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
         if (!snapshot) throw new Error('oak-bows bank unknown');
     };
     const open = async () => {
-        const generation = s.bankObservation?.()?.generation ?? 0;
         if (!s.sdk.getState()?.bank?.isOpen) {
-            if (!(await s.bot.openBank()).success) throw new Error('oak-bows bank open failed');
-            if (!await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
-                throw new Error('oak-bows bank data not ready');
+            if (hasDirectChannel(s)) {
+                if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) {
+                    throw new Error('oak-bows bank data not ready');
+                }
+            } else {
+                const generation = s.bankObservation?.()?.generation ?? 0;
+                if (!(await s.bot.openBank()).success) throw new Error('oak-bows bank open failed');
+                if (!await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
+                    throw new Error('oak-bows bank data not ready');
+                }
             }
         }
         capture();
     };
     const deposit = async () => {
-        for (const id of new Set(inv().filter(i => OAK_MATERIALS.has(i.id)).map(i => i.id))) {
-            await s.bot.depositItem(inv().find(i => i.id === id)!, -1);
-            if (!await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) throw new Error(`oak-bows deposit failed ${id}`);
+        const ids = [...new Set(inv().filter(i => OAK_MATERIALS.has(i.id)).map(i => i.id))];
+        if (ids.length) {
+            if (hasDirectChannel(s)) {
+                const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                if (!res.ok || ids.some(id => held(id) > 0)) {
+                    throw new Error(`oak-bows deposit failed ${ids.find(id => held(id) > 0) ?? ids[0]}`);
+                }
+            } else {
+                for (const id of ids) {
+                    await s.bot.depositItem(inv().find(i => i.id === id)!, -1);
+                    if (!await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) throw new Error(`oak-bows deposit failed ${id}`);
+                }
+            }
         }
         if (!s.bankObservation?.()) await waitTicks(s, 1);
         capture();
@@ -970,71 +1101,143 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
             if (!held(KNIFE)) {
                 const knife = s.sdk.getState()!.bank.items.find(i => i.id === KNIFE);
                 if (!knife) throw new Error('oak-bows owned knife required');
-                await s.bot.withdrawItem(knife, 1, { asNote: false });
-                if (!await waitUntil(s, () => held(KNIFE) === 1, { timeoutTicks: 5 })) throw new Error('oak-bows knife withdrawal failed');
+                const wKnife = await withdrawItemsBatchFast(s, [{ id: KNIFE, amount: 1, name: knife.name }], { stop: over, timeoutTicks: 5 });
+                if (!wKnife.ok || held(KNIFE) !== 1) throw new Error('oak-bows knife withdrawal failed');
             }
             planned = planOakBows(bankCount(OAK_LOG), bankCount(BOW_STRING), options.maximum, options.logReserve, options.stringReserve);
             while (made < planned && !over() && qualified()) {
                 const batch = Math.min(planned - made, Math.floor((28 - inv().length) / 2));
                 if (batch < 1) throw new Error('oak-bows kit leaves no input slots');
-                for (const id of [OAK_LOG, BOW_STRING]) {
-                    const item = s.sdk.getState()!.bank.items.find(i => i.id === id);
-                    if (!item) throw new Error('oak-bows input missing');
-                    await s.bot.withdrawItem(item, batch, { asNote: false });
-                    if (!await waitUntil(s, () => held(id) === batch, { timeoutTicks: 5 })) throw new Error(`oak-bows withdrawal incomplete ${id}`);
+                if (hasDirectChannel(s)) {
+                    for (const id of [OAK_LOG, BOW_STRING]) {
+                        if (!s.sdk.getState()!.bank.items.find(i => i.id === id)) throw new Error('oak-bows input missing');
+                    }
+                    const wRes = await withdrawItemsBatchFast(
+                        s,
+                        [OAK_LOG, BOW_STRING].map(id => ({ id, amount: batch })),
+                        { stop: over, timeoutTicks: 6 },
+                    );
+                    if (!wRes.ok || held(OAK_LOG) !== batch || held(BOW_STRING) !== batch) {
+                        throw new Error(`oak-bows withdrawal incomplete ${held(OAK_LOG) !== batch ? OAK_LOG : BOW_STRING}`);
+                    }
+                } else {
+                    for (const id of [OAK_LOG, BOW_STRING]) {
+                        const item = s.sdk.getState()!.bank.items.find(i => i.id === id);
+                        if (!item) throw new Error('oak-bows input missing');
+                        await s.bot.withdrawItem(item, batch, { asNote: false });
+                        if (!await waitUntil(s, () => held(id) === batch, { timeoutTicks: 5 })) throw new Error(`oak-bows withdrawal incomplete ${id}`);
+                    }
                 }
                 await s.bot.closeBank();
-                for (let n = 0; n < batch && !over() && qualified(); n++) {
-                    let misses = 0;
-                    while (!over()) {
-                        const before = held(OAK_UNSTRUNG);
-                        const logs = held(OAK_LOG);
-                        const beforeXp = xp();
-                        await s.bot.fletchLogs('Long Bow');
-                        actions++;
-                        await waitUntil(s, () => held(OAK_UNSTRUNG) !== before || held(OAK_LOG) !== logs || over(), { timeoutTicks: 6 });
-                        const gain = held(OAK_UNSTRUNG) - before;
-                        const debit = logs - held(OAK_LOG);
-                        if (gain || debit) {
-                            logsUsed += debit;
-                            shapeXp += xp() - beforeXp;
-                            if (gain !== 1 || debit !== 1 || xp() <= beforeXp) throw new Error('oak-bows shaping accounting/XP mismatch');
-                            shaped++;
-                            break;
-                        }
-                        if (++misses >= 3) {
-                            stop = 'no-progress';
-                            throw new Error('no progress: oak-bows shaping failed three times');
+                if (hasDirectChannel(s)) {
+                    for (let n = 0; n < batch && !over() && qualified(); n++) {
+                        let misses = 0;
+                        while (!over()) {
+                            const before = held(OAK_UNSTRUNG);
+                            const logs = held(OAK_LOG);
+                            const beforeXp = xp();
+                            await s.bot.fletchLogs('Long Bow');
+                            actions++;
+                            await waitUntil(s, () => held(OAK_UNSTRUNG) !== before || held(OAK_LOG) !== logs || over(), { timeoutTicks: 6 });
+                            const gain = held(OAK_UNSTRUNG) - before;
+                            const debit = logs - held(OAK_LOG);
+                            if (gain || debit) {
+                                logsUsed += debit;
+                                shapeXp += xp() - beforeXp;
+                                if (gain !== 1 || debit !== 1 || xp() <= beforeXp) throw new Error('oak-bows shaping accounting/XP mismatch');
+                                shaped++;
+                                break;
+                            }
+                            if (++misses >= 3) {
+                                stop = 'no-progress';
+                                throw new Error('no progress: oak-bows shaping failed three times');
+                            }
                         }
                     }
-                    if (over()) break;
-                    misses = 0;
-                    while (!over()) {
-                        const bow = inv().find(i => i.id === OAK_UNSTRUNG);
-                        const string = inv().find(i => i.id === BOW_STRING);
-                        if (!bow || !string) throw new Error('oak-bows stringing inputs missing');
+                    let stringMisses = 0;
+                    while (held(OAK_UNSTRUNG) > 0 && held(BOW_STRING) > 0 && !over()) {
+                        const bows = inv().filter(i => i.id === OAK_UNSTRUNG);
+                        const stringsList = inv().filter(i => i.id === BOW_STRING);
+                        const nPairs = Math.min(USER_EVENT_CAP, bows.length, stringsList.length);
+                        if (nPairs < 1) break;
                         const before = held(OAK_BOW);
                         const beforeU = held(OAK_UNSTRUNG);
-                        const strings = held(BOW_STRING);
+                        const strings0 = held(BOW_STRING);
                         const beforeXp = xp();
-                        if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-                        await s.sdk.sendUseItemOnItem(bow.slot, string.slot);
-                        actions++;
-                        await waitUntil(s, () => held(OAK_BOW) !== before || held(OAK_STRING_SAFE(BOW_STRING)) !== strings || over(), { timeoutTicks: 6 });
+                        await burstUseItemOnItem(
+                            s,
+                            Array.from({ length: nPairs }, (_, k) => ({ sourceSlot: bows[k]!.slot, targetSlot: stringsList[k]!.slot })),
+                            nPairs,
+                        );
+                        actions += nPairs;
                         const gain = held(OAK_BOW) - before;
-                        const debit = strings - held(BOW_STRING);
+                        const debit = strings0 - held(BOW_STRING);
                         if (gain || debit || held(OAK_UNSTRUNG) !== beforeU) {
                             stringsUsed += debit;
                             stringXp += xp() - beforeXp;
-                            if (gain !== 1 || debit !== 1 || beforeU - held(OAK_UNSTRUNG) !== 1 || xp() <= beforeXp) {
+                            if (gain !== nPairs || debit !== nPairs || beforeU - held(OAK_UNSTRUNG) !== nPairs || xp() <= beforeXp) {
                                 throw new Error('oak-bows stringing accounting/XP mismatch');
                             }
-                            made++;
-                            break;
-                        }
-                        if (++misses >= 3) {
+                            made += gain;
+                            stringMisses = 0;
+                        } else if (++stringMisses >= 3) {
                             stop = 'no-progress';
                             throw new Error('no progress: oak-bows stringing failed three times');
+                        }
+                    }
+                } else {
+                    for (let n = 0; n < batch && !over() && qualified(); n++) {
+                        let misses = 0;
+                        while (!over()) {
+                            const before = held(OAK_UNSTRUNG);
+                            const logs = held(OAK_LOG);
+                            const beforeXp = xp();
+                            await s.bot.fletchLogs('Long Bow');
+                            actions++;
+                            await waitUntil(s, () => held(OAK_UNSTRUNG) !== before || held(OAK_LOG) !== logs || over(), { timeoutTicks: 6 });
+                            const gain = held(OAK_UNSTRUNG) - before;
+                            const debit = logs - held(OAK_LOG);
+                            if (gain || debit) {
+                                logsUsed += debit;
+                                shapeXp += xp() - beforeXp;
+                                if (gain !== 1 || debit !== 1 || xp() <= beforeXp) throw new Error('oak-bows shaping accounting/XP mismatch');
+                                shaped++;
+                                break;
+                            }
+                            if (++misses >= 3) {
+                                stop = 'no-progress';
+                                throw new Error('no progress: oak-bows shaping failed three times');
+                            }
+                        }
+                        if (over()) break;
+                        misses = 0;
+                        while (!over()) {
+                            const bow = inv().find(i => i.id === OAK_UNSTRUNG);
+                            const string = inv().find(i => i.id === BOW_STRING);
+                            if (!bow || !string) throw new Error('oak-bows stringing inputs missing');
+                            const before = held(OAK_BOW);
+                            const beforeU = held(OAK_UNSTRUNG);
+                            const strings = held(BOW_STRING);
+                            const beforeXp = xp();
+                            if (s.sdk.getDialog()?.isOpen || s.sdk.getState()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                            await s.sdk.sendUseItemOnItem(bow.slot, string.slot);
+                            actions++;
+                            await waitUntil(s, () => held(OAK_BOW) !== before || held(OAK_STRING_SAFE(BOW_STRING)) !== strings || over(), { timeoutTicks: 6 });
+                            const gain = held(OAK_BOW) - before;
+                            const debit = strings - held(BOW_STRING);
+                            if (gain || debit || held(OAK_UNSTRUNG) !== beforeU) {
+                                stringsUsed += debit;
+                                stringXp += xp() - beforeXp;
+                                if (gain !== 1 || debit !== 1 || beforeU - held(OAK_UNSTRUNG) !== 1 || xp() <= beforeXp) {
+                                    throw new Error('oak-bows stringing accounting/XP mismatch');
+                                }
+                                made++;
+                                break;
+                            }
+                            if (++misses >= 3) {
+                                stop = 'no-progress';
+                                throw new Error('no progress: oak-bows stringing failed three times');
+                            }
                         }
                     }
                 }
@@ -1532,6 +1735,39 @@ async function runLegacyFletchArrowsOrBows(
         const countIds = (ids: readonly number[]) => inv().filter(i => ids.includes(i.id)).reduce((n, i) => n + i.count, 0);
 
         const bank = async () => {
+            await dismissDialogs(s, over);
+            if (hasDirectChannel(s)) {
+                const openRes = await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 6 });
+                if (!openRes.ok) {
+                    await waitTicks(s, 1);
+                    return;
+                }
+                const bankItems = s.sdk.getState()?.bank?.items ?? [];
+                if (mode === 'arrows') {
+                    const arrowIds = [...new Set(inv().filter(i => /arrow$/i.test(i.name)).map(i => i.id))];
+                    if (arrowIds.length) await depositItemsBatchFast(s, arrowIds.map(id => ({ id, amount: -1 })), { stop: over });
+                    const tipRe = new RegExp(`${tipType} arrowtip`, 'i');
+                    const hRow = bankItems.find(i => /headless arrow/i.test(i.name));
+                    const tRow = bankItems.find(i => tipRe.test(i.name));
+                    const wReqs = [
+                        ...(hRow ? [{ id: hRow.id, amount: 1000, name: /headless arrow/i }] : []),
+                        ...(tRow ? [{ id: tRow.id, amount: 1000, name: tipRe }] : []),
+                    ];
+                    if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
+                } else if (mode === 'bows') {
+                    const strungIds = [...new Set(inv().filter(i => BOWS.strung.includes(i.id)).map(i => i.id))];
+                    if (strungIds.length) await depositItemsBatchFast(s, strungIds.map(id => ({ id, amount: -1 })), { stop: over });
+                    const wReqs: { id: number; amount: number }[] = [];
+                    for (const wanted of [[BOWS.string], BOWS.unstrung]) {
+                        const item = bankItems.find(i => wanted.includes(i.id));
+                        if (item) wReqs.push({ id: item.id, amount: 14 });
+                    }
+                    if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
+                }
+                bankTrips++;
+                await s.bot.closeInterface();
+                return;
+            }
             const b = await s.bot.openBank();
             if (!b.success) {
                 await waitTicks(s, 1);
@@ -1561,9 +1797,11 @@ async function runLegacyFletchArrowsOrBows(
             if (mode === 'arrows') {
                 const headless = findItem(/headless arrow/i);
                 const tips = findItem(new RegExp(`${tipType} arrowtip`, 'i'));
-                if (!headless || !tips) {
+                if (!headless || !tips || headless.count < 15 || tips.count < 15) {
                     await bank();
-                    if (!findItem(/headless arrow/i) || !findItem(new RegExp(`${tipType} arrowtip`, 'i'))) {
+                    const h2 = findItem(/headless arrow/i);
+                    const t2 = findItem(new RegExp(`${tipType} arrowtip`, 'i'));
+                    if (!h2 || !t2 || h2.count < 15 || t2.count < 15) {
                         exhausted = `bank holds no headless arrows or ${tipType} arrowtips`;
                         break;
                     }
@@ -1572,8 +1810,19 @@ async function runLegacyFletchArrowsOrBows(
                 const h = findItem(/headless arrow/i)!;
                 const t = findItem(new RegExp(`${tipType} arrowtip`, 'i'))!;
                 const before = countRe(finishedRe);
-                await s.sdk.sendUseItemOnItem(h.slot, t.slot);
-                await waitUntil(s, () => over() || countRe(finishedRe) > before, { timeoutTicks: 2 });
+                if (hasDirectChannel(s)) {
+                    const possible = Math.min(USER_EVENT_CAP, Math.floor(h.count / 15), Math.floor(t.count / 15));
+                    if (possible > 0) {
+                        await burstUseItemOnItem(
+                            s,
+                            Array.from({ length: possible }, () => ({ sourceSlot: h.slot, targetSlot: t.slot })),
+                            possible,
+                        );
+                    }
+                } else {
+                    await s.sdk.sendUseItemOnItem(h.slot, t.slot);
+                    await waitUntil(s, () => over() || countRe(finishedRe) > before, { timeoutTicks: 2 });
+                }
                 const gained = countRe(finishedRe) - before;
                 if (gained > 0) fletched += gained;
             } else if (mode === 'bows') {
@@ -1586,13 +1835,29 @@ async function runLegacyFletchArrowsOrBows(
                         break;
                     }
                 }
-                const st = findId([BOWS.string])!;
-                const un = findId(BOWS.unstrung)!;
-                const before = countIds(BOWS.strung);
-                await s.sdk.sendUseItemOnItem(st.slot, un.slot);
-                await waitUntil(s, () => over() || countIds(BOWS.strung) > before, { timeoutTicks: 2 });
-                const gained = countIds(BOWS.strung) - before;
-                if (gained > 0) fletched += gained;
+                if (hasDirectChannel(s)) {
+                    const sList = inv().filter(i => i.id === BOWS.string);
+                    const uList = inv().filter(i => BOWS.unstrung.includes(i.id));
+                    const nPairs = Math.min(USER_EVENT_CAP, sList.length, uList.length);
+                    if (nPairs > 0) {
+                        const before = countIds(BOWS.strung);
+                        await burstUseItemOnItem(
+                            s,
+                            Array.from({ length: nPairs }, (_, k) => ({ sourceSlot: sList[k]!.slot, targetSlot: uList[k]!.slot })),
+                            nPairs,
+                        );
+                        const gained = countIds(BOWS.strung) - before;
+                        if (gained > 0) fletched += gained;
+                    }
+                } else {
+                    const st = findId([BOWS.string])!;
+                    const un = findId(BOWS.unstrung)!;
+                    const before = countIds(BOWS.strung);
+                    await s.sdk.sendUseItemOnItem(st.slot, un.slot);
+                    await waitUntil(s, () => over() || countIds(BOWS.strung) > before, { timeoutTicks: 2 });
+                    const gained = countIds(BOWS.strung) - before;
+                    if (gained > 0) fletched += gained;
+                }
             }
         }
         const perK = ((fletched * 1000) / Math.max(1, used())).toFixed(2);

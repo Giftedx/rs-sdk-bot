@@ -16,6 +16,7 @@ import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, walkRoute } from '
 import { interactionApproach } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
+import { depositItemsBatchFast, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import {
     alchCasts,
     bestElementalStaffForRunes,
@@ -378,14 +379,41 @@ export async function stageSpellInputs(
         const free = Math.max(0, 28 - inv().length);
         const n = stagedSpellCasts(perCast, maximum, inv(), bank, free, id => spellInputStackable(s.client, id));
         console.log('SPELL_STAGE ' + JSON.stringify({ opened: true, maximum, casts: n, free, bank: Object.fromEntries(Object.keys(perCast).map(id => [id, stackCount(bank, Number(id))])), tick: s.tick() }));
-        for (const [key, each] of Object.entries(perCast)) {
-            const id = Number(key);
-            const before = stackCount(inv(), id);
-            const want = n * each - before;
-            if (want < 1) continue;
-            const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
-            if (!row || !(await s.bot.withdrawItem(row, want, { asNote: false })).success || !await waitUntil(s, () => stackCount(inv(), id) >= before + want, { timeoutTicks: 10 })) {
-                throw Error(`spell stage: withdraw ${want}x${id} failed`);
+        if (hasDirectChannel(s)) {
+            const reqs: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+            const expected = new Map<number, number>();
+            const entries = Object.entries(perCast);
+            for (const [key, each] of entries) {
+                const id = Number(key);
+                const before = stackCount(inv(), id);
+                const want = n * each - before;
+                if (want < 1) continue;
+                const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
+                if (!row) throw Error(`spell stage: withdraw ${want}x${id} failed`);
+                expected.set(id, before + want);
+                reqs.push({
+                    id,
+                    amount: want,
+                    fillAllIfFreeSlotsMatch: entries.length === 1 && !spellInputStackable(s.client, id) && want >= free,
+                });
+            }
+            if (reqs.length) {
+                const wRes = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 10 });
+                if (!wRes.ok || reqs.some(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0))) {
+                    const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0)) ?? reqs[0]!;
+                    throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
+                }
+            }
+        } else {
+            for (const [key, each] of Object.entries(perCast)) {
+                const id = Number(key);
+                const before = stackCount(inv(), id);
+                const want = n * each - before;
+                if (want < 1) continue;
+                const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
+                if (!row || !(await s.bot.withdrawItem(row, want, { asNote: false })).success || !await waitUntil(s, () => stackCount(inv(), id) >= before + want, { timeoutTicks: 10 })) {
+                    throw Error(`spell stage: withdraw ${want}x${id} failed`);
+                }
             }
         }
         return { casts: n, banked: true };
@@ -1808,15 +1836,16 @@ export async function runBonesBank(s: Session, o: { maximum: number; cap: number
                 await open();
                 if (stopped()) return false;
                 if ((s.bankObservation?.()?.items ?? []).filter(i => i.id === ids.bones).reduce((n, i) => n + i.count, 0) + count(ids.bones) - reserve < maximum) return false;
+                const batchReqs: { id: number; amount: number; name?: RegExp; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+                const expectedAfter = new Map<number, number>();
                 for (const [name, need] of Object.entries(costs()) as [keyof BonesCosts, number][]) {
                     const id = ids[name];
                     const missing = Math.max(0, need - count(id));
                     if (missing) {
                         const stock = (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
                         if (stock - missing < reserve || stopped()) return false;
-                        const before = count(id);
-                        const r = await s.bot.withdrawItem(new RegExp(`^${name} rune$`, 'i'), missing, { asNote: false });
-                        if (!r.success || !await waitUntil(s, () => count(id) === before + missing, { timeoutTicks: 10 })) return false;
+                        expectedAfter.set(id, count(id) + missing);
+                        batchReqs.push({ id, amount: missing, name: new RegExp(`^${name} rune$`, 'i') });
                     }
                 }
                 const owned = count(ids.bones);
@@ -1824,10 +1853,15 @@ export async function runBonesBank(s: Session, o: { maximum: number; cap: number
                 if (!owned) {
                     const available = (s.bankObservation?.()?.items ?? []).filter(i => i.id === ids.bones).reduce((n, i) => n + i.count, 0);
                     if (available - reserve < maximum) return false;
-                    const amount = Math.min(maximum, available - reserve, 28 - inv().length);
+                    const freeForBones = Math.max(0, 28 - inv().length - batchReqs.filter(req => count(req.id) === 0).length);
+                    const amount = Math.min(maximum, available - reserve, freeForBones);
                     if (amount < 1 || stopped()) return false;
-                    const r = await s.bot.withdrawItem(/^bones$/i, amount, { asNote: false });
-                    if (!r.success || !await waitUntil(s, () => count(ids.bones) === amount, { timeoutTicks: 10 })) return false;
+                    expectedAfter.set(ids.bones, amount);
+                    batchReqs.push({ id: ids.bones, amount, name: /^bones$/i, fillAllIfFreeSlotsMatch: amount >= freeForBones });
+                }
+                if (batchReqs.length) {
+                    const res = await withdrawItemsBatchFast(s, batchReqs, { stop: stopped, timeoutTicks: 10 });
+                    if (!res.ok || batchReqs.some(req => count(req.id) !== expectedAfter.get(req.id))) return false;
                 }
                 if (stopped()) return false;
                 await s.bot.closeBank();
@@ -1992,6 +2026,18 @@ export function productionConserved(before: ReadonlyMap<number, number>, after: 
 }
 
 export async function depositEarthInventory(s: Session, check: () => void) {
+    if (hasDirectChannel(s)) {
+        check();
+        const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        const batchIds = ids.filter(id => id !== 995);
+        if (batchIds.length) {
+            const res = await depositItemsBatchFast(s, batchIds.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 });
+            if (!res.ok) throw Error('earth inventory deposit failed');
+        }
+        const coinRow = s.sdk.getInventory().find(i => i.id === 995);
+        if (coinRow) await depositObserved(s, coinRow);
+        return;
+    }
     for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
         check();
         const item = s.sdk.getInventory().find(i => i.id === id);
@@ -2277,6 +2323,18 @@ export async function runEarthProduction(
         const b = banked(id);
         const p = held(id);
         if (!item || b < n) throw Error('earth production missing owned ' + id);
+        if (hasDirectChannel(s)) {
+            const free = Math.max(0, 28 - inv().length);
+            const res = await withdrawItemsBatchFast(
+                s,
+                [{ id, amount: n, name: item.name, fillAllIfFreeSlotsMatch: n >= free }],
+                { stop: over, timeoutTicks: 12 },
+            );
+            if (!res.ok || held(id) !== p + n || banked(id) !== b - n || over()) {
+                throw Error('earth production withdrawal unobserved ' + id);
+            }
+            return;
+        }
         await s.bot.withdrawItem(item, n);
         if (!await waitUntil(s, () => over() || (held(id) === p + n && banked(id) === b - n), { timeoutTicks: 12 }) || over()) {
             throw Error('earth production withdrawal unobserved ' + id);
@@ -2578,23 +2636,55 @@ export async function stageAlch(
         throw new Error('alch stage: bank did not open');
     }
     const keep = new Set<number>([NATURE, FIRE, o.item, STRIKE.mind, STRIKE.air, ...FIRE_STAVES]);
-    for (const row of [...inv()].filter(i => !keep.has(i.id))) {
-        if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
-        const id = row.id;
-        const before = invCount(inv(), id);
-        if (before < 1) continue;
-        if (!(await s.bot.depositItem(row, before)).success || !await waitUntil(s, () => invCount(inv(), id) === 0, { timeoutTicks: 10 })) {
-            throw new Error(`alch stage: deposit ${id} failed`);
+    if (hasDirectChannel(s)) {
+        const dropIds = [...new Set(inv().filter(i => !keep.has(i.id) && i.id !== 995).map(i => i.id))];
+        if (dropIds.length) {
+            if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
+            const res = await depositItemsBatchFast(s, dropIds.map(id => ({ id, amount: -1 })), { stop: () => !!o.stop?.(), timeoutTicks: 10 });
+            if (!res.ok || dropIds.some(id => invCount(inv(), id) > 0)) {
+                throw new Error(`alch stage: deposit ${dropIds.find(id => invCount(inv(), id) > 0) ?? dropIds[0]} failed`);
+            }
+        }
+        const coinRow = inv().find(i => i.id === 995 && !keep.has(i.id));
+        if (coinRow) {
+            const before = invCount(inv(), 995);
+            if (!(await s.bot.depositItem(coinRow, before)).success || !await waitUntil(s, () => invCount(inv(), 995) === 0, { timeoutTicks: 10 })) {
+                throw new Error('alch stage: deposit 995 failed');
+            }
+        }
+    } else {
+        for (const row of [...inv()].filter(i => !keep.has(i.id))) {
+            if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
+            const id = row.id;
+            const before = invCount(inv(), id);
+            if (before < 1) continue;
+            if (!(await s.bot.depositItem(row, before)).success || !await waitUntil(s, () => invCount(inv(), id) === 0, { timeoutTicks: 10 })) {
+                throw new Error(`alch stage: deposit ${id} failed`);
+            }
         }
     }
     const magicXp = s.sdk.getSkillXp('Magic') ?? 0;
     const plan = alchStagePlan({ ...alchCasts(magicXp, o.target), strike: strikeCasts(magicXp, o.target) }, carried(), observe()?.items ?? [], o.item);
-    for (const want of plan.take) {
+    if (hasDirectChannel(s) && plan.take.length) {
         if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
-        const row = (state()?.bank?.items ?? []).find(i => i.id === want.id);
-        const before = invCount(inv(), want.id);
-        if (!row || !(await s.bot.withdrawItem(row, want.count, { asNote: false })).success || !await waitUntil(s, () => invCount(inv(), want.id) >= before + want.count, { timeoutTicks: 10 })) {
-            throw new Error(`alch stage: withdraw ${want.count}x${want.id} failed`);
+        const beforeCounts = new Map(plan.take.map(w => [w.id, invCount(inv(), w.id)]));
+        const wRes = await withdrawItemsBatchFast(
+            s,
+            plan.take.map(w => ({ id: w.id, amount: w.count })),
+            { stop: () => !!o.stop?.(), timeoutTicks: 10 },
+        );
+        if (!wRes.ok || plan.take.some(w => invCount(inv(), w.id) < (beforeCounts.get(w.id) ?? 0) + w.count)) {
+            const bad = plan.take.find(w => invCount(inv(), w.id) < (beforeCounts.get(w.id) ?? 0) + w.count) ?? plan.take[0]!;
+            throw new Error(`alch stage: withdraw ${bad.count}x${bad.id} failed`);
+        }
+    } else {
+        for (const want of plan.take) {
+            if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
+            const row = (state()?.bank?.items ?? []).find(i => i.id === want.id);
+            const before = invCount(inv(), want.id);
+            if (!row || !(await s.bot.withdrawItem(row, want.count, { asNote: false })).success || !await waitUntil(s, () => invCount(inv(), want.id) >= before + want.count, { timeoutTicks: 10 })) {
+                throw new Error(`alch stage: withdraw ${want.count}x${want.id} failed`);
+            }
         }
     }
     if (deps?.reconcileLoadout) {

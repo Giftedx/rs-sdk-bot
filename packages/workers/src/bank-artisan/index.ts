@@ -122,6 +122,7 @@ export {
     spellOnNativeLoc,
     watchProductionLife,
 } from './runtime';
+export * from './burst';
 export * from './cooking';
 export {
     AHEAD_TICKS,
