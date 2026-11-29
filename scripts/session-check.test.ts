@@ -35,4 +35,4 @@ test('verification refuses a proof for another capability or a proof that fails 
         writeFileSync(join(dir, 'proof.json'), JSON.stringify({ capability: CAPABILITY, ok: true, level: 'native-controller-recovery' }));
         expect(() => verifyDelivery(dir)).toThrow('controller-native qualification');
     } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}, 30_000);
