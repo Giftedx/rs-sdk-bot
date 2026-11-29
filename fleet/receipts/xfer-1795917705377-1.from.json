@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1795917705377-1",
+ "account": "backdoorman",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "3c126f8e-85f8-4e20-ba3c-6863ad1ad177",
+ "count": 0,
+ "ok": false,
+ "at": 1795917939622,
+ "detail": "trade claimed"
+}
