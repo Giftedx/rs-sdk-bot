@@ -35,5 +35,12 @@ test('narrowConfig checks only the named files and takes the options of the root
     expect(c.include).toEqual([]);
     expect(c.files).toHaveLength(1);
     expect(c.files[0]!.endsWith('/repo/scripts/b.ts')).toBe(true);
-    expect(c.compilerOptions.typeRoots).toEqual(['F:/main/node_modules/@types']);
+    expect(c.compilerOptions).toEqual({typeRoots:['F:/main/node_modules/@types']});
+
+    const inc=narrowConfig('F:/repo',['scripts/b.ts'],'F:/main/node_modules/@types','F:/repo/.practice/typecheck-narrow/tsconfig.tsbuildinfo');
+    expect(inc.compilerOptions).toEqual({
+        typeRoots:['F:/main/node_modules/@types'],
+        incremental:true,
+        tsBuildInfoFile:'F:/repo/.practice/typecheck-narrow/tsconfig.tsbuildinfo',
+    });
 });

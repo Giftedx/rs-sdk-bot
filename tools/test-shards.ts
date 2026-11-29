@@ -11,6 +11,7 @@
 import { Glob } from 'bun';
 import { dirname, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
+import type TS from 'typescript';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
 
 const root = resolve(import.meta.dir, '..');
@@ -50,6 +51,80 @@ export function shardCount(wanted: number, free: number, floor: number, cpu: num
 const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/test-shards|tools\/ci-gate)/;
 // A test with one of these reads a set of files it does not name, so it runs for every change.
 const SCANS = /readdirSync\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
+const REPO_ANCHOR = /import\.meta\.(?:dir|url)|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
+let lazyTs: typeof TS | null | undefined;
+function loadTs(): typeof TS | null {
+    if (lazyTs !== undefined) return lazyTs;
+    try { return (lazyTs = require('typescript') as typeof TS); }
+    catch { return (lazyTs = null); }
+}
+
+function referencesRepoRoot(node: TS.Node, sf: TS.SourceFile, repoVars: ReadonlySet<string>): boolean {
+    const text = node.getText(sf);
+    if (text.includes('.practice')) return false;
+    if (REPO_ANCHOR.test(text)) return true;
+    if (!repoVars.size) return false;
+    let found = false;
+    const walk = (n: TS.Node) => {
+        if (found) return;
+        if (tsIsRepoVar(n, repoVars)) { found = true; return; }
+        n.forEachChild(walk);
+    };
+    walk(node);
+    return found;
+}
+
+function tsIsRepoVar(node: TS.Node, repoVars: ReadonlySet<string>): boolean {
+    const ts = loadTs()!;
+    if (!ts.isIdentifier(node) || !repoVars.has(node.text)) return false;
+    const p = node.parent;
+    return !(ts.isPropertyAccessExpression(p) && p.name === node);
+}
+
+/** True when a test scans repo files outside its named imports/paths; excludes temp-dir and string-literal fixtures. */
+export function scansRepoFiles(file: string, text: string): boolean {
+    if (!SCANS.test(text)) return false;
+    const ts = loadTs();
+    if (!ts) return true;
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    let usesTemp = false, hasCatalog = false;
+    const repoVars = new Set<string>(), scanNodes: TS.Node[] = [], helperFns = new Set<string>(), callArgNodes = new Map<string, TS.Node[]>();
+    const visit = (node: TS.Node) => {
+        if (ts.isIdentifier(node)) {
+            if (node.text === 'mkdtempSync' || node.text === 'tmpdir') usesTemp = true;
+            if (node.text === 'aioCatalog' || node.text === 'benchCoverage') hasCatalog = true;
+        }
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+            const init = node.initializer.getText(sf);
+            if (REPO_ANCHOR.test(init) && !/\b(?:tmpdir|mkdtempSync)\b|\.practice/.test(init)) repoVars.add(node.name.text);
+        }
+        if (ts.isCallExpression(node)) {
+            const callee = node.expression.getText(sf);
+            if (callee === 'readdirSync' || callee.endsWith('.readdirSync')) scanNodes.push(node.arguments[0] ?? node);
+            else if (node.arguments.some(a => ts.isStringLiteralLike(a) && a.text === 'ls-files')) scanNodes.push(node);
+            else if (ts.isIdentifier(node.expression)) {
+                const list = callArgNodes.get(node.expression.text) ?? [];
+                for (const a of node.arguments) list.push(a);
+                callArgNodes.set(node.expression.text, list);
+            }
+        }
+        if (ts.isNewExpression(node) && node.expression.getText(sf) === 'Glob') {
+            scanNodes.push(node.parent ?? node);
+        }
+        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddirSync\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
+            const name = ts.isFunctionDeclaration(node) ? node.name?.text : ts.isIdentifier(node.name) ? node.name.text : undefined;
+            if (name) helperFns.add(name);
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    if (hasCatalog) return true;
+    if (!scanNodes.length) return false;
+    if (!usesTemp) return true;
+    for (const node of scanNodes) if (referencesRepoRoot(node, sf, repoVars)) return true;
+    for (const fn of helperFns) for (const arg of callArgNodes.get(fn) ?? []) if (referencesRepoRoot(arg, sf, repoVars)) return true;
+    return false;
+}
 
 const RE_REL_IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 const RE_NEW_URL = /new\s+URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
@@ -144,7 +219,7 @@ export function affectedTests(tests: readonly string[], changed: readonly string
         if (yes) return true;
         const text = readCached(t);
         if (text === null) throw new Error(`missing test file ${t}`);
-        return SCANS.test(text);
+        return scansRepoFiles(t, text);
     });
 }
 
@@ -162,21 +237,24 @@ export function failedFiles(output: string): string[] {
 
 // A test with no limit of its own gets 20 s, not the default 5 s: beside other shards a test that takes 3 s alone
 // can take 6 s, and that is load, not a hang.
-export async function runShard(files: string[]): Promise<{ code: number; output: string; unknownFailure: boolean }> {
+export async function runShard(files: string[]): Promise<{ code: number; output: string; unknownFailure: boolean; unknownFailedFiles: string[] }> {
     if (process.platform === 'win32' && files.length > 1) {
         let code = 0, output = '', unknownFailure = false;
+        const unknownFailedFiles: string[] = [];
         for (const file of files) {
             const result = await runShard([file]);
             if (result.code !== 0) code = 1;
             unknownFailure ||= result.unknownFailure;
+            unknownFailedFiles.push(...result.unknownFailedFiles);
             output += result.output;
         }
-        return { code, output, unknownFailure };
+        return { code, output, unknownFailure, unknownFailedFiles };
     }
     const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(process.env.TEST_SHARDS_JUNIT ? ['--reporter=junit', `--reporter-outfile=${process.env.TEST_SHARDS_JUNIT}-${++runs}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     const output = out + err;
-    return { code, output, unknownFailure: code !== 0 && !failedFiles(output).length };
+    const unknownFailure = code !== 0 && !failedFiles(output).length;
+    return { code, output, unknownFailure, unknownFailedFiles: unknownFailure && files.length === 1 ? [files[0]!] : [] };
 }
 
 export function parsePorcelainPaths(raw: string): string[] {
@@ -241,8 +319,8 @@ if (import.meta.main) {
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
     const results = files.length ? await Promise.all(shard(files, shards, seconds).map(runShard)) : [];
     for (const r of results) process.stdout.write(r.output);
-    const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => failedFiles(r.output)))];
-    const unknown = results.some(r => r.unknownFailure);
+    const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];
+    const unknown = results.some(r => r.unknownFailure && !r.unknownFailedFiles.length);
     let failed = unknown ? ['a shard exited with an error and named no failed test'] : [];
     for (const file of again) {
         const r = await runShard([file]);

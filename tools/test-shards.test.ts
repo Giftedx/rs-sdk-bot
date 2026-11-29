@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, shard, shardCount, partFiles, parsePart } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, partFiles, parsePart } from './test-shards';
 
 test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fresh process before any retry', async () => {
     const root = resolve(import.meta.dir, '..'), scratch = join(root, '.practice');
@@ -34,6 +34,7 @@ test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fr
         const mixed = await runShard([...files, relative(root, third).replaceAll('\\', '/')]);
         expect(mixed.code).not.toBe(0);
         expect(mixed.unknownFailure).toBe(true);
+        expect(mixed.unknownFailedFiles).toEqual([relative(root, join(base, 'first.test.ts')).replaceAll('\\', '/')]);
         expect(mixed.output).toContain('(fail) second reports failure');
         expect(mixed.output).toContain('(pass) third still runs');
     } finally {
@@ -150,4 +151,13 @@ test('parsePorcelainPaths preserves leading spaces on unstaged modified lines an
         'tools/new-name.ts',
         'packages/practice/test/new file.test.ts',
     ]);
+});
+
+test('scansRepoFiles excludes temp-dir and string-literal fixtures while keeping repo-anchored scanners', () => {
+    expect(scansRepoFiles('a.test.ts', "const s = 'readdirSync(\"scripts\")'; const g = 'ls-files';")).toBe(false);
+    expect(scansRepoFiles('b.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nconst d = mkdtempSync(tmpdir());\nreaddirSync(d);")).toBe(false);
+    expect(scansRepoFiles('c.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nreaddirSync(join(root, 'scripts'));")).toBe(true);
+    expect(scansRepoFiles('d.test.ts', "import { readdirSync } from 'node:fs';\nreaddirSync('scripts');")).toBe(true);
+    expect(scansRepoFiles('e.test.ts', "import { benchCoverage } from './measure/aio-bench-cases';\nexpect(benchCoverage()).toBeDefined();")).toBe(true);
+    expect(scansRepoFiles('f.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nconst tree = (d: string) => readdirSync(d);\ntree(g.root);\ngit('ls-files');")).toBe(false);
 });

@@ -17,8 +17,16 @@ export function tsFiles(lines:string[]):string[]{
 
 // A project file that takes the compiler options of the root project and checks only `files`. The paths are absolute,
 // because `.practice` can be a link to the folder of a different checkout.
-export function narrowConfig(root:string,files:string[],typeRoot:string){
-    return {extends:slash(join(root,'tsconfig.json')),compilerOptions:{typeRoots:[slash(typeRoot)]},include:[] as string[],files:files.map(f=>slash(resolve(root,f)))};
+export function narrowConfig(root:string,files:string[],typeRoot:string,buildInfoFile?:string){
+    return {
+        extends:slash(join(root,'tsconfig.json')),
+        compilerOptions:{
+            typeRoots:[slash(typeRoot)],
+            ...(buildInfoFile?{incremental:true,tsBuildInfoFile:slash(buildInfoFile)}:{}),
+        },
+        include:[] as string[],
+        files:files.map(f=>slash(resolve(root,f))),
+    };
 }
 
 export function compilerModules(root:string,mainRoot:()=>string):string|undefined{
@@ -47,7 +55,7 @@ if(import.meta.main){
     if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
     const dir=join(root,'.practice','typecheck-narrow'),config=join(dir,'tsconfig.json');
     mkdirSync(dir,{recursive:true});
-    writeFileSync(config,JSON.stringify(narrowConfig(root,files,join(modules,'@types')),null,1));
+    writeFileSync(config,JSON.stringify(narrowConfig(root,files,join(modules,'@types'),join(dir,'tsconfig.tsbuildinfo')),null,1));
     // The heap is a limit, not a use: a small check takes far less. The limit is the memory above the floor when that
     // is less than the heap that was asked for (scripts/heavy-admission.ts). A check that needs more than the limit
     // fails with a heap error.
