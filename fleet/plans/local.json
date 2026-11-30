@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796038189514,
+ "at": 1796038823243,
  "jobs": [
   {
    "account": "Balls",
@@ -52,51 +52,19 @@
    "role": "pvp"
   },
   {
-   "account": "unsheathed",
-   "script": "scripts/aio-skiller.ts",
+   "account": "Mightyrod",
+   "script": "scripts/chain.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "decant:super_attack"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- fishing fishcook",
+    "scripts/aio-boss.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=67 -- green-dragon"
    ],
    "env": {
-    "MAX_MAKE": "3",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:2436",
-    "BATCH_UNITS": "3",
-    "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "150"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:2436",
+   "goal": "goal:coin_fund:fleet",
    "role": "army"
-  },
-  {
-   "account": "spitroaster",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "ranging_guild_bowshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "173",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "36600",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "173"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "auto"
   }
  ],
  "army": [
