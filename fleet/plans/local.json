@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796010866924,
+ "at": 1796012090270,
  "jobs": [
   {
    "account": "Balls",
@@ -43,22 +43,6 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "bonetopick",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "fluffs"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:quest_board:fluffs",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:quest_board:fluffs",
-   "role": "auto"
   },
   {
    "account": "unsheathed",
