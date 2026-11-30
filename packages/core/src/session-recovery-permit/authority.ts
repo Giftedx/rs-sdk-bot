@@ -174,9 +174,9 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
             || !gate || delivery.checks.some((c: any) => c.exitCode !== 0 || c.timedOut)
             || proof.ok !== true) throw Error('recovery lacks current controller-native qualification');
         // Native recovery proof binds to the recovery closure (session-check + session-recovery), not unrelated worker changes;
-        // synthetic unit fixtures that stub options.source keep testing r.source matching.
+        // synthetic unit fixtures that stub options.capability keep matching r.source, while runtime callers passing only options.source verify against the recovery closure.
         const expectedProofRevision = options.proofRevision?.()
-            ?? (options.source ? r.source : cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], base));
+            ?? (options.capability ? r.source : cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], base));
         verifyNativeRecoveryProof(proof, dirname(realpathSync(resolve(base, r.qualification.proof.path))), { runtimeRevision: expectedProofRevision, runnerSha256 });
         const logPath = realpathSync(JSON.parse(gate.detail).stdout), deliveryDir = dirname(realpathSync(resolve(base, r.qualification.delivery.path))) + sep;
         if (!logPath.startsWith(deliveryDir)) throw Error('recovery native output outside delivery');
