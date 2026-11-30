@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796025394414,
+ "at": 1796026864808,
  "jobs": [
   {
    "account": "Balls",
@@ -61,6 +61,24 @@
    "role": "auto",
    "resources": [
     "chaos-druids"
+   ]
+  },
+  {
+   "account": "tacklebox",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "chicken"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "chickens"
    ]
   },
   {
