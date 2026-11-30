@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796046075892-1",
  "account": "pocketpool",
  "partner": "wandwaver",
@@ -12,13 +12,27 @@
  "claim": "50bcaac4-516f-4f92-8ee7-ee477e0fe6b2",
  "count": 0,
  "ok": false,
- "at": 1796046183299,
- "detail": "trade claimed",
+ "at": 1796046270143,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
  "lines": [
   {
    "item": "Coins",
    "requested": 60,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796046183308-0000021520-0000000001",
+  "at": 1796046270077,
+  "sha256": "ccd0ce679c603f0c388d6c8f2f910d4d649af055872460d4b2749b2a26903a6d"
+ },
+ "screen": true
 }

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796046075892-1",
  "account": "wandwaver",
  "partner": "pocketpool",
@@ -12,13 +12,31 @@
  "claim": "d35aa78b-2118-4b16-a0cf-40d0f07d74d6",
  "count": 0,
  "ok": false,
- "at": 1796046157493,
- "detail": "trade claimed",
+ "at": 1796046270059,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
  "lines": [
   {
    "item": "Coins",
    "requested": 60,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 16660,
+    "after": 16660
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796046180517
+ },
+ "logout": {
+  "attemptId": "1796046157502-0000019948-0000000001",
+  "at": 1796046270049,
+  "sha256": "e6cc30253c841a2028da284c2248ed18f5183cdfac607a5e219061ecd10358bd"
+ },
+ "screen": true
 }
