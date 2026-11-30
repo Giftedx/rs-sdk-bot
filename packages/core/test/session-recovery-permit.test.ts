@@ -16,6 +16,7 @@ import {noteStatusLine,startStatus} from '../src/status';
 import {missionSignature,liveLogoutRef} from '../src/session-admission';
 import {budgetRefusal,MAX_WAITS,spentAttempts,waitedAttempts,retainedRecoveryTasks} from '../../../scripts/cloud-recover';
 import * as recoveryProcesses from '../src/proc';
+import {cachedReleaseFor} from '../src/worker-release';
 const source='a'.repeat(64),runner='b'.repeat(64),now=1793258000000;
 import {useScratch} from './recovery-scratch';
 const scratch=useScratch();
@@ -968,5 +969,34 @@ test('owned recovery child status observation passes cleanup guard while externa
   const completed=finishRecoveryPermit(f.request,0,f.base,opts);
   expect(completed.proof.state).toBe('confirmed');
   expect(recoveredSessionForRun('Rod',f.request.server,f.request.runId,source,f.base)).toBe(true);
+ }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
+test('runtime callers passing options.source without options.capability verify proof.runtimeRevision against the recovery closure',()=>{
+ const f=fixture();
+ try{
+  const ref=(p:string)=>({path:p,sha256:createHash('sha256').update(readFileSync(join(f.base,p))).digest('hex')});
+  for(const d of ['vendor/rs-sdk/sdk','vendor/rs-sdk/server/webclient/src','vendor/rs-sdk/server/vendor/rsmod-pathfinder'])mkdirSync(join(f.base,d),{recursive:true});
+  for(const rf of ['package.json','bun.lock','tsconfig.json'])f.put(rf,{});
+  f.put('packages/practice/src/supervise.ts','fixture supervise');
+  f.put('packages/practice/src/supervise-host.ts','fixture supervise host');
+  f.put('scripts/session-check.ts','fixture check');
+  const closure=cachedReleaseFor(['scripts/session-check.ts',RECOVERY_SCRIPT],f.base);
+  expect(closure).not.toBe(source);
+  const rec=JSON.parse(readFileSync(join(f.base,'.practice/live/fleet-runs/task-run/recovery.json'),'utf8'));
+  rec.spec.capability='session-recovery-only';
+  rec.spec.script='scripts/session-check.ts';
+  f.put('.practice/live/fleet-runs/task-run/recovery.json',rec);
+  const proof=JSON.parse(readFileSync(join(f.base,'.practice/deliveries/fixture/recovery.json'),'utf8'));
+  f.put('.practice/deliveries/fixture/recovery.json',{...proof,runtimeRevision:closure});
+  writeFileSync(join(f.base,'.practice/deliveries/fixture/gate.out.log'),'RECOVERY_NATIVE_PROOF '+JSON.stringify(ref('.practice/deliveries/fixture/recovery.json'))+'\n');
+  const report=JSON.parse(readFileSync(join(f.base,'.practice/deliveries/fixture/report.json'),'utf8'));
+  f.put('.practice/deliveries/fixture/report.json',{...report,id:'session-recovery-only',runtimeRevision:closure});
+  f.request.qualification={delivery:ref('.practice/deliveries/fixture/report.json'),proof:ref('.practice/deliveries/fixture/recovery.json')};
+  const runtimeOpts={now:()=>now,matches:()=>true,pidAlive:()=>false,source:()=>source};
+  issueRecoveryPermit(f.request,f.base,runtimeOpts);
+  bindRecoveryChild(f.request,process.pid,f.base,runtimeOpts);
+  const {admission}=consumeRecoveryConnection(f.request,f.base,runtimeOpts);
+  expect(admission.nonce).toBe(f.request.nonce);
  }finally{rmSync(f.base,{recursive:true,force:true});}
 });
