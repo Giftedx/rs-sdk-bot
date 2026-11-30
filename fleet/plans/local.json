@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796031773107,
+ "at": 1796035079808,
  "jobs": [
   {
    "account": "Balls",
@@ -45,6 +45,22 @@
    "role": "pvp"
   },
   {
+   "account": "tacklebox",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
+  },
+  {
    "account": "unsheathed",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -86,24 +102,6 @@
    "repeat": false,
    "goal": "goal:pk_army:spitroaster",
    "role": "auto"
-  },
-  {
-   "account": "tacklebox",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "chickens"
-   ]
   }
  ],
  "army": [
