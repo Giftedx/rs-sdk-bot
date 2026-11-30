@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796013443019,
+ "at": 1796013815233,
  "jobs": [
   {
    "account": "Balls",
@@ -52,7 +52,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "95",
+    "BATCH_UNITS": "90",
     "BANK_PACK": "1"
    },
    "enabled": true,
