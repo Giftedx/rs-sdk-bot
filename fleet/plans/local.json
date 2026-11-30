@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796035079808,
+ "at": 1796036303582,
  "jobs": [
   {
    "account": "Balls",
@@ -14,6 +14,13 @@
    "script": "",
    "enabled": false,
    "goal": "Mock Haggis run on a clean playtime clock; legs by .practice/mock-run/blocks.json",
+   "role": "rehearsal"
+  },
+  {
+   "account": "IrnBru",
+   "script": "",
+   "enabled": false,
+   "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via .practice/ironman-live-run/live-runner.ts",
    "role": "rehearsal"
   },
   {
@@ -45,20 +52,34 @@
    "role": "pvp"
   },
   {
-   "account": "tacklebox",
-   "script": "scripts/aio-skiller.ts",
+   "account": "oreelse",
+   "script": "scripts/chain.ts",
    "args": [
-    "foraging",
-    "feathers"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=20 -- thieving knights",
+    "scripts/aio-fighter.ts DEMAND_ID=goal:supply_chain:231 BATCH_UNITS=20 BANK_PACK=1 -- druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper"
+   "goal": "goal:supply_chain:231",
+   "role": "army"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- thieving knights",
+    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:masterbaiter:druid BATCH_UNITS=1 -- sweep druid"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:masterbaiter:druid",
+   "role": "army"
   },
   {
    "account": "unsheathed",
@@ -130,7 +151,6 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
-  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
