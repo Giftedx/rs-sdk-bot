@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796036915729,
+ "at": 1796037548614,
  "jobs": [
   {
    "account": "Balls",
@@ -52,43 +52,18 @@
    "role": "pvp"
   },
   {
-   "account": "oreelse",
-   "script": "scripts/aio-fighter.ts",
+   "account": "spitroaster",
+   "script": "scripts/chain.ts",
    "args": [
-    "druid"
+    "scripts/aio-market.ts ORDER_KEY=brain-385-10-p1092 ITEM_ID=385 QUANTITY=10 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=1092 -- ge-buy",
+    "scripts/aio-fighter.ts DEMAND_ID=goal:supply_chain:231 BATCH_UNITS=20 BANK_PACK=1 -- druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:supply_chain:231",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
-  },
-  {
-   "account": "spitroaster",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "alch-train",
-    "90",
-    "3000"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Magic",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "226",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
    "role": "auto"
   },
   {
@@ -140,6 +115,7 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
+  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
