@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796026864808,
+ "at": 1796027476966,
  "jobs": [
   {
    "account": "Balls",
@@ -52,7 +52,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "100",
+    "BATCH_UNITS": "95",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -61,24 +61,6 @@
    "role": "auto",
    "resources": [
     "chaos-druids"
-   ]
-  },
-  {
-   "account": "tacklebox",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "chickens"
    ]
   },
   {
@@ -123,6 +105,24 @@
    "repeat": false,
    "goal": "goal:pk_army:spitroaster",
    "role": "auto"
+  },
+  {
+   "account": "tacklebox",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "chicken"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "chickens"
+   ]
   }
  ],
  "army": [
