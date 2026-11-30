@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796015599727,
+ "at": 1796025394414,
  "jobs": [
   {
    "account": "Balls",
@@ -45,19 +45,23 @@
    "role": "pvp"
   },
   {
-   "account": "masterbaiter",
-   "script": "scripts/chain.ts",
+   "account": "shaftsinker",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
+    "druid"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "100",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
+   "goal": "goal:supply_chain:231",
+   "role": "auto",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "unsheathed",

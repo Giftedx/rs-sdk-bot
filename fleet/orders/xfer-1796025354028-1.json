@@ -1,13 +1,13 @@
 {
-  "id": "xfer-1795937889373-3",
+  "id": "xfer-1796025354028-1",
   "server": "rs-sdk-demo.fly.dev",
-  "from": "moneyshot",
-  "to": "billionaire",
-  "item": "Rune pickaxe",
+  "from": "nockitoff",
+  "to": "masterbaiter",
+  "item": "Rune scimitar",
   "count": 1,
-  "itemId": 1275,
-  "start": 1795937889373,
-  "end": 1795938789373,
+  "itemId": 1333,
+  "start": 1796025354028,
+  "end": 1796026254028,
   "meet": [
     {
       "x": 3183,
