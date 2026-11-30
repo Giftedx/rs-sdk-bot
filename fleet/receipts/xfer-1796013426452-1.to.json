@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796013426452-1",
  "account": "shaftsinker",
  "partner": "masterbaiter",
@@ -10,45 +10,115 @@
  "item": "Shark",
  "requested": 10,
  "claim": "cb051a10-9536-479a-8033-0e29c5ae72f9",
- "count": 0,
- "ok": false,
- "at": 1796013874323,
- "detail": "trade claimed",
+ "count": 10,
+ "ok": true,
+ "at": 1796013893990,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Rune scimitar",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796013890848
+   }
   },
   {
    "item": "Rune arrow",
    "requested": 166,
-   "count": 0
+   "count": 166,
+   "inventory": {
+    "before": 0,
+    "after": 166
+   },
+   "bank": {
+    "count": 166,
+    "at": 1796013891263
+   }
   },
   {
    "item": "Dragon vambraces",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796013891650
+   }
   },
   {
    "item": "Magic shortbow",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796013892044
+   }
   },
   {
    "item": "Prayer potion(4)",
    "requested": 8,
-   "count": 0
+   "count": 8,
+   "inventory": {
+    "before": 0,
+    "after": 8
+   },
+   "bank": {
+    "count": 8,
+    "at": 1796013892432
+   }
   },
   {
    "item": "Ring of dueling(8)",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796013892845
+   }
   },
   {
    "item": "Lobster",
    "requested": 5,
-   "count": 0
+   "count": 5,
+   "inventory": {
+    "before": 0,
+    "after": 5
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796013893239
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796013890456
+ },
+ "logout": {
+  "attemptId": "1796013874328-0000017528-0000000001",
+  "at": 1796013893977,
+  "sha256": "9c388d0e7a00d3fbd1fa2ba1edb913da5f3b7fa17fbda8f5d9422a50f2da8689"
+ },
+ "screen": true
 }
