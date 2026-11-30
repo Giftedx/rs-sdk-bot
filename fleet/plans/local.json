@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796009597789,
+ "at": 1796010866924,
  "jobs": [
   {
    "account": "Balls",
@@ -45,7 +45,7 @@
    "role": "pvp"
   },
   {
-   "account": "ballbag",
+   "account": "bonetopick",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
@@ -58,7 +58,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:quest_board:fluffs",
-   "role": "helper"
+   "role": "auto"
   },
   {
    "account": "unsheathed",
