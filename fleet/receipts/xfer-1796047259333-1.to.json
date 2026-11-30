@@ -1,0 +1,69 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796047259333-1",
+ "account": "bigchopper",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrow",
+ "requested": 272,
+ "claim": "f2d43c78-7360-4056-a53b-aec4d893a9ea",
+ "count": 0,
+ "ok": false,
+ "at": 1796048097138,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Magic shortbow",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Super strength(4)",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Super attack(4)",
+   "requested": 3,
+   "count": 0
+  },
+  {
+   "item": "Staff of fire",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Law rune",
+   "requested": 9,
+   "count": 0
+  },
+  {
+   "item": "Cosmic rune",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Nature rune",
+   "requested": 12,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 24,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 244,
+   "count": 0
+  },
+  {
+   "item": "Water rune",
+   "requested": 53,
+   "count": 0
+  }
+ ]
+}
