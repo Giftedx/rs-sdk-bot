@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796013315590,
+ "at": 1796013443019,
  "jobs": [
   {
    "account": "Balls",
@@ -43,21 +43,6 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "masterbaiter",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   },
   {
    "account": "billionaire",

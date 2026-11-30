@@ -1,0 +1,61 @@
+{
+  "id": "xfer-1796013426452-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "shaftsinker",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "extra": [
+    {
+      "item": "Rune scimitar",
+      "count": 1,
+      "itemId": 1333
+    },
+    {
+      "item": "Rune arrow",
+      "count": 166,
+      "itemId": 892
+    },
+    {
+      "item": "Dragon vambraces",
+      "count": 1,
+      "itemId": 2491
+    },
+    {
+      "item": "Magic shortbow",
+      "count": 1,
+      "itemId": 861
+    },
+    {
+      "item": "Prayer potion(4)",
+      "count": 8,
+      "itemId": 2434
+    },
+    {
+      "item": "Ring of dueling(8)",
+      "count": 1,
+      "itemId": 2552
+    },
+    {
+      "item": "Lobster",
+      "count": 5,
+      "itemId": 379
+    }
+  ],
+  "start": 1796013426452,
+  "end": 1796014326452,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
