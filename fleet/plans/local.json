@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796039435866,
+ "at": 1796043719161,
  "jobs": [
   {
    "account": "Balls",
@@ -18,7 +18,7 @@
   },
   {
    "account": "IrnBru",
-   "script": "",
+   "script": ".practice/ironman-live-run/live-runner.ts",
    "enabled": false,
    "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via .practice/ironman-live-run/live-runner.ts",
    "role": "rehearsal"
