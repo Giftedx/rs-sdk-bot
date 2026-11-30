@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796027476966,
+ "at": 1796028088652,
  "jobs": [
   {
    "account": "Balls",
@@ -43,25 +43,6 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "shaftsinker",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "95",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:231",
-   "role": "auto",
-   "resources": [
-    "chaos-druids"
-   ]
   },
   {
    "account": "unsheathed",
