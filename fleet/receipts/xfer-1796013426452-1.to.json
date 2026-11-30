@@ -1,0 +1,54 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796013426452-1",
+ "account": "shaftsinker",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "cb051a10-9536-479a-8033-0e29c5ae72f9",
+ "count": 0,
+ "ok": false,
+ "at": 1796013874323,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Rune scimitar",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Rune arrow",
+   "requested": 166,
+   "count": 0
+  },
+  {
+   "item": "Dragon vambraces",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Magic shortbow",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Prayer potion(4)",
+   "requested": 8,
+   "count": 0
+  },
+  {
+   "item": "Ring of dueling(8)",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Lobster",
+   "requested": 5,
+   "count": 0
+  }
+ ]
+}
