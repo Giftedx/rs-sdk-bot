@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796046075892-1",
+ "account": "wandwaver",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "d35aa78b-2118-4b16-a0cf-40d0f07d74d6",
+ "count": 0,
+ "ok": false,
+ "at": 1796046157493,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 60,
+   "count": 0
+  }
+ ]
+}
