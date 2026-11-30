@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796038823243,
+ "at": 1796039435866,
  "jobs": [
   {
    "account": "Balls",
@@ -50,21 +50,6 @@
    "enabled": false,
    "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "Mightyrod",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- fishing fishcook",
-    "scripts/aio-boss.ts DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=67 -- green-dragon"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   }
  ],
  "army": [
