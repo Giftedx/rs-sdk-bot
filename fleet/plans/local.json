@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796048071642,
+ "at": 1796048794908,
  "jobs": [
   {
    "account": "Balls",
@@ -70,22 +70,6 @@
    "resources": [
     "chickens"
    ]
-  },
-  {
-   "account": "pocketpython",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "zanaris"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:pocketpython:zanaris",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:pocketpython:zanaris",
-   "role": "army"
   }
  ],
  "army": [
@@ -117,6 +101,7 @@
   "oreelse",
   "pickpockdick",
   "pocketpool",
+  "pocketpython",
   "pocketrocket",
   "quickhandjob",
   "sausagefest",
