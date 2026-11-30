@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796036303582,
+ "at": 1796036915729,
  "jobs": [
   {
    "account": "Balls",
@@ -53,33 +53,43 @@
   },
   {
    "account": "oreelse",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=20 -- thieving knights",
-    "scripts/aio-fighter.ts DEMAND_ID=goal:supply_chain:231 BATCH_UNITS=20 BANK_PACK=1 -- druid"
+    "druid"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "20",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:supply_chain:231",
-   "role": "army"
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
-   "account": "masterbaiter",
-   "script": "scripts/chain.ts",
+   "account": "spitroaster",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- thieving knights",
-    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:masterbaiter:druid BATCH_UNITS=1 -- sweep druid"
+    "magic",
+    "alch-train",
+    "90",
+    "3000"
    ],
    "env": {
-    "ROUNDS": "1"
+    "TRAIN_SKILL": "Magic",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:spitroaster",
+    "BATCH_UNITS": "226",
+    "STALL_TICKS": "280"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:masterbaiter:druid",
-   "role": "army"
+   "goal": "goal:pk_army:spitroaster",
+   "role": "auto"
   },
   {
    "account": "unsheathed",
@@ -102,27 +112,6 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
-  },
-  {
-   "account": "spitroaster",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "magic",
-    "alch-train",
-    "90",
-    "3000"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Magic",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "226",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto"
   }
  ],
  "army": [
