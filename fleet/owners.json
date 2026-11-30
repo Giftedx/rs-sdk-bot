@@ -377,6 +377,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "home": "cloud"
+  },
+  "IrnBru": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-c3e203f5-632f-4344-a985-113389ab53df"
   }
  }
 }
