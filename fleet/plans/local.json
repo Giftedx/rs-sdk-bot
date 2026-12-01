@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796135296343,
+ "at": 1796136524392,
  "jobs": [
   {
    "account": "Balls",
@@ -64,7 +64,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "30"
    },
    "enabled": true,
    "repeat": false,
