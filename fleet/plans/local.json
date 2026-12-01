@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796132844618,
+ "at": 1796133457580,
  "jobs": [
   {
    "account": "Balls",
@@ -53,46 +53,25 @@
   },
   {
    "account": "bowbeforeme",
-   "script": "scripts/aio-market.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "shop-buy",
-    "ranging_guild_bowshop",
-    "3000"
+    "woodcutting",
+    "yews"
    ],
    "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "22",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "22"
+    "TREE": "magic",
+    "REGION": "seers",
+    "WOOD_GROVE": "native-processing",
+    "CAP": "3000",
+    "DEMAND_ID": "campaign:haggis:item:1513",
+    "BATCH_UNITS": "28"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "army"
-  },
-  {
-   "account": "bigchopper",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:231",
+   "goal": "campaign:haggis:item:1513",
    "role": "army",
    "resources": [
-    "chaos-druids"
+    "seers-magic-trees"
    ]
   }
  ],
