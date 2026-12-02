@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796250711948-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "moneyshot",
+  "to": "knightstick",
+  "item": "Unicorn horn dust",
+  "count": 1,
+  "itemId": 235,
+  "extra": [
+    {
+      "item": "Unfinished potion",
+      "count": 1,
+      "itemId": 93
+    }
+  ],
+  "start": 1796250711948,
+  "end": 1796251611948,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

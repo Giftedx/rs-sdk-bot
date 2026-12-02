@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250711948-1",
+ "account": "moneyshot",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unicorn horn dust",
+ "requested": 1,
+ "claim": "cbf24752-cf8e-446f-8e61-212cff79271e",
+ "count": 1,
+ "ok": true,
+ "at": 1796250768707,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Unfinished potion",
+   "requested": 1,
+   "count": 1,
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796250754344
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796250753970
+ },
+ "logout": {
+  "attemptId": "1796250749420-0000029520-0000000001",
+  "at": 1796250768695,
+  "sha256": "d5f15190eece7ce30bb2cd2894f533ea0f9de12c7ef38332a7f1e40924247da2"
+ },
+ "screen": true
+}

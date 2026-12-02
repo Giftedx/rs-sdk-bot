@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796250710796,
+ "at": 1796250774588,
  "jobs": [
   {
    "account": "Balls",
@@ -175,22 +175,6 @@
    "repeat": false,
    "goal": "goal:quest_board:barcrawl",
    "role": "army"
-  },
-  {
-   "account": "backdoorman",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "wool"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper"
   },
   {
    "account": "ballbag",
