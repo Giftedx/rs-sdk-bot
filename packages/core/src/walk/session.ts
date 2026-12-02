@@ -1,5 +1,6 @@
 // Session-bound PathDeps adapter and door-policy masking for in-process bot walks.
 import { blockedDoorsNear, installDoorPolicy, type Account, type Door, type DoorBlock } from '../world';
+import { inWilderness as isInWilderness } from '../danger';
 import { accountForSdk, withDoorPolicy } from '../door-policy';
 import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
 import type { WalkDangerResult } from '../route-worker';
@@ -135,5 +136,21 @@ export async function sessionWalker(s: {
         },
         // Protect from Melee and base combat stats are read from the live state at each call.
         hunters: () => { const st = s.sdk.getState(); return st?.player ? liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st)) : []; },
+        prayer: () => {
+            const st = s.sdk.getState() as { prayers?: { prayerPoints?: number }; skills?: { name?: string; baseLevel?: number; level?: number }[] } | undefined;
+            if (!st?.prayers || !Array.isArray(st.skills)) return null;
+            const sk = st.skills.find(k => k.name === 'Prayer');
+            const max = sk?.baseLevel ?? sk?.level ?? 1;
+            const points = st.prayers.prayerPoints ?? max;
+            return { points, max };
+        },
+        inCombat: () => {
+            const st = s.sdk.getState() as { player?: { combat?: { inCombat?: boolean } } } | undefined;
+            return st?.player?.combat?.inCombat === true;
+        },
+        inWilderness: () => {
+            const p = pos();
+            return !!p && isInWilderness(p.x, p.z);
+        },
     };
 }

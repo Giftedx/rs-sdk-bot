@@ -1,11 +1,12 @@
 // Minimap click-ahead path stepper (research/walking.md): clicks ahead along a precomputed path,
 // opens shut doors along the planned path, and detours around live hunter squares.
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import { passingAltarPrayOp } from '../altar-catalog';
 import { watchTickStream } from '../tick-stream';
 
 export interface PathTile { x: number; z: number }
 export interface PathPoint extends PathTile { tol?: number }
-export interface PathLoc { x: number; z: number; id: number; name?: string; optionsWithIndex?: { text: string; opIndex: number }[] }
+export interface PathLoc { x: number; z: number; id: number; name?: string; options?: readonly string[]; optionsWithIndex?: { text: string; opIndex: number }[] }
 export interface PathDeps {
     tick?(): number | undefined;
     pos(): { x: number; z: number; level: number } | null;
@@ -44,6 +45,10 @@ export interface PathDeps {
     answer?(index: number): unknown;
     // Runs once before the walk plans (sessionWalker: the fare float at the start bank, fare-float.ts).
     prepare?(goal: { x: number; z: number; level: number }): Promise<unknown>;
+    // Live prayer points and max level for opportunistic passing-altar recharge during safe overland walks.
+    prayer?(): { points: number; max: number } | null;
+    inCombat?(): boolean;
+    inWilderness?(): boolean;
 }
 export interface PathOptions {
     signal?: AbortSignal;
@@ -55,6 +60,9 @@ export interface PathOptions {
     immediateHunterDetours?: boolean; // take a complete live-hunter detour immediately instead of waiting for a short one
     stop?: () => boolean;   // checked on every tick (death, abort)
     eatenFirst?: boolean;   // set by walkPath itself after it ate before the first step: it does not eat again
+    noPassingAltar?: boolean; // skip opportunistic passing-altar prayer recharges on this walk
+    passingAltarMinMissing?: number; // minimum missing prayer points to trigger adjacent passing-altar pray (default max(4, 10%))
+    passingAltarMaxRange?: number;   // max Chebyshev range from player/path to passing altar (default 8)
     log?: (msg: string) => void;
 }
 // `next` is the index of the first point the bot has not passed yet: a retry can start from points.slice(next).
@@ -412,7 +420,10 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         // opened (`pre`) and the path index of the door tile (`i`): a bot moved off `pre` to `i` or past it has crossed.
         type DoorTry = { loc: PathLoc; sentAt: number; messages: Set<string>; acked: boolean; i: number;
             fare?: NonNullable<ReturnType<NonNullable<PathDeps['fare']>>>; talk: string[]; pre?: PathTile };
+        type AltarTry = { loc: PathLoc; sentAt: number; prePoints: number };
         let door: DoorTry | null = null;
+        let altarTry: AltarTry | null = null;
+        const triedAltars = new Set<string>();
         const doorAttempts = new Map<string, number>();
         let last = { x: start.x, z: start.z };
         let still = 0;
@@ -644,6 +655,55 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 }
                 const ahead = shutDoorAt(idx, idx + look);
                 if (ahead) { openDoorNow(ahead); return; }
+
+                // Opportunistic passing-altar recharge when walking safely past an altar with depleted prayer.
+                if (altarTry) {
+                    const pr = deps.prayer?.();
+                    const key = `${level},${altarTry.loc.x},${altarTry.loc.z}`;
+                    if (!pr || pr.points >= pr.max || pr.points > altarTry.prePoints || ticks - altarTry.sentAt >= 8) {
+                        triedAltars.add(key);
+                        altarTry = null;
+                        clickAhead(look);
+                    }
+                    return;
+                }
+                if (!opts.noPassingAltar && !squares.length && !deps.inCombat?.() && !deps.inWilderness?.()) {
+                    const pr = deps.prayer?.();
+                    if (pr && pr.max > 1 && pr.points < pr.max) {
+                        const missing = pr.max - pr.points;
+                        const minMissing = Math.max(opts.passingAltarMinMissing ?? 4, Math.ceil(pr.max * 0.1));
+                        const maxRange = opts.passingAltarMaxRange ?? 8;
+                        const lowPrayer = pr.points <= Math.floor(pr.max * 0.65);
+                        if (missing >= minMissing || lowPrayer) {
+                            const pathStart = Math.max(0, idx);
+                            const pathEnd = Math.min(tiles.length - 1, pathStart + look);
+                            let picked: { loc: PathLoc; op: number; d: number } | null = null;
+                            for (const l of deps.locs()) {
+                                const op = passingAltarPrayOp(l, level);
+                                if (op === null) continue;
+                                const key = `${level},${l.x},${l.z}`;
+                                if (triedAltars.has(key)) continue;
+                                const d = d8(p, l);
+                                if (d > (lowPrayer ? 14 : maxRange)) continue;
+                                if (!lowPrayer) {
+                                    let nearPath = d <= 6;
+                                    for (let ti = pathStart; ti <= pathEnd && !nearPath; ti++) {
+                                        if (d8(tiles[ti]!, l) <= 6) nearPath = true;
+                                    }
+                                    if (!nearPath) continue;
+                                }
+                                if (deps.reach?.({ x: l.x, z: l.z, level }, { adjacentOk: true }) === false) continue;
+                                if (!picked || d < picked.d) picked = { loc: l, op, d };
+                            }
+                            if (picked && send(`pray altar ${picked.loc.x},${picked.loc.z} id${picked.loc.id}`, () => deps.interactLoc(picked!.loc, picked!.op))) {
+                                altarTry = { loc: picked.loc, sentAt: ticks, prePoints: pr.points };
+                                target = -1;
+                                console.log(`WALK_PASSING_ALTAR ${JSON.stringify({ x: picked.loc.x, z: picked.loc.z, level, id: picked.loc.id, points: pr.points, max: pr.max })}`);
+                                return;
+                            }
+                        }
+                    }
+                }
                 // No tile gained for 2 ticks: plan again from where the bot stands.
                 if (still >= 2) {
                     const span = rejectedWalks >= 2
@@ -716,7 +776,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     })) return;
                 }
                 const n = nearest(p);
-                if (n.d > 3) {
+                if (!altarTry && n.d > 3) {
                     // Off the planned path (the client routed round something): plan again from here.
                     if (!replanThen(p, `off path by ${n.d}`, `no path from ${p.x},${p.z}`, cur => {
                         if (deps.planAsync) continueDecide(cur);

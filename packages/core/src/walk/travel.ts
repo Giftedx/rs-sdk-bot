@@ -247,17 +247,78 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
     } else if (run.how === 'spell') {
         // The plan admitted the spell on the account as it stood when the route was planned; a cast on the way can have
         // spent the runes since, and the server refuses a short cast with a message the walker does not read.
-        const [{ travelAllowed }, { componentId }] = await Promise.all([import('../travel'), import('../logout')]);
-        if (!travelAllowed(t, accountForSdk(s.sdk))) return fail('precondition', `cannot cast now (needs ${t.runes.map(r => `${r.count} ${r.item}`).join(', ')})`);
-        await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-        await answerTravelDialog(s, b, choices, arrived, stop, 12);
+        const [{ staffsForRune, travelAllowed }, { componentId }, { itemIdOf }] = await Promise.all([
+            import('../travel'),
+            import('../logout'),
+            import('../trip'),
+        ]);
+        const acctNow = accountForSdk(s.sdk);
+        if (!travelAllowed(t, acctNow)) return fail('precondition', `cannot cast now (needs ${t.runes.map(r => `${r.count} ${r.item}`).join(', ')})`);
+        const equipId = async (item: { id: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }) => {
+            const op = item.optionsWithIndex?.find(o => /wield|wear/i.test(o.text))?.opIndex ?? 2;
+            await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK travel equip' });
+            await waitUntil(s, () => (st()?.equipment ?? []).some((e: any) => e.id === item.id) || stop(), { timeoutTicks: 3 });
+        };
+        const pHere = here();
+        const onEntrana = !!pHere && pHere.x >= 2800 && pHere.x <= 2880 && pHere.z >= 3328 && pHere.z <= 3392;
+        const missingElemRunes = t.runes.filter(r => {
+            if (acctNow.worn?.some(w => staffsForRune(r.item).includes(w))) return false;
+            return (acctNow.counts?.[r.item] ?? 0) < r.count;
+        });
+        let swappedPrevWeaponId: number | null = null;
+        if (!onEntrana && missingElemRunes.length > 0) {
+            const inv: any[] = st()?.inventory ?? [];
+            const staffCandidates = missingElemRunes
+                .map(r => staffsForRune(r.item).map(itemIdOf).filter((id): id is number => id !== undefined));
+            const swapItem = inv.find((i: any) => staffCandidates.every(ids => ids.includes(i.id)))
+                ?? inv.find((i: any) => staffCandidates.some(ids => ids.includes(i.id)));
+            if (swapItem) {
+                const prevWeapon = (st()?.equipment ?? []).find((e: any) => e.slot === 3);
+                if (prevWeapon && prevWeapon.id !== swapItem.id) swappedPrevWeaponId = prevWeapon.id;
+                await equipId(swapItem);
+            }
+        }
+        try {
+            await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
+            await answerTravelDialog(s, b, choices, arrived, stop, 12);
+        } finally {
+            if (swappedPrevWeaponId !== null && !stop()) {
+                const prevInInv = (st()?.inventory ?? []).find((i: any) => i.id === swappedPrevWeaponId);
+                if (prevInInv) await equipId(prevInInv).catch(() => {});
+            }
+        }
     } else if (run.how === 'rub') {
         const { itemIdOf } = await import('../trip');
-        const ids = new Set(run.items.map(itemIdOf).filter((i): i is number => i !== undefined));
-        const item = (st()?.inventory ?? []).find((i: any) => ids.has(i.id));
+        // Prefer lowest charge first (e.g. ring_of_dueling_1 before ring_of_dueling_8) to avoid fragmenting bank slots.
+        const orderedIds = [...run.items].reverse().map(itemIdOf).filter((i): i is number => i !== undefined);
+        const pickFrom = (list: any[] | undefined) => {
+            for (const id of orderedIds) {
+                const hit = (list ?? []).find((i: any) => i?.id === id);
+                if (hit) return hit;
+            }
+            return undefined;
+        };
+        let item = pickFrom(st()?.inventory);
+        let wasWorn = false;
+        if (!item) {
+            const wornJewel = pickFrom(st()?.equipment);
+            if (wornJewel && (st()?.inventory?.length ?? 28) < 28) {
+                wasWorn = true;
+                await b.direct({ type: 'useEquipmentItem', slot: wornJewel.slot, optionIndex: 1, reason: 'SDK unequip rub' });
+                await waitUntil(s, () => !!pickFrom(st()?.inventory) || stop(), { timeoutTicks: 3 });
+                item = pickFrom(st()?.inventory);
+            }
+        }
         if (!item) return fail('precondition', 'no charged item in the pack');
         await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
         await answerTravelDialog(s, b, choices, arrived, stop, 20);
+        if (wasWorn && arrived() && !stop()) {
+            const rem = pickFrom(st()?.inventory);
+            if (rem) {
+                const op = rem.optionsWithIndex?.find((o: any) => /wield|wear/i.test(o.text))?.opIndex ?? 2;
+                await b.direct({ type: 'useInventoryItem', slot: rem.slot, optionIndex: op, reason: 'SDK re-equip rub' }).catch(() => {});
+            }
+        }
     } else if (run.how === 'gate') {
         return travelGateLeg(s, b, t, run, choices, start, stop, st, here, fail);
     } else {

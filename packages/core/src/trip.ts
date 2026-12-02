@@ -8,7 +8,7 @@ import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
 import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
-import { staffCovers } from './travel';
+import { staffCoversAny } from './travel';
 import type { Account, Leg, RouteOptions, Tile, World } from './world';
 import { executionContext, withExecutionDeadline } from '../../../vendor/rs-sdk/sdk/execution-context';
 
@@ -19,10 +19,12 @@ const DIRECT_GOOD_ENOUGH = 150;   // a direct route this cheap is not compared w
 // The fare float: coins a bank stop leaves in the pack for the fares of later walks. Workers bank the whole pack, and
 // an account that stands on the Lumbridge side with no coins walks round the Al Kharid toll fence (307 ticks against
 // 125 through the gate): no bank on that side gives it the 10 coins. An account whose bank holds FARE_FLOAT_AFFORD
-// keeps FARE_FLOAT; a poorer one takes the fares of the route twice (there and back).
+// keeps FARE_FLOAT (or FARE_FLOAT_RICH when holding >= FARE_FLOAT_RICH_AFFORD); a poorer one takes the fares twice.
 export const FARE_FLOAT = 300, FARE_FLOAT_AFFORD = 3000;
+export const FARE_FLOAT_RICH = 1000, FARE_FLOAT_RICH_AFFORD = 10_000;
 export function fareFloatTake(held: number, bankCoins: number, fares: number): number {
-    const want = bankCoins >= FARE_FLOAT_AFFORD ? Math.max(FARE_FLOAT, 2 * fares) : 2 * fares;
+    const baseFloat = bankCoins >= FARE_FLOAT_RICH_AFFORD ? FARE_FLOAT_RICH : FARE_FLOAT;
+    const want = bankCoins >= FARE_FLOAT_AFFORD ? Math.max(baseFloat, 2 * fares) : 2 * fares;
     return Math.max(0, Math.min(bankCoins, want - held));
 }
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
@@ -34,13 +36,17 @@ const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from th
 // Items the legs use up or need in the pack: spell runes, one charged jewellery item, consumed passes. A rune that a
 // `worn` staff gives is not one of them: the route search counted on the staff (travel.ts travelAllowed), and a bank
 // stop for that rune fails when the bank holds none.
-export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: readonly string[]): Record<string, number> {
+export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: readonly string[], heldItems?: readonly string[]): Record<string, number> {
     const out: Record<string, number> = {};
     for (const l of legs) {
         if (l.kind !== 'travel') continue;
-        for (const r of l.travel.runes) if (!staffCovers(r.item, worn)) out[r.item] = (out[r.item] ?? 0) + r.count;
+        for (const r of l.travel.runes) if (!staffCoversAny(r.item, worn, heldItems)) out[r.item] = (out[r.item] ?? 0) + r.count;
         for (const n of l.travel.needs) if ('held' in n) out[n.held] = Math.max(out[n.held] ?? 0, n.count);
-        if (l.travel.run.how === 'rub') { const j = l.travel.run.items.find(i => (counts[i] ?? 0) > 0); if (j) out[j] = Math.max(out[j] ?? 0, 1); }
+        if (l.travel.run.how === 'rub') {
+            const j = l.travel.run.items.find(i => (counts[i] ?? 0) > 0 && !worn?.includes(i));
+            const alreadyHeldOrWorn = l.travel.run.items.some(i => (counts[i] ?? 0) > 0 && (worn?.includes(i) || heldItems?.includes(i)));
+            if (!alreadyHeldOrWorn && j) out[j] = Math.max(out[j] ?? 0, 1);
+        }
     }
     return out;
 }
@@ -128,7 +134,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         bankRouteFound = true;
         const cost = there.cost + BANK_STOP_COST + on.cost;
         if (!best || cost < best.cost) {
-            const want = itemsFor(on.legs, counts, acct.worn), items: Record<string, number> = {};
+            const want = itemsFor(on.legs, counts, acct.worn, acct.items), items: Record<string, number> = {};
             for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
             // Fares for the legs after the bank, twice over for the way back, within what the bank holds.
             const fares = on.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
