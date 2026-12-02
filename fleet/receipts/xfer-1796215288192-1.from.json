@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796215288192-1",
+ "account": "oreelse",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ruby amulet",
+ "requested": 1,
+ "claim": "b7e4ef0b-d0cc-4a3f-a9a4-7677c70083b3",
+ "count": 0,
+ "ok": false,
+ "at": 1796215374340,
+ "detail": "trade claimed"
+}

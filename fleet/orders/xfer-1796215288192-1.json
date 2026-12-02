@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796215288192-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "oreelse",
+  "to": "pocketrocket",
+  "item": "Ruby amulet",
+  "count": 1,
+  "itemId": 1698,
+  "start": 1796215288192,
+  "end": 1796216188192,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
