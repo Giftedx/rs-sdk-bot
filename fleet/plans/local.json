@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796216834397,
+ "at": 1796216860250,
  "jobs": [
   {
    "account": "Balls",
@@ -87,7 +87,7 @@
    "account": "woodpecker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2920 TARGET_COUNT=292 PRODUCT_TARGET=303 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2910 TARGET_COUNT=291 PRODUCT_TARGET=303 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
     "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=303 MAX_MAKE=303 CAP=2824 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
