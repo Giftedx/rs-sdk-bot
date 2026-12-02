@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192087562-1",
+ "account": "meatntwoveg",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "4b124cf0-bddb-4681-954f-c384c9a48b0d",
+ "count": 0,
+ "ok": false,
+ "at": 1796192458985,
+ "detail": "trade claimed"
+}

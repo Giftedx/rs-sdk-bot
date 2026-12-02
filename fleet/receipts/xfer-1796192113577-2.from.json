@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796192113577-2",
  "account": "oreelse",
  "partner": "knightstick",
@@ -10,8 +10,22 @@
  "item": "Sapphire ring",
  "requested": 1,
  "claim": "ba3503df-d25c-4180-9c9e-f2e5fbd7004b",
- "count": 0,
- "ok": false,
- "at": 1796192322590,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796192492325,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192473175
+ },
+ "logout": {
+  "attemptId": "1796192322599-0000025848-0000000001",
+  "at": 1796192492314,
+  "sha256": "cba7b4c06a9041cb20900ad48c030da4f1cecdd8ebca86f2dfe34a41103460a9"
+ },
+ "screen": true
 }

@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796192113577-2",
+ "account": "knightstick",
+ "partner": "oreelse",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire ring",
+ "requested": 1,
+ "claim": "ded9b0cc-eab0-424a-ae1b-d36dab8621be",
+ "count": 1,
+ "ok": true,
+ "at": 1796192493545,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192492772
+ },
+ "logout": {
+  "attemptId": "1796192482396-0000023320-0000000001",
+  "at": 1796192493533,
+  "sha256": "067a36d85c661cbb1a794d7b83d0962f8a16ca73310b82f8ab0c0644aa77766b"
+ },
+ "screen": true
+}
