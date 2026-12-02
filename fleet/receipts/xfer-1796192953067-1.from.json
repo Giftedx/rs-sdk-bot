@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192953067-1",
+ "account": "chaosinpants",
+ "partner": "swordswallow",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Bones",
+ "requested": 52,
+ "claim": "6a76b166-84c6-46a3-9125-e8cf317edf03",
+ "count": 0,
+ "ok": false,
+ "at": 1796193046891,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Nature rune",
+   "requested": 3,
+   "count": 0
+  }
+ ]
+}

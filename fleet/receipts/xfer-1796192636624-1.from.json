@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192636624-1",
  "account": "sporranbulge",
  "partner": "unsheathed",
@@ -12,6 +12,12 @@
  "claim": "88a52c3b-3a10-4632-9f2e-8d127f7651e5",
  "count": 0,
  "ok": false,
- "at": 1796193033312,
- "detail": "trade claimed"
+ "at": 1796193059901,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796193033320-0000015448-0000000001",
+  "at": 1796193059892,
+  "sha256": "f30c8c985d0c27ccb7c47fe1d5db790c3776360f502962374ebe71618d36f638"
+ },
+ "screen": false
 }
