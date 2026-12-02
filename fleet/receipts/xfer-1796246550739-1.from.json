@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796246550739-1",
+ "account": "moneyshot",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 26,
+ "claim": "4aeaa77a-5541-4030-82be-2bb5ea25cc8d",
+ "count": 0,
+ "ok": false,
+ "at": 1796246576769,
+ "detail": "trade claimed"
+}
