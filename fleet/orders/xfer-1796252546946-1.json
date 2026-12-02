@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796252546946-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sausagefest",
+  "to": "mmsmk1232",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "start": 1796252546946,
+  "end": 1796253446946,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

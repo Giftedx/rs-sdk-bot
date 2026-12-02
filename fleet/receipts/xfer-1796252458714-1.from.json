@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796252458714-1",
+ "account": "swordswallow",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Adamant pickaxe",
+ "requested": 1,
+ "claim": "31b8eb83-cd05-4816-85b2-edca6cea2d9c",
+ "count": 0,
+ "ok": false,
+ "at": 1796252569486,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "logout": {
+  "attemptId": "1796252483930-0000001132-0000000001",
+  "at": 1796252569435,
+  "sha256": "14da380d2109e3eb7b7ee1da98f185a7426445aeea9b0b5cdb34c90413bfb478"
+ },
+ "screen": false
+}
