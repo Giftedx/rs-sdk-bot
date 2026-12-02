@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796229489624-1",
+ "account": "pocketrocket",
+ "partner": "sausagefest",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Marrentill",
+ "requested": 1,
+ "claim": "52ff70b6-9b24-4036-b5c5-cd4be7e96022",
+ "count": 0,
+ "ok": false,
+ "at": 1796229516324,
+ "detail": "trade claimed"
+}

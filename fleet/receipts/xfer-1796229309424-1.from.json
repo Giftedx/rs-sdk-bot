@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796229309424-1",
  "account": "abracadickra",
  "partner": "quickhandjob",
@@ -10,30 +10,76 @@
  "item": "Air rune",
  "requested": 300,
  "claim": "62d897f3-2d0a-4b61-8138-e55a36814411",
- "count": 0,
- "ok": false,
- "at": 1796229339388,
- "detail": "trade claimed",
+ "count": 300,
+ "ok": true,
+ "at": 1796229570390,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Chaos rune",
    "requested": 5,
-   "count": 0
+   "count": 5,
+   "inventory": {
+    "before": 5,
+    "after": 0
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796229510842
+   }
   },
   {
    "item": "Staff of fire",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796229511653
+   }
   },
   {
    "item": "Mind rune",
    "requested": 50,
-   "count": 0
+   "count": 50,
+   "inventory": {
+    "before": 50,
+    "after": 0
+   },
+   "bank": {
+    "count": 50,
+    "at": 1796229512437
+   }
   },
   {
    "item": "Dragon bones",
    "requested": 11,
-   "count": 0
+   "count": 11,
+   "inventory": {
+    "before": 11,
+    "after": 0
+   },
+   "bank": {
+    "count": 11,
+    "at": 1796229513644
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 300,
+  "after": 0
+ },
+ "bank": {
+  "count": 300,
+  "at": 1796229510445
+ },
+ "logout": {
+  "attemptId": "1796229339397-0000020808-0000000001",
+  "at": 1796229570380,
+  "sha256": "90c9f7d89b660af42c1cf9d51fb0c247319e779b5ff24b177dade3ca7add5fba"
+ },
+ "screen": true
 }
