@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796244173356-1",
  "account": "mightyrod",
  "partner": "masterbaiter",
@@ -12,13 +12,19 @@
  "claim": "1e06f839-5057-4bac-868c-1b143140eef1",
  "count": 0,
  "ok": false,
- "at": 1796244213185,
- "detail": "trade claimed",
+ "at": 1796244327785,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Law rune",
    "requested": 8,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1796244213194-0000020172-0000000001",
+  "at": 1796244327776,
+  "sha256": "a0c0352a5d5cdba5b9487ca1c5e7d7ff1108176b6b21c770a92b11516f6571e5"
+ },
+ "screen": false
 }
