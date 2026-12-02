@@ -14,7 +14,7 @@ import {join,resolve} from 'node:path';
 import {crossAccountFaults,crossAccountLines,failLoops,loopLines,LOOP_WINDOW_MS,type CrossAccountFault,type FailLoop,type ResultRow} from './fail-loops';
 import {progressLine,readProgress,readResultsSince,sharedIdleBlockers,SHARED_IDLE_MIN,type ProgressReport} from './progress';
 import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
-import {findStopFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
+import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
 
@@ -54,7 +54,8 @@ export type SyncedLease={side:string;pid:number|null;at:number|null};
 // loginBlockers); null when they were not readable.
 export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null};
+export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -250,6 +251,13 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         const lines=noOpLines(local.noops??[]);
         return lines.length?[`noops   ${lines.length} accounts held after ${NOOP_RUN_LIMIT} or more ok runs with no change (.practice/live/noop-runs.json):`,...lines.map(l=>`  noop  ${l}`)]:null;
     });
+    add('dead',()=>{
+        const d=local.dead;
+        if(!d||d.total<=0)return null;
+        const prot=d.protectedCount?`, ${d.protectedCount} protected`:'';
+        const lum=d.lumbridgeHelpers.length?`: ${d.lumbridgeHelpers.slice(0,6).join(', ')}${d.lumbridgeHelpers.length>6?', ...':''}`:'';
+        return `dead    ${d.total} dead account(s) (${d.helpers} helper${prot}; ${d.lumbridgeHelpers.length} helper(s) at Lumbridge${lum}; inspect with bun packages/fleet/src/brain-runtime.ts)`;
+    });
     add('here',()=>checkoutLine('here   ',local.here,now));
     add('main',()=>local.main?checkoutLine('main   ',local.main,now):null);
     return out;
@@ -385,6 +393,35 @@ export function readLoopLagSummary(filePath:string,sinceMs:number):LoopLagSummar
     }catch{return null;}
 }
 
+export const LUMBRIDGE_BOUNDS={minX:3200,maxX:3240,minZ:3200,maxZ:3260} as const;
+export function readDeadSummary(filePath:string):DeadSummary|null{
+    if(!existsSync(filePath))return null;
+    try{
+        const raw=JSON.parse(readFileSync(filePath,'utf8')) as {accounts?:Record<string,{name?:unknown;lifecycle?:unknown;protectedClock?:unknown;pos?:{x?:unknown;z?:unknown;level?:unknown}|null}>};
+        const accounts=raw?.accounts;
+        if(!accounts||typeof accounts!=='object')return null;
+        let total=0,helpers=0,protectedCount=0;
+        const lumbridgeHelpers:string[]=[],otherHelpers:string[]=[];
+        for(const [key,acct] of Object.entries(accounts)){
+            if(!acct||acct.lifecycle!=='dead')continue;
+            total++;
+            const name=typeof acct.name==='string'&&acct.name?acct.name:key;
+            if(acct.protectedClock===true){protectedCount++;continue;}
+            helpers++;
+            const p=acct.pos;
+            const atLumbridge=p!=null&&p.level===0
+                &&typeof p.x==='number'&&p.x>=LUMBRIDGE_BOUNDS.minX&&p.x<=LUMBRIDGE_BOUNDS.maxX
+                &&typeof p.z==='number'&&p.z>=LUMBRIDGE_BOUNDS.minZ&&p.z<=LUMBRIDGE_BOUNDS.maxZ;
+            if(atLumbridge)lumbridgeHelpers.push(name);
+            else otherHelpers.push(name);
+        }
+        if(total===0)return null;
+        lumbridgeHelpers.sort();
+        otherHelpers.sort();
+        return{total,helpers,protectedCount,lumbridgeHelpers,otherHelpers};
+    }catch{return null;}
+}
+
 if(import.meta.main){
     if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/now.ts');process.exit(0);}
     const here=resolve(import.meta.dir,'..'),now=Date.now();
@@ -424,9 +461,10 @@ if(import.meta.main){
     try{noops=readNoOpRuns(noOpRunsFile(join(main,'.practice','live')));}catch{/* unreadable records hide only this line */}
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
+    const dead=readDeadSummary(fleetStateFile(main));
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers('rs-sdk-demo.fly.dev',main,Date.now());}catch{/* unreadable rows print as not known */}
     const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag},Date.now()))console.log(line);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead},Date.now()))console.log(line);
 }

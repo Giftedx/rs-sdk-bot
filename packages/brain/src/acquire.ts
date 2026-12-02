@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { marketQuotes as parseMarketCacheQuotes } from '../../core/src/market-cache';
-import { offMap as isEntranaTile } from '../../core/src/shop-index';
+import { offMap as isOffMapShopTile } from '../../core/src/shop-index';
 import { SHELF_MAX_AGE_MS } from '../../core/src/shop-shelf';
 import type { Shop } from '../../knowledge/src/shops';
 import type { GearSources } from '../../knowledge/src/gear-sources';
@@ -205,9 +205,9 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
     const sources = readJsonOnce<GearSources>(resolve(REPO_ROOT, 'knowledge', 'gear-sources.json')) ?? { shopNpcs: [], npc: [], quest: [], clue: [] };
     const shopTiles = new Map<string, { x: number; z: number; level: number }>();
     for (const row of sources.shopNpcs) {
-        const nonEntrana = row.spawns.find((t) => !isEntranaTile(t));
-        if (nonEntrana && !shopTiles.has(row.shop)) {
-            shopTiles.set(row.shop, nonEntrana);
+        const reachableSpawn = row.spawns.find((t) => !isOffMapShopTile(t));
+        if (reachableSpawn && !shopTiles.has(row.shop)) {
+            shopTiles.set(row.shop, reachableSpawn);
         }
     }
 
@@ -247,8 +247,8 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
         if ((profile.realm || profile.dialogBuy) && !VERIFIED_SPECIAL_SHOP_PROFILES.has(profileKey)) continue;
         const level = profile.npcSpot.level ?? 0;
         const tile = { x: profile.npcSpot.x, z: profile.npcSpot.z, level };
-        // The walker has no route to Entrana (core/src/travel.ts leaves its boats out), so no seller there is a source.
-        if (isEntranaTile(tile)) continue;
+        // The surface walker cannot reach Entrana (no boats) or Mage Arena cellar (Wilderness lever/web), so neither is an ordinary shop source.
+        if (isOffMapShopTile(tile)) continue;
         // Match profile against shops.json rows whose NPC matches or whose stock covers all profile items.
         const matchingShops = ordinaryShops.filter((s) => {
             const npcs = sources.shopNpcs.filter((n) => n.shop === s.inv).map((n) => n.npc.replace(/_/g, ' '));

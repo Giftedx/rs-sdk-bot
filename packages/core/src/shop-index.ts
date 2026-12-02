@@ -12,12 +12,15 @@ const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
 export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sellers.json');
 export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number };
 
-// Entrana's sellers (Frincos's herblore shop, 2808,3342) are off the sweep's map: the monks' boat from Port Sarim takes
-// no weapons or armour, and the sweep's accounts carry theirs. From Ardougne Frincos was the nearest eye of newt seller
-// by distance and the walk found no route.
+// Entrana's sellers (Frincos's herblore shop, 2808,3342) and Mage Arena cellar sellers (Lundail, 2534,4714) are off the
+// ordinary surface map: Entrana's boat takes no weapons or armour, and Mage Arena cellar sits past the Wilderness web
+// and lever. Neither is reachable by plain surface pathing, and AcquireItem's offMap check prevents routing bots into them.
 export const ENTRANA = { minX: 2798, maxX: 2878, minZ: 3326, maxZ: 3394 };
-export const offMap = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.x <= ENTRANA.maxX && t.z >= ENTRANA.minZ && t.z <= ENTRANA.maxZ;
-type ShopCache = { v: 1; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+export const MAGE_ARENA_CELLAR = { minX: 2500, maxX: 2580, minZ: 4650, maxZ: 4780 };
+export const isEntrana = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.x <= ENTRANA.maxX && t.z >= ENTRANA.minZ && t.z <= ENTRANA.maxZ;
+export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA_CELLAR.minX && t.x <= MAGE_ARENA_CELLAR.maxX && t.z >= MAGE_ARENA_CELLAR.minZ && t.z <= MAGE_ARENA_CELLAR.maxZ;
+export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t);
+type ShopCache = { v: 2; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -29,7 +32,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 1 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 2 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -91,7 +94,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 1, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 2, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;

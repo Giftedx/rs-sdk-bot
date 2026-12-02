@@ -663,18 +663,21 @@ test('AcquireItem rejects shallow GE sell depth for full requests and caps allow
     expect(partialGe.step?.estimatedCoinCost).toBe(18_000);
 });
 
-test('no shop source is on Entrana, where the walker has no route', async () => {
-    const { offMap } = await import('../../core/src/shop-index');
-    // Frincos (herbloreshop2, 2808,3342) is the only seller of his shop and stands on Entrana.
+test('no shop source is on Entrana or Mage Arena cellar, where the surface walker has no route', async () => {
+    const { offMap, isMageArenaCellar } = await import('../../core/src/shop-index');
+    // Frincos (herbloreshop2, 2808,3342) stands on Entrana; Lundail (magearena_runeshop, 2534,4719) stands in Mage Arena cellar.
     expect(derivedProfile('herbloreshop2')).toBeUndefined();
+    expect(derivedProfile('magearena_runeshop')).toBeUndefined();
     expect(derivedProfile('herbloreshop')?.npcSpot).toEqual({ x: 2899, z: 3427 });
     for (const list of loadShopCatalogByItem().values()) {
         for (const e of list) {
             expect(e.tile).toBeDefined();
             expect(offMap(e.tile!)).toBe(false);
+            expect(isMageArenaCellar(e.tile!)).toBe(false);
         }
     }
     expect((loadShopCatalogByItem().get(233) ?? []).map((e) => e.shop)).not.toContain('herbloreshop2');
+    expect((loadShopCatalogByItem().get(563) ?? []).map((e) => e.shop)).not.toContain('magearena_runeshop');
 });
 
 test('a pestle and mortar buy from Ardougne goes to a mainland seller', () => {

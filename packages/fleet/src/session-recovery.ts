@@ -54,7 +54,7 @@ export {
 
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 export const MAX_RECOVERY_ATTEMPTS = 2;
-export const RECOVERY_BUDGET_COOLDOWN_MS = 6 * 3_600_000;
+export const RECOVERY_BUDGET_COOLDOWN_MS = 30 * 60_000;
 export const MAX_CONCURRENT_RECOVERIES = 3;
 export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight'];
 const NEVER_RECOVERED_SET = new Set<string>(NEVER_RECOVERED);

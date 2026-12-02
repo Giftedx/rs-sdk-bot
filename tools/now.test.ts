@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {age,isPortUnbound,nowLines,procRows,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
+import {age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
 import type {ProgressReport} from './progress';
 import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
@@ -286,4 +286,39 @@ test('coordination field from dashboard /api/state drives brain and side-paused 
     expect(text).toContain('stop    no stop-swarm; side paused');
     expect(text).toContain('brain   chains 2, goals 5, defects 1; state 10 min old (not fresh)');
     expect(text).toContain('  chain Balls (quest_board, quest_cooks_assistant)');
+});
+
+test('readDeadSummary splits Lumbridge-alive dead helpers from non-Lumbridge and protected accounts and surfaces in nowLines', () => {
+    const base = mkdtempSync(join(tmpdir(), 'now-dead-'));
+    try {
+        const missing = join(base, 'missing.json');
+        expect(readDeadSummary(missing)).toBeNull();
+
+        const noneDead = join(base, 'none-dead.json');
+        writeFileSync(noneDead, JSON.stringify({ accounts: { Alpha: { name: 'Alpha', lifecycle: 'idle', protectedClock: false, pos: { x: 3222, z: 3218, level: 0 } } } }));
+        expect(readDeadSummary(noneDead)).toBeNull();
+
+        const mixed = join(base, 'fleet-state.json');
+        writeFileSync(mixed, JSON.stringify({
+            accounts: {
+                HelperLum: { name: 'HelperLum', lifecycle: 'dead', protectedClock: false, pos: { x: LUMBRIDGE_BOUNDS.minX + 10, z: LUMBRIDGE_BOUNDS.minZ + 18, level: 0 } },
+                HelperVarrock: { name: 'HelperVarrock', lifecycle: 'dead', protectedClock: false, pos: { x: 3252, z: 3420, level: 0 } },
+                ProtectedSpec: { name: 'ProtectedSpec', lifecycle: 'dead', protectedClock: true, pos: { x: 3222, z: 3218, level: 0 } },
+                LiveHelper: { name: 'LiveHelper', lifecycle: 'working', protectedClock: false, pos: { x: 3222, z: 3218, level: 0 } },
+            },
+        }));
+        const dead = readDeadSummary(mixed);
+        expect(dead).toEqual({
+            total: 3,
+            helpers: 2,
+            protectedCount: 1,
+            lumbridgeHelpers: ['HelperLum'],
+            otherHelpers: ['HelperVarrock'],
+        });
+        expect(nowLines(state(), local({ dead }), NOW)).toContain(
+            'dead    3 dead account(s) (2 helper, 1 protected; 1 helper(s) at Lumbridge: HelperLum; inspect with bun packages/fleet/src/brain-runtime.ts)',
+        );
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });

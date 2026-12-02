@@ -3,7 +3,7 @@
 // GE escrow + operating coin float math, max-level caps, cooldowns, spot capacity, and combat survivability.
 import { resolve } from 'node:path';
 import { PLAIN_FOOD } from '../../core/src/eat-guard';
-import { offMap as isEntranaTile } from '../../core/src/shop-index';
+import { isEntrana as isEntranaTile } from '../../core/src/shop-index';
 import { carryableFood, combatAdmission, MIN_HITS_ABOVE_RETREAT, type CombatThreat } from '../../core/src/combat-admission';
 import {
     foodTotalHeal,
