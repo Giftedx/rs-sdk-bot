@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796254576411-1",
  "account": "deeppockets",
  "partner": "wandwaver",
@@ -12,6 +12,16 @@
  "claim": "3ca3e643-f9cb-4166-b0fc-6daeb9618d07",
  "count": 0,
  "ok": false,
- "at": 1796254957616,
- "detail": "trade claimed"
+ "at": 1796255064132,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 3,
+  "at": 1796254982986
+ },
+ "logout": {
+  "attemptId": "1796254957626-0000023736-0000000001",
+  "at": 1796255064121,
+  "sha256": "7f4c81ddb97703147c61c17ab0082c4adc55800883fe11f5afdcfd9c9a841364"
+ },
+ "screen": false
 }
