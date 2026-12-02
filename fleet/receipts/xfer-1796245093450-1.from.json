@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796245093450-1",
  "account": "masterbaiter",
  "partner": "moneyshot",
@@ -12,33 +12,63 @@
  "claim": "2935437f-14c8-4292-975f-11116fbd0ea5",
  "count": 0,
  "ok": false,
- "at": 1796245121920,
- "detail": "trade claimed",
+ "at": 1796245223349,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Vial of water",
    "requested": 2,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 2,
+    "at": 1796245129807
+   }
   },
   {
    "item": "Ring of dueling(8)",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796245130610
+   }
   },
   {
    "item": "Fishing bait",
    "requested": 60,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 60,
+    "at": 1796245131406
+   }
   },
   {
    "item": "Small fishing net",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796245131809
+   }
   },
   {
    "item": "Fly fishing rod",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796245132236
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 2,
+  "at": 1796245128608
+ },
+ "logout": {
+  "attemptId": "1796245122041-0000021492-0000000001",
+  "at": 1796245223340,
+  "sha256": "ec417a11c80c3143e5e46617933c96851019d82b54aa8e59f0ab5c1edbd2cbdd"
+ },
+ "screen": false
 }
