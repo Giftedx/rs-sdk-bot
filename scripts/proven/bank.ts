@@ -1,13 +1,14 @@
 // Proven script 2: chop 5 logs near Draynor, walk to Draynor bank (3092,3243 per vendor/rs-sdk/learnings/walking.md),
 // deposit them, and check the bank holds 5 more logs. Preset bank_draynor (3092,3247,0, bronze axe).
 import { openBot, finish, getWorld, accountOf, countItems } from '../../packages/core/src/bot';
-import { goTo } from '../../packages/core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const s = await openBot(process.argv[2]!);
 try {
+    const walker = await sessionWalker(s as any);
     for (let i = 0; i < 15 && countItems(s, /^logs$/i) < 5; i++) {
         const r = await s.bot.chopTree(/^tree$/i);
-        if (!r.success && i % 3 === 2) await s.bot.walkTo(3087, 3262, 4); // more trees north of the bank
+        if (!r.success && i % 3 === 2) await walkPath(walker, [{ x: 3087, z: 3262, tol: 4 }], { maxTicks: 30 }); // more trees north of the bank
     }
     const logs = countItems(s, /^logs$/i);
     if (logs < 5) await finish([s], false, `only ${logs} logs`);

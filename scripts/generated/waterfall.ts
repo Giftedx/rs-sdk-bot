@@ -452,6 +452,7 @@ try {
     const mazeWalker: typeof walker = {
         ...walker,
         hunters: () => [],
+        planAsync: undefined,
         plan: (level, from, to) => {
             pfMaze.initPathfinding();
             const blocks = applyKnownDoorBlocks(s.sdk, level, from, to).map((b: any) =>
@@ -474,9 +475,13 @@ try {
     };
     const walkPt = async (x: number, z: number, tol: number): Promise<boolean> => {
         if (!near(x, z, tol + 1)) await fast([{ x, z, tol }]);
-        for (let i = 0; i < 4 && !near(x, z, tol + 1); i++) {
+        for (let i = 0; i < 3 && !near(x, z, tol + 1); i++) {
             await guard(`walk ${x},${z}`);
-            await s.bot.walkTo(x, z, tol, { timeout: 400_000 });
+            await fast([{ x, z, tol }], 8, 2);
+            if (!near(x, z, tol + 1)) {
+                await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+                await waitUntil(s, () => near(x, z, tol + 1) || died, { timeoutTicks: 15 });
+            }
         }
         return near(x, z, tol + 1);
     };
@@ -527,7 +532,7 @@ try {
     const climb = async (label: string, x: number, z: number, re: RegExp, arrived: () => boolean): Promise<void> => {
         await step(label, async () => {
             const l = findLoc(k => /ladder|stair/i.test(k.name) && Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && k.optionsWithIndex?.some((o: any) => re.test(o.text)));
-            if (!l) { await s.bot.walkTo(x, z, 2); return; }
+            if (!l) { await fast([{ x, z, tol: 2 }]); return; }
             await opLoc(l, opIndex(l, re));
         }, arrived, 20, 4);
     };
@@ -643,7 +648,7 @@ try {
             await step(`railing ${toNorth ? 'north' : 'south'}`, async () => {
                 const l = findLoc(k => (k.id === 2186 || /railing/i.test(k.name ?? '')) && (k.optionsWithIndex ?? []).some((o: any) => /squeeze/i.test(o.text ?? '')) && Math.max(Math.abs(k.x - 2515), Math.abs(k.z - 3161)) <= 4);
                 if (l) await opLoc(l, opIndex(l, /squeeze/i));
-                else await s.bot.walkTo(2515, toNorth ? 3160 : 3161, 0);
+                else await walkPath(mazeWalker, [{ x: 2515, z: toNorth ? 3160 : 3161, tol: 0 }], { look: 4, reclickAt: 2, stop: () => died || T() > CAP || !!opts.stop?.() });
             }, ok, 8, 6);
         };
 
@@ -682,7 +687,7 @@ try {
         if (!has(ITEM.golrieKey)) await fail('no Golrie key after the crate');
         await walk('golrie gate', [[2515, 9574, 0]]);
         await step('golrie gate', async () => {
-            if (!near(2515, 9574, 1)) await s.bot.walkTo(2515, 9574, 0);
+            if (!near(2515, 9574, 1)) await fast([{ x: 2515, z: 9574, tol: 0 }]);
             await useOnLoc(ITEM.golrieKey, LOC.golrieGate);
         }, inGolrieRoom, 10, 6);
         // golrie.rs2 closes the dialogue for p_delay(2) when he takes the key, then talks again: wait for his last line,
@@ -725,7 +730,7 @@ try {
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
         await step('chest', async () => {
-            if (!chestLoc(LOC.chestOpen) && !chestLoc(LOC.chestClosed)) { await s.bot.walkTo(LOC.chest.x, LOC.chest.z + 1, 1); return; }
+            if (!chestLoc(LOC.chestOpen) && !chestLoc(LOC.chestClosed)) { await fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]); return; }
             const shut = chestLoc(LOC.chestClosed);
             if (shut) {
                 await opLoc({ id: shut.id, x: shut.x, z: shut.z }, opIndex(shut, /open/i));

@@ -465,7 +465,7 @@ export function keepsItem(quest: string, id: number, tradeable: (id: number) => 
     return (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
 }
 
-export const STACKS = new Set([COINS, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, ...ARROWS]);
+export const STACKS = new Set([COINS, 1854, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, ...ARROWS]);
 
 export function slotsFor(withdraw: readonly Item[], pack: readonly Item[]): number {
     const stack = (id: number) => STACKS.has(id) || pack.some((i) => i.id === id && i.count > 1);
@@ -1088,4 +1088,115 @@ export const fluffsExit = (castable: boolean, p?: YardPos | null): 'teleport' | 
 export { rSellersByDistance };
 function rSellersByDistance() {
     return sellersByDistance;
+}
+
+/** Merge duplicate item ids while preserving first-seen order and dropping non-positive counts. */
+export function coalesceItems(items: readonly Item[]): Item[] {
+    const order: number[] = [];
+    const totals = new Map<number, number>();
+    for (let i = 0; i < items.length; i++) {
+        const it = items[i]!;
+        if (it.count <= 0) continue;
+        if (!totals.has(it.id)) order.push(it.id);
+        totals.set(it.id, (totals.get(it.id) ?? 0) + it.count);
+    }
+    return order.map((id) => ({ id, count: totals.get(id)! }));
+}
+
+const SHARED_TELEPORT_RUNES = [563, 556, 555, 557, 554] as const;
+
+/**
+ * Fold upcoming stackable shop/travel items from the same quest chain onto shops already being visited
+ * without adding extra shop stops or inventory slots.
+ */
+export function prestageSharedHubItems(
+    currentQuest: string,
+    upcomingQuests: readonly string[],
+    at: Tile,
+    buys: readonly Buy[],
+    pack: readonly Item[],
+    bank: readonly Item[],
+    availableCoins: number,
+    level: (skill: string) => number,
+): { buys: Buy[]; extraCoins: number } {
+    if (!upcomingQuests.length || !buys.length || BARE.has(currentQuest)) return { buys: buys.map((b) => ({ ...b })), extraCoins: 0 };
+    const demand = new Map<number, number>();
+    for (const uq of upcomingQuests) {
+        if (!uq || uq === currentQuest) continue;
+        let preset: ReturnType<typeof presetFor>;
+        try {
+            preset = presetFor(uq);
+        } catch {
+            continue;
+        }
+        const uqBase = needs(preset, false, uq);
+        const uqFood = needs(preset, true, uq);
+        for (const t of questTravelItems(uq, at, preset.position)) uqBase.set(t.id, Math.max(t.count, uqBase.get(t.id) ?? 0));
+        if (QUEST_EXIT_RUNES[uq]) {
+            const exit = withExitRunes(uqBase, uqFood, uq, level('Magic'));
+            for (const [id, c] of exit.base) uqBase.set(id, Math.max(c, uqBase.get(id) ?? 0));
+        }
+        for (const [id, c] of uqBase) {
+            if (id !== COINS && STACKS.has(id)) demand.set(id, (demand.get(id) ?? 0) + c);
+        }
+    }
+    let extraCoins = 0;
+    const out = buys.map((b) => {
+        const extra = demand.get(b.id) ?? 0;
+        if (extra <= 0 || !STACKS.has(b.id)) return { ...b };
+        const owned = countItems(pack, b.id) + countItems(bank, b.id);
+        const needMore = Math.max(0, b.count + extra - owned) - b.count;
+        if (needMore <= 0) return { ...b };
+        const unit = 3 * Math.max(1, catalogItem(b.id)?.cost ?? 1);
+        const affordable = Math.floor(Math.max(0, availableCoins - extraCoins) / unit);
+        const add = Math.min(needMore, affordable);
+        if (add <= 0) return { ...b };
+        extraCoins += add * unit;
+        return { ...b, count: b.count + add, ...(b.atLeast !== undefined ? { atLeast: b.count } : {}) };
+    });
+    return { buys: out, extraCoins };
+}
+
+/** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
+export function prestageBankHubItems(
+    currentQuest: string,
+    upcomingQuests: readonly string[],
+    at: Tile,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    withdraw: readonly Item[],
+    freeSlotsAfterCurrent: number,
+): Item[] {
+    if (!upcomingQuests.length || BARE.has(currentQuest) || freeSlotsAfterCurrent < 6) return [];
+    const want = new Map<number, number>();
+    for (const uq of upcomingQuests) {
+        if (!uq || uq === currentQuest) continue;
+        let preset: ReturnType<typeof presetFor>;
+        try {
+            preset = presetFor(uq);
+        } catch {
+            continue;
+        }
+        for (const t of questTravelItems(uq, at, preset.position)) want.set(t.id, Math.max(t.count, want.get(t.id) ?? 0));
+        const base = needs(preset, false, uq);
+        for (const id of SHARED_TELEPORT_RUNES) {
+            const c = base.get(id) ?? 0;
+            if (c > 0) want.set(id, Math.max(c, want.get(id) ?? 0));
+        }
+    }
+    const extra: Item[] = [];
+    let slotsLeft = freeSlotsAfterCurrent - 4;
+    for (const [id, needCount] of want) {
+        if (!STACKS.has(id)) continue;
+        const inPack = countItems(pack, id) > 0 || countItems(withdraw, id) > 0;
+        if (!inPack && slotsLeft <= 0) continue;
+        const already = countItems(pack, id) + countItems(withdraw, id);
+        const avail = countItems(bank, id) - countItems(withdraw, id);
+        const take = Math.min(Math.max(0, needCount - already), Math.max(0, avail));
+        if (take > 0) {
+            extra.push({ id, count: take });
+            if (!inPack) slotsLeft--;
+        }
+    }
+    return extra;
 }

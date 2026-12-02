@@ -114,6 +114,16 @@ export function safeContinueRunLength(plan: readonly PlanToken[] | undefined): n
     }
     return count;
 }
+// Advance a remaining plan tail past a single clicked token ('R' or choice componentId), consuming leading 'F' fences.
+export function advancePlanTail(tail: readonly PlanToken[] | undefined, token: PlanToken): PlanToken[] | undefined {
+    if (!tail?.length) return undefined;
+    let idx = 0;
+    while (idx < tail.length && tail[idx] === 'F') idx++;
+    if (idx >= tail.length) return undefined;
+    const expected = tail[idx];
+    if (token === 'R') return expected === 'R' ? tail.slice(idx + 1) : undefined;
+    return typeof expected === 'number' && expected === token ? tail.slice(idx + 1) : undefined;
+}
 // Safe Q_BURST state machine: bursts only continue-only chat modals bounded by safeContinueRun / maxBatch,
 // latches client.resumedPauseButton, and falls back to single-step when a burst stalls or hits an unverified run.
 export function createDialogueBurster(deps: DialogueBurstDeps) {
@@ -506,7 +516,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (lite && typeof lite.chatModalId === 'number') return lite.chatModalId !== -1;
         return true;
     };
-    const dialogOpen = (): boolean => !!s.sdk.getDialog()?.isOpen || pagePending();
+    const dialogOpen = (): boolean => {
+        if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
+        return !!s.sdk.getDialog()?.isOpen || pagePending();
+    };
     // Dialog text seen so far: getDialog().text is often empty and recentDialogs keeps few pages, so every tick's page
     // text (text plus allComponents[].text) is kept here (last 400 pages).
     const pages: string[] = [];
@@ -622,7 +635,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { lowHpPlanned = false; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if(opts.session||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -636,16 +649,16 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const scriptQuest = basename(process.argv[1] ?? '').match(/^quest-([a-z0-9]+)\.ts$/)?.[1];
     const presetReserved: Readonly<Record<number, number>> = scriptQuest && PRESETS[`quest_${scriptQuest}`] ? reservedEdible(needs(PRESETS[`quest_${scriptQuest}`]!)) : {};
     const reservedNow = (): Readonly<Record<number, number>> => ({ ...presetReserved, ...((s as { questReserved?: Record<number, number> }).questReserved ?? {}), ...((typeof opts.reservedFood === 'function' ? opts.reservedFood() : opts.reservedFood) ?? {}) });
-    // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain.
-    hpFloorOf(s)?.configure({ reserved: reservedNow });
+    let lowHpPlanned = false;
+    const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
+    // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain and honors plannedLowHp.
+    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
     const foodLeft = (): boolean => !!selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
     let retreating = false, lastHitAt = -1;
     // A step whose content takes the bot to low hitpoints with no harm (Koschei in The Fremennik Trials ends at 0 hp
     // and the trial passes) switches the retreat off for its length.
-    let lowHpPlanned = false;
-    const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
     // The retreat, in order: a teleport the pack allows (retreatTeleports, else RETREAT_TELEPORTS); a walk tile that the
     // client accepts (retreatTiles: in a closed room, such as the Biohazard mourner room behind its door, the straight
     // tile has no path and the client refuses it); with no tile accepted, the foe attacked back, because auto retaliate
@@ -805,9 +818,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
             // A choice records its component; a choice with no component ends the record for this talk.
             clicked: (d, opt, choice) => {
+                const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
+                if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
                 if (!recording) return;
-                const id = choice ? (opt ?? d.options[0])?.componentId : 'R';
-                if (id === undefined) recording = null; else recording.push(id);
+                if (token === undefined) recording = null; else recording.push(token);
             },
         }, pats, ok, maxTicks, { allowBurst });
     };
@@ -942,15 +956,20 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const tr: any = await talkTo(npc(re) ?? n);
-                if (tr && tr.success === false) console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
+                if (tr && tr.success === false) {
+                    console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
+                    if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
+                    continue;
+                }
                 let at0 = '', still = 0;
                 for (let w = 0; w < 25 && !dialogOpen() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
+                    if (msgCount(/can't reach that/i) > blocked0) break;
                     const at = `${pos()?.worldX},${pos()?.worldZ}`;
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
-                    if (still >= 3) break;
+                    if (still >= 2) break;
                 }
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
@@ -965,15 +984,23 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             const planned = first ? talkPlan : undefined;
             if (planned && dialogOpen()) {
                 activePlanTail = undefined;
-                await waitTicks(s, sendPlan(planned));
+                const drain = sendPlan(planned);
+                if (drain > 0) {
+                    await waitUntil(s, () => (ok() && (stopOpen || !dialogOpen())) || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
+                }
             } else {
                 activePlanTail = talkPlan ? [...talkPlan] : undefined;
             }
+            if (ok() && (stopOpen || !dialogOpen())) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            let shut = 0;
-            try {
-                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
-            } finally {
+            if (dialogOpen() || planned) {
+                let shut = 0;
+                try {
+                    await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
+                } finally {
+                    activePlanTail = undefined;
+                }
+            } else {
                 activePlanTail = undefined;
             }
             if (ok()) { if (recording?.length) recordedPlans[label] = recording; recording = null; return; }

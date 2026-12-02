@@ -219,7 +219,7 @@ try {
             if (!npc(re)) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 6 }]);
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
-            // A click the server drops (inside a p_delay) is sent again after 3 ticks with no step and no dialog.
+            // A click the server drops (inside a p_delay) is sent again after 2 ticks with no step and no dialog.
             for (let k = 0; k < 8 && !dialogOpen() && !died; k++) {
                 const m = npc(re) ?? n;
                 await talkTo(m);
@@ -229,11 +229,13 @@ try {
                     const at = `${pos()?.worldX},${pos()?.worldZ}`;
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
-                    if (still >= 3) break;
+                    if (still >= 2) break;
                 }
             }
-            let shut = 0;
-            await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && !dialogOpen()) || shut >= 3; }, maxTicks);
+            if (dialogOpen() || ok()) {
+                let shut = 0;
+                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && !dialogOpen()) || shut >= 3; }, maxTicks);
+            }
             if (ok()) return;
         }
         await fail(`talk ${label}`);
@@ -244,9 +246,15 @@ try {
         const tol = goal.tol ?? 2;
         for (let i = 0; i < 3 && !near(goal.x, goal.z, tol); i++) {
             await guard(label);
-            const r = await walkPath(walker, i === 0 ? pts : [goal], { stop: () => halted() || T() > CAP });
+            const r = await walkPath(walker, i === 0 ? pts : [goal], {
+                ...(i > 0 ? { look: 8, reclickAt: 2 } : {}),
+                stop: () => halted() || T() > CAP,
+            });
             walkTicks += r.ticks;
-            if (!r.ok && !near(goal.x, goal.z, tol)) await s.bot.walkTo(goal.x, goal.z, tol, { timeout: 400_000 });
+            if (!r.ok && !near(goal.x, goal.z, tol)) {
+                await s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
+                await waitUntil(s, () => near(goal.x, goal.z, tol) || halted(), { timeoutTicks: 20 });
+            }
         }
         if (!near(goal.x, goal.z, tol + 1)) await fail(`walk ${label}`);
     };

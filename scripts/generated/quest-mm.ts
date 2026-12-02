@@ -119,10 +119,15 @@ try {
         await q.dash('to tree door inside', 2465, 3493, 0, 12);
         await q.step('tree door out', () => { const d = q.findLoc(l => /tree door/i.test(l.name) && near3(l, { x: 2465, z: 3492 }, 2)); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => z() <= 3491, 10, 4);
     };
+    let atollWalk: ((label: string, pts: { x: number; z: number; tol?: number }[]) => Promise<void>) | null = null;
     const walk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
         const g = pts[pts.length - 1]!;
         const p0 = q.pos();
         if (level() === 0 && p0 && inTrunk(p0.worldX, p0.worldZ) && !inTrunk(g.x, g.z)) await exitTree();
+        if (atollWalk && p0 && p0.level === 0 && p0.worldX >= 2688 && p0.worldX <= 2816 && p0.worldZ >= 2688 && p0.worldZ <= 2816 && greegree()) {
+            await atollWalk(label, pts);
+            return;
+        }
         walking = true;
         try { await q.walk(label, pts); } finally { walking = false; }
     };
@@ -528,7 +533,7 @@ try {
                 // A melee NPC within 2 tiles first (a jungle scorpion hit 15 at the warehouse door while the prayer
                 // was on the archers), then an archer in its hunt range (a posted archer hit 18), then melee within 4.
                 if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2)) w = PFM;
-                else if (npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 7))) w = PFMISS;
+                else if (npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10))) w = PFMISS;
                 else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
             }
         }
@@ -536,8 +541,29 @@ try {
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     });
     const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
-    const { walkPath, sessionWalker } = await import('../../packages/core/src/walk');
+    const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
+    const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
+    const gridAtoll: any = await import('../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const { withDoorPolicy } = await import('../../packages/core/src/door-policy');
     const walker = await sessionWalker(q.s as any);
+    // On Ape Atoll (guarded tick-by-tick by offWant PFM/PFMISS switching + 22-HP shark eating, or non-aggro greegree),
+    // static pre-walk prayer checks cannot satisfy mixed archer (floorLine 36) and melee (floorLine 96) zones on 35 HP.
+    const atollWalker: typeof walker = {
+        ...walker,
+        hunters: () => [],
+        danger: undefined,
+        dangerAsync: undefined,
+        planAsync: undefined,
+        plan: (level, from, to) => {
+            pfAtoll.initPathfinding();
+            const blocks = applyKnownDoorBlocks(q.s.sdk, level, from, to).map((b: any) =>
+                b.whenAxis === undefined ? { ...b, ...pfAtoll.getDoorAt(b.level, b.x, b.z) } : b,
+            );
+            return withDoorPolicy(gridAtoll, blocks, () =>
+                pfAtoll.findLongPath(level, from.x, from.z, to.x, to.z, 500, (q.s.sdk as any).temporaryDoorBlocks?.active?.() ?? []),
+            );
+        },
+    };
     // A walk that stops when `stop()` holds (a knockout teleport, a cutscene).
     const walkStop = async (label: string, pts0: { x: number; z: number; tol?: number }[], stop: () => boolean): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
@@ -545,10 +571,15 @@ try {
             await q.guard(label);
             walking = true;
             try {
-                const r = await walkPath(walker, i === 0 ? pts0 : [g], { stop: () => stop() || q.stats.died || q.T() > 20000 });
+                const r = await walkPath(atollWalker, i === 0 ? pts0 : [g], { stop: () => stop() || q.stats.died || q.T() > 20000 });
                 q.stats.walkTicks += r.ticks;
             } finally { walking = false; }
         }
+    };
+    atollWalk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
+        const g = pts[pts.length - 1]!;
+        await walkStop(label, pts, () => false);
+        if (!q.near(g.x, g.z, (g.tol ?? 2) + 1)) await q.fail(`walk ${label}`);
     };
     // Knockout by the ravine archers (1 in 20 arrows, mm_archer.rs2:51-53), then the cell lock (2771,2795;
     // stat_random(thieving, 95, 295), mm_jail.rs2:1-11). The patrol guards (Aberab, Trefaji) knock a human back in
@@ -583,15 +614,14 @@ try {
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room. The
         // patrol (enum mm_jail_patrol_route) holds the lane for points 2-10, then hands over in the rest zone; a pick
         // only in the handover window (tried) waited 60-275 ticks a jailing against about 70 for this rule.
-        const strictLane = rejails > 0 || /rejail/i.test(label);
         const t0 = q.T();
         for (let i = 0; i < 240 && inCell(); i++) {
             await q.guard(`${label} lock`);
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) { void q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
             const g = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name) && (
-                strictLane
-                    ? (n.x >= 2770 && n.x <= 2775 && n.z >= 2795 && n.z <= 2801)
+                i < 180
+                    ? (n.x >= 2770 && n.x <= 2775 && n.z >= 2795 && n.z <= 2802)
                     : Math.max(Math.abs(n.x - DOOR.x), Math.abs(n.z - (DOOR.z + 1))) <= 4
             ));
             if (g.length > 0) { await q.waitTicks(1); continue; }
@@ -774,7 +804,8 @@ try {
         }
         if (z() > 2727 && z() < 6400) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
-            await walk(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
+            if (!greegree()) { want = PFM; await setPfm(true); }
+            await atollWalk!(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
             await locOp(`${label} dungeon down`, { x: 2763, z: 2703 }, /ladder/i, /climb/i, [], () => z() > 9000, 10);
         }
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
@@ -956,6 +987,27 @@ try {
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
+        const tileHasGuard = (tx: number, tz: number): boolean =>
+            (q.st()?.nearbyNpcs ?? []).some((n: any) => {
+                if (!/guard/i.test(n.name ?? '')) return false;
+                const gx = n.tileX ?? n.x, gz = n.tileZ ?? n.z, sz = n.size ?? 2;
+                return tx >= gx && tx < gx + sz && tz >= gz && tz < gz + sz;
+            });
+        const ladderReachable = (p: { worldX: number; worldZ: number }): boolean => {
+            const dx = Math.abs(p.worldX - 2805), dz = Math.abs(p.worldZ - 2785);
+            if (dx + dz === 1) return true;
+            if (Math.max(dx, dz) > 2) return false;
+            const steps: [number, number][] = [[2806, 2785], [2805, 2784], [2805, 2786], [2804, 2785]];
+            return steps.some(([sx, sz]) =>
+                !tileHasGuard(sx, sz)
+                && Math.max(Math.abs(p.worldX - sx), Math.abs(p.worldZ - sz)) <= 1
+                && (p.worldX === sx || p.worldZ === sz || (!tileHasGuard(sx, p.worldZ) || !tileHasGuard(p.worldX, sz))));
+        };
+        const floorLaneClear = (p: { worldX: number; worldZ: number }): { x: number; z: number } | null => {
+            if (p.worldZ <= 2784 && !tileHasGuard(p.worldX, 2783) && !tileHasGuard(2807, 2782)) return { x: 2801, z: 2782 };
+            if (p.worldZ >= 2786 && !tileHasGuard(p.worldX, 2787) && !tileHasGuard(2807, 2788)) return { x: 2801, z: 2788 };
+            return null;
+        };
         // A boxed landing within 1 tile of the trapdoor (it stays open 500 ticks, mm_temple.rs2:6) goes back down
         // and up the rope again for a new tile (about 12 ticks) instead of the Varrock Teleport (about 700).
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
@@ -965,17 +1017,19 @@ try {
             for (let t = 0; t < 90 && level() === 0 && !floorOut(); t += 3) {
                 await q.guard('temple out');
                 const p = q.pos()!;
-                if (p.worldX === 2806 && p.worldZ === 2785 || t % 12 >= 6) {
-                    const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
+                const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
+                const lane = floorLaneClear(p);
+                if (ladderReachable(p) || !lane || t % 12 >= 6) {
+                    if (!ladderReachable(p) && !lane && Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) <= 1 && k < 5 && t > 0) break;
                     await q.opLoc(lad, 1);
                 } else {
-                    const out = p.worldZ <= 2785 ? { x: 2801, z: 2782 } : { x: 2801, z: 2788 };
-                    await q.s.direct({ type: 'walkTo', x: out.x, z: out.z, running: true, reason: 'SDK' });
+                    await q.s.direct({ type: 'walkTo', x: lane.x, z: lane.z, running: true, reason: 'SDK' });
                 }
                 await q.waitUntil(() => level() === 1 || floorOut(), 3);
                 const p1 = q.pos()!;
                 still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 3 : 0;
-                if (still >= 12 && k < 5) break;
+                const nearTrapdoor = Math.max(Math.abs(p1.worldX - 2807), Math.abs(p1.worldZ - 2785)) <= 1;
+                if (still >= (nearTrapdoor ? 6 : 12) && k < 5) break;
             }
             if (level() !== 0 || floorOut()) break;
             const p = q.pos()!;
@@ -1105,19 +1159,38 @@ try {
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
-        await giveZooknock('talisman', ITEM.talisman, () => q.has(ITEM.greegree));
-        // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
-        // (mm_zooknock.rs2:282-284, both parts are already his).
-        if (!q.has(ITEM.greegree)) await talk1('zooknock greegree', /^zooknock$/i, [/need for the monkey talisman/i], () => q.has(ITEM.greegree), 60, ZOOKNOCK);
+        want = PFM;
+        await setPfm(true);
+        await clearPests('zooknock2', 2);
         // The chapter 3 cutscene runs in region 0_41_71 (2624-2687, 4544-4607) and returns the player to the coord
         // saved at its start (%mm_cutscene_coord).
         const inCut3 = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2624 && p.worldX < 2688 && p.worldZ >= 4544 && p.worldZ < 4608; };
-        // Asked about the talisman, his pages end in a choice menu (:285), and the queued cutscene waits for the talk to end.
-        let shut3 = 0;
-        await converse1([/be back later/i], () => { shut3 = q.dialogOpen() ? 0 : shut3 + 1; return inCut3() || shut3 >= 4; }, 40);
-        await q.waitUntil(() => inCut3(), 30);
-        await cutscene(inCut3);
-        if (!q.has(ITEM.greegree) || inCut3()) await q.fail('chapter 3');
+        let sawCut3 = false;
+        const offCut3 = addTick(() => { if (inCut3()) sawCut3 = true; });
+        try {
+            await giveZooknock('talisman', ITEM.talisman, () => (q.has(ITEM.greegree) && !q.dialogOpen()) || inCut3() || sawCut3);
+            // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
+            // (mm_zooknock.rs2:282-284, both parts are already his). stopOpen=true prevents burst past :285's choice.
+            for (let i = 0; i < 4 && !q.has(ITEM.greegree) && !inCut3() && !sawCut3; i++) {
+                want = PFM;
+                await setPfm(true);
+                await clearPests('zooknock greegree', 2);
+                await q.talk('zooknock greegree', /^zooknock$/i, [/need for the monkey talisman/i], () => q.has(ITEM.greegree) || inCut3() || sawCut3, ZOOKNOCK, 80, true);
+            }
+            if (!q.has(ITEM.greegree)) await q.fail('chapter 3: no greegree');
+            // Verify Protect from Melee is active before closing Zooknock's :285 choice so the queued cutscene is combat-safe.
+            want = PFM;
+            await setPfm(true);
+            if (!inCut3() && !sawCut3) {
+                let shut3 = 0;
+                await converse1([/be back later/i], () => { shut3 = q.dialogOpen() ? 0 : shut3 + 1; return inCut3() || sawCut3 || shut3 >= 6; }, 60);
+                await q.waitUntil(() => inCut3() || sawCut3, 30);
+            }
+            if (inCut3()) await cutscene(inCut3);
+            if (!q.has(ITEM.greegree) || inCut3()) await q.fail('chapter 3');
+        } finally {
+            offCut3();
+        }
         await ms(110);
     }
     // ---- Chapter 3: a monkey. The Karamjan greegree works only in the greegree zones (the atoll, its dungeons, the
