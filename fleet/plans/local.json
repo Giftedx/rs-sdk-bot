@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796211726948,
+ "at": 1796211765438,
  "jobs": [
   {
    "account": "Balls",
@@ -52,56 +52,6 @@
    "role": "pvp"
   },
   {
-   "account": "shaftsinker",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "archeryshop2",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "40",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "40"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "auto"
-  },
-  {
-   "account": "abracadickra",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "archeryshop2",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "41",
-    "ITEMS": "Steel arrowtips",
-    "MAX_ITEMS": "30",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:41",
-    "BATCH_UNITS": "30"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:41",
-   "role": "auto"
-  },
-  {
    "account": "pocketpython",
    "script": "scripts/aio-quester.ts",
    "args": [
@@ -118,7 +68,7 @@
    "role": "army"
   },
   {
-   "account": "dropmyload",
+   "account": "abracadickra",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
@@ -140,7 +90,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:1755",
-   "role": "helper"
+   "role": "auto"
   },
   {
    "account": "kiltlifter",
@@ -186,19 +136,41 @@
    ]
   },
   {
-   "account": "knightstick",
-   "script": "scripts/aio-skiller.ts",
+   "account": "dipstick",
+   "script": "scripts/chain.ts",
    "args": [
-    "foraging",
-    "feathers"
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-market.ts ORDER_KEY=brain-385-12-p1092 ITEM_ID=385 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=1092 -- ge-buy",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "fatstack",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "crafting",
+    "inventory",
+    "decant:super_attack"
+   ],
+   "env": {
+    "MAX_MAKE": "1",
+    "CAP": "1000",
+    "MEMBERS": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:2436",
+    "BATCH_UNITS": "1",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
   },
   {
@@ -262,6 +234,22 @@
    "role": "army"
   },
   {
+   "account": "deeppockets",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
    "account": "bigpackage",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -295,8 +283,6 @@
   "Deeppockets",
   "UnderMyKilt",
   "ballspinner",
-  "dipstick",
-  "fatstack",
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
