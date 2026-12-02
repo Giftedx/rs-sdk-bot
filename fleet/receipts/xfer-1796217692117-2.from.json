@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796217692117-2",
+ "account": "hocuspokeus",
+ "partner": "mineyourbiz",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "63fb7999-0c67-497a-a290-73d8340980e4",
+ "count": 0,
+ "ok": false,
+ "at": 1796217843156,
+ "detail": "trade claimed"
+}

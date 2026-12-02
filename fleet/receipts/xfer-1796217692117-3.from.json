@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796217692117-3",
+ "account": "woodenstaff",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ranarr weed",
+ "requested": 13,
+ "claim": "3edb0cd7-f5f2-4414-8fb1-e1d9b50ad9b1",
+ "count": 0,
+ "ok": false,
+ "at": 1796217852425,
+ "detail": "trade claimed"
+}
