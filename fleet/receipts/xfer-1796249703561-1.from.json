@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249703561-1",
+ "account": "hocuspokeus",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 67,
+ "claim": "82a68e44-fb22-40b8-ad46-2a28c6a1fa22",
+ "count": 67,
+ "ok": true,
+ "at": 1796249776747,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 67,
+  "after": 0
+ },
+ "bank": {
+  "count": 67,
+  "at": 1796249761609
+ },
+ "logout": {
+  "attemptId": "1796249756487-0000025780-0000000001",
+  "at": 1796249776736,
+  "sha256": "4ec7303b03450bd21af3fe8b9d24bbb406ae72b04332c9769a73bf33ba3b6d3b"
+ },
+ "screen": true
+}

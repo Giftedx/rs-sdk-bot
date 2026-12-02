@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796249778176-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "woodenstaff",
+  "to": "hocuspokeus",
+  "item": "Unfinished potion",
+  "count": 1,
+  "itemId": 93,
+  "start": 1796249778176,
+  "end": 1796250678176,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
