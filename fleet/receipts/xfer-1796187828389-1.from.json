@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796187828389-1",
  "account": "quickhandjob",
  "partner": "Mightyrod",
@@ -10,8 +10,22 @@
  "item": "Rune arrowtips",
  "requested": 198,
  "claim": "c0d70059-cb8f-47c2-80cc-b090522b2381",
- "count": 0,
- "ok": false,
- "at": 1796188160895,
- "detail": "trade claimed"
+ "count": 198,
+ "ok": true,
+ "at": 1796188225906,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 198,
+  "after": 0
+ },
+ "bank": {
+  "count": 198,
+  "at": 1796188199358
+ },
+ "logout": {
+  "attemptId": "1796188160942-0000023376-0000000001",
+  "at": 1796188225843,
+  "sha256": "b6f84f16b26d18095c8c5e568c51773e4baae0461020629f9a6fb4604104ad0b"
+ },
+ "screen": true
 }

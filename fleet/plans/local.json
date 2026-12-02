@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796188199927,
+ "at": 1796188240772,
  "jobs": [
   {
    "account": "Balls",
@@ -71,6 +71,40 @@
    ]
   },
   {
+   "account": "moneyshot",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "woodcutting",
+    "yews"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:1515",
+    "BATCH_UNITS": "28"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1515",
+   "role": "army",
+   "resources": [
+    "edgeville-yews"
+   ]
+  },
+  {
+   "account": "woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1515 BATCH_UNITS=28 -- woodcutting yews"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1515",
+   "role": "army"
+  },
+  {
    "account": "swordswallow",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -90,48 +124,49 @@
    ]
   },
   {
+   "account": "pocketpool",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "fluffs"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:quest_board:fluffs",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:fluffs",
+   "role": "army"
+  },
+  {
+   "account": "unsheathed",
+   "script": "scripts/ranged-train.ts",
+   "args": [],
+   "env": {
+    "TRAIN_SKILL": "Ranged",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:unsheathed",
+    "BATCH_UNITS": "250"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:unsheathed",
+   "role": "army"
+  },
+  {
    "account": "oreelse",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 PRODUCT_TARGET=12 MAX_ORE=12 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=12 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=12 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=8 PRODUCT_TARGET=8 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=8 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:257 BATCH_UNITS=8 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:ranarr_weed"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "army"
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1515 BATCH_UNITS=28 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1515",
-   "role": "army"
-  },
-  {
-   "account": "pocketpool",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1515 BATCH_UNITS=28 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1515",
+   "goal": "goal:supply_chain:257",
    "role": "army"
   },
   {
@@ -165,20 +200,20 @@
    "role": "army"
   },
   {
-   "account": "backdoorman",
+   "account": "masterbaiter",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "druid"
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "108",
+    "BATCH_UNITS": "158",
     "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:563",
-   "role": "helper",
+   "role": "army",
    "resources": [
     "chaos-druids"
    ]
@@ -191,7 +226,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "108",
+    "BATCH_UNITS": "61",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -203,20 +238,20 @@
    ]
   },
   {
-   "account": "masterbaiter",
+   "account": "backdoorman",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "druid"
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "162",
+    "BATCH_UNITS": "61",
     "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:563",
-   "role": "army",
+   "role": "helper",
    "resources": [
     "chaos-druids"
    ]
@@ -402,6 +437,28 @@
    "role": "auto"
   },
   {
+   "account": "Mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fletching",
+    "arrows"
+   ],
+   "env": {
+    "MODE": "native-arrows",
+    "TIP_TYPE": "rune",
+    "MAX_MAKE": "210",
+    "HEADLESS_RESERVE": "200",
+    "TIP_RESERVE": "5",
+    "DEMAND_ID": "campaign:haggis:item:892",
+    "BATCH_UNITS": "203",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:892",
+   "role": "army"
+  },
+  {
    "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -424,18 +481,18 @@
    "role": "army"
   },
   {
-   "account": "unsheathed",
-   "script": "scripts/ranged-train.ts",
-   "args": [],
+   "account": "quickhandjob",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=54 TARGET_COUNT=17 CAP=1000 STALL_TICKS=200 -- herblore potions",
+    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:263 BATCH_UNITS=1 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:kwuarm"
+   ],
    "env": {
-    "TRAIN_SKILL": "Ranged",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:unsheathed",
-    "BATCH_UNITS": "250"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:unsheathed",
+   "goal": "goal:supply_chain:263",
    "role": "army"
   }
  ],
@@ -460,9 +517,7 @@
   "knightrider",
   "mmtha0205",
   "mmthv2350",
-  "moneyshot",
   "pickpockdick",
-  "quickhandjob",
   "sporrandip"
  ],
  "builds": {
