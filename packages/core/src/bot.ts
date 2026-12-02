@@ -27,4 +27,4 @@ export {
 } from './bot/monitors';
 export { finish, settle } from './bot/settle';
 export { bindHostedScope, currentHostedScope } from './bot/host-scope';
-export { accountOf, getWorld, openBot } from './bot/open';
+export { accountOf, getWorld, openBot, warmStaticBotTables } from './bot/open';

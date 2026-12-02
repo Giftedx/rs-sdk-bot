@@ -9,7 +9,7 @@ import type { Walker } from '../walk-leg';
 
 // DETOUR_PAD: the box of goTo's WALK_DETOUR check. FLOAT_PAD: the tighter box of the float, so a fare well off the walk
 // (a Shantay carpet south of Al Kharid on a walk from the Al Kharid bank to Varrock) takes no coins out.
-export const FLOAT_BANK_TILES = 12, FLOAT_WALK_TILES = 30, DETOUR_PAD = 40, FLOAT_PAD = 25;
+export const FLOAT_BANK_TILES = 12, RELAXED_FLOAT_BANK_TILES = 40, FLOAT_WALK_TILES = 30, DETOUR_PAD = 40, FLOAT_PAD = 25;
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
 // Paid edges (travel.ts: tolls, boats, carts) inside the box of a walk that this account cannot pay now.
@@ -26,16 +26,28 @@ export function unpaidFaresNear(from: Tile, to: Tile, coins: number, travel: rea
 export function fareFloatNeed(o: {
     from: Tile; to: Tile; held: number; bankCoins: number | undefined; coinSlot: boolean;
     travel: readonly Travel[]; crossings: readonly FareCrossing[]; banks: readonly Tile[];
+    detourTiles?: number;
+    bankDist?: (b: Tile) => number;
     // The account: an edge it could not take with the coins (a quest, a skill, a pass) needs no float.
     allowed?: (t: Travel, coins: number) => boolean;
 }): { bank: Tile; fare: number; take: number } | null {
-    if (!o.coinSlot || o.from.level !== o.to.level || cheb(o.from, o.to) <= FLOAT_WALK_TILES) return null;
+    const walkDist = cheb(o.from, o.to);
+    if (!o.coinSlot || o.from.level !== o.to.level || walkDist <= FLOAT_WALK_TILES) return null;
     const box = (t: Tile) => t.level === o.from.level && t.x >= Math.min(o.from.x, o.to.x) - FLOAT_PAD && t.x <= Math.max(o.from.x, o.to.x) + FLOAT_PAD
         && t.z >= Math.min(o.from.z, o.to.z) - FLOAT_PAD && t.z <= Math.max(o.from.z, o.to.z) + FLOAT_PAD;
     const edges = unpaidFaresNear(o.from, o.to, o.held, o.travel, FLOAT_PAD).filter(t => !o.allowed || o.allowed(t, t.coins));
     const fares = [...edges.map(t => t.coins), ...o.crossings.filter(c => c.coins > o.held && box(c)).map(c => c.coins)];
     if (!fares.length) return null;
-    const bank = o.banks.filter(b => b.level === o.from.level && cheb(b, o.from) <= FLOAT_BANK_TILES).sort((a, b) => cheb(a, o.from) - cheb(b, o.from))[0];
+    const estDetour = o.detourTiles ?? Math.max(80, walkDist);
+    const distOf = (b: Tile) => o.bankDist?.(b) ?? cheb(b, o.from);
+    const bank = o.banks
+        .filter(b => {
+            if (b.level !== o.from.level) return false;
+            const d = distOf(b);
+            if (d <= FLOAT_BANK_TILES) return true;
+            return d <= RELAXED_FLOAT_BANK_TILES && estDetour > 2 * d && cheb(b, o.to) > 0;
+        })
+        .sort((a, b) => distOf(a) - distOf(b))[0];
     if (!bank) return null;
     const fare = Math.max(...fares);
     const take = o.bankCoins === undefined ? Math.max(0, FARE_FLOAT - o.held) : fareFloatTake(o.held, o.bankCoins, fare);

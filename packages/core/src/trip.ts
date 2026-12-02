@@ -15,7 +15,7 @@ import { executionContext, withExecutionDeadline } from '../../../vendor/rs-sdk/
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const BANK_STOP_COST = 10; // estimate in ticks: open the bank, withdraw, close
 export const TRIP_COINS = 1000;   // the most coins a plan counts on taking for fares
-const DIRECT_GOOD_ENOUGH = 150;   // a direct route this cheap is not compared with bank stops
+const DIRECT_GOOD_ENOUGH = 60;    // a direct route this cheap is not compared with bank stops when bank coins/items exist
 // The fare float: coins a bank stop leaves in the pack for the fares of later walks. Workers bank the whole pack, and
 // an account that stands on the Lumbridge side with no coins walks round the Al Kharid toll fence (307 ticks against
 // 125 through the gate): no bank on that side gives it the 10 coins. An account whose bank holds FARE_FLOAT_AFFORD
@@ -63,7 +63,7 @@ export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: rea
                 }
             }
         }
-        for (const n of l.travel.needs) if ('held' in n) out[n.held] = Math.max(out[n.held] ?? 0, n.count);
+        for (const n of l.travel.needs) if ('held' in n && !(n.orWorn && worn?.includes(n.held))) out[n.held] = Math.max(out[n.held] ?? 0, n.count);
         if (l.travel.run.how === 'rub') {
             const j = l.travel.run.items.find(i => (counts[i] ?? 0) > 0 && !worn?.includes(i));
             const alreadyHeldOrWorn = l.travel.run.items.some(i => (counts[i] ?? 0) > 0 && (worn?.includes(i) || heldItems?.includes(i)));
@@ -131,7 +131,21 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         return Math.max(Math.abs(b.x - from.x), Math.abs(b.z - z));
     };
     const lb = world.lowerBounds?.(from, to, acct, richer);
-    const candidates = [...bankTiles].filter(b => b.level === from.level).sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8), initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
+    const sameLevelBanks = bankTiles.filter(b => b.level === from.level);
+    const candidates = lb
+        ? sameLevelBanks
+            .map(b => {
+                const cap = best ? best.cost - BANK_STOP_COST : undefined;
+                const lbFrom = lb.fromStart(b, cap);
+                const lbTo = Number.isFinite(lbFrom) ? lb.toGoal(b, cap !== undefined ? cap - lbFrom : undefined) : Infinity;
+                return { b, lbFrom, lbTo, total: lbFrom + lbTo };
+            })
+            .filter(x => Number.isFinite(x.total))
+            .sort((a, b) => a.total - b.total || a.lbFrom - b.lbFrom || bankDist(a.b) - bankDist(b.b))
+            .slice(0, 8)
+            .map(x => x.b)
+        : [...sameLevelBanks].sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8);
+    const initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
     let bankRouteFound = false;
     for (let index = 0; index < candidates.length; index++) {
         if (index === initial && bankRouteFound) break;
@@ -278,7 +292,22 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
                 const after=current();
                 for(const r of snap){
                     const ok=!!after&&after.generation>beforeGeneration&&held(r.id)===r.packBefore+r.n&&stored(after,r.id)===r.bankBefore-r.n;
-                    if(!ok)return {ok:false,detail:`withdraw outcome unknown ${r.id}:${held(r.id)-r.packBefore}/${r.n}`,unknown:true};
+                    if(ok)continue;
+                    // Only fall back to 10-tick withdrawItem when observation confirms zero debit and zero credit occurred.
+                    const untouched=!!after&&held(r.id)===r.packBefore&&stored(after,r.id)===r.bankBefore;
+                    if(untouched){
+                        const liveItems:any[]=s.sdk.getState()?.bank?.items??[];
+                        let row=bankRows.get(r.id);
+                        if(!row||!liveItems.includes(row))row=liveItems.find((i:any)=>i.id===r.id);
+                        if(row){
+                            const retryGen=after.generation;
+                            try{await s.bot.withdrawItem(row,r.n);}catch{/* Reconcile a dispatch whose reply was lost. */}
+                            const matched=()=>{const cur=current();return !!cur&&cur.generation>retryGen&&held(r.id)===r.packBefore+r.n&&stored(cur,r.id)===r.bankBefore-r.n;};
+                            for(let i=0;i<10&&!matched()&&!stopped();i++)await waitTicks(1);
+                            if(matched())continue;
+                        }
+                    }
+                    return {ok:false,detail:`withdraw outcome unknown ${r.id}:${held(r.id)-r.packBefore}/${r.n}`,unknown:true};
                 }
             }
             for(const[id,n]of customReqs){

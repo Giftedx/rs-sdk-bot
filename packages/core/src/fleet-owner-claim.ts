@@ -125,6 +125,51 @@ export function transferFleetOwnersLocked(root: string, moves: readonly OwnerMov
     throw Error('fleet owner transfer lost the race three times; the next sync tries again');
 }
 
+/**
+ * Non-blocking async sibling of `transferFleetOwnersLocked`: uses async `Bun.spawn` git commands so
+ * callers on an active event loop never stall on `Bun.spawnSync`.
+ */
+export async function transferFleetOwnersLockedAsync(root: string, moves: readonly OwnerMove[], worktree = FLEET_WORKTREE): Promise<OwnerMove[]> {
+    if (!moves.length) return [];
+    if (await requiredGit(worktree, ['symbolic-ref', 'HEAD']) !== REF
+        || await requiredGit(worktree, ['status', '--porcelain', '--', OWNERS]) !== ''
+        || await requiredGit(worktree, ['diff', '--cached', '--name-only']) !== '')
+        throw Error('fleet-data worktree has an unresolved local edit');
+    const refreshCache = async (revision: string, published = false) => {
+        if (await git(worktree, ['merge', '--ff-only', '--quiet', revision]) === null)
+            throw Error(`fleet owner transfer ${published ? 'published but ' : ''}local registry refresh failed`);
+        if (await requiredGit(worktree, ['rev-parse', 'HEAD']) !== revision)
+            throw Error('fleet-data worktree has unpublished commits');
+    };
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+        await requiredGit(root, ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', REF + ':' + TRACKING]);
+        const tip = await requiredGit(root, ['rev-parse', TRACKING]);
+        await refreshCache(tip);
+        const registry = registryFrom(await requiredGit(root, ['show', tip + ':' + OWNERS]));
+        const applied = applyMoves(registry, moves);
+        if (!applied.length) return [];
+        const scratch = mkdtempSync(join(tmpdir(), 'rsbot-owner-index-')), index = join(scratch, 'index');
+        let commit: string;
+        try {
+            const blob = await requiredGit(root, ['hash-object', '-w', '--stdin'], {input: JSON.stringify(registry, null, 1) + '\n'});
+            await requiredGit(root, ['read-tree', tip], {index});
+            await requiredGit(root, ['update-index', '--cacheinfo', '100644,' + blob + ',' + OWNERS], {index});
+            const tree = await requiredGit(root, ['write-tree'], {index});
+            const to = [...new Set(applied.map(m => m.to))].join('+');
+            commit = await requiredGit(root, ['-c', 'user.name=Fleet adoption', '-c', 'user.email=fleet@localhost', 'commit-tree', tree, '-p', tip,
+                '-m', `fleet: ${to} takes ${applied.map(m => `${m.account} (${m.from})`).join(', ')}`]);
+        } finally {
+            if (existsSync(index)) unlinkSync(index);
+            rmdirSync(scratch);
+        }
+        if (await git(root, ['push', 'origin', commit + ':' + REF]) !== null) {
+            await refreshCache(commit, true);
+            return applied;
+        }
+    }
+    throw Error('fleet owner transfer lost the race three times; the next sync tries again');
+}
+
 export interface FleetOwnerClaim {
     account: string;
     side: string;

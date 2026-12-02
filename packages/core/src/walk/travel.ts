@@ -40,7 +40,8 @@ async function answerTravelDialog(
         const d = b.sdk.getDialog();
         if (d?.isOpen && !d.isWaiting) {
             const opt = d.options.find(o => choices.some(c => norm(o.text) === norm(c)));
-            await b.sdk.sendClickDialog(opt ? opt.index : 0);
+            const idx = opt ? opt.index : (d.options[0]?.index ?? 0);
+            await b.sdk.sendClickDialog(idx);
             if (until() || stop()) break;
         }
         await waitTicks(s, 1);
@@ -242,8 +243,40 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
         const npc = travelNpc<any>(st()?.nearbyNpcs ?? [], run, t.from);
         if (!npc) return fail('precondition', `no ${run.npc} in sight`);
         if (run.button) return travelNpcButtonLeg(s, b, t, run, npc, start, stop, st, here, fail);
+        const norm = (x: string) => x.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
         await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
-        await answerTravelDialog(s, b, choices, () => { seeTalk(); return arrived() || (!!run.deck && onDeck()); }, stop, 60);
+        let sawDialog = false;
+        let lastDispatchTick = 0;
+        let dispatches = 1;
+        let prevPos = here();
+        for (let i = 0; i < 60 && !stop(); i++) {
+            seeTalk();
+            if (arrived() || (!!run.deck && onDeck())) break;
+            const d = b.sdk.getDialog();
+            if (d?.isOpen) {
+                sawDialog = true;
+                if (!d.isWaiting) {
+                    const opt = d.options.find(o => choices.some(c => norm(o.text) === norm(c)));
+                    const idx = opt ? opt.index : (d.options[0]?.index ?? 0);
+                    await b.sdk.sendClickDialog(idx);
+                    seeTalk();
+                    if (arrived() || (!!run.deck && onDeck()) || stop()) break;
+                }
+            } else if (!sawDialog && i - lastDispatchTick >= 8 && dispatches < 4) {
+                const curPos = here();
+                const moved = !!curPos && !!prevPos && (curPos.x !== prevPos.x || curPos.z !== prevPos.z);
+                if (!moved) {
+                    const freshNpc = travelNpc<any>(st()?.nearbyNpcs ?? [], run, t.from);
+                    if (freshNpc) {
+                        await b.direct({ type: 'interactNpc', npcIndex: freshNpc.index, optionIndex: run.op, reason: 'SDK' });
+                        lastDispatchTick = i;
+                        dispatches++;
+                    }
+                }
+                prevPos = curPos;
+            }
+            await waitTicks(s, 1);
+        }
         if (run.deck && onDeck()) { const { disembark } = await import('../boat'); const off = await disembark(b, { stop }); if (!off.ok) return fail('timeout', off.detail); }
     } else if (run.how === 'spell') {
         // The plan admitted the spell on the account as it stood when the route was planned; a cast on the way can have
@@ -311,7 +344,7 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             }
         }
         if (!item) return fail('precondition', 'no charged item in the pack');
-        await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
+        await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: run.op ?? 4, reason: 'SDK' });
         await answerTravelDialog(s, b, choices, arrived, stop, 20);
         if (wasWorn && arrived() && !stop()) {
             const rem = pickFrom(st()?.inventory);

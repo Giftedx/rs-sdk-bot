@@ -1,4 +1,4 @@
-import { pickBestAltar, passingAltarPrayOp, type PickedAltar, type PrayerAltar } from './altar-catalog';
+import { pickBestAltarAsync, passingAltarPrayOp, type PickedAltar, type PrayerAltar } from './altar-catalog';
 import { accountForSdk } from './door-policy';
 import { waitUntil } from './ticks';
 import { takeItems, type BankStock } from './trip';
@@ -61,7 +61,7 @@ export async function rechargePrayerNearest(
         ...opts.routeOpts,
         deadline: opts.routeOpts?.deadline ?? performance.now() + 10_000,
     };
-    const picked: PickedAltar | null = pickBestAltar(world, from, acct, {
+    const picked: PickedAltar | null = await pickBestAltarAsync(world, from, acct, {
         altars: opts.altars,
         stock: opts.stock,
         routeOpts,

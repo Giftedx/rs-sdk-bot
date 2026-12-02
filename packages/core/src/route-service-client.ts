@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { stripSensitiveEnv } from './base-env';
 import { leanBunEnv } from './lean-bun-env';
-import { pidAlive } from './proc';
+import { pidAlive, spawnAsyncTimed } from './proc';
 import { cachedReleaseFor, cachedReleaseForAsync, forgetReleaseMemory } from './worker-release';
 
 export { pidAlive };
@@ -69,8 +69,10 @@ export function readCheckoutRevDirect(root: string): string | null {
 // The commit or route-worker compatibility key of this checkout. Never cached permanently so live-update advances
 // do not strand long-lived host processes on stale memos.
 const revMemoByRoot = new Map<string, { rev: string; at: number }>();
+const revInFlightByRoot = new Map<string, Promise<string>>();
 export function clearCheckoutRevMemo(): void {
     revMemoByRoot.clear();
+    revInFlightByRoot.clear();
     forgetReleaseMemory();
 }
 export function checkoutRev(root = repoRoot): string {
@@ -89,6 +91,30 @@ export function checkoutRev(root = repoRoot): string {
     return rev;
 }
 
+export async function checkoutRevAsync(root = repoRoot): Promise<string> {
+    const key = resolve(root);
+    const now = Date.now();
+    const cached = revMemoByRoot.get(key);
+    if (cached !== undefined && now - cached.at < REV_MEMO_TTL_MS) return cached.rev;
+    const direct = readCheckoutRevDirect(root);
+    if (direct !== null) {
+        revMemoByRoot.set(key, { rev: direct, at: now });
+        return direct;
+    }
+    const pending = revInFlightByRoot.get(key);
+    if (pending) return pending;
+    const task = (async () => {
+        const r = await spawnAsyncTimed(['git', '-C', key, 'rev-parse', 'HEAD'], 3_000);
+        const rev = r.exitCode === 0 ? r.stdout.trim() : '';
+        revMemoByRoot.set(key, { rev, at: Date.now() });
+        return rev;
+    })().finally(() => {
+        if (revInFlightByRoot.get(key) === task) revInFlightByRoot.delete(key);
+    });
+    revInFlightByRoot.set(key, task);
+    return task;
+}
+
 export function routeServiceRev(root = repoRoot, opts: { ttlMs?: number; refresh?: boolean } = {}): string {
     const resolved = resolve(root);
     if (opts.refresh) forgetReleaseMemory();
@@ -103,11 +129,11 @@ export function routeServiceRev(root = repoRoot, opts: { ttlMs?: number; refresh
 export async function routeServiceRevAsync(root = repoRoot, opts: { ttlMs?: number; refresh?: boolean } = {}): Promise<string> {
     const resolved = resolve(root);
     if (opts.refresh) forgetReleaseMemory();
-    if (!existsSync(join(resolved, ROUTE_WORKER_ENTRY))) return checkoutRev(root);
+    if (!existsSync(join(resolved, ROUTE_WORKER_ENTRY))) return checkoutRevAsync(root);
     try {
         return await cachedReleaseForAsync([ROUTE_WORKER_ENTRY], resolved, { ttlMs: opts.ttlMs ?? REV_MEMO_TTL_MS });
     } catch {
-        return checkoutRev(root);
+        return checkoutRevAsync(root);
     }
 }
 

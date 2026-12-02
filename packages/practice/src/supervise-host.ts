@@ -23,7 +23,7 @@ import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
 import { hostPoolBunEnv, poolSoftRssBytes } from '../../core/src/lean-bun-env';
 import { recordLoopPhase } from '../../core/src/loop-watchdog';
 import { parseStep } from '../../core/src/chain-step';
-import { writeAtomicFile } from '../../core/src/atomic-file';
+import { writeAtomicFile, writeAtomicFileAsync } from '../../core/src/atomic-file';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -350,7 +350,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
         maxBots: args.maxBots,
         maxLaunches: args.maxLaunches,
     };
-    writeAtomicFile(metaFile, JSON.stringify(meta));
+    await writeAtomicFileAsync(metaFile, JSON.stringify(meta));
     log(`HOST-POOL start id=${args.poolId} pid=${process.pid} maxBots=${args.maxBots} maxLaunches=${args.maxLaunches}`);
 
     const active = new Map<string, { bot: string; cancel: AbortController; task: Promise<void> }>();
@@ -418,6 +418,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                                 writeLog(line);
                                 return { stdout: line, exitCode: 1 };
                             }
+                            recordLoopPhase(`pool:boot:${cmd.bot}`);
                         }
                         const keepOut = lineKeeper(l =>
                             l.startsWith('RESULT') ? 'RESULT'
