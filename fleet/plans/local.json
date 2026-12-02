@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796254976907,
+ "at": 1796255048204,
  "jobs": [
   {
    "account": "Balls",
@@ -165,7 +165,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "104"
+    "BATCH_UNITS": "100"
    },
    "enabled": true,
    "repeat": false,
@@ -188,7 +188,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "104"
+    "BATCH_UNITS": "100"
    },
    "enabled": true,
    "repeat": false,
@@ -196,6 +196,25 @@
    "role": "army",
    "resources": [
     "seers-magic-trees"
+   ]
+  },
+  {
+   "account": "mmtha0205",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:1623",
+    "BATCH_UNITS": "20",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1623",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
    ]
   },
   {
@@ -325,7 +344,7 @@
    ]
   },
   {
-   "account": "sausagefest",
+   "account": "moneyshot",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
@@ -341,33 +360,20 @@
    "role": "army"
   },
   {
-   "account": "moneyshot",
-   "script": "scripts/generated/waterfall.ts",
-   "args": [],
-   "env": {},
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-fighter.ts",
+   "account": "sausagefest",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "giant"
+    "foraging",
+    "feathers"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:225",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:225",
-   "role": "army",
-   "resources": [
-    "hill-giants"
-   ]
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
   }
  ],
  "army": [
