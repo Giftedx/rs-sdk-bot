@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796229879786-1",
  "account": "nockitoff",
  "partner": "quickhandjob",
@@ -10,8 +10,22 @@
  "item": "Uncut sapphire",
  "requested": 1,
  "claim": "9337c67d-7f04-4dc6-9144-b6b15f04b857",
- "count": 0,
- "ok": false,
- "at": 1796230036234,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796230109635,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796230064424
+ },
+ "logout": {
+  "attemptId": "1796230036243-0000010716-0000000001",
+  "at": 1796230109627,
+  "sha256": "e30315a590e010640a523a2bc7f63e0848462b55f69e8430bb31b209f8e177cd"
+ },
+ "screen": true
 }
