@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796245925284-1",
  "account": "sausagefest",
  "partner": "masterbaiter",
@@ -12,23 +12,53 @@
  "claim": "cd8f81f9-6c5d-4546-a98b-19e710d1b573",
  "count": 0,
  "ok": false,
- "at": 1796245955258,
- "detail": "trade claimed",
+ "at": 1796246036923,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
  "lines": [
   {
    "item": "Tin ore",
    "requested": 8,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 10,
+    "after": 10
+   }
   },
   {
    "item": "Law rune",
    "requested": 6,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 6,
+    "after": 6
+   },
+   "bank": {
+    "count": 6,
+    "at": 1796245963368
+   }
   },
   {
    "item": "Air rune",
    "requested": 602,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 602,
+    "after": 602
+   },
+   "bank": {
+    "count": 602,
+    "at": 1796245964559
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 12,
+  "after": 12
+ },
+ "logout": {
+  "attemptId": "1796245955266-0000026224-0000000001",
+  "at": 1796246036915,
+  "sha256": "e03343f6408b9addaff69ce4d12615265f495c4ebe8cc68d324e7d9e36c12506"
+ },
+ "screen": true
 }

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796245925284-1",
  "account": "masterbaiter",
  "partner": "sausagefest",
@@ -12,23 +12,45 @@
  "claim": "1d718444-80cb-4dfd-bab7-f873ae6aec5a",
  "count": 0,
  "ok": false,
- "at": 1796245969949,
- "detail": "trade claimed",
+ "at": 1796246036956,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
  "lines": [
   {
    "item": "Tin ore",
    "requested": 8,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   },
   {
    "item": "Law rune",
    "requested": 6,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   },
   {
    "item": "Air rune",
    "requested": 602,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796245969957-0000005712-0000000001",
+  "at": 1796246036947,
+  "sha256": "292006b8829990ed45efb87dc7f1cdaa210d479b1d01bac6a6a02564c29665fc"
+ },
+ "screen": true
 }
