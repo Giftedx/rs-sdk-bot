@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796245773149-2",
+ "account": "ballbag",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 6,
+ "claim": "7777c280-2e6f-4f03-aae6-8007bdc80ee7",
+ "count": 0,
+ "ok": false,
+ "at": 1796245808105,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796245773149-1",
+ "account": "dipstick",
+ "partner": "mineyourbiz",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "1f21a328-e4e7-47af-8d4d-8ac58f2718a7",
+ "count": 0,
+ "ok": false,
+ "at": 1796245822777,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796245795158-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballspinner",
+  "to": "shaftmaker",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "start": 1796245795158,
+  "end": 1796246695158,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

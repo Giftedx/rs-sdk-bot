@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796245589052-1",
  "account": "ballspinner",
  "partner": "masterbaiter",
@@ -10,8 +10,22 @@
  "item": "Rune platelegs",
  "requested": 1,
  "claim": "8e79daff-0e82-4c5f-a04d-330030d67b93",
- "count": 0,
- "ok": false,
- "at": 1796245729576,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796245766938,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796245751775
+ },
+ "logout": {
+  "attemptId": "1796245729584-0000008884-0000000001",
+  "at": 1796245766927,
+  "sha256": "b32d2c83d20d3289b6f57551153406880ebf4de44b052c14730c3ac5930f5eda"
+ },
+ "screen": true
 }
