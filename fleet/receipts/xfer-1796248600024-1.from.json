@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796248600024-1",
+ "account": "woodenstaff",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Logs",
+ "requested": 5,
+ "claim": "0e586035-b6a3-469b-a6f1-b40ce57fd6d7",
+ "count": 0,
+ "ok": false,
+ "at": 1796248627706,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Copper ore",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Feather",
+   "requested": 1500,
+   "count": 0
+  },
+  {
+   "item": "Knife",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}

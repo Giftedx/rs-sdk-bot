@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796248484188-1",
  "account": "sausagefest",
  "partner": "pocketpython",
@@ -10,15 +10,37 @@
  "item": "Arrow shaft",
  "requested": 855,
  "claim": "8cb899d9-de69-4b35-a960-53dcc3927387",
- "count": 0,
- "ok": false,
- "at": 1796248545040,
- "detail": "trade claimed",
+ "count": 855,
+ "ok": true,
+ "at": 1796248609623,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Feather",
    "requested": 855,
-   "count": 0
+   "count": 855,
+   "inventory": {
+    "before": 0,
+    "after": 855
+   },
+   "bank": {
+    "count": 855,
+    "at": 1796248608519
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 855
+ },
+ "bank": {
+  "count": 855,
+  "at": 1796248607663
+ },
+ "logout": {
+  "attemptId": "1796248545048-0000005328-0000000001",
+  "at": 1796248609608,
+  "sha256": "4f3ac89a953bb82dc8abb3cb91c8a1c9533bb1a2bfd1c98184c7cd5750d96cf3"
+ },
+ "screen": true
 }

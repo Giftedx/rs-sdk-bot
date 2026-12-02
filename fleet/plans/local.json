@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796248578802,
+ "at": 1796248695626,
  "jobs": [
   {
    "account": "Balls",
@@ -56,24 +56,74 @@
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magicshop",
+    "runeshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "557",
-    "ITEMS": "Earth rune",
-    "MAX_ITEMS": "915",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "968",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:557",
-    "BATCH_UNITS": "915"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "968"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:557",
+   "goal": "campaign:haggis:item:556",
+   "role": "army"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magic_guild",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "55",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "3",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "55"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:560",
+   "role": "army"
+  },
+  {
+   "account": "yewfirst",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "41",
+    "ITEMS": "Steel arrowtips",
+    "MAX_ITEMS": "37",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:41",
+    "BATCH_UNITS": "37"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:41",
    "role": "army"
   },
   {
@@ -93,7 +143,7 @@
    "role": "army"
   },
   {
-   "account": "pocketpool",
+   "account": "knightstick",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
@@ -107,6 +157,32 @@
    "repeat": false,
    "goal": "goal:quest_board:barcrawl",
    "role": "army"
+  },
+  {
+   "account": "pocketpool",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "sporranbulge",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
   },
   {
    "account": "mmsmk1232",
@@ -149,11 +225,13 @@
   },
   {
    "account": "swordswallow",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts METHOD=karambwanji BANKED=1 CAP=3000 TRAIN_SKILL=Fishing TARGET_LEVEL=35 -- fishing staged",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -161,7 +239,7 @@
    "role": "army"
   },
   {
-   "account": "sporranbulge",
+   "account": "sausagefest",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-quester.ts -- sweep runemysteries",
@@ -174,7 +252,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "helper"
+   "role": "army"
   },
   {
    "account": "shaftsinker",
@@ -265,7 +343,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "439",
+    "BATCH_UNITS": "443",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -294,7 +372,6 @@
   "bowbeforeme",
   "fatstack",
   "fingerblastr",
-  "fingersmith",
   "hocuspokeus",
   "irnbru",
   "knightrider",
@@ -305,9 +382,7 @@
   "pickpockdick",
   "pocketpython",
   "pocketrocket",
-  "quickhandjob",
-  "sausagefest",
-  "yewfirst"
+  "quickhandjob"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
