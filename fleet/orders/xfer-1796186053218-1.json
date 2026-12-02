@@ -1,0 +1,41 @@
+{
+  "id": "xfer-1796186053218-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "billionaire",
+  "to": "quickhandjob",
+  "item": "Herb",
+  "count": 12,
+  "itemId": 207,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 30,
+      "itemId": 563
+    },
+    {
+      "item": "Mind rune",
+      "count": 14,
+      "itemId": 558
+    },
+    {
+      "item": "Air rune",
+      "count": 663,
+      "itemId": 556
+    }
+  ],
+  "start": 1796186053218,
+  "end": 1796186953218,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

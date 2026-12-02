@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796185870758-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "Mightyrod",
+  "to": "bigchopper",
+  "item": "Amulet of power",
+  "count": 1,
+  "itemId": 1731,
+  "extra": [
+    {
+      "item": "Superantipoison(4)",
+      "count": 1,
+      "itemId": 2448
+    }
+  ],
+  "start": 1796185870758,
+  "end": 1796186770758,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
