@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796237063187-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "swordswallow",
+  "item": "Adamant pickaxe",
+  "count": 1,
+  "itemId": 1271,
+  "start": 1796237063187,
+  "end": 1796237963187,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

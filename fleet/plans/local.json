@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796237049158,
+ "at": 1796237120098,
  "jobs": [
   {
    "account": "Balls",
@@ -62,14 +62,14 @@
    "env": {
     "ITEM_ID": "556",
     "ITEMS": "Air rune",
-    "MAX_ITEMS": "668",
+    "MAX_ITEMS": "669",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "668"
+    "BATCH_UNITS": "669"
    },
    "enabled": true,
    "repeat": false,
@@ -85,7 +85,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "394",
+    "BATCH_UNITS": "410",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -96,47 +96,6 @@
    "resources": [
     "catherby-sharks"
    ]
-  },
-  {
-   "account": "fingersmith",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magicshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
-    "MAX_ITEMS": "196",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "196"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:556",
-   "role": "army"
-  },
-  {
-   "account": "pocketpython",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:pocketpython:druid",
-   "role": "army"
   },
   {
    "account": "shaftmaker",
@@ -157,7 +116,7 @@
    "account": "mightyrod",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=4 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=21 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -172,7 +131,7 @@
    "account": "pocketrocket",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=18 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=8 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -187,7 +146,7 @@
    "account": "fingerblastr",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=19 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -196,6 +155,47 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:379",
+   "role": "army"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magicshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "200",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "200"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:556",
+   "role": "army"
+  },
+  {
+   "account": "pocketpython",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:pocketpython:druid",
    "role": "army"
   },
   {
@@ -327,6 +327,21 @@
    "role": "army"
   },
   {
+   "account": "fatstack",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
    "account": "nockitoff",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
@@ -389,11 +404,13 @@
   },
   {
    "account": "yewgotwood",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -500,22 +517,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
-   "role": "army"
-  },
-  {
-   "account": "fatstack",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=1 PRODUCT_TARGET=1 BANK_PACK=1 -- wizard",
-    "scripts/aio-skiller.ts CAP=10820 TARGET_COUNT=1082 PRODUCT_TARGET=1082 -- mining essence",
-    "scripts/aio-skiller.ts RUNE_ALTAR=water DEMAND_ID=mission:mission:pk-squad:item:555 BATCH_UNITS=1082 ESSENCE_TARGET=1082 -- runecraft bank-craft"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
    "role": "army"
   }
  ],

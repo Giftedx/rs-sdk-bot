@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796237063187-1",
+ "account": "swordswallow",
+ "partner": "ballbag",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Adamant pickaxe",
+ "requested": 1,
+ "claim": "6c6d9cd9-0a7f-4aa3-8de5-56fdaa2ed6d4",
+ "count": 1,
+ "ok": true,
+ "at": 1796237118086,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796237117307
+ },
+ "logout": {
+  "attemptId": "1796237107259-0000001676-0000000001",
+  "at": 1796237118074,
+  "sha256": "b5031f716e1f9e49c563132968f1ea44da15963fcf21f99cc9ebe111b0494db0"
+ },
+ "screen": true
+}
