@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249481415-2",
+ "account": "rearentry",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Mithril pickaxe",
+ "requested": 1,
+ "claim": "69c55c30-adce-4ea7-b658-3342757456fd",
+ "count": 1,
+ "ok": true,
+ "at": 1796249555957,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796249510007
+ },
+ "logout": {
+  "attemptId": "1796249500788-0000003428-0000000001",
+  "at": 1796249555944,
+  "sha256": "d380de0fc34a154d249dfe1d3fd06071c5de00387572007887601a2ec7ec7d8b"
+ },
+ "screen": true
+}

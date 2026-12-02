@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249192227-1",
+ "account": "hocuspokeus",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Flax",
+ "requested": 57,
+ "claim": "9635d2c5-1839-4921-8f74-e0cf10ea5bfc",
+ "count": 0,
+ "ok": false,
+ "at": 1796249478678,
+ "detail": "trade claimed"
+}

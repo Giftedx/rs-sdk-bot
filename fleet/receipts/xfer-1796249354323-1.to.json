@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249354323-1",
+ "account": "woodenstaff",
+ "partner": "swordswallow",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 6,
+ "claim": "12e67717-eef7-4b9f-98d0-3381b902feb0",
+ "count": 6,
+ "ok": true,
+ "at": 1796249470760,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 6
+ },
+ "bank": {
+  "count": 6,
+  "at": 1796249470031
+ },
+ "logout": {
+  "attemptId": "1796249460209-0000012796-0000000001",
+  "at": 1796249470749,
+  "sha256": "61b171ad96a4264610750e22ee103ec747a0f7e9d20ed1bf4a8cc5a01e4dda64"
+ },
+ "screen": true
+}

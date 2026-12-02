@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796249481415-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "rearentry",
+  "to": "spitroaster",
+  "item": "Mithril pickaxe",
+  "count": 1,
+  "itemId": 1273,
+  "start": 1796249481415,
+  "end": 1796250381415,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
