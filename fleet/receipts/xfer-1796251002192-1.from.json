@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796251002192-1",
+ "account": "swordswallow",
+ "partner": "fingersmith",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Adamant pickaxe",
+ "requested": 1,
+ "claim": "8fa4161b-38d9-4735-806a-fd8420a7632f",
+ "count": 0,
+ "ok": false,
+ "at": 1796251071171,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796251064731
+ },
+ "logout": {
+  "attemptId": "1796251055621-0000025628-0000000001",
+  "at": 1796251071099,
+  "sha256": "9e4ddf160972a552e517c5c127f5ee151a066beef0120519a5ea360c1f998875"
+ },
+ "screen": false
+}
