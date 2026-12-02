@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192087562-1",
  "account": "meatntwoveg",
  "partner": "fatstack",
@@ -12,6 +12,12 @@
  "claim": "4b124cf0-bddb-4681-954f-c384c9a48b0d",
  "count": 0,
  "ok": false,
- "at": 1796192458985,
- "detail": "trade claimed"
+ "at": 1796192518326,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "logout": {
+  "attemptId": "1796192458995-0000003588-0000000001",
+  "at": 1796192518305,
+  "sha256": "938794a77a7bf8a964e7f6e0f987d28becf4a4843835016a923b62b7e0d906f7"
+ },
+ "screen": false
 }
