@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796228575075-1",
+ "account": "mineyourbiz",
+ "partner": "ballspinner",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "5a3bf525-e1c4-44be-97d2-f87e272f33cb",
+ "count": 60,
+ "ok": true,
+ "at": 1796228638833,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796228638079
+ },
+ "logout": {
+  "attemptId": "1796228630523-0000005136-0000000001",
+  "at": 1796228638825,
+  "sha256": "e0ae2151bcbf94a421c74eca01d1272864fe4e80115921113e673e55e7432e8e"
+ },
+ "screen": true
+}
