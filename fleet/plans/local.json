@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796227287461,
+ "at": 1796227300720,
  "jobs": [
   {
    "account": "Balls",
@@ -71,7 +71,7 @@
    "account": "fishandchips",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=19 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=16 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -372,8 +372,8 @@
    "account": "ballspinner",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=22 PRODUCT_TARGET=23 BANK_PACK=1 -- druid",
-    "scripts/aio-skiller.ts MAX_MAKE=23 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:257 BATCH_UNITS=23 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:ranarr_weed"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=28 PRODUCT_TARGET=29 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=29 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:257 BATCH_UNITS=29 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:ranarr_weed"
    ],
    "env": {
     "ROUNDS": "1"
