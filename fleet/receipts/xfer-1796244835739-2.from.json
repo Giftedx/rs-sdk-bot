@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244835739-2",
  "account": "knightstick",
  "partner": "mightyrod",
@@ -10,8 +10,22 @@
  "item": "Coins",
  "requested": 60,
  "claim": "e0301f53-ef5c-44d4-bf89-da93de753623",
- "count": 0,
- "ok": false,
- "at": 1796244913817,
- "detail": "trade claimed"
+ "count": 60,
+ "ok": true,
+ "at": 1796245100151,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 60,
+  "after": 0
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796245078595
+ },
+ "logout": {
+  "attemptId": "1796244913827-0000015028-0000000001",
+  "at": 1796245100140,
+  "sha256": "a03b6dac6ce4c11e82de89f97db91e06e09d8e5493c01de607931be775cc2187"
+ },
+ "screen": true
 }
