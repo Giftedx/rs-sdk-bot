@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796231539405-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "abracadickra",
+  "to": "mightyrod",
+  "item": "Sapphire ring",
+  "count": 1,
+  "itemId": 1637,
+  "start": 1796231539405,
+  "end": 1796232439405,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
