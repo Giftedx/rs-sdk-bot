@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796230462110-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "yewgotwood",
+  "to": "shaftmaker",
+  "item": "Feather",
+  "count": 555,
+  "itemId": 314,
+  "start": 1796230462110,
+  "end": 1796231362110,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
