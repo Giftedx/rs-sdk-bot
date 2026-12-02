@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796218690536-2",
+ "account": "sporranbulge",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 13,
+ "claim": "24fb9de4-c09a-4f5e-97b7-67278aa3b6fb",
+ "count": 0,
+ "ok": false,
+ "at": 1796218775796,
+ "detail": "trade claimed"
+}
