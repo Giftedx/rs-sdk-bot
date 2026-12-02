@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796192127774,
+ "at": 1796192194881,
  "jobs": [
   {
    "account": "Balls",
@@ -52,6 +52,21 @@
    "role": "pvp"
   },
   {
+   "account": "wandwaver",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ORDER_KEY=brain-440-12-o0-p97 ITEM_ID=440 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=97 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=12 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=12 STALL_TICKS=280 -- smithing smelt 1500 iron"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2351",
+   "role": "army"
+  },
+  {
    "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -64,7 +79,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "45"
+    "BATCH_UNITS": "77"
    },
    "enabled": true,
    "repeat": false,
@@ -87,7 +102,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "45"
+    "BATCH_UNITS": "77"
    },
    "enabled": true,
    "repeat": false,
@@ -110,7 +125,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "45"
+    "BATCH_UNITS": "77"
    },
    "enabled": true,
    "repeat": false,
@@ -124,8 +139,8 @@
    "account": "shaftmaker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1490 TARGET_COUNT=149 PRODUCT_TARGET=167 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=167 MAX_MAKE=167 CAP=1736 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1360 TARGET_COUNT=136 PRODUCT_TARGET=161 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=161 MAX_MAKE=161 CAP=1688 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -134,31 +149,6 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:385",
    "role": "auto"
-  },
-  {
-   "account": "wandwaver",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "ranging_guild_bowshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "3",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "3"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "army"
   },
   {
    "account": "pocketrocket",
@@ -363,38 +353,55 @@
    "role": "army"
   },
   {
-   "account": "backdoorman",
-   "script": "scripts/aio-skiller.ts",
+   "account": "quickhandjob",
+   "script": "scripts/chain.ts",
    "args": [
-    "thieving",
-    "knights-stable"
+    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=67 TARGET_COUNT=50 CAP=1000 STALL_TICKS=200 -- herblore potions",
+    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:2481 BATCH_UNITS=1 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:lantadyme"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1260"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
+   "goal": "goal:supply_chain:2481",
+   "role": "army"
+  },
+  {
+   "account": "unsheathed",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "giant"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:225",
+    "BATCH_UNITS": "20",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:225",
+   "role": "army",
    "resources": [
-    "ardougne-knights"
+    "hill-giants"
    ]
   },
   {
-   "account": "tacklebox",
+   "account": "shaftsinker",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "chicken"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "TRAIN_SKILL": "Strength",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:shaftsinker",
+    "BATCH_UNITS": "250"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
+   "goal": "goal:pk_army:shaftsinker",
+   "role": "auto",
    "resources": [
     "chickens"
    ]
@@ -425,7 +432,6 @@
   "oreelse",
   "pickpockdick",
   "pocketpool",
-  "quickhandjob",
   "sporrandip",
   "woodpecker"
  ],
