@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796245709140,
+ "at": 1796245758460,
  "jobs": [
   {
    "account": "Balls",
@@ -60,20 +60,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "555",
-    "ITEMS": "Water rune",
+    "ITEM_ID": "557",
+    "ITEMS": "Earth rune",
     "MAX_ITEMS": "449",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:555",
+    "DEMAND_ID": "mission:mission:pk-squad:item:557",
     "BATCH_UNITS": "449"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
+   "goal": "mission:mission:pk-squad:item:557",
    "role": "army"
   },
   {
@@ -97,20 +97,20 @@
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "jiminua",
+    "shantayshop",
     "3000"
    ],
    "env": {
     "ITEM_ID": "2349",
     "ITEMS": "Bronze bar",
-    "MAX_ITEMS": "15",
+    "MAX_ITEMS": "9",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "3",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:2349",
-    "BATCH_UNITS": "15"
+    "BATCH_UNITS": "9"
    },
    "enabled": true,
    "repeat": false,
@@ -304,13 +304,11 @@
   },
   {
    "account": "yewfirst",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
-   ],
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,

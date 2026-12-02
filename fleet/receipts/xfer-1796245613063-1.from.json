@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796245613063-1",
  "account": "ballbag",
  "partner": "dipstick",
@@ -12,13 +12,27 @@
  "claim": "6166633a-32e0-433d-8661-672b176ebdd9",
  "count": 0,
  "ok": false,
- "at": 1796245643391,
- "detail": "trade claimed",
+ "at": 1796245754534,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Tin ore",
    "requested": 13,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 13,
+    "at": 1796245653826
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 13,
+  "at": 1796245652973
+ },
+ "logout": {
+  "attemptId": "1796245643399-0000026836-0000000001",
+  "at": 1796245754525,
+  "sha256": "087796e36157213e8ca706763a02ddd45756251bdd67cd296ef364c1ff12514c"
+ },
+ "screen": false
 }
