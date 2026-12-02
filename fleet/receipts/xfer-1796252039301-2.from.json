@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252039301-2",
+ "account": "mineyourbiz",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 105,
+ "claim": "318e860a-fd88-43ca-abe4-554bbbf8aa1c",
+ "count": 105,
+ "ok": true,
+ "at": 1796252202362,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 105,
+  "after": 0
+ },
+ "bank": {
+  "count": 105,
+  "at": 1796252181886
+ },
+ "logout": {
+  "attemptId": "1796252175763-0000023044-0000000001",
+  "at": 1796252202236,
+  "sha256": "44a809eec572e07197e50c12d7fff9f1c5ef1e2e5f62943d03281e6f0fed5ce7"
+ },
+ "screen": true
+}
