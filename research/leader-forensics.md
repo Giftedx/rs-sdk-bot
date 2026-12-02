@@ -17,7 +17,7 @@ Sources (all read-only, no login):
   the repository has no license (`research/rival-rune-fast.md`). Our mapping: `packages/planner/src/cairn-route.json`,
   priced by `bun packages/planner/src/cairn-cli.ts`.
 - Our model: `bun packages/planner/src/haggis-cli.ts research/hiscores-2026-10-31.json`, table "Each board alone,
-  done first (scenario c)". These are ESTIMATE figures, not measurements.
+  done first (scenario a, all tricks allowed)". These are ESTIMATE figures, not measurements.
 
 Code cites: `engine/` = `vendor/rs-sdk/server/engine/src`; content paths start at
 `vendor/rs-sdk/server/content/scripts` unless they start with `maps/` or `pack/`. The live server runs newer code

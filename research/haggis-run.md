@@ -113,7 +113,7 @@ thieving spot), so stun relog saves ticks. Pyre logs are OUT (content bug).
 
 ### Each board alone (a fresh account that trains only this board first)
 
-This is the specialist view (scenario c, travel on). It shows which leaders our methods can beat at all.
+This is the specialist view (all server mechanics, travel on; the CLI prints it as scenario a). It shows which leaders our methods can beat at all.
 
 | Board | Deadline | Finish floor | Slack floor | Finish realistic | Slack realistic |
 |---|---|---|---|---|---|
