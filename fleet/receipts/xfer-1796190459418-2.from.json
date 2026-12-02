@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796190459418-2",
+ "account": "meatntwoveg",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "2fad09b4-ff6c-4074-a7a0-cff2846eba7d",
+ "count": 10,
+ "ok": true,
+ "at": 1796190650327,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796190620472
+ },
+ "logout": {
+  "attemptId": "1796190614043-0000015032-0000000001",
+  "at": 1796190650070,
+  "sha256": "a8bc773d1df329f745d785b998276c4b5dd2583d8562d3a4eaa37cd3b1b71f23"
+ },
+ "screen": true
+}

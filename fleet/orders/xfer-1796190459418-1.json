@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796190459418-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "Mightyrod",
+  "item": "Rune arrowtips",
+  "count": 40,
+  "itemId": 44,
+  "start": 1796190459418,
+  "end": 1796191359418,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

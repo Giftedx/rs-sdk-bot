@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796189993633-1",
  "account": "Mightyrod",
  "partner": "masterbaiter",
@@ -10,20 +10,50 @@
  "item": "Rune platelegs",
  "requested": 1,
  "claim": "90a46d7c-37d9-4f93-ace4-ee165bc29c65",
- "count": 0,
- "ok": false,
- "at": 1796190428566,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796190449633,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Law rune",
    "requested": 19,
-   "count": 0
+   "count": 19,
+   "inventory": {
+    "before": 19,
+    "after": 0
+   },
+   "bank": {
+    "count": 19,
+    "at": 1796190439737
+   }
   },
   {
    "item": "Air rune",
    "requested": 952,
-   "count": 0
+   "count": 952,
+   "inventory": {
+    "before": 952,
+    "after": 0
+   },
+   "bank": {
+    "count": 952,
+    "at": 1796190440472
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796190438873
+ },
+ "logout": {
+  "attemptId": "1796190428575-0000018604-0000000001",
+  "at": 1796190449624,
+  "sha256": "3bc9bcd51bd39034747e16f54c3827b188c10e3ac828572735c5a81a373a68d2"
+ },
+ "screen": true
 }
