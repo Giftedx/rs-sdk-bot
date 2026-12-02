@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796190459418-1",
+ "account": "masterbaiter",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 40,
+ "claim": "31948082-768c-4923-bbe5-a804019a81d6",
+ "count": 40,
+ "ok": true,
+ "at": 1796190735223,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 40,
+  "after": 0
+ },
+ "bank": {
+  "count": 40,
+  "at": 1796190727257
+ },
+ "logout": {
+  "attemptId": "1796190720039-0000025924-0000000001",
+  "at": 1796190735214,
+  "sha256": "24a4854c876b5d3b134f6bea04f7c9a7d6b1eed3f2890f409812273949d274cb"
+ },
+ "screen": true
+}
