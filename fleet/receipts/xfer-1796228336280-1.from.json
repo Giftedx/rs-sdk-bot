@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796228336280-1",
+ "account": "ballspinner",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "1d3fbc07-1ed7-461b-acca-a8cded12b1d8",
+ "count": 0,
+ "ok": false,
+ "at": 1796228422566,
+ "detail": "trade claimed"
+}
