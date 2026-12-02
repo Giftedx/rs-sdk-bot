@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796247615324-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "wandwaver",
+  "to": "shaftmaker",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "start": 1796247615324,
+  "end": 1796248515324,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

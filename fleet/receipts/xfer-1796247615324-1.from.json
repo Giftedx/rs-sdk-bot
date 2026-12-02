@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796247615324-1",
+ "account": "wandwaver",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "cab93fdf-da9f-4cc2-9699-06f1559fe182",
+ "count": 10,
+ "ok": true,
+ "at": 1796247705656,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796247689705
+ },
+ "logout": {
+  "attemptId": "1796247665009-0000008684-0000000001",
+  "at": 1796247705648,
+  "sha256": "b129ab855788aded8bce93c811651e40847c32e20e613e022dc78c6b085f8414"
+ },
+ "screen": true
+}

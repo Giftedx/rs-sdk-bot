@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796247635334-1",
+ "account": "knightstick",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 101,
+ "claim": "9bde6412-6c47-4b3a-b5db-73e0c0d07369",
+ "count": 0,
+ "ok": false,
+ "at": 1796247660553,
+ "detail": "trade claimed"
+}
