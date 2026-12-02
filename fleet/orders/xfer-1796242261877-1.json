@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796242261877-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketrocket",
+  "to": "woodenstaff",
+  "item": "Amulet of strength",
+  "count": 1,
+  "itemId": 1725,
+  "start": 1796242261877,
+  "end": 1796243161877,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
