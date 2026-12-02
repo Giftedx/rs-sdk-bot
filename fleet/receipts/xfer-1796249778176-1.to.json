@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249778176-1",
+ "account": "hocuspokeus",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 1,
+ "claim": "756ddbb0-27df-4ec6-8960-b6a92db98c0d",
+ "count": 0,
+ "ok": false,
+ "at": 1796249937762,
+ "detail": "trade claimed"
+}

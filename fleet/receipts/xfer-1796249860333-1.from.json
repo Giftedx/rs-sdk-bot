@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249860333-1",
+ "account": "swordswallow",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "f52052b3-75e7-45dd-a9c8-604a28c179a5",
+ "count": 2,
+ "ok": true,
+ "at": 1796249937168,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796249921986
+ },
+ "logout": {
+  "attemptId": "1796249915254-0000024496-0000000001",
+  "at": 1796249937154,
+  "sha256": "948a34efa3a8c819db55aecec32297d3653614dd061f96d0bfda76e42c9e99ae"
+ },
+ "screen": true
+}

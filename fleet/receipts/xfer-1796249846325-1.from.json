@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249846325-1",
+ "account": "spitroaster",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 375,
+ "claim": "ae6283b2-659a-44ab-9958-7b789bbf7833",
+ "count": 0,
+ "ok": false,
+ "at": 1796249924001,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 375,
+   "count": 0
+  }
+ ]
+}
