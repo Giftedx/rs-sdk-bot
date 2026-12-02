@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796214945477-1",
+ "account": "woodpecker",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 48,
+ "claim": "33ed8b41-618f-45b1-b0f8-a8748465c1fb",
+ "count": 0,
+ "ok": false,
+ "at": 1796215205416,
+ "detail": "trade claimed"
+}
