@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796250050161-2",
+ "account": "deeppockets",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coal",
+ "requested": 49,
+ "claim": "0172e2ac-811f-411e-8e01-5d5a3f1efce6",
+ "count": 0,
+ "ok": false,
+ "at": 1796250300844,
+ "detail": "trade claimed"
+}

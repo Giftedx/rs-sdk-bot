@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796250253079-1",
+ "account": "oreelse",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "c7e6013b-8c44-43cd-a805-12abf0b55bd7",
+ "count": 0,
+ "ok": false,
+ "at": 1796250326802,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796250307843-0000028656-0000000001",
+  "at": 1796250326762,
+  "sha256": "9d142dd85a8dd450d740ac38eaad11429a0a5c27720f2dc9b44041cbc632f5be"
+ },
+ "screen": false
+}
