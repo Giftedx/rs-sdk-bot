@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796254279665-1",
+ "account": "quickhandjob",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 49,
+ "claim": "84a4b779-2682-4ddb-a4d1-88f1880626cc",
+ "count": 0,
+ "ok": false,
+ "at": 1796254344167,
+ "detail": "Error: route to 3183, 3440: timeout route-service timeout (25093 ms)",
+ "logout": {
+  "attemptId": "1796254315196-0000028552-0000000001",
+  "at": 1796254344154,
+  "sha256": "c1c3510022c95dce2da880173808d573f9d2ec6e5e4a46ad8106881c0d27b939"
+ },
+ "screen": false
+}
