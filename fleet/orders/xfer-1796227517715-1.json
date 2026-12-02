@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796227517715-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "tossthecaber",
+  "to": "pocketrocket",
+  "item": "Herb",
+  "count": 9,
+  "itemId": 207,
+  "start": 1796227517715,
+  "end": 1796228417715,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

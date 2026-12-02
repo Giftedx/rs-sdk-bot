@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796227810572-1",
+ "role": "from",
+ "account": "wandwaver",
+ "partner": "masterbaiter",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796227821273,
+ "detail": "Error: live admission paused by stop file"
+}

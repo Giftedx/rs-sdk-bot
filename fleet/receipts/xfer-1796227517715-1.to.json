@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796227517715-1",
+ "account": "pocketrocket",
+ "partner": "tossthecaber",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 9,
+ "claim": "bd8781f9-1e1e-411f-8c86-4fd1c16c3898",
+ "count": 9,
+ "ok": true,
+ "at": 1796227575974,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 9
+ },
+ "bank": {
+  "count": 9,
+  "at": 1796227570923
+ },
+ "logout": {
+  "attemptId": "1796227559511-0000004356-0000000001",
+  "at": 1796227572061,
+  "sha256": "acffa8a0f6952c7ebd8d28d72e582d3fcab86ee787194df0d6b38198e0198ea4"
+ },
+ "screen": true
+}
