@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244963291-2",
  "account": "woodenstaff",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Unfinished potion",
  "requested": 1,
  "claim": "7bba72ea-c30b-48f8-b966-9674dc8fe2de",
- "count": 0,
- "ok": false,
- "at": 1796245556144,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796245583720,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796245563794
+ },
+ "logout": {
+  "attemptId": "1796245556152-0000002140-0000000001",
+  "at": 1796245583711,
+  "sha256": "604ee6baf795e9a383ca68c3fb7f2c8695f6eef2e17fb36b270310a6ed0bab7e"
+ },
+ "screen": true
 }

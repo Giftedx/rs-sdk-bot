@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796244963291-2",
+ "account": "ballspinner",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 1,
+ "claim": "1c58d6b7-491a-4698-a09f-171012c5b885",
+ "count": 1,
+ "ok": true,
+ "at": 1796245585341,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796245584588
+ },
+ "logout": {
+  "attemptId": "1796245573370-0000026656-0000000001",
+  "at": 1796245585329,
+  "sha256": "b532641077718172fa382d8e9d6c85db6e20743711db0480c2d427ebbde87263"
+ },
+ "screen": true
+}
