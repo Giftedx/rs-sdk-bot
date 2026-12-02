@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796248900056-1",
  "account": "rearentry",
  "partner": "hocuspokeus",
@@ -12,6 +12,16 @@
  "claim": "b70346e3-fa24-4c9d-ac8d-9e3966f55707",
  "count": 0,
  "ok": false,
- "at": 1796248991227,
- "detail": "trade claimed"
+ "at": 1796249183200,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 28,
+  "at": 1796249070836
+ },
+ "logout": {
+  "attemptId": "1796248991236-0000018152-0000000001",
+  "at": 1796249183182,
+  "sha256": "257c5a7390c8d75a2d2226a70253bcaefea6d814976551c529666cfc5dcf5261"
+ },
+ "screen": false
 }

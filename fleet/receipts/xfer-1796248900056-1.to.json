@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796248900056-1",
  "account": "hocuspokeus",
  "partner": "rearentry",
@@ -12,6 +12,16 @@
  "claim": "6672181d-7664-4c6d-b78d-d032827a0043",
  "count": 0,
  "ok": false,
- "at": 1796249076721,
- "detail": "trade claimed"
+ "at": 1796249182832,
+ "detail": "Error: no matching trade completed",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796249076730-0000023760-0000000001",
+  "at": 1796249182823,
+  "sha256": "cdfd4570098dd747e2aa714a8a8f0c00cc84c2d1a86f817b970b644990666321"
+ },
+ "screen": false
 }
