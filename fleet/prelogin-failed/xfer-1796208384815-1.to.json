@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796208384815-1",
+ "role": "to",
+ "account": "deeppockets",
+ "partner": "rearentry",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796208500704,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}
