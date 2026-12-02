@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796248900056-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "rearentry",
+  "to": "hocuspokeus",
+  "item": "Raw lobster",
+  "count": 28,
+  "itemId": 377,
+  "start": 1796248900056,
+  "end": 1796249800056,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

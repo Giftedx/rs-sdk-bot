@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796248754991-2",
  "account": "shaftmaker",
  "partner": "dropmyload",
@@ -12,6 +12,12 @@
  "claim": "d4f114e0-7eb2-47d9-8255-564b05a987b1",
  "count": 0,
  "ok": false,
- "at": 1796248806231,
- "detail": "trade claimed"
+ "at": 1796248834398,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796248806241-0000006508-0000000001",
+  "at": 1796248834388,
+  "sha256": "ec86c054f862887f0929d0b49453fe71779b2310de1384672aed82e0344704c7"
+ },
+ "screen": false
 }
