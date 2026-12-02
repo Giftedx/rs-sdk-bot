@@ -1002,7 +1002,7 @@ export async function runSmeltBatch(
     let superheatFire = 0;
     // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
     // a members-only staff only on a members account. The kit debit uses the fire runes each cast actually removed.
-    const superheatMembers = (s.client as { membersAccount?: number }).membersAccount === 1;
+    const superheatMembers = superheatMode && (s.client as { membersAccount?: number } | undefined)?.membersAccount === 1;
     const canSuperheat = () => held(561) > 0 && held(554) >= elementalRuneCost(554, 4, s.sdk.getEquipment(), superheatMembers);
     const superheatSpent = (id: number) => (id === 561 ? superheatCasts : id === 554 ? superheatFire : 0);
     try {

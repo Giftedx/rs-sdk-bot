@@ -389,3 +389,11 @@ test('free-to-play superheat with a members fire battlestaff debits the pack fir
   expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,0]);
  }finally{g.stop();}
 });
+
+test('a non-superheat smelt whose session loses its client after entry reads no client field and settles without a TypeError',async()=>{
+ const g=fake('steel',[{id:440,count:2},{id:453,count:4}]),read=g.s.sdk.getSkillXp;g.s.sdk.getSkillXp=(...a:unknown[])=>{g.s.client=undefined;return read(...a);};try{
+  const settled=await runSmeltBatch(g.s,{bar:'steel',cap:100,maximum:1,reserve:0,mode:'exact'},{walk:g.walk}).then(r=>r,(e:unknown)=>e);
+  expect(settled).not.toBeInstanceOf(TypeError);
+  expect(g.s.client).toBeUndefined();
+ }finally{g.stop();}
+});
