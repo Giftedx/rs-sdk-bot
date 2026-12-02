@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796205160640-1",
+ "account": "pocketpython",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 121,
+ "claim": "8b32c16e-bb78-43e9-89f0-d08691280834",
+ "count": 0,
+ "ok": false,
+ "at": 1796205472917,
+ "detail": "trade claimed"
+}
