@@ -1495,7 +1495,15 @@ function planAccountCore(
             return ok;
         }
         const checkAcct = allowProtected && acct.protectedClock ? { ...acct, protectedClock: false } : acct;
-        const res = preflightWorkerRouteStep(checkAcct, route, world);
+        const raw = preflightWorkerRouteStep(checkAcct, route, world);
+        const remainingBlockers = raw.blockers.filter((b) =>
+            !(b.kind === 'invalid_config' && typeof b.message === 'string' && /^unsupported\b.*\bmethod:/i.test(b.message)),
+        );
+        const res: PreflightResult = remainingBlockers.length === raw.blockers.length
+            ? raw
+            : remainingBlockers.length === 0
+                ? { ok: true, blockers: [] }
+                : { ...raw, ok: false, blockers: remainingBlockers };
         workerPreflightCache.set(key, res);
         return res;
     };
