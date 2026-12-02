@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796201653761-2",
+ "account": "dropmyload",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 351,
+ "claim": "853731f5-f72a-42ec-805e-568356eead97",
+ "count": 0,
+ "ok": false,
+ "at": 1796201990411,
+ "detail": "trade claimed"
+}

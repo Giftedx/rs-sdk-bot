@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796201643755-1",
  "account": "fingersmith",
  "partner": "ballbag",
@@ -12,6 +12,16 @@
  "claim": "51e59442-fb73-4ecf-ad44-82341cb18c86",
  "count": 0,
  "ok": false,
- "at": 1796201716661,
- "detail": "trade claimed"
+ "at": 1796201989152,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 1237,
+  "after": 1237
+ },
+ "logout": {
+  "attemptId": "1796201716670-0000021168-0000000001",
+  "at": 1796201989140,
+  "sha256": "b1340037c52e8e3ea2a6fd5a275587d212bcaa7b4faa0d0ea3b57de53a2622f1"
+ },
+ "screen": true
 }
