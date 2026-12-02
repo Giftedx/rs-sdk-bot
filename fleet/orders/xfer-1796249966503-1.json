@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796249966503-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "hocuspokeus",
+  "to": "bowbeforeme",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "extra": [
+    {
+      "item": "Rune essence",
+      "count": 249,
+      "itemId": 1436
+    }
+  ],
+  "start": 1796249966503,
+  "end": 1796250866503,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

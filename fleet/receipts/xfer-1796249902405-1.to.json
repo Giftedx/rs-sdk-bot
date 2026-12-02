@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249902405-1",
+ "account": "meatntwoveg",
+ "partner": "rearentry",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "7f0778bb-4096-4c29-bc84-3c0f0e4fa7c4",
+ "count": 0,
+ "ok": false,
+ "at": 1796249965304,
+ "detail": "trade claimed"
+}
