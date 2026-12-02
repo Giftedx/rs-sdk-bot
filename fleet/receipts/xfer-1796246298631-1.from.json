@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796246298631-1",
  "account": "masterbaiter",
  "partner": "shaftmaker",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "fa74ae69-d009-4100-9d59-b36ac1656da3",
- "count": 0,
- "ok": false,
- "at": 1796246335208,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796246439691,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796246401749
+ },
+ "logout": {
+  "attemptId": "1796246335217-0000011788-0000000001",
+  "at": 1796246439682,
+  "sha256": "d19ea7f80fe6d9d06b415a59c4b47d3cc83abfd11857af1a7f45ebb88f8f82d1"
+ },
+ "screen": true
 }
