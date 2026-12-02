@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796201359309-2",
+ "account": "bonetopick",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 375,
+ "claim": "43ac56f3-3696-4523-844e-aa85fa58c086",
+ "count": 0,
+ "ok": false,
+ "at": 1796201708540,
+ "detail": "trade claimed"
+}

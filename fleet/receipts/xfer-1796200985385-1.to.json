@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796200985385-1",
+ "account": "wandwaver",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "f8eaa021-b2b4-4778-8128-aaddd5982633",
+ "count": 0,
+ "ok": false,
+ "at": 1796201701741,
+ "detail": "trade claimed"
+}
