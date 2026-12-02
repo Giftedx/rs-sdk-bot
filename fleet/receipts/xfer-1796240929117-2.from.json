@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796240929117-2",
+ "account": "trousersnake",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Prayer potion(3)",
+ "requested": 2,
+ "claim": "ecb55043-2a15-44de-ab7f-88d2ad939546",
+ "count": 0,
+ "ok": false,
+ "at": 1796241020720,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796240996341-0000009132-0000000001",
+  "at": 1796241020710,
+  "sha256": "096c7bacabf98567cd56af6d10e52395b34066baf937802e2504f9a470c74236"
+ },
+ "screen": false
+}

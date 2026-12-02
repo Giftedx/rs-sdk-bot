@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796240929117-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpool",
+  "to": "sporrandip",
+  "item": "Weapon poison",
+  "count": 1,
+  "itemId": 187,
+  "start": 1796240929117,
+  "end": 1796241829117,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

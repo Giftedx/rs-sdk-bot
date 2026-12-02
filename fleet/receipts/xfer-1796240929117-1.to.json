@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796240929117-1",
+ "account": "sporrandip",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "6bc02d97-fbe7-4afc-9804-04c21ea788cf",
+ "count": 1,
+ "ok": true,
+ "at": 1796241021128,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796241019962
+ },
+ "logout": {
+  "attemptId": "1796241006606-0000021524-0000000001",
+  "at": 1796241021117,
+  "sha256": "8f207778c3b137842922c2a568a84c183e06bb9e33c7f77b76e32c14df023d6a"
+ },
+ "screen": true
+}
