@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252755938-1",
+ "account": "woodenstaff",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Logs",
+ "requested": 3,
+ "claim": "68744c2a-92d1-4e71-9cce-5e0bcc3680d9",
+ "count": 3,
+ "ok": true,
+ "at": 1796252831434,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 964,
+   "count": 964,
+   "inventory": {
+    "before": 964,
+    "after": 0
+   },
+   "bank": {
+    "count": 964,
+    "at": 1796252803486
+   }
+  }
+ ],
+ "inventory": {
+  "before": 3,
+  "after": 0
+ },
+ "bank": {
+  "count": 3,
+  "at": 1796252802273
+ },
+ "logout": {
+  "attemptId": "1796252792714-0000027004-0000000001",
+  "at": 1796252831411,
+  "sha256": "10ec320ec428ae9e3d7cd627d2844f676bcdc263d86ba553ceb49c3673a09f35"
+ },
+ "screen": true
+}

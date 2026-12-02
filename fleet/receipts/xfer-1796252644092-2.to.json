@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796252644092-2",
+ "account": "nockitoff",
+ "partner": "pocketpython",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 105,
+ "claim": "997853a2-3801-4b97-b0c1-fd8d9e3e9538",
+ "count": 0,
+ "ok": false,
+ "at": 1796252787771,
+ "detail": "trade claimed"
+}

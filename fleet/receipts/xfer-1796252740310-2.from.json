@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796252740310-2",
+ "account": "ballspinner",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Flax",
+ "requested": 2000,
+ "claim": "64a395bd-c361-4438-a4c1-b7154727580b",
+ "count": 0,
+ "ok": false,
+ "at": 1796252813440,
+ "detail": "trade claimed"
+}
