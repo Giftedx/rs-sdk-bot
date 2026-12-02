@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {compilerModules,expandWithReverseImporters,narrowConfig,reverseImporters,tsFiles} from './typecheck-narrow';
+import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,tsFiles} from './typecheck-narrow';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -71,5 +71,17 @@ test('reverseImporters discovers 1-hop callers across relative imports, index ba
             'packages/core/src/index.ts',
             'scripts/barrel-caller.ts',
         ]);
+    }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('a deleted module puts its remaining importers in the check, and the deleted path itself is not checked', () => {
+    const root=mkdtempSync(join(tmpdir(),'narrow-deleted-'));
+    try{
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        writeFileSync(join(root,'scripts','a.ts'),"import { b } from './b';\nexport const a=b;\n");
+        writeFileSync(join(root,'scripts','c.ts'),'export const c=1;\n');
+        const t=narrowTargets(['scripts/b.ts','scripts/c.ts','AGENTS.md'],root,['scripts/a.ts','scripts/c.ts']);
+        expect(t).toEqual({changed:['scripts/c.ts'],deleted:['scripts/b.ts'],files:['scripts/a.ts','scripts/c.ts']});
+        expect(narrowTargets(['scripts/gone.ts'],root,['scripts/a.ts','scripts/c.ts'])).toEqual({changed:[],deleted:['scripts/gone.ts'],files:[]});
     }finally{rmSync(root,{recursive:true,force:true});}
 });

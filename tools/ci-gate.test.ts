@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps} from './ci-gate';
+import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem} from './ci-gate';
 
 test('a posted status needs the SDK patch and no changed or untracked files',()=>{
  expect(checkoutProblem('',true,true)).toBeNull();
@@ -98,4 +98,11 @@ test('every repo file referenced by sha256sum or bun in ci.yml and setup-practic
  expect(refs.size).toBeGreaterThan(5);
  const missing=[...refs].sort().filter(p=>!existsSync(join(root,p)));
  expect(missing).toEqual([]);
+});
+
+test('a posted status needs every check on this PC, so --post refuses a single --part',()=>{
+ expect(postScopeProblem(true,'2/6')).toContain('--part');
+ expect(postScopeProblem(true,'1/6')).toContain('--part');
+ expect(postScopeProblem(true,undefined)).toBeNull();
+ expect(postScopeProblem(false,'2/6')).toBeNull();
 });
