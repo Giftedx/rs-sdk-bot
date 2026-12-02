@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796210794625-1",
+ "account": "bonetopick",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "89088955-7274-4ce0-b3d4-eef6ad81cf31",
+ "count": 0,
+ "ok": false,
+ "at": 1796211543795,
+ "detail": "trade claimed"
+}
