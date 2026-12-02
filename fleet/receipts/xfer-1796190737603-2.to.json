@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796190737603-2",
+ "account": "pocketpool",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "8294d02e-2092-46fa-ad4e-843a5dfe6111",
+ "count": 0,
+ "ok": false,
+ "at": 1796190904823,
+ "detail": "trade claimed"
+}

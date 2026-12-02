@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796190737603-1",
  "account": "unsheathed",
  "partner": "Mightyrod",
@@ -12,18 +12,36 @@
  "claim": "1159002a-14e2-4542-ae60-095825c1e3e7",
  "count": 0,
  "ok": false,
- "at": 1796190837091,
- "detail": "trade claimed",
+ "at": 1796190849352,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Law rune",
    "requested": 77,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 77,
+    "at": 1796190847653
+   }
   },
   {
    "item": "Air rune",
    "requested": 11,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 11,
+    "at": 1796190848440
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 29,
+  "at": 1796190846874
+ },
+ "logout": {
+  "attemptId": "1796190837101-0000008564-0000000001",
+  "at": 1796190849207,
+  "sha256": "5a8eb855d91bf224c6194d3a54e8e51f2a8bfda1c5229e141ea8643dd9de5d22"
+ },
+ "screen": false
 }
