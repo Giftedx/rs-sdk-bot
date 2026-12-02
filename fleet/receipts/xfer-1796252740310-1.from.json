@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796252740310-1",
  "account": "ballbag",
  "partner": "sausagefest",
@@ -10,8 +10,22 @@
  "item": "Cowhide",
  "requested": 200,
  "claim": "2956e3a6-47de-4205-8c41-f055d3387226",
- "count": 0,
- "ok": false,
- "at": 1796252807762,
- "detail": "trade claimed"
+ "count": 200,
+ "ok": true,
+ "at": 1796252896232,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 200,
+  "after": 0
+ },
+ "bank": {
+  "count": 200,
+  "at": 1796252877078
+ },
+ "logout": {
+  "attemptId": "1796252807772-0000006840-0000000001",
+  "at": 1796252896220,
+  "sha256": "371b001cef13464b382462315ba02ce299755ec01ef03bc8c1c9b30d3447bafb"
+ },
+ "screen": true
 }

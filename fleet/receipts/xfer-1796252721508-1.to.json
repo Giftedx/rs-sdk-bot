@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796252721508-1",
+ "account": "masterbaiter",
+ "partner": "mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 2,
+ "claim": "7dcde506-41ca-4ee1-bbfb-ae148acbb79a",
+ "count": 0,
+ "ok": false,
+ "at": 1796252917291,
+ "detail": "trade claimed"
+}

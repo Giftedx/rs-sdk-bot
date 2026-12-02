@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252740310-1",
+ "account": "sausagefest",
+ "partner": "ballbag",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cowhide",
+ "requested": 200,
+ "claim": "650a2c8d-cd65-48ef-ab8f-428df0889776",
+ "count": 200,
+ "ok": true,
+ "at": 1796252897822,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 200
+ },
+ "bank": {
+  "count": 200,
+  "at": 1796252897068
+ },
+ "logout": {
+  "attemptId": "1796252888855-0000001720-0000000001",
+  "at": 1796252897810,
+  "sha256": "a61711405f0c08dabf347e1a4906b4bb8e4ff4fc608e0104d6d03b9402772e44"
+ },
+ "screen": true
+}

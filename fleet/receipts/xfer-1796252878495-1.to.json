@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252878495-1",
+ "account": "hocuspokeus",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cowhide",
+ "requested": 58,
+ "claim": "10170271-da26-485b-a1ca-6328924043e2",
+ "count": 58,
+ "ok": true,
+ "at": 1796252936236,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 58
+ },
+ "bank": {
+  "count": 58,
+  "at": 1796252935461
+ },
+ "logout": {
+  "attemptId": "1796252925693-0000008772-0000000001",
+  "at": 1796252936215,
+  "sha256": "2b4327bd4e0446708f9a870c621e96918e407d01ff5c36ce13f224295f800db1"
+ },
+ "screen": true
+}
