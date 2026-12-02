@@ -5,6 +5,6 @@
  "account": "wandwaver",
  "partner": "mmsmk1232",
  "server": "rs-sdk-demo.fly.dev",
- "at": 1796186299053,
- "detail": "Error: account plan writer waits for its existing owner"
+ "at": 1796186698918,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
 }

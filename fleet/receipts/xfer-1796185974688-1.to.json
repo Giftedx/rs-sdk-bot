@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796185974688-1",
  "account": "unsheathed",
  "partner": "moneyshot",
@@ -12,6 +12,12 @@
  "claim": "25df233f-fd81-4616-889d-ac40f1dd11ae",
  "count": 0,
  "ok": false,
- "at": 1796186304743,
- "detail": "trade claimed"
+ "at": 1796186354202,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796186304768-0000002428-0000000001",
+  "at": 1796186354174,
+  "sha256": "26e14bf19b896fe87c7bb2fd181daa146562618ef51f84800cfbaa47096f5832"
+ },
+ "screen": false
 }

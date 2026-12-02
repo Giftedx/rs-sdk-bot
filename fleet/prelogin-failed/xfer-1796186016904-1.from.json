@@ -5,6 +5,6 @@
  "account": "shaftsinker",
  "partner": "backdoorman",
  "server": "rs-sdk-demo.fly.dev",
- "at": 1796186299524,
- "detail": "Error: account plan writer waits for its existing owner"
+ "at": 1796186699075,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
 }
