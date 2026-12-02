@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192191989-1",
+ "account": "billionaire",
+ "partner": "unsheathed",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Super attack(3)",
+ "requested": 6,
+ "claim": "41b5c894-ff64-48ae-9bf9-af4235d2842c",
+ "count": 0,
+ "ok": false,
+ "at": 1796192584188,
+ "detail": "trade claimed"
+}
