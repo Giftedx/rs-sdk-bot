@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796192191989-1",
+ "role": "from",
+ "account": "unsheathed",
+ "partner": "billionaire",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796192206382,
+ "detail": "Error: live admission paused by stop file"
+}

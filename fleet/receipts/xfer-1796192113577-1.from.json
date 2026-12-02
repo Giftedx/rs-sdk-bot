@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192113577-1",
+ "account": "masterbaiter",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "e2998cef-6ddd-4d1c-8e26-3f0f20e68182",
+ "count": 0,
+ "ok": false,
+ "at": 1796192210626,
+ "detail": "trade claimed"
+}
