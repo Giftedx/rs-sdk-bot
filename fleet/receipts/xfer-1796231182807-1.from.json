@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796231182807-1",
+ "account": "mmtha0205",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "974bf283-12a8-46a7-acba-cebe324dcf81",
+ "count": 0,
+ "ok": false,
+ "at": 1796231207605,
+ "detail": "trade claimed"
+}
