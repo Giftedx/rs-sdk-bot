@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796201780183-1",
+ "account": "wandwaver",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "be20a407-9e4d-4d51-ad2a-c3e8241911af",
+ "count": 0,
+ "ok": false,
+ "at": 1796201901330,
+ "detail": "trade claimed"
+}
