@@ -635,7 +635,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { lowHpPlanned = false; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if(opts.session||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -649,16 +649,16 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const scriptQuest = basename(process.argv[1] ?? '').match(/^quest-([a-z0-9]+)\.ts$/)?.[1];
     const presetReserved: Readonly<Record<number, number>> = scriptQuest && PRESETS[`quest_${scriptQuest}`] ? reservedEdible(needs(PRESETS[`quest_${scriptQuest}`]!)) : {};
     const reservedNow = (): Readonly<Record<number, number>> => ({ ...presetReserved, ...((s as { questReserved?: Record<number, number> }).questReserved ?? {}), ...((typeof opts.reservedFood === 'function' ? opts.reservedFood() : opts.reservedFood) ?? {}) });
-    // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain.
-    hpFloorOf(s)?.configure({ reserved: reservedNow });
+    let lowHpPlanned = false;
+    const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
+    // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain and honors plannedLowHp.
+    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
     const foodLeft = (): boolean => !!selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
     let retreating = false, lastHitAt = -1;
     // A step whose content takes the bot to low hitpoints with no harm (Koschei in The Fremennik Trials ends at 0 hp
     // and the trial passes) switches the retreat off for its length.
-    let lowHpPlanned = false;
-    const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
     // The retreat, in order: a teleport the pack allows (retreatTeleports, else RETREAT_TELEPORTS); a walk tile that the
     // client accepts (retreatTiles: in a closed room, such as the Biohazard mourner room behind its door, the straight
     // tile has no path and the client refuses it); with no tile accepted, the foe attacked back, because auto retaliate
