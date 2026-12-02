@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796186935245-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftsinker",
+  "to": "bigchopper",
+  "item": "Dragonhide chaps",
+  "count": 1,
+  "itemId": 2497,
+  "extra": [
+    {
+      "item": "Dragon vambraces",
+      "count": 1,
+      "itemId": 2491
+    }
+  ],
+  "start": 1796186935245,
+  "end": 1796187835245,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

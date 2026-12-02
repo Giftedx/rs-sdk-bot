@@ -1,0 +1,71 @@
+{
+  "id": "xfer-1796186987304-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "oreelse",
+  "to": "moneyshot",
+  "item": "Herb",
+  "count": 1,
+  "itemId": 207,
+  "extra": [
+    {
+      "item": "Ring of dueling(8)",
+      "count": 1,
+      "itemId": 2552
+    },
+    {
+      "item": "Logs",
+      "count": 4,
+      "itemId": 1511
+    },
+    {
+      "item": "Copper ore",
+      "count": 4,
+      "itemId": 436
+    },
+    {
+      "item": "Iron ore",
+      "count": 2,
+      "itemId": 440
+    },
+    {
+      "item": "Feather",
+      "count": 1500,
+      "itemId": 314
+    },
+    {
+      "item": "Fishing bait",
+      "count": 2,
+      "itemId": 313
+    },
+    {
+      "item": "Small fishing net",
+      "count": 1,
+      "itemId": 303
+    },
+    {
+      "item": "Fishing rod",
+      "count": 1,
+      "itemId": 307
+    },
+    {
+      "item": "Knife",
+      "count": 1,
+      "itemId": 946
+    }
+  ],
+  "start": 1796186987304,
+  "end": 1796187887304,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

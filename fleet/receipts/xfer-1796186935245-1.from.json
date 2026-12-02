@@ -1,0 +1,22 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796186935245-1",
+ "account": "shaftsinker",
+ "partner": "bigchopper",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragonhide chaps",
+ "requested": 1,
+ "claim": "82877959-95d5-402b-950e-5ce82e38d06d",
+ "count": 1,
+ "ok": true,
+ "at": 1796187206992,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Dragon vambraces",
+   "requested": 1,
+   "count": 1,
+   "in
