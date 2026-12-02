@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { expect, mock, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import * as stop from '../packages/workers/src/stop';
 import { chainStopped, parseStep, runChain } from './chain';
 import { lastResult } from '../packages/core/src/run-child';
 
@@ -86,8 +87,21 @@ test('a waiting live update that drains the chain ends it before the next step w
     expect(calls).toEqual(['scripts/gather-fish.ts', 'scripts/cook-food.ts']);
 });
 
+// The worker check (isStopFilePresent) also reads the checkout's own .practice, the cwd and STOP_FILE. While `hermetic`
+// names a root, it runs the real check against that root alone, with an empty role (an explicit `undefined` would take
+// the STOP_FILE default), so an owner stop-all in this checkout or a STOP_FILE in the environment cannot decide the
+// result. Outside that window it is the real check unchanged.
+const realStop = { ...stop }, realIsStopFilePresent = stop.isStopFilePresent;
+let hermetic: string | null = null;
+mock.module('../packages/workers/src/stop', () => ({ ...realStop,
+    isStopFilePresent: (account: string | undefined, extra: readonly string[] = [], ...rest: [((path: string) => boolean)?, string?]) => hermetic === null
+        ? realIsStopFilePresent(account, extra, ...rest)
+        : realIsStopFilePresent(account, extra, path => existsSync(isAbsolute(path) ? path : join(hermetic!, path)), ''),
+}));
+
 test('a chain stops on a stop file in any case, in the practice or the live root', () => {
     const root = mkdtempSync(join(tmpdir(), 'chain-stop-'));
+    hermetic = root;
     try {
         mkdirSync(join(root, '.practice', 'live'), { recursive: true });
         expect(chainStopped('Chainstoptest', root)).toBe(false);
@@ -96,5 +110,9 @@ test('a chain stops on a stop file in any case, in the practice or the live root
         rmSync(join(root, '.practice', 'stop-chainstoptest'));
         writeFileSync(join(root, '.practice', 'live', 'stop-Chainstoptest'), 'owner pause\n');
         expect(chainStopped('Chainstoptest', root)).toBe(true);
-    } finally { rmSync(root, { recursive: true, force: true }); }
+        rmSync(join(root, '.practice', 'live', 'stop-Chainstoptest'));
+        expect(chainStopped('Chainstoptest', root)).toBe(false);
+        writeFileSync(join(root, '.practice', 'stop-all'), 'owner pause\n');
+        expect(chainStopped('Chainstoptest', root)).toBe(true);
+    } finally { hermetic = null; rmSync(root, { recursive: true, force: true }); }
 });

@@ -107,8 +107,9 @@ export function withdrawFleetOrder(directory: string, id: string, readHeld: () =
 // so an order with a party on another side is withdrawn only once `publish` (a fleet sync) has pushed the deletion and
 // the held trade claims, read again after the push, name it nowhere. A claim taken during the withdrawal makes the
 // sync put the file back from HEAD (keepClaimedOrders), or shows in that second read: either refuses the order. When
-// the publish fails, a same-side order is still withdrawn (only this side's workers read this copy), and a
-// cross-side order is pending until a later sync publishes the deletion and the other side pulls it.
+// the publish fails or keeps the deletions out of its commit, a same-side order is still withdrawn (only this side's
+// workers read this copy), and a cross-side order is pending until a later sync publishes the deletion and the other
+// side pulls it.
 export type WithdrawOutcome = { id: string; status: 'withdrawn' | 'pending' | 'refused'; detail: string };
 export function withdrawFleetOrders(ids: readonly string[], deps: { directory: string; readHeld: () => readonly FleetTradeClaim[];
     publish: () => string; owners: ReadonlyMap<string, Owner>; side: string }): WithdrawOutcome[] {
@@ -129,7 +130,16 @@ export function withdrawFleetOrders(ids: readonly string[], deps: { directory: s
     }
     if (!withdrawn.length) return out;
     let unpublished: string | null = null;
-    try { publish(); } catch (e) { unpublished = String(e).replace(/\s+/g, ' ').slice(0, 240); }
+    try {
+        const result = publish();
+        // runSync reports kept-claimed-orders=N when keepClaimedOrders held N order deletions out of its commit. With
+        // readable claims it puts each such order back from HEAD, which the loop below refuses; with unreadable claims
+        // it only unstages every order deletion and the file stays gone here. So more kept deletions than withdrawn
+        // orders put back means some deletion still missing here may not be on origin.
+        const kept = Number(/\bkept-claimed-orders=(\d+)/.exec(result)?.[1] ?? 0);
+        const putBack = withdrawn.filter(w => orderFile(w.name)).length;
+        if (kept > putBack) unpublished = `the fleet sync kept ${kept} order deletion(s) out of its commit but put back ${putBack} withdrawn order(s), as when it cannot read the held trade claims`;
+    } catch (e) { unpublished = String(e).replace(/\s+/g, ' ').slice(0, 240); }
     let held: readonly FleetTradeClaim[] | null;
     try { held = readHeld(); } catch { held = null; }
     for (const w of withdrawn) {
