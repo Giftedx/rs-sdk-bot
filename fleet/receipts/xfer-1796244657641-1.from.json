@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796244657641-1",
+ "account": "fingersmith",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "9e6264ba-0564-4e76-873f-b8ba04660531",
+ "count": 0,
+ "ok": false,
+ "at": 1796244744796,
+ "detail": "trade claimed"
+}
