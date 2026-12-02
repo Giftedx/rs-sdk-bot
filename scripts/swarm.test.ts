@@ -43,7 +43,7 @@ test('supervisor commands forward participants and arguments with bounded orches
  expect(missionSignature({...order,orchestrate:false})).not.toBe(missionSignature(order));
  expect(missionSignature({account:'Donor',script:'worker.ts',enabled:true,args:[],orchestrate:false})).toBe(JSON.stringify(['worker.ts',false,['donor'],[]]));
  const host=parseJob({accounts:['Donor','Receiver'],host:true,script:'worker.ts',enabled:true});if('error' in host)throw Error(host.error);
- expect(supervisorCommand(host,host.accounts)).toEqual(['bun','--smol','packages/practice/src/supervise-host.ts','worker.ts','20','Donor','Receiver']);
+ expect(supervisorCommand(host,host.accounts)).toEqual(['bun','packages/practice/src/supervise-host.ts','worker.ts','20','Donor','Receiver']);
 });
 
 test('no demand cannot hide a retained failure, stop marker or release hold',()=>{
@@ -664,7 +664,7 @@ test('a host job gives each account its own env, for the accounts it starts', as
     const { supervisorCommand, parseJob, missionSignature } = await import('./swarm');
     const job: Job = { accounts: ['A', 'B', 'C'], host: true, script: 'scripts/chain.ts', args: ['scripts/generated/thieving60.ts TARGET=55 CAP=3000', 'scripts/goldfarm.ts'], env: { ROUNDS: '1' }, envByAccount: { A: { KNIGHT_SPOT: '2670,3306' }, C: { KNIGHT_SPOT: '2653,3302', TICKS: '9000' } }, enabled: true };
     const p = parseJob(job); if ('error' in p) throw Error(p.error);
-    expect(supervisorCommand(p, ['A', 'C'])).toEqual(['bun', '--smol', 'packages/practice/src/supervise-host.ts', 'scripts/chain.ts', '20', 'A', 'C',
+    expect(supervisorCommand(p, ['A', 'C'])).toEqual(['bun', 'packages/practice/src/supervise-host.ts', 'scripts/chain.ts', '20', 'A', 'C',
         '--arg', 'scripts/generated/thieving60.ts TARGET=55 CAP=3000', '--arg', 'scripts/goldfarm.ts', '--env', 'A', 'KNIGHT_SPOT=2670,3306', '--env', 'C', 'KNIGHT_SPOT=2653,3302', '--env', 'C', 'TICKS=9000']);
     expect(parseJob({ ...job, envByAccount: { Z: { K: '1' } } })).toEqual({ error: 'envByAccount names Z, which is not in "accounts"' });
     expect(parseJob({ ...job, envByAccount: { A: { K: 1 } } as any })).toEqual({ error: 'envByAccount for A must map KEY to a string' });
@@ -1279,8 +1279,8 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(picked?.id).toBe('dense');
     expect(selectHostPool(slots, id => activeByPool[id] ?? 0, () => true, 'rev-3')).toBeNull();
 
-    // poolCommand uses --smol and supervise-host.ts --pool
-    expect(poolCommand('pool-x', 'rev-2').slice(0, 5)).toEqual(['bun', '--smol', 'packages/practice/src/supervise-host.ts', '--pool', 'pool-x']);
+    // poolCommand uses supervise-host.ts --pool without --smol
+    expect(poolCommand('pool-x', 'rev-2').slice(0, 4)).toEqual(['bun', 'packages/practice/src/supervise-host.ts', '--pool', 'pool-x']);
 
     // Attaching to an existing host pool reserves POOL_ATTACH_BUDGET_GB instead of a full START_BUDGET_GB process heap.
     const now = 100_000;
