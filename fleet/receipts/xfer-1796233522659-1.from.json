@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796233522659-1",
+ "account": "woodenstaff",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "a7f85dc6-37e3-449c-91a2-e0ba59c36d81",
+ "count": 0,
+ "ok": false,
+ "at": 1796234176397,
+ "detail": "trade claimed"
+}
