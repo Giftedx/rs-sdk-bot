@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203266311-1",
+ "account": "bigpackage",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "9f4bd983-ee14-406b-b75b-465d2ff87e0e",
+ "count": 0,
+ "ok": false,
+ "at": 1796203279456,
+ "detail": "trade claimed"
+}
