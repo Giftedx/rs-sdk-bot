@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796243794282-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "mineyourbiz",
+  "to": "ballspinner",
+  "item": "Tin ore",
+  "count": 13,
+  "itemId": 438,
+  "start": 1796243794282,
+  "end": 1796244694282,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

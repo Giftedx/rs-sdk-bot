@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796243789272,
+ "at": 1796243853529,
  "jobs": [
   {
    "account": "Balls",
@@ -258,21 +258,6 @@
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
-  },
-  {
-   "account": "swordswallow",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
-   ],
-   "env": {
-    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,

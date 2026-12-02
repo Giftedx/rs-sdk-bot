@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796243794282-1",
+ "account": "mineyourbiz",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Tin ore",
+ "requested": 13,
+ "claim": "46eef753-10ce-475f-b670-eb4aa7e6ffe9",
+ "count": 13,
+ "ok": true,
+ "at": 1796243849399,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 13,
+  "after": 0
+ },
+ "bank": {
+  "count": 13,
+  "at": 1796243835835
+ },
+ "logout": {
+  "attemptId": "1796243828729-0000021060-0000000001",
+  "at": 1796243849388,
+  "sha256": "2eab4097f31bdc01107c5f5da857f7c8b48826a563860041a7b7809422c9b695"
+ },
+ "screen": true
+}
