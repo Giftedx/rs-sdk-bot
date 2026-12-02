@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796190276522-1",
+ "account": "ballbag",
+ "partner": "meatntwoveg",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 689,
+ "claim": "88047a16-5882-4637-9732-e5587454f1d1",
+ "count": 689,
+ "ok": true,
+ "at": 1796190374854,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 689,
+  "after": 0
+ },
+ "bank": {
+  "count": 689,
+  "at": 1796190370884
+ },
+ "logout": {
+  "attemptId": "1796190350845-0000001916-0000000001",
+  "at": 1796190374841,
+  "sha256": "4bcd7c3a54f3cd1673e4803822b10a1415cf8a5e2f92613c569e4785b71c9c87"
+ },
+ "screen": true
+}
