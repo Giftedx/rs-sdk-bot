@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192087562-1",
  "account": "fatstack",
  "partner": "meatntwoveg",
@@ -12,6 +12,12 @@
  "claim": "7e7ec6c9-d7ef-481b-a3b4-8fba6345b40a",
  "count": 0,
  "ok": false,
- "at": 1796192492271,
- "detail": "trade claimed"
+ "at": 1796192551922,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796192492280-0000018240-0000000001",
+  "at": 1796192551891,
+  "sha256": "313d12df1ca5a37fe944b81723abc8335dc1f4b8959643e94ef3d5009b64bb17"
+ },
+ "screen": false
 }
