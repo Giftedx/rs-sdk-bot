@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796246641759,
+ "at": 1796246664349,
  "jobs": [
   {
    "account": "Balls",
@@ -206,27 +206,6 @@
    "role": "army"
   },
   {
-   "account": "masterbaiter",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "harpoon",
-    "harpoon"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "catherby-harpoon"
-   ]
-  },
-  {
    "account": "quickhandjob",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
@@ -346,25 +325,19 @@
    "role": "army"
   },
   {
-   "account": "woodpecker",
-   "script": "scripts/aio-skiller.ts",
+   "account": "masterbaiter",
+   "script": "scripts/chain.ts",
    "args": [
-    "fishing",
-    "shark"
+    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 TARGET_COUNT=1 PRODUCT_TARGET=3 STALL_TICKS=150 -- crafting inventory identify:harralander",
+    "scripts/aio-skiller.ts MAX_MAKE=3 CAP=1200 MEMBERS=1 DEMAND_ID=campaign:haggis:item:97 BATCH_UNITS=3 ORDER_MODE=best-effort STALL_TICKS=169 -- crafting inventory brew:unf_harralander_potion"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "455",
-    "MAX_COOKED": "100",
-    "SHARK_COUNT": "100"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "army",
-   "resources": [
-    "catherby-sharks"
-   ]
+   "goal": "campaign:haggis:item:97",
+   "role": "army"
   }
  ],
  "army": [
@@ -394,7 +367,8 @@
   "moneyshot",
   "pickpockdick",
   "pocketrocket",
-  "sausagefest"
+  "sausagefest",
+  "woodpecker"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
