@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796188365536-1",
  "account": "billionaire",
  "partner": "Mightyrod",
@@ -12,6 +12,16 @@
  "claim": "a4df1ede-9923-41bf-b393-6c277beb4de4",
  "count": 0,
  "ok": false,
- "at": 1796188384878,
- "detail": "trade claimed"
+ "at": 1796188480496,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 58,
+  "at": 1796188478156
+ },
+ "logout": {
+  "attemptId": "1796188384887-0000026372-0000000001",
+  "at": 1796188480473,
+  "sha256": "c1564f60a87d33549fc9bb10ab68e5f230655842071ca7c1f60f497a552da164"
+ },
+ "screen": false
 }
