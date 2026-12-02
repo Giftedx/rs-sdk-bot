@@ -157,7 +157,7 @@ export function overallSupplyDemand(snapshot = defaultHiscoresPath()) {
 }
 
 // The supplies that a fresh account consumes to win one skill board alone: the board goes first, every other board is
-// relaxed (scenario c, realistic), and the rows that start before its 99 count. Returns null when the board has no finish.
+// relaxed (all server mechanics, realistic mode), and the rows that start before its 99 count. Returns null when the board has no finish.
 export function boardSupplyDemand(snapshot = defaultHiscoresPath(), board: string) {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
