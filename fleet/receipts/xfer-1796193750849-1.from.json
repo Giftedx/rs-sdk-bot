@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796193750849-1",
+ "account": "quickhandjob",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "04559e94-d8d6-49e4-9c9d-871d522616cd",
+ "count": 1,
+ "ok": true,
+ "at": 1796194156297,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796194141557
+ },
+ "logout": {
+  "attemptId": "1796194116805-0000009548-0000000001",
+  "at": 1796194156288,
+  "sha256": "55ec5a12091c38aa0dea6922d2002fa0d5ca25836587714c9d5fa887868f39a1"
+ },
+ "screen": true
+}
