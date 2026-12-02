@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796228831620,
+ "at": 1796228884887,
  "jobs": [
   {
    "account": "Balls",
@@ -60,20 +60,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "166",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "1979",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "166"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "1979"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
+   "goal": "campaign:haggis:item:556",
    "role": "army"
   },
   {
@@ -95,7 +95,7 @@
    "account": "pocketrocket",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=25 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=21 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -225,7 +225,7 @@
    ]
   },
   {
-   "account": "abracadickra",
+   "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "mining",
@@ -239,23 +239,10 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "auto",
+   "role": "army",
    "resources": [
     "varrock-se-mine"
    ]
-  },
-  {
-   "account": "yewfirst",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   },
   {
    "account": "shaftsinker",
