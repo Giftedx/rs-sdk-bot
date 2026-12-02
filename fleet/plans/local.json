@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796208030725,
+ "at": 1796208182037,
  "jobs": [
   {
    "account": "Balls",
@@ -52,109 +52,43 @@
    "role": "pvp"
   },
   {
-   "account": "oreelse",
+   "account": "pocketpool",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magic_guild",
+    "runeshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
+    "ITEM_ID": "554",
+    "ITEMS": "Fire rune",
     "MAX_ITEMS": "2000",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
+    "DEMAND_ID": "campaign:haggis:item:554",
     "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "campaign:haggis:item:554",
    "role": "army"
   },
   {
-   "account": "quickhandjob",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magicshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "555",
-    "ITEMS": "Water rune",
-    "MAX_ITEMS": "1544",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:555",
-    "BATCH_UNITS": "1544"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
-   "role": "army"
-  },
-  {
-   "account": "pocketpool",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magicshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "557",
-    "ITEMS": "Earth rune",
-    "MAX_ITEMS": "1739",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:557",
-    "BATCH_UNITS": "1739"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:557",
-   "role": "army"
-  },
-  {
-   "account": "shaftsinker",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "barcrawl"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
-   "role": "auto"
-  },
-  {
-   "account": "mightyrod",
+   "account": "oreelse",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
+   "goal": "mission:mission:pk-squad:item:1333",
    "role": "army"
   },
   {
@@ -178,6 +112,21 @@
    ]
   },
   {
+   "account": "abracadickra",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2351",
+   "role": "auto"
+  },
+  {
    "account": "bowbeforeme",
    "script": "scripts/chain.ts",
    "args": [
@@ -197,6 +146,24 @@
    "account": "deeppockets",
    "script": "scripts/aio-skiller.ts",
    "args": [
+    "runecraft",
+    "bank-craft"
+   ],
+   "env": {
+    "RUNE_ALTAR": "water",
+    "DEMAND_ID": "mission:mission:pk-squad:item:555",
+    "BATCH_UNITS": "27",
+    "ESSENCE_TARGET": "27"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:555",
+   "role": "army"
+  },
+  {
+   "account": "backdoorman",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
     "mining",
     "ore"
    ],
@@ -208,7 +175,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:440",
-   "role": "army",
+   "role": "helper",
    "resources": [
     "varrock-se-mine"
    ]
@@ -234,7 +201,7 @@
    ]
   },
   {
-   "account": "spitroaster",
+   "account": "mightyrod",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "mining",
@@ -248,30 +215,60 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:440",
-   "role": "auto",
+   "role": "army",
    "resources": [
     "varrock-se-mine"
    ]
   },
   {
-   "account": "woodenstaff",
+   "account": "pocketpython",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "chicken"
    ],
    "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:woodenstaff",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:woodenstaff",
-   "role": "auto",
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
    "resources": [
     "chickens"
    ]
+  },
+  {
+   "account": "shaftsinker",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "barcrawl"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:barcrawl",
+   "role": "auto"
+  },
+  {
+   "account": "spitroaster",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "barcrawl"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:barcrawl",
+   "role": "auto"
   },
   {
    "account": "yewfirst",
@@ -286,7 +283,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:lightmylog:item:1513",
-    "BATCH_UNITS": "78"
+    "BATCH_UNITS": "74"
    },
    "enabled": true,
    "repeat": false,
@@ -295,6 +292,22 @@
    "resources": [
     "seers-magic-trees"
    ]
+  },
+  {
+   "account": "swordswallow",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:swordswallow:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:swordswallow:druid",
+   "role": "army"
   },
   {
    "account": "nockitoff",
@@ -313,6 +326,31 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
+  },
+  {
+   "account": "quickhandjob",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magicshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "557",
+    "ITEMS": "Earth rune",
+    "MAX_ITEMS": "1740",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:557",
+    "BATCH_UNITS": "1740"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:557",
+   "role": "army"
   }
  ],
  "army": [
@@ -341,7 +379,6 @@
   "mmthv2350",
   "moneyshot",
   "pickpockdick",
-  "pocketpython",
   "pocketrocket",
   "sausagefest",
   "sporrandip",

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796207756059-1",
+ "account": "hocuspokeus",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "d83399f4-3e61-419e-b8b4-fa904bdc0bab",
+ "count": 0,
+ "ok": false,
+ "at": 1796208120583,
+ "detail": "trade claimed"
+}
