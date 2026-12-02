@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796253790428-4",
+ "account": "ballbag",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 13,
+ "claim": "dd942047-0f6a-4723-8b04-4d45378d2fa4",
+ "count": 0,
+ "ok": false,
+ "at": 1796254287371,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 13,
+  "at": 1796254284588
+ },
+ "logout": {
+  "attemptId": "1796254274869-0000021000-0000000001",
+  "at": 1796254287356,
+  "sha256": "23fc3707dc5c7bd89118da2a4edef35a3de87d1e17c07e300300005769dd1fc1"
+ },
+ "screen": false
+}
