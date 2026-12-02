@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796231182807-1",
  "account": "mmtha0205",
  "partner": "yewfirst",
@@ -12,6 +12,16 @@
  "claim": "974bf283-12a8-46a7-acba-cebe324dcf81",
  "count": 0,
  "ok": false,
- "at": 1796231207605,
- "detail": "trade claimed"
+ "at": 1796231395519,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 12966,
+  "after": 12966
+ },
+ "logout": {
+  "attemptId": "1796231207613-0000014420-0000000001",
+  "at": 1796231395510,
+  "sha256": "6ce824f672aa0c53a35586d264ac4ae11eaf2f95435b03f6eec1c205ffb7997c"
+ },
+ "screen": true
 }

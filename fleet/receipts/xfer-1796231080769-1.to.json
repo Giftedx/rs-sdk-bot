@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796231080769-1",
+ "account": "abracadickra",
+ "partner": "yewgotwood",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "d83eb8b4-4ec2-4661-90f9-674ee75f08e6",
+ "count": 1,
+ "ok": true,
+ "at": 1796231447516,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Rune essence",
+   "requested": 68,
+   "count": 68,
+   "inventory": {
+    "before": 0,
+    "after": 68
+   },
+   "bank": {
+    "count": 68,
+    "at": 1796231446442
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796231445956
+ },
+ "logout": {
+  "attemptId": "1796231438248-0000019324-0000000001",
+  "at": 1796231447501,
+  "sha256": "9c05b344c22d929fe541b04c65912e7506de5c3d369c1a31b1817e3be40c86e9"
+ },
+ "screen": true
+}

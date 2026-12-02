@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796231383972,
+ "at": 1796231450770,
  "jobs": [
   {
    "account": "Balls",
@@ -52,21 +52,6 @@
    "role": "pvp"
   },
   {
-   "account": "mightyrod",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=28 PRODUCT_TARGET=28 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "army"
-  },
-  {
    "account": "fishandchips",
    "script": "scripts/chain.ts",
    "args": [
@@ -82,6 +67,31 @@
    "role": "auto"
   },
   {
+   "account": "mmtha0205",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magicshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "79",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "3",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "79"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:560",
+   "role": "army"
+  },
+  {
    "account": "fingerblastr",
    "script": "scripts/chain.ts",
    "args": [
@@ -95,6 +105,28 @@
    "repeat": false,
    "goal": "campaign:haggis:item:379",
    "role": "army"
+  },
+  {
+   "account": "bonetopick",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "smithing",
+    "anvil",
+    "1500"
+   ],
+   "env": {
+    "ORDER_ACTION": "smith",
+    "PRODUCT_ID": "41",
+    "MAX_MAKE": "2",
+    "BAR_RESERVE": "0",
+    "DEMAND_ID": "campaign:haggis:item:41",
+    "BATCH_UNITS": "2",
+    "STALL_TICKS": "280"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:41",
+   "role": "auto"
   },
   {
    "account": "pocketpython",
@@ -113,6 +145,22 @@
    "role": "army"
   },
   {
+   "account": "billionaire",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=93 PRODUCT_TARGET=93 MAX_ORE=93 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1860 TARGET_COUNT=186 PRODUCT_TARGET=186 MAX_ORE=186 -- mining ore",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=93 ORE_RESERVE=0 MAX_MAKE=93 STALL_TICKS=350 -- smithing smelt"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2353",
+   "role": "army"
+  },
+  {
    "account": "fingersmith",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -120,7 +168,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:1619",
-    "BATCH_UNITS": "200",
+    "BATCH_UNITS": "250",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -192,7 +240,7 @@
    ]
   },
   {
-   "account": "bonetopick",
+   "account": "woodenstaff",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "mining",
@@ -210,37 +258,6 @@
    "resources": [
     "varrock-se-mine"
    ]
-  },
-  {
-   "account": "woodenstaff",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto"
-  },
-  {
-   "account": "billionaire",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
   },
   {
    "account": "shaftsinker",
@@ -386,7 +403,6 @@
   "irnbru",
   "knightrider",
   "mineyourbiz",
-  "mmtha0205",
   "mmthv2350",
   "pickpockdick",
   "pocketrocket",

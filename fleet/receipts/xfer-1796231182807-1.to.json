@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796231182807-1",
+ "account": "yewfirst",
+ "partner": "mmtha0205",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "9a65f31c-9cce-4121-b36b-ddbc177bea57",
+ "count": 0,
+ "ok": false,
+ "at": 1796231395566,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796231386724-0000006900-0000000001",
+  "at": 1796231395558,
+  "sha256": "244125ac613f1b0d420a5e53f07803359dde4b32f27010ee30f41e8a249b8880"
+ },
+ "screen": true
+}
