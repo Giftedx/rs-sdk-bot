@@ -1,0 +1,59 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796231825562-2",
+ "account": "yewgotwood",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 2,
+ "claim": "f0afd337-f14c-48e3-b15e-c34bd97f9828",
+ "count": 2,
+ "ok": true,
+ "at": 1796231961102,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 12,
+   "count": 12,
+   "inventory": {
+    "before": 12,
+    "after": 0
+   },
+   "bank": {
+    "count": 9,
+    "at": 1796231945591
+   }
+  },
+  {
+   "item": "Air rune",
+   "requested": 159,
+   "count": 159,
+   "inventory": {
+    "before": 159,
+    "after": 0
+   },
+   "bank": {
+    "count": 148,
+    "at": 1796231946335
+   }
+  }
+ ],
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796231944340
+ },
+ "logout": {
+  "attemptId": "1796231937087-0000002396-0000000001",
+  "at": 1796231961094,
+  "sha256": "1cf599ce82af084c2081450ac48b1c684a5daabecaa2f7dd5013b1f9cee13c70"
+ },
+ "screen": true
+}
