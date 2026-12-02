@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796188168118,
+ "at": 1796188199927,
  "jobs": [
   {
    "account": "Balls",
@@ -105,7 +105,7 @@
    "role": "army"
   },
   {
-   "account": "pocketpool",
+   "account": "woodpecker",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
@@ -120,7 +120,7 @@
    "role": "army"
   },
   {
-   "account": "woodpecker",
+   "account": "pocketpool",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=60 -- woodcutting yews",
@@ -150,25 +150,6 @@
    "role": "auto"
   },
   {
-   "account": "backdoorman",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "107",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:563",
-   "role": "helper",
-   "resources": [
-    "chaos-druids"
-   ]
-  },
-  {
    "account": "billionaire",
    "script": "scripts/chain.ts",
    "args": [
@@ -184,6 +165,25 @@
    "role": "army"
   },
   {
+   "account": "backdoorman",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:563",
+    "BATCH_UNITS": "108",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:563",
+   "role": "helper",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
    "account": "ballspinner",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -191,7 +191,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "107",
+    "BATCH_UNITS": "108",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -421,6 +421,21 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
+   "role": "army"
+  },
+  {
+   "account": "unsheathed",
+   "script": "scripts/ranged-train.ts",
+   "args": [],
+   "env": {
+    "TRAIN_SKILL": "Ranged",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:unsheathed",
+    "BATCH_UNITS": "250"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:unsheathed",
    "role": "army"
   }
  ],

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796188139218-1",
  "account": "moneyshot",
  "partner": "ballbag",
@@ -10,8 +10,22 @@
  "item": "Rune pickaxe",
  "requested": 1,
  "claim": "207186b6-af8a-440b-b410-53e9190cb31e",
- "count": 0,
- "ok": false,
- "at": 1796188168033,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796188192971,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796188191754
+ },
+ "logout": {
+  "attemptId": "1796188168052-0000025984-0000000001",
+  "at": 1796188192920,
+  "sha256": "07ee6a3f69279bc2f669dbe27d21108960313990be70480191b1e88340387955"
+ },
+ "screen": true
 }
