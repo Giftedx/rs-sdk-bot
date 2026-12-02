@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796245925284-1",
+ "account": "sausagefest",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 8,
+ "claim": "cd8f81f9-6c5d-4546-a98b-19e710d1b573",
+ "count": 0,
+ "ok": false,
+ "at": 1796245955258,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 8,
+   "count": 0
+  },
+  {
+   "item": "Law rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 602,
+   "count": 0
+  }
+ ]
+}

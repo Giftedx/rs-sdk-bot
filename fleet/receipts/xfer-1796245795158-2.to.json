@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796245795158-2",
  "account": "shaftmaker",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "d96e2e7f-5fff-4ec3-949d-64e56e25900e",
- "count": 0,
- "ok": false,
- "at": 1796245912919,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796245988165,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796245987382
+ },
+ "logout": {
+  "attemptId": "1796245912928-0000025576-0000000001",
+  "at": 1796245988115,
+  "sha256": "b4535a47229fb2b16e601df8d53c1c47a09af344c1451b8c65ef68cfa10fc65f"
+ },
+ "screen": true
 }

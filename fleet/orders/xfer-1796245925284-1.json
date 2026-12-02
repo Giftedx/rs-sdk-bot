@@ -1,0 +1,41 @@
+{
+  "id": "xfer-1796245925284-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sausagefest",
+  "to": "masterbaiter",
+  "item": "Copper ore",
+  "count": 8,
+  "itemId": 436,
+  "extra": [
+    {
+      "item": "Tin ore",
+      "count": 8,
+      "itemId": 438
+    },
+    {
+      "item": "Law rune",
+      "count": 6,
+      "itemId": 563
+    },
+    {
+      "item": "Air rune",
+      "count": 602,
+      "itemId": 556
+    }
+  ],
+  "start": 1796245925284,
+  "end": 1796246825284,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
