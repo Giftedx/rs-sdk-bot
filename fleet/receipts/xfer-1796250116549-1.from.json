@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796250116549-1",
+ "account": "swordswallow",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "eb8c14c1-7a65-4817-a8b8-cfb11e7e32bd",
+ "count": 0,
+ "ok": false,
+ "at": 1796250549135,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 1,
+  "at": 1796250468028
+ },
+ "logout": {
+  "attemptId": "1796250464551-0000028568-0000000001",
+  "at": 1796250549119,
+  "sha256": "1f93424e910b0c1d397834114d7541c5d5e83fc90f12cd744340be1d1411cd51"
+ },
+ "screen": false
+}
