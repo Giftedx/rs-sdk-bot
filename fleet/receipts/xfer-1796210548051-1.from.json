@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796210548051-1",
+ "account": "ballspinner",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ring of dueling(8)",
+ "requested": 1,
+ "claim": "d79efb51-7117-4a79-94d5-564da4c96ce0",
+ "count": 0,
+ "ok": false,
+ "at": 1796210631695,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Shark",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Water rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Rope",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}
