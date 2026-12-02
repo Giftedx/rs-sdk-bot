@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192690653-1",
  "account": "quickhandjob",
  "partner": "sporrandip",
@@ -12,6 +12,16 @@
  "claim": "9fb2a306-e40d-471d-949f-87b3c97ab281",
  "count": 0,
  "ok": false,
- "at": 1796192776873,
- "detail": "trade claimed"
+ "at": 1796192836420,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 2,
+  "at": 1796192835565
+ },
+ "logout": {
+  "attemptId": "1796192776881-0000004104-0000000001",
+  "at": 1796192836296,
+  "sha256": "84a7788e53ba0185c798f62885d853ff579b182a4e47e66c3e8ae7ad6cb9d77b"
+ },
+ "screen": false
 }

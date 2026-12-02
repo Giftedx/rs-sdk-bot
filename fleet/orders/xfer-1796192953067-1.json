@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796192953067-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "chaosinpants",
+  "to": "swordswallow",
+  "item": "Bones",
+  "count": 52,
+  "itemId": 526,
+  "extra": [
+    {
+      "item": "Nature rune",
+      "count": 3,
+      "itemId": 561
+    }
+  ],
+  "start": 1796192953067,
+  "end": 1796193853067,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

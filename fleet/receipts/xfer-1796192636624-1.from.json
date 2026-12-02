@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192636624-1",
+ "account": "sporranbulge",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 4,
+ "claim": "88a52c3b-3a10-4632-9f2e-8d127f7651e5",
+ "count": 0,
+ "ok": false,
+ "at": 1796193033312,
+ "detail": "trade claimed"
+}
