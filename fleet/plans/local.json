@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796246390445,
+ "at": 1796246411127,
  "jobs": [
   {
    "account": "Balls",
@@ -87,10 +87,10 @@
    ],
    "env": {
     "BAR_TYPE": "bronze",
-    "MAX_MAKE": "10",
+    "MAX_MAKE": "6",
     "ORE_RESERVE": "0",
     "DEMAND_ID": "campaign:haggis:item:2349",
-    "BATCH_UNITS": "10",
+    "BATCH_UNITS": "6",
     "STALL_TICKS": "280"
    },
    "enabled": true,
@@ -107,20 +107,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "1",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "12",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
-    "NO_BUY_TICKS": "3",
+    "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "12"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:560",
+   "goal": "campaign:haggis:item:556",
    "role": "army"
   },
   {
