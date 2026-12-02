@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796253000830,
+ "at": 1796253043914,
  "jobs": [
   {
    "account": "Balls",
@@ -164,29 +164,6 @@
    "role": "army"
   },
   {
-   "account": "moneyshot",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fletching",
-    "arrows"
-   ],
-   "env": {
-    "MODE": "headless",
-    "SHAFT_RESERVE": "100",
-    "FEATHER_RESERVE": "100",
-    "TRAIN_SKILL": "Fletching",
-    "TARGET_LEVEL": "75",
-    "TARGET_COUNT": "150",
-    "CAP": "1800",
-    "MAX_MAKE": "150",
-    "STALL_TICKS": "150"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:892",
-   "role": "army"
-  },
-  {
    "account": "oreelse",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -197,14 +174,14 @@
    "env": {
     "ITEM_ID": "554",
     "ITEMS": "Fire rune",
-    "MAX_ITEMS": "1707",
+    "MAX_ITEMS": "1917",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:554",
-    "BATCH_UNITS": "1707"
+    "BATCH_UNITS": "1917"
    },
    "enabled": true,
    "repeat": false,
@@ -222,14 +199,14 @@
    "env": {
     "ITEM_ID": "555",
     "ITEMS": "Water rune",
-    "MAX_ITEMS": "638",
+    "MAX_ITEMS": "888",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "mission:mission:pk-squad:item:555",
-    "BATCH_UNITS": "638"
+    "BATCH_UNITS": "888"
    },
    "enabled": true,
    "repeat": false,
@@ -353,7 +330,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "228",
+    "BATCH_UNITS": "232",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -392,7 +369,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 MAX_COOKED=10 SHARK_COUNT=10 -- fishing shark",
-    "scripts/aio-fighter.ts TRAIN_SKILL=Strength TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=1440 BANK_PACK=1 -- trooper"
+    "scripts/aio-fighter.ts TRAIN_SKILL=Strength TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 BANK_PACK=1 -- trooper"
    ],
    "env": {
     "ROUNDS": "1"
@@ -403,45 +380,61 @@
    "role": "army"
   },
   {
-   "account": "quickhandjob",
+   "account": "woodpecker",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "fishing",
+    "harpoon",
+    "harpoon"
    ],
    "env": {
-    "REGION": "draynor",
-    "TREE": "normal",
     "CAP": "3000",
-    "DEMAND_ID": "campaign:hiltsdeep:item:1511",
-    "BATCH_UNITS": "27"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:hiltsdeep:item:1511",
+   "goal": "goal:coin_fund:fleet",
    "role": "army",
    "resources": [
-    "draynor-normal-trees"
+    "catherby-harpoon"
+   ]
+  },
+  {
+   "account": "wellhung",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "harpoon",
+    "harpoon"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "378"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "catherby-harpoon"
    ]
   },
   {
    "account": "sausagefest",
-   "script": "scripts/aio-fighter.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "druid"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=2 PRODUCT_TARGET=2 BANK_PACK=1 -- unicorn",
+    "scripts/aio-skiller.ts MAX_MAKE=2 CAP=1000 MEMBERS=1 DEMAND_ID=campaign:haggis:item:235 BATCH_UNITS=2 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory grind:unicorn_horn"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:1617",
-    "BATCH_UNITS": "900",
-    "BANK_PACK": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1617",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
+   "goal": "campaign:haggis:item:235",
+   "role": "army"
   },
   {
    "account": "mmtha0205",
@@ -488,10 +481,11 @@
   "knightrider",
   "mineyourbiz",
   "mmthv2350",
+  "moneyshot",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
-  "woodpecker",
+  "quickhandjob",
   "yewfirst"
  ],
  "builds": {

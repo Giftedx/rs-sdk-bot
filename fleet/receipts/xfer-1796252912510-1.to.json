@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252912510-1",
+ "account": "nockitoff",
+ "partner": "ballbag",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "1a762237-1476-48eb-a70b-07bdfd2db614",
+ "count": 1,
+ "ok": true,
+ "at": 1796253041822,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796253041072
+ },
+ "logout": {
+  "attemptId": "1796253029574-0000016032-0000000001",
+  "at": 1796253041810,
+  "sha256": "639f61a6ff77695675001849fe1b6f464317aa219a1c9824302cb48c19e34756"
+ },
+ "screen": true
+}

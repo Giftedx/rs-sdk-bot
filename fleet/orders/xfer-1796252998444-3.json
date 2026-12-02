@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796252998444-3",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "hocuspokeus",
+  "to": "quickhandjob",
+  "item": "Air rune",
+  "count": 931,
+  "itemId": 556,
+  "extra": [
+    {
+      "item": "Mind rune",
+      "count": 13,
+      "itemId": 558
+    },
+    {
+      "item": "Logs",
+      "count": 6,
+      "itemId": 1511
+    }
+  ],
+  "start": 1796252998444,
+  "end": 1796253898444,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
