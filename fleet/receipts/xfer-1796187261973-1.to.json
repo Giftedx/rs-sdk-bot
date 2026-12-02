@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796187261973-1",
+ "account": "unsheathed",
+ "partner": "tossthecaber",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Avantoe",
+ "requested": 2,
+ "claim": "80bf3251-41ab-4434-9950-59cb5e96218d",
+ "count": 0,
+ "ok": false,
+ "at": 1796187790573,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 2,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796187753625-0000027292-0000000001",
+  "at": 1796187790525,
+  "sha256": "ccc93744ad083e9d8fe3bd1032b2ff29283554da7d15c41fe89fcafcb6b4f6e1"
+ },
+ "screen": false
+}

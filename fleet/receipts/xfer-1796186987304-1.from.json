@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796186987304-1",
  "account": "oreelse",
  "partner": "moneyshot",
@@ -12,53 +12,99 @@
  "claim": "bab45d1d-ec6f-45e4-8fe1-08b969ae86b6",
  "count": 0,
  "ok": false,
- "at": 1796187677273,
- "detail": "trade claimed",
+ "at": 1796187739734,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Ring of dueling(8)",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796187732199
+   }
   },
   {
    "item": "Logs",
    "requested": 4,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 4,
+    "at": 1796187733788
+   }
   },
   {
    "item": "Copper ore",
    "requested": 4,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 4,
+    "at": 1796187734583
+   }
   },
   {
    "item": "Iron ore",
    "requested": 2,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 2,
+    "at": 1796187735376
+   }
   },
   {
    "item": "Feather",
    "requested": 1500,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1500,
+    "at": 1796187736582
+   }
   },
   {
    "item": "Fishing bait",
    "requested": 2,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 2,
+    "at": 1796187737376
+   }
   },
   {
    "item": "Small fishing net",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796187737792
+   }
   },
   {
    "item": "Fishing rod",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796187738188
+   }
   },
   {
    "item": "Knife",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796187738577
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 1,
+  "at": 1796187731774
+ },
+ "logout": {
+  "attemptId": "1796187677302-0000010840-0000000001",
+  "at": 1796187739720,
+  "sha256": "c53b6129a54735ffd167ae4c52cd6212570c907ff0d73ee19ccc9c4bfe6fef65"
+ },
+ "screen": false
 }
