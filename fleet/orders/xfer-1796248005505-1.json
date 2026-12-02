@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796248005505-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "wandwaver",
+  "to": "masterbaiter",
+  "item": "Rune platelegs",
+  "count": 3,
+  "itemId": 1079,
+  "start": 1796248005505,
+  "end": 1796248905505,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

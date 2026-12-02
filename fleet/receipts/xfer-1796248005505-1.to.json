@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796248005505-1",
+ "account": "masterbaiter",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 3,
+ "claim": "1d3c8ad0-0749-44a4-bcc5-6c731ee953dc",
+ "count": 0,
+ "ok": false,
+ "at": 1796248047035,
+ "detail": "trade claimed"
+}
