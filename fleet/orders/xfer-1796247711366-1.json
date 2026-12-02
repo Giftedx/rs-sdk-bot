@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796247711366-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "wandwaver",
+  "to": "mineyourbiz",
+  "item": "Coins",
+  "count": 60,
+  "itemId": 995,
+  "start": 1796247711366,
+  "end": 1796248611366,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

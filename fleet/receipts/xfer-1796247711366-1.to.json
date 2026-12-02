@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796247711366-1",
+ "account": "mineyourbiz",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "2bac84a2-843a-4cb2-9ecd-8073cb9aa441",
+ "count": 60,
+ "ok": true,
+ "at": 1796247762046,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796247760940
+ },
+ "logout": {
+  "attemptId": "1796247754862-0000016156-0000000001",
+  "at": 1796247762036,
+  "sha256": "948a26820c517d6fe8362352bfe82e7e571fd5eacc80605a0789b733481856c1"
+ },
+ "screen": true
+}
