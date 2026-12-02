@@ -183,7 +183,7 @@ The service with two workers held 618 MB private after these plans: one copy for
 
 **Evidence:** `scripts/measure/solo-route-memory.ts` (private bytes by `scripts/measure/private-bytes.ts`), `packages/core/test/route-service.test.ts`.
 
-**Gap:** the main-thread grid (about 130 MB: the wasm snapshot restore at the first local path search) stays in each bot process. The local walk legs (`walk/session.ts` `plan`), the door policy on `sdk.findPath`, the harm checks and NPC reach read it synchronously. No live solo process was measured with the service.
+**Gap:** the main-thread grid (about 130 MB: the wasm snapshot restore at the first local path search) stays in each bot process. The local walk legs (`walk/session.ts` `plan`), the door policy on `sdk.findPath`, the harm checks and NPC reach read it synchronously. Lightweight JSON readers (`loadTransports`, `loadTravel`, `packages/core/src/altar-catalog.ts`) supply travel and altar metadata without instantiating the `405 MB` main-thread `world.navigationGraph()`, and `tryShortSinglePlaneBypass` (`packages/core/src/walk/goto.ts`) routes short single-plane legs via local client BFS or off-thread `walk-plan` RPC under tight detour bounds when `!acct.avoidHarm` alongside the `ROUTE_HARM_REFUSAL_TTL_MS` negative cache. No live solo process was measured with the service.
 
 ### Plans longer than 30 s
 
