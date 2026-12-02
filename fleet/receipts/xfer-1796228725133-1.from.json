@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796228725133-1",
  "account": "sausagefest",
  "partner": "bowbeforeme",
@@ -12,6 +12,16 @@
  "claim": "8eaa80ff-9b65-42d4-9555-a960ab80be94",
  "count": 0,
  "ok": false,
- "at": 1796228835030,
- "detail": "trade claimed"
+ "at": 1796228984031,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 10,
+  "at": 1796228902876
+ },
+ "logout": {
+  "attemptId": "1796228835038-0000023492-0000000001",
+  "at": 1796228984023,
+  "sha256": "ca7e953bfb918f333c8703e117b3187b360d25633af486553f148209a5c8d80a"
+ },
+ "screen": false
 }
