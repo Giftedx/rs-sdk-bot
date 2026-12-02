@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796189260295-1",
  "account": "woodpecker",
  "partner": "oreelse",
@@ -12,6 +12,16 @@
  "claim": "6262ac6b-dc71-46af-b94c-b749b02c8d3e",
  "count": 0,
  "ok": false,
- "at": 1796189420074,
- "detail": "trade claimed"
+ "at": 1796189542063,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "bank": {
+  "count": 1,
+  "at": 1796189511306
+ },
+ "logout": {
+  "attemptId": "1796189420091-0000023600-0000000001",
+  "at": 1796189542047,
+  "sha256": "8bb152d9984fb5a5711fe1424eb41bfeaf86427e01c9c879baca9026a18724f8"
+ },
+ "screen": false
 }

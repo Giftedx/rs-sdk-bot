@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796189260295-1",
+ "account": "oreelse",
+ "partner": "woodpecker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 1,
+ "claim": "588f21f6-89b4-4f71-a5a7-503322ce4f08",
+ "count": 0,
+ "ok": false,
+ "at": 1796189512622,
+ "detail": "trade claimed"
+}

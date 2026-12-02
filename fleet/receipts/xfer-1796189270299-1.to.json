@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796189270299-1",
  "account": "billionaire",
  "partner": "fatstack",
@@ -12,6 +12,12 @@
  "claim": "772483ba-5977-4d5a-a722-517dc9dea646",
  "count": 0,
  "ok": false,
- "at": 1796189479507,
- "detail": "trade claimed"
+ "at": 1796189490103,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796189479591-0000007284-0000000001",
+  "at": 1796189490062,
+  "sha256": "d3e6cd68757c37bd43fdfee4c1bf6ea35f543d36a137476b72b79704f801d70a"
+ },
+ "screen": true
 }

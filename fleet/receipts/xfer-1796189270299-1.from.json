@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796189270299-1",
  "account": "fatstack",
  "partner": "billionaire",
@@ -12,6 +12,20 @@
  "claim": "cccf9351-20f4-4948-997f-999302efbacf",
  "count": 0,
  "ok": false,
- "at": 1796189408821,
- "detail": "trade claimed"
+ "at": 1796189489332,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 1,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796189475769
+ },
+ "logout": {
+  "attemptId": "1796189408831-0000020940-0000000001",
+  "at": 1796189489253,
+  "sha256": "15783cdbe1b1a1995a1d281baf9f1d10476b704e2862f6d584bb73a761b2dc0d"
+ },
+ "screen": true
 }
