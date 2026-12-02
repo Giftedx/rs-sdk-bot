@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796209252578,
+ "at": 1796209317116,
  "jobs": [
   {
    "account": "Balls",
@@ -77,6 +77,31 @@
    "role": "army"
   },
   {
+   "account": "pocketpool",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "runeshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "554",
+    "ITEMS": "Fire rune",
+    "MAX_ITEMS": "2000",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:554",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:554",
+   "role": "army"
+  },
+  {
    "account": "oreelse",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -134,25 +159,26 @@
   },
   {
    "account": "mineyourbiz",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "sweep",
+    "druid"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:pvp_unlock:mineyourbiz:druid",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
+   "goal": "goal:pvp_unlock:mineyourbiz:druid",
    "role": "army"
   },
   {
    "account": "abracadickra",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=13 PRODUCT_TARGET=13 MAX_ORE=13 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=13 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=13 STALL_TICKS=280 -- smithing smelt 1500 iron"
    ],
    "env": {
     "ROUNDS": "1"
@@ -166,9 +192,9 @@
    "account": "pocketrocket",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=13 PRODUCT_TARGET=13 MAX_ORE=13 -- mining ore",
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights-stable",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=13 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=13 STALL_TICKS=280 -- smithing smelt 1500 iron"
    ],
    "env": {
     "ROUNDS": "1"
@@ -177,41 +203,6 @@
    "repeat": false,
    "goal": "campaign:haggis:item:2351",
    "role": "army"
-  },
-  {
-   "account": "bowbeforeme",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:bowbeforeme:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:bowbeforeme:druid",
-   "role": "army"
-  },
-  {
-   "account": "ballspinner",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "giant"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:225",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:225",
-   "role": "army",
-   "resources": [
-    "hill-giants"
-   ]
   },
   {
    "account": "spitroaster",
@@ -234,35 +225,34 @@
    ]
   },
   {
-   "account": "bigpackage",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "barcrawl"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
-   "role": "army"
-  },
-  {
-   "account": "dipstick",
+   "account": "ballspinner",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Crafting TARGET_LEVEL=31 STALL_TICKS=200 -- crafting progressive",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- thieving knights-stable",
-    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:dipstick:zanaris BATCH_UNITS=1 -- sweep zanaris"
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=1 PRODUCT_TARGET=1 BANK_PACK=1 -- wizard",
+    "scripts/aio-skiller.ts CAP=17460 TARGET_COUNT=1746 PRODUCT_TARGET=1746 -- mining essence",
+    "scripts/aio-skiller.ts RUNE_ALTAR=water DEMAND_ID=mission:mission:pk-squad:item:555 BATCH_UNITS=1746 ESSENCE_TARGET=1746 -- runecraft bank-craft"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:dipstick:zanaris",
+   "goal": "mission:mission:pk-squad:item:555",
+   "role": "army"
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=2680 TARGET_COUNT=268 -- thieving knights-stable",
+    "scripts/aio-quester.ts DEMAND_ID=goal:quest_board:barcrawl BATCH_UNITS=1 -- sweep barcrawl"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:barcrawl",
    "role": "army"
   },
   {
@@ -285,6 +275,21 @@
    "resources": [
     "catherby-lobsters"
    ]
+  },
+  {
+   "account": "bigpackage",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1910 TARGET_COUNT=191 -- thieving knights-stable",
+    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:bigpackage:zanaris BATCH_UNITS=1 -- sweep zanaris"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:bigpackage:zanaris",
+   "role": "army"
   },
   {
    "account": "sporrandip",
@@ -373,25 +378,24 @@
    "role": "auto"
   },
   {
-   "account": "pocketpool",
+   "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "poison:dragon-dagger"
+    "fletching",
+    "arrows"
    ],
    "env": {
-    "MAX_MAKE": "1",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:1231",
-    "BATCH_UNITS": "1",
-    "ORDER_MODE": "best-effort",
+    "MODE": "headless",
+    "SHAFT_RESERVE": "100",
+    "FEATHER_RESERVE": "100",
+    "DEMAND_ID": "campaign:haggis:item:53",
+    "BATCH_UNITS": "285",
+    "MAX_MAKE": "285",
     "STALL_TICKS": "150"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1231",
+   "goal": "campaign:haggis:item:53",
    "role": "army"
   }
  ],
