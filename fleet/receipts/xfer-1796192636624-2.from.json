@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796192636624-2",
+ "account": "masterbaiter",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "583ae053-da3e-4ab6-bee6-783888d33614",
+ "count": 10,
+ "ok": true,
+ "at": 1796193444293,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796193441936
+ },
+ "logout": {
+  "attemptId": "1796193409883-0000018464-0000000001",
+  "at": 1796193444283,
+  "sha256": "09247bc253987a13951c91debed463b964ade4210fc255ec5155cadf61d23dfc"
+ },
+ "screen": true
+}
