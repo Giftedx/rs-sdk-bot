@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796236130839,
+ "at": 1796236435420,
  "jobs": [
   {
    "account": "Balls",
@@ -80,22 +80,25 @@
    "account": "yewfirst",
    "script": "scripts/aio-market.ts",
    "args": [
-    "ge-buy"
+    "shop-buy",
+    "magicshop",
+    "3000"
    ],
    "env": {
-    "ORDER_KEY": "brain-2351-25-o48-p224",
-    "ITEM_ID": "2351",
-    "QUANTITY": "25",
-    "CASH_RESERVE": "1000",
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "143",
     "COIN_RESERVE": "1000",
-    "LIMIT_PRICE": "224",
-    "EXPECTED_OWNED": "48",
-    "DEMAND_ID": "campaign:haggis:item:2351",
-    "BATCH_UNITS": "25"
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "143"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
+   "goal": "campaign:haggis:item:562",
    "role": "army"
   },
   {
@@ -136,7 +139,7 @@
    "role": "army"
   },
   {
-   "account": "moneyshot",
+   "account": "nockitoff",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 MAX_ORE=94 -- mining ore",
@@ -149,7 +152,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:2353",
-   "role": "army"
+   "role": "auto"
   },
   {
    "account": "fingersmith",
@@ -171,7 +174,7 @@
    ]
   },
   {
-   "account": "billionaire",
+   "account": "moneyshot",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 MAX_ORE=94 -- mining ore",
@@ -185,22 +188,6 @@
    "repeat": false,
    "goal": "campaign:haggis:item:2353",
    "role": "army"
-  },
-  {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 MAX_ORE=94 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1880 TARGET_COUNT=188 PRODUCT_TARGET=188 MAX_ORE=188 -- mining ore",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=94 ORE_RESERVE=0 MAX_MAKE=94 STALL_TICKS=350 -- smithing smelt"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2353",
-   "role": "auto"
   },
   {
    "account": "shaftmaker",
@@ -225,6 +212,25 @@
    ]
   },
   {
+   "account": "billionaire",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:1619",
+    "BATCH_UNITS": "250",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1619",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
    "account": "sporranbulge",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -246,6 +252,27 @@
   },
   {
    "account": "fingerblastr",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "cage",
+    "cage"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "catherby-lobsters"
+   ]
+  },
+  {
+   "account": "mightyrod",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "fishing",
@@ -306,49 +333,7 @@
    ]
   },
   {
-   "account": "wandwaver",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "ore"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "MAX_ORE": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "varrock-se-mine"
-   ]
-  },
-  {
    "account": "pocketrocket",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "trooper"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "khazard-troopers"
-   ]
-  },
-  {
-   "account": "mightyrod",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "fishing",
@@ -366,6 +351,26 @@
    "role": "army",
    "resources": [
     "catherby-lobsters"
+   ]
+  },
+  {
+   "account": "wandwaver",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "mining",
+    "ore"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000",
+    "MAX_ORE": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "varrock-se-mine"
    ]
   },
   {
