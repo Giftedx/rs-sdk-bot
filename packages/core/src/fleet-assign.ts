@@ -3,9 +3,10 @@
 // owners.json, so moving an owner row is the whole hand-over; the credential comes from the fleet vault.
 // A side that runs its controller, in its own fleet sync:
 //  - hands an account it adopted back to the account's home side once that side is live again (a lease renewal
-//    within LIVE_MS), publishes room for it (fleet/sides/<side>.json capacity) and the account is idle (its fleet claim
-//    is not held) and not paused by this side's owner; a side that hands back adopts nothing in the same pass;
-//  - otherwise adopts, up to its own capacity, accounts whose side has gone STRANDED_MS without a lease renewal, whose
+//    within LIVE_MS), publishes room for it (fleet/sides/<side>.json capacity above the side's accounts that take a
+//    live slot) and the account is idle (its fleet claim is not held) and not paused by this side's owner; a side that
+//    hands back adopts nothing in the same pass;
+//  - otherwise adopts, up to its own capacity of accounts that take a live slot, accounts whose side has gone STRANDED_MS without a lease renewal, whose
 //    claim is free (not held, or a swarm claim the orphan rule in fleet-trade-claim.ts lets it replace) and whose
 //    credential it holds. Its own accounts coming home go first, then by name.
 // Never moved: the main account, the specialist accounts (they run under their own launch gates on the PC), an
@@ -39,8 +40,10 @@ export function planTransfers(v: {
 }): Move[] {
     const { side, owners, sides, claims, now } = v;
     const names = Object.keys(owners).sort((a, b) => a.localeCompare(b));
+    // Accounts that take a live slot per side. The main account and the specialists run under their own launch gates,
+    // never in a swarm slot, so they leave a side's room alone (scripts/cloud-launch.ts counts sides the same way).
     const count = new Map<string, number>();
-    for (const n of names) count.set(owners[n]!.side, (count.get(owners[n]!.side) ?? 0) + 1);
+    for (const n of names) if (!exempt(n)) count.set(owners[n]!.side, (count.get(owners[n]!.side) ?? 0) + 1);
     const held = (n: string) => { const c = claims.get(n.toLowerCase()); return c === null || c?.phase === 'held'; };
     const paused = (n: string, s: string) => !!sides[s]?.stopped || [...(sides[s]?.paused ?? []), ...(sides[s]?.died ?? [])].some(p => p.toLowerCase() === n.toLowerCase());
 

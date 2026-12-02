@@ -701,8 +701,12 @@ export function pullFleetData(dir: string): string[] {
     const fetched = git(dir, 'fetch', '--quiet', '--no-tags', '--refmap=', 'origin', BRANCH);
     if (!fetched.ok) throw Error(`pull: fetch: ${fetched.out}`);
     const rebase = git(dir, 'rebase', '--autostash', 'FETCH_HEAD');
+    // A rebase that stops (a conflict, or git killed mid-rebase) is aborted: HEAD goes back to the local commits and
+    // the autostash back to the worktree, or to a stash entry that restoreAutostashes reads. A stopped rebase left in
+    // place would make runSync refuse every later sync.
+    const aborted = !rebase.ok && rebaseStopped(dir) ? git(dir, 'rebase', '--abort') : null;
     const restored = rebaseStopped(dir) ? [] : restoreAutostashes(dir);
-    if (!rebase.ok) throw Error(`pull: ${rebase.out}`);
+    if (!rebase.ok) throw Error(`pull: ${rebase.out}${aborted && !aborted.ok ? `; rebase --abort: ${aborted.out}` : ''}`);
     const unmerged = git(dir, 'diff', '--name-only', '--diff-filter=U');
     if (!unmerged.ok || unmerged.out) throw Error(`pull: local changes conflict with the fetched fleet data in ${unmerged.out || 'an unknown path'}; git keeps them in the stash`);
     return restored;

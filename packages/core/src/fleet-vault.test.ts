@@ -70,4 +70,20 @@ describe('fleet vault', () => {
         expect(existsSync(join(b.botsDir, 'Other', 'bot.env'))).toBe(false);
         expect(readEntry('Other', a.dir)?.kid).toBe(keyId(key));
     });
+
+    test('put never replaces a different vault credential unless told to', () => {
+        const a = dirs(), b = { ...dirs(), dir: a.dir };
+        const real = 'SERVER=rs-sdk-demo.fly.dev\nPASSWORD=REAL\n', guess = 'SERVER=rs-sdk-demo.fly.dev\nPASSWORD=GUESS\n';
+        writeEnv(a.botsDir, 'Fatstack', real);
+        expect(putCredential('Fatstack', key, a)).toBe('sealed');
+        writeEnv(b.botsDir, 'Fatstack', guess);
+        expect(putCredential('Fatstack', key, b)).toBe('differs');
+        expect(unseal(readEntry('Fatstack', a.dir)!, key)).toBe(real);
+        expect(putCredential('Fatstack', key, { ...b, replace: true })).toBe('sealed');
+        expect(unseal(readEntry('Fatstack', a.dir)!, key)).toBe(guess);
+        // An entry this key cannot open (another key, or a damaged file) is resealed: there is nothing readable to keep.
+        writeFileSync(join(a.dir, 'fatstack.json'), JSON.stringify(seal('Fatstack', real, randomBytes(32), 1)) + '\n');
+        expect(putCredential('Fatstack', key, b)).toBe('sealed');
+        expect(unseal(readEntry('Fatstack', a.dir)!, key)).toBe(guess);
+    });
 });
