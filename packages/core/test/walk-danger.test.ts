@@ -283,3 +283,35 @@ test('food staging takes the highest heal first within the free slots and 20 pie
     expect(foodToTake({ coins: 0, items: { lobster: 10 } }, 60, 2, heal)).toBeNull();
     expect(walkThreats().length).toBeGreaterThan(0);
 });
+
+import { stateWalkProfile } from '../src/danger';
+
+test('stateWalkProfile uses base combatLevel and skips single-style threats matching active protection prayers', () => {
+    const drainedAcct = {
+        skills: { hitpoints: 40, defence: 1, attack: 1, strength: 1, prayer: 10 },
+        baseSkills: { hitpoints: 99, defence: 99, attack: 99, strength: 99, prayer: 99 },
+        combatLevel: 126,
+        counts: {},
+    };
+    const pMelee = stateWalkProfile(drainedAcct, { runEnergy: 100, runWeight: 0, maxHp: 99 }, { activePrayers: Array.from({ length: 15 }, (_, i) => i === 14), prayerPoints: 10 });
+    expect(pMelee.combat).toBe(126);
+    expect(pMelee.hp).toBe(40);
+    expect(pMelee.protectedMelee).toBe(true);
+    expect(pMelee.protectedMagic).toBeUndefined();
+    expect(pMelee.protectedRanged).toBeUndefined();
+
+    const noPts = stateWalkProfile(drainedAcct, { runEnergy: 100, runWeight: 0, maxHp: 99 }, { activePrayers: Array.from({ length: 15 }, (_, i) => i === 14), prayerPoints: 0 });
+    expect(noPts.protectedMelee).toBeUndefined();
+
+    // Single-style ranged (Monkey Archer 1457) skipped by Protect from Missiles (13); single-style magic (Wizard 13)
+    // skipped by Protect from Magic (12); multi-style (Black dragon 54) NOT skipped by Protect from Magic alone.
+    const archer = threat({ id: 1457, name: 'Monkey Archer', distant: true });
+    const wizard = threat({ id: 13, name: 'Wizard', distant: true });
+    const dragon = threat({ id: 54, name: 'Black dragon', vislevel: 227, distant: true });
+    const pRanged = stateWalkProfile(drainedAcct, { maxHp: 99 }, { activePrayers: Array.from({ length: 15 }, (_, i) => i === 13), prayerPoints: 10 });
+    const pMagic = stateWalkProfile(drainedAcct, { maxHp: 99 }, { activePrayers: Array.from({ length: 15 }, (_, i) => i === 12), prayerPoints: 10 });
+
+    expect(walkExposure(pRanged, 0, line(98, 102, 100), { list: [archer] }).damage).toBe(0);
+    expect(walkExposure(pMagic, 0, line(98, 102, 100), { list: [wizard] }).damage).toBe(0);
+    expect(walkExposure(pMagic, 0, line(98, 102, 100), { list: [dragon] }).damage).toBeGreaterThan(0);
+});

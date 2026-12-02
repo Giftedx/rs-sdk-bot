@@ -39,7 +39,8 @@ const legsOf = (t: TripPlan) => [...t.legs, ...(t.bank?.then ?? [])];
 // the account with avoidHarm set (danger/guard.ts guardRoute closes the harm ground).
 export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, r: TripPlan, replan: (a: Account) => Promise<TripPlan | null>): Promise<RouteHarm> {
     const { dangerSummary, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, stateWalkProfile } = await import('../danger');
-    const p = stateWalkProfile(acct, s.sdk.getState()?.player);
+    const st = s.sdk.getState();
+    const p = stateWalkProfile(acct, st?.player, st?.prayers);
     // No hunter of this account near any walk leg: nothing to price, and no path search.
     let at = from, near = false;
     for (const leg of legsOf(r)) {

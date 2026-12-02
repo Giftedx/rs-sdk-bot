@@ -288,3 +288,16 @@ test('a pile deeper in the Wilderness is skipped once with its reason', async ()
     expect(LOOT_RULES.maxDistance).toBe(15);
     w.stop();
 });
+
+test('lootRisk skips tooStrong NPCs outside Wilderness for high-combat accounts while keeping Wilderness and synthetic IDs', () => {
+    const friends = new Set<string>();
+    const danger = new Map([[107, 4], [999999, 4]]);
+    const high = { ...state(3222, 3218), player: me(3222, 3218, { combatLevel: 124 }) };
+    // Scorpion (107, vislevel 14, tooStrong=true): ignored outside Wilderness for combat 124.
+    expect(lootRisk({ ...high, nearbyNpcs: [{ id: 107, x: 3224, z: 3218, combatLevel: 14 }] }, pile(RUNE, 3227, 3218, 5), danger, friends)).toBeNull();
+    // Inside Wilderness: tooStrong does not apply.
+    const wildHigh = { ...state(3100, 3600), player: me(3100, 3600, { combatLevel: 124 }) };
+    expect(lootRisk({ ...wildHigh, nearbyNpcs: [{ id: 107, x: 3106, z: 3600, combatLevel: 14 }] }, pile(RUNE, 3104, 3600, 4), danger, friends)).toBe('npc');
+    // Synthetic ID not in npcHunters keeps danger.get fallback.
+    expect(lootRisk({ ...high, nearbyNpcs: [{ id: 999999, x: 3230, z: 3218, combatLevel: 14 }] }, pile(RUNE, 3227, 3218, 5), danger, friends)).toBe('npc');
+});

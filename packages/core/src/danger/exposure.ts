@@ -10,6 +10,7 @@
 // (knowledge npc-hunters.ts) and the multi-combat map (content maps/multiway.csv).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { npcThreats } from '../../../knowledge/src/npc-threat';
 import { contentRoot } from '../../../knowledge/src/paths';
@@ -19,7 +20,7 @@ import { npcHitChance, retreatLine } from '../combat-admission';
 import { withDoorPolicy } from '../door-policy';
 import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
 import type { Account, Tile } from '../world-types';
-import { CAGED, combatLevel } from './catalog';
+import { CAGED, accountCombatLevel, inWilderness } from './catalog';
 import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
 
 // One spawn of an NPC that attacks a player first and can damage it.
@@ -89,8 +90,36 @@ type ReachGrid = FloorGrid & {
     canTravel(level: number, x: number, z: number, dx: number, dz: number, size: number, extraFlag: number, collision: number): boolean;
     changeWall?(x: number, z: number, level: number, angle: number, shape: number, blockrange: boolean, breakroutefinding: boolean, add: boolean): void;
     __set?(x: number, z: number, level: number, mask: number): void;
+    hasLineOfSight?(level: number, srcX: number, srcZ: number, destX: number, destZ: number, srcWidth: number, srcHeight: number, destWidth: number, destHeight: number, extraFlag: number): boolean;
+    isZoneAllocated?(x: number, z: number, level: number): boolean;
     CollisionType: { NORMAL: number };
 };
+const LOC_COLLISION_FLAG = 0x100;
+
+// True when the straight Bresenham line between two distinct tiles crosses solid cave rock
+// (>= 2 consecutive CollisionFlag.LOC or unallocated tiles), preserving 1-tile fences/rivers.
+function crossesSolidRock(grid: ReachGrid, level: number, x0: number, z0: number, x1: number, z1: number): boolean {
+    const hasAlloc = typeof grid.isZoneAllocated === 'function';
+    let x = x0, z = z0;
+    const dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0);
+    const sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1;
+    let err = dx - dz, run = 0;
+    while (true) {
+        if ((x !== x0 || z !== z0) && (x !== x1 || z !== z1)) {
+            const blocked = (hasAlloc && !grid.isZoneAllocated!(x, z, level)) || grid.isFlagged(x, z, level, LOC_COLLISION_FLAG);
+            if (blocked) {
+                if (++run >= 2) return true;
+            } else {
+                run = 0;
+            }
+        }
+        if (x === x1 && z === z1) break;
+        const e2 = 2 * err;
+        if (e2 > -dz) { err -= dz; x += sx; }
+        if (e2 < dx) { err += dx; z += sz; }
+    }
+    return false;
+}
 type DoorRow = { x: number; z: number; level: number; kind: string; angle?: number; shape?: number };
 let shutDoors: Map<number, DoorRow[]> | undefined;
 // Doors an NPC does not pass: every closed door of doors.json. An NPC opens no door, and the rs-sdk grid opens every
@@ -194,19 +223,40 @@ export function npcReachMask(
             run();
         }
         const hit = Math.max(1, t.hitRange ?? 1);
+        const hasLos = hit > 1 && typeof grid.hasLineOfSight === 'function';
+        if (hit > 1) {
+            for (let x = -r; x <= r; x++) {
+                const rowBase = (x + r) * side;
+                for (let z = -r; z <= r; z++) {
+                    const idx = rowBase + z + r;
+                    if (!walk[idx]) continue;
+                    out[idx >>> 3] = out[idx >>> 3]! | (1 << (idx & 7));
+                }
+            }
+        }
         for (let x = -r; x <= r; x++) {
             const rowBase = (x + r) * side;
+            const srcX = t.x + x;
             for (let z = -r; z <= r; z++) {
                 if (!walk[rowBase + z + r]) continue;
+                const srcZ = t.z + z;
                 const axLo = x - hit < -r ? -r : x - hit;
                 const axHi = x + hit > r ? r : x + hit;
                 const azLo = z - hit < -r ? -r : z - hit;
                 const azHi = z + hit > r ? r : z + hit;
                 for (let ax = axLo; ax <= axHi; ax++) {
                     const outRow = (ax + r) * side;
+                    const dstX = t.x + ax;
                     for (let az = azLo; az <= azHi; az++) {
                         const bitIdx = outRow + az + r;
-                        out[bitIdx >>> 3] = out[bitIdx >>> 3]! | (1 << (bitIdx & 7));
+                        const bitMask = 1 << (bitIdx & 7);
+                        if (hit > 1) {
+                            if ((out[bitIdx >>> 3]! & bitMask) !== 0) continue;
+                            const dstZ = t.z + az;
+                            if (hasLos && !grid.hasLineOfSight!(t.level, srcX, srcZ, dstX, dstZ, 1, 1, 1, 1, 0)) continue;
+                            if (crossesSolidRock(grid, t.level, srcX, srcZ, dstX, dstZ)) continue;
+                        }
+                        out[bitIdx >>> 3] = out[bitIdx >>> 3]! | bitMask;
                     }
                 }
             }
@@ -251,14 +301,23 @@ export function huntersNear(combat: number, level: number, box: { minX: number; 
     return threatsIn(level, box, list).some(t => huntsAt(t, combat, t.x, t.z));
 }
 
-// Engine Player.isInWilderness.
-export const inWilderness = (x: number, z: number) => x >= 2944 && x < 3392 && ((z >= 3520 && z < 6400) || (z >= 9920 && z < 12800));
 export const huntsAt = (t: WalkThreat, combat: number, x: number, z: number) => !t.tooStrong || inWilderness(x, z) || combat <= 2 * t.vislevel;
 
 // What the walk check reads from an account: combat level, Hitpoints now, Defence, the heal of the food in the pack,
 // and `runTiles`, the path tiles its run energy covers (0 when not known: the account walks).
 // `maxHp`: the base Hitpoints (absent: `hp`).
-export type WalkProfile = { readonly combat: number; readonly hp: number; readonly maxHp?: number; readonly defence: number; readonly defenceBonus?: number; readonly foodHeal: number; readonly runTiles: number };
+export type WalkProfile = {
+    readonly combat: number;
+    readonly hp: number;
+    readonly maxHp?: number;
+    readonly defence: number;
+    readonly defenceBonus?: number;
+    readonly foodHeal: number;
+    readonly runTiles: number;
+    readonly protectedMelee?: boolean;
+    readonly protectedMagic?: boolean;
+    readonly protectedRanged?: boolean;
+};
 
 // The heal of one piece of a food that the HP floor eats (hp-floor.ts eats sustain.ts allFoodIds), over all its bites;
 // undefined for any other item. Food the floor does not eat does not count for a walk.
@@ -280,12 +339,39 @@ export function runTiles(energy: number | undefined, weightKg = 0): number {
     return 2 * Math.floor((energy * 100) / loss);
 }
 
-export function walkProfile(acct: Pick<Account, 'skills' | 'counts'>, run?: { energy?: number; weightKg?: number; maxHp?: number }): WalkProfile {
-    return { combat: combatLevel(acct.skills), hp: acct.skills.hitpoints ?? 10, ...(run?.maxHp ? { maxHp: run.maxHp } : {}), defence: acct.skills.defence ?? 1, foodHeal: packFoodHeal(acct.counts), runTiles: runTiles(run?.energy, run?.weightKg) };
+export function walkProfile(
+    acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel' | 'counts'>,
+    run?: { energy?: number; weightKg?: number; maxHp?: number; protectedMelee?: boolean; protectedMagic?: boolean; protectedRanged?: boolean },
+): WalkProfile {
+    return {
+        combat: accountCombatLevel(acct),
+        hp: acct.skills.hitpoints ?? 10,
+        ...(run?.maxHp ? { maxHp: run.maxHp } : {}),
+        defence: acct.skills.defence ?? 1,
+        foodHeal: packFoodHeal(acct.counts),
+        runTiles: runTiles(run?.energy, run?.weightKg),
+        ...(run?.protectedMelee ? { protectedMelee: true } : {}),
+        ...(run?.protectedMagic ? { protectedMagic: true } : {}),
+        ...(run?.protectedRanged ? { protectedRanged: true } : {}),
+    };
 }
-// The profile of the player in an SDK state: run energy, weight (grams) and maximum Hitpoints from the player record.
-export const stateWalkProfile = (acct: Pick<Account, 'skills' | 'counts'>, player: { runEnergy?: number; runWeight?: number; maxHp?: number } | null | undefined): WalkProfile =>
-    walkProfile(acct, { energy: player?.runEnergy, weightKg: (player?.runWeight ?? 0) / 1000, ...(player?.maxHp ? { maxHp: player.maxHp } : {}) });
+// The profile of the player in an SDK state: run energy, weight (grams), active protection prayers and maximum Hitpoints.
+export const stateWalkProfile = (
+    acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel' | 'counts'>,
+    player: { runEnergy?: number; runWeight?: number; maxHp?: number } | null | undefined,
+    prayers?: { activePrayers?: readonly boolean[]; prayerPoints?: number } | null | undefined,
+): WalkProfile => {
+    const pts = (prayers?.prayerPoints ?? 0) > 0;
+    const active = prayers?.activePrayers;
+    return walkProfile(acct, {
+        energy: player?.runEnergy,
+        weightKg: (player?.runWeight ?? 0) / 1000,
+        ...(player?.maxHp ? { maxHp: player.maxHp } : {}),
+        ...(pts && active?.[14] === true ? { protectedMelee: true } : {}),
+        ...(pts && active?.[12] === true ? { protectedMagic: true } : {}),
+        ...(pts && active?.[13] === true ? { protectedRanged: true } : {}),
+    });
+};
 
 // Ticks a path tile costs: 0.5 while the run energy lasts (2 tiles a tick), then 1. A hunter walks 1 tile a tick, so
 // it falls behind a running player; the time in its square still counts.
@@ -319,11 +405,25 @@ const hits = (o: ExposureOptions, t: WalkThreat, x: number, z: number) =>
 // In a single-combat zone one NPC attacks the player at a time (engine Npc.ts huntPlayers: check_notcombat skips a
 // player in combat), so the rate is that of the worst hunter that can attack the tile; in a multi-combat zone it is
 // the sum over all of them.
+function singleStyleProtected(t: WalkThreat, p: WalkProfile, styles: ReadonlyMap<number, readonly string[]> | null): boolean {
+    if (!styles) return false;
+    const s = styles.get(t.id);
+    if (!s) return !t.distant && p.protectedMelee === true;
+    if (s.length !== 1) return false;
+    const only = s[0];
+    return (only === 'melee' && p.protectedMelee === true)
+        || (only === 'magic' && p.protectedMagic === true)
+        || (only === 'ranged' && p.protectedRanged === true);
+}
+
 export function walkExposure(p: WalkProfile, level: number, tiles: readonly { x: number; z: number }[], o: ExposureOptions = {}): WalkExposure {
     if (!tiles.length) return NO_EXPOSURE;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const t of tiles) { if (t.x < minX) minX = t.x; if (t.x > maxX) maxX = t.x; if (t.z < minZ) minZ = t.z; if (t.z > maxZ) maxZ = t.z; }
-    const near = threatsIn(level, { minX, maxX, minZ, maxZ }, o.list ?? walkThreats()).filter(t => huntsAt(t, p.combat, t.x, t.z));
+    const hasProtect = p.protectedMelee === true || p.protectedMagic === true || p.protectedRanged === true;
+    const styles = hasProtect ? npcAttackStyles() : null;
+    const near = threatsIn(level, { minX, maxX, minZ, maxZ }, o.list ?? walkThreats())
+        .filter(t => huntsAt(t, p.combat, t.x, t.z) && !singleStyleProtected(t, p, styles));
     if (!near.length) return NO_EXPOSURE;
     const rate = near.map(t => npcHitChance(t.attackRoll, p.defence, p.defenceBonus ?? 0) * (t.maxHit / 2) / t.attackRate);
     const zones = new Map<WalkThreat, ExposureZone>();
@@ -393,8 +493,9 @@ export function dangerSummary(e: WalkExposure, v: WalkVerdict): { zone: string; 
 // it and must leave or arrive).
 export function harmSet(p: WalkProfile, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, open: readonly { x: number; z: number }[] = [], o: ExposureOptions = {}): Int32Array {
     const out = new PackedTileSet();
+    const styles = (p.protectedMelee || p.protectedMagic || p.protectedRanged) ? npcAttackStyles() : null;
     for (const t of threatsIn(level, box, o.list ?? walkThreats())) {
-        if (!huntsAt(t, p.combat, t.x, t.z)) continue;
+        if (!huntsAt(t, p.combat, t.x, t.z) || singleStyleProtected(t, p, styles)) continue;
         if (open.some(q => hits(o, t, q.x, q.z))) continue;
         for (let x = Math.max(box.minX, t.x - t.r); x <= Math.min(box.maxX, t.x + t.r); x++)
             for (let z = Math.max(box.minZ, t.z - t.r); z <= Math.min(box.maxZ, t.z + t.r); z++) if (!o.reach || o.reach(t, x, z)) out.add(level, x, z);

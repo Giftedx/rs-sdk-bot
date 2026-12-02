@@ -1,5 +1,6 @@
 import { PLAIN_FOOD } from '../eat-guard';
 import { npcMaxHitEstimate } from '../hp-floor';
+import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
     FLEE_RANGE, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
@@ -35,11 +36,13 @@ function pickFleeTile(ctx: WatcherContext, p: TileLevel, spawn: Tile, range: num
     const finder = isHostedPool() ? null : ctx.getPf();
     const walkable = finder ? (finder as { isTileWalkable?: (level: number, x: number, z: number) => boolean }).isTileWalkable : undefined;
     const dangerMap = ctx.danger();
+    const combat = st?.player?.combatLevel ?? 3;
     const nearbyDanger: { x: number; z: number; r: number }[] = [];
     for (const n of st?.nearbyNpcs ?? []) {
         const r = dangerMap.get(n.id);
         if (r !== undefined) {
             const nt = tileOf(n);
+            if (npcTooStrongSkipped(n.id, nt.x, nt.z, combat)) continue;
             nearbyDanger.push({ x: nt.x, z: nt.z, r });
         }
     }

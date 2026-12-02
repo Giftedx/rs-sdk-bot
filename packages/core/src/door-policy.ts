@@ -39,15 +39,20 @@ export function visibleLocs(state:any):ReadonlyArray<{id:number;x:number;z:numbe
 export function accountFromState(state:any):Account {
     const names=itemsById();
     const identify=(i:any)=>Number.isInteger(i?.id)?names.get(i.id)?.debugname:typeof i?.name==='string'?i.name.toLowerCase().replace(/ /g,'_'):undefined;
-    const skills:Record<string,number>={};
-    for(const s of state?.skills??[])if(typeof s.name==='string'&&Number.isSafeInteger(s.level)&&s.level>=0)skills[s.name.toLowerCase()]=s.level;
+    const skills:Record<string,number>={},baseSkills:Record<string,number>={};
+    for(const s of state?.skills??[])if(typeof s.name==='string'&&Number.isSafeInteger(s.level)&&s.level>=0){
+        const k=s.name.toLowerCase();
+        skills[k]=s.level;
+        baseSkills[k]=Number.isSafeInteger(s.baseLevel)&&s.baseLevel>=0?s.baseLevel:s.level;
+    }
+    const combatLevel=Number.isSafeInteger(state?.player?.combatLevel)&&state.player.combatLevel>=3?state.player.combatLevel:undefined;
     const held=(Array.isArray(state?.inventory)?state.inventory:[]).filter((i:any)=>i.count>0);
     const equipment=Array.isArray(state?.equipment)?state.equipment.filter((i:any)=>i.count>0):undefined;
     const worn=equipment?.map(identify);
     const doorStates=observedDoorStates(state);
     const coins=held.filter((i:any)=>identify(i)==='coins').reduce((n:number,i:any)=>n+i.count,0);
     const counts:Record<string,number>={};for(const i of held){const n=identify(i);if(typeof n==='string')counts[n]=(counts[n]??0)+i.count;}
-    return {visibleLocs:visibleLocs(state),skills,coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
+    return {visibleLocs:visibleLocs(state),skills,baseSkills,...(combatLevel!==undefined?{combatLevel}:{}),coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
 }
 
 export interface FlagGrid {isFlagged(x:number,z:number,level:number,mask:number):boolean;__set(x:number,z:number,level:number,mask:number):void;changeWall?(x:number,z:number,level:number,angle:number,shape:number,blockrange:boolean,route:boolean,add:boolean):void}

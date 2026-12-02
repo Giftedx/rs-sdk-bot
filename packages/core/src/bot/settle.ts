@@ -46,6 +46,25 @@ export async function finish(sessions: Session[], ok: boolean, detail: FinishDet
     process.exit(final ? 0 : 1);
 }
 
+// Combat logout lock is 16 ticks after the last hit (logout.rs2:27). Keep guards alive while actively fighting.
+function isSessionInCombat(s: Session): boolean {
+    const st = (s as { sdk?: { getState?: () => any } }).sdk?.getState?.();
+    const p = st?.player;
+    if (!p) return false;
+    if (p.combat?.inCombat === true) return true;
+    const tick = typeof st?.tick === 'number' ? st.tick : (typeof s.tick === 'function' ? s.tick() : 0);
+    const lastHit = p.combat?.lastDamageTick;
+    if (typeof lastHit === 'number' && lastHit >= 0 && Number.isFinite(tick) && tick - lastHit <= 16) return true;
+    const selfSlot = typeof p.index === 'number' && p.index >= 0 ? p.index : null;
+    const others = Array.isArray(st?.nearbyPlayers) ? st.nearbyPlayers : [];
+    for (const n of Array.isArray(st?.nearbyNpcs) ? st.nearbyNpcs : []) {
+        if (!n || n.hp === 0 || typeof n.targetIndex !== 'number' || n.targetIndex < 32768) continue;
+        const slot = n.targetIndex - 32768;
+        if (selfSlot !== null ? slot === selfSlot : !others.some((q: any) => q?.index === slot)) return true;
+    }
+    return false;
+}
+
 // finish() without the exit: prints RESULT, the ledgers and events, logs every account out, closes every session,
 // and returns the final ok. The bot host (host.ts) calls it once per hosted script.
 export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions = {}): Promise<boolean> {
@@ -78,9 +97,12 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         const log = opts.log ?? sessions.map(s => sessionLogs.get(s)).find(Boolean) ?? (hostedScope ? (l: string) => hostedScope.log(l) : (l: string) => console.log(l));
         for (const s of sessions) {
             const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`);
-            // The guard's own prayers go off before the logout: a prayer that stays on drains until the session ends.
-            void prayerGuards.get(s)?.release(); prayerGuards.delete(s);
-            eatGuards.get(s)?.stop(); eatGuards.delete(s);
+            // Out of combat, release prayer/eat guards before logout so prayers do not drain; while still in combat,
+            // keep both guards running through logout and release them in finally.
+            if (!isSessionInCombat(s)) {
+                void prayerGuards.get(s)?.release(); prayerGuards.delete(s);
+                eatGuards.get(s)?.stop(); eatGuards.delete(s);
+            }
             const e = randomEvents.get(s); if (e) { e.stop(); log(`EVENTS ${JSON.stringify(e.counts())} bot=${s.name}`); }
         }
         opts.onReported?.(() => ok);

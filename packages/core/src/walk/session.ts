@@ -54,10 +54,8 @@ export async function sessionWalker(s: {
     await installDoorPolicy(s.sdk, s.client);
     const pos = () => { const p = s.sdk.getState()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
     const reach = clientReach(s.client, pos);
-    // Skills do not change during one walk: the account is read once, on the first live-hunter check.
-    let hunterActor: Account | undefined;
-    // Harm ground (danger/exposure.ts) is priced with the Hitpoints, food and run energy of each plan's moment.
-    const profile = () => stateWalkProfile(accountForSdk(s.sdk), s.sdk.getState()?.player);
+    // Harm ground (danger/exposure.ts) is priced with the Hitpoints, food, prayer and run energy of each plan's moment.
+    const profile = () => { const st = s.sdk.getState(); return stateWalkProfile(accountForSdk(s.sdk), st?.player, st?.prayers); };
     const planLocal: PathDeps['plan'] = (level, from, to, avoid) => {
         const { pf, grid, reach: hr } = ensureLocalPf();
         pf.initPathfinding();
@@ -102,6 +100,7 @@ export async function sessionWalker(s: {
         plan: planLocal,
         planAsync: async (level, from, to, avoid) => {
             if (offThreadRouteWanted()) {
+                const st = s.sdk.getState();
                 const acct = accountForSdk(s.sdk);
                 const blocks = applyKnownDoorBlocks(s.sdk, level, from, to);
                 const tempDoors = s.sdk.temporaryDoorBlocks?.active?.() ?? [];
@@ -114,7 +113,7 @@ export async function sessionWalker(s: {
                     blocks,
                     tempDoors,
                     acct: JSON.parse(JSON.stringify(acct)),
-                    profile: stateWalkProfile(acct, s.sdk.getState()?.player),
+                    profile: stateWalkProfile(acct, st?.player, st?.prayers),
                 });
             }
             return planLocal(level, from, to, avoid);
@@ -134,7 +133,7 @@ export async function sessionWalker(s: {
             }
             return dangerLocal(level, tiles);
         },
-        // Protect from Melee is read from the live state at each call: only then a melee-only hunter has no square.
-        hunters: () => { const st = s.sdk.getState(); return st?.player ? liveHunters(st.nearbyNpcs ?? [], hunterActor ??= accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st)) : []; },
+        // Protect from Melee and base combat stats are read from the live state at each call.
+        hunters: () => { const st = s.sdk.getState(); return st?.player ? liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st)) : []; },
     };
 }

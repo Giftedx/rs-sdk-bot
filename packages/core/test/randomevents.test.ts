@@ -269,6 +269,31 @@ test('the flight tile keeps away from NPCs that hunt players', async () => {
     w.stop();
 });
 
+test('the flight tile ignores tooStrong hunters above 2x level outside Wilderness for high-combat accounts', async () => {
+    // River troll (391) spawns at 3233,3240 (range=5, ring d=7). Scorpion (107, vislevel 14, tooStrong=true) stands at 3233,3250.
+    // Closest straight-north flee tile (3233,3247) is within radius 4 of the Scorpion (3233,3250):
+    // - combat 3 avoids Scorpion and flees south/away;
+    // - combat 124 outside Wilderness ignores Scorpion and can pick 3233,3247 (or close to 3233,3250).
+    const fLow = fake(base(3233, 3242));
+    fLow.state.player.combatLevel = 3;
+    fLow.state.nearbyNpcs = [npc(5, 391, 'River troll', 3233, 3240, { targetIndex: 32768 + 1 }), npc(6, 107, 'Scorpion', 3233, 3250)];
+    const wLow = watchRandomEvents(fLow.s, { pf: null, ifReader: null, danger: new Map([[107, 10]]), log: l => fLow.lines.push(l) });
+    await fLow.step();
+    const walkLow = fLow.sent.find(a => a.type === 'walkTo');
+    expect(Math.max(Math.abs(walkLow.x - 3233), Math.abs(walkLow.z - 3250))).toBeGreaterThan(10);
+    wLow.stop();
+
+    const fHigh = fake(base(3233, 3244));
+    fHigh.state.player.combatLevel = 124;
+    // Scorpion at 3233,3249 covers the north ring (3233,3247), which is closer to player (3233,3244) than south (3233,3233).
+    fHigh.state.nearbyNpcs = [npc(5, 391, 'River troll', 3233, 3240, { targetIndex: 32768 + 1 }), npc(6, 107, 'Scorpion', 3233, 3249)];
+    const wHigh = watchRandomEvents(fHigh.s, { pf: null, ifReader: null, danger: new Map([[107, 10]]), log: l => fHigh.lines.push(l) });
+    await fHigh.step();
+    const walkHigh = fHigh.sent.find(a => a.type === 'walkTo');
+    expect(Math.max(Math.abs(walkHigh.x - 3233), Math.abs(walkHigh.z - 3249))).toBeLessThanOrEqual(10);
+    wHigh.stop();
+});
+
 test('script-dropped fishing tools are not picked back up as big fish drops', async () => {
     // s.direct dropItem (default LOOT_WATCH off): ignored, then unprompted later loss still triggers pickup.
     const f = fake(base(3233, 3222));

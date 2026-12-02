@@ -1,9 +1,10 @@
 // Hunter aggression rules, Protect from Melee exceptions, and live NPC dodge squares.
 import type { Account } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
-import { HUNTS_ALL, combatLevel, loadHunters, type Hunter } from './catalog';
+import { HUNTS_ALL, accountCombatLevel, combatLevel, inWilderness, loadHunters, type Hunter } from './catalog';
 
-export const hunts = (h: Hunter, combat: number) => (h.tooStrong === undefined ? HUNTS_ALL.has(h.mode) : !h.tooStrong) || combat <= 2 * h.combat;
+export const hunts = (h: Hunter, combat: number, inWild = false) =>
+    (h.tooStrong === undefined ? HUNTS_ALL.has(h.mode) : !h.tooStrong) || inWild || combat <= 2 * h.combat;
 // A hunter is a danger when it hunts the account and is strong enough to kill it: its combat level is above
 // the account's combat level and at least 1.5 times the account's hitpoints. Rats and muggers stay walkable.
 export const deadly = (h: Hunter, combat: number, hitpoints: number) => hunts(h, combat) && h.combat > combat && h.combat >= 1.5 * hitpoints;
@@ -21,6 +22,11 @@ export const meleeOnly = (h: Hunter, styles: ReadonlyMap<number, readonly string
     return true;
 };
 const guardProtects = () => process.env.PRAYER_GUARD !== '0';
+export function hasProtectMelee(acct: Pick<Account, 'skills' | 'baseSkills'>): boolean {
+    return (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL
+        && (acct.skills.prayer ?? 1) > 0
+        && guardProtects();
+}
 export const deadlyTo = (h: Hunter, skills: Record<string, number>, styles?: ReadonlyMap<number, readonly string[]>) =>
     deadly(h, combatLevel(skills), skills.hitpoints ?? 10) && !((skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && guardProtects() && meleeOnly(h, styles));
 
@@ -46,13 +52,14 @@ export const protectedFromMelee = (state: { prayers?: { activePrayers?: readonly
 export type LiveHunter = { x: number; z: number; r: number; name: string };
 type SeenNpc = { id: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; size?: number; hp?: number | null };
 let huntersById: Map<number, Hunter> | undefined;
-export function liveHunters(npcs: readonly SeenNpc[], acct: Pick<Account, 'skills'>, margin = 2, list?: Hunter[], styles?: ReadonlyMap<number, readonly string[]>, meleeProtected = false): LiveHunter[] {
+export function liveHunters(npcs: readonly SeenNpc[], acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel'>, margin = 2, list?: Hunter[], styles?: ReadonlyMap<number, readonly string[]>, meleeProtected = false): LiveHunter[] {
     const byId = list ? new Map(list.flatMap(h => h.id === undefined ? [] : [[h.id, h] as const])) : (huntersById ??= new Map(loadHunters().flatMap(h => h.id === undefined ? [] : [[h.id, h] as const])));
-    const combat = combatLevel(acct.skills), out: LiveHunter[] = [];
+    const combat = accountCombatLevel(acct), out: LiveHunter[] = [];
     for (const n of npcs) {
         const h = byId.get(n.id);
-        if (!h || n.hp === 0 || !hunts(h, combat) || (meleeProtected && meleeOnly(h, styles))) continue;
-        out.push({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, r: (h.hunt ?? 0) + margin + Math.max(0, (n.size ?? 1) - 1), name: n.name });
+        const tx = n.tileX ?? n.x, tz = n.tileZ ?? n.z;
+        if (!h || n.hp === 0 || !hunts(h, combat, inWilderness(tx, tz)) || (meleeProtected && meleeOnly(h, styles))) continue;
+        out.push({ x: tx, z: tz, r: (h.hunt ?? 0) + margin + Math.max(0, (n.size ?? 1) - 1), name: n.name });
     }
     return out;
 }

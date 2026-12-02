@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
-import type { Tile } from '../world-types';
+import type { Account, Tile } from '../world-types';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
 // The hunt modes that parseHunter reads from one config block (a test or a hand-made hunter). loadHunters reads the
@@ -21,6 +21,15 @@ export function combatLevel(skills: Record<string, number>): number {
     const melee = (s('attack') + s('strength')) * 0.325, range = Math.floor(s('ranged') * 1.5) * 0.325, mage = Math.floor(s('magic') * 1.5) * 0.325;
     return Math.floor(base + Math.max(melee, range, mage));
 }
+
+// Engine Player.getCombatLevel() uses baseLevels, never drained current levels.
+export function accountCombatLevel(acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel'>): number {
+    if (Number.isSafeInteger(acct.combatLevel) && acct.combatLevel! >= 3) return acct.combatLevel!;
+    return combatLevel(acct.baseSkills ?? acct.skills);
+}
+
+// Engine Player.isInWilderness.
+export const inWilderness = (x: number, z: number) => x >= 2944 && x < 3392 && ((z >= 3520 && z < 6400) || (z >= 9920 && z < 12800));
 
 function parseFields(lines: readonly string[], start: number, end: number): { huntmode?: string; huntrange?: number; wanderrange?: number; maxrange?: number; attackrange?: number } {
     const out: { huntmode?: string; huntrange?: number; wanderrange?: number; maxrange?: number; attackrange?: number } = {};
