@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796205337462-1",
+ "account": "mightyrod",
+ "partner": "woodpecker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 12,
+ "claim": "fca00034-fcd0-4a4e-9ba0-657ce0cff512",
+ "count": 0,
+ "ok": false,
+ "at": 1796205499782,
+ "detail": "trade claimed"
+}
