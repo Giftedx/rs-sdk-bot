@@ -1,5 +1,7 @@
 // Pure zero-heavy-dependency logistics preflight parsers, validators, and location/kit checks.
+import { PRAYER_ALTARS as CORE_PRAYER_ALTARS, type PrayerAltar } from '../../../core/src/altar-catalog';
 import { combatLevel } from '../../../core/src/danger';
+import { inWilderness as inCoreWilderness } from '../../../core/src/danger/catalog';
 
 export const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;
 
@@ -167,25 +169,36 @@ export function parseTakeFromBankerArgs(args: readonly string[]) {
     return { banker, items };
 }
 
-export type Altar = { id: number; x: number; z: number; level: number; label: string };
+export type Altar = { id: number; x: number; z: number; level: number; label: string; safe?: boolean; requires?: PrayerAltar['requires'] };
+
+const SHORT_ALTAR_LABELS: Readonly<Record<string, string>> = {
+    '3253,3486,0': 'Varrock east church',
+    '2932,3513,0': 'Goblin Village chaos altar',
+    '3259,3381,0': 'Varrock south-east chaos altar',
+    '2925,3483,0': 'Taverley altar of Guthix',
+    '2617,3309,0': 'East Ardougne church',
+    '2694,3462,0': 'Seers Village church',
+    '2853,3348,0': 'Entrana church',
+    '3243,3205,0': 'Lumbridge church',
+    '2991,3177,0': 'Port Sarim church',
+};
 
 export const PRAYER_ALTARS: readonly Altar[] = [
-    { id: 61, x: 3239, z: 3608, level: 0, label: 'Wilderness chaos temple' },
-    { id: 409, x: 3253, z: 3486, level: 0, label: 'Varrock east church' },
-    { id: 411, x: 2932, z: 3513, level: 0, label: 'Goblin Village chaos altar' },
-    { id: 411, x: 3259, z: 3381, level: 0, label: 'Varrock south-east chaos altar' },
-    { id: 410, x: 2925, z: 3483, level: 0, label: 'Taverley altar of Guthix' },
-    { id: 409, x: 2617, z: 3309, level: 0, label: 'East Ardougne church' },
-    { id: 409, x: 2694, z: 3462, level: 0, label: 'Seers Village church' },
-    { id: 409, x: 2853, z: 3348, level: 0, label: 'Entrana church' },
-    { id: 409, x: 3243, z: 3205, level: 0, label: 'Lumbridge church' },
-    { id: 409, x: 2991, z: 3177, level: 0, label: 'Port Sarim church' },
+    { id: 61, x: 3239, z: 3608, level: 0, label: 'Wilderness chaos temple', safe: false },
+    ...CORE_PRAYER_ALTARS.map((a): Altar => ({
+        id: a.id,
+        x: a.x,
+        z: a.z,
+        level: a.level,
+        label: SHORT_ALTAR_LABELS[`${a.x},${a.z},${a.level}`] ?? a.name,
+        safe: a.safe,
+        ...(a.requires ? { requires: a.requires } : {}),
+    })),
 ];
 
-export const inWilderness = (a: Pick<Altar, 'x' | 'z'>): boolean =>
-    a.x >= 2944 && a.x <= 3391 && ((a.z >= 3520 && a.z <= 3967) || (a.z >= 9918 && a.z < 12800));
+export const inWilderness = (a: Pick<Altar, 'x' | 'z'>): boolean => inCoreWilderness(a.x, a.z);
 
-export const SAFE_ALTARS: readonly Altar[] = PRAYER_ALTARS.filter(a => !inWilderness(a));
+export const SAFE_ALTARS: readonly Altar[] = PRAYER_ALTARS.filter(a => a.safe !== false && !a.requires?.length && !inWilderness(a));
 
 export const altarText = (args: readonly string[], env: string | undefined): string | undefined =>
     args.find(a => /^ALTAR=/.test(a))?.slice(6) ?? (env || undefined);

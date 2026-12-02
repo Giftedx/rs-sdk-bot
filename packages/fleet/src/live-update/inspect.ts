@@ -47,8 +47,12 @@ const nonInteractiveGitEnv = (): NodeJS.ProcessEnv => ({
     GCM_INTERACTIVE: 'Never',
 });
 
-export const gitIn = (root: string, timeoutMs = LIVE_UPDATE_GIT_TIMEOUT_MS): Git => (...args) => {
-    const p = spawnSyncTimed(['git', '-c', 'core.quotepath=off', ...args], {
+export const gitIn = (
+    root: string,
+    timeoutMs = LIVE_UPDATE_GIT_TIMEOUT_MS,
+    spawnSync: typeof spawnSyncTimed = spawnSyncTimed,
+): Git => (...args) => {
+    const p = spawnSync(['git', '-c', 'core.quotepath=off', ...args], {
         cwd: root,
         env: nonInteractiveGitEnv(),
         windowsHide: true,

@@ -268,4 +268,38 @@ describe('InfraCircuitBreaker', () => {
         failBreaker.recordFailure('ERR_PROXY_CONNECTION_FAILED', 'proxy');
         expect(readdirSync(join(failDir, 'live')).filter(f => f.endsWith('.tmp'))).toEqual([]);
     });
+
+    test('redacts Bearer tokens, FLEET_VAULT_KEY, FLEET_SEED, and proxy URL credentials via maskSecrets', () => {
+        const dir = scratch();
+        const stateFile = join(dir, 'live', 'infra-circuit-breaker.json');
+        const breaker = new InfraCircuitBreaker({
+            baseMs: 1_000,
+            threshold: 1,
+            jitterRatio: 0,
+            stateFile,
+            now: () => 50_000,
+            random: () => 0.5,
+        });
+
+        breaker.recordFailure(
+            'HTTP 407 Proxy Authentication Required Authorization: Bearer tok123 FLEET_VAULT_KEY=abcSecret FLEET_SEED=xyzSeed via https://u:p@host.example/repo',
+            'proxy',
+        );
+
+        const lastError = breaker.snapshot().faults.proxy.lastError;
+        expect(lastError).not.toContain('tok123');
+        expect(lastError).not.toContain('abcSecret');
+        expect(lastError).not.toContain('xyzSeed');
+        expect(lastError).not.toContain('u:p');
+        expect(lastError).toContain('[redacted]');
+        expect(lastError).toContain('FLEET_VAULT_KEY=[redacted]');
+        expect(lastError).toContain('FLEET_SEED=[redacted]');
+        expect(lastError).toContain('https://host.example/repo');
+
+        const persisted = readFileSync(stateFile, 'utf8');
+        expect(persisted).not.toContain('tok123');
+        expect(persisted).not.toContain('abcSecret');
+        expect(persisted).not.toContain('xyzSeed');
+        expect(persisted).not.toContain('u:p');
+    });
 });

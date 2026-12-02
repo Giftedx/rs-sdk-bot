@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CONTROLLERS } from '../../core/src/controllers';
+import { importClosure } from '../src/live-update/inspect';
 import { QUALIFY_SCRIPT, qualifyStateFile } from '../src/recovery-qualify';
 import { QUALIFICATION_MISSING } from '../src/session-recovery';
 import {
@@ -142,9 +144,14 @@ describe('fleet watchdog', () => {
         expect(restarted).toEqual([{ name: 'fleet-agent', start: ['scripts/fleet-agent.ts', '--daemon'] }]);
         expect(recoverCount).toBe(1);
 
-        const watchdogSrc = readFileSync(join(import.meta.dir, '..', 'src', 'watchdog.ts'), 'utf8');
-        expect(watchdogSrc).not.toContain('coordinator-cli');
-        expect(watchdogSrc).not.toContain('packages/router');
+        for (const c of CONTROLLERS) {
+            const cmd = restartCommand(c.name, { args: ['plan.json'], env: {} }, () => true);
+            expect(Array.isArray(cmd)).toBe(true);
+            expect((cmd as string[])[0]).not.toContain('coordinator-cli');
+        }
+        const closure = importClosure(['packages/fleet/src/watchdog.ts']);
+        expect(closure.length).toBeGreaterThan(0);
+        expect(closure.some(f => f.includes('coordinator-cli') || f.includes('packages/router'))).toBe(false);
         expect(launcherScript('C:\\bun.exe', 'D:\\repo')).toContain('watchdog.ts');
     });
 

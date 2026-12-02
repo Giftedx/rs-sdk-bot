@@ -916,27 +916,43 @@ export async function walkFar(
     world: World,
     to: Tile,
     legTimeoutTicks = 150,
-    opts: { signal?: AbortSignal } = {},
+    opts: { signal?: AbortSignal; router?: (to: Tile) => Promise<Walked> } = {},
 ): Promise<Walked> {
     const from = atTile(s);
-    const r = await walkFarLegs(s, world, to, legTimeoutTicks, opts.signal);
+    const r = await walkFarLegs(s, world, to, legTimeoutTicks, opts.signal, opts.router);
     if (!r.ok) console.log(`QUEST_SWEEP_WALK_FAIL ${JSON.stringify({ from, to, at: atTile(s), reason: r.reason, detail: r.detail })}`);
     return r;
 }
 
-async function walkFarLegs(s: Session, world: World, to: Tile, legTimeoutTicks: number, signal?: AbortSignal): Promise<Walked> {
+async function walkFarLegs(
+    s: Session,
+    world: World,
+    to: Tile,
+    legTimeoutTicks: number,
+    signal?: AbortSignal,
+    routerOverride?: (to: Tile) => Promise<Walked>,
+): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
     const router = async (t: Tile): Promise<Walked> =>
-        stopped() ? STOPPED : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+        stopped() ? STOPPED : routerOverride ? routerOverride(t) : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
     const acct = accountOf(s);
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
-    const onMagicGuildPortalFloor = curPos.level === 2 && curPos.x >= 2583 && curPos.x <= 2598 && curPos.z >= 3078 && curPos.z <= 3095;
-    if ((curPos.level === 0 || onMagicGuildPortalFloor) && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
+    const nav = world.navigationGraph?.();
+    const hasTransportDown = (nav?.transports ?? []).some(
+        (t) => t.from.level === curPos.level && t.to.level < curPos.level && cheb(t.from, curPos) <= 80,
+    );
+    const hasTravelExit = (nav?.travel ?? []).some(
+        (t) => t.from && t.from.level === curPos.level && cheb(t.from, curPos) <= 80,
+    );
+    if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to) && (!hasTransportDown || hasTravelExit)) {
+        const plan = await sweepPlan(world, curPos, to, acct);
+        if (plan) return router(to);
+    } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
-        const significantShortcut = !!plan && (!!fastEdge || (curPos.level === to.level && plan.cost + 20 < straight));
+        const significantShortcut = !!plan && (!!fastEdge || plan.cost + 20 < straight);
         console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false })}`);
         if (significantShortcut) return router(to);
     }

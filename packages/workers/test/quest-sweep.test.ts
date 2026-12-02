@@ -2513,3 +2513,41 @@ test('Biohazard requires the runes of one Ardougne Teleport from the bank for an
  expect(withExitRunes(base,spent,'biohazard',99).base.has(563)).toBe(false);
  expect(withExitRunes(base,food,'imp',99).base.size).toBe(base.size);
 });
+
+test('D-001 walkFar routes directly from Watchtower top (2934, 4714, 2) to Yanille (2599, 3088, 0) via sweepPlan without QUEST_SWEEP_DOWN', async () => {
+ const logs: string[] = [];
+ const origLog = console.log;
+ const routedTargets: Array<{ x: number; z: number; level: number }> = [];
+ const session: any = {
+  sdk: { getState: () => ({ player: { worldX: 2934, worldZ: 4714, level: 2 }, inventory: [], equipment: [], skills: [] }) },
+  tick: () => 0,
+ };
+ const world: any = {
+  navigationGraph: () => ({ transports: [] }),
+  route: (from: { x: number; z: number; level: number }, to: { x: number; z: number; level: number }) => {
+   if (from.x === 2934 && from.z === 4714 && from.level === 2 && to.x === 2599 && to.z === 3088 && to.level === 0) {
+    return {
+     ok: true,
+     cost: 25,
+     legs: [{ kind: 'travel', travel: { id: 'watchladderdown', kind: 'loc', from: { x: 2933, z: 4711, level: 2 }, to: { x: 2549, z: 3112, level: 1 } } }],
+    };
+   }
+   return { ok: false, reason: 'no_route' };
+  },
+ };
+ console.log = (msg?: unknown) => { logs.push(String(msg ?? '')); };
+ try {
+  const res = await (walkFar as any)(session, world, { x: 2599, z: 3088, level: 0 }, 150, {
+   router: async (t: { x: number; z: number; level: number }) => {
+    routedTargets.push(t);
+    return { ok: true };
+   },
+  });
+  expect(res).toEqual({ ok: true });
+ } finally {
+  console.log = origLog;
+ }
+ expect(routedTargets).toEqual([{ x: 2599, z: 3088, level: 0 }]);
+ expect(routedTargets).not.toContainEqual({ x: 2934, z: 4714, level: 0 });
+ expect(logs.some(l => l.startsWith('QUEST_SWEEP_DOWN '))).toBe(false);
+});

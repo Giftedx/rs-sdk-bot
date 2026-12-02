@@ -40,14 +40,15 @@ export {
     type Altar,
 };
 
-export const nearestAltar = (at: { x: number; z: number; level: number }, list: readonly Altar[] = SAFE_ALTARS): Altar => {
+export const nearestAltar = (at: { x: number; z: number; level?: number }, list: readonly Altar[] = SAFE_ALTARS): Altar => {
+    const level = at.level ?? 0;
     let best = list[0]!;
     let bestDist = Infinity;
     for (let i = 0; i < list.length; i++) {
         const a = list[i]!;
         const dx = Math.abs(a.x - at.x);
         const dz = Math.abs(a.z - at.z);
-        const d = (dx >= dz ? dx : dz) + (a.level === at.level ? 0 : 50);
+        const d = (dx >= dz ? dx : dz) + (a.level === level ? 0 : 50);
         if (d < bestDist) {
             bestDist = d;
             best = a;
@@ -77,7 +78,7 @@ export async function prayAtAltar(s: Session, altar: Altar): Promise<{ ok: boole
 export type AntipoisonRow = { id: number; count: number };
 export const ANTIPOISON_IDS: readonly number[] = [2448, 181, 183, 185, 2446, 175, 177, 179];
 const ANTIPOISON_DOSE = new Map<number, number>(ANTIPOISON_IDS.map((id, i) => [id, 4 - (i % 4)]));
-export const dosesOf = (id: number): number => ANTIPOISON_DOSE.get(id) ?? 4 - (-1 % 4);
+export const dosesOf = (id: number): number => ANTIPOISON_DOSE.get(id) ?? 0;
 
 export function chooseAntipoison(pack: readonly AntipoisonRow[], bank: readonly AntipoisonRow[]): { where: 'pack' | 'bank'; id: number } | null {
     for (const [where, rows] of [['pack', pack], ['bank', bank]] as const) {

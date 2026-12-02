@@ -30,7 +30,7 @@ import {
 } from '../src/live-update';
 import { daemonFiles, runLiveUpdateCli } from '../src/live-update/reload';
 import { renewedPendingUpdate, workerDrain } from '../src/live-update/pending';
-import { AGENT_SUBPROCESS_TIMEOUT_MS, tradeDrainHold } from '../src/fleet-agent';
+import { AGENT_SUBPROCESS_TIMEOUT_MS, runAgentSubprocess, tradeDrainHold } from '../src/fleet-agent';
 import { statusReadDirs } from '../../core/src/practice-paths';
 
 const dirs: string[] = [];
@@ -268,7 +268,7 @@ describe('fleet live-update facade', () => {
         expect(liveTradeWait.action).toBe('wait');
     });
 
-    test('bounds synchronous git and fleet-agent subprocess calls with timeouts and non-interactive git env', () => {
+    test('bounds synchronous git and fleet-agent subprocess calls with timeouts and non-interactive git env', async () => {
         expect(LIVE_UPDATE_GIT_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
         expect(AGENT_SUBPROCESS_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
 
@@ -278,17 +278,53 @@ describe('fleet live-update facade', () => {
         const probe = git('--version');
         expect(probe.ok).toBe(true);
 
-        const inspectSrc = readFileSync(join(import.meta.dir, '..', 'src', 'live-update', 'inspect.ts'), 'utf8');
-        expect(inspectSrc).toContain('spawnSyncTimed');
-        expect(inspectSrc).toContain("GIT_TERMINAL_PROMPT: '0'");
+        const seenCalls: Array<{ cmd: readonly string[]; timeout?: number; windowsHide?: boolean; env?: Record<string, string | undefined> }> = [];
+        const spyGit = gitIn(dir, LIVE_UPDATE_GIT_TIMEOUT_MS, ((cmd: readonly string[], opts?: any) => {
+            seenCalls.push({ cmd, timeout: opts?.timeout, windowsHide: opts?.windowsHide, env: opts?.env });
+            return { exitCode: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) } as any;
+        }) as any);
+        const timed = spyGit('status');
+        expect(timed).toEqual({ ok: false, out: `git timed out after ${LIVE_UPDATE_GIT_TIMEOUT_MS}ms` });
+        expect(seenCalls).toHaveLength(1);
+        expect(seenCalls[0]!.timeout).toBe(LIVE_UPDATE_GIT_TIMEOUT_MS);
+        expect(seenCalls[0]!.windowsHide).toBe(true);
+        expect(seenCalls[0]!.env?.GIT_TERMINAL_PROMPT).toBe('0');
+        expect(seenCalls[0]!.env?.GCM_INTERACTIVE).toBe('Never');
 
-        const reloadSrc = readFileSync(join(import.meta.dir, '..', 'src', 'live-update', 'reload.ts'), 'utf8');
-        expect(reloadSrc).toContain('spawnSyncTimed');
-        expect(reloadSrc).toContain('timeout: LIVE_UPDATE_GIT_TIMEOUT_MS');
+        const reloadCalls: Array<{ cmd: readonly string[]; timeout?: number; windowsHide?: boolean; env?: Record<string, string | undefined> }> = [];
+        const lines: string[] = [];
+        const cliCode = await runLiveUpdateCli(dir, ['--dry'], {}, line => lines.push(line), {
+            spawnSync: ((cmd: readonly string[], opts?: any) => {
+                reloadCalls.push({ cmd, timeout: opts?.timeout, windowsHide: opts?.windowsHide, env: opts?.env });
+                if (cmd.includes('rev-parse')) return { exitCode: 0, stdout: Buffer.from('master\n'), stderr: Buffer.alloc(0) } as any;
+                return { exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from('fetch stopped') } as any;
+            }) as any,
+        });
+        expect(cliCode).toBe(1);
+        expect(lines[0]).toContain('live-update fetch:');
+        expect(reloadCalls.length).toBeGreaterThanOrEqual(2);
+        for (const c of reloadCalls) {
+            expect(c.timeout).toBe(LIVE_UPDATE_GIT_TIMEOUT_MS);
+            expect(c.windowsHide).toBe(true);
+            expect(c.env?.GIT_TERMINAL_PROMPT).toBe('0');
+        }
 
-        const agentSrc = readFileSync(join(import.meta.dir, '..', 'src', 'fleet-agent.ts'), 'utf8');
-        expect(agentSrc).toContain('runAgentSubprocess');
-        expect(agentSrc).toContain('AGENT_SUBPROCESS_TIMEOUT_MS');
+        const okSub = await runAgentSubprocess(
+            [process.execPath, '-e', 'process.stdout.write(process.env.GIT_TERMINAL_PROMPT ?? "")'],
+            dir,
+            { GIT_TERMINAL_PROMPT: '0' },
+            5_000,
+        );
+        expect(okSub).toEqual({ stdout: '0', stderr: '', exitCode: 0, timedOut: false });
+
+        const timedSub = await runAgentSubprocess(
+            [process.execPath, '-e', 'setTimeout(() => {}, 5000)'],
+            dir,
+            {},
+            50,
+        );
+        expect(timedSub.timedOut).toBe(true);
+        expect(timedSub.exitCode).toBeNull();
     });
 
     test('pauses on active live-update, coordinator, and swarm stop files without mutating checkout', async () => {

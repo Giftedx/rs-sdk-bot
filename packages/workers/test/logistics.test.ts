@@ -97,6 +97,7 @@ function makeFakeSessionCore(opts: {
         Cooking: { level: 82, baseLevel: 82, xp: 2_500_000 },
     };
     const inv = [...(opts.inventory ?? [])];
+    const eq: { id: number; name: string; count: number; slot: number }[] = [];
     const bank = [...(opts.bankItems ?? [{ id: 995, name: 'Coins', count: 1000, slot: 0 }])];
     const timer = setInterval(() => {
         tick++;
@@ -113,7 +114,7 @@ function makeFakeSessionCore(opts: {
         bankObservation: () => (open ? { generation: gen, at: Date.now(), items: bank.map(i => ({ ...i })) } : null),
         sdk: {
             getInventory: () => inv,
-            getEquipment: () => [],
+            getEquipment: () => eq,
             getBankItems: () => bank,
             getSkill: (n: string) => skills[n] ?? { level: 1, baseLevel: 1, xp: 0 },
             getSkillXp: (n: string) => skills[n]?.xp ?? 0,
@@ -122,7 +123,7 @@ function makeFakeSessionCore(opts: {
                 skills: Object.entries(skills).map(([name, s]) => ({ name, level: s.level, baseLevel: s.baseLevel, experience: s.xp ?? 0 })),
                 quests: opts.quests ?? [],
                 inventory: inv,
-                equipment: [],
+                equipment: eq,
                 bank: { isOpen: open, items: bank, noteMode: false },
                 interface: { isOpen: false, interfaceId: -1 },
                 dialog: { isOpen: false, options: [] },
@@ -144,6 +145,24 @@ function makeFakeSessionCore(opts: {
         bot: {
             openBank: async () => { open = true; gen++; return { success: true }; },
             closeBank: async () => { open = false; return { success: true }; },
+            withdrawItem: async (bankItem: { id: number; name?: string; count: number }, amount: number) => {
+                const take = Math.min(amount, bankItem.count);
+                if (take <= 0) return { success: false };
+                bankItem.count -= take;
+                for (let i = 0; i < take; i++) {
+                    inv.push({ id: bankItem.id, name: bankItem.name ?? `item-${bankItem.id}`, count: 1, slot: inv.length });
+                }
+                tick++;
+                return { success: true };
+            },
+            equipItem: async (invItem: { id: number; name?: string; count: number; slot: number }) => {
+                const idx = inv.findIndex(i => i.id === invItem.id);
+                if (idx < 0) return { success: false };
+                const [removed] = inv.splice(idx, 1);
+                eq.push({ id: removed!.id, name: removed!.name, count: removed!.count, slot: 3 });
+                tick++;
+                return { success: true };
+            },
             walkTo: async (x: number, z: number) => { pos.worldX = x; pos.worldZ = z; return { success: true }; },
             skipTutorial: async () => ({ success: true }),
         },
@@ -438,6 +457,70 @@ describe('WorkerModule logistics contract and dispatch', () => {
             expect(deathOut).toMatchObject({ kind: 'death', activityId: 'logistics:recover-trapped' });
         } finally {
             diedSess.dispose();
+        }
+    });
+
+    test('F-004 WorkerModule supports ITEM_ID/QUANTITY/EQUIP loadout and STAGE_KIT pre-walk parity', async () => {
+        const loadoutSess = makeFakeSessionCore({
+            bankItems: [
+                { id: 385, name: 'Shark', count: 5, slot: 0 },
+                { id: 1201, name: 'Rune kiteshield', count: 1, slot: 1 },
+            ],
+        });
+        try {
+            const withdrawOut = await logisticsWorker.run(loadoutSess.core, {
+                operation: 'stage',
+                role: 'loadout',
+                env: { ITEM_ID: '385', QUANTITY: '2' },
+            });
+            expect(withdrawOut).toMatchObject({ kind: 'target_met', activityId: 'logistics:loadout', unitsCompleted: 2 });
+            expect(loadoutSess.core.sdk.getInventory().filter(i => i.id === 385).length).toBe(2);
+
+            const equipOut = await logisticsWorker.run(loadoutSess.core, {
+                operation: 'stage',
+                role: 'loadout',
+                itemId: 1201,
+                count: 1,
+                env: { EQUIP: '1' },
+            });
+            expect(equipOut).toMatchObject({ kind: 'target_met', activityId: 'logistics:loadout', unitsCompleted: 1 });
+            expect(loadoutSess.core.sdk.getEquipment().some(i => i.id === 1201)).toBe(true);
+
+            const missingOut = await logisticsWorker.run(loadoutSess.core, {
+                operation: 'stage',
+                role: 'loadout',
+                itemId: 999999,
+                count: 1,
+            });
+            expect(missingOut).toMatchObject({ kind: 'missing_supply', activityId: 'logistics:loadout' });
+        } finally {
+            loadoutSess.dispose();
+        }
+
+        const stageWalkSess = makeFakeSessionCore({
+            bankItems: [{ id: 385, name: 'Shark', count: 3, slot: 0 }],
+        });
+        try {
+            const missingStageOut = await logisticsWorker.run(stageWalkSess.core, {
+                operation: 'walk',
+                role: 'walk-to',
+                target: { x: 3092, z: 3243, level: 0 },
+                env: { STAGE_KIT: '4151:1' },
+            });
+            expect(missingStageOut).toMatchObject({ kind: 'session_unsettled', activityId: 'logistics:walk-to' });
+            expect((missingStageOut as { reason?: string }).reason).toContain('stage kit: bank missing itemId=4151');
+
+            const stageOkOut = await logisticsWorker.run(stageWalkSess.core, {
+                operation: 'walk',
+                role: 'walk-to',
+                target: { x: 3092, z: 3243, level: 0 },
+                args: ['--ground'],
+                env: { STAGE_KIT: '385:2' },
+            });
+            expect(stageOkOut).toMatchObject({ kind: 'target_met', activityId: 'logistics:walk-to', unitsCompleted: 1 });
+            expect(stageWalkSess.core.sdk.getInventory().filter(i => i.id === 385).length).toBe(2);
+        } finally {
+            stageWalkSess.dispose();
         }
     });
 });

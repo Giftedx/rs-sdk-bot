@@ -11,14 +11,15 @@ import {
 } from '../../brain/src/index';
 import { formatStep, type Step } from '../../core/src/chain-step';
 import type { AccountPlan, PlannedStep } from '../../brain/src/contracts';
-import type {
-    PreflightResult,
-    RunOutcome,
-    SessionCore,
-    WorkerAccountView,
-    WorkerFamily,
-    WorkerModule,
-    WorkerWorldView,
+import {
+    isWorkerTile,
+    type PreflightResult,
+    type RunOutcome,
+    type SessionCore,
+    type WorkerAccountView,
+    type WorkerFamily,
+    type WorkerModule,
+    type WorkerWorldView,
 } from '../../workers/src/contracts';
 import { SUPPORTED_AGILITY_COURSES } from '../../workers/src/agility/courses';
 import { normalizeAgilityConfig } from '../../workers/src/agility/types';
@@ -443,23 +444,74 @@ export function resolveWorkerModuleConfig(
             };
         }
         case 'combat': {
-            const mode = typeof route.config.boss === 'string'
+            const mode = (typeof route.config.boss === 'string'
                 ? route.config.boss.toLowerCase()
                 : typeof route.config.skill === 'string' && route.config.skill.toLowerCase() === 'magic'
                     ? String(route.config.mode ?? 'magic-splash')
-                    : String(route.config.target ?? route.config.mode ?? route.args[0] ?? 'cow');
+                    : String(route.config.target ?? route.config.mode ?? route.args[0] ?? 'cow')).toLowerCase();
             if (!COMBAT_MODE_SET.has(mode)) return null;
-            return { mode, account: route.account, args: step.args, env };
+            let args = step.args;
+            const first = args[0]?.toLowerCase();
+            const second = args[1]?.toLowerCase();
+            const magicMethod = typeof route.config.method === 'string' ? route.config.method.toLowerCase() : '';
+            if (first === 'magic' && (second === mode || (second !== undefined && `magic-${second}` === mode) || (magicMethod !== '' && second === magicMethod))) {
+                args = args.slice(2);
+            } else if (first === 'druid' && second === mode) {
+                args = args.slice(2);
+            } else if (first === mode) {
+                args = args.slice(1);
+            }
+            return { mode, account: route.account, args, env };
         }
         case 'logistics': {
             const role = String(route.config.role ?? route.args[0] ?? '');
-            if (!findLogisticsRole(role)) return null;
-            return { role, account: route.account, args: step.args, env };
+            const spec = findLogisticsRole(role);
+            if (!spec) return null;
+            const args = step.args[0] && findLogisticsRole(step.args[0])?.role === spec.role
+                ? step.args.slice(1)
+                : step.args;
+            const itemId = typeof route.config.itemId === 'number' && Number.isSafeInteger(route.config.itemId) && route.config.itemId >= 0
+                ? route.config.itemId
+                : undefined;
+            const rawCount = route.config.count ?? route.config.quantity;
+            const count = typeof rawCount === 'number' && Number.isSafeInteger(rawCount) && rawCount >= 0
+                ? rawCount
+                : undefined;
+            const setupFile = typeof route.config.setupFile === 'string' && route.config.setupFile
+                ? route.config.setupFile
+                : undefined;
+            const capTicks = typeof route.config.capTicks === 'number' && Number.isSafeInteger(route.config.capTicks) && route.config.capTicks > 0
+                ? route.config.capTicks
+                : undefined;
+            return {
+                operation: spec.operation,
+                role: spec.role,
+                account: route.account,
+                args,
+                env,
+                ...(isWorkerTile(route.config.tile) ? { target: route.config.tile } : {}),
+                ...(itemId !== undefined ? { itemId } : {}),
+                ...(count !== undefined ? { count } : {}),
+                ...(setupFile ? { setupFile } : {}),
+                ...(capTicks !== undefined ? { capTicks } : {}),
+            };
         }
         case 'pvp': {
             const mode = String(route.config.mode ?? route.args[0] ?? '').toLowerCase();
             if (!getPvpModeSet().has(mode)) return null;
-            return { mode, args: step.args, env };
+            const first = step.args[0]?.toLowerCase();
+            const args = first === mode || (mode === 'escort-ore' && first === '__escort-ore')
+                ? step.args.slice(1)
+                : step.args;
+            const target = typeof route.config.target === 'string' && route.config.target.trim()
+                ? route.config.target.trim()
+                : undefined;
+            return {
+                mode,
+                ...(target ? { target } : {}),
+                args,
+                env,
+            };
         }
         default:
             return null;

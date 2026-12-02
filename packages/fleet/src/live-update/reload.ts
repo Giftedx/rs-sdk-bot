@@ -42,7 +42,9 @@ export async function runLiveUpdateCli(
     argv: readonly string[] = process.argv,
     env: Record<string, string | undefined> = process.env,
     log: (line: string) => void = console.log,
+    deps: { spawnSync?: typeof spawnSyncTimed } = {},
 ): Promise<number> {
+    const spawnSync = deps.spawnSync ?? spawnSyncTimed;
     const dry = argv.includes('--dry'), target = 'origin/master';
     const finish = (line: string, code = 0): number => { log(line); return code; };
     // An update that this pass cannot land has no use for a drain: its mark would hold new starts and trades, and ask
@@ -55,7 +57,7 @@ export async function runLiveUpdateCli(
             return cannotLand(flag === 'live-update' ? 'RESULT ok live-update paused by stop file' : `RESULT ok live-update paused by stop-${flag}`);
         }
     }
-    const git = gitIn(root);
+    const git = gitIn(root, LIVE_UPDATE_GIT_TIMEOUT_MS, spawnSync);
     const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
     if (!branch.ok || branch.out !== 'master') return cannotLand(`RESULT ok live-update none: checkout is on ${branch.ok ? branch.out : 'no branch'}`);
     const fetch = git('fetch', '--quiet', '--no-tags', 'origin', 'master');
@@ -67,7 +69,7 @@ export async function runLiveUpdateCli(
         try { cache = JSON.parse(readFileSync(mergedCache, 'utf8')); } catch { /* none yet */ }
         const merged = (url: string) => {
             if (Object.hasOwn(cache, url) && cache[url]) return true;
-            const p = spawnSyncTimed(['gh', 'pr', 'view', url, '--json', 'state', '--jq', '.state'], {
+            const p = spawnSync(['gh', 'pr', 'view', url, '--json', 'state', '--jq', '.state'], {
                 cwd: root,
                 env: { ...process.env, GH_PROMPT_DISABLED: '1' },
                 stdout: 'pipe',
@@ -82,7 +84,7 @@ export async function runLiveUpdateCli(
         const copies = read.behind ? mergedDeliveryCopies(root, read.dirty.filter(d => read.incoming.includes(d.path)), merged) : new Set<string>();
         const marked = read.dirty.map(d => copies.has(d.path) ? { ...d, mergedDelivery: true } : d);
         const show = (rev: string) => (path: string) => {
-            const p = spawnSyncTimed(['git', 'show', `${rev}:${path}`], {
+            const p = spawnSync(['git', 'show', `${rev}:${path}`], {
                 cwd: root,
                 env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' },
                 stdout: 'pipe',
