@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796248484188-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "sausagefest",
+  "item": "Arrow shaft",
+  "count": 855,
+  "itemId": 52,
+  "extra": [
+    {
+      "item": "Feather",
+      "count": 855,
+      "itemId": 314
+    }
+  ],
+  "start": 1796248484188,
+  "end": 1796249384188,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

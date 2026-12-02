@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796248484188-1",
+ "account": "pocketpython",
+ "partner": "sausagefest",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 855,
+ "claim": "ec650dc9-62fb-45bc-9414-0d32238d8308",
+ "count": 0,
+ "ok": false,
+ "at": 1796248510996,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 855,
+   "count": 0
+  }
+ ]
+}
