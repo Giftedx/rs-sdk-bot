@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796251279190-1",
+ "account": "sausagefest",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "3146ab91-9fb0-4053-98e7-86027abd7b07",
+ "count": 0,
+ "ok": false,
+ "at": 1796251312828,
+ "detail": "trade claimed"
+}
