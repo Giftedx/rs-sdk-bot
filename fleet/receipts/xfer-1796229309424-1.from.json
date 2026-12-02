@@ -1,0 +1,39 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796229309424-1",
+ "account": "abracadickra",
+ "partner": "quickhandjob",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 300,
+ "claim": "62d897f3-2d0a-4b61-8138-e55a36814411",
+ "count": 0,
+ "ok": false,
+ "at": 1796229339388,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Chaos rune",
+   "requested": 5,
+   "count": 0
+  },
+  {
+   "item": "Staff of fire",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Mind rune",
+   "requested": 50,
+   "count": 0
+  },
+  {
+   "item": "Dragon bones",
+   "requested": 11,
+   "count": 0
+  }
+ ]
+}

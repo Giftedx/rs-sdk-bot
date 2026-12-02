@@ -1,0 +1,46 @@
+{
+  "id": "xfer-1796229309424-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "abracadickra",
+  "to": "quickhandjob",
+  "item": "Air rune",
+  "count": 300,
+  "itemId": 556,
+  "extra": [
+    {
+      "item": "Chaos rune",
+      "count": 5,
+      "itemId": 562
+    },
+    {
+      "item": "Staff of fire",
+      "count": 1,
+      "itemId": 1387
+    },
+    {
+      "item": "Mind rune",
+      "count": 50,
+      "itemId": 558
+    },
+    {
+      "item": "Dragon bones",
+      "count": 11,
+      "itemId": 536
+    }
+  ],
+  "start": 1796229309424,
+  "end": 1796230209424,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

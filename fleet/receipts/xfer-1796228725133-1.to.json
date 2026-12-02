@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796228725133-1",
  "account": "bowbeforeme",
  "partner": "sausagefest",
@@ -12,6 +12,12 @@
  "claim": "4ef52bad-02af-4c1a-84a3-51ba00fb40a4",
  "count": 0,
  "ok": false,
- "at": 1796228907726,
- "detail": "trade claimed"
+ "at": 1796229008020,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796228907735-0000025932-0000000001",
+  "at": 1796229008010,
+  "sha256": "993ef2f7d92ace717bdfd5dfcdb9db9ac30971b52dc3308978d69936db6063e4"
+ },
+ "screen": false
 }
