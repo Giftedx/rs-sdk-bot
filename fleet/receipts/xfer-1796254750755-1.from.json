@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796254750755-1",
  "account": "rearentry",
  "partner": "dropmyload",
@@ -12,6 +12,16 @@
  "claim": "bf59e219-271b-42e2-ab7f-a446744195ae",
  "count": 0,
  "ok": false,
- "at": 1796254775974,
- "detail": "trade claimed"
+ "at": 1796254922935,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 10,
+  "at": 1796254854569
+ },
+ "logout": {
+  "attemptId": "1796254775984-0000005876-0000000001",
+  "at": 1796254922915,
+  "sha256": "7991e0fec1fc10e4ad3f2d7a05c8c87e5fb558739338db33a95fd9d0ee9e825b"
+ },
+ "screen": false
 }

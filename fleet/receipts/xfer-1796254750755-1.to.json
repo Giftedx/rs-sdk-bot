@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796254750755-1",
+ "account": "dropmyload",
+ "partner": "rearentry",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "f88e121e-2fd7-4d2d-9c5a-a4267f3f03ab",
+ "count": 0,
+ "ok": false,
+ "at": 1796254922545,
+ "detail": "Error: route to 3182, 3440: precondition no route (search over 45000 ms) to 3182,3440,0",
+ "logout": {
+  "attemptId": "1796254869960-0000002512-0000000001",
+  "at": 1796254922530,
+  "sha256": "0540b5e23cdff646c22c462fb3c7b792019b3e470f3067a1a9fcd541cdf330ae"
+ },
+ "screen": false
+}
