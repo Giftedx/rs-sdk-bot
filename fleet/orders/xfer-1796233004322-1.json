@@ -1,0 +1,41 @@
+{
+  "id": "xfer-1796233004322-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "swordswallow",
+  "to": "woodenstaff",
+  "item": "Shark",
+  "count": 1,
+  "itemId": 385,
+  "extra": [
+    {
+      "item": "Water rune",
+      "count": 6,
+      "itemId": 555
+    },
+    {
+      "item": "Air rune",
+      "count": 6,
+      "itemId": 556
+    },
+    {
+      "item": "Earth rune",
+      "count": 5,
+      "itemId": 557
+    }
+  ],
+  "start": 1796233004322,
+  "end": 1796233904322,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
