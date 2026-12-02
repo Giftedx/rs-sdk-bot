@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796231825562-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "yewgotwood",
+  "to": "masterbaiter",
+  "item": "Vial of water",
+  "count": 2,
+  "itemId": 227,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 12,
+      "itemId": 563
+    },
+    {
+      "item": "Air rune",
+      "count": 159,
+      "itemId": 556
+    }
+  ],
+  "start": 1796231825562,
+  "end": 1796232725562,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

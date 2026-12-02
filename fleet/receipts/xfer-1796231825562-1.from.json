@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796231825562-1",
+ "account": "quickhandjob",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 2,
+ "claim": "ab3895b8-ea72-4f96-af7d-d41b82d196c3",
+ "count": 2,
+ "ok": true,
+ "at": 1796231867525,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796231851938
+ },
+ "logout": {
+  "attemptId": "1796231845205-0000013912-0000000001",
+  "at": 1796231867515,
+  "sha256": "09d07e15b92a2ba73dfca451fe5182e52e5ac7a6b4f8b76a84cf8495e6eba4be"
+ },
+ "screen": true
+}

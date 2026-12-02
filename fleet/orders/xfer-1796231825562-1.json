@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796231825562-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "masterbaiter",
+  "item": "Harralander",
+  "count": 2,
+  "itemId": 255,
+  "start": 1796231825562,
+  "end": 1796232725562,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
