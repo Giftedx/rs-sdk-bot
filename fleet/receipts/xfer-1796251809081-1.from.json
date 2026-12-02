@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796251809081-1",
+ "account": "shaftmaker",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 220,
+ "claim": "c09912aa-b648-45b1-8b02-72cabd579823",
+ "count": 0,
+ "ok": false,
+ "at": 1796251838784,
+ "detail": "trade claimed"
+}
