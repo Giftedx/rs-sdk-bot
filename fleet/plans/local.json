@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796211260868,
+ "at": 1796211292004,
  "jobs": [
   {
    "account": "Balls",
@@ -52,31 +52,6 @@
    "role": "pvp"
   },
   {
-   "account": "knightstick",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "555",
-    "ITEMS": "Water rune",
-    "MAX_ITEMS": "1762",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:555",
-    "BATCH_UNITS": "1762"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
-   "role": "army"
-  },
-  {
    "account": "kiltlifter",
    "script": "scripts/aio-market.ts",
    "args": [
@@ -100,6 +75,31 @@
    "repeat": false,
    "goal": "campaign:haggis:item:43",
    "role": "army"
+  },
+  {
+   "account": "shaftsinker",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "magicshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "555",
+    "ITEMS": "Water rune",
+    "MAX_ITEMS": "1756",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:555",
+    "BATCH_UNITS": "1756"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:555",
+   "role": "auto"
   },
   {
    "account": "swordswallow",
@@ -168,29 +168,11 @@
    "role": "army"
   },
   {
-   "account": "rearentry",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "shaftsinker",
+   "account": "knightstick",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magicshop",
+    "runeshop",
     "3000"
    ],
    "env": {
@@ -208,7 +190,7 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:557",
-   "role": "auto"
+   "role": "army"
   }
  ],
  "army": [
