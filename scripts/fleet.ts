@@ -227,17 +227,23 @@ export function validate(accounts: readonly FleetAccount[]): string[] {
     return errors;
 }
 
-export function createAccount(name: string, server = 'rs-sdk-demo.fly.dev'): string {
+export function createAccount(
+    name: string,
+    server = 'rs-sdk-demo.fly.dev',
+    opts?: { botsDir?: string; writeFile?: typeof writeFileSync },
+): string {
     if (!NAME.test(name)) throw new Error(`invalid account name: ${name}`);
     if (server !== 'rs-sdk-demo.fly.dev' && !server.startsWith('localhost')) throw new Error(`unsupported server: ${server}`);
-    const dir = join(botsDir, name);
-    mkdirSync(dir, { recursive: true });
+    const rootBotsDir = opts?.botsDir ?? botsDir;
+    const writeEnv = opts?.writeFile ?? writeFileSync;
+    const dir = join(rootBotsDir, name);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const envFile = join(dir, 'bot.env');
-    const shared = server === 'rs-sdk-demo.fly.dev' && name.toLowerCase() !== MAIN_ACCOUNT;
+    const shared = server === 'rs-sdk-demo.fly.dev' && name.toLowerCase() !== MAIN_ACCOUNT && rootBotsDir === botsDir;
     // An account another machine created has its real password in the fleet vault: restore it rather than write a
     // seed-derived or random one that the server would refuse.
     if (!existsSync(envFile) && shared) restoreCredential(name);
-    if (!existsSync(envFile)) writeFileSync(envFile, `SERVER=${server}\nPASSWORD=${accountPassword(name, server)}\n`);
+    if (!existsSync(envFile)) writeEnv(envFile, `SERVER=${server}\nPASSWORD=${accountPassword(name, server)}\n`, { mode: 0o600 });
     // Seal it so every other session can log it in too; fleet sync publishes the file.
     const key = shared ? vaultKey() : null;
     if (key && existsSync(join(FLEET_WORKTREE, '.git'))) putCredential(name, key);

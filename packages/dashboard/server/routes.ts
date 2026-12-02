@@ -68,7 +68,20 @@ function viewerAsset(pathname:string):Response|null {
     }catch{return new Response('not found',{status:404});}
 }
 
-export function createFetchHandler() {
+export type FetchHandlerDeps = {
+    clients?: typeof clients;
+    current?: typeof current;
+    getLatest?: typeof getLatest;
+    maybeScanProcs?: typeof maybeScanProcs;
+    scanProcs?: typeof scanProcs;
+};
+
+export function createFetchHandler(deps: FetchHandlerDeps = {}) {
+    const stateClients = deps.clients ?? clients;
+    const readCurrent = deps.current ?? current;
+    const readLatest = deps.getLatest ?? getLatest;
+    const checkProcs = deps.maybeScanProcs ?? maybeScanProcs;
+    const triggerProcs = deps.scanProcs ?? scanProcs;
     return function fetch(req: Request, server: { requestIP: (req: Request) => { address: string } | null }) {
         const url = new URL(req.url);
         if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'').then(async response=>new Response((await response.text()).replace(SECRET_RE,SECRET_MARK),{status:response.status,headers:response.headers}));
@@ -127,9 +140,22 @@ export function createFetchHandler() {
             }).catch(() => new Response('bad', { status: 400 }));
         }
         if (url.pathname === '/api/state') {
-            maybeScanProcs();
-            const body = current();
-            const tag = getLatest().tag;
+            const loopback = isLoopback(server.requestIP(req)?.address ?? '');
+            if (loopback) checkProcs();
+            const body = readCurrent();
+            const latest = readLatest();
+            if (!loopback) {
+                try {
+                    const pub = latest.publicState(body);
+                    if (pub.tag && req.headers.get('if-none-match') === pub.tag) {
+                        return new Response(null, { status: 304, headers: { etag: pub.tag, 'cache-control': 'no-cache' } });
+                    }
+                    return new Response(pub.json, { headers: { 'content-type': 'application/json', ...(pub.tag ? { etag: pub.tag, 'cache-control': 'no-cache' } : {}) } });
+                } catch {
+                    return new Response('public state unavailable', { status: 503, headers: { 'cache-control': 'no-store' } });
+                }
+            }
+            const tag = latest.tag;
             if (tag && req.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers: { etag: tag, 'cache-control': 'no-cache' } });
             return new Response(body, { headers: { 'content-type': 'application/json', ...(tag ? { etag: tag, 'cache-control': 'no-cache' } : {}) } });
         }
@@ -168,17 +194,32 @@ export function createFetchHandler() {
             return mapBytes ? new Response(mapBytes, { headers: { 'content-type': 'application/octet-stream' } }) : new Response('building', { status: 503 });
         }
         if (url.pathname === '/events') {
+            const loopback = isLoopback(server.requestIP(req)?.address ?? '');
             let me: ReadableStreamDefaultController;
-            const latest = getLatest();
+            const latest = readLatest();
+            const rawBody = latest.json && Date.now() - latest.at < FIRST_STATE_MAX_AGE_MS ? latest.json : readCurrent();
+            const active = readLatest();
+            let initialBody = rawBody;
+            let initialTag = active.tag;
+            if (!loopback) {
+                try {
+                    const pub = active.publicState(rawBody);
+                    initialBody = pub.json;
+                    initialTag = pub.tag;
+                } catch {
+                    return new Response('public state unavailable', { status: 503, headers: { 'cache-control': 'no-store' } });
+                }
+            }
             const stream = new ReadableStream({
                 start(c) {
-                    me = c; clients.add(c); if (clients.size === 1) void scanProcs();
-                    const body = latest.json && Date.now() - latest.at < FIRST_STATE_MAX_AGE_MS ? latest.json : current();
-                    c.enqueue(`data: ${body}\n\n`);
-                    const active = getLatest();
-                    if (active.tag) active.tags.set(c, active.tag);
+                    me = c;
+                    if (!loopback) active.publicClients.add(c);
+                    stateClients.add(c);
+                    if (loopback && stateClients.size === 1) void triggerProcs();
+                    c.enqueue(`data: ${initialBody}\n\n`);
+                    if (initialTag) active.tags.set(c, initialTag);
                 },
-                cancel() { clients.delete(me); },
+                cancel() { stateClients.delete(me); },
             });
             return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } });
         }
