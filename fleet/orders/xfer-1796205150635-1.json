@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796205150635-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "bowbeforeme",
+  "to": "kiltlifter",
+  "item": "Coins",
+  "count": 60,
+  "itemId": 995,
+  "start": 1796205150635,
+  "end": 1796206050635,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
