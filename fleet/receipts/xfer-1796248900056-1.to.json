@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796248900056-1",
+ "account": "hocuspokeus",
+ "partner": "rearentry",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw lobster",
+ "requested": 28,
+ "claim": "6672181d-7664-4c6d-b78d-d032827a0043",
+ "count": 0,
+ "ok": false,
+ "at": 1796249076721,
+ "detail": "trade claimed"
+}
