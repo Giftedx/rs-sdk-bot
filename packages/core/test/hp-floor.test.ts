@@ -133,7 +133,12 @@ test('aggressive NPCs that target the player without a hit never start an escape
     const { w, s, advance, hit, attacker } = world({ hp: 68, max: 68 });
     const { floor, lines, stops } = start(s);
     // Four attackers of combat level 57-73: the estimate floor reaches the full 68 Hitpoints.
-    w.npcs = [attacker({ index: 3, combatLevel: 57 }), attacker({ index: 4, combatLevel: 57 }), attacker({ index: 5, combatLevel: 73 }), attacker({ index: 6, combatLevel: 25 })];
+    w.npcs = [
+        attacker({ index: 3, id: 99001, combatLevel: 57 }),
+        attacker({ index: 4, id: 99002, combatLevel: 57 }),
+        attacker({ index: 5, id: 99003, combatLevel: 73 }),
+        attacker({ index: 6, id: 99004, combatLevel: 25 }),
+    ];
     advance(20);
     expect(floor.line().floor).toBeGreaterThanOrEqual(68);
     expect(floor.escaping()).toBe(false);
@@ -506,4 +511,95 @@ test('quest-locked members teleports stay gated until completed and simWorn pres
         ],
     });
     expect(viaVarp.sent).toEqual([{ type: 'clickComponent', componentId: ardougneCom, reason: 'hp-floor' }]);
+});
+
+test('uses Rev-289 npcThreats maxHit when id is known and zeroes single-style attackers matching active protection prayer', () => {
+    let tick = 0, hp = 99, prayerPoints = 50;
+    let activePrayers = Array(15).fill(false);
+    let npcs: any[] = [];
+    const listeners = new Set<() => void>();
+    const s: any = {
+        name: 'PrayerFloor',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({
+                tick,
+                player: { worldX: 3200, worldZ: 3200, level: 0, isDead: false, hp, maxHp: 99 },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99 }, { name: 'Prayer', level: prayerPoints, baseLevel: 99 }],
+                prayers: { activePrayers, prayerPoints },
+                inventory: [food(SHARK, 0), food(SHARK, 1)],
+                equipment: [],
+                nearbyNpcs: npcs,
+                nearbyPlayers: [],
+            }),
+        },
+        direct: async () => ({ success: true }),
+    };
+    const floor = startHpFloor(s, { log: () => {}, stop: () => {} });
+    const step = () => { tick++; for (const cb of [...listeners]) cb(); };
+
+    // Skeleton #1471 (combatLevel 142, npcMaxHitEstimate=19, npcThreats maxHit=10, single-style melee).
+    npcs = [{ index: 1, id: 1471, name: 'Skeleton', combatLevel: 142, x: 3201, z: 3200, targetIndex: 32768 + SELF }];
+    step();
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Protect from Melee (14) with prayerPoints > 0 zeroes Skeleton's estimate; drops (e.g. falling rocks) still count.
+    activePrayers = Array.from({ length: 15 }, (_, i) => i === 14);
+    step();
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+    hp = 97;
+    step();
+    expect(floor.line()).toEqual({ floor: 4, maxHit: 2 });
+
+    // Prayer points = 0 restores Skeleton's estimate (10 -> floor 20).
+    prayerPoints = 0;
+    step();
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Multi-style Black dragon #54 is NOT zeroed by Protect from Magic (12) alone.
+    prayerPoints = 50;
+    activePrayers = Array.from({ length: 15 }, (_, i) => i === 12);
+    npcs = [{ index: 2, id: 54, name: 'Black dragon', combatLevel: 227, x: 3201, z: 3200, targetIndex: 32768 + SELF }];
+    step();
+    expect(floor.line().maxHit).toBeGreaterThan(2);
+
+    // Shadow spider #58 uses Rev-289 maxHit=5 (floor 10) rather than npcMaxHitEstimate(52)=8 (floor 16).
+    activePrayers = Array(15).fill(false);
+    npcs = [{ index: 3, id: 58, name: 'Shadow spider', combatLevel: 52, x: 3201, z: 3200, targetIndex: 32768 + SELF }];
+    step();
+    expect(floor.line()).toEqual({ floor: 10, maxHit: 5 });
+
+    // Missing id falls back to npcMaxHitEstimate(combatLevel).
+    npcs = [{ index: 4, name: 'Unknown', combatLevel: 52, x: 3201, z: 3200, targetIndex: 32768 + SELF }];
+    step();
+    expect(floor.line()).toEqual({ floor: 16, maxHit: 8 });
+    floor.stop();
+});
+
+test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and trail', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 99, max: 99, inventory: [food(SHARK, 0)] });
+    let lowPlanned = true;
+    const { floor, stops } = start(s, { plannedLowHp: () => lowPlanned });
+    w.npcs = [attacker({ index: 3, id: 99010, combatLevel: 60 })];
+    advance(1);
+    // Simulate walking along a trail while taking damage down to 1 HP (e.g. Koschei 4th form).
+    w.x++;
+    hit(90);
+    advance(2);
+    w.x++;
+    hit(8);
+    advance(2);
+    expect(w.hp).toBe(1);
+    expect(w.eaten).toBe(0);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
+    // Drop of 90 was still tracked while plannedLowHp was true.
+    expect(floor.line()).toEqual({ floor: 180, maxHit: 90 });
+
+    // Once plannedLowHp turns off, the floor acts normally using the tracked HP and trail.
+    lowPlanned = false;
+    advance(2);
+    expect(w.eaten).toBe(1);
+    floor.stop();
 });

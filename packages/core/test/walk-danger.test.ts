@@ -315,3 +315,25 @@ test('stateWalkProfile uses base combatLevel and skips single-style threats matc
     expect(walkExposure(pMagic, 0, line(98, 102, 100), { list: [wizard] }).damage).toBe(0);
     expect(walkExposure(pMagic, 0, line(98, 102, 100), { list: [dragon] }).damage).toBeGreaterThan(0);
 });
+
+test('Death Plateau (troll & eadgar): stationary guards and rock-blocked throwers do not sum burst=93 across the valley choke', () => {
+    pf.initPathfinding();
+    const reach = npcReach(grid, pf.getDoorAt);
+    const pTroll = walkProfile(STRONG, { energy: 100 });
+    const pEadgar = walkProfile(STRONG, { energy: 100, protectedRanged: true });
+
+    for (const from of [{ x: 2896, z: 3529 }, { x: 2897, z: 3428 }]) {
+        const tiles = cornerTiles(from, pf.findLongPath(0, from.x, from.z, 2880, 3593, 500));
+        const eTroll = walkExposure(pTroll, 0, tiles, { reach });
+        expect(walkFloorLine(eTroll)).toBeLessThan(99);
+        expect(walkVerdict(pTroll, eTroll).verdict).toBe('clear');
+
+        const eEadgar = walkExposure(pEadgar, 0, tiles, { reach });
+        expect(walkFloorLine(eEadgar)).toBeLessThan(99);
+        expect(walkVerdict(pEadgar, eEadgar).verdict).toBe('clear');
+    }
+
+    const upperTiles = cornerTiles({ x: 2880, z: 3596 }, pf.findLongPath(0, 2880, 3596, 2856, 3611, 500));
+    expect(walkVerdict(pTroll, walkExposure(pTroll, 0, upperTiles, { reach })).verdict).toBe('clear');
+    expect(walkExposure(pEadgar, 0, upperTiles, { reach }).damage).toBe(0);
+}, 120_000);
