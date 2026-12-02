@@ -15,7 +15,7 @@ export {
     earnKaramjaFare, inKaramjaIsland, needsKaramjaFareEscape, pickDispensableKaramjaItems,
 } from './walk/karamja-fare';
 export {
-    DETOUR_MARGIN, TELEPORT_JEWELRY_RE, fareDetour, goTo, unreadJournalQuests, withoutJewelry, withoutSpells, withoutTeleports,
+    DETOUR_MARGIN, TELEPORT_JEWELRY_RE, clearRouteHarmCache, fareDetour, goTo, unreadJournalQuests, withoutJewelry, withoutSpells, withoutTeleports,
 } from './walk/goto';
 export { FLOAT_BANK_TILES, FLOAT_WALK_TILES, fareFloatNeed, topUpFareFloat, unpaidFaresNear } from './walk/fare-float';
 export type {

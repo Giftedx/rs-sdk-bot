@@ -1,14 +1,12 @@
 import { expect, test } from 'bun:test';
 import { pickBestAltar, pickBestAltarAsync, PRAYER_ALTARS } from '../src/altar-catalog';
-import { warmStaticBotTables } from '../src/bot/open';
+import { warmStaticBotTables } from '../src/bot';
 import { workerPool } from '../src/route-service';
 import { checkoutRevAsync, clearCheckoutRevMemo } from '../src/route-service-client';
 import { loadTravel, travelAllowed, type Travel } from '../src/travel';
 import { itemsFor, planTripOutcome, takeItems } from '../src/trip';
-import { clearRouteHarmCache, goTo } from '../src/walk/goto';
-import { fareFloatNeed, travelLeg, walkPath, type PathDeps, type PathLoc } from '../src/walk';
-import { createWorld, type Tile } from '../src/world';
-import { loadNavigationGraph, loadTransports } from '../src/world/search';
+import { clearRouteHarmCache, fareFloatNeed, goTo, travelLeg, walkPath, type PathDeps, type PathLoc } from '../src/walk';
+import { createWorld, loadNavigationGraph, loadTransports, type Tile } from '../src/world';
 
 class FakeWorker {
     static made: FakeWorker[] = [];

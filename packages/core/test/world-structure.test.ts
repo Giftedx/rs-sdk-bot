@@ -188,6 +188,8 @@ test('world facade preserves the public runtime export surface', async () => {
         'installDoorPolicy',
         'installRemoteSendFindPath',
         'interactionApproach',
+        'loadNavigationGraph',
+        'loadTransports',
         'npcBlockTiles',
         'routeFares',
         'rsPathLength',

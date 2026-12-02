@@ -27,5 +27,5 @@ export {
     interactionApproach,
     rsPathLength,
 } from './world/pathfinding';
-export { createWorld, goalReachable } from './world/search';
+export { createWorld, goalReachable, loadNavigationGraph, loadTransports } from './world/search';
 export { blockwalkNpcIds, npcBlockTiles, withNpcBlocks } from './world/npc-blocks';
