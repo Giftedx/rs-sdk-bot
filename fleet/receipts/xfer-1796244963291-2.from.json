@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796244963291-2",
+ "account": "woodenstaff",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 1,
+ "claim": "7bba72ea-c30b-48f8-b966-9674dc8fe2de",
+ "count": 0,
+ "ok": false,
+ "at": 1796245556144,
+ "detail": "trade claimed"
+}

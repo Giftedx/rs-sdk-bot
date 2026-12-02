@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796245236444-2",
  "account": "ballbag",
  "partner": "masterbaiter",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "4432e9f2-1ff4-43df-a59a-c98e76c9d2bf",
- "count": 0,
- "ok": false,
- "at": 1796245500600,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796245571344,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796245570646
+ },
+ "logout": {
+  "attemptId": "1796245500609-0000022928-0000000001",
+  "at": 1796245571336,
+  "sha256": "aacb58d416db4c5a427bcdf40e0ae7e00cae854eeb5cce65f7644d56170297c2"
+ },
+ "screen": true
 }
