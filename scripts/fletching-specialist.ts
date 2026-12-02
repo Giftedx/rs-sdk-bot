@@ -11,6 +11,7 @@ import {
 } from './gathering-specialist-lib';
 
 export const OBJ_HEADLESS_ARROW = 53;
+export const OBJ_FEATHER = 314;
 
 export interface FletchArrowTier {
     readonly name: string;
@@ -30,10 +31,30 @@ export const FLETCHING_TIERS: readonly FletchArrowTier[] = [
     { name: 'rune', tipId: 44, reqLevel: 75, xpPerAction: 4687.5, supplyTips: 2595 },
 ];
 
+// Opt-in dart tiers (darts.dbrow: 10 darts/action at 5 actions/tick -> Rune darts at 81 = 4,700 XP/action).
+export const FLETCHING_DART_TIERS: readonly FletchArrowTier[] = [
+    { name: 'bronze_dart', tipId: 819, reqLevel: 1, xpPerAction: 450, supplyTips: 50 },
+    { name: 'iron_dart', tipId: 820, reqLevel: 22, xpPerAction: 950, supplyTips: 70 },
+    { name: 'steel_dart', tipId: 821, reqLevel: 37, xpPerAction: 1875, supplyTips: 110 },
+    { name: 'mithril_dart', tipId: 822, reqLevel: 52, xpPerAction: 2800, supplyTips: 180 },
+    { name: 'adamant_dart', tipId: 823, reqLevel: 67, xpPerAction: 3750, supplyTips: 390 },
+    { name: 'rune_dart', tipId: 824, reqLevel: 81, xpPerAction: 4700, supplyTips: 1600 },
+];
+
 export const FLETCHING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> = {
     [OBJ_HEADLESS_ARROW]: 3600,
     ...Object.fromEntries(FLETCHING_TIERS.map(t => [t.tipId, t.supplyTips])),
 };
+
+export function pickNextFletchDartTier(xp: number, counts: Readonly<Record<number, number>>): FletchArrowTier | null {
+    const lvl = levelForXp(xp);
+    if ((counts[OBJ_FEATHER] ?? 0) < 10) return null;
+    for (let i = FLETCHING_DART_TIERS.length - 1; i >= 0; i--) {
+        const tier = FLETCHING_DART_TIERS[i]!;
+        if (lvl >= tier.reqLevel && (counts[tier.tipId] ?? 0) >= 10) return tier;
+    }
+    return null;
+}
 
 export function planFletchingActionCounts(): { actions: number; xp: number; byTier: Record<string, number> } {
     const goal = xpForLevel(99);
@@ -90,7 +111,8 @@ if (import.meta.main) {
             }
 
             const headlessSlot = slotOfId(main, OBJ_HEADLESS_ARROW);
-            if (headlessSlot === undefined) throw Error('missing headless arrows after trade');
+            const featherSlot = slotOfId(main, OBJ_FEATHER);
+            if (headlessSlot === undefined && featherSlot === undefined) throw Error('missing headless arrows or feathers after trade');
 
             const inv = main.sdk.getInventory();
             const counts: Record<number, number> = {};
@@ -104,16 +126,29 @@ if (import.meta.main) {
             let burst = 0;
             const acts: Promise<unknown>[] = [];
             while (burst < 5 && simXp < goalXp) {
-                const tier = pickNextFletchTier(simXp, counts);
-                if (!tier) break;
-                const tipSlot = slots[tier.tipId];
-                if (tipSlot === undefined) break;
-                acts.push(main.direct({ type: 'useItemOnItem', sourceSlot: tipSlot, targetSlot: headlessSlot, reason: 'SDK' }));
-                counts[OBJ_HEADLESS_ARROW] = (counts[OBJ_HEADLESS_ARROW] ?? 0) - 15;
-                counts[tier.tipId] = (counts[tier.tipId] ?? 0) - 15;
-                simXp += tier.xpPerAction;
-                burst++;
-                actionsSent++;
+                const dartTier = featherSlot !== undefined ? pickNextFletchDartTier(simXp, counts) : null;
+                const arrowTier = headlessSlot !== undefined ? pickNextFletchTier(simXp, counts) : null;
+                if (dartTier && (!arrowTier || dartTier.xpPerAction >= arrowTier.xpPerAction)) {
+                    const tipSlot = slots[dartTier.tipId];
+                    if (tipSlot === undefined || featherSlot === undefined) break;
+                    acts.push(main.direct({ type: 'useItemOnItem', sourceSlot: tipSlot, targetSlot: featherSlot, reason: 'SDK' }));
+                    counts[OBJ_FEATHER] = (counts[OBJ_FEATHER] ?? 0) - 10;
+                    counts[dartTier.tipId] = (counts[dartTier.tipId] ?? 0) - 10;
+                    simXp += dartTier.xpPerAction;
+                    burst++;
+                    actionsSent++;
+                } else if (arrowTier && headlessSlot !== undefined) {
+                    const tipSlot = slots[arrowTier.tipId];
+                    if (tipSlot === undefined) break;
+                    acts.push(main.direct({ type: 'useItemOnItem', sourceSlot: tipSlot, targetSlot: headlessSlot, reason: 'SDK' }));
+                    counts[OBJ_HEADLESS_ARROW] = (counts[OBJ_HEADLESS_ARROW] ?? 0) - 15;
+                    counts[arrowTier.tipId] = (counts[arrowTier.tipId] ?? 0) - 15;
+                    simXp += arrowTier.xpPerAction;
+                    burst++;
+                    actionsSent++;
+                } else {
+                    break;
+                }
             }
             if (burst === 0) throw Error(`stalled at xp=${xp} counts=${JSON.stringify(counts)}`);
             await Promise.all(acts);

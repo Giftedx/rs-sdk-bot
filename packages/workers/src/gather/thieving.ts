@@ -152,6 +152,7 @@ export interface PocketOptions {
     foodReserve: number;
     xpRate: number;
     members: boolean;
+    multiplex?: boolean;
     stop?: () => boolean;
 }
 
@@ -315,7 +316,29 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                     stop = 'no useful progress';
                     break;
                 }
-                await waitExactTick(stunDamageTick + p.stunTicks);
+                const stunUntil = stunDamageTick + p.stunTicks;
+                if (o.multiplex || process.env.THIEVING_MULTIPLEX === '1') {
+                    while (!over() && s.tick() < stunUntil) {
+                        const act = await runStunMultiplexAction(s, {
+                            stunUntil,
+                            hp,
+                            eatAt: () => o.eatAt,
+                            hasFood: () => (read().items[o.food] ?? 0) > o.foodReserve,
+                            eat: async () => {
+                                const item = inv().find(i => i.id === o.food);
+                                const option = item?.optionsWithIndex.find(v => /^(eat|drink)$/i.test(v.text));
+                                if (item && option && (await s.sdk.sendUseItem(item.slot, option.opIndex)).success) {
+                                    eaten++;
+                                    await waitTicks(s, 1);
+                                }
+                            },
+                            extraAlchIds: new Set<number>(),
+                            stop: over,
+                        });
+                        if (act === 'none') break;
+                    }
+                }
+                await waitExactTick(stunUntil);
             } else if (effect === 'none') {
                 if (++noProgress >= Math.min(3, o.maxNoProgress)) {
                     stop = 'no effect';
@@ -2206,7 +2229,7 @@ export async function runStunMultiplexAction(
             return 'bury';
         }
     }
-    // Zero-delay arrows, headless arrows, and darts execute immediately in 1 tick with no p_delay.
+    // Zero-delay arrows, headless arrows, and darts execute up to 5 per tick (USER_EVENT_CAP) with no p_delay.
     const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
     const headless = inv.find(i => i.id === 53);
     if (headless) {
@@ -2215,7 +2238,10 @@ export async function runStunMultiplexAction(
             return spec && fletch >= spec.level;
         });
         if (tip) {
-            await s.direct({ type: 'useItemOnItem', sourceSlot: headless.slot, targetSlot: tip.slot, reason: 'SDK' });
+            const cap = Math.max(1, Math.min(5, Math.floor(headless.count / 15), Math.floor(tip.count / 15)));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: headless.slot, targetSlot: tip.slot, reason: 'SDK' });
+            }
             await waitTicks(s, 1);
             return 'fletch';
         }
@@ -2224,7 +2250,10 @@ export async function runStunMultiplexAction(
     if (feather) {
         const shaft = inv.find(i => i.id === 52);
         if (shaft) {
-            await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: shaft.slot, reason: 'SDK' });
+            const cap = Math.max(1, Math.min(5, Math.floor(feather.count / 15), Math.floor(shaft.count / 15)));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: shaft.slot, reason: 'SDK' });
+            }
             await waitTicks(s, 1);
             return 'fletch';
         }
@@ -2233,7 +2262,10 @@ export async function runStunMultiplexAction(
             return spec && fletch >= spec.level;
         });
         if (dartTip) {
-            await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: dartTip.slot, reason: 'SDK' });
+            const cap = Math.max(1, Math.min(5, Math.floor(feather.count / 10), Math.floor(dartTip.count / 10)));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: dartTip.slot, reason: 'SDK' });
+            }
             await waitTicks(s, 1);
             return 'fletch';
         }

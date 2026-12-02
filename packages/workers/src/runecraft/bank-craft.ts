@@ -14,11 +14,13 @@ import {
     ALL_ALTARS,
     ALL_ALTARS_BY_NAME,
     BANK,
+    CASTLE_WARS_BANK,
     COSMIC_ALTAR,
     COSMIC_EXIT_APPROACH,
     DRAMEN_STAFF,
     DRAYNOR_BANK,
     ESSENCE,
+    RING_OF_DUELING_IDS,
     RUNE_ALTARS,
     ZANARIS_BANK,
     type RuneAltar,
@@ -285,9 +287,36 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     let ledger: RuneBankLedger | undefined, consumed = 0, crafted = 0, trips = 0, level0 = 0, xp0 = 0;
     const tripResults: { altar: string; level: number; consumed: number; crafted: number; xp: number }[] = [];
     let chosen: RuneAltar | undefined;
+    let fireDueling = false;
     const forcedAltar = forced !== undefined ? ALL_ALTARS_BY_NAME.get(forced) : undefined;
     const activeAltars = forcedAltar && !RUNE_ALTARS.includes(forcedAltar) ? [forcedAltar] : RUNE_ALTARS;
-    const bankSpot = () => nearestBankForAltar(forced ?? chosen?.name ?? 'air');
+    const countAny = (ids: readonly number[]) => ids.reduce((n, id) => n + count(id), 0);
+    const DUEL_ARENA_TELE: Tile = { x: 3315, z: 3235, level: 0 };
+    const CASTLE_WARS_TELE: Tile = { x: 2440, z: 3090, level: 0 };
+    const bankSpot = () => (fireDueling ? CASTLE_WARS_BANK : nearestBankForAltar(forced ?? chosen?.name ?? 'air'));
+    const rubDuelingRing = async (choice: 1 | 2, dest: Tile) => {
+        const ring = inv().find(i => RING_OF_DUELING_IDS.includes(i.id));
+        const p = pos();
+        if (!ring || !p) return false;
+        if (p.level === dest.level && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 24) return true;
+        await action(`dueling-tele-${choice}`, async () => {
+            const op = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
+            const res = typeof s.direct === 'function'
+                ? await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: op, reason: 'SDK' })
+                : await s.sdk.sendUseItem(ring.slot, op);
+            if ((res as { success?: boolean })?.success === false) return;
+            if (await waitUntil(s, () => stop() || !!state()?.dialog?.isOpen, { timeoutTicks: 6 }) && !stop()) {
+                await s.sdk.sendClickDialog(choice - 1);
+                await waitUntil(
+                    s,
+                    () => stop() || (!!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12),
+                    { timeoutTicks: 10 },
+                );
+            }
+        });
+        check();
+        return !!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12;
+    };
     const runeCount = () => {
         let n = 0;
         for (let i = 0; i < activeAltars.length; i++) n += count(activeAltars[i]!.rune);
@@ -383,7 +412,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const secure = async () => {
-        const ids = [...new Set(inv().map(i => i.id))].filter(id => id !== chosen?.talisman);
+        const ids = [...new Set(inv().map(i => i.id))].filter(id => id !== chosen?.talisman && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
         await depositIds(ids);
     };
     const craft = async (a: RuneAltar) => {
@@ -593,6 +622,13 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         while (true) {
             check();
             stage = 'bank';
+            if ((forced === 'fire' || chosen?.name === 'fire') && process.env.FIRE_DUELING !== '0' && countAny(RING_OF_DUELING_IDS) > 0) {
+                const here = pos();
+                if (here && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) > 25) {
+                    fireDueling = true;
+                    await rubDuelingRing(2, CASTLE_WARS_TELE);
+                }
+            }
             await travel(bankSpot());
             await open();
             ledger ??= {
@@ -611,6 +647,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const owned = new Set([...inv(), ...(s.bankObservation?.()?.items ?? [])].filter(i => i.count > 0).map(i => i.id));
             const selection = chooseRuneAltar(forced === undefined ? level() : currentLevel(), owned, forced);
             chosen = selection.altar;
+            fireDueling = chosen?.name === 'fire' && process.env.FIRE_DUELING !== '0' && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
             for (const name of selection.wanted) console.log(`TALISMAN_WANTED ${name}`);
             await secure();
             if (chosen?.name === 'law') {
@@ -627,15 +664,24 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (!chosen) throw Error('next acquisition: no accessible altar talisman in pack or bank');
             console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosen.name, level: level(), xpPerEssence: chosen.xp }));
             const needTal = count(chosen.talisman) < 1 ? 1 : 0;
-            const n = Math.min(bankEssence, 28 - inv().length - needTal, production ? essenceTarget! - consumed : Infinity);
+            const ringToWithdraw = fireDueling && countAny(RING_OF_DUELING_IDS) < 1 ? RING_OF_DUELING_IDS.find(id => bankCount(id) > 0) : undefined;
+            const needRing = ringToWithdraw ? 1 : 0;
+            const n = Math.min(bankEssence, 28 - inv().length - needTal - needRing, production ? essenceTarget! - consumed : Infinity);
             if (n < 1) throw Error('next acquisition: free pack slots for rune essence');
-            await withdrawBatch([...(needTal ? [{ id: chosen.talisman, amount: 1 }] : []), { id: ESSENCE, amount: n }]);
+            await withdrawBatch([
+                ...(needTal ? [{ id: chosen.talisman, amount: 1 }] : []),
+                ...(ringToWithdraw ? [{ id: ringToWithdraw, amount: 1 }] : []),
+                { id: ESSENCE, amount: n },
+            ]);
             await close();
             if (chosen.name === 'law') {
                 const banned = entranaContraband(inv(), state()?.equipment ?? []);
                 if (banned.length > 0) throw Error(`law altar Entrana contraband held or worn: ${banned.map(i => i.name).join(', ')}`);
             }
             stage = 'altar';
+            if (chosen.name === 'fire' && fireDueling && countAny(RING_OF_DUELING_IDS) > 0) {
+                await rubDuelingRing(1, DUEL_ARENA_TELE);
+            }
             await travel(runeAltarStaging(chosen));
             await enter(chosen);
             check();

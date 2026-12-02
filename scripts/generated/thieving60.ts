@@ -172,7 +172,14 @@ try {
         if (m && lastStunTick !== s.tick()) { lastStunTick = s.tick(); stunMsgs++; delayEnd = s.tick() + 8; }
     });
     let eatFree = async (): Promise<void> => {};
+    const waitStunClear = async () => {
+        while (now() < delayEnd - 1 && !died && left() > 0) {
+            stunWait++;
+            await waitTicks(s, 1);
+        }
+    };
     const steal = async (t: Target): Promise<boolean> => {
+        if (process.env.SLOW_PICK !== '1') await waitStunClear();
         const p = pos();
         const near = (s.sdk.getState()?.nearbyNpcs ?? [])
             .filter((n: any) => t.re.test(n.name) && n.reachable !== false && (!p || Math.max(Math.abs(n.x - p.worldX), Math.abs(n.z - p.worldZ)) <= t.range))
@@ -194,17 +201,18 @@ try {
         const k0 = now();
         // Leader rhythm (Jackalopett1, recorded): one click every 2 ticks, sent straight to the client.
         // Measured +22% over bot.pickpocketNpc (scripts/measure/pick-cycle.ts DIRECT=1: 277.5/245.9 vs 254.7/175.6).
-        // The server drops clicks inside a stun. An HP drop means a fail: the stun has started, so eat inside it.
+        // The server drops clicks inside a stun; gate steal() on delayEnd so clicks never fire mid-stun.
         // SLOW_PICK=1 keeps the old SDK path.
         if (process.env.SLOW_PICK !== '1') {
             const op = (npc as any).optionsWithIndex.find((o: any) => /pickpocket/i.test(o.text))!.opIndex;
             const hp0 = hp();
+            const stunnedBefore = stunMsgs;
             await s.direct({ type: 'interactNpc', npcIndex: (npc as any).index, optionIndex: op, reason: 'SDK' });
             await waitTicks(s, 1);
             await eatFree();
             await waitTicks(s, 1);
             pickTicks += now() - k0;
-            if (hp() < hp0) { stuns++; if (onStun) await onStun(); }
+            if (hp() < hp0 || stunMsgs > stunnedBefore) { stuns++; if (onStun) await onStun(); }
             return true;
         }
         const r = await s.bot.pickpocketNpc(npc);
@@ -385,9 +393,8 @@ try {
     // shopping inside it cannot work.
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     onStun = async () => {
-        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) eaten++; eatTicks += now() - e0; return; }
-        stunWait++;
-        await waitTicks(s, 1);
+        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) eaten++; eatTicks += now() - e0; }
+        await waitStunClear();
     };
     if (!EAT_IN_STUN) eatFree = async () => {
         if (hp() > maxHp() - 4 || delayEnd + 3 > now()) return;
@@ -395,7 +402,7 @@ try {
         if (!item) return;
         const op = item.optionsWithIndex.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
         const r: any = await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
-        if (r?.success !== false) { eaten++; delayEnd += 3; }
+        if (r?.success !== false) { eaten++; delayEnd = Math.max(delayEnd, now()) + 3; }
     };
     if (food() === 0) await stockUp();
     // A file .practice/stop-<bot> asks for a clean in-game logout, so a run can be swapped without the 500-tick linger.
@@ -408,7 +415,7 @@ try {
             const e0 = now();
             const e = await s.bot.eatFood(FOOD);
             eatTicks += now() - e0;
-            if (e.success) eaten++;
+            if (e.success) { eaten++; delayEnd = Math.max(delayEnd, now()) + 3; }
             else await waitTicks(s, 1);
             continue;
         }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot, settle } from '../../../core/src/bot';
 import { fittingBankBatch } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -261,10 +262,13 @@ export async function runInventoryBank(
             const bank = p ? nearestBank({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined;
             const ac = new AbortController();
             const off = s.onTick(() => { if (stopped()) ac.abort('production stop'); });
+            const prevPhase = ledgerPhaseOf(s);
+            setLedgerPhase(s, 'route-plan');
             try {
                 const moved = bank ? await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal }) : { ok: false };
                 if (!moved.ok || stopped() || !(await s.bot.openBank()).success) throw Error('production bank unavailable');
             } finally {
+                setLedgerPhase(s, prevPhase);
                 off();
             }
         }
@@ -286,7 +290,24 @@ export async function runInventoryBank(
         }
     }
     const maxAttempts = o.maxAttempts ?? maximum;
-    if (!r.menu && r.inputs.length <= 2 && hasDirectChannel(s)) {
+    if (r.inputs.length <= 2 && hasDirectChannel(s)) {
+        const menuBatchOption = (menu: string, want: number): { component: string; count: number } => {
+            const leatherMatch = /^leather_crafting:com_(\d+)$/.exec(menu);
+            if (leatherMatch) {
+                const base = Number(leatherMatch[1]);
+                if (want >= 10) return { component: `leather_crafting:com_${base - 2}`, count: 10 };
+                if (want >= 5) return { component: `leather_crafting:com_${base - 1}`, count: 5 };
+                return { component: menu, count: 1 };
+            }
+            const multiMatch = /^(skill_multi[23]):make1_([abc])$/.exec(menu);
+            if (multiMatch) {
+                const [, iface, slot] = multiMatch;
+                if (want >= 10) return { component: `${iface}:make10_${slot}`, count: 10 };
+                if (want >= 5) return { component: `${iface}:make5_${slot}`, count: 5 };
+                return { component: menu, count: 1 };
+            }
+            return { component: menu, count: 1 };
+        };
         const units = r.productUnits ?? 1;
         if (
             ![maximum, o.cap, maxAttempts].every(n => Number.isSafeInteger(n) && n > 0) ||
@@ -452,8 +473,82 @@ export async function runInventoryBank(
                 while (made < maximum && attempts < maxAttempts && !over() && !reached()) {
                     const targetCap = capForTargetLevel(s.sdk.getSkillXp(r.skill) ?? 0);
                     if (targetCap <= 0) break;
-                    const remCap = Math.min(USER_EVENT_CAP, targetCap, Math.ceil((maximum - made) / units), maxAttempts - attempts);
+                    const remActionsNow = Math.min(Math.ceil((maximum - made) / units), maxAttempts - attempts);
                     const curInv = inv();
+                    if (r.menu) {
+                        const invCanMake = Math.min(
+                            remActionsNow,
+                            ...r.inputs.map(inp => Math.floor(count(inp.id) / inp.units)),
+                        );
+                        if (invCanMake < 1 || [...retainedIds].some(id => count(id) < 1)) break;
+                        await dismissDialogs(s, over);
+                        if (over() || reached()) break;
+                        const freshInv = inv();
+                        const source = freshInv.find(i => i.id === (r.tools[0] ?? r.inputs[0]!.id));
+                        const target = r.tools.length
+                            ? freshInv.find(i => i.id === r.inputs[0]!.id)
+                            : r.inputs.length > 1
+                              ? freshInv.find(i => i.id === r.inputs[1]!.id)
+                              : freshInv.find(i => i.id === r.inputs[0]!.id && i.slot !== source?.slot);
+                        if (!source || !target) break;
+                        await s.direct({
+                            type: 'useItemOnItem',
+                            sourceSlot: source.slot,
+                            targetSlot: target.slot,
+                            reason: 'SDK',
+                        });
+                        const openedMenu = await waitUntil(
+                            s,
+                            () => over() || Boolean(s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen),
+                            { timeoutTicks: 6 },
+                        );
+                        if (!openedMenu || over()) break;
+                        const opt = menuBatchOption(r.menu, invCanMake);
+                        await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                        let batchActions = 0;
+                        let menuIdle = 0;
+                        let snapPrev = read();
+                        const maxMenuTicks = opt.count * 3 + 6;
+                        for (let mt = 0; mt < maxMenuTicks && batchActions < opt.count && made < maximum && attempts < maxAttempts && !over() && !reached(); mt++) {
+                            await waitTicks(s, 1);
+                            const snapNow = read();
+                            const prodDelta = Math.max(0, (snapNow.items[r.product] ?? 0) - (snapPrev.items[r.product] ?? 0));
+                            const lossDelta = r.lossProduct !== undefined
+                                ? Math.max(0, (snapNow.items[r.lossProduct] ?? 0) - (snapPrev.items[r.lossProduct] ?? 0))
+                                : 0;
+                            const madeActions = Math.floor(prodDelta / units);
+                            const totalActions = madeActions + lossDelta;
+                            if (totalActions > 0) {
+                                menuIdle = 0;
+                                idleTicks = 0;
+                                batchActions += totalActions;
+                                made += prodDelta;
+                                losses += lossDelta;
+                                attempts += totalActions;
+                                if (madeActions > 0 && snapNow.xp > snapPrev.xp) {
+                                    totalXpGained += snapNow.xp - snapPrev.xp;
+                                    totalXpMade += madeActions;
+                                }
+                            } else {
+                                menuIdle++;
+                            }
+                            snapPrev = snapNow;
+                            const stLoop = s.sdk.getState();
+                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
+                                await dismissDialogs(s, over);
+                                break;
+                            }
+                            if (menuIdle >= 6) break;
+                            if (r.extraSlot && inv().length >= 28) break;
+                        }
+                        if (batchActions === 0) {
+                            idleTicks++;
+                            if (idleTicks >= 3) throw Error('production action receipt none');
+                        }
+                        if (r.extraSlot && inv().length >= 28) break;
+                        continue;
+                    }
+                    const remCap = Math.min(USER_EVENT_CAP, targetCap, remActionsNow);
                     const snapBefore = read();
                     let dispatched = 0;
                     if (r.itemOption !== undefined) {
