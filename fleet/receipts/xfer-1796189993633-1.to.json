@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796189993633-1",
+ "account": "masterbaiter",
+ "partner": "Mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune platelegs",
+ "requested": 1,
+ "claim": "484db0e0-00d7-4332-8266-35fb2db38cf4",
+ "count": 0,
+ "ok": false,
+ "at": 1796190440084,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 19,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 952,
+   "count": 0
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796190377171-1",
+ "account": "ballbag",
+ "partner": "meatntwoveg",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 4,
+ "claim": "98c3f7c7-1f3d-4c9b-be6a-23bf069c177a",
+ "count": 4,
+ "ok": true,
+ "at": 1796190441760,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 3,
+   "count": 3,
+   "inventory": {
+    "before": 0,
+    "after": 3
+   },
+   "bank": {
+    "count": 3,
+    "at": 1796190440891
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 4
+ },
+ "bank": {
+  "count": 4,
+  "at": 1796190440473
+ },
+ "logout": {
+  "attemptId": "1796190432347-0000010504-0000000001",
+  "at": 1796190441615,
+  "sha256": "28716ba9b51eac82a51dd75f38291616cd5642f1d523246a796df20f850a77fd"
+ },
+ "screen": true
+}
