@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796246054423-1",
  "account": "sausagefest",
  "partner": "masterbaiter",
@@ -12,13 +12,17 @@
  "claim": "2a71f9f3-8063-4806-9614-a29b26fbe3b9",
  "count": 0,
  "ok": false,
- "at": 1796246182078,
- "detail": "trade claimed",
+ "at": 1796246282095,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Tin ore",
    "requested": 13,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 13,
+    "at": 1796246192552
+   }
   },
   {
    "item": "Law rune",
@@ -30,5 +34,15 @@
    "requested": 602,
    "count": 0
   }
- ]
+ ],
+ "bank": {
+  "count": 13,
+  "at": 1796246191359
+ },
+ "logout": {
+  "attemptId": "1796246182088-0000027560-0000000001",
+  "at": 1796246282087,
+  "sha256": "94575bc6baec30b4e5300a4e9d9854739eebdad0dba849a60e57a7510098483c"
+ },
+ "screen": false
 }

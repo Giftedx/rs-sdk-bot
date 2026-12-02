@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796246252440,
+ "at": 1796246285906,
  "jobs": [
   {
    "account": "Balls",
@@ -60,20 +60,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
+    "ITEM_ID": "555",
+    "ITEMS": "Water rune",
     "MAX_ITEMS": "449",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
+    "DEMAND_ID": "mission:mission:pk-squad:item:555",
     "BATCH_UNITS": "449"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "mission:mission:pk-squad:item:555",
    "role": "army"
   },
   {
@@ -103,14 +103,14 @@
    "env": {
     "ITEM_ID": "560",
     "ITEMS": "Death rune",
-    "MAX_ITEMS": "3",
+    "MAX_ITEMS": "2",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "3",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "3"
+    "BATCH_UNITS": "2"
    },
    "enabled": true,
    "repeat": false,
@@ -246,22 +246,6 @@
    "resources": [
     "varrock-se-mine"
    ]
-  },
-  {
-   "account": "ballspinner",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "wool"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   },
   {
    "account": "fatstack",
@@ -420,6 +404,7 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
+  "ballspinner",
   "bigpackage",
   "billionaire",
   "bowbeforeme",
