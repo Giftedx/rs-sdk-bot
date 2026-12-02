@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796206838497,
+ "at": 1796206879834,
  "jobs": [
   {
    "account": "Balls",
@@ -111,6 +111,26 @@
    "role": "army"
   },
   {
+   "account": "yewgotwood",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "chicken"
+   ],
+   "env": {
+    "TRAIN_SKILL": "Strength",
+    "TARGET_LEVEL": "90",
+    "DEMAND_ID": "goal:pk_army:yewgotwood",
+    "BATCH_UNITS": "250"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:yewgotwood",
+   "role": "auto",
+   "resources": [
+    "chickens"
+   ]
+  },
+  {
    "account": "hocuspokeus",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -154,42 +174,20 @@
    "account": "woodenstaff",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "mining",
+    "ore"
    ],
    "env": {
-    "REGION": "draynor",
-    "TREE": "normal",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1511",
-    "BATCH_UNITS": "27"
+    "DEMAND_ID": "campaign:haggis:item:440",
+    "BATCH_UNITS": "27",
+    "MAX_ORE": "27"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1511",
+   "goal": "campaign:haggis:item:440",
    "role": "auto",
    "resources": [
-    "draynor-normal-trees"
-   ]
-  },
-  {
-   "account": "yewgotwood",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:yewgotwood",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:yewgotwood",
-   "role": "auto",
-   "resources": [
-    "chickens"
+    "varrock-se-mine"
    ]
   },
   {
