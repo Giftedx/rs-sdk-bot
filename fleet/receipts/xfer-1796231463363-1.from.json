@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796231463363-1",
  "account": "yewgotwood",
  "partner": "nockitoff",
@@ -10,8 +10,22 @@
  "item": "Iron pickaxe",
  "requested": 1,
  "claim": "8acb7344-0433-4c75-89cd-f7d35b6b1f06",
- "count": 0,
- "ok": false,
- "at": 1796231491143,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796231679106,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796231657960
+ },
+ "logout": {
+  "attemptId": "1796231491151-0000005784-0000000001",
+  "at": 1796231679098,
+  "sha256": "3198327876fa4571cda20941047cb8f4845b1764071776414e9ce9ab93c93826"
+ },
+ "screen": true
 }

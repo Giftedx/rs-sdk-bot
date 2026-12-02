@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796231463363-1",
+ "account": "nockitoff",
+ "partner": "yewgotwood",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron pickaxe",
+ "requested": 1,
+ "claim": "33a7c9c5-b3f7-434c-a0db-8fe2b63558e2",
+ "count": 1,
+ "ok": true,
+ "at": 1796231682296,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796231681539
+ },
+ "logout": {
+  "attemptId": "1796231668965-0000023820-0000000001",
+  "at": 1796231682288,
+  "sha256": "aeebdd0a6aee731e5631881bb6e8e38fe43141d6b30892cd5bdc2eaa26987cca"
+ },
+ "screen": true
+}
