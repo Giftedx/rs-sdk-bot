@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796225482961-1",
+ "account": "mightyrod",
+ "partner": "trousersnake",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "f60b9178-6d43-4dc0-9622-a6494411e6b2",
+ "count": 0,
+ "ok": false,
+ "at": 1796225564878,
+ "detail": "trade claimed"
+}
