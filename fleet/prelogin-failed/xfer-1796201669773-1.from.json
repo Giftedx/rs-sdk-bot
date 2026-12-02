@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796201669773-1",
+ "role": "from",
+ "account": "sporrandip",
+ "partner": "shaftmaker",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796201815000,
+ "detail": "Error: account plan writer waits for its existing owner"
+}

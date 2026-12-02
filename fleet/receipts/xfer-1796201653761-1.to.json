@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796201653761-1",
+ "account": "deeppockets",
+ "partner": "spitroaster",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "c872ecda-1c98-4875-a88b-9dfdac6a27bf",
+ "count": 0,
+ "ok": false,
+ "at": 1796201783411,
+ "detail": "trade claimed"
+}

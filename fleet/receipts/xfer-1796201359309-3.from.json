@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796201359309-3",
+ "account": "tacklebox",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 375,
+ "claim": "9af4a4f2-ef83-45cd-b2da-db49d89b2f1c",
+ "count": 0,
+ "ok": false,
+ "at": 1796201822741,
+ "detail": "trade claimed"
+}
