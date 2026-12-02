@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796252721508-1",
  "account": "masterbaiter",
  "partner": "mightyrod",
@@ -10,8 +10,22 @@
  "item": "Rune platelegs",
  "requested": 2,
  "claim": "7dcde506-41ca-4ee1-bbfb-ae148acbb79a",
- "count": 0,
- "ok": false,
- "at": 1796252917291,
- "detail": "trade claimed"
+ "count": 2,
+ "ok": true,
+ "at": 1796252997165,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 2
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796252996272
+ },
+ "logout": {
+  "attemptId": "1796252917301-0000019420-0000000001",
+  "at": 1796252997005,
+  "sha256": "29e4ad8c605060938adfb9a5889df0eadf3324b2bc3e08f83dc43a1f7aea3ef2"
+ },
+ "screen": true
 }
