@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796240741030-1",
+ "account": "woodenstaff",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "5f6a8a79-9a86-4bb1-9474-bd544ebcf7c5",
+ "count": 10,
+ "ok": true,
+ "at": 1796240791185,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796240775170
+ },
+ "logout": {
+  "attemptId": "1796240769094-0000019840-0000000001",
+  "at": 1796240791172,
+  "sha256": "2c8953341b494403b8439e5a291947277b79450b9b1be7f5ca5489d3c99f1cd8"
+ },
+ "screen": true
+}
