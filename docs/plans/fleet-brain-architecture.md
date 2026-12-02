@@ -1,19 +1,18 @@
-# Fleet Brain & Worker Consolidation Plan
+# Fleet Brain & Worker Architecture
 
-Target architecture and staged migration plan for `rs-sdk-bot`, replacing overlapping planning loops and duplicated scripts with one deterministic Fleet Brain (`packages/brain/`) and nine deep parametric worker engines (`packages/workers/`). Governed by [AGENTS.md](../../AGENTS.md), [GLOSSARY.md](../../GLOSSARY.md), [joined-plan.md](joined-plan.md), and [script-contract.md](../script-contract.md).
+Current architecture for `rs-sdk-bot`, using one deterministic Fleet Brain (`packages/brain/`) and nine unified parametric worker engines (`packages/workers/`). Governed by [AGENTS.md](../../AGENTS.md), [GLOSSARY.md](../../GLOSSARY.md), [joined-plan.md](joined-plan.md), and [script-contract.md](../script-contract.md).
 
 ## 1. Decisions & Scope
 
-- **Migration strategy**: Clean-cut replacement for the Fleet Brain (`packages/brain/`) combined with phased replace-and-delete consolidation for workers (`packages/workers/`).
-- **Autonomous LLM Coordinator**: Removed. One deterministic Fleet Brain owns live account planning, prioritization, and scheduling across all fleet sides. Engineering, script authoring, and code reviews run interactively.
+- **Planning & dispatch**: One deterministic Fleet Brain (`packages/brain/`) owns live account planning, prioritization, and scheduling across all fleet sides, dispatching directly to nine unified worker engines (`packages/workers/`) via `packages/fleet/src/worker-dispatch.ts`. Engineering, script authoring, and code reviews run interactively.
 - **Proof gates (two tiers, one bench system)**:
   - **Protected clocks** (`Haggis` and the 19 reserved Specialists in `packages/core/src/specialist-boards.ts`): Require full isolated rehearsal, verified staged supply manifest, and fresh hiscore margin check before live admission.
   - **Ordinary accounts**: Require one passing `bun run bench` case per activity (`practice_passed`). Once `practice_passed`, accounts switch freely across activities using modeled rates from `knowledge/` and the travel cache, refined automatically from measured runs.
-- **Foundations retained**: `packages/knowledge/` (rev-289 game truth compiler), `packages/core/` (in-process session, pathing, banking, combat/eat/prayer guards, session logout proofs, Git leases/claims, encrypted `bot.env` vault), `packages/planner/src/gear-progression.ts`, `packages/practice/` (lockstep server, presets, unified bench, rehearsals), the 68 generated quest scripts, `scripts/pk.ts` / `scripts/pk-squad.ts`, and `packages/dashboard/` UI and hosted relay.
+- **Core & supporting packages**: `packages/knowledge/` (rev-289 game truth compiler), `packages/core/` (in-process session, pathing, banking, combat/eat/prayer guards, session logout proofs, Git leases/claims, encrypted `bot.env` vault), `packages/planner/src/gear-progression.ts`, `packages/practice/` (lockstep server, presets, unified bench, rehearsals), the 68 generated quest scripts, `scripts/pk.ts` / `scripts/pk-squad.ts`, and `packages/dashboard/` UI and hosted relay.
 
-## 2. Target Package Layout & Acyclic Dependencies
+## 2. Package Layout & Acyclic Dependencies
 
-Dependencies flow strictly downward in a DAG enforced in CI:
+Dependencies flow strictly downward in a DAG enforced in CI (`packages/core/test/package-dag.test.ts`):
 
 ```text
 packages/
@@ -134,61 +133,28 @@ All five owner goals (`main_supply`, `specialist_prep`, `quest_board`, `gear_col
 ### 3.5 Dashboard & Operator Control Seam
 
 - **Read contract**: The Fleet Brain emits one versioned `.practice/live/fleet-state.json` containing account states, lifecycle flags, active chains, idle reasons, goal/campaign/mission progress, pending transfers, and quarantined worker defects. `packages/dashboard/` renders directly from this state.
-- **Write contract**: Operator pause/resume/override/campaign actions write to `.practice/live/operator-commands/`, processed directly by the Brain and `packages/fleet/` without any Coordinator dependency.
+- **Write contract**: Operator pause/resume/override/campaign actions write to `.practice/live/operator-commands/`, drained by `packages/fleet/src/brain-runtime.ts` on each Brain cycle.
 
-## 4. Deep Worker Consolidation (`packages/workers/`)
+## 4. Unified Worker Engines (`packages/workers/`)
 
-Every gameplay family collapses into one parameterized `WorkerModule`:
+Every gameplay family runs through one parameterized `WorkerModule` behind `packages/workers/src/registry.ts`:
 
-| Engine | Replaces | Configuration Surface |
+| Engine | Scope | Configuration Surface |
 |---|---|---|
-| `gather` | Gathering scripts across mining, fishing, woodcutting, flax, essence, stalls/chests, pickpocketing | Spot, skill, banking/drop/cook mode, target |
-| `bank-artisan` | Bank-standing & furnace/anvil scripts (cooking, wines, smelting, smithing, fletching, crafting, glass, jewellery, herblore, tanning, spinning, firemaking, alching, bone burying) | Recipe ID (`knowledge/dbtables.json`), target batch, reserves |
-| `combat` | Combat trainers, safespot ranged, multicannon, magic splash, monster drop farms, boss trips | Target NPC/boss, combat style, survivability floor, loot/prayer rules |
-| `agility` | Agility course runners and lap/level scripts | Course ID, target level/laps |
+| `gather` | Resource gathering and pickpocketing (mining, fishing, woodcutting, flax, essence, stalls/chests, thieving) | Spot, skill, banking/drop/cook mode, target |
+| `bank-artisan` | Bank-standing & furnace/anvil production (cooking, wines, smelting, smithing, fletching, crafting, glass, jewellery, herblore, tanning, spinning, firemaking, alching, bone burying) | Recipe ID (`knowledge/dbtables.json`), target batch, reserves |
+| `combat` | Combat training, safespot ranged, multicannon, magic splash, monster drop farms, boss trips | Target NPC/boss, combat style, survivability floor, loot/prayer rules |
+| `agility` | Agility course runners and lap/level training | Course ID, target level/laps |
 | `runecraft` | Solo altar crafters and runner/carrier orchestration | Altar, carrier roster/mode, target |
 | `quest` | Quest sweep/chain executors backed by declarative quest scripts and staging definitions | Quest slug(s), sustain/keep contracts |
 | `market` | Shop buyers/sellers and GE single/bulk traders | Shop profile or GE item/quantity/limit/escrow |
 | `logistics` | Couriers, fleet trade workers, stationed hub bankers, bank relocators, trap recovery, inspection | Operation (`trade`, `hub_bank`, `stage`, `walk`, `recover`, `inspect`) |
-| `pvp` | Scattered PK hunt/roam/squad/kit-staging scripts | Kit loadout, fight profile, squad post/targets |
+| `pvp` | PK hunt, roam, squad, and kit-staging operations | Kit loadout, fight profile, squad post/targets |
 
-Haggis and Specialist routes compose these engines through thin declarative campaign definitions rather than maintaining separate copies of banking, walking, or shopping loops.
+Haggis and Specialist routes compose these engines through declarative campaign definitions rather than maintaining separate copies of banking, walking, or shopping loops.
 
-## 5. Staged Migration Roadmap
+## 5. Runtime Verification & Remaining Consolidation
 
-### Phase 0: Baseline Hygiene & Decoupled Recovery
-
-- Triage the uncommitted tree on `master` into a clean baseline.
-- Separate `.practice/sim/` from `.practice/live/`, clear leaked test stop files and expired agent holds, and clear obsolete disabled job locks.
-- Extract `watchdog`, `live-update`, `status-prune`, and standalone automatic session-recovery into `packages/fleet/`, independent of any LLM Coordinator daemon.
-- Add the controller-level global infra circuit breaker so Git claim, proxy, or server-drain outages back off globally without creating account failures or retirements.
-
-### Phase 1: Build `packages/brain/` + Offline Shadow Verification
-
-- Implement `WorldSnapshot`, `ActivityCatalog`, `DemandEngine` (with `Campaign` and `Mission`), `AccountPlanner` (with shared `Preflight` and `AcquireItem`), `FleetScheduler`, `RateStore`, and `OutcomeClassifier`.
-- Implement one thin, disposable `ScriptAdapter` mapping catalog activities onto the currently active live worker scripts so live operations migrate before full worker consolidation.
-- Verify with full unit tests and a full-fleet offline shadow diff across all owned accounts (validating fresh accounts, high-quest/artisan veterans, maxed tribrids, `Campaign` supply bills, `Mission` state gating, and recovery ordering) with zero live logins.
-
-### Phase 2: Clean-Cut Brain Cutover & Legacy Deletion
-
-- Point `swarm.ts`, `fleet-agent.ts`, `fleet-sync.ts`, `cloud-side.ts`, and `packages/dashboard/` at `packages/brain/`, `fleet-state.json`, and `operator-commands/`.
-- Delete the legacy planning and coordinator layers in the cutover:
-  - `scripts/autopilot.ts`, `scripts/autopilot-progression.ts`, `scripts/aio-progression.ts`
-  - `packages/planner/src/autopilot/`
-  - `packages/planner/src/progression*.ts` (retaining `gear-progression.ts`) and `packages/planner/data/progression-routes.json`
-  - `packages/core/src/progression-*.ts`
-  - `packages/router/` LLM Coordinator, delivery queue, and `.practice/coordinator/jobs.json`
-- Resume live operations in bounded batches (`4 -> 10 -> full host slots`) and verify clean logout proofs, accurate `fleet-state.json` visibility, and healthy transfer settlement.
-
-### Phase 3: Phased Worker Consolidation (Replace + Delete per PR)
-
-Consolidate one family per PR. Every PR requires passing `bun run bench` cases for the family and deletes the replaced legacy and `microbot-*` duplicates in the same PR:
-
-- **3a `market`**: Unified shop/GE module (`~15 -> 1`).
-- **3b `logistics`**: Unified trade, hub banker, staging, location recovery, and inspection module (`~30 -> 1`).
-- **3c `gather`**: Unified resource-gathering and thieving module (`~25 -> 1`).
-- **3d `bank-artisan`**: Unified recipe/production/alch/prayer module (`~30 -> 1`).
-- **3e `combat`**: Unified melee/ranged/cannon/splash/boss module (`~20 -> 1`).
-- **3f `agility` & `runecraft`**: Unified course and altar/carrier modules (`~16 -> 2`).
-- **3g `quest`, `pvp`, & `campaigns`**: Cleanly house quest/PvP modules under `packages/workers/` and convert `.practice/specialist-launch/` one-off scripts into declarative `Campaign` specs.
-- **3h Final cleanup**: Move remaining repo/CI utilities into `tools/`, delete the disposable `ScriptAdapter`, and enable the CI acyclic package-dependency check.
+- **Runtime wiring**: `packages/fleet/src/swarm.ts`, `fleet-agent.ts`, `fleet-sync.ts`, `cloud-side.ts`, `worker-dispatch.ts`, and `packages/dashboard/` execute directly against `packages/brain/` (`fleet-state.json`, `operator-commands/`) and the nine `packages/workers/` modules without intermediate script shims.
+- **Static & offline checks**: `packages/core/test/package-dag.test.ts` enforces the acyclic package dependency graph in CI, and `bun packages/brain/src/shadow-cli.ts` runs full-fleet offline shadow verification across all owned accounts with zero live logins.
+- **Remaining consolidation**: Convert remaining `.practice/specialist-launch/` manual scripts into declarative `Campaign` manifests and group remaining standalone repo utilities under `tools/`.

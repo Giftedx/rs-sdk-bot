@@ -386,6 +386,7 @@ export function readLoopLagSummary(filePath:string,sinceMs:number):LoopLagSummar
 }
 
 if(import.meta.main){
+    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/now.ts');process.exit(0);}
     const here=resolve(import.meta.dir,'..'),now=Date.now();
     const port=Number(process.env.DASH_PORT??3100);
     // 127.0.0.1: the dashboard listens on IPv4 (DASH_HOST default), and localhost can resolve to ::1 first.

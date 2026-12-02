@@ -9,7 +9,12 @@ import { noOpLines, noOpRunsFile, readNoOpRuns } from '../packages/core/src/noop
 export * from '../packages/core/src/fail-loops';
 
 if (import.meta.main) {
-    const hours = Number(process.argv[2] ?? 2);
+    const argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+        console.log('Usage: bun tools/fail-loops.ts [hours]');
+        process.exit(0);
+    }
+    const hours = Number(argv[0] ?? 2);
     // The main checkout runs the fleet and holds the results: the first worktree of `git worktree list`, as in now.ts.
     const here = resolve(import.meta.dir, '..');
     const list = Bun.spawnSync(['git', '-C', here, 'worktree', 'list', '--porcelain'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true }).stdout.toString();

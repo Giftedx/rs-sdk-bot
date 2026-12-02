@@ -1312,6 +1312,10 @@ export function runSpecialistLaunch(
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]');
+        process.exit(0);
+    }
     try {
         runSpecialistLaunch(process.argv.slice(2));
     } catch (error) {

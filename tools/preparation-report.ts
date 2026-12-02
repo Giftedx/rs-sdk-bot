@@ -1,4 +1,5 @@
 // Report: reconciles owned fleet gear and supplies against worker inputs and active jobs.
+// Usage: bun tools/preparation-report.ts [hiscores.json] [out.json] [route-request.json]
 import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -292,6 +293,7 @@ export const SOURCE_HASH_PATHS=[
 ] as const;
 
 if(import.meta.main){
+ if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/preparation-report.ts [hiscores.json] [out.json] [route-request.json]');process.exit(0);}
  const root=resolve(import.meta.dir,'..'),snapshot=resolve(process.argv[2]??join(root,'research/hiscores-live.json'));
  const out=resolve(process.argv[3]??join(root,'.practice/joined-plan/preparation.json'));
  if(out===join(root,'.practice/haggis-supplies.json')||out===join(root,'.practice/haggis-go.json'))throw Error('Advisory output cannot replace a launch gate');

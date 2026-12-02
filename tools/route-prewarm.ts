@@ -97,6 +97,10 @@ export async function statusAccount(bot: string, dirs: readonly string[]) {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--force] [--dry]');
+        process.exit(0);
+    }
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
     const logs = resolve(arg('--logs', join(root, '.practice', 'swarm-logs'))), hours = Number(arg('--hours', '24'));
     const minMs = Number(arg('--min-ms', '5000')), budgetMs = Number(arg('--budget-ms', '1200000'));

@@ -127,6 +127,10 @@ export function checkDocLinks(root: string): DocLinkIssue[] {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/check-doc-links.ts [--list]');
+        process.exit(0);
+    }
     const root = resolve(import.meta.dir, '..');
     const issues = checkDocLinks(root);
     for (const issue of issues) {

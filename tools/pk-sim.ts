@@ -415,6 +415,10 @@ export function league(kits: readonly string[], fights = 1000): { kit: string; m
 
 if (import.meta.main) {
     const argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+        console.log('Usage: bun tools/pk-sim.ts <kit a> <kit b> [fights, default 2000] [options a as JSON] [options b as JSON]\n       bun tools/pk-sim.ts --table [fights]\n       bun tools/pk-sim.ts --league <kit,kit,...> [fights]');
+        process.exit(0);
+    }
     if (argv[0] === '--league') {
         const kits = (argv[1] ?? '').split(',').filter(Boolean), unknown = kits.filter(k => !KITS[k]);
         if (kits.length < 2 || unknown.length) { console.log(`usage: bun tools/pk-sim.ts --league <kit,kit,...> [fights]; unknown: ${unknown.join(', ') || 'none'}`); process.exit(2); }

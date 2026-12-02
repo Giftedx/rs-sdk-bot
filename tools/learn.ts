@@ -2,6 +2,11 @@
 // .practice/learning.json. Deterministic, no network. Run: bun tools/learn.ts  (env LEARN_SCRATCH = log folder).
 // Status files and swarm logs are overwritten when a bot restarts, so each run of this script also archives the
 // current status of every bot in .practice/learning.json (runs + snapshots); later runs read that archive back.
+// Usage: bun tools/learn.ts   (env: LEARN_SCRATCH)
+if (import.meta.main && process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+    console.log('Usage: bun tools/learn.ts   (env: LEARN_SCRATCH)');
+    process.exit(0);
+}
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { statusReadDirs } from '../packages/core/src/practice-paths';

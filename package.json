@@ -11,6 +11,10 @@
   "scripts": {
     "test": "bun test ./scripts ./packages ./tools",
     "typecheck": "tsc --noEmit",
+    "typecheck-narrow": "bun tools/typecheck-narrow.ts",
+    "now": "bun tools/now.ts",
+    "check-no-diary": "bun tools/check-no-diary.ts --list",
+    "check-doc-links": "bun tools/check-doc-links.ts",
     "bench": "bun scripts/measure/aio-practice-bench.ts",
     "check-pin": "bun tools/check-pin.ts",
     "knowledge:build": "bun packages/knowledge/src/build-all.ts"

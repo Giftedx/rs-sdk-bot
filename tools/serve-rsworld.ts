@@ -4,6 +4,7 @@
 //   cd vendor/rs-world && TSC_COMPILE_ON_ERROR=true DISABLE_ESLINT_PLUGIN=true npx yarn@1.22.22 build
 // The viewer shares buffers with its workers (SharedArrayBuffer), so every response carries the cross-origin
 // isolation headers from build/_headers, plus CORP so the dashboard can embed it.
+// Usage: bun tools/serve-rsworld.ts   (env: RSW_HOST=127.0.0.1, RSW_PORT=3000)
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 
@@ -44,6 +45,10 @@ export function handleRsWorldRequest(req: Request, rootDir = root, buildDir = bu
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/serve-rsworld.ts   (env: RSW_HOST=127.0.0.1, RSW_PORT=3000)');
+        process.exit(0);
+    }
     Bun.serve({
         hostname: HOST,
         port: PORT,

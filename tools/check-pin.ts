@@ -1,5 +1,6 @@
 // Developer tool: checks that the vendor/rs-sdk submodule HEAD and superproject gitlink match rs-sdk.pin,
 // and verifies patches/rs-sdk-session-observer.patch parity against patches/rs-sdk-working.patch.
+// Usage: bun tools/check-pin.ts
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -119,6 +120,10 @@ export function checkPin(vendorDir: string, pinFile: string, repoRoot?: string):
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/check-pin.ts');
+        process.exit(0);
+    }
     const root = join(import.meta.dir, '..');
     const r = checkPin(join(root, 'vendor', 'rs-sdk'), join(root, 'rs-sdk.pin'), root);
     if (r.ok) {

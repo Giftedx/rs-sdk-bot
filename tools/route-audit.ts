@@ -108,6 +108,7 @@ export function auditOne(world:World,profile:string,start:string,from:Tile,targe
 export const unreachableFirst=(rows:AuditRow[])=>rows.sort((a,b)=>Number(a.reachable)-Number(b.reachable)||a.profile.localeCompare(b.profile)||a.start.localeCompare(b.start)||key(a.target).localeCompare(key(b.target)));
 
 if(import.meta.main){
+ if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/route-audit.ts [--list] [--limit=N] [--offset=N] [--output=directory]');process.exit(0);}
  const option=(name:string,fallback:string)=>process.argv.find(v=>v.startsWith('--'+name+'='))?.slice(name.length+3)??fallback;
  const offset=Number(option('offset','0')),limit=Number(option('limit','Infinity'));
  if(!Number.isSafeInteger(offset)||offset<0||!(limit===Infinity||Number.isSafeInteger(limit)&&limit>0))throw Error('invalid audit range');

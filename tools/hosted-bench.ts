@@ -250,6 +250,10 @@ export function mergeHostedBenchArgs(
 
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..'), argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+        console.log("Usage: bun tools/hosted-bench.ts '<pattern> [<pattern> ...]' [--seeds 7,8,9] [--args '--profile'] [--seed-jobs 1..4] [--batch 1..8] [--no-batch] [--arms 1] [--ref <branch>] [--workflow-ref <branch>] [--no-wait] | --run <id>");
+        process.exit(0);
+    }
     const value = (flag: string) => {
         const i = argv.indexOf(flag);
         if (i < 0) return undefined;

@@ -22,6 +22,10 @@ const reqText = (g: Gear) => [Object.entries(g.requires.skills).map(([s, n]) => 
 
 if (import.meta.main) {
     const [cmd, ...rest] = process.argv.slice(2);
+    if (cmd === '--help' || cmd === '-h' || rest.includes('--help') || rest.includes('-h')) {
+        console.log('Usage: bun tools/gear.ts show|find|slots|best|compare|kit ...');
+        process.exit(0);
+    }
     const flag = (k: string) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
     const words = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[i - 1]!.startsWith('--') && rest[i - 1] !== '--all'));
     const gear = loadGear();

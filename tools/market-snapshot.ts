@@ -10,6 +10,10 @@
 //   bun tools/market-snapshot.ts --costs [research/market-YYYY-MM-DD.json]
 // It prints, per board and method, the items needed from level 1 to 99 (packages/planner/src/curve.ts) and the
 // coins at the GE ask, as Markdown.
+if (import.meta.main && process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+    console.log('Usage: bun tools/market-snapshot.ts [--out research/market-YYYY-MM-DD.json]\n       bun tools/market-snapshot.ts --costs [research/market-YYYY-MM-DD.json]');
+    process.exit(0);
+}
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xpForLevel } from '../packages/planner/src/curve';

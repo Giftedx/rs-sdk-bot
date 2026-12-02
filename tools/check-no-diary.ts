@@ -102,6 +102,10 @@ export function check(root: string) {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/check-no-diary.ts [--list]');
+        process.exit(0);
+    }
     const root = resolve(import.meta.dir, '..');
     const results = check(root), total = results.reduce((n, r) => n + r.flags.length, 0);
     if (process.argv.includes('--list')) for (const r of results) for (const f of r.flags) console.log(`${r.file}:${f.line} [${f.id}] ${f.text}`);

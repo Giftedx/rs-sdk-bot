@@ -324,7 +324,12 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
 }
 
 if (import.meta.main) {
- const args = process.argv.slice(2), all = scriptIndex();
+ const args = process.argv.slice(2);
+ if (args.includes('--help') || args.includes('-h')) {
+  console.log('Usage: bun tools/script-index.ts [word ...]\n       bun tools/script-index.ts --json');
+  process.exit(0);
+ }
+ const all = scriptIndex();
  if (args[0] === '--json') console.log(JSON.stringify(all, null, 1));
  else {
   const words = args.map(a => a.toLowerCase());

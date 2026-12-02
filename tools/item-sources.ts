@@ -42,6 +42,10 @@ export function defaultLiveMarket(practice: string, research = join(repoRoot, 'r
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/item-sources.ts [--market <file>] [--owned] [--practice <dir>] [--out <file>]');
+        process.exit(0);
+    }
     const arg = (k: string) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : undefined; };
     const practice = resolve(arg('--practice') ?? join(repoRoot, '.practice'));
     const marketFile = arg('--market');
