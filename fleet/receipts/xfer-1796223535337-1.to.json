@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796223535337-1",
+ "account": "pocketrocket",
+ "partner": "quickhandjob",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 13,
+ "claim": "1bdc0651-cb1f-4e86-a6bc-6fe7c851dbad",
+ "count": 0,
+ "ok": false,
+ "at": 1796223672385,
+ "detail": "trade claimed"
+}
