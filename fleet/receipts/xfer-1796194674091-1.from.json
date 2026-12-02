@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796194674091-1",
+ "account": "quickhandjob",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 49,
+ "claim": "8f573ceb-cd99-45d9-98c7-09785e979d4e",
+ "count": 0,
+ "ok": false,
+ "at": 1796194702659,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 1000,
+  "after": 1000
+ },
+ "logout": {
+  "attemptId": "1796194688097-0000009700-0000000001",
+  "at": 1796194702650,
+  "sha256": "95e316b8b894be0a19a9a8931fe7220f263fb955c24f1af1d3145231e0acbf5e"
+ },
+ "screen": true
+}
