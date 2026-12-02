@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796237209280-1",
+ "account": "bonetopick",
+ "partner": "ballbag",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron pickaxe",
+ "requested": 1,
+ "claim": "90f52a1e-2ea2-4d1a-a642-cda7a2fa7570",
+ "count": 1,
+ "ok": true,
+ "at": 1796237290080,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796237289354
+ },
+ "logout": {
+  "attemptId": "1796237260516-0000020564-0000000001",
+  "at": 1796237290070,
+  "sha256": "48a5aede31f7c065387ebd527e2546c2a5c92bfcbfc9902908c2cbd376ef3f48"
+ },
+ "screen": true
+}

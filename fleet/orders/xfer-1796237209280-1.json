@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796237209280-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "bonetopick",
+  "item": "Iron pickaxe",
+  "count": 1,
+  "itemId": 1267,
+  "start": 1796237209280,
+  "end": 1796238109280,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
