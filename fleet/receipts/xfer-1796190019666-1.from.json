@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796190019666-1",
+ "account": "nockitoff",
+ "partner": "swordswallow",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon bones",
+ "requested": 48,
+ "claim": "2c43321c-f940-4b7d-831c-52dfd3c26301",
+ "count": 0,
+ "ok": false,
+ "at": 1796190183243,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25068 ms)",
+ "logout": {
+  "attemptId": "1796190147611-0000009188-0000000001",
+  "at": 1796190183223,
+  "sha256": "c6aa82953e94735bccd2ce5b6a245fa17c721ef9b968fb714a1e0bc4fc0532f3"
+ },
+ "screen": false
+}

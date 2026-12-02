@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796190122104-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "ballbag",
+  "item": "Steel pickaxe",
+  "count": 1,
+  "itemId": 1269,
+  "start": 1796190122104,
+  "end": 1796191022104,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

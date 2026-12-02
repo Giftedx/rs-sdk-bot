@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796189823448-2",
  "account": "oreelse",
  "partner": "meatntwoveg",
@@ -10,8 +10,22 @@
  "item": "Vial of water",
  "requested": 1,
  "claim": "1b4b203f-d3d3-448e-9411-4312138bc194",
- "count": 0,
- "ok": false,
- "at": 1796190084757,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796190097265,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796190095698
+ },
+ "logout": {
+  "attemptId": "1796190084774-0000018528-0000000001",
+  "at": 1796190097232,
+  "sha256": "36ed360d7b8c6fd36f9e9760826aac17d93a13f4ce5634ea0506ee4e04922cfb"
+ },
+ "screen": true
 }
