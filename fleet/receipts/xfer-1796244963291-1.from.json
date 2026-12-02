@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244963291-1",
  "account": "deeppockets",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Unicorn horn dust",
  "requested": 1,
  "claim": "a230dd06-930d-405d-b009-6201f45dd131",
- "count": 0,
- "ok": false,
- "at": 1796245383561,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796245468915,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796245448979
+ },
+ "logout": {
+  "attemptId": "1796245383576-0000006572-0000000001",
+  "at": 1796245468908,
+  "sha256": "63f705086693df6e36429ed1bfcf18851c9fa40af9f52a7d8d794eb7ff416d41"
+ },
+ "screen": true
 }
