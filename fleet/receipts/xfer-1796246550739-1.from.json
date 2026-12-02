@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796246550739-1",
  "account": "moneyshot",
  "partner": "mightyrod",
@@ -12,6 +12,16 @@
  "claim": "4aeaa77a-5541-4030-82be-2bb5ea25cc8d",
  "count": 0,
  "ok": false,
- "at": 1796246576769,
- "detail": "trade claimed"
+ "at": 1796246665693,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 26,
+  "at": 1796246584595
+ },
+ "logout": {
+  "attemptId": "1796246576778-0000026636-0000000001",
+  "at": 1796246665684,
+  "sha256": "ecf2365afc7cfe25978d120592209b91bbb675c521d695b1381e69ccfeadabc6"
+ },
+ "screen": false
 }

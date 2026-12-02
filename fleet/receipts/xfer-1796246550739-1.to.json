@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796246550739-1",
  "account": "mightyrod",
  "partner": "moneyshot",
@@ -12,6 +12,12 @@
  "claim": "b9d2b2ca-49df-4a16-a875-225a539709f0",
  "count": 0,
  "ok": false,
- "at": 1796246595389,
- "detail": "trade claimed"
+ "at": 1796246687294,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796246595512-0000019840-0000000001",
+  "at": 1796246687286,
+  "sha256": "c0d7251139610f42df2f8b6258f87e331ae3a1b65939d50aeeb5c2a65a4f552e"
+ },
+ "screen": false
 }
