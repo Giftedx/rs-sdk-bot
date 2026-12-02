@@ -120,18 +120,20 @@ const MOVES = new Set([
     'shopBuy', 'shopSell',
 ]);
 
-type Teleport = { name: string; componentId: number; level: number; runes: Record<number, number>; to: { x: number; z: number; level: number } };
-type TeleportTable = { list: Teleport[]; runeCost(runeId: number, qty: number, worn: readonly { id: number; slot: number }[]): number };
+type Teleport = { name: string; componentId: number; level: number; members: boolean; runes: Record<number, number>; to: { x: number; z: number; level: number } };
+type TeleportTable = { list: Teleport[]; runeCost(runeId: number, qty: number, worn: readonly { id: number; slot: number }[], members?: boolean): number };
+const STANDARD_TELEPORTS = ['varrock', 'lumbridge', 'falador', 'camelot', 'ardougne', 'watchtower', 'trollheim'] as const;
+const onEntrana = (me: Tile) => me.level === 0 && me.x >= 2795 && me.x <= 2879 && me.z >= 3325 && me.z <= 3395;
 
-// The free-to-play standard teleports, read from the content once per process. Null when the content is missing.
+// The standard teleports (F2P first, members fallback), read from the content once per process. Null when missing.
 let teleports: TeleportTable | null | undefined;
 async function loadTeleports(): Promise<TeleportTable | null> {
     if (teleports !== undefined) return teleports;
     try {
         const [{ nativeTeleport, elementalRuneCost }, { componentId }] = await Promise.all([import('./magic-data'), import('./logout')]);
-        const list = ['varrock', 'lumbridge', 'falador'].map(n => nativeTeleport(n)).filter(t => !t.members)
-            .map(t => ({ name: t.name, componentId: componentId(t.component), level: t.level, runes: t.runes, to: t.to }));
-        teleports = { list, runeCost: (id, qty, worn) => elementalRuneCost(id, qty, worn) };
+        const list = STANDARD_TELEPORTS.map(n => nativeTeleport(n))
+            .map(t => ({ name: t.name, componentId: componentId(t.component), level: t.level, members: t.members, runes: t.runes, to: t.to }));
+        teleports = { list, runeCost: (id, qty, worn, members = true) => elementalRuneCost(id, qty, worn, members) };
     } catch { teleports = null; }
     return teleports;
 }
@@ -185,7 +187,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     // The escape, from its start to the end of the session or a death.
     let escape: {
         at: number; from: Tile; dest: Tile | null; sentAt: number; sentFrom: string; refused: Set<string>;
-        teleport: 'none' | 'sent' | 'done'; teleportAt: number; took: boolean; stopSent: boolean; how: string; by: string;
+        teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; staffId?: number; staffTried?: boolean;
+        took: boolean; stopSent: boolean; how: string; by: string;
         lastMoveAt: number; lastPos: string; hp: number; max: number;
     } | null = null;
 
@@ -276,13 +279,27 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         return null;
     };
 
-    const teleportFor = (st: any, me: Tile): Teleport | null => {
+    const teleportFor = (st: any, me: Tile, allowStaffEquip = true): { teleport: Teleport; equip?: { id: number; slot: number; opIndex: number } } | null => {
         if (!teleports || wildernessLevel(me.x, me.z) > TELEPORT_WILD_MAX) return null;
+        const members = st?.members !== false && (s as { members?: boolean }).members !== false;
         const magic = (st?.skills ?? []).find((k: any) => k?.name === 'Magic')?.level ?? 0;
         const worn = (st?.equipment ?? []).filter(Boolean).map((i: any) => ({ id: i.id, slot: i.slot }));
+        const canCast = (t: Teleport, eq: readonly { id: number; slot: number }[]) =>
+            (!t.members || members) && magic >= t.level
+            && Object.entries(t.runes).every(([id, qty]) => countOf(st, Number(id)) >= teleports!.runeCost(Number(id), qty, eq, members));
         for (const t of teleports.list) {
-            if (magic < t.level) continue;
-            if (Object.entries(t.runes).every(([id, qty]) => countOf(st, Number(id)) >= teleports!.runeCost(Number(id), qty, worn))) return t;
+            if (canCast(t, worn)) return { teleport: t };
+        }
+        if (!allowStaffEquip || onEntrana(me)) return null;
+        for (const item of st?.inventory ?? []) {
+            if (!item || (item.count ?? 1) <= 0 || !Number.isInteger(item.id) || !Number.isInteger(item.slot)) continue;
+            const opts = Array.isArray(item.optionsWithIndex) ? item.optionsWithIndex : undefined;
+            const wield = opts ? opts.find((o: any) => /^(wield|wear|equip)$/i.test(o?.text ?? '')) : { opIndex: 2 };
+            if (!wield || !Number.isInteger(wield.opIndex)) continue;
+            const simWorn = [{ id: item.id, slot: 3 }];
+            for (const t of teleports.list) {
+                if (canCast(t, simWorn)) return { teleport: t, equip: { id: item.id, slot: item.slot, opIndex: wield.opIndex } };
+            }
         }
         return null;
     };
@@ -382,13 +399,35 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             if (now - e.teleportAt < 5) return;
             e.teleport = 'done';
         }
+        if (e.teleport === 'equipping') {
+            const equipped = (st?.equipment ?? []).some((i: any) => i && i.slot === 3 && i.id === e.staffId);
+            if (equipped) {
+                const choice = teleportFor(st, me, false);
+                if (choice) {
+                    e.teleport = 'sent'; e.teleportAt = now; e.how = 'teleport-sent';
+                    void ownSend({ type: 'clickComponent', componentId: choice.teleport.componentId, reason: 'hp-floor' });
+                    return;
+                }
+                e.teleport = 'done';
+            } else if (now - e.teleportAt < 3) {
+                return;
+            } else {
+                e.teleport = 'done';
+            }
+        }
         if (e.teleport === 'done' && e.how === 'teleport') return;
         if (e.teleport === 'none') {
-            const t = teleportFor(st, me);
-            if (t) {
+            const choice = teleportFor(st, me, !e.staffTried);
+            if (choice) {
                 cfg.takeOver?.(); e.took = true;
-                e.teleport = 'sent'; e.teleportAt = now; e.how = 'teleport-sent';
-                void ownSend({ type: 'clickComponent', componentId: t.componentId, reason: 'hp-floor' });
+                if (choice.equip) {
+                    e.staffTried = true; e.staffId = choice.equip.id;
+                    e.teleport = 'equipping'; e.teleportAt = now; e.how = 'teleport-staff';
+                    void ownSend({ type: 'useInventoryItem', slot: choice.equip.slot, optionIndex: choice.equip.opIndex, reason: 'hp-floor' });
+                } else {
+                    e.teleport = 'sent'; e.teleportAt = now; e.how = 'teleport-sent';
+                    void ownSend({ type: 'clickComponent', componentId: choice.teleport.componentId, reason: 'hp-floor' });
+                }
                 return;
             }
             e.teleport = 'done';

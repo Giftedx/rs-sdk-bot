@@ -15,5 +15,5 @@ export {
     type LootRules,
     type LootTables,
 } from './loot/valuation';
-export { LURE_PAUSE, claimPile, lootRisk, lootRoom, lureGuard, pileKey, releasePile } from './loot/safety';
+export { LURE_PAUSE, claimPile, lootRisk, lootRoom, lureGuard, npcTooStrongSkipped, pileKey, releasePile } from './loot/safety';
 export { fileTables, marketValue, sharedLootTables } from './loot/tables';

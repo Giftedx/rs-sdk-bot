@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } from '../door-policy';
 import { eitherWay, labelAreas, mapAreas, separated, type Labels } from '../components';
-import { activeDanger, closedOf, combatLevel, escapeTiles, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
+import { accountCombatLevel, activeDanger, closedOf, escapeTiles, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
 import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
 import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
 import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './filters';
@@ -86,7 +86,7 @@ export function installRemoteSendFindPath(sdk: any): void {
             const acct = accountForSdk(raw);
             policy = {
                 acct: JSON.parse(JSON.stringify(acct)),
-                profile: stateWalkProfile(acct, p),
+                profile: stateWalkProfile(acct, p, state?.prayers),
                 blocks: blockedDoorsNear(from, { x: destX, z: destZ, level: p.level }, acct),
                 npcTiles: npcBlockTiles(Array.isArray(state.nearbyNpcs) ? state.nearbyNpcs : [], from, { x: destX, z: destZ, level: p.level }),
             };
@@ -138,7 +138,7 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
         const find = () => guardWalk(gridNow, acct, from, { x, z, level: p.level }, 32, () => withDoorPolicy(gridNow, blocks, () => withNpcBlocks(gridNow, npcTiles, () => original.call(raw, x, z, ...args))));
         // Harm ground (danger/exposure.ts): a path that hunters of this account can attack goes round them when the way
         // round is inside its bound. Outermost, so the NPC floods read the plain grid.
-        return planAroundHarm(gridNow, stateWalkProfile(acct, p), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(gridNow, pfNow.getDoorAt as any) });
+        return planAroundHarm(gridNow, stateWalkProfile(acct, p, state?.prayers), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(gridNow, pfNow.getDoorAt as any) });
     };
     policySdks.add(raw);
 }
@@ -649,7 +649,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // A route landing inside the account's closed ground: the closed tiles of the squares that hold it (escapeTiles),
     // which a walk from that landing may cross as a walk from the route start does.
     // An account that avoids harm (guard.ts guardRoute) also has the harm squares holding the landing closed (exposure.ts routeHarmKeep).
-    measure.escapeAt = (acct, at) => closedOf(acct.avoidHarm ? [...escapeTiles(acct, at), ...routeHarmKeep(combatLevel(acct.skills), [at]).tiles] : escapeTiles(acct, at));
+    measure.escapeAt = (acct, at) => closedOf(acct.avoidHarm ? [...escapeTiles(acct, at), ...routeHarmKeep(accountCombatLevel(acct), [at]).tiles] : escapeTiles(acct, at));
     measure.withOpened = (open, at, query) => withOpened(getGrid(), open, `${at.level},${at.x},${at.z}`, query);
     return measure;
 }

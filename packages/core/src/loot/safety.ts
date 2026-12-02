@@ -1,3 +1,4 @@
+import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { lootCapacity, type LootStackDefinition } from '../loot-policy';
 import { wildernessLevel } from '../prayer-guard';
 import { LOOT_RULES, pileValue, unitValue, type Ground, type Held, type LootRules, type LootTables } from './valuation';
@@ -19,6 +20,12 @@ export const LURE_PAUSE = 300;
 
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const tileOf = (n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
+
+/** True when a hunting NPC's tooStrong rule skips `combat` at `(x, z)` outside the Wilderness. */
+export function npcTooStrongSkipped(npcId: number, x: number, z: number, combat: number): boolean {
+    const h = npcHunters().get(npcId);
+    return !!h && h.tooStrong && wildernessLevel(x, z) === 0 && combat > 2 * h.level;
+}
 
 // True when a tile within NEAR_WILD tiles of the pile is in the Wilderness.
 function nearWild(g: { x: number; z: number }): boolean {
@@ -52,6 +59,7 @@ export function lootRisk(st: any, g: Ground, danger: ReadonlyMap<number, number>
         const range = danger.get(n.id);
         if (range === undefined) continue;
         const t = tileOf(n);
+        if (npcTooStrongSkipped(n.id, t.x, t.z, combat)) continue;
         // A stronger hunter near the pile always stops the pickup, even one that already has the player in range.
         if (cheb(t, g) <= range && (cheb(t, me) > range || (n.combatLevel ?? 0) > combat)) return 'npc';
     }

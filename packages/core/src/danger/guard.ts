@@ -1,9 +1,9 @@
 // Danger tile region generation and route/walk collision guarding.
 import type { Account, Tile } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
-import { combatLevel, loadHunters, type Hunter } from './catalog';
+import { accountCombatLevel, loadHunters, type Hunter } from './catalog';
 import { npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
-import { PROTECT_MELEE_LEVEL, isDeadlyWithCombat, meleeOnly } from './threat';
+import { hasProtectMelee, isDeadlyWithCombat, meleeOnly } from './threat';
 import { activeDanger, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
 
 // A square at least this wide (reach + 1) closes only the tiles its monster can walk to or hit (exposure.ts npcReach):
@@ -43,8 +43,8 @@ function spawnReachMask(grid: FloorGrid | undefined): NpcReachMask | null {
 // With `grid` a wide square keeps only the tiles its monster reaches (spawnReachMask).
 export function dangerSet(acct: Account, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, list = loadHunters(), grid?: FloorGrid): Int32Array {
     const styles = npcAttackStyles(), out = new PackedTileSet(), maskFor = spawnReachMask(grid);
-    const combat = combatLevel(acct.skills), hitpoints = acct.skills.hitpoints ?? 10;
-    const prayerProtected = (acct.skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && process.env.PRAYER_GUARD !== '0';
+    const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
+    const prayerProtected = hasProtectMelee(acct);
     for (const h of list) {
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
@@ -78,8 +78,8 @@ export const dangerTiles = (acct: Account, level: number, box: { minX: number; m
 // Names the account's deadly hunters; accounts with the same key get the same closed tiles.
 function dangerKey(acct: Account, list = loadHunters()): string {
     const styles = npcAttackStyles();
-    const combat = combatLevel(acct.skills), hitpoints = acct.skills.hitpoints ?? 10;
-    const prayerProtected = (acct.skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && process.env.PRAYER_GUARD !== '0';
+    const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
+    const prayerProtected = hasProtectMelee(acct);
     const indices: number[] = [];
     for (let i = 0; i < list.length; i++) if (isDeadlyWithCombat(list[i]!, combat, hitpoints, prayerProtected, styles)) indices.push(i);
     return indices.length ? indices.join('.') : 'none';
@@ -89,8 +89,8 @@ function dangerKey(acct: Account, list = loadHunters()): string {
 // out through it (a hunter spawn inside Catherby otherwise closes every walk from the beach).
 export function escapeTiles(acct: Account, at: Tile, list = loadHunters()): Tile[] {
     const styles = npcAttackStyles(), out = new Map<number, Tile>();
-    const combat = combatLevel(acct.skills), hitpoints = acct.skills.hitpoints ?? 10;
-    const prayerProtected = (acct.skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && process.env.PRAYER_GUARD !== '0';
+    const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
+    const prayerProtected = hasProtectMelee(acct);
     for (const h of list) {
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
@@ -133,7 +133,7 @@ export function guardRoute<T>(grid: FloorGrid, acct: Account, keep: readonly Til
     // A route search for an account that avoids harm (walk/goto.ts, a walk whose verdict is not clear) also closes the
     // square of each hunter of its combat level (exposure.ts routeHarmSet); the squares of its start and goal stay open.
     // The harm scope is the inner one: the route labels and scope keys (world/pathfinding.ts) read the inner key.
-    const combat = combatLevel(acct.skills), harm = routeHarmKeep(combat, keep);
+    const combat = accountCombatLevel(acct), harm = routeHarmKeep(combat, keep);
     return withDanger(grid, tiles, [...keep, ...out], () => withDanger(grid, routeHarmSet(combat), [...keep, ...out, ...harm.tiles], query, `${deadlyKey}|harm:${combat}|${harm.key}`), deadlyKey);
 }
 

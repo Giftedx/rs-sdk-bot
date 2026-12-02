@@ -338,3 +338,84 @@ test('a hp-floor end is a defect: the supervisor blocks the job and the brain qu
     expect(out.kind).toBe('worker_defect');
     expect((out as { faultSignature?: string }).faultSignature).toBe('hp-floor');
 });
+
+test('escape wields an inventory elemental staff before casting teleport, and supports members teleports', async () => {
+    const { nativeTeleport } = await import('../src/magic-data');
+    const { componentId } = await import('../src/logout');
+    const varrockCom = componentId(nativeTeleport('varrock').component);
+    const camelotCom = componentId(nativeTeleport('camelot').component);
+
+    // 1) Staff of air (1381) in inventory + 1 Fire (554) + 1 Law (563) + 0 Air -> equips staff then clicks Varrock teleport.
+    let tick = 0, hp = 10, x = 3200, z = 3200, equipment: any[] = [];
+    const inventory: any[] = [
+        { id: 1381, slot: 0, count: 1, name: 'Staff of air', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+        { id: 554, slot: 1, count: 1, name: 'Fire rune' },
+        { id: 563, slot: 2, count: 1, name: 'Law rune' },
+    ];
+    const sent: any[] = [];
+    const listeners = new Set<() => void>();
+    const makeSession = (magicLevel: number, inv: any[], at = { x: 3200, z: 3200 }) => {
+        tick = 0; hp = 10; x = at.x; z = at.z; equipment = []; sent.length = 0; listeners.clear();
+        const s: any = {
+            name: 'TeleBot',
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player: { worldX: x, worldZ: z, level: 0, isDead: false, hp, maxHp: 10 },
+                    skills: [{ name: 'Hitpoints', level: hp, baseLevel: 10 }, { name: 'Magic', level: magicLevel, baseLevel: magicLevel }],
+                    inventory: inv, equipment,
+                    nearbyNpcs: [{ index: 3, id: 13, name: 'Wizard', combatLevel: 9, x: x + 1, z, distance: 1, targetIndex: 32768 + SELF }],
+                    nearbyPlayers: [],
+                }),
+            },
+            direct: async (a: any) => {
+                sent.push(a);
+                if (a.type === 'useInventoryItem' && inv[a.slot]?.id === 1381) {
+                    equipment = [{ id: 1381, slot: 3, count: 1 }];
+                } else if (a.type === 'clickComponent' && (a.componentId === varrockCom || a.componentId === camelotCom)) {
+                    x = 3213; z = 3424;
+                }
+                return { success: true };
+            },
+        };
+        const floor = startHpFloor(s, { log: () => {}, stop: () => {} });
+        const step = async (n = 1) => {
+            for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); await Bun.sleep(0); }
+        };
+        return { floor, step };
+    };
+
+    const a = makeSession(25, inventory);
+    await Bun.sleep(20);
+    await a.step(1);
+    hp = 5;
+    await a.step(3);
+    expect(sent.map(x => x.type)).toEqual(['useInventoryItem', 'clickComponent']);
+    expect(sent[1].componentId).toBe(varrockCom);
+    expect(a.floor.stats().teleports).toBe(1);
+    a.floor.stop();
+
+    // 2) Members fallback: Magic 45 + 5 Air (556) + 1 Law (563), no Fire/Earth/Water -> casts Camelot.
+    const b = makeSession(45, [
+        { id: 556, slot: 0, count: 5, name: 'Air rune' },
+        { id: 563, slot: 1, count: 1, name: 'Law rune' },
+    ]);
+    await b.step(1);
+    hp = 5;
+    await b.step(2);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ type: 'clickComponent', componentId: camelotCom });
+    expect(b.floor.stats().teleports).toBe(1);
+    b.floor.stop();
+
+    // 3) On Entrana with Staff of air in inventory (no Air runes): does NOT attempt staff equip, walks instead.
+    const c = makeSession(25, inventory, { x: 2834, z: 3335 });
+    await c.step(1);
+    hp = 5;
+    await c.step(2);
+    expect(sent.some(act => act.type === 'useInventoryItem')).toBe(false);
+    expect(sent.some(act => act.type === 'walkTo')).toBe(true);
+    c.floor.stop();
+});

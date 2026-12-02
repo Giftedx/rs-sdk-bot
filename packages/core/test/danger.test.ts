@@ -190,3 +190,82 @@ test('dangerSet with wide-square flood mask matches npcReach across walls and de
     expect(reach(threat, 104, 100)).toBe(false);
     expect(unpack(set[0]!).level).toBe(0);
 });
+
+import { accountCombatLevel } from '../src/danger';
+import { sessionWalker } from '../src/walk';
+
+test('accountCombatLevel uses baseSkills/combatLevel rather than drained skills, and liveHunters respects Wilderness', () => {
+    const drained = {
+        skills: { attack: 1, strength: 1, defence: 1, hitpoints: 99, prayer: 0, ranged: 1, magic: 1 },
+        baseSkills: { attack: 99, strength: 99, defence: 99, hitpoints: 99, prayer: 99, ranged: 99, magic: 99 },
+        combatLevel: 126,
+    };
+    expect(accountCombatLevel(drained)).toBe(126);
+    expect(accountCombatLevel({ skills: drained.skills, baseSkills: drained.baseSkills })).toBe(126);
+    expect(accountCombatLevel({ skills: { hitpoints: 10 }, combatLevel: 2 })).toBe(3);
+
+    // Scorpion (id=107, vislevel 14, tooStrong=true): ignored outside Wilderness at combat 126, hunts inside Wilderness.
+    expect(liveHunters([{ id: 107, name: 'Scorpion', x: 3200, z: 3200 }], drained)).toEqual([]);
+    expect(liveHunters([{ id: 107, name: 'Scorpion', x: 3100, z: 3600 }], drained)).toHaveLength(1);
+});
+
+test('dangerTiles uses base Prayer >= 43 with prayer points > 0 and drops protection at 0 points', () => {
+    const dog = parseHunter({ id: 99001, name: 'Guard dog', combat: 44, spawns: [{ x: 100, z: 100, level: 0 }] }, 'huntmode=cowardly')!;
+    const box = { minX: 90, maxX: 110, minZ: 90, maxZ: 110 };
+    const active = { skills: { hitpoints: 10, prayer: 5 }, baseSkills: { hitpoints: 10, prayer: 70 }, varps: {}, items: [] };
+    const empty = { skills: { hitpoints: 10, prayer: 0 }, baseSkills: { hitpoints: 10, prayer: 70 }, varps: {}, items: [] };
+    expect(dangerTiles(active, 0, box, [dog])).toEqual([]);
+    expect(dangerTiles(empty, 0, box, [dog]).length).toBeGreaterThan(0);
+});
+
+test('npcReachMask blocks solid cave rock (>= 2 LOC or unallocated) while preserving 1-tile fences, and keeps KBD out of Temple of Ikov Chests #5 and #3', async () => {
+    // Mock grid: 1-tile fence at x=102 allows ranged hit across; 2-tile rock wall at x=104..105 blocks ranged hit.
+    const rockGrid: any = {
+        isFlagged: (x: number, _z: number, _l: number, mask: number) => (mask & 0x100) !== 0 && (x === 102 || x === 104 || x === 105),
+        changeFloor: () => {},
+        canTravel: (_l: number, x: number, _z: number, dx: number) => {
+            const nx = x + dx;
+            return !(nx === 102 || nx === 104 || nx === 105);
+        },
+        CollisionType: { NORMAL: 0 },
+    };
+    const r = npcReach(rockGrid, () => undefined);
+    const ranged = { id: 99124, name: 'Ranged', x: 100, z: 100, level: 0, r: 8, vislevel: 50, tooStrong: false, distant: false, hitRange: 6, maxHit: 5, attackRoll: 100, attackRate: 4 };
+    expect(r(ranged, 103, 100)).toBe(true); // behind 1-tile fence
+    expect(r(ranged, 106, 100)).toBe(false); // behind 2-tile rock wall
+
+    const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    pf.initPathfinding();
+    const kbd = loadHunters().find(h => h.id === 50)!;
+    const closed = new Set(dangerSet({ skills: { hitpoints: 10 }, varps: {}, items: [] }, 0, { minX: 2700, maxX: 2750, minZ: 9800, maxZ: 9850 }, [kbd], grid));
+    for (const tile of [
+        { x: 2719, z: 9838 }, { x: 2718, z: 9838 }, { x: 2719, z: 9839 }, { x: 2719, z: 9837 },
+        { x: 2738, z: 9835 }, { x: 2737, z: 9835 }, { x: 2739, z: 9835 },
+    ]) {
+        expect(closed.has(pack(0, tile.x, tile.z))).toBe(false);
+    }
+});
+
+test('sessionWalker.hunters does not permanently cache drained or incomplete stats', async () => {
+    let st: any = {
+        tick: 1,
+        player: { worldX: 3200, worldZ: 3200, level: 0, combatLevel: 3 },
+        skills: [{ name: 'Hitpoints', level: 10, baseLevel: 10 }],
+        inventory: [], equipment: [], nearbyLocs: [],
+        nearbyNpcs: [{ id: 107, name: 'Scorpion', x: 3205, z: 3200, tileX: 3205, tileZ: 3200 }],
+    };
+    const deps = await sessionWalker({
+        sdk: { getState: () => st },
+        onTick: () => () => {},
+        direct: async () => ({}),
+    }, { noFareFloat: true });
+    expect(deps.hunters!()).toHaveLength(1);
+    st = {
+        ...st,
+        tick: 2,
+        player: { worldX: 3200, worldZ: 3200, level: 0, combatLevel: 124 },
+        skills: [{ name: 'Hitpoints', level: 10, baseLevel: 99 }, { name: 'Attack', level: 1, baseLevel: 99 }],
+    };
+    expect(deps.hunters!()).toEqual([]);
+});
