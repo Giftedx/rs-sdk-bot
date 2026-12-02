@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796237433401-1",
+ "account": "swordswallow",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 18,
+ "claim": "f51ffc4a-d92c-4242-881f-044de6a1dd2f",
+ "count": 18,
+ "ok": true,
+ "at": 1796237570459,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 18
+ },
+ "bank": {
+  "count": 18,
+  "at": 1796237569747
+ },
+ "logout": {
+  "attemptId": "1796237558415-0000022384-0000000001",
+  "at": 1796237570448,
+  "sha256": "f80227415ca210316230bcbcbf5073ccb932e6339acdc27da17c0fd08f69af12"
+ },
+ "screen": true
+}

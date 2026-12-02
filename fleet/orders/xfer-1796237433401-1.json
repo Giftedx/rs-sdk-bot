@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796237433401-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "bonetopick",
+  "to": "swordswallow",
+  "item": "Rune essence",
+  "count": 18,
+  "itemId": 1436,
+  "start": 1796237433401,
+  "end": 1796238333401,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
