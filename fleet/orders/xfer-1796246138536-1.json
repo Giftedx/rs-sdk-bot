@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796246138536-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "moneyshot",
+  "to": "mmtha0205",
+  "item": "Iron ore",
+  "count": 14,
+  "itemId": 440,
+  "start": 1796246138536,
+  "end": 1796247038536,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

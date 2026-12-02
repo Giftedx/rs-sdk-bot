@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796246016191-1",
  "account": "dropmyload",
  "partner": "ballspinner",
@@ -12,6 +12,12 @@
  "claim": "f4431472-fd72-4159-8138-aafe593c4412",
  "count": 0,
  "ok": false,
- "at": 1796246070800,
- "detail": "trade claimed"
+ "at": 1796246168506,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796246070809-0000003660-0000000001",
+  "at": 1796246168497,
+  "sha256": "227b2e27e631245aed2ba9c5d8d73caf7d97b3d89a91af7099d6cba068e4f2c8"
+ },
+ "screen": false
 }
