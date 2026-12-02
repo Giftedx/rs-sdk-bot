@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796254750755-1",
+ "account": "rearentry",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "bf59e219-271b-42e2-ab7f-a446744195ae",
+ "count": 0,
+ "ok": false,
+ "at": 1796254775974,
+ "detail": "trade claimed"
+}

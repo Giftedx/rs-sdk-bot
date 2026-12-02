@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796254814786-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "tacklebox",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "start": 1796254814786,
+  "end": 1796255714786,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
