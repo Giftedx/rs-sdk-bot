@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796185974688-2",
+ "account": "oreelse",
+ "partner": "bigpackage",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 286,
+ "claim": "06c67ac8-2ed5-4eb6-85c7-38a504efa220",
+ "count": 0,
+ "ok": false,
+ "at": 1796186320622,
+ "detail": "Error: partner failed: no trade",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 286,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796186311426-0000010856-0000000001",
+  "at": 1796186320583,
+  "sha256": "efbe7a29fb38065e477fcf57edb44f2c781071fc4138d30c7f1e73a677cd9a57"
+ },
+ "screen": true
+}

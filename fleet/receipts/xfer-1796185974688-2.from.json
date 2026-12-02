@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796185974688-2",
+ "account": "bigpackage",
+ "partner": "oreelse",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 286,
+ "claim": "7fb517e3-7502-4398-8064-ab3f9800ffa4",
+ "count": 0,
+ "ok": false,
+ "at": 1796186319820,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 286,
+   "count": 0,
+   "inventory": {
+    "before": 286,
+    "after": 286
+   },
+   "bank": {
+    "count": 286,
+    "at": 1796186307038
+   }
+  }
+ ],
+ "inventory": {
+  "before": 286,
+  "after": 286
+ },
+ "bank": {
+  "count": 286,
+  "at": 1796186305839
+ },
+ "logout": {
+  "attemptId": "1796186297044-0000012400-0000000001",
+  "at": 1796186319784,
+  "sha256": "7915bfae59208fa42d9e6d490e054d19e4b67ff308a57beb4cf31e3d666f0de5"
+ },
+ "screen": true
+}

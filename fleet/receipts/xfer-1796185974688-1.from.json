@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796185974688-1",
+ "account": "moneyshot",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 10,
+ "claim": "86c565d5-b703-4bf3-8aea-bc73f62dc30e",
+ "count": 0,
+ "ok": false,
+ "at": 1796186332354,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "bank": {
+  "count": 10,
+  "at": 1796186301027
+ },
+ "logout": {
+  "attemptId": "1796186290523-0000023164-0000000001",
+  "at": 1796186332187,
+  "sha256": "21721b34b13d5809ec3c40b4756dab6c4889fdf788b9e763f9090698fa431112"
+ },
+ "screen": false
+}

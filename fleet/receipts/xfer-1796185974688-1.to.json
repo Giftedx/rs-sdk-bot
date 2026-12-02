@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796185974688-1",
+ "account": "unsheathed",
+ "partner": "moneyshot",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 10,
+ "claim": "25df233f-fd81-4616-889d-ac40f1dd11ae",
+ "count": 0,
+ "ok": false,
+ "at": 1796186304743,
+ "detail": "trade claimed"
+}

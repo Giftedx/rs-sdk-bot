@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796185834366-1",
+ "role": "from",
+ "account": "wandwaver",
+ "partner": "mmsmk1232",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796186299053,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
