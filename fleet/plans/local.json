@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796192235776,
+ "at": 1796192298543,
  "jobs": [
   {
    "account": "Balls",
@@ -75,7 +75,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1279"
+    "BATCH_UNITS": "1326"
    },
    "enabled": true,
    "repeat": false,
@@ -98,7 +98,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "75"
+    "BATCH_UNITS": "74"
    },
    "enabled": true,
    "repeat": false,
@@ -121,7 +121,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "75"
+    "BATCH_UNITS": "74"
    },
    "enabled": true,
    "repeat": false,
@@ -135,8 +135,8 @@
    "account": "shaftmaker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3120 TARGET_COUNT=312 PRODUCT_TARGET=315 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=315 MAX_MAKE=315 CAP=2920 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=2010 TARGET_COUNT=201 PRODUCT_TARGET=205 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=205 MAX_MAKE=205 CAP=2040 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -151,7 +151,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=75 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=74 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -160,6 +160,21 @@
    "repeat": false,
    "goal": "campaign:haggis:item:1513",
    "role": "helper"
+  },
+  {
+   "account": "pocketpool",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights-stable",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1436 BATCH_UNITS=2000 -- mining essence"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1436",
+   "role": "army"
   },
   {
    "account": "pocketrocket",
@@ -342,6 +357,28 @@
    "role": "auto"
   },
   {
+   "account": "Mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "crafting",
+    "inventory",
+    "brew:3dose2strength"
+   ],
+   "env": {
+    "MAX_MAKE": "7",
+    "CAP": "1200",
+    "MEMBERS": "1",
+    "DEMAND_ID": "goal:supply_chain:157",
+    "BATCH_UNITS": "7",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "169"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:157",
+   "role": "army"
+  },
+  {
    "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -361,21 +398,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
-   "role": "army"
-  },
-  {
-   "account": "quickhandjob",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=67 TARGET_COUNT=50 CAP=1000 STALL_TICKS=200 -- herblore potions",
-    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:2481 BATCH_UNITS=1 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:lantadyme"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:2481",
    "role": "army"
   },
   {
@@ -423,7 +445,7 @@
   "mmthv2350",
   "oreelse",
   "pickpockdick",
-  "pocketpool",
+  "quickhandjob",
   "sporrandip",
   "woodpecker"
  ],

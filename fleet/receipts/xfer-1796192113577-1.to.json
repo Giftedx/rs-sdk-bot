@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796192113577-1",
+ "account": "knightstick",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "662ffe23-1520-48e1-ab67-90c40cd8fe1a",
+ "count": 1,
+ "ok": true,
+ "at": 1796192294741,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192293976
+ },
+ "logout": {
+  "attemptId": "1796192269960-0000024632-0000000001",
+  "at": 1796192294730,
+  "sha256": "e41222b8420b033c4fa4648e74c79c031f37ce2f671f855e965ea7e1b006b641"
+ },
+ "screen": true
+}

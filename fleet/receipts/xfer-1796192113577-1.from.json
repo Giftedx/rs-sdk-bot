@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796192113577-1",
  "account": "masterbaiter",
  "partner": "knightstick",
@@ -10,8 +10,22 @@
  "item": "Cosmic rune",
  "requested": 1,
  "claim": "e2998cef-6ddd-4d1c-8e26-3f0f20e68182",
- "count": 0,
- "ok": false,
- "at": 1796192210626,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796192293694,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192266790
+ },
+ "logout": {
+  "attemptId": "1796192210636-0000026872-0000000001",
+  "at": 1796192293573,
+  "sha256": "a743f215f7ded53a9f032cbb5be67690277efbe845a35a65b53c44b1993aa861"
+ },
+ "screen": true
 }
