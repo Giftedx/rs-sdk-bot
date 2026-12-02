@@ -83,6 +83,31 @@ export const SECRET_DOOR_TRAVEL: readonly Travel[] = [
     secretDoor(ground(2575, 9631), ground(2575, 9631), ground(2576, 9631)),
 ];
 
+// Magic Guild 2nd-floor portals (magic_guild.rs2:19-32, m40_48.jm2:8790,8863,8977): free for >= 66 Magic.
+export const MAGIC_GUILD_PORTAL_TRAVEL: readonly Travel[] = [
+    {
+        id: 'loc:wiztowerportal@2595,3087,2>3109,3159', kind: 'loc', name: 'Magic Guild -> Wizards\' Tower portal',
+        from: { x: 2595, z: 3087, level: 2 }, to: { x: 3109, z: 3159, level: 0 },
+        coins: 0, needs: [{ skill: 'magic', level: 66 }], runes: [],
+        run: { how: 'loc', loc: 'wiztowerportal', op: 1, option: null, id: 2156, at: { x: 2596, z: 3087, level: 2 }, unlisted: true },
+        cost: 5,
+    },
+    {
+        id: 'loc:darkwizportal@2590,3083,2>2907,3333', kind: 'loc', name: 'Magic Guild -> Dark Wizards\' Tower portal',
+        from: { x: 2590, z: 3083, level: 2 }, to: { x: 2907, z: 3333, level: 0 },
+        coins: 0, needs: [{ skill: 'magic', level: 66 }], runes: [],
+        run: { how: 'loc', loc: 'darkwizportal', op: 1, option: null, id: 2157, at: { x: 2590, z: 3082, level: 2 }, unlisted: true },
+        cost: 5,
+    },
+    {
+        id: 'loc:thormacportal@2586,3087,2>2703,3406', kind: 'loc', name: 'Magic Guild -> Thormac\'s Tower portal',
+        from: { x: 2586, z: 3087, level: 2 }, to: { x: 2703, z: 3406, level: 0 },
+        coins: 0, needs: [{ skill: 'magic', level: 66 }], runes: [],
+        run: { how: 'loc', loc: 'thormacportal', op: 1, option: null, id: 2158, at: { x: 2585, z: 3087, level: 2 }, unlisted: true },
+        cost: 5,
+    },
+];
+
 const TELEPORT_COST = 5, NPC_COST = 15, BOAT_COST = 40;
 
 // The ground tile the gangplank's disembark puts the player on (general_use/scripts/gangplank.rs2): two tiles
@@ -243,9 +268,11 @@ export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: numb
     troll_mountain_shortcut_climbingrocks1: { percent: 5, plus: 1 },
     troll_mountain_shortcut_climbingrocks2: { percent: 5, plus: 1 },
 };
+export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal']);
 export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
     const out: Travel[] = [];
     for (const e of edges) {
+        if (SKIP_SHORTCUT_PORTALS.has(e.locName)) continue;
         const rolled = e.kind === 'quest' ? ROLLED_QUEST_PASSAGES[e.locName] : undefined;
         if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !(e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled))) || e.via || (e.failure && !rolled) || e.requires?.useItem || e.requires?.items?.length) continue;
         const fall = e.failure as { to?: Tile } | undefined;
@@ -310,7 +337,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
     list.find(c => c.level === level && c.x === at.x && c.z === at.z);
 
 // The stamps cover the data files only: change this name when a builder above changes its output.
-const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v6.json');
+const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v7.json');
 type TravelCache = { v: 1; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
@@ -352,7 +379,7 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
     const cuts = JSON.parse(readFileSync(cutsFile, 'utf8')) as { edges: ShortcutRecord[] };
     const doors = JSON.parse(readFileSync(doorsFile, 'utf8')) as { x: number; z: number; level: number; kind: string }[];
     const shutDoors = new Set(doors.filter(d => d.kind !== 'open').map(d => `${d.x},${d.z},${d.level}`));
-    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL];
+    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL, ...MAGIC_GUILD_PORTAL_TRAVEL];
     if (cacheFile) {
         const stamps: [string, string][] = [['npc', npcStamp], ['tele', teleStamp], ['cuts', cutsStamp], ['doors', doorsStamp]];
         const seenMap = new Set<string>();
@@ -374,6 +401,20 @@ let staffs: { rune: string; staffs: string[] }[] = [];
 // from the pack, so a route needs none of it held (travelAllowed) and a bank stop takes none (trip.ts itemsFor).
 export function staffCovers(rune: string, worn: readonly string[] | undefined): boolean {
     return !!worn?.length && staffs.some(s => s.rune === rune && s.staffs.some(st => worn.includes(st)));
+}
+/** Staff debugnames that supply `rune` (populated from `knowledge/teleports.json` on `loadTravel`). */
+export function staffsForRune(rune: string): readonly string[] {
+    return staffs.find(s => s.rune === rune)?.staffs ?? [];
+}
+/** True if `rune` is supplied by any worn staff or (when `allowSwap`) any staff carried in inventory `items`. */
+export function staffCoversAny(
+    rune: string,
+    worn: readonly string[] | undefined,
+    items: readonly string[] | undefined,
+    allowSwap = true,
+): boolean {
+    if (staffCovers(rune, worn)) return true;
+    return allowSwap && !!items?.length && staffs.some(s => s.rune === rune && s.staffs.some(st => items.includes(st)));
 }
 
 // The completion value of a quest varp (knowledge/quests.json).
@@ -401,9 +442,9 @@ export function travelAllowed(t: Travel, a: Account): boolean {
         else if (!a.worn?.includes(n.worn)) return false;
     }
     for (const r of t.runes) {
-        if (staffCovers(r.item, a.worn)) continue;
+        if (staffCoversAny(r.item, a.worn, a.items)) continue;
         if (count(r.item) < r.count) return false;
     }
-    if (t.run.how === 'rub' && !t.run.items.some(i => count(i) > 0)) return false;
+    if (t.run.how === 'rub' && !t.run.items.some(i => count(i) > 0 || (a.worn?.includes(i) === true && a.items.length < 28))) return false;
     return true;
 }

@@ -15,7 +15,8 @@ import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientPr
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { castable } from '../teleport-runes';
-import { needs, reservedEdible, walkFar } from '../../packages/workers/src/quest/sweep';
+import { needs, reservedEdible, sweepPlan, walkFar } from '../../packages/workers/src/quest/sweep';
+import { inWilderness } from '../../packages/core/src/danger/catalog';
 import { magicKit, type MagicKit } from '../../packages/core/src/gather';
 import { PRESETS } from '../../packages/practice/src/presets';
 import { giantStyle, GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/workers/src/combat';
@@ -845,6 +846,33 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const walk = async (label: string, pts: PathPoint[], log?: (line: string) => void): Promise<void> => {
         await guard(label);
         const restartStart = !corridorArrived && lvl() === loginLevel;
+        const single = pts.length === 1 ? pts[0]! : null;
+        const pNow = pos();
+        if (!restartStart && single && pNow && pNow.level === 0 && pNow.worldZ < 6400 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+            const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
+            if (straight >= 55) {
+                try {
+                    const world = await getWorld();
+                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), 1500);
+                    const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
+                    if (plan && hasFastEdge && plan.cost + 25 < straight) {
+                        const t1 = T(), ac = new AbortController();
+                        routing = true;
+                        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+                        let routed: { ok: boolean; reason?: string };
+                        try { routed = await walkFar(s, world, { x: single.x, z: single.z, level: 0 }, 150, { signal: ac.signal }); }
+                        catch (e) { routed = { ok: false, reason: String(e) }; }
+                        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
+                        console.log(`QUEST_WALK_MULTIMODAL ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: routed.ok, cost: plan.cost, straight })}`);
+                        await guard(label);
+                        if (routed.ok && lvl() === 0 && near(single.x, single.z, Math.max(4, single.tol ?? 2))) {
+                            corridorArrived = true;
+                            return;
+                        }
+                    }
+                } catch { /* fall through to corridor walker */ }
+            }
+        }
         const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
             near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,log?{...options,log}:options),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)stats.retries++;log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
@@ -866,6 +894,28 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         await guard(label);
         if(!result.ok)await fail(`walk ${label}: ${result.detail}`);
         corridorArrived = true;
+    };
+    const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }): Promise<void> => {
+        await guard(label);
+        const target = { x: to.x, z: to.z, level: to.level ?? 0 };
+        const tol = to.tol ?? 3;
+        const t1 = T(), ac = new AbortController();
+        routing = true;
+        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+        let routed: { ok: boolean; reason?: string; detail?: string };
+        try { routed = await walkFar(s, await getWorld(), target, 150, { signal: ac.signal }); }
+        catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
+        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
+        await guard(label);
+        if (routed.ok && lvl() === target.level && near(target.x, target.z, Math.max(4, tol))) {
+            corridorArrived = true;
+            return;
+        }
+        if (lvl() === target.level && target.level === 0) {
+            await walk(label, [{ x: target.x, z: target.z, tol }]);
+            return;
+        }
+        await fail(`travel ${label}: ${routed.detail ?? routed.reason ?? 'not arrived'}`);
     };
 
     // Talk until ok(); then wait until the dialog closes (3 shut ticks). The NPC list covers about 15 tiles, so the
@@ -1079,7 +1129,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         stageFrom, stageName,
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, walk, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fightReady,
+        step, converse, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

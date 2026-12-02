@@ -1,5 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -890,14 +891,13 @@ export async function prayBefore(s: Session, world: World, quest: string): Promi
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();
     if (!prayerShort(before, level, wanted)) return null;
-    const walked = await walkFar(s, world, SEERS_ALTAR.stand, 150);
-    if (!walked.ok) return `walk to the Seers' Village altar failed: ${walked.reason} ${walked.detail}`;
-    for (let i = 0; i < 3 && points() < level; i++) {
-        await s.direct({ type: 'interactLoc', x: SEERS_ALTAR.x, z: SEERS_ALTAR.z, locId: SEERS_ALTAR.id, optionIndex: 1, reason: 'SDK' });
-        await waitUntil(s, () => points() >= level, { timeoutTicks: 12 });
-    }
-    console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, before, after: points(), level, wanted })}`);
-    return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after the Seers' Village altar` : null;
+    const res = await rechargePrayerNearest(s as any, world, {
+        legTimeoutTicks: 150,
+        routeOpts: { deadline: performance.now() + SWEEP_PLAN_BUDGET_MS },
+    });
+    if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;
+    console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, altar: res.altar?.name ?? 'altar', before, after: res.after, level, wanted })}`);
+    return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after ${res.altar?.name ?? 'altar'}` : null;
 }
 
 // Whether the straight line between two tiles enters surface Wilderness (z 3520..3967) or Edgeville Dungeon Wilderness (z 9918..12799).
@@ -926,14 +926,19 @@ export async function walkFar(
 
 async function walkFarLegs(s: Session, world: World, to: Tile, legTimeoutTicks: number, signal?: AbortSignal): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
+    if (stopped()) return STOPPED;
     const router = async (t: Tile): Promise<Walked> =>
         stopped() ? STOPPED : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
     const acct = accountOf(s);
-    if (atTile(s).level === 0 && to.level === 0 && cheb(atTile(s), to) > 30 && (acct.counts?.lawrune ?? 0) > 0) {
-        const plan = await sweepPlan(world, atTile(s), to, acct);
-        const spell = plan?.legs.find((l) => l.kind === 'travel' && l.travel.kind === 'spell');
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: atTile(s), to, planned: !!plan, spell: spell?.kind === 'travel' ? (spell.travel as { name?: string }).name ?? true : false })}`);
-        if (spell) return router(to);
+    const curPos = atTile(s);
+    const straight = cheb(curPos, to);
+    const onMagicGuildPortalFloor = curPos.level === 2 && curPos.x >= 2583 && curPos.x <= 2598 && curPos.z >= 3078 && curPos.z <= 3095;
+    if ((curPos.level === 0 || onMagicGuildPortalFloor) && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
+        const plan = await sweepPlan(world, curPos, to, acct);
+        const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
+        const significantShortcut = !!plan && (!!fastEdge || (curPos.level === to.level && plan.cost + 20 < straight));
+        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false })}`);
+        if (significantShortcut) return router(to);
     }
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;
