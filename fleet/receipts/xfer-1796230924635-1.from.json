@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796230924635-1",
  "account": "yewgotwood",
  "partner": "shaftmaker",
@@ -10,8 +10,22 @@
  "item": "Rune arrowtips",
  "requested": 74,
  "claim": "f8b0d23c-6a52-4d67-90c6-da8c90a51e1b",
- "count": 0,
- "ok": false,
- "at": 1796231046522,
- "detail": "trade claimed"
+ "count": 74,
+ "ok": true,
+ "at": 1796231070762,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 74,
+  "after": 0
+ },
+ "bank": {
+  "count": 74,
+  "at": 1796231051976
+ },
+ "logout": {
+  "attemptId": "1796231046530-0000015480-0000000001",
+  "at": 1796231070752,
+  "sha256": "a7862f0b946f4801f00fd0a85ca144890bd4e5a0681d0fef66e1cbe940ff0542"
+ },
+ "screen": true
 }
