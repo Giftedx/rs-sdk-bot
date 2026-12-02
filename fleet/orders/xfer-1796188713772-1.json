@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796188713772-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "rearentry",
+  "to": "masterbaiter",
+  "item": "Harpoon",
+  "count": 1,
+  "itemId": 311,
+  "extra": [
+    {
+      "item": "Air rune",
+      "count": 39,
+      "itemId": 556
+    }
+  ],
+  "start": 1796188713772,
+  "end": 1796189613772,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

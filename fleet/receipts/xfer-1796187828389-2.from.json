@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796187828389-2",
  "account": "fingerblastr",
  "partner": "rearentry",
@@ -10,8 +10,22 @@
  "item": "Coins",
  "requested": 230,
  "claim": "bf77f8c1-f581-4b09-84a0-d7a22136b3cb",
- "count": 0,
- "ok": false,
- "at": 1796188468552,
- "detail": "trade claimed"
+ "count": 230,
+ "ok": true,
+ "at": 1796188493706,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 230,
+  "after": 0
+ },
+ "bank": {
+  "count": 230,
+  "at": 1796188475342
+ },
+ "logout": {
+  "attemptId": "1796188468568-0000018140-0000000001",
+  "at": 1796188493691,
+  "sha256": "4a2f184b15c71a27e15d9c94551f48d12a64751b86eb03053a5f27c9cdec1c2a"
+ },
+ "screen": true
 }
