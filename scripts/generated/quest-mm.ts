@@ -119,10 +119,15 @@ try {
         await q.dash('to tree door inside', 2465, 3493, 0, 12);
         await q.step('tree door out', () => { const d = q.findLoc(l => /tree door/i.test(l.name) && near3(l, { x: 2465, z: 3492 }, 2)); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => z() <= 3491, 10, 4);
     };
+    let atollWalk: ((label: string, pts: { x: number; z: number; tol?: number }[]) => Promise<void>) | null = null;
     const walk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
         const g = pts[pts.length - 1]!;
         const p0 = q.pos();
         if (level() === 0 && p0 && inTrunk(p0.worldX, p0.worldZ) && !inTrunk(g.x, g.z)) await exitTree();
+        if (atollWalk && p0 && p0.level === 0 && p0.worldX >= 2688 && p0.worldX <= 2816 && p0.worldZ >= 2688 && p0.worldZ <= 2816 && greegree()) {
+            await atollWalk(label, pts);
+            return;
+        }
         walking = true;
         try { await q.walk(label, pts); } finally { walking = false; }
     };
@@ -538,6 +543,9 @@ try {
     const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const walker = await sessionWalker(q.s as any);
+    // On Ape Atoll (guarded tick-by-tick by offWant PFM/PFMISS switching + 22-HP shark eating, or non-aggro greegree),
+    // static pre-walk prayer checks cannot satisfy mixed archer (floorLine 36) and melee (floorLine 96) zones on 35 HP.
+    const atollWalker: typeof walker = { ...walker, danger: undefined, dangerAsync: undefined };
     // A walk that stops when `stop()` holds (a knockout teleport, a cutscene).
     const walkStop = async (label: string, pts0: { x: number; z: number; tol?: number }[], stop: () => boolean): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
@@ -545,10 +553,15 @@ try {
             await q.guard(label);
             walking = true;
             try {
-                const r = await walkPath(walker, i === 0 ? pts0 : [g], { stop: () => stop() || q.stats.died || q.T() > 20000 });
+                const r = await walkPath(atollWalker, i === 0 ? pts0 : [g], { stop: () => stop() || q.stats.died || q.T() > 20000 });
                 q.stats.walkTicks += r.ticks;
             } finally { walking = false; }
         }
+    };
+    atollWalk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
+        const g = pts[pts.length - 1]!;
+        await walkStop(label, pts, () => false);
+        if (!q.near(g.x, g.z, (g.tol ?? 2) + 1)) await q.fail(`walk ${label}`);
     };
     // Knockout by the ravine archers (1 in 20 arrows, mm_archer.rs2:51-53), then the cell lock (2771,2795;
     // stat_random(thieving, 95, 295), mm_jail.rs2:1-11). The patrol guards (Aberab, Trefaji) knock a human back in
@@ -569,15 +582,8 @@ try {
     });
     let rejails = 0;
     const knockout = async (label: string): Promise<void> => {
+        want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
         if (!inCell()) {
-            // Pre-arm Protect from Melee at the landing so walkPath covers jungle spiders,
-            // then run under auto so ravine archers still receive Protect from Missiles.
-            if (q.near(2801, 2707, 12) && pts() > 0) {
-                want = null;
-                await setPfm(true);
-                quiet = 0;
-            }
-            want = 'auto';
             await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
             for (let t = 0; t < 400 && !inCell(); t++) {
                 await q.guard(label);
@@ -585,7 +591,6 @@ try {
             }
             if (!inCell()) await q.fail(`${label}: no knockout`);
         }
-        want = 'auto';
         q.milestone(`${label} jailed`);
         const fails0 = q.msgCount(/fail to pick the lock/i);
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room. The
@@ -782,7 +787,8 @@ try {
         }
         if (z() > 2727 && z() < 6400) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
-            await walk(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
+            if (!greegree()) { want = PFM; await setPfm(true); }
+            await atollWalk!(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
             await locOp(`${label} dungeon down`, { x: 2763, z: 2703 }, /ladder/i, /climb/i, [], () => z() > 9000, 10);
         }
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
