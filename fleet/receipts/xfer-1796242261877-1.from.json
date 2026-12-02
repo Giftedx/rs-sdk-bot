@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796242261877-1",
+ "account": "pocketrocket",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Amulet of strength",
+ "requested": 1,
+ "claim": "3074c8b1-0c8d-4015-8ead-befba919d329",
+ "count": 0,
+ "ok": false,
+ "at": 1796242377197,
+ "detail": "trade claimed"
+}
