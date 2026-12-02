@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796225723193-1",
+ "account": "rearentry",
+ "partner": "moneyshot",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Mithril pickaxe",
+ "requested": 1,
+ "claim": "a23c3f44-208c-4037-850d-2329c68c2bcd",
+ "count": 0,
+ "ok": false,
+ "at": 1796225853769,
+ "detail": "trade claimed"
+}
