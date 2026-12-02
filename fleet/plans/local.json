@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796227434454,
+ "at": 1796227446924,
  "jobs": [
   {
    "account": "Balls",
@@ -106,22 +106,6 @@
    "role": "auto"
   },
   {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "wool"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto"
-  },
-  {
    "account": "oreelse",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -200,19 +184,6 @@
    "resources": [
     "varrock-se-mine"
    ]
-  },
-  {
-   "account": "sporrandip",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
   },
   {
    "account": "shaftsinker",
@@ -349,6 +320,7 @@
   "pocketrocket",
   "quickhandjob",
   "sausagefest",
+  "sporrandip",
   "woodpecker",
   "yewfirst"
  ],
