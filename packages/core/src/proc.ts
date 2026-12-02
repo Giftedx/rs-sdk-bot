@@ -56,8 +56,13 @@ export function clearProcessInfoCache(): void {
 }
 
 // Non-blocking batch read of CreationDate and CommandLine for live PIDs on Windows (Linux reads /proc synchronously
-// in microseconds). Uses a short TTL cache so concurrent pool logins do not spawn redundant PowerShell processes.
-export async function processInfoBatchAsync(pids: readonly number[], now = Date.now()): Promise<Map<number, ProcessTableInfo> | null> {
+// in microseconds). Uses a short TTL cache unless `uncached` is true so concurrent pool logins do not spawn
+// redundant PowerShell processes while kill authorization checks never trust stale entries.
+export async function processInfoBatchAsync(
+    pids: readonly number[],
+    now = Date.now(),
+    opts: { uncached?: boolean } = {},
+): Promise<Map<number, ProcessTableInfo> | null> {
     const ids = [...new Set(pids.filter(p => Number.isSafeInteger(p) && p > 0))];
     const out = new Map<number, ProcessTableInfo>();
     if (!ids.length) return out;
@@ -76,7 +81,7 @@ export async function processInfoBatchAsync(pids: readonly number[], now = Date.
 
     const missing: number[] = [];
     for (const pid of liveIds) {
-        const hit = processInfoCache.get(pid);
+        const hit = opts.uncached ? undefined : processInfoCache.get(pid);
         if (hit && now - hit.at < PROCESS_QUERY_CACHE_MS) out.set(pid, hit.info);
         else missing.push(pid);
     }
@@ -84,7 +89,7 @@ export async function processInfoBatchAsync(pids: readonly number[], now = Date.
 
     const key = missing.slice().sort((a, b) => a - b).join(',');
     let batchP: Promise<Map<number, ProcessTableInfo> | null>;
-    if (inFlightBatch && inFlightBatch.key === key) {
+    if (!opts.uncached && inFlightBatch && inFlightBatch.key === key) {
         batchP = inFlightBatch.promise;
     } else {
         const script = `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "${missing.map(p => `ProcessId=${p}`).join(' OR ')}" | ForEach-Object { $c = if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { '' }; $cmd = if ($_.CommandLine) { ($_.CommandLine -replace "[\\r\\n]+",' ') } else { '' }; '{0}|{1}|{2}' -f $_.ProcessId, $c, $cmd }; 'read'`;
@@ -116,8 +121,12 @@ export async function processInfoBatchAsync(pids: readonly number[], now = Date.
             }
             return fetched;
         })();
-        inFlightBatch = { key, promise: run };
-        batchP = run.finally(() => { if (inFlightBatch?.promise === run) inFlightBatch = null; });
+        if (opts.uncached) {
+            batchP = run;
+        } else {
+            inFlightBatch = { key, promise: run };
+            batchP = run.finally(() => { if (inFlightBatch?.promise === run) inFlightBatch = null; });
+        }
     }
     const fetched = await batchP;
     if (!fetched) return null;
@@ -156,7 +165,7 @@ export async function processMatchesRecentAsync(pid: number, marker: string, now
     return line?.includes(marker) ?? false;
 }
 
-export async function commandLineAsync(pid: number): Promise<string | null> {
+export async function commandLineAsync(pid: number, opts: { uncached?: boolean } = {}): Promise<string | null> {
     if (!Number.isInteger(pid) || pid <= 0) return null;
     if (!pidAlive(pid)) return null;
     if (process.platform === 'linux') {
@@ -164,7 +173,7 @@ export async function commandLineAsync(pid: number): Promise<string | null> {
         catch { return null; }
     }
     if (process.platform === 'win32') {
-        const batch = await processInfoBatchAsync([pid]);
+        const batch = await processInfoBatchAsync([pid], Date.now(), opts);
         return batch?.get(pid)?.commandLine ?? null;
     }
     const r = await spawnAsyncTimed(['ps', '-o', 'command=', '-p', String(pid)], POWERSHELL_TIMEOUT_MS);
@@ -364,8 +373,10 @@ function signalUnixProcess(p: UnixProcess, signal: NodeJS.Signals): void {
 export async function killTree(pid: number, ownsProcessGroup = false): Promise<void> {
     // POSIX treats zero and negative PIDs as process groups, which this function never owns.
     if (!Number.isSafeInteger(pid) || pid <= 0) return;
+    processInfoCache.delete(pid);
+    recentCommandLines.delete(pid);
     if (process.platform === 'win32') {
-        Bun.spawnSync(['taskkill', '/PID', String(pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore' ,windowsHide:true});
+        await spawnAsyncTimed(['taskkill', '/PID', String(pid), '/T', '/F'], 5_000);
     } else if (ownsProcessGroup) {
         const signal = (value: NodeJS.Signals | 0) => { try { process.kill(-pid, value); return true; } catch { return false; } };
         if (!signal('SIGTERM')) return;
@@ -384,15 +395,19 @@ export async function killTree(pid: number, ownsProcessGroup = false): Promise<v
 // Kills the tree only if the PID still runs a command containing `marker`. Returns whether it killed.
 // The matching process alone, not its children: a controller whose detached runs must outlive it.
 export async function safeKillOne(pid: number, marker: string): Promise<boolean> {
-    if (!processMatches(pid, marker)) return false;
-    if (process.platform === 'win32') Bun.spawnSync(['taskkill', '/PID', String(pid), '/F'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true });
+    const line = await commandLineAsync(pid, { uncached: true });
+    if (!line?.includes(marker)) return false;
+    processInfoCache.delete(pid);
+    recentCommandLines.delete(pid);
+    if (process.platform === 'win32') await spawnAsyncTimed(['taskkill', '/PID', String(pid), '/F'], 5_000);
     else { try { process.kill(pid, 'SIGTERM'); } catch {} }
-    for (let i = 0; i < 40 && commandLine(pid) !== null; i++) await Bun.sleep(100);
+    for (let i = 0; i < 40 && pidAlive(pid) && (await commandLineAsync(pid, { uncached: true })) !== null; i++) await Bun.sleep(100);
     return true;
 }
 export async function safeKill(pid: number, marker: string): Promise<boolean> {
-    if (!processMatches(pid, marker)) return false;
+    const line = await commandLineAsync(pid, { uncached: true });
+    if (!line?.includes(marker)) return false;
     await killTree(pid);
-    for (let i = 0; i < 40 && commandLine(pid) !== null; i++) await Bun.sleep(100);
+    for (let i = 0; i < 40 && pidAlive(pid) && (await commandLineAsync(pid, { uncached: true })) !== null; i++) await Bun.sleep(100);
     return true;
 }

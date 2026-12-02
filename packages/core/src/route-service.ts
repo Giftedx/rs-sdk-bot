@@ -26,8 +26,8 @@ export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service
 // OVERFLOW_WORKER_IDLE_MS idle. Slot 0 also closes after PRIMARY_WORKER_IDLE_MS idle or when idle above
 // DEFAULT_RECYCLE_RSS_BYTES so long-lived services drop accumulated native/WASM/danger memory without dropping requests.
 export const DEFAULT_WORKERS = 2;
-export const OVERFLOW_WORKER_IDLE_MS = 30_000;
-export const DEFAULT_OVERFLOW_DELAY_MS = 1_500;
+export const OVERFLOW_WORKER_IDLE_MS = 3 * 60_000;
+export const DEFAULT_OVERFLOW_DELAY_MS = 250;
 export const PRIMARY_WORKER_IDLE_MS = 5 * 60_000;
 export const DEFAULT_RECYCLE_RSS_BYTES = 1280 * 1024 * 1024;
 export const DEFAULT_RECYCLE_MIN_REQUESTS = 50;
@@ -95,6 +95,7 @@ type Slot = {
 };
 
 export type WorkerPoolOptions = {
+    warmWorkers?: number;
     overflowIdleMs?: number;
     overflowDelayMs?: number;
     primaryIdleMs?: number;
@@ -123,6 +124,7 @@ export function workerPool(
     make: () => Worker = () => new Worker(new URL('./route-worker.ts', import.meta.url).href, { preload: [new URL('./collision-lazy.ts', import.meta.url).href] } as WorkerOptions),
     opts: WorkerPoolOptions = {},
 ) {
+    const warmWorkers = Math.max(0, Math.min(size, Math.floor(opts.warmWorkers ?? 0)));
     const overflowIdleMs = opts.overflowIdleMs ?? OVERFLOW_WORKER_IDLE_MS;
     const overflowDelayMs = Math.max(0, opts.overflowDelayMs ?? 0);
     const primaryIdleMs = Math.max(0, opts.primaryIdleMs ?? 0);
@@ -136,6 +138,7 @@ export function workerPool(
     const normalQueue: QueuedRequest[] = [];
     const lowQueue: QueuedRequest[] = [];
     let overflowTimer: ReturnType<typeof setTimeout> | null = null;
+    let stopping = false;
     let next = 0;
     let lastRecycleAt = -Infinity;
     let recycles = 0;
@@ -165,15 +168,17 @@ export function workerPool(
         const t = setTimeout(() => { gc(false); }, 50);
         (t as { unref?(): void }).unref?.();
     };
-    const closeSlot = (i: number, slot: Slot) => {
+    const closeSlot = (i: number, slot: Slot, reopenWarm = false) => {
         if (slots[i] !== slot) return;
         clearIdle(slot);
         slots[i] = null;
         void slot.w.terminate();
         if (slots.every(s => s === null)) opts.onAllClosed?.();
         reclaimAfterTerminate();
+        if (reopenWarm && !stopping && i < warmWorkers) open(i);
     };
     const scheduleIdle = (i: number, slot: Slot) => {
+        if (i < warmWorkers) return;
         const delay = i === 0 ? primaryIdleMs : overflowIdleMs;
         if (delay <= 0 || slot.pending.size > 0) return;
         clearIdle(slot);
@@ -280,7 +285,7 @@ export function workerPool(
             ) {
                 lastRecycleAt = now();
                 recycles++;
-                closeSlot(i, slot);
+                closeSlot(i, slot, true);
                 return;
             }
             scheduleIdle(i, slot);
@@ -334,6 +339,9 @@ export function workerPool(
             }
             return null;
         },
+        warm: () => {
+            for (let i = 0; i < warmWorkers; i++) if (!slots[i]) open(i);
+        },
         inFlight: () => slots.reduce((n, s) => n + (s?.pending.size ?? 0), 0) + normalQueue.length + lowQueue.length,
         liveInFlight: () => normalInFlight(),
         queueDepth: () => normalQueue.length + lowQueue.length,
@@ -342,6 +350,7 @@ export function workerPool(
         activeWorkers: () => slots.reduce((n, s) => n + (s ? 1 : 0), 0),
         recycleCount: () => recycles,
         stop: () => {
+            stopping = true;
             clearOverflowTimer();
             while (normalQueue.length > 0) normalQueue.shift()!.resolve({ error: 'route service stopped' });
             while (lowQueue.length > 0) lowQueue.shift()!.resolve({ error: 'route service stopped' });
@@ -373,6 +382,7 @@ export const QUERY_WORKER_IDLE_MS = 30_000;
 
 export function serveRoutes(opts: {
     workers?: number;
+    warmWorkers?: number;
     queryWorkers?: number;
     idleMs?: number;
     overflowIdleMs?: number;
@@ -389,6 +399,7 @@ export function serveRoutes(opts: {
     makeWorker?: () => Worker;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
+    const warmWorkers = opts.warmWorkers ?? (opts.makeWorker ? 0 : Math.min(workers, DEFAULT_WORKERS));
     const queryWorkers = opts.queryWorkers ?? Math.min(DEFAULT_QUERY_WORKERS, Math.max(1, workers));
     const sharedAreas = opts.makeWorker ? undefined : () => {
         const labels = cachedMapAreas(repoRoot);
@@ -400,6 +411,7 @@ export function serveRoutes(opts: {
     const defaultRecycleCooldownMs = opts.recycleCooldownMs ?? (opts.makeWorker ? 0 : DEFAULT_RECYCLE_COOLDOWN_MS);
     // Keep cachedMapAreas warm across worker recycles so new workers attach shared labels instead of rebuilding them.
     const pool = workerPool(workers, opts.makeWorker, {
+        warmWorkers,
         overflowIdleMs: opts.overflowIdleMs,
         overflowDelayMs: opts.overflowDelayMs ?? (opts.makeWorker ? 0 : DEFAULT_OVERFLOW_DELAY_MS),
         primaryIdleMs: opts.primaryIdleMs ?? (opts.makeWorker ? 0 : PRIMARY_WORKER_IDLE_MS),
@@ -411,6 +423,7 @@ export function serveRoutes(opts: {
         sharedAreas,
         onBusyErrors,
     });
+    if (warmWorkers > 0) pool.warm();
     // Isolated query pool for single-plane /query requests when all /plan workers are busy, so fast queries never
     // head-of-line block behind slow multi-plane /plan searches. In steady state when a /plan worker is idle, /query
     // reuses it directly so the service holds one WASM instance instead of two; queryPool closes after queryIdleMs.

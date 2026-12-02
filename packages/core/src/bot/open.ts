@@ -42,6 +42,24 @@ const NO_GUARD_SCRIPT_RE = /quest|microbot/i;
 const LIVE_GC_INTERVAL_MS = 10 * 60 * 1000;
 let liveGcTimer: ReturnType<typeof setInterval> | null = null;
 let cachedProtectByStyle: ReturnType<typeof import('../prayer-guard').protectByStyle> | null = null;
+let cachedNpcHunters: ReturnType<typeof import('../../../knowledge/src/npc-hunters').npcHunters> | null = null;
+let cachedSharedLootTables: ReturnType<typeof import('../loot').sharedLootTables> | null = null;
+let cachedDanger: ReturnType<typeof import('../randomevents').loadDanger> | null = null;
+
+/** Preloads static JSON/content tables once per supervisor/pool process so individual bot logins do not stall. */
+export async function warmStaticBotTables(): Promise<void> {
+    const [prayerMod, attackStylesMod, huntersMod, { sharedLootTables }, randomEventsMod] = await Promise.all([
+        import('../prayer-guard'),
+        import('../../../knowledge/src/npc-attack-styles'),
+        import('../../../knowledge/src/npc-hunters'),
+        import('../loot'),
+        import('../randomevents'),
+    ]);
+    cachedProtectByStyle ??= prayerMod.protectByStyle(attackStylesMod.npcAttackStyles());
+    cachedNpcHunters ??= huntersMod.npcHunters();
+    cachedSharedLootTables ??= sharedLootTables();
+    cachedDanger ??= randomEventsMod.loadDanger();
+}
 
 function ensureLiveGcTimer(): void {
     if (liveGcTimer || process.env.SIM_LOCKSTEP === '1') return;
@@ -78,8 +96,10 @@ function sameWornSnapshot(prev: readonly number[], raw: readonly any[] | undefin
 let world: Promise<World> | null = null;
 export function getWorld(): Promise<World> {
     world ??= (async (): Promise<World> => {
-        const [{ createWorld, rsPathLength }, { serviceWanted }] = await Promise.all([import('../world'), import('../route-plan')]);
-        return { ...createWorld({ pathLength: await rsPathLength({ lazyLabels: serviceWanted() }) }), offThread: true };
+        const { createWorld, rsPathLength } = await import('../world');
+        // getWorld sets offThread: true, so route planning always runs off the main thread; keep lazyLabels true
+        // so neither hosted pools nor standalone bots block the event loop constructing WASM/mapAreas eagerly.
+        return { ...createWorld({ pathLength: await rsPathLength({ lazyLabels: true }) }), offThread: true };
     })().catch((e) => {
         world = null;
         throw e;
@@ -177,7 +197,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const guardTables = prayerGuardOn
         ? {
             protect: (cachedProtectByStyle ??= prayerMod!.protectByStyle(attackStylesMod!.npcAttackStyles())),
-            hunters: huntersMod!.npcHunters(),
+            hunters: (cachedNpcHunters ??= huntersMod!.npcHunters()),
         }
         : null;
     // The loot job reads the item tables and the hunting NPCs: read them here too, for the same reason.
@@ -193,8 +213,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // out of the attacker's reach and the session ends there instead of in a death. FLEE_GUARD=0 turns it off; a record
     // run and a PvP script (it fights on purpose at low Hitpoints) get none.
     const fleeOn = process.env.FLEE_GUARD !== '0' && !recordRun(name) && !/pk|pvp|spar|gang/i.test(scriptFile.split(/[\\/]/).at(-1) ?? '');
-    const lootTables = lootOn ? sharedLootTables() : null;
-    if (lootOn) randomEventsMod.loadDanger();
+    const lootTables = lootOn ? (cachedSharedLootTables ??= sharedLootTables()) : null;
+    const dangerTable = (lootOn || deathOn) ? (cachedDanger ??= randomEventsMod.loadDanger()) : undefined;
     const s = await connectInProcess({
         name, password, server, ...(trade ? {
             trade: { ...trade, check: srv => { assertSideOwns(name); trade.check(srv); } },
@@ -245,7 +265,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
                     if (!stopping && !settling.has(s)) { stopping = true; stop(`fled at low hitpoints: ${detail}`); }
                 },
             } : null,
-            guard: guardOn ? { tables: sharedLootTables(), minValue: GUARD_VALUE } : null,
+            guard: guardOn ? { tables: (cachedSharedLootTables ??= sharedLootTables()), minValue: GUARD_VALUE } : null,
             loot: lootTables ? {
                 tables: lootTables, name,
                 friends: ownerFriends!,
@@ -349,7 +369,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             const worldReady = getWorld();
             const run = watch.exclusive(() => recoverDeath(s, at, {
                 walk: async (to, signal) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: 100, signal }),
-                tables: sharedLootTables(), danger: randomEventsMod.loadDanger(), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
+                tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
             })).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
             void run.then(() => stop(reason));

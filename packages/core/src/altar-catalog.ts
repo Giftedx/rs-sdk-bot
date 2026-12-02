@@ -1,4 +1,5 @@
 import { inWilderness } from './danger';
+import { offThreadRouteWanted, planTripOffThreadOutcome } from './route-plan';
 import { loadTravel, travelAllowed, type TravelNeed } from './travel';
 import { planTripOutcome, type BankStock, type TripPlan } from './trip';
 import type { Account, RouteOptions, Tile, World } from './world';
@@ -71,7 +72,7 @@ export const PRAYER_ALTARS: readonly PrayerAltar[] = [
 ];
 
 /** Loc IDs in Rev-289 that safely recharge prayer when interacted with via `Pray-at` / `Pray at`. */
-export const PASSING_ALTAR_LOC_IDS: ReadonlySet<number> = new Set([61, 409, 410, 411, 2640, 3521, 4859]);
+export const PASSING_ALTAR_LOC_IDS: ReadonlySet<number> = new Set([61, ...PRAYER_ALTARS.map(a => a.id)]);
 
 export interface PassingAltarLoc {
     id: number;
@@ -142,17 +143,11 @@ export interface PickedAltar {
     plan: TripPlan;
 }
 
-/**
- * Evaluates all reachable safe prayer altars via `world.route` (direct, teleports, jewellery,
- * gliders, spirit trees, shortcuts, stairs) with branch-and-bound pruning and returns the
- * lowest-tick-cost `{ altar, plan }` or `null` if none are reachable.
- */
-export function pickBestAltar(
-    world: Pick<World, 'route'>,
+function rankAltarCandidates(
     from: Tile,
     acct: Account,
-    opts: PickBestAltarOptions = {},
-): PickedAltar | null {
+    opts: PickBestAltarOptions,
+): { ranked: { altar: PrayerAltar; est: number; lb: number }[]; suffixMinLb: number[] } | null {
     const pool = (opts.altars ?? PRAYER_ALTARS).filter(a => altarAllowed(a, acct, { allowUnsafe: opts.allowUnsafe }));
     if (pool.length === 0) return null;
 
@@ -214,6 +209,23 @@ export function pickBestAltar(
     for (let i = ranked.length - 1; i >= 0; i--) {
         suffixMinLb[i] = i === ranked.length - 1 ? ranked[i]!.lb : Math.min(ranked[i]!.lb, suffixMinLb[i + 1]!);
     }
+    return { ranked, suffixMinLb };
+}
+
+/**
+ * Evaluates all reachable safe prayer altars via `world.route` (direct, teleports, jewellery,
+ * gliders, spirit trees, shortcuts, stairs) with branch-and-bound pruning and returns the
+ * lowest-tick-cost `{ altar, plan }` or `null` if none are reachable.
+ */
+export function pickBestAltar(
+    world: Pick<World, 'route'>,
+    from: Tile,
+    acct: Account,
+    opts: PickBestAltarOptions = {},
+): PickedAltar | null {
+    const prep = rankAltarCandidates(from, acct, opts);
+    if (!prep) return null;
+    const { ranked, suffixMinLb } = prep;
 
     const deadline = opts.routeOpts?.deadline ?? performance.now() + 10_000;
     const routeOpts: RouteOptions = { ...opts.routeOpts, deadline };
@@ -232,6 +244,8 @@ export function pickBestAltar(
         if (r.ok && r.cost < bestCost) {
             bestCost = r.cost;
             best = { altar, plan: { cost: r.cost, legs: r.legs } };
+        } else if (!r.ok && r.reason === 'budget') {
+            break;
         }
     }
 
@@ -246,6 +260,63 @@ export function pickBestAltar(
             if (out.plan && out.plan.cost < bestCost) {
                 bestCost = out.plan.cost;
                 best = { altar, plan: out.plan };
+            } else if (!out.plan && out.reason === 'budget') {
+                break;
+            }
+        }
+    }
+
+    return best;
+}
+
+/**
+ * Off-thread-friendly sibling of `pickBestAltar`: routes altar evaluations through `route-service` /
+ * `route-worker` when `world.offThread` or `offThreadRouteWanted()` is enabled, avoiding main-thread
+ * 405 MB `buildWorldGraph` construction on live/pooled bots.
+ */
+export async function pickBestAltarAsync(
+    world: Pick<World, 'route'> & { offThread?: boolean },
+    from: Tile,
+    acct: Account,
+    opts: PickBestAltarOptions = {},
+): Promise<PickedAltar | null> {
+    if (!world.offThread && !offThreadRouteWanted()) {
+        return pickBestAltar(world, from, acct, opts);
+    }
+    const prep = rankAltarCandidates(from, acct, opts);
+    if (!prep) return null;
+    const { ranked, suffixMinLb } = prep;
+
+    const deadline = opts.routeOpts?.deadline ?? performance.now() + 10_000;
+    let best: PickedAltar | null = null;
+    let bestCost = opts.maxCost ?? Infinity;
+
+    for (let i = 0; i < ranked.length; i++) {
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) break;
+        if (best && suffixMinLb[i]! >= bestCost) break;
+        const { altar, lb } = ranked[i]!;
+        if (best && lb >= bestCost) continue;
+
+        const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, remainingMs);
+        if (out.status === 'ok' && out.plan.cost < bestCost) {
+            bestCost = out.plan.cost;
+            best = { altar, plan: out.plan };
+        } else if (out.status === 'timeout' || out.status === 'unavailable' || out.status === 'budget') {
+            break;
+        }
+    }
+
+    if (!best && opts.stock) {
+        for (const { altar } of ranked.slice(0, 6)) {
+            const remainingMs = deadline - performance.now();
+            if (remainingMs <= 0) break;
+            const out = await planTripOffThreadOutcome(from, altar.stand, acct, opts.stock, remainingMs);
+            if (out.status === 'ok' && out.plan.cost < bestCost) {
+                bestCost = out.plan.cost;
+                best = { altar, plan: out.plan };
+            } else if (out.status === 'timeout' || out.status === 'unavailable' || out.status === 'budget') {
+                break;
             }
         }
     }

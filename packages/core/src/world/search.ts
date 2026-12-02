@@ -1,6 +1,6 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
-import { travelAllowed, type Travel } from '../travel';
-import { doorBlock, doorBlocks, transportAllowed } from './filters';
+import { loadTravel, RIVER_LOG_TRAVEL, travelAllowed, type Travel } from '../travel';
+import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
 import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
@@ -736,17 +736,34 @@ function buildWorld(opts: WorldOptions): World {
     };
 }
 
+let cachedTransports: Transport[] | undefined;
+
+/** Loads and normalizes static transports from `knowledge/transports.json` without building the route graph. */
+export function loadTransports(): readonly Transport[] {
+    return cachedTransports ??= normalizeTransports(loadKnowledgeJson<Transport[]>('transports.json'));
+}
+
+/** Lightweight metadata reader returning transports and travel edges without constructing the 405 MB route graph. */
+export function loadNavigationGraph(): { transports: readonly Transport[]; travel: readonly Travel[] } {
+    return { transports: loadTransports(), travel: [...loadTravel(), ...RIVER_LOG_TRAVEL] };
+}
+
 // The route graph (waypoint tables, lower-bound graphs, approach tables: about 405 MB of RSS and 3.19 million objects, with the collision grid that its travel snap makes the SDK build) builds on the
-// first route(), navigationGraph() or routeGain() call. A process that plans its trips off the main thread
-// (bot.ts getWorld: offThread) and only asks for the doors that an account cannot pass never builds it.
+// first route() call (or navigationGraph()/routeGain() when custom transports/travel are supplied). A process that plans its trips off the main thread
+// (bot.ts getWorld: offThread) and only asks for doors or static travel/transport metadata never builds it.
 export function createWorld(opts: WorldOptions): World {
     let doors: Door[] | undefined = opts.doors, full: World | undefined;
     const doorList = () => doors ??= loadKnowledgeJson<Door[]>('doors.json');
     const built = () => full ??= buildWorld({ ...opts, doors: doorList() });
+    const staticJsonGraph = opts.transports === undefined && opts.travel === undefined;
     return {
-        navigationGraph: () => built().navigationGraph!(),
+        navigationGraph: () => full ? full.navigationGraph!() : (staticJsonGraph ? loadNavigationGraph() : built().navigationGraph!()),
         blockedDoors: acct => doorList().filter(d => doorBlocks(d, acct)).map(doorBlock),
-        routeGain: (a, b) => built().routeGain!(a, b),
+        routeGain: (a, b) => full
+            ? full.routeGain!(a, b)
+            : staticJsonGraph
+                ? (loadTravel().some(t => travelAllowed(t, b) && !travelAllowed(t, a)) || doorList().some(d => doorBlocks(d, a) && !doorBlocks(d, b)))
+                : built().routeGain!(a, b),
         route: (from, to, acct, routeOpts) => built().route(from, to, acct, routeOpts),
         lowerBounds: (from, to, acct, richer) => built().lowerBounds!(from, to, acct, richer),
     };

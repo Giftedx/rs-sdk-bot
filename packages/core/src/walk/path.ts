@@ -1,7 +1,7 @@
 // Minimap click-ahead path stepper (research/walking.md): clicks ahead along a precomputed path,
 // opens shut doors along the planned path, and detours around live hunter squares.
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
-import { passingAltarPrayOp } from '../altar-catalog';
+import { passingAltarPrayOp, PRAYER_ALTARS } from '../altar-catalog';
 import { watchTickStream } from '../tick-stream';
 
 export interface PathTile { x: number; z: number }
@@ -660,27 +660,32 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 if (altarTry) {
                     const pr = deps.prayer?.();
                     const key = `${level},${altarTry.loc.x},${altarTry.loc.z}`;
-                    if (!pr || pr.points >= pr.max || pr.points > altarTry.prePoints || ticks - altarTry.sentAt >= Math.max(10, altarTry.dist * 2 + 4)) {
+                    const squareHazard = inside || (squares.length > 0 && (squares.some(h => d8(h, altarTry!.loc) <= h.r) || lineHitsSquare(p, altarTry.loc, squares)));
+                    if (squareHazard || !pr || pr.points >= pr.max || pr.points > altarTry.prePoints || ticks - altarTry.sentAt >= Math.max(10, altarTry.dist * 2 + 4)) {
                         triedAltars.add(key);
                         altarTry = null;
                         clickAhead(look);
                     }
                     return;
                 }
-                if (!opts.noPassingAltar && !squares.length && !deps.inCombat?.() && !deps.inWilderness?.()) {
+                if (!opts.noPassingAltar && !inside && !deps.inCombat?.() && !deps.inWilderness?.()) {
                     const pr = deps.prayer?.();
                     if (pr && pr.max > 1 && pr.points < pr.max) {
                         const missing = pr.max - pr.points;
                         const minMissing = Math.max(opts.passingAltarMinMissing ?? 4, Math.ceil(pr.max * 0.1));
                         const maxRange = opts.passingAltarMaxRange ?? 8;
                         const lowPrayer = pr.points <= Math.floor(pr.max * 0.65);
-                        if (missing >= minMissing || lowPrayer) {
+                        if ((!squares.length && missing >= minMissing) || lowPrayer) {
                             const pathStart = Math.max(0, idx);
                             const pathEnd = Math.min(tiles.length - 1, pathStart + look);
+                            const safeFromSquares = (loc: PathTile) =>
+                                !squares.length || (!squares.some(h => d8(h, loc) <= h.r) && !lineHitsSquare(p, loc, squares));
                             let picked: { loc: PathLoc; op: number; d: number } | null = null;
                             for (const l of deps.locs()) {
                                 const op = passingAltarPrayOp(l, level);
                                 if (op === null) continue;
+                                const catalogAltar = PRAYER_ALTARS.find(a => a.id === l.id && a.level === level && d8(a, l) <= 1);
+                                if (catalogAltar && !catalogAltar.safe) continue;
                                 const key = `${level},${l.x},${l.z}`;
                                 if (triedAltars.has(key)) continue;
                                 const d = d8(p, l);
@@ -692,6 +697,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                                     }
                                     if (!nearPath) continue;
                                 }
+                                if (!safeFromSquares(l)) continue;
                                 if (deps.reach?.({ x: l.x, z: l.z, level }, { adjacentOk: true }) === false) continue;
                                 if (!picked || d < picked.d) picked = { loc: l, op, d };
                             }

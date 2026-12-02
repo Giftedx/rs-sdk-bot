@@ -1,5 +1,5 @@
 import { test, expect, spyOn } from 'bun:test';
-import { commandLine, killTree, processMatches, processMatchesRecent, processStartTimes, safeKill, sleeperCommand, spawnSyncTimed, POWERSHELL_TIMEOUT_MS } from '../../core/src/proc';
+import { commandLine, commandLineAsync, killTree, processMatches, processMatchesRecent, processStartTimes, safeKill, safeKillOne, sleeperCommand, spawnSyncTimed, POWERSHELL_TIMEOUT_MS } from '../../core/src/proc';
 
 function alive(pid: number): boolean {
     try { process.kill(pid, 0); return true; } catch { return false; }
@@ -159,5 +159,22 @@ test.skipIf(process.platform !== 'win32')('spawnSyncTimed recovers after an asyn
     const elapsed = Date.now() - started;
     expect(hung.exitCode).toBeNull();
     expect(elapsed).toBeGreaterThanOrEqual(700);
+}, 30_000);
+
+test('commandLineAsync and safeKillOne authorize uncached and kill matching child asynchronously', async () => {
+    const marker = `async-proc-marker-${Date.now()}`;
+    const child = Bun.spawn(['bun', '-e', `setTimeout(() => {}, 60000) // ${marker}`], { stdout: 'ignore', stderr: 'ignore', windowsHide: true });
+    try {
+        await Bun.sleep(400);
+        const line = await commandLineAsync(child.pid, { uncached: true });
+        expect(line).toContain(marker);
+        expect(await safeKillOne(child.pid, 'wrong-marker')).toBe(false);
+        expect(alive(child.pid)).toBe(true);
+        expect(await safeKillOne(child.pid, marker)).toBe(true);
+        await child.exited;
+        expect(alive(child.pid)).toBe(false);
+    } finally {
+        if (child.exitCode === null) try { child.kill('SIGKILL'); } catch {}
+    }
 }, 30_000);
 

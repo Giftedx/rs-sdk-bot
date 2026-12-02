@@ -20,14 +20,14 @@ const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
 export type TravelNeed =
     | { varp: string; op: string; value: number }
     | { skill: string; level: number }
-    | { held: string; count: number }            // item debugname held in the pack
+    | { held: string; count: number; orWorn?: boolean } // item debugname held in the pack (or worn when orWorn)
     | { worn: string };
 export type TravelRun =
     // npcId: the config id. Two NPCs can share a name across a fence (borderguard1 925 and borderguard2 926 are both
     // "Border Guard", one tile apart on the two sides of the Al Kharid toll gate).
     | { how: 'npc'; npc: string; npcId?: number; op: number; options: string[]; deck?: boolean; button?: { component: string } }
     | { how: 'spell'; component: string }
-    | { how: 'rub'; items: string[]; option: string | null }
+    | { how: 'rub'; items: string[]; option: string | null; op?: number }
     // unlisted: the state's loc list never shows this loc, so the walker sends the op by id and tile.
     | { how: 'loc'; loc: string; op: number; option: string | null; id?: number; at?: Tile; unlisted?: true }
     | { how: 'gate'; loc: string; action: string; at: Tile; choices: string[] };
@@ -173,7 +173,7 @@ function doorRun(run: TravelRun, r: TeleRecord, f: Tile | null): TravelRun {
 export function teleportTravel(records: TeleRecord[], shutDoors: ReadonlySet<string> = new Set()): Travel[] {
     const out: Travel[] = [];
     for (const r of records) {
-        if (!['spell', 'jewellery', 'lever', 'spirit_tree', 'loc'].includes(r.kind)) continue;
+        if (!['spell', 'jewellery', 'lever', 'spirit_tree', 'loc', 'item'].includes(r.kind)) continue;
         const needs: TravelNeed[] = [];
         for (const q of r.requires) {
             if (q.type === 'skill' && q.skill && q.level !== undefined) needs.push({ skill: q.skill, level: q.level });
@@ -182,6 +182,9 @@ export function teleportTravel(records: TeleRecord[], shutDoors: ReadonlySet<str
             else if (q.type === 'held' && q.item) needs.push({ held: q.item, count: 1 });
         }
         const op = Number(r.trigger.match(/^\[op(?:loc|npc)(\d)/)?.[1] ?? 1), loc = r.trigger.match(/^\[oploc\d,([a-z0-9_]+)\]/)?.[1];
+        const heldOp = Number(r.trigger.match(/^\[opheld(\d)/)?.[1] ?? 1);
+        const chargeItems = (r.charges ?? []).map(ch => ch.item);
+        const heldItems = chargeItems.length ? chargeItems : r.requires.filter(q => q.type === 'held' && q.item).map(q => q.item!);
         for (const d of r.to) {
             // A loc with a fixed start may land in the Wilderness: the Entrana dungeon magic door (entrana_dungeon.rs2:6-8,
             // to 3250,3772) is the only way out of that dungeon (cave_monk.rs2:6: "The only exit from the caves below is
@@ -189,7 +192,8 @@ export function teleportTravel(records: TeleRecord[], shutDoors: ReadonlySet<str
             if (d.candidates.length !== 1 || ((d.candidates[0]!.wilderness ?? 0) > 0 && !(r.kind === 'loc' && r.from?.length))) continue;
             const c = d.candidates[0]!, to = { x: c.x, z: c.z, level: c.level };
             const run: TravelRun | null = r.kind === 'spell' ? { how: 'spell', component: r.trigger.match(/\[if_button,([a-z0-9_:]+)\]/)?.[1] ?? '' }
-                : r.kind === 'jewellery' ? { how: 'rub', items: (r.charges ?? []).map(c => c.item), option: d.option }
+                : r.kind === 'jewellery' ? { how: 'rub', items: chargeItems, option: d.option }
+                : r.kind === 'item' ? { how: 'rub', items: heldItems, option: d.option, op: heldOp }
                 : loc ? { how: 'loc', loc, op, option: d.option } : null;
             if (!run || (run.how === 'spell' && !run.component) || (run.how === 'rub' && !run.items.length)) continue;
             // A door that is not kind 'open' in doors.json (the Entrana dungeon magic door is 'unknown') stays shut for the
@@ -235,8 +239,34 @@ export function pocketExitTravel(records: TeleRecord[]): Travel[] {
     return out;
 }
 
-type ShortcutRecord = { kind: string; locName: string; id: number; option: string; from: Tile; starts?: Tile[]; to: Tile; exact: boolean; bridged?: true; via?: unknown; failure?: unknown; side?: string[];
-    requires?: { skills?: { name: string; level: number }[]; varps?: { varp: string; op: string; value: number }[]; items?: unknown[]; useItem?: unknown; coins?: number | null } };
+type ShortcutItemReq = { item: string; op: string; count: number; src?: string };
+type ShortcutRecord = { kind: string; locName: string; id: number; option: string; from: Tile; starts?: Tile[]; to: Tile; exact: boolean; bridged?: true; via?: unknown; failure?: { damage?: string[]; to?: Tile }; side?: string[];
+    requires?: { skills?: { name: string; level: number }[]; varps?: { varp: string; op: string; value: number }[]; items?: ShortcutItemReq[]; useItem?: unknown; coins?: number | null };
+    conditions?: string[] };
+function parseShortcutItems(locName: string, items: readonly ShortcutItemReq[] | undefined, conditions: readonly string[] | undefined): TravelNeed[] | null {
+    if (!items?.length) {
+        // herorockslide contains a fallthrough extraction branch (without mithril_pickaxe) that actually returns null in game.
+        if (locName === 'herorockslide' && conditions?.length) return null;
+        return [];
+    }
+    if (locName === 'herorockslide' && items.length > 1) return null;
+    const out: TravelNeed[] = [];
+    for (const q of items) {
+        const count = q.op === '>' ? q.count + 1 : q.op === '>=' ? q.count : q.op === '!' && q.count === 0 ? 1 : null;
+        if (count === null || count < 1 || !q.item) return null;
+        const orWorn = q.src?.includes('pickaxe_checker') ? true : undefined;
+        out.push({ held: q.item, count, ...(orWorn ? { orWorn } : {}) });
+    }
+    return out;
+}
+function parseSlipDamage(raw: readonly string[] | undefined): { percent: number; plus: number } | undefined {
+    const text = raw?.join(' ') ?? '';
+    const m = text.match(/stat\(hitpoints\)\s*\*\s*(\d+)\s*\/\s*100(?:\s*\+\s*(\d+))?/);
+    if (m) return { percent: Number(m[1]), plus: Number(m[2] ?? 0) };
+    if (/damage_bound/.test(text)) return { percent: 20, plus: 1 };
+    if (/\$amount/.test(text)) return { percent: 10, plus: 1 };
+    return undefined;
+}
 // A row without starts (no standable tile reaches the loc in the collision export) is recorded from the loc tile. A
 // sided passage of that kind has one landing per side. Each landing's edge starts at the mirror of the landing through
 // the loc tile, on the other side; the world snaps that start to the nearest floor.
@@ -271,25 +301,51 @@ export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: numb
 export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal']);
 export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
     const out: Travel[] = [];
+    const seen = new Set<string>();
     for (const e of edges) {
         if (SKIP_SHORTCUT_PORTALS.has(e.locName)) continue;
         const rolled = e.kind === 'quest' ? ROLLED_QUEST_PASSAGES[e.locName] : undefined;
-        if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !(e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled))) || e.via || (e.failure && !rolled) || e.requires?.useItem || e.requires?.items?.length) continue;
-        const fall = e.failure as { to?: Tile } | undefined;
-        const slips = fall?.to && fall.to.x === e.to.x && fall.to.z === e.to.z && fall.to.level === e.to.level ? [e.to] : undefined;
+        const failureAllowed = !!rolled || e.kind === 'shortcut';
+        if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !(e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled))) || e.via || (e.failure && !failureAllowed) || e.requires?.useItem) continue;
+        // RIVER_LOG_TRAVEL owns zq_logbalance (unlisted bridge tile + exact far-bank wash landing).
+        if (e.locName === 'zq_logbalance' && e.failure) continue;
+        const itemNeeds = parseShortcutItems(e.locName, e.requires?.items, e.conditions);
+        if (!itemNeeds) continue;
+        const fall = e.failure;
+        const farPitFall = !!fall?.to && e.locName !== 'loc_2320'
+            && (fall.to.level !== e.to.level || Math.max(Math.abs(fall.to.x - e.to.x), Math.abs(fall.to.z - e.to.z)) > 12);
+        const slips = fall?.to && (
+            (fall.to.x === e.to.x && fall.to.z === e.to.z && fall.to.level === e.to.level)
+            || farPitFall
+        ) ? [fall.to] : undefined;
+        const lands = farPitFall && fall?.to ? [fall.to] : undefined;
         if (e.from.level !== e.to.level && Math.abs(e.from.level - e.to.level) > 3) continue;
         const op = Number(e.option.match(/^op(\d)$/)?.[1]);
         if (!op) continue;
         const id = `loc:${e.locName}@${e.from.x},${e.from.z},${e.from.level}>${e.to.x},${e.to.z}`;
         // One edge for each tile the player can operate the loc from (shortcuts.json starts).
-        const slipDamage = rolled && { percent: rolled.percent, plus: rolled.plus };
-        for (const from of e.starts ?? [passageStart(e)]) if (from.z !== rolled?.bootsAtZ) out.push({
-            id: e.starts ? `${id}<${from.x},${from.z}` : id, kind: e.kind, name: `${e.locName} ${e.option}`,
-            from, to: e.to, ...(slips ? { slips } : {}), ...(slipDamage ? { slipDamage } : {}), coins: e.requires?.coins ?? 0,
-            needs: [...(e.requires?.skills ?? []).map(k => ({ skill: k.name, level: k.level })), ...(e.requires?.varps ?? []).map(v => ({ varp: v.varp, op: v.op, value: v.value }))],
-            runes: [], run: { how: 'loc', loc: e.locName, op, option: null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
-            cost: Math.max(Math.abs(from.x - e.to.x), Math.abs(from.z - e.to.z)) + 3,
-        });
+        const slipDamage = rolled ? { percent: rolled.percent, plus: rolled.plus }
+            : fall && e.locName !== 'loc_2320' ? parseSlipDamage(fall.damage)
+            : undefined;
+        const needs: TravelNeed[] = [
+            ...(e.requires?.skills ?? []).map(k => ({ skill: k.name, level: k.level })),
+            ...(e.requires?.varps ?? []).map(v => ({ varp: v.varp, op: v.op, value: v.value })),
+            ...itemNeeds,
+        ];
+        const needsKey = JSON.stringify(needs);
+        for (const from of e.starts ?? [passageStart(e)]) if (from.z !== rolled?.bootsAtZ) {
+            const edgeId = e.starts ? `${id}<${from.x},${from.z}` : id;
+            const dedupeKey = `${edgeId}|${needsKey}`;
+            if (seen.has(dedupeKey)) continue;
+            seen.add(dedupeKey);
+            out.push({
+                id: edgeId, kind: e.kind, name: `${e.locName} ${e.option}`,
+                from, to: e.to, ...(slips ? { slips } : {}), ...(lands ? { lands } : {}), ...(slipDamage ? { slipDamage } : {}), coins: e.requires?.coins ?? 0,
+                needs,
+                runes: [], run: { how: 'loc', loc: e.locName, op, option: null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
+                cost: Math.max(Math.abs(from.x - e.to.x), Math.abs(from.z - e.to.z)) + 3,
+            });
+        }
     }
     return out;
 }
@@ -337,7 +393,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
     list.find(c => c.level === level && c.x === at.x && c.z === at.z);
 
 // The stamps cover the data files only: change this name when a builder above changes its output.
-const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v7.json');
+const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
 type TravelCache = { v: 1; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
@@ -457,7 +513,10 @@ export function travelAllowed(t: Travel, a: Account): boolean {
             if (!publicGlider && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
         }
         else if ('skill' in n) { if ((a.skills[n.skill] ?? 1) < n.level) return false; }
-        else if ('held' in n) { if (count(n.held) < n.count) return false; }
+        else if ('held' in n) {
+            const have = count(n.held) + (n.orWorn && a.worn?.includes(n.held) ? 1 : 0);
+            if (have < n.count) return false;
+        }
         else if (!a.worn?.includes(n.worn)) return false;
     }
     const missingIfWornKept = t.runes.filter(r => !staffCovers(r.item, a.worn) && count(r.item) < r.count);

@@ -1,21 +1,47 @@
 // High-level goTo orchestration: guild preflight, ship-deck exit, trip planning, spell-fallback replan, and bank stops.
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
+import { clientReach } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
 import type { WalkOptions, Walker } from '../walk-leg';
-import { installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
+import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
 import { earnKaramjaFare, needsKaramjaFareEscape } from './karamja-fare';
 import { walkRoute } from './legs';
 import { leaveMineJail } from './mine-jail';
+import { expandPath, type PathTile } from './path';
+import { applyKnownDoorBlocks } from './session';
 import { leaveDeck } from './travel';
 
 // Tracks quest journals already inspected for a client session so repeated fallback walk attempts
 // do not reopen the same quest journal and replan identically on every target.
 const journalCheckedByClient = new WeakMap<object, Set<string>>();
+
+export const ROUTE_HARM_REFUSAL_TTL_MS = 30_000;
+const ROUTE_HARM_REFUSAL_LIMIT = 64;
+const SHORT_BYPASS_TILES = 40;
+const harmRefusalBySession = new WeakMap<object, Map<string, { at: number; detail: string }>>();
+
+export function clearRouteHarmCache(s?: object): void {
+    if (s) harmRefusalBySession.delete(s);
+}
+
+function harmRefusalKey(
+    from: Tile,
+    to: Tile,
+    acct: Account,
+    player: { hp?: number; maxHp?: number; runEnergy?: number } | undefined,
+    prayers: Parameters<typeof import('../danger').stateWalkProfile>[2],
+    canStageFood: boolean,
+    bankItemsCount: number,
+    profileFn: typeof import('../danger').stateWalkProfile,
+): string {
+    const prof = profileFn(acct, player, prayers);
+    return `${from.level},${from.x},${from.z}>${to.level},${to.x},${to.z}|c${prof.combat}|h${prof.hp}/${prof.maxHp}|f${prof.foodHeal}|p${prof.protectedMelee ? 1 : 0}${prof.protectedMagic ? 1 : 0}${prof.protectedRanged ? 1 : 0}|a${acct.avoidHarm ? 1 : 0}|s${canStageFood ? 1 : 0}:${bankItemsCount}`;
+}
 
 export function unreadJournalQuests(client: object | undefined, quests: readonly string[], stages: Readonly<Record<string, number>> | undefined): string[] {
     const checked = client ? journalCheckedByClient.get(client) : undefined;
@@ -117,8 +143,55 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     }
     const stock = opts.noJewelry && rawStock ? { coins: rawStock.coins, items: Object.fromEntries(Object.entries(rawStock.items ?? {}).filter(([k]) => !TELEPORT_JEWELRY_RE.test(k))) } : rawStock;
     const budgetMs = opts.planBudgetMs ?? ROUTE_BUDGET_MS;
+    const canStageFood = Boolean(hasBank && !opts.noFoodStage && rawStock);
+    const bankItemsCount = rawStock?.items ? Object.keys(rawStock.items).length : 0;
+    let harmKey: string | null = null;
+    if (!opts.noHarmCheck) {
+        const { stateWalkProfile } = await import('../danger');
+        const stNow = s.sdk.getState();
+        harmKey = harmRefusalKey(from, to, acct, stNow?.player, stNow?.prayers, canStageFood, bankItemsCount, stateWalkProfile);
+        const cachedRefusal = harmRefusalBySession.get(s)?.get(harmKey);
+        if (cachedRefusal && Date.now() - cachedRefusal.at < ROUTE_HARM_REFUSAL_TTL_MS) {
+            return { ok: false, reason: 'precondition', detail: cachedRefusal.detail, ticks: 0 };
+        }
+    }
     let planMsTotal = 0;
     let why = '';
+    const tryShortSinglePlaneBypass = async (): Promise<TripPlan | null> => {
+        const straightDist = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
+        if (from.level !== to.level || straightDist <= 0 || straightDist >= SHORT_BYPASS_TILES) return null;
+        if (blockedDoorsNear(from, to, acct).length === 0) {
+            const reach = clientReach(s.client, () => from);
+            if (reach?.(to, { adjacentOk: false, maxSteps: 2500 }) === true) {
+                return { cost: straightDist, legs: [{ kind: 'walk', to }] };
+            }
+        }
+        if (routePlanMod && typeof routePlanMod.queryRouteOffThread === 'function') {
+            try {
+                const { stateWalkProfile } = await import('../danger');
+                const stNow = s.sdk.getState();
+                const corners = await routePlanMod.queryRouteOffThread<PathTile[]>({
+                    kind: 'walk-plan',
+                    level: from.level,
+                    from: { x: from.x, z: from.z },
+                    to: { x: to.x, z: to.z },
+                    blocks: applyKnownDoorBlocks(s.sdk, from.level, from, to),
+                    tempDoors: (s.sdk as { temporaryDoorBlocks?: { active?: () => unknown[] } }).temporaryDoorBlocks?.active?.() ?? [],
+                    acct: JSON.parse(JSON.stringify(acct)),
+                    profile: stateWalkProfile(acct, stNow?.player, stNow?.prayers),
+                }, { timeoutMs: Math.min(5_000, budgetMs) });
+                if (Array.isArray(corners) && corners.length > 0) {
+                    const expanded = expandPath(from, corners);
+                    const lastTile = expanded[expanded.length - 1];
+                    const endDist = lastTile ? Math.max(Math.abs(lastTile.x - to.x), Math.abs(lastTile.z - to.z)) : Infinity;
+                    if (expanded.length > 0 && expanded.length <= Math.max(48, straightDist * 2 + 16) && endDist <= 2) {
+                        return { cost: expanded.length, legs: [{ kind: 'walk', to }] };
+                    }
+                }
+            } catch { /* fall back to full route planner */ }
+        }
+        return null;
+    };
     const plan = async (a: Account): Promise<TripPlan | null> => {
         const startedAt = performance.now();
         const deadline = startedAt + budgetMs;
@@ -148,7 +221,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             planMsTotal += performance.now() - startedAt;
         }
     };
-    let r = await plan(acct);
+    let r = (await tryShortSinglePlaneBypass()) ?? await plan(acct);
     const infraFailure = why === 'unavailable' || why === 'timeout';
     // Quest varps never reach the client, so a gate that opens from a quest stage stays shut while the stage is unknown.
     // With no route, only unread journals that name such a stage (guild-facts.ts JOURNAL_STAGES) are read once per session,
@@ -218,15 +291,29 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // refused before it starts.
     if (!opts.noHarmCheck) {
         const harm = await routeHarm(s, from, to, acct, r, a => plan(a));
-        if (harm.action === 'detour') r = harm.plan;
-        else if (harm.action === 'eat' && harm.eatAbove > 0 && !await eatBeforeWalk(s, harm.eatAbove, () => opts.signal?.aborted === true)) {
+        if (harm.action === 'detour') {
+            r = harm.plan;
+            if (harmKey) harmRefusalBySession.get(s)?.delete(harmKey);
+        } else if (harm.action === 'eat' && harm.eatAbove > 0 && !await eatBeforeWalk(s, harm.eatAbove, () => opts.signal?.aborted === true)) {
             return { ok: false, reason: 'precondition', detail: `${routeDangerText(from, to)}: the Hitpoints stay at or under ${harm.eatAbove} after eating`, ticks: s.tick() - started };
         } else if (harm.action === 'refuse') {
             if (harm.needHeal > 0 && hasBank && !opts.noFoodStage && rawStock) {
                 const staged = await stageFood(s, world, to, acct, rawStock, harm.needHeal, opts, goTo);
                 if (staged) return { ...staged, ticks: s.tick() - started };
             }
-            return { ok: false, reason: 'precondition', detail: `${routeDangerText(from, to)}: ${harm.zone} needs ${harm.needHeal} heal of food (expected damage ${harm.damage})`, ticks: s.tick() - started };
+            const detail = `${routeDangerText(from, to)}: ${harm.zone} needs ${harm.needHeal} heal of food (expected damage ${harm.damage})`;
+            if (harmKey) {
+                let cache = harmRefusalBySession.get(s);
+                if (!cache) harmRefusalBySession.set(s, cache = new Map());
+                if (cache.size >= ROUTE_HARM_REFUSAL_LIMIT) {
+                    const oldest = cache.keys().next().value;
+                    if (oldest !== undefined) cache.delete(oldest);
+                }
+                cache.set(harmKey, { at: Date.now(), detail });
+            }
+            return { ok: false, reason: 'precondition', detail, ticks: s.tick() - started };
+        } else if (harmKey) {
+            harmRefusalBySession.get(s)?.delete(harmKey);
         }
     }
     // A route that walks round a fare the pack cannot pay (the Al Kharid toll gate with no coins: 307 path tiles

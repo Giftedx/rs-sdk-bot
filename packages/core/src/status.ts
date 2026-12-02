@@ -283,7 +283,8 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     const hostedEnv = opts.env;
     const readEnv = (k: string): string | undefined => hostedEnv?.[k] ?? process.env[k];
     const localServer = isLocalServer(server);
-    const asyncWriter: CoalescedAtomicWriter | null = localServer ? null : createCoalescedAtomicWriter(file);
+    const hostedPool = Boolean((globalThis as { __rsBotHost?: unknown }).__rsBotHost) || process.env.RS_HOST_POOL === '1' || process.env.HOST_POOL === '1';
+    const asyncWriter: CoalescedAtomicWriter | null = !localServer || hostedPool ? createCoalescedAtomicWriter(file) : null;
     const buildPayload = (): string | null => {
         // A late callback or repeated stop from an earlier login cannot replace this account's current row.
         if (perBot.get(key) !== lines) return null;
@@ -341,14 +342,17 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         try {
             if (asyncWriter && !sync) asyncWriter.schedule(payload);
             else if (asyncWriter) asyncWriter.flushSync(payload, 4);
-            else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 2 });
+            else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 0 });
         } catch { /* the dashboard is optional */ }
     };
     observeQuests();
-    // Initial row is written synchronously so release peers observe the session immediately.
+    // Initial row is written synchronously so release peers observe the session immediately; fall back to async if locked.
     try {
         const initial = buildPayload();
-        if (initial !== null) writeAtomicFile(file, initial, { maxRetries: 2 });
+        if (initial !== null) {
+            try { writeAtomicFile(file, initial, { maxRetries: asyncWriter ? 0 : 1 }); }
+            catch { if (asyncWriter) asyncWriter.schedule(initial); }
+        }
     } catch { /* the dashboard is optional */ }
     let n = 0;
     let lastWrittenPhase = lines.line;
