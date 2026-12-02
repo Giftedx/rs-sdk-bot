@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796242261877-1",
  "account": "pocketrocket",
  "partner": "woodenstaff",
@@ -10,8 +10,22 @@
  "item": "Amulet of strength",
  "requested": 1,
  "claim": "3074c8b1-0c8d-4015-8ead-befba919d329",
- "count": 0,
- "ok": false,
- "at": 1796242377197,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796242477055,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796242448305
+ },
+ "logout": {
+  "attemptId": "1796242377206-0000010764-0000000001",
+  "at": 1796242477046,
+  "sha256": "2dd588128e8b57e1fb878cc641a24c7f16034c525f3465acfa4626282525472d"
+ },
+ "screen": true
 }

@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796242261877-1",
+ "account": "woodenstaff",
+ "partner": "pocketrocket",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Amulet of strength",
+ "requested": 1,
+ "claim": "0d355999-2a62-4f56-91f9-0d477ac7e2c4",
+ "count": 1,
+ "ok": true,
+ "at": 1796242479072,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796242478306
+ },
+ "logout": {
+  "attemptId": "1796242453675-0000020068-0000000001",
+  "at": 1796242479059,
+  "sha256": "b3d18066620b4c35345f59c19fa62f9d45666fa345cc3eba8b996e2265362b5e"
+ },
+ "screen": true
+}
