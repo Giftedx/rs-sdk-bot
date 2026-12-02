@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796211059856,
+ "at": 1796211075298,
  "jobs": [
   {
    "account": "Balls",
@@ -99,22 +99,6 @@
    "role": "army"
   },
   {
-   "account": "swordswallow",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:swordswallow:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:swordswallow:druid",
-   "role": "army"
-  },
-  {
    "account": "fishandchips",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -196,24 +180,6 @@
    "role": "army"
   },
   {
-   "account": "pocketpython",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
    "account": "sporranbulge",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -222,7 +188,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "780"
+    "BATCH_UNITS": "770"
    },
    "enabled": true,
    "repeat": false,
@@ -287,6 +253,31 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2434",
    "role": "army"
+  },
+  {
+   "account": "shaftmaker",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:43",
+   "role": "auto"
   }
  ],
  "army": [
@@ -316,6 +307,7 @@
   "oreelse",
   "pickpockdick",
   "pocketpool",
+  "pocketpython",
   "pocketrocket",
   "quickhandjob",
   "sporrandip",
