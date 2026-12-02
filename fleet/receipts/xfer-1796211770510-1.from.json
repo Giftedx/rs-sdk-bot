@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796211770510-1",
+ "account": "swordswallow",
+ "partner": "tacklebox",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "462159f8-ff28-40ff-8e0e-a4aa85e391ec",
+ "count": 0,
+ "ok": false,
+ "at": 1796211811968,
+ "detail": "trade claimed"
+}
