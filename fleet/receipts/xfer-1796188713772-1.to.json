@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796188713772-1",
+ "account": "masterbaiter",
+ "partner": "rearentry",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harpoon",
+ "requested": 1,
+ "claim": "176e6a6e-d55a-4b5d-97d0-24575cf8623d",
+ "count": 0,
+ "ok": false,
+ "at": 1796189158694,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 39,
+   "count": 0
+  }
+ ]
+}

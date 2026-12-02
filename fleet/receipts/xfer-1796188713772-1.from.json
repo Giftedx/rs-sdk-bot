@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796188713772-1",
+ "account": "rearentry",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harpoon",
+ "requested": 1,
+ "claim": "1e66eebf-7e5e-42c8-bc18-351c5de5a9eb",
+ "count": 0,
+ "ok": false,
+ "at": 1796189186917,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 39,
+   "count": 0,
+   "bank": {
+    "count": 39,
+    "at": 1796189155788
+   }
+  }
+ ],
+ "bank": {
+  "count": 1,
+  "at": 1796189154188
+ },
+ "logout": {
+  "attemptId": "1796189141541-0000023120-0000000001",
+  "at": 1796189186867,
+  "sha256": "c3963dc8dfc9f13ebab39ca31ec4bfd40798dcbdcda7404508b99148aff38f51"
+ },
+ "screen": false
+}
