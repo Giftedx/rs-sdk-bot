@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796199865154-1",
+ "account": "woodenstaff",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "da1c7d4c-fe35-4a3c-bedb-28b7fb88658e",
+ "count": 0,
+ "ok": false,
+ "at": 1796199935632,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 10,
+  "at": 1796199932522
+ },
+ "logout": {
+  "attemptId": "1796199891050-0000025540-0000000001",
+  "at": 1796199935623,
+  "sha256": "85acb7a26d25abe6d4c1dc363992010d562b20425d50576c5dc9a0c4da70de37"
+ },
+ "screen": false
+}

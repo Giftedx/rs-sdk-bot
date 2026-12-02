@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796199865154-1",
+ "role": "to",
+ "account": "pocketrocket",
+ "partner": "woodenstaff",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796199935202,
+ "detail": "Error: live admission paused by stop file"
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796199819106-1",
+ "account": "oreelse",
+ "partner": "billionaire",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Emerald ring",
+ "requested": 1,
+ "claim": "00ea8829-3221-4e9b-9b0d-d499569dbfb4",
+ "count": 0,
+ "ok": false,
+ "at": 1796199853978,
+ "detail": "trade claimed"
+}
