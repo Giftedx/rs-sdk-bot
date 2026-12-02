@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796187261973-1",
+ "account": "tossthecaber",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Avantoe",
+ "requested": 2,
+ "claim": "df592d4c-e3ea-40d9-b530-72c8888bd53b",
+ "count": 0,
+ "ok": false,
+ "at": 1796187368080,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 2,
+   "count": 0
+  }
+ ]
+}
