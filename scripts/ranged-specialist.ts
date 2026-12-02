@@ -228,7 +228,9 @@ export function chooseDesiredWeapon(
     variant: RangedKitVariant = 'knives',
 ): InvItem | undefined {
     const wornWeaponId = worn.find(w => w.slot === WEAPON_SLOT)?.id;
-    if ((variant === 'msb' || variant === 'live') && rangedLevel >= 50) {
+    const hasMsbAndArrows = inv.some(i => i.id === ITEM_IDS.msb)
+        && (inv.some(i => i.id === ITEM_IDS.runeArrow) || worn.some(w => w.slot === AMMO_SLOT && w.id === ITEM_IDS.runeArrow));
+    if ((variant === 'msb' || variant === 'live' || (variant === 'knives' && hasMsbAndArrows)) && rangedLevel >= 50) {
         if (wornWeaponId === ITEM_IDS.msb) return undefined;
         return inv.find(i => i.id === ITEM_IDS.msb);
     }
@@ -250,7 +252,8 @@ export function chooseDesiredAmmo(
     worn: readonly WornItem[],
     variant: RangedKitVariant = 'knives',
 ): InvItem | undefined {
-    if (variant === 'knives') return undefined;
+    const wornWeaponId = worn.find(w => w.slot === WEAPON_SLOT)?.id;
+    if (variant === 'knives' && wornWeaponId !== ITEM_IDS.msb && !inv.some(i => i.id === ITEM_IDS.msb)) return undefined;
     const ammoId = worn.find(w => w.slot === AMMO_SLOT)?.id;
     if (rangedLevel >= 50) {
         if (ammoId === ITEM_IDS.runeArrow) return undefined;
@@ -952,6 +955,9 @@ async function runSpiderGrind(
         protectIndex: PROTECT_MELEE,
         style: 'ranged',
         mode: '4t',
+        includeDefence: true,
+        holdExternalGuard: true,
+        tracker: spiderSwing,
         allowWhenGuardDisabled: true,
     });
     const spiderCooldown = { lastPotTick: -10, lastBuryTick: -10 };
@@ -968,12 +974,11 @@ async function runSpiderGrind(
             }
             if (r.baseLevel >= 99) break;
 
-            // 1. Level-up modal pauses cannon_rotate and attacks: clear immediately.
+            let locInteractedThisTick = false;
+
+            // 1. Level-up modal pauses cannon_rotate and attacks: clear and co-dispatch in the same tick.
             if (st()?.dialog?.isOpen || st()?.modalOpen) {
-                await sendDirect({ type: 'closeModal', reason: 'SDK' });
-                targetIdx = undefined;
-                await waitTicks(s, 1);
-                continue;
+                if (spiderBudget.consume(1)) void sendDirect({ type: 'closeModal', reason: 'SDK' });
             }
 
             const prayPts = st()?.prayers?.prayerPoints ?? 0;
@@ -981,10 +986,10 @@ async function runSpiderGrind(
             const liveOp = liveTarget ? findAttackOp(liveTarget) : undefined;
             const liveRef = liveTarget && liveOp !== undefined ? { npcIndex: liveTarget.index, optionIndex: liveOp } : undefined;
 
-            // 2. Sustain first so critical eats/pots always win budget priority over prayer flicks.
+            // 2. Sustain first so critical eats/pots win budget priority while remaining budget co-dispatches prayers/reload/MSB spec.
             const hpStat = skillInfo(s, 'Hitpoints');
             const spiderEatAt = Math.max(10, Math.floor(hpStat.baseLevel * 0.30));
-            if (hpStat.level > 0 && hpStat.level <= spiderEatAt) {
+            if (hpStat.level > 0 && hpStat.level <= spiderEatAt && spiderBudget.remaining() > 0) {
                 if (hasComboKarambwan(inv())) {
                     const ate = await sustainCombatTick(s as any, {
                         foodIds: [...ITEM_IDS.cake, COOKED_KARAMBWAN_ID],
@@ -993,111 +998,83 @@ async function runSpiderGrind(
                         tracker: spiderSwing,
                         budget: spiderBudget,
                     });
-                    if (ate.ate) {
-                        if (!liveRef) targetIdx = undefined;
-                        await waitTicks(s, 1);
-                        continue;
-                    }
-                }
-                const food = inv().find(i => ITEM_IDS.cake.includes(i.id));
-                if (food && food.slot !== undefined && spiderBudget.consume(1)) {
-                    const res = await sendDirect({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) {
-                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
-                        else targetIdx = undefined;
-                        await waitTicks(s, 1);
-                        continue;
+                    if (ate.ate && !liveRef) targetIdx = undefined;
+                } else {
+                    const food = inv().find(i => ITEM_IDS.cake.includes(i.id));
+                    if (food && food.slot !== undefined && spiderBudget.consume(1)) {
+                        void sendDirect({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                        if (liveRef && spiderBudget.consume(1)) {
+                            void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
+                            locInteractedThisTick = true;
+                        } else if (!liveRef) {
+                            targetIdx = undefined;
+                        }
                     }
                 }
             }
 
             const basePray = skillInfo(s, 'Prayer').baseLevel;
-            if (shouldDrinkSuperRestore(prayPts, basePray)) {
+            if (shouldDrinkSuperRestore(prayPts, basePray) && spiderBudget.remaining() > 0) {
                 const pot = inv().find(i => ITEM_IDS.superRestore.includes(i.id));
                 if (pot && pot.slot !== undefined && spiderBudget.consume(1)) {
-                    const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) {
-                        restores++;
-                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
-                        else targetIdx = undefined;
-                        await waitTicks(s, 1);
-                        continue;
-                    }
+                    void sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
+                    restores++;
                 }
             }
 
             const poisonedNow = poisonSeen() > poison0;
             const antiPot = inv().find(i => ITEM_IDS.antipoison.includes(i.id));
             const hasSuperAnti = !!antiPot && ITEM_IDS.superAntipoison.includes(antiPot.id);
-            if (antiPot && antiPot.slot !== undefined && shouldDrinkAntipoison(poisonedNow, now - lastAnti, hasSuperAnti)) {
+            if (antiPot && antiPot.slot !== undefined && spiderBudget.remaining() > 0 && shouldDrinkAntipoison(poisonedNow, now - lastAnti, hasSuperAnti)) {
                 if (spiderBudget.consume(1) && (await drinkVerifiedAnti())) {
                     poison0 = poisonSeen();
                     lastAnti = s.tick();
                     antis++;
-                    if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
-                    else targetIdx = undefined;
-                    continue;
                 }
             }
 
-            if (now - lastRPot >= 12 && shouldDrinkRanging(r.baseLevel, r.level, totalDoses(inv(), ITEM_IDS.rangingPot))) {
+            if (now - lastRPot >= 12 && spiderBudget.remaining() > 0 && shouldDrinkRanging(r.baseLevel, r.level, totalDoses(inv(), ITEM_IDS.rangingPot))) {
                 const pot = inv().find(i => ITEM_IDS.rangingPot.includes(i.id));
                 if (pot && pot.slot !== undefined && spiderBudget.consume(1)) {
-                    const res = await sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
-                    if (res.success) {
-                        lastRPot = now;
-                        rangePots++;
-                        if (liveRef && spiderBudget.consume(1)) void sendDirect({ type: 'interactNpc', npcIndex: liveRef.npcIndex, optionIndex: liveRef.optionIndex, reason: 'SDK' });
-                        else targetIdx = undefined;
-                        await waitTicks(s, 1);
-                        continue;
-                    }
+                    void sendDirect({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
+                    lastRPot = now;
+                    rangePots++;
                 }
             }
 
             // Keep Auto-Retaliate, Rapid style, and Protect from Melee (zero-drain flick) active within the remaining tick budget.
             if (st()?.autoRetaliateEnabled === false && spiderBudget.consume(1)) {
-                await sendDirect({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
+                void sendDirect({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
             }
             if (st()?.combatStyle?.currentStyle !== 1 && spiderBudget.consume(1)) {
-                await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+                void sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
             }
             if (!spiderFlicker.isManagedExternally() && prayPts > 0) {
                 await spiderFlicker.tick(true, liveRef, spiderBudget);
             } else if (!st()?.prayers?.activePrayers?.[PROTECT_MELEE] && prayPts > 0 && spiderBudget.consume(1)) {
-                await sendDirect({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
+                void sendDirect({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
             }
 
-            // 3. Tier weapon, ammo, and armor upgrades.
+            // 3. Tier weapon, ammo, and armor upgrades (co-dispatched inside tick budget without waitTicks stalls).
             const curWorn = worn();
             const wantWeapon = chooseDesiredWeapon(r.baseLevel, inv(), curWorn, variant);
-            if (wantWeapon) {
+            if (wantWeapon && spiderBudget.consume(1)) {
                 await equipItemFast(s, wantWeapon);
-                await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
                 currentWeapon = wantWeapon.id;
-                const upgradeAmmo = chooseDesiredAmmo(r.baseLevel, inv(), worn(), variant);
-                if (upgradeAmmo) await equipItemFast(s, upgradeAmmo);
-                targetIdx = undefined;
-                await waitTicks(s, 1);
-                continue;
+                if (spiderBudget.consume(1)) void sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
             }
-            const wantAmmo = chooseDesiredAmmo(r.baseLevel, inv(), curWorn, variant);
-            if (wantAmmo) {
+            const wantAmmo = chooseDesiredAmmo(r.baseLevel, inv(), worn(), variant);
+            if (wantAmmo && spiderBudget.consume(1)) {
                 await equipItemFast(s, wantAmmo);
-                targetIdx = undefined;
-                await waitTicks(s, 1);
-                continue;
             }
-            const actualWep = curWorn.find(w => w.slot === WEAPON_SLOT)?.id;
+            const actualWep = worn().find(w => w.slot === WEAPON_SLOT)?.id;
             if (actualWep && actualWep !== currentWeapon) {
-                await sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+                if (spiderBudget.consume(1)) void sendDirect({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
                 currentWeapon = actualWep;
             }
-            const wantArmor = chooseDesiredArmor(r.baseLevel, inv(), curWorn);
-            if (wantArmor) {
+            const wantArmor = chooseDesiredArmor(r.baseLevel, inv(), worn());
+            if (wantArmor && spiderBudget.consume(1)) {
                 await equipItemFast(s, wantArmor);
-                await waitTicks(s, 1);
-                continue;
             }
 
             // 4. Refresh decaying cannon or re-setup if destroyed.
@@ -1123,7 +1100,7 @@ async function runSpiderGrind(
                 }
             }
 
-            // 5. Cannon load and fire state machine.
+            // 5. Cannon load and fire state machine (non-blocking at 24 balls on swing cooldown).
             if (fullSeen() > full0) {
                 full0 = fullSeen();
                 needFire = true;
@@ -1131,39 +1108,34 @@ async function runSpiderGrind(
                 needFire = true;
             }
             if (loadPending >= 0) {
-                if (loadSeen() <= loadMark && now - loadPending < 5) {
-                    await waitTicks(s, 1);
-                    continue;
-                }
-                loadPending = -1;
+                if (loadSeen() > loadMark || now - loadPending >= 5) loadPending = -1;
             }
-            if (needFire) {
+            if (needFire && !locInteractedThisTick && spiderBudget.consume(1)) {
                 needFire = false;
                 lastFireAttempt = now;
                 const loc = cannonAt(cannon) ?? { x: cannon.x, z: cannon.z, id: cannon.id };
                 const fireOp = (loc.optionsWithIndex ?? []).find((o: any) => /^fire$/i.test(o.text ?? ''))?.opIndex ?? 1;
-                await sendDirect({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: fireOp, reason: 'SDK' });
+                void sendDirect({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: fireOp, reason: 'SDK' });
                 firePending = now;
-                targetIdx = undefined;
-                await waitTicks(s, 1);
-                continue;
+                locInteractedThisTick = true;
             }
-            if (firePending >= 0 && now - firePending < 2) {
-                await waitTicks(s, 1);
-                continue;
+            if (firePending >= 0) {
+                if (now - firePending < 2) locInteractedThisTick = true;
+                else firePending = -1;
             }
-            firePending = -1;
 
-            if (reloadDue({ now, lastLoad, interval: 25, empty }) && countInv([ITEM_IDS.cannonball]) > 0) {
+            const dueReload = empty || (
+                reloadDue({ now, lastLoad, interval: 24, empty })
+                && (spiderSwing.lastSwingTick() < 0 || spiderSwing.cooldownRemaining() >= 1 || now - lastLoad >= 26)
+            );
+            if (!locInteractedThisTick && loadPending < 0 && dueReload && countInv([ITEM_IDS.cannonball]) > 0 && spiderBudget.consume(1)) {
                 if (empty) { needFire = true; empty = false; }
                 loadMark = loadSeen();
                 if (await reloadOnce()) {
                     loadPending = now;
                     lastLoad = now;
                     reloads++;
-                    targetIdx = undefined;
-                    await waitTicks(s, 1);
-                    continue;
+                    locInteractedThisTick = true;
                 }
             }
 
@@ -1173,7 +1145,7 @@ async function runSpiderGrind(
             const hx = skillInfo(s, 'Hitpoints').experience;
             if (hx > lastHpXp) { lastHpXp = hx; lastGain = now; }
 
-            const reach = weaponReach(curWorn);
+            const reach = weaponReach(worn());
             const npcs: TargetNpc[] = (st()?.nearbyNpcs ?? []) as TargetNpc[];
             const alive = targetIdx !== undefined ? npcs.find(n => n.index === targetIdx && (n.hp ?? 1) > 0 && d8(me, n) <= reach) : undefined;
             const fighting = !!alive && (now - lastGain < 10 || now - lastAttack < 10);
@@ -1182,7 +1154,7 @@ async function runSpiderGrind(
                 fighting
                 && now - lastSpec >= 3
                 && specialDue({
-                    special: variant === 'msb' || variant === 'live',
+                    special: variant === 'msb' || variant === 'live' || currentWeapon === ITEM_IDS.msb,
                     weapon: currentWeapon,
                     energy: cvar(300),
                     enabled: cvar(301),
@@ -1190,31 +1162,33 @@ async function runSpiderGrind(
                 })
                 && spiderBudget.consume(1)
             ) {
-                await s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
+                void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
                 specials++;
                 lastSpec = now;
             }
 
             if (!fighting) {
                 if (targetIdx !== undefined && now - lastAttack >= 10) bad.set(targetIdx, now + 20);
-                if (!isAdjacentToCannon(me, cannon)) {
-                    const w = await sessionWalker(s);
-                    await walkPath(w, [{ x: stand.x, z: stand.z, tol: 0 }], { maxTicks: 8, stop });
-                }
-                for (const [k, until] of bad) if (now >= until) bad.delete(k);
-                const pick = pickTarget(npcs, {
-                    target: new RegExp(spot.target, 'i'),
-                    centre: cannon.centre,
-                    me,
-                    near: 12,
-                    reach,
-                    skip: idx => (bad.get(idx) ?? 0) > now,
-                });
-                if (pick && now - lastAttack >= 2 && spiderBudget.consume(1)) {
-                    const op = pick.optionsWithIndex?.find(o => /attack/i.test(o.text))?.opIndex ?? 2;
-                    const atk = await sendDirect({ type: 'interactNpc', npcIndex: pick.index, optionIndex: op, reason: 'SDK' });
-                    if (atk.success) { targetIdx = pick.index; lastAttack = now; }
-                    else bad.set(pick.index, now + 4);
+                if (!locInteractedThisTick) {
+                    if (!isAdjacentToCannon(me, cannon)) {
+                        const w = await sessionWalker(s);
+                        await walkPath(w, [{ x: stand.x, z: stand.z, tol: 0 }], { maxTicks: 8, stop });
+                    }
+                    for (const [k, until] of bad) if (now >= until) bad.delete(k);
+                    const pick = pickTarget(npcs, {
+                        target: new RegExp(spot.target, 'i'),
+                        centre: cannon.centre,
+                        me,
+                        near: 12,
+                        reach,
+                        skip: idx => (bad.get(idx) ?? 0) > now,
+                    });
+                    if (pick && now - lastAttack >= 2 && spiderBudget.consume(1)) {
+                        const op = pick.optionsWithIndex?.find(o => /attack/i.test(o.text))?.opIndex ?? 2;
+                        const atk = await sendDirect({ type: 'interactNpc', npcIndex: pick.index, optionIndex: op, reason: 'SDK' });
+                        if (atk.success) { targetIdx = pick.index; lastAttack = now; }
+                        else bad.set(pick.index, now + 4);
+                    }
                 }
             } else if (alive) {
                 targetIdx = alive.index;

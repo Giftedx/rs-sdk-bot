@@ -6,6 +6,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
+import { rechargeCombatAltarIfLow } from './tick-combat';
 import type { CombatSession } from './types';
 
 export { combatTeleportAllowed };
@@ -390,10 +391,16 @@ export async function combatTrip(
         }
         mark('staged');
         if (kind === 'blue') {
+            if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'blue-dragon-trip' });
+            }
             await blueDungeonEntry({ walk, interact, position: () => state()?.player, settle: () => waitTicks(s, 3) });
         } else if (kind === 'black') {
             const points = () => state()?.prayers.prayerPoints ?? 0;
             const level = () => state()?.prayers.prayerLevel ?? 0;
+            if (!over() && level() >= 10 && !blackPrayerShort(points(), level())) {
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'black-dragon-trip' });
+            }
             if (blackPrayerShort(points(), level())) {
                 await walk(BLACK_ALTAR.x, BLACK_ALTAR.z - 1);
                 await interact(BLACK_ALTAR.id, BLACK_ALTAR.x, BLACK_ALTAR.z, () => !blackPrayerShort(points(), level()));
@@ -415,6 +422,9 @@ export async function combatTrip(
             });
             await pray(false);
         } else {
+            if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });
+            }
             for (const [x, z] of [
                 [3094, 3535],
                 [3080, 3580],

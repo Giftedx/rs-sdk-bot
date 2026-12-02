@@ -68,7 +68,7 @@ function createTracer(trace?: (line: string) => void) {
 }
 
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
-    const every = o.every ?? 3, calm = o.calmTicks ?? 20;
+    const every = o.every ?? 4, calm = o.calmTicks ?? 20;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
     const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
     const own = new WeakSet<object>();
@@ -89,6 +89,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // the tick the state last showed the fight. A prayer button clears the fight like each interaction, and the game
     // starts it again only at the NPC's next hit. The guard sends this attack after its prayer inputs.
     let retaliate: { action: Action; at: number } | null = null, walkAt = -Infinity;
+    let lastEngagedNpcIndex: number | null = null, lastEngagedAt = -Infinity, resentAt = -1;
     const fish = createFishingSync();
     const fishing = (st: any): boolean => pending.kind === 'attack' && pending.action.type === 'interactNpc' && skillTarget(pending.action, st);
     // Outside a multi-combat area the engine refuses an attack on an NPC while another NPC has hit the player in the
@@ -112,13 +113,16 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const fights = (now: number): boolean => pending.kind === 'attack' || (pending.kind === 'none' && !!retaliate && now - retaliate.at <= 1);
     const gameFight = (now: number): boolean => !!retaliate && now - retaliate.at <= 1 && (pending.kind === 'none' || (pending.kind === 'attack' && attackerIndex !== null));
     const resend = (st: any) => {
-        if (gameFight(s.tick()) && retaliate) {
+        const now = s.tick();
+        if (resentAt === now) return;
+        if (gameFight(now) && retaliate) {
             const n = (st?.nearbyNpcs ?? []).find((n: any) => n.index === retaliate!.action.npcIndex);
-            if (n && !npcDead(n, st)) { send({ ...retaliate.action }); stats.resends++; }
+            if (n && !npcDead(n, st)) { resentAt = now; send({ ...retaliate.action }); stats.resends++; }
             return;
         }
         if (pending.kind !== 'attack') return;
         if (!attackTarget(pending.action, st) && !skillTarget(pending.action, st)) { pending = { kind: 'none' }; return; }
+        resentAt = now;
         send({ ...pending.action });
         stats.resends++;
     };
@@ -198,21 +202,27 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         // A held guard keeps no attack to send again after the hold.
-        if (holders > 0) { pending = { kind: 'none' }; retaliate = null; return; }
+        if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
         // A click on the level-up message starts no action.
         if (NEUTRAL.has(a.type) || (a.type === 'clickDialogOption' && levelUpDialog(s.sdk.getState()))) { inputs++; return; }
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, s.sdk.getState());
         beforeInput(a, attack);
         inputs++;
         attackerIndex = null;
-        if (a.type === 'walkTo') { pending = { kind: 'none' }; walkAt = now; retaliate = null; return; }
+        if (a.type === 'walkTo') { pending = { kind: 'none' }; walkAt = now; retaliate = null; lastEngagedNpcIndex = null; return; }
         // `attack` also holds a mining or woodcutting click: the guard sends it again after its prayer inputs.
-        if (attack || skillTarget(a, s.sdk.getState())) { pending = { kind: 'attack', action: { ...a } }; if (!attack && a.type === 'interactNpc') fish.markStart(now); return; }
+        if (attack || skillTarget(a, s.sdk.getState())) {
+            pending = { kind: 'attack', action: { ...a } };
+            if (attack && a.type === 'interactNpc' && typeof a.npcIndex === 'number') { lastEngagedNpcIndex = a.npcIndex; lastEngagedAt = now; }
+            if (!attack && a.type === 'interactNpc') fish.markStart(now);
+            return;
+        }
         // An attack click on a dying NPC starts no action. With `other` here, a fight by auto-retaliate that follows
         // would count as that action, and the guard would hold its flicks for the whole fight.
         if (isDyingAttackClick(a, s.sdk.getState())) { pending = { kind: 'none' }; return; }
-        if (a.type === 'pickupItem') { const item = a.itemId as number; pending = { kind: 'other', type: a.type, still: 0, need: PICKUP_IDLE_TICKS, item, had: held(s.sdk.getState(), item) }; return; }
+        if (a.type === 'pickupItem') { const item = a.itemId as number; lastEngagedNpcIndex = null; pending = { kind: 'other', type: a.type, still: 0, need: PICKUP_IDLE_TICKS, item, had: held(s.sdk.getState(), item) }; return; }
         if (o.trace && a.type === 'interactNpc') { const st = s.sdk.getState(), n = (st?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex); o.trace(`GUARD t=${now} other interactNpc:${a.npcIndex} option=${a.optionIndex} hp=${n?.hp} lastCombat=${n?.lastCombatTick} stateTick=${st?.tick} options=${(n?.optionsWithIndex ?? []).map((op: any) => op.text).join('/')}`); }
+        lastEngagedNpcIndex = null;
         pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS };
     };
 
@@ -271,6 +281,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 }
             }
         }
+        if (p.combat?.targetType === 'npc' && typeof p.combat.targetIndex === 'number' && p.combat.targetIndex >= 0) {
+            lastEngagedNpcIndex = p.combat.targetIndex;
+            lastEngagedAt = now;
+        }
         if (pending.kind === 'attack' && pending.action.type === 'interactNpc') {
             if (refused && attackerIndex === null) {
                 const scriptTarget = pending.action.npcIndex;
@@ -280,11 +294,24 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const attack = attackerIndex === null ? null : autoAttackOf((st.nearbyNpcs ?? []).find((n: any) => n.index === attackerIndex), st, selfSlot);
             if (attack) retaliate = { action: attack, at: now };
             else { attackerIndex = null; retaliate = null; }
-        } else if (pending.kind === 'none' && st.autoRetaliateEnabled !== false && p.combat?.targetType === 'npc' && now - walkAt > 3) {
-            // An auto-retaliate fight: the player targets an NPC that targets the player, the script has no action
-            // of its own, and the player has not walked on a script input in the last 3 ticks.
-            const attack = autoAttackOf((st.nearbyNpcs ?? []).find((n: any) => n.index === p.combat.targetIndex), st, selfSlot);
-            if (attack) retaliate = { action: attack, at: now };
+        } else if (pending.kind === 'none' && st.autoRetaliateEnabled !== false && now - walkAt > 3) {
+            // An auto-retaliate fight: keep targeting the active NPC, or recover lastEngagedNpcIndex when a prayer
+            // toggle briefly cleared player.combat.targetIndex to -1 while still in combat.
+            if (p.combat?.targetType === 'npc' && typeof p.combat.targetIndex === 'number' && p.combat.targetIndex >= 0) {
+                const attack = autoAttackOf((st.nearbyNpcs ?? []).find((n: any) => n.index === p.combat.targetIndex), st, selfSlot);
+                if (attack) retaliate = { action: attack, at: now };
+            } else if (p.combat?.inCombat === true && (p.combat?.targetIndex ?? -1) === -1 && lastEngagedNpcIndex !== null && now - lastEngagedAt <= calm) {
+                const n = (st.nearbyNpcs ?? []).find((npc: any) => npc.index === lastEngagedNpcIndex);
+                const op = n?.optionsWithIndex?.find((o: any) => /^Attack$/i.test(o.text));
+                const freeOrMine = !Number.isSafeInteger(selfSlot) || n?.targetIndex === undefined || n.targetIndex < 0 || n.targetIndex === 32768 + (selfSlot as number);
+                if (n && op && !npcDead(n, st) && freeOrMine) {
+                    retaliate = { action: { type: 'interactNpc', npcIndex: n.index, optionIndex: op.opIndex, reason: 'SDK' }, at: now };
+                } else if (!n || npcDead(n, st)) {
+                    lastEngagedNpcIndex = null;
+                }
+            } else if (!p.combat?.inCombat) {
+                lastEngagedNpcIndex = null;
+            }
         } else if (pending.kind !== 'none') retaliate = null;
 
         // The state shows a prayer one tick after the server turned it on.
@@ -439,7 +466,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // progress ends here, and the loop turns its prayers that are off on again.
     const holdGuard = () => {
         holders++;
-        resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; retaliate = null;
+        resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
         let held = true;
         return { release: () => { if (held) { held = false; holders--; } } };
     };

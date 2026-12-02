@@ -462,3 +462,14 @@ test('selectRangedPvpUpgradeIds upgrades Crossbow->Yew shortbow->MSB, Rune arrow
     expect(selectRangedPvpUpgradeIds(50, inv, [])).toEqual([861, 892, 2581, 2577, 1099, 1065]);
     expect(selectRangedPvpUpgradeIds(70, inv, [{ id: 861, slot: 3, count: 1 }, { id: 892, slot: 13, count: 1 }])).toEqual([2581, 2577, 2497, 2491]);
 });
+
+test('OPT-021: chooseDesiredWeapon switches knives to MSB at 50+ only when MSB and Rune arrows are both carried', () => {
+    const withArrows = [
+        { id: ITEM_IDS.runeKnife, slot: 0, count: 500 },
+        { id: ITEM_IDS.msb, slot: 1, count: 1 },
+        { id: ITEM_IDS.runeArrow, slot: 2, count: 500 },
+    ];
+    expect(chooseDesiredWeapon(50, withArrows, [{ id: ITEM_IDS.runeKnife, slot: 3 }], 'knives')?.id).toBe(ITEM_IDS.msb);
+    const noArrows = withArrows.slice(0, 2);
+    expect(chooseDesiredWeapon(50, noArrows, [{ id: ITEM_IDS.runeKnife, slot: 3 }], 'knives')).toBeUndefined();
+});

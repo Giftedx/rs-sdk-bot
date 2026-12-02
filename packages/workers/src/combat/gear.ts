@@ -374,10 +374,10 @@ export function scoreGearForStyle(item: Gear, style: CombatFocus, arrowStrength 
         }
         if (style === 'ranged') {
             if (!isRangedWeapon(item)) return -1e9;
-            const rate = Math.max(1, item.attackRate ?? 4);
+            // Rapid style drops interval by 1t (2t knives/darts vs 3t shortbows).
+            const rate = Math.max(1, (item.attackRate ?? 4) - 1);
             const str = b.rangeStrength + arrowStrength;
-            const base = ((64 + str) * (64 + b.rangeAttack)) / rate;
-            return isStandardRangedBow(item) ? base + 1 : base;
+            return ((64 + str) * (64 + b.rangeAttack)) / rate;
         }
         if (!isMagicWeapon(item)) return -1e9;
         const elemental = ELEMENTAL_STAFF_RE.test(item.debugname) ? 5 : 0;
@@ -577,9 +577,18 @@ export function selectCombatLoadout(
     let chosenWeapon: Gear | null = null;
     let chosenShield: Gear | null = null;
 
-    const pair1hScore = oneHandedEntry ? oneHandedEntry.score + (topShieldEntry ? topShieldEntry.score : 0) : -Infinity;
-    const solo2hScore = twoHandedEntry ? twoHandedEntry.score : -Infinity;
-    if (pair1hScore >= solo2hScore && oneHandedEntry) {
+    const shieldOffenseBonus = (shield: Gear | null): number => {
+        if (!shield) return 0;
+        const b = shield.bonuses;
+        if (style === 'melee') return b.strength * 20 + Math.max(b.stabAttack, b.slashAttack, b.crushAttack) * 10;
+        if (style === 'ranged') return b.rangeAttack * 20 + b.rangeStrength * 15;
+        return b.magicAttack * 20;
+    };
+    // Compare weapon DPS separately from pure shield defence survival so a high-defence shield cannot make a
+    // weaker 1h weapon override a stronger 2h weapon unless shield is explicitly required.
+    const oneHandedDps = oneHandedEntry ? oneHandedEntry.score + shieldOffenseBonus(topShieldEntry?.item ?? null) : -Infinity;
+    const solo2hDps = twoHandedEntry ? twoHandedEntry.score : -Infinity;
+    if (oneHandedEntry && (options.requireShield || options.oneHanded || oneHandedDps >= solo2hDps)) {
         chosenWeapon = oneHandedEntry.item;
         chosenShield = topShieldEntry?.item ?? null;
     } else if (twoHandedEntry) {
@@ -865,11 +874,19 @@ export function selectGiantArrows(stock: readonly GearCount[], ranged: number, b
 export function selectedGiantRangedKit(
     stock: readonly GearCount[],
     ranged: number,
-    selected?: { bow: number; arrow: number },
+    selected?: { bow: number; arrow: number; thrown?: boolean },
 ) {
     if (!selected) {
         const bow = selectGiantBow(stock, ranged);
         return bow ? { bow, arrow: selectGiantArrows(stock, ranged, bow.level) } : undefined;
+    }
+    if (selected.thrown || selected.arrow === 0) {
+        const thrownGear = gearById(selected.bow);
+        const req = thrownGear?.requires.skills.ranged ?? thrownGear?.tier ?? 1;
+        if (!Number.isSafeInteger(ranged) || ranged < 1 || ranged > 99 || !thrownGear || !isThrownWeapon(thrownGear) || req > ranged || countPackItems(stock, selected.bow) < 1) {
+            throw Error('giant prerequisite: selected Ranged kit is not owned, usable and compatible');
+        }
+        return { bow: { id: thrownGear.id, level: req }, arrow: 0, thrown: true };
     }
     const tier = GIANT_BOWS.find(t => (t.ids as readonly number[]).includes(selected.bow));
     const arrow = GIANT_ARROWS.find(a => a.id === selected.arrow);
@@ -882,6 +899,20 @@ export function selectedGiantRangedKit(
     }
     return { bow: { id: selected.bow, level: tier.level }, arrow: selected.arrow };
 }
+
+export const THROWN_WEAPONS: readonly { id: number; req: number; name: string; attackRate: number; rangeAttack: number; rangeStrength: number }[] = lazyArray(() =>
+    gearCatalog()
+        .filter(g => isThrownWeapon(g) && /knife|dart|thrownaxe/.test(g.debugname))
+        .sort((a, b) => (b.requires.skills.ranged ?? b.tier ?? 1) - (a.requires.skills.ranged ?? a.tier ?? 1) || b.bonuses.rangeStrength - a.bonuses.rangeStrength || a.id - b.id)
+        .map(g => ({
+            id: g.id,
+            req: g.requires.skills.ranged ?? g.tier ?? 1,
+            name: g.name,
+            attackRate: g.attackRate ?? 3,
+            rangeAttack: g.bonuses.rangeAttack,
+            rangeStrength: g.bonuses.rangeStrength,
+        })),
+);
 
 export const BOWS: readonly { id: number; req: number; name: string }[] = lazyArray(() =>
     [...standardBowTiers()].reverse().flatMap(t =>
@@ -1082,14 +1113,19 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
                 stack: entry.slot === 'ammo' || (entry.slot === 'weapon' && loadout.thrown),
             }))
             .filter(t => !o.only || o.only.includes(t.slot));
+        let pinThrown = false;
         if (pin.weapon !== undefined) {
+            const pinGear = gearById(pin.weapon);
+            pinThrown = !!pinGear && isThrownWeapon(pinGear);
             const existing = rawTargets.find(t => t.slot === 'weapon');
-            if (existing) existing.id = pin.weapon;
-            else if (!o.only || o.only.includes('weapon')) {
-                rawTargets.push({ slot: 'weapon', wearpos: WEARPOS_BY_SLOT.weapon, id: pin.weapon, stack: false });
+            if (existing) {
+                existing.id = pin.weapon;
+                existing.stack = pinThrown;
+            } else if (!o.only || o.only.includes('weapon')) {
+                rawTargets.push({ slot: 'weapon', wearpos: WEARPOS_BY_SLOT.weapon, id: pin.weapon, stack: pinThrown });
             }
         }
-        if (pin.ammo !== undefined) {
+        if (pin.ammo !== undefined && !pinThrown) {
             const existing = rawTargets.find(t => t.slot === 'ammo');
             if (existing) existing.id = pin.ammo;
             else if (!o.only || o.only.includes('ammo')) {
