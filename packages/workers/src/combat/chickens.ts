@@ -2,6 +2,7 @@
 // (engine/entity/Npc.ts checkNotTooStrong). Train on Lumbridge chickens, then return the owned kit to its bank.
 import { isStopFilePresent } from '../stop';
 import { accountOf, finish, getWorld, openBot, randomEventsOf } from '../../../core/src/bot';
+import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -306,16 +307,64 @@ export async function trainChickens(
     if (!Number.isSafeInteger(rawTarget) || rawTarget < 0 || rawTarget > 12) throw Error('raw chicken target must be0..12');
     const state = () => s.sdk.getState();
     if (!state()?.player) await waitUntil(s, () => !!state()?.player, { timeoutTicks: 5 });
+    // Wait for Hitpoints skill sync so tick-0 unsynced skills (baseLevel=0) do not fast-fail chickenTrainingHealth.
+    if ((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) < 10) {
+        await waitUntil(s, () => (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) >= 10, { timeoutTicks: 15 });
+    }
     const pos = () => state()?.player;
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0;
     const combat = () => pos()?.combatLevel ?? 0;
     const awayFromHome = (p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
         !p || p.level !== 0 || Math.max(Math.abs(p.worldX - home.x), Math.abs(p.worldZ - home.z)) > 6;
+    const eatOnePlainFood = async (): Promise<boolean> => {
+        const food = s.sdk.getInventory().find(i => PLAIN_FOOD.includes(i.id));
+        if (!food) return false;
+        const before = hp();
+        if (typeof s.direct === 'function') {
+            const op = food.optionsWithIndex?.find(o => /^eat$/i.test(o.text))?.opIndex ?? 1;
+            const res = (await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: op, reason: 'chicken entry heal' })) as { success?: boolean } | undefined;
+            if (res?.success === false) return false;
+        } else if (typeof s.bot?.eatFood === 'function') {
+            const res = await s.bot.eatFood();
+            if (!res?.success) return false;
+        } else {
+            return false;
+        }
+        return waitUntil(s, () => hp() > before || !!options.stop?.() || isStopFilePresent(s.name), { timeoutTicks: 5 });
+    };
+    const healMinorDeficit = async (allowBank: boolean): Promise<void> => {
+        if (bank === 'ardougne' || entry !== 'standard') return;
+        const max = maxHp();
+        if (!Number.isSafeInteger(max) || max < 10 || hp() < 1 || hp() >= max) return;
+        for (let i = 0; i < 4 && hp() < max && !options.stop?.() && !isStopFilePresent(s.name); i++) {
+            if (!(await eatOnePlainFood())) break;
+        }
+        if (hp() < max && allowBank && typeof s.bot?.openBank === 'function') {
+            if ((await s.bot.openBank()).success) {
+                if (!state()?.bank?.isOpen) await waitUntil(s, () => !!state()?.bank?.isOpen, { timeoutTicks: 5 });
+                const foodRow = state()?.bank?.items?.find(i => PLAIN_FOOD.includes(i.id) && i.count > 0);
+                if (foodRow && s.sdk.getInventory().length < 28 && (await s.bot.withdrawItem(foodRow, 1)).success) {
+                    await waitUntil(s, () => s.sdk.getInventory().some(i => i.id === foodRow.id), { timeoutTicks: 5 });
+                    await s.bot.closeBank();
+                    await waitUntil(s, () => !state()?.bank?.isOpen, { timeoutTicks: 5 });
+                    await eatOnePlainFood();
+                } else {
+                    await s.bot.closeBank();
+                }
+            }
+        }
+        const missing = max - hp();
+        if (missing > 0 && missing <= 2 && allowBank && !options.stop?.() && !isStopFilePresent(s.name)) {
+            await waitUntil(s, () => hp() >= max || !!options.stop?.() || isStopFilePresent(s.name), { timeoutTicks: missing * 105 });
+        }
+    };
     // A start away from the profile bank (for example the Ardougne north trade hub) walks the world route to the bank
     // first. A stop during that walk ends the run as a stop, not as a refusal.
     if (pos() && awayFromHome(pos())) {
+        await healMinorDeficit(false);
         // The health rule is checked before the walk too: an account that the bank would refuse does not cross the map.
-        chickenTrainingHealth(bank, hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, entry);
+        chickenTrainingHealth(bank, hp(), maxHp(), entry);
         const travelStop = () => !!options.stop?.() || isStopFilePresent(s.name);
         const to = { x: home.x, z: home.z, level: 0 };
         let moved: { ok: boolean; detail?: string };
@@ -340,7 +389,8 @@ export async function trainChickens(
     if (awayFromHome(first)) {
         throw Error(`training requires ${bank} bank start`);
     }
-    chickenTrainingHealth(bank, hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, entry);
+    await healMinorDeficit(true);
+    chickenTrainingHealth(bank, hp(), maxHp(), entry);
     if (strengthTarget !== undefined) {
         const lvl = (name: string) => s.sdk.getSkill(name)?.baseLevel ?? 0;
         const projected = Math.floor(0.25 * (lvl('Defence') + lvl('Hitpoints') + Math.floor(lvl('Prayer') / 2)) + 0.325 * (lvl('Attack') + strengthTarget));

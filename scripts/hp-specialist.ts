@@ -351,8 +351,10 @@ async function main(): Promise<void> {
         await walkWaypoints(s, [{ x: CASTLE_WARS_BANK.x, z: CASTLE_WARS_BANK.z, tol: 1 }], 40, stop, 'castle wars bank 1');
         await openFreshBank(s, stop);
         await depositIds(s, [1512, 2435, 386, 2358, 1760, ...HP_ANTIPOISON_ACCEPT_IDS], stop);
-        await withdrawExactCount(s, 385, 3, stop, 'Shark');
-        await withdrawExactCount(s, 2434, 1, stop, 'Prayer potion(4)');
+        // Pre-stage Tree Gnome Village + Grand Tree supplies in Castle Wars Bank 1 to skip redundant bank stops.
+        await withdrawExactCount(s, 1511, 6, stop, 'Logs');
+        await withdrawExactCount(s, 385, 6, stop, 'Shark');
+        await withdrawExactCount(s, 2434, 4, stop, 'Prayer potion(4)');
         await closeBankClean(s, stop);
 
         await teleportTo45Falador(s, stop);
@@ -370,14 +372,23 @@ async function main(): Promise<void> {
         const invGloves = s.sdk.getInventory().find(i => i.id === 1059);
         if (invGloves) await s.direct({ type: 'dropItem', slot: invGloves.slot, reason: 'SDK' });
 
-        await rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, stop);
-        await walkWaypoints(s, [{ x: CASTLE_WARS_BANK.x, z: CASTLE_WARS_BANK.z, tol: 1 }], 40, stop, 'castle wars bank');
-        await openFreshBank(s, stop);
-        await depositIds(s, [1512, 2435, 386, 2358, 1760, ...HP_ANTIPOISON_ACCEPT_IDS, 2552, 2554, 2556, 2558, 2560, 2562, 2564, 2566, 2409, 2410, 2411, 2407, 1985, 139, 141, 143, 229, 385, 2434], stop);
-        await withdrawExactCount(s, 1511, 6, stop, 'Logs');
-        await withdrawExactCount(s, 2434, 2, stop, 'Prayer potion(4)');
-        await withdrawExactCount(s, 385, 2, stop, 'Shark');
-        await closeBankClean(s, stop);
+        const ppDoses = (inv: readonly { id: number; count: number }[]) =>
+            inv.reduce((n, i) => n + (i.id === 2434 ? 4 * i.count : i.id === 139 ? 3 * i.count : i.id === 141 ? 2 * i.count : i.id === 143 ? i.count : 0), 0);
+        const curInvAfterWitch = s.sdk.getInventory();
+        const needCwBank2 = countById(curInvAfterWitch, 1511) < 6
+            || countById(curInvAfterWitch, 385) < 2
+            || ppDoses(curInvAfterWitch) < 8
+            || 28 - curInvAfterWitch.length < 4;
+        if (needCwBank2) {
+            await rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, stop);
+            await walkWaypoints(s, [{ x: CASTLE_WARS_BANK.x, z: CASTLE_WARS_BANK.z, tol: 1 }], 40, stop, 'castle wars bank');
+            await openFreshBank(s, stop);
+            await depositIds(s, [1512, 2435, 386, 2358, 1760, ...HP_ANTIPOISON_ACCEPT_IDS, 2552, 2554, 2556, 2558, 2560, 2562, 2564, 2566, 2409, 2410, 2411, 2407, 1985, 139, 141, 143, 229, 385, 2434], stop);
+            await withdrawExactCount(s, 1511, 6, stop, 'Logs');
+            await withdrawExactCount(s, 2434, 4, stop, 'Prayer potion(4)');
+            await withdrawExactCount(s, 385, 5, stop, 'Shark');
+            await closeBankClean(s, stop);
+        }
         milestone('castle_wars_bank');
 
         await walkToBolren(s, stop);
@@ -391,16 +402,20 @@ async function main(): Promise<void> {
         }
         milestone('agility25', `agility=${skillInfo(s, 'Agility').baseLevel}`);
 
-        await travelAgilityCourseToGrandTree(s, stop);
-        await climbTreeLadder(s, 'up', 1, stop);
-        await walkWaypoints(s, [{ x: GRAND_TREE_BANK.x, z: GRAND_TREE_BANK.z, tol: 2 }], 40, stop, 'grand tree bank 1');
-        await openFreshBank(s, stop);
-        await depositIds(s, [139, 141, 143, 229, 587, 588, 589, 1511, 385, 2434], stop);
-        await withdrawExactCount(s, 2434, 3, stop, 'Prayer potion(4)');
-        await withdrawExactCount(s, 385, 3, stop, 'Shark');
-        await closeBankClean(s, stop);
-        await walkWaypoints(s, [{ x: 2466, z: 3495, tol: 1 }], 40, stop, 'grand tree bank to ladder 1');
-        await climbTreeLadder(s, 'down', 0, stop);
+        const curInvAfterAgility = s.sdk.getInventory();
+        const needGtBank1 = ppDoses(curInvAfterAgility) < 12 || countById(curInvAfterAgility, 385) < 3 || 28 - curInvAfterAgility.length < 6;
+        if (needGtBank1) {
+            await travelAgilityCourseToGrandTree(s, stop);
+            await climbTreeLadder(s, 'up', 1, stop);
+            await walkWaypoints(s, [{ x: GRAND_TREE_BANK.x, z: GRAND_TREE_BANK.z, tol: 2 }], 40, stop, 'grand tree bank 1');
+            await openFreshBank(s, stop);
+            await depositIds(s, [139, 141, 143, 229, 587, 588, 589, 1511, 385, 2434], stop);
+            await withdrawExactCount(s, 2434, 3, stop, 'Prayer potion(4)');
+            await withdrawExactCount(s, 385, 3, stop, 'Shark');
+            await closeBankClean(s, stop);
+            await walkWaypoints(s, [{ x: 2466, z: 3495, tol: 1 }], 40, stop, 'grand tree bank to ladder 1');
+            await climbTreeLadder(s, 'down', 0, stop);
+        }
 
         await runQuestGrandTree({ session: s, cap: Math.max(200, CAP - elapsed()), stop, food: [385, 379], burst: true, keepAlive: true });
         milestone('grand_tree', `magic=${skillInfo(s, 'Magic').baseLevel} hp=${skillInfo(s, 'Hitpoints').baseLevel}`);

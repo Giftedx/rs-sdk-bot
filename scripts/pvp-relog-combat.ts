@@ -187,6 +187,49 @@ function ownedIds(s: Session): Set<number> {
     return out;
 }
 
+const BOOST_POTIONS = {
+    superAttack: [2436, 145, 147, 149],
+    superStrength: [2440, 157, 159, 161],
+    superDefence: [2442, 163, 165, 167],
+    ranging: [2444, 169, 171, 173],
+    restore: [3024, 3026, 3028, 3030, 2430, 127, 129, 131],
+    dragonBattleaxe: 1377,
+} as const;
+
+async function drinkPvpBoostPotions(s: Session, skill: PvpCombatSkill, weaponId: number, stop: () => boolean): Promise<void> {
+    const drinkFirst = async (ids: readonly number[], skillName: string) => {
+        const stat = skillInfo(s, skillName);
+        if (stat.level > stat.baseLevel + 1) return false;
+        const item = s.sdk.getInventory().find(i => ids.includes(i.id));
+        if (!item) return false;
+        const before = stat.level;
+        await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s, () => skillInfo(s, skillName).level > before || stop(), { timeoutTicks: 4 });
+        return true;
+    };
+    if (skill === 'Ranged') {
+        await drinkFirst(BOOST_POTIONS.ranging, 'Ranged');
+        return;
+    }
+    const specEnergy = ((s.client as any)?.varps?.[300] ?? (s.client as any)?.cvar?.(300) ?? 1000) as number;
+    const dba = s.sdk.getInventory().find(i => i.id === BOOST_POTIONS.dragonBattleaxe);
+    if (dba && specEnergy >= 1000 && skillInfo(s, 'Strength').level <= skillInfo(s, 'Strength').baseLevel + 1) {
+        await s.bot.equipItem(dba);
+        await s.sdk.sendClickComponent(componentId('combat_battleaxe:specbar'));
+        await waitTicks(s, 1);
+        await drinkFirst(BOOST_POTIONS.restore, 'Attack');
+        const mainWep = s.sdk.getInventory().find(i => i.id === weaponId);
+        if (mainWep) await s.bot.equipItem(mainWep);
+    }
+    if (skill === 'Attack' || skill === 'Strength') {
+        await drinkFirst(BOOST_POTIONS.superAttack, 'Attack');
+        await drinkFirst(BOOST_POTIONS.superStrength, 'Strength');
+    } else if (skill === 'Defence') {
+        await drinkFirst(BOOST_POTIONS.superAttack, 'Attack');
+        await drinkFirst(BOOST_POTIONS.superDefence, 'Defence');
+    }
+}
+
 async function equipBestGear(s: Session, skill: PvpCombatSkill, stop: () => boolean): Promise<number> {
     const equipById = async (id: number) => {
         if (s.sdk.getEquipment().some(e => e.id === id)) return;
@@ -453,6 +496,7 @@ async function runAttackerMain(args: string[]): Promise<void> {
         }
         await setAutoRetaliate(initSess, false);
         currentWeaponId = await equipBestGear(initSess, skill, isStopped);
+        await drinkPvpBoostPotions(initSess, skill, currentWeaponId, isStopped);
         lastCheckedGearLevel = skillInfo(initSess, skill).baseLevel;
         canPray = skill !== 'Ranged' && (initSess.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= 34;
         const initEnd = initSess.tick();
@@ -465,8 +509,6 @@ async function runAttackerMain(args: string[]): Promise<void> {
         stopTanks = true;
         await finish([initSess, ...tankSessions], false, `setup failed: ${String(error)} totalTicks=${totalTicks}`);
     }
-
-    const styleCom = styleComponentFor(skill, currentWeaponId);
 
     while (!isStopped()) {
         let s: Session | undefined;
@@ -495,13 +537,15 @@ async function runAttackerMain(args: string[]): Promise<void> {
             );
             await waitUntil(s, st => !!(st?.inGame && st?.player), { timeoutTicks: 30, idleMs: LOCKSTEP_WAIT_IDLE_MS });
             led = startLedger(s as any, () => null, 300, { script: 'pvp-relog-combat' });
-            status = startStatus(
-                s as any,
-                creds.server,
-                led.counts,
-                () => led!.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
-                { tickStats: () => led!.snapshot() },
-            );
+            if (debug) {
+                status = startStatus(
+                    s as any,
+                    creds.server,
+                    led.counts,
+                    () => led!.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
+                    { tickStats: () => led!.snapshot() },
+                );
+            }
         } catch (err) {
             stopMonitors(true);
             if (s) await closeWithin([s], 3000);
@@ -542,7 +586,7 @@ async function runAttackerMain(args: string[]): Promise<void> {
             await finish(tankSessions, false, `zero XP after ${swings} swings skill=${skill} totalTicks=${totalTicks}`);
         }
 
-        // PlayerLoading clamps boosted stats on login; only Ranged bow/arrow/armour or Attack 2h tier upgrades need mid-run equip.
+        // Combine tier gear swaps and low-boost top-ups with the swing in the same login instead of burning a relog cycle.
         const needTierUpgrade = curStat.baseLevel !== lastCheckedGearLevel && (
             (skill === 'Ranged' && [5, 20, 30, 40, 50, 60, 70].some(lvl => curStat.baseLevel >= lvl && lastCheckedGearLevel < lvl))
             || (skill === 'Attack' && [5, 10, 20, 30, 40].some(lvl => curStat.baseLevel >= lvl && lastCheckedGearLevel < lvl))
@@ -550,13 +594,11 @@ async function runAttackerMain(args: string[]): Promise<void> {
         if (needTierUpgrade) {
             currentWeaponId = await equipBestGear(s, skill, isStopped);
             lastCheckedGearLevel = curStat.baseLevel;
-            const maintEnd = s.tick();
-            stopMonitors(true);
-            await logoutSession(s);
-            await closeWithin([s], 5000);
-            totalTicks += Math.max(0, maintEnd - tick0) + 1;
-            continue;
         }
+        if (curStat.level <= curStat.baseLevel) {
+            await drinkPvpBoostPotions(s, skill, currentWeaponId, isStopped);
+        }
+        const styleCom = styleComponentFor(skill, currentWeaponId);
 
         let target = rankTanksForSwing(
             s.sdk.getState()?.nearbyPlayers ?? [],

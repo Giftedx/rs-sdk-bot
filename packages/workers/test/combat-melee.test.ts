@@ -31,6 +31,7 @@ import {
     combatKit,
     combatTargetFinished,
     cowCredit,
+    selectCombatLootCandidate,
     cowFoodBites,
     cowFoodHeal,
     cowFoodPick,
@@ -164,6 +165,47 @@ test('a start away from the chicken bank walks the world route to it, and a stop
     expect(failed.err).toContain('training travel to the draynor bank failed: test route end');
     const stopped=await run(true);
     expect(stopped.err).toContain('training stopped during the walk to the draynor bank');
+});
+
+test('OPT-019: trainChickens waits for delayed Hitpoints sync and eats carried plain food for minor deficit before health gate', async () => {
+    let tick = 0, hpLevel = 0, hpBase = 0, eaten = 0;
+    const listeners = new Set<() => void>();
+    const inv: any[] = [{ id: 315, name: 'Shrimps', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    const timer = setInterval(() => {
+        tick++;
+        if (tick === 2) { hpBase = 10; hpLevel = 8; }
+        for (const f of [...listeners]) f();
+    }, 1);
+    const session: any = {
+        name: 'chicken-sync',
+        tick: () => tick,
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        ended: new Promise(() => {}),
+        sdk: {
+            getState: () => ({ player: { worldX: 3092, worldZ: 3243, level: 0, combatLevel: 3 }, nearbyNpcs: [], bank: { items: [] } }),
+            getSkill: (name: string) => (name === 'Hitpoints' ? { level: hpLevel, baseLevel: hpBase } : { level: 1, baseLevel: 1 }),
+            getSkillXp: () => 0,
+            getInventory: () => inv,
+            getEquipment: () => [],
+        },
+        bot: {
+            eatFood: async (item: any) => {
+                eaten++;
+                inv.splice(inv.indexOf(item), 1);
+                hpLevel = 10;
+                return { success: true };
+            },
+            openBank: async () => ({ success: false }),
+        },
+    };
+    try {
+        // Expect it to heal 8->10 via carried Shrimps instead of throwing 'training requires full HP', then fail cleanly at missing bank/kit.
+        const err = await trainChickens(session, 200, 'draynor', 13, { travel: async () => ({ ok: true }) }).then(() => '', e => String(e));
+        expect(eaten).toBe(1);
+        expect(err).not.toContain('requires full HP');
+    } finally {
+        clearInterval(timer);
+    }
 });
 
 test('Ardougne is a local bank-to-farm profile and requires a bounded Strength goal',()=>{
@@ -1840,5 +1882,19 @@ test('runGiants equips quest-gated melee armour on startup and weapon upgrades o
         expect(equipment.map(i=>i.id).sort((a,b)=>a-b)).toEqual([1079,1127,1201,1305,3751]);
         expect(equipment.some(i=>i.id===1052)).toBe(false);
     }finally{clearInterval(timer);}
+});
+
+test('OPT-019/020: genericCombatNpc prioritizes owned then wounded unclaimed, combatTargetFinished breaks on hp:0, and selectCombatLootCandidate picks global/RDT', () => {
+    const fullFree = { id: 117, distance: 2, reachable: true, inCombat: false, targetIndex: -1, hp: 35, maxHp: 35 };
+    const woundedUnclaimed = { id: 117, distance: 5, reachable: true, inCombat: true, targetIndex: -1, hp: 10, maxHp: 35 };
+    const taken = { id: 117, distance: 1, reachable: true, inCombat: true, targetIndex: 32768 + 8, hp: 5, maxHp: 35 };
+    expect(genericCombatNpc('giant', [fullFree, taken, woundedUnclaimed], 4)).toBe(woundedUnclaimed);
+    expect(combatTargetFinished({ player: { combat: { inCombat: true } }, nearbyNpcs: [{ index: 7, hp: 0, inCombat: true, targetIndex: 32768 + 4 }] }, 7, 4, 0)).toEqual({ done: true, dead: true });
+
+    const rdtLoot = { id: 2366, name: 'Shield left half', count: 1, x: 2908, z: 9803, distance: 4, reachable: true };
+    const coinDrop = { id: 995, name: 'Coins', count: 12, x: 2909, z: 9803, distance: 2, reachable: true };
+    const pick = selectCombatLootCandidate([coinDrop, rdtLoot], /^big bones$/i, new Map(), 10, false, { inventory: [], includeGlobalLoot: true });
+    expect(pick?.id).toBe(2366);
+    expect(selectCombatLootCandidate([rdtLoot], /$^/, new Map(), 10, false, { inventory: [] })).toBeUndefined();
 });
 });

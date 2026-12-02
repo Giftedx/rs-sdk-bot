@@ -487,10 +487,7 @@ async function teleportVarrockTo45(s: Session, stop: StopFn): Promise<void> {
         if (countById(s.sdk.getInventory(), 563) < 2) throw Error('low Law runes during Varrock teleport');
         const xp0 = skillInfo(s, 'Magic').experience;
         await s.direct({ type: 'clickComponent', componentId: SPELLS.varrockTeleport, reason: 'SDK' });
-        const gained = await waitUntil(s, () => skillInfo(s, 'Magic').experience > xp0 || stop(), { timeoutTicks: 5 });
-        if (gained && skillInfo(s, 'Magic').experience > xp0 && !stop()) {
-            await waitTicks(s, 3);
-        }
+        await waitUntil(s, () => skillInfo(s, 'Magic').experience > xp0 || stop(), { timeoutTicks: 5 });
     }
     await teleportTo(s, SPELLS.varrockTeleport, p => p.worldX >= 3195 && p.worldX <= 3230 && p.worldZ >= 3410 && p.worldZ <= 3440, stop, 'Varrock teleport');
 }
@@ -728,6 +725,8 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
         protectIndex: PROTECT_MELEE_INDEX,
         style: 'melee',
         mode: '4t',
+        includeDefence: true,
+        holdExternalGuard: true,
         allowWhenGuardDisabled: true,
     });
     const draynorCooldown = { lastPotTick: -10, lastBuryTick: -10 };

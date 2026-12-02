@@ -1358,13 +1358,15 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // tick with 3 or more ticks to our next attack it costs no attack, where a shark costs 3 ticks each time. Off by
         // default: the 2 ticks with no input also stop the prayer switch, and the karambwan build lost to the shark
         // build (6 kills, 10 deaths in 16 spars).
+        let ateFreeFood = false;
         const freeFood = o.freeFood === true ? slotOf([ITEMS.karambwan]) : undefined;
         if (freeFood && hasAttacked && now >= karambwanReady && nextAttack - now >= 3 && me.hp <= me.maxHp - 18) {
-            use(freeFood, /^Eat$/i);
-            karambwanReady = now + 3;
-            delayedUntil = Math.max(delayedUntil, now + 3);
-            result.eaten++;
-            continue;
+            if (use(freeFood, /^Eat$/i)) {
+                karambwanReady = now + 3;
+                delayedUntil = Math.max(delayedUntil, now + 3);
+                result.eaten++;
+                ateFreeFood = true;
+            }
         }
         // Food before anything, any food best first; eating adds 3 ticks to %action_delay on the server (consume.rs2:130).
         // An account with few Hitpoints is under every threshold at full health, so full health never eats.
@@ -1384,7 +1386,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             && inv.length >= 28 && typeof sdk.sendUseEquipmentItem === 'function';
         const hasKarambwan = slotOf([ITEMS.karambwan]) !== undefined;
         const effEatAt = !hasKarambwan && o.noComboEatAt !== undefined ? Math.max(eatAt, o.noComboEatAt) : eatAt;
-        if ((!castShield || gloryRoom) && (gloryRoom || me.hp < me.maxHp && me.hp <= Math.max(effEatAt, oppMax + 8)) && now >= foodReady) {
+        if (!ateFreeFood && (!castShield || gloryRoom) && (gloryRoom || me.hp < me.maxHp && me.hp <= Math.max(effEatAt, oppMax + 8)) && now >= foodReady) {
             const food = bestFood(inv);
             if (food && use(food, /^Eat$/i)) {
                 foodReady = now + 3;
@@ -1434,7 +1436,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const splat = poisonSplat(s.client);
         if (splat > splatUsed) { poisoned = true; poisonSeenAt = now; splatUsed = splat; } else if (poisoned && now - poisonSeenAt > POISON_HOLD) poisoned = false;
         noteFightPoison(s.client, poisoned, poisonSeenAt, splatUsed);
-        if (!castShield && now >= potionReady && now >= delayedUntil && (prayers.prayerPoints <= 5 || (!escaping && (now + 3 <= nextAttack || (cureNow && poisoned && !!slotOf(ITEMS.antipoison)))) || (escaping && prayers.prayerPoints <= restoreAt))) {
+        if (!ateFreeFood && !castShield && now >= potionReady && now >= delayedUntil && (prayers.prayerPoints <= 5 || (!escaping && (now + 3 <= nextAttack || (cureNow && poisoned && !!slotOf(ITEMS.antipoison)))) || (escaping && prayers.prayerPoints <= restoreAt))) {
             let potion = prayers.prayerPoints <= restoreAt ? slotOf([...ITEMS.prayerPotion, ...ITEMS.superRestore]) : undefined;
             if (!potion && !escaping && poisoned) {
                 potion = slotOf(ITEMS.antipoison);
@@ -1816,8 +1818,10 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             const skipStandOffMelee = !!o.standOff && !heldMelee && upcomingTurn?.style === 'melee';
             // The tick holds five packets. A due flick uses them first. Prayer set-up keeps one packet for a due
             // stand-off step and one for the one-time style setting; the prayers it leaves go out on the next tick.
-            const stepDue = !!kiteStep && !walkingToMelee && !skipStandOffMelee && now > lastAttackAt && now >= selfFrozenUntil && now - stepAt >= 2;
-            const styleDue = !walkingToMelee && !rapidSet && !!state.combatStyle && state.combatStyle.styles.length > 1 && state.combatStyle.currentStyle !== 1;
+            const stepDue = !ateFreeFood && !!kiteStep && !walkingToMelee && !skipStandOffMelee && now > lastAttackAt && now >= selfFrozenUntil && now - stepAt >= 2;
+            const wantCooldownStyle = upcomingTurn?.style === 'melee' && o.meleeStyle !== undefined && now === nextAttack - 1 ? o.meleeStyle : 1;
+            const styleDue = !ateFreeFood && !walkingToMelee && !!state.combatStyle && state.combatStyle.styles.length > 1
+                && (wantCooldownStyle !== 1 ? state.combatStyle.currentStyle !== wantCooldownStyle : (!rapidSet && state.combatStyle.currentStyle !== 1));
             if (prayers.prayerPoints > 0) {
                 const plan = planPrayerTick({
                     setupBudget: Math.max(0, budget - Number(stepDue) - Number(styleDue)),
@@ -1840,22 +1844,38 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     result.flicks = (result.flicks ?? 0) + 1;
                 }
             }
+            if (ateFreeFood) continue;
             if (stepDue && budget > 0 && walk(kiteStep!.x, kiteStep!.z)) { budget--; stepAt = now; }
             if (styleDue && budget > 0) {
-                void sdk.sendSetCombatStyle?.(1);
-                rapidSet = true;
+                void sdk.sendSetCombatStyle?.(wantCooldownStyle);
+                if (wantCooldownStyle === 1) rapidSet = true;
                 budget--;
             }
-            // The tick before a bow special of the burst: armour off when stripBurstArmour holds, as far as packets and free pack slots allow.
-            if (specPlan.stripBurstArmour && now === nextAttack - 1 && typeof sdk.sendUseEquipmentItem === 'function' && budget > 1) {
-                const free = 28 - inv.length - 1;
-                for (const eq of negativeCastArmour(state.equipment, 'magic', new Set(), names).filter(e => !(torsoLocked && DRAGON_SLAYER_BODY.test(names.get(e.id) ?? ''))).slice(0, Math.max(0, Math.min(budget - 1, free)))) {
+            const castingFreeze = now <= freezeCastAt + 3 && !(now < frozenUntil && now >= freezeCastAt + 2);
+            // Drop empty vials on cooldown before the next swing/swap so 2H switches and armour strips keep pack slots free.
+            const emptyVial = now === nextAttack - 1 && !walkingToMelee && !castingFreeze && budget > 1 ? slotOf([229]) : undefined;
+            if (emptyVial && typeof sdk.sendDropItem === 'function') {
+                void sdk.sendDropItem(emptyVial.slot);
+                budget--;
+            }
+            const preStripArmourRule = freezeWindowDue ? (o.freezeArmour ?? 'torso') : (o.castArmour ?? 'torso');
+            const preStripSafe = !o.safeStrip || (o.comboFood === true && slotOf([ITEMS.karambwan]) !== undefined && sources <= 1 && me.hp >= Math.round(me.maxHp * 0.72));
+            const wantMagicPreStrip = !specPlan.stripBurstArmour
+                && now === nextAttack - 1
+                && !walkingToMelee
+                && !castingFreeze
+                && (freezeWindowDue || upcomingTurn?.style === 'magic' || (upcomingTurn?.style === 'ranged' && o.castArmour === 'strip'))
+                && ((freezeWindowDue && fled && o.freezeStrip !== false) || (preStripArmourRule === 'strip' && preStripSafe && me.hp > oppMax + 12));
+            // The tick before a bow special or cast: strip negative armour early when safe so attack tick keeps full budget.
+            if ((specPlan.stripBurstArmour || wantMagicPreStrip) && now === nextAttack - 1 && typeof sdk.sendUseEquipmentItem === 'function' && budget > 1) {
+                const styleToStrip: Style = specPlan.stripBurstArmour || freezeWindowDue || upcomingTurn?.style === 'magic' ? 'magic' : 'ranged';
+                const free = 28 - inv.length + (emptyVial ? 1 : 0) - (specPlan.stripBurstArmour ? 1 : 0);
+                for (const eq of negativeCastArmour(state.equipment, styleToStrip, new Set(), names).filter(e => !(torsoLocked && DRAGON_SLAYER_BODY.test(names.get(e.id) ?? ''))).slice(0, Math.max(0, Math.min(budget - 1, free)))) {
                     tankIds.add(eq.id); void sdk.sendUseEquipmentItem(eq.slot, 1); budget--;
-                    log(`PK burst takes off ${names.get(eq.id)}`);
+                    log(`PK pre-strip takes off ${names.get(eq.id)}`);
                 }
             }
             // 1-tick fakie switch: hold a decoy weapon style during cooldown (accounting for upcoming melee/ranged specs), then swap back on the attack tick.
-            const castingFreeze = now <= freezeCastAt + 3 && !(now < frozenUntil && now >= freezeCastAt + 2);
             const drankThisTick = potionReady === now + 3;
             const fakieRealStyle = specPlan.triggerNoVolley ? specPlan.specStyle : freezeWindowDue ? 'magic' : upcomingTurn?.style;
             if (o.fakieSwitch && fakieRealStyle && hasAttacked && !drankThisTick && now > lastAttackAt && now < nextAttack - 1 && !walkingToMelee && !castingFreeze && lastFakieAt < lastAttackAt && budget >= 1) {
@@ -1952,6 +1972,10 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const volleying = (!!vs?.fired && !vs.done.has(myKey)) || freezeHeld || burstStun || specPlan.smite;
         if (spec && (specPlan.triggerNoVolley || (volleying && specPlan.volleyJoinEligible))) {
             let budget = 5 - sentEvents - attackPackets - (energy.on ? 0 : 1);
+            const switchingOverhead = overhead !== null && !prayerOn(overhead) && believed.some(p => isOverheadPrayer(p) && p !== overhead);
+            if (switchingOverhead && prayers.prayerPoints > 0 && budget > 0) {
+                if (togglePrayer(overhead!)) budget--;
+            }
             const toWield: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }[] = [];
             const specWieldIds = spec.kit.some(id => isDragonSpearName(names.get(id) ?? '')) ? spec.kit : [...spec.kit, ...(specStyle === 'melee' ? tankIds : [])];
             for (const id of specWieldIds) {
@@ -1960,15 +1984,19 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 if (item && toWield.length < budget) toWield.push(item);
             }
             budget -= toWield.length;
-            if (o.meleeStyle !== undefined && specStyle === 'melee' && state.combatStyle && state.combatStyle.currentStyle !== o.meleeStyle && budget > 0) { void sdk.sendSetCombatStyle?.(o.meleeStyle); budget--; }
             if (prayers.prayerPoints > 0 && budget > 0) {
                 const { want: wantPray } = combatPrayers(prayerBase, overhead, specStyle === 'melee', o.defencePrayer !== false && !stripBurstArmour, protectItemNow());
-                const orderedPray = [...wantPray].sort((a, b) => Number(b === overhead || isOverheadPrayer(b)) - Number(a === overhead || isOverheadPrayer(a)));
+                const isCritical = (p: number) => p === overhead || isOverheadPrayer(p) || p === 8;
+                const orderedPray = [
+                    ...wantPray.filter(isCritical).sort((a, b) => Number(b === overhead || isOverheadPrayer(b)) - Number(a === overhead || isOverheadPrayer(a))),
+                    ...wantPray.filter(p => !isCritical(p)),
+                ];
                 const hadPrayer = believed.length > 0;
                 let turnedOn = 0;
                 for (const p of orderedPray) if (!prayerOn(p) && budget > 0) { togglePrayer(p); budget--; turnedOn++; }
                 if (!hadPrayer && turnedOn > 0 && prayerDrainAt < 0) prayerDrainAt = now;
             }
+            if (o.meleeStyle !== undefined && specStyle === 'melee' && state.combatStyle && state.combatStyle.currentStyle !== o.meleeStyle && budget > 0) { void sdk.sendSetCombatStyle?.(o.meleeStyle); budget--; }
             for (const item of toWield) use(item, /^(Wield|Wear)$/i);
             // The reasons that let this special go (specReasons): which path fired it, so that a special at full health names the rule that allowed it.
             log(`PK special ${specStyle} energy ${energy.energy} on ${energy.on} target ${seen?.health}/${seen?.totalHealth} by ${specReasons({ fled: fled && o.fledSpec !== false, bursting, volleying, chainStun, smite: specPlan.smite, low: lowHealth(seen, spec.below) })}`);
@@ -2006,19 +2034,37 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const kitIds = new Set(turnIds);
         const switching2H = (turn.style === 'ranged' || (turn.style === 'melee' && meleeIds.some(id => isDragonSpearName(names.get(id) ?? '') || /(2h_sword|halberd)/.test(names.get(id) ?? ''))))
             && state.equipment.some(e => e.slot === 3) && state.equipment.some(e => e.slot === 5);
-        // If switching to a 2H bow with a full 28-item pack and a shield worn, eat a food first so ~try_equip has room for the shield.
-        if (switching2H && inv.length >= 28 && now >= foodReady) {
-            const food = bestFood(inv);
-            if (food) {
-                use(food, /^Eat$/i);
-                foodReady = now + 3;
-                nextAttack = (hasAttacked ? nextAttack : now) + 3;
-                hasAttacked = true;
-                result.eaten++;
-                continue;
+        let droppedVial2H = false;
+        // If switching to a 2H bow with a full 28-item pack and a shield worn, drop an empty vial first rather than wasting 3t eating food.
+        if (switching2H && inv.length >= 28) {
+            const emptyVial = slotOf([229]);
+            if (emptyVial && typeof sdk.sendDropItem === 'function') {
+                void sdk.sendDropItem(emptyVial.slot);
+                sentEvents++;
+                droppedVial2H = true;
+            } else if (now >= foodReady) {
+                const food = bestFood(inv);
+                if (food) {
+                    use(food, /^Eat$/i);
+                    foodReady = now + 3;
+                    nextAttack = (hasAttacked ? nextAttack : now) + 3;
+                    hasAttacked = true;
+                    result.eaten++;
+                    continue;
+                }
             }
         }
         let budget = 5 - sentEvents - attackPackets;
+        const { want: wantPray, off: offPray } = prayers.prayerPoints > 0
+            ? combatPrayers(prayerBase, overhead, turn.style === 'melee', o.defencePrayer !== false, protectItemNow())
+            : { want: [] as number[], off: [] as number[] };
+        const isCriticalPray = (p: number) => p === overhead || isOverheadPrayer(p) || p === 8;
+        const criticalPray = wantPray.filter(isCriticalPray).sort((a, b) => Number(b === overhead || isOverheadPrayer(b)) - Number(a === overhead || isOverheadPrayer(a)));
+        const otherPray = wantPray.filter(p => !isCriticalPray(p));
+        const switchingOverhead = overhead !== null && !prayerOn(overhead) && believed.some(p => isOverheadPrayer(p) && p !== overhead);
+        if (switchingOverhead && prayers.prayerPoints > 0 && budget > 0) {
+            if (togglePrayer(overhead!)) budget--;
+        }
         const toWield: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }[] = [];
         const keepWeapon = castFreeze && hasFreezeRunes && o.freezeWithStaff !== true;
         // freezeWear: explicit debugnames worn for a freeze cast plus any carried zero-cost/BiS magic attack switches
@@ -2029,12 +2075,20 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const freezeWear = castFreeze
             ? (o.freezeWear ? inv.filter(i => o.freezeWear!.includes(names.get(i.id) ?? '')).map(i => i.id) : autoMagicFreezeIds)
             : [];
-        for (const id of [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])])]) {
+        // Prioritize primary weapon and freeze switches ahead of tank pieces, then allocate overhead/Protect Item before style/strip.
+        const orderedWieldIds = [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])])];
+        for (const id of orderedWieldIds) {
             if (state.equipment.some(e => e.id === id)) continue;
             const item = slotOf([id]);
-            if (item && toWield.length < budget) toWield.push(item);
+            if (item && !toWield.includes(item) && toWield.length < budget) toWield.push(item);
         }
         budget -= toWield.length;
+        if (prayers.prayerPoints > 0 && budget > 0) {
+            const hadPrayer = believed.length > 0;
+            let turnedOn = 0;
+            for (const p of criticalPray) if (!prayerOn(p) && budget > 0) { togglePrayer(p); budget--; turnedOn++; }
+            if (!hadPrayer && turnedOn > 0 && prayerDrainAt < 0) prayerDrainAt = now;
+        }
         // meleeStyle: the combat style of a melee turn (dagger 0 Stab accurate +3 Attack, 1 Lunge aggressive +3
         // Strength); a bow turn goes back to 1 (rapid). One index serves every weapon, so each change costs a packet.
         if (o.meleeStyle !== undefined && state.combatStyle && state.combatStyle.styles.length > 1 && budget > 0) {
@@ -2048,7 +2102,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (dfs && castFreeze && (fled || dfs.always === true) && 28 - inv.length < dfs.free && foods.length > dfs.minFood && me.hp >= me.maxHp * dfs.hpAbove && budget > 1 && typeof sdk.sendDropItem === 'function') {
             void sdk.sendDropItem(foods[foods.length - 1]!.slot); budget--; log(`PK drops a food for the strip, ${foods.length - 1} left`);
         }
-        const freeSlots = 28 - inv.length - (switching2H ? 1 : 0);
+        const freeSlots = 28 - inv.length + (droppedVial2H ? 1 : 0) - (switching2H ? 1 : 0);
         const armourStrip = (castFreeze ? (o.freezeArmour ?? 'torso') : (o.castArmour ?? 'torso')) === 'strip';
         // A freeze on a target that has fled decides the chase, and the runner does not hit back: every piece that
         // cuts the magic attack roll comes off for it (platelegs -21, kiteshield -8, full helm -6), as far as the
@@ -2065,11 +2119,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             : [];
         budget -= toRemove.length;
         if (prayers.prayerPoints > 0 && budget > 0) {
-            const { want: wantPray, off: offPray } = combatPrayers(prayerBase, overhead, turn.style === 'melee', o.defencePrayer !== false, protectItemNow());
-            const orderedPray = [...wantPray].sort((a, b) => Number(b === overhead || isOverheadPrayer(b)) - Number(a === overhead || isOverheadPrayer(a)));
             const hadPrayer = believed.length > 0;
             let turnedOn = 0;
-            for (const p of orderedPray) if (!prayerOn(p) && budget > 0) { togglePrayer(p); budget--; turnedOn++; }
+            for (const p of otherPray) if (!prayerOn(p) && budget > 0) { togglePrayer(p); budget--; turnedOn++; }
             if (o.offensiveFlick) for (const p of offPray) if (prayerOn(p) && budget > 0) { togglePrayer(p); budget--; }
             if (!hadPrayer && turnedOn > 0 && prayerDrainAt < 0) prayerDrainAt = now;
         }

@@ -741,7 +741,7 @@ test('the inputs of a flick and the script input after them leave in one network
         // Two prayer inputs and the attack: one write of three inputs.
         expect(writes).toEqual([3]);
         writes.length = 0;
-        advance(3);
+        advance(4);
         await new Promise(done => setImmediate(done));
         expect(writes.length).toBe(1);
         expect(writes[0]).toBe(3);
@@ -821,7 +821,8 @@ test('a click on a door is never sent again', () => {
 test('a change of the prayer set is a flick: no late flick after it', () => {
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];
-    startPrayerGuard(s, { offence: true });
+    // Pin 3t here so the 5+9 tick loop cadence does not align walkTo onto a 5-input flick-first-tick.
+    startPrayerGuard(s, { offence: true, every: 3 });
     // The attack starts and stops again and again: the attack prayers come on and go off each time.
     for (let i = 0; i < 40; i++) {
         w.npcs = [cow(32768 + 7)];
@@ -891,7 +892,8 @@ test('another NPC attacks during the script fight: the guard sends the attack on
     const { w, s, client, advance } = world({ level: 45 });
     const other = { ...cow(32768 + 7), index: 9 };
     w.npcs = [cow(-1), other];
-    startPrayerGuard(s, { offence: true });
+    // Pin 3t here so the 5+9 tick loop cadence does not align walkTo onto a 5-input flick-first-tick.
+    startPrayerGuard(s, { offence: true, every: 3 });
     advance(2);
     client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
     advance(3);
@@ -1001,4 +1003,49 @@ test('the result names the source of each hit and the protection prayer that was
     w.events.push({ type: 'damage_taken', targetType: 'player', damage: 4, tick: 3 });
     advance(2);
     expect(guard.stats().takenFrom).toEqual({ 'Cow/none': 4 });
+});
+
+test('default 4t flick cycle waits 4 ticks and auto-retaliate recovers lastEngagedNpcIndex when targetIndex drops to -1', () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    const sent: any[] = [];
+    const origExec = client.executeBotAction;
+    client.executeBotAction = (a: any) => {
+        sent.push(a);
+        return origExec.call(client, a);
+    };
+    const guard = startPrayerGuard(s, { protect: false });
+    advance(3);
+    expect(guard.stats().flicks).toBe(0);
+    advance(1);
+    expect(guard.stats().flicks).toBe(1);
+
+    // Engage via script, walk/clear pending state, then simulate a prayer toggle clearing targetIndex to -1 while inCombat remains true.
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(1);
+    sent.length = 0;
+    const origGetState = s.sdk.getState;
+    s.sdk.getState = () => {
+        const st = origGetState();
+        return {
+            ...st,
+            player: { ...st.player, combat: { inCombat: true, targetType: 'npc', targetIndex: -1 } },
+        };
+    };
+    // Simulate auto-retaliate path after pending cleared (e.g. a flick/interaction clear >3t after walk).
+    client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
+    advance(5);
+    // Re-set lastEngagedNpcIndex via state seeing targetIndex 3, then dropping to -1 while inCombat stays true.
+    s.sdk.getState = () => {
+        const st = origGetState();
+        return { ...st, player: { ...st.player, combat: { inCombat: true, targetType: 'npc', targetIndex: 3 } } };
+    };
+    advance(1);
+    sent.length = 0;
+    s.sdk.getState = () => {
+        const st = origGetState();
+        return { ...st, player: { ...st.player, combat: { inCombat: true, targetType: 'npc', targetIndex: -1 } } };
+    };
+    advance(4);
+    expect(sent.some(a => a.type === 'interactNpc' && a.npcIndex === 3)).toBe(true);
 });

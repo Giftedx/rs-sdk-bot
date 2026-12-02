@@ -47,6 +47,8 @@ import {
     withdrawFireOwned,
     type TargetNpc,
 } from '../src/combat';
+import { shouldCoDispatchReload } from '../src/combat/cannon';
+import { rangedKit } from '../src/combat/ranged';
 import { FIGHTER_PROFILES, resolveFighterStep } from '../../../scripts/aio-fighter';
 import * as owner from '../../../packages/core/src/bot';
 import { type Session } from '../../../packages/core/src/inprocess';
@@ -527,4 +529,22 @@ test('a shortbow with only steel arrows at Ranged 5 buys bronze arrows instead o
  const d=chooseRangedDecision(account,10);
  expect(d.state).toBe('acquire');expect(d.selected).toBe('ranged/lowe-buy-bronze');expect(d.path[0]?.method).toBe('ranged/lowe-buy-bronze');
  expect(chooseRangedDecision({...account,equipment:null},10).selected).toBeNull();
+});
+
+test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and rangedKit evaluates 2t thrown knives', () => {
+    expect(shouldCoDispatchReload({ now: 123, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 120, cooldownRemaining: 1 })).toBe(false);
+    expect(shouldCoDispatchReload({ now: 124, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 124, cooldownRemaining: 0 })).toBe(false);
+    expect(shouldCoDispatchReload({ now: 124, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 123, cooldownRemaining: 2 })).toBe(true);
+    expect(shouldCoDispatchReload({ now: 126, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 126, cooldownRemaining: 0 })).toBe(true);
+
+    // Level 40: Rune knives (868, 2t rapid) beat Yew shortbow + Steel arrows.
+    const kit = rangedKit({
+        account: 'r',
+        at: 0,
+        skills: { Ranged: { level: 40, xp: 0 }, Hitpoints: { level: 40, xp: 0 } },
+        inventory: { at: 0, value: {} },
+        equipment: { at: 0, value: {} },
+        bank: { at: 0, value: { 868: 500, 857: 1, 886: 500 }, generation: 1 },
+    } as any);
+    expect(kit).toMatchObject({ bow: 868, arrow: 0, thrown: true, interval: 2 });
 });

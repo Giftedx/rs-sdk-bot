@@ -5,9 +5,12 @@ import {
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
-import { randomEventsOf } from '../../../core/src/bot';
+import { rechargePrayerNearest } from '../../../core/src/altar';
+import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
+import { sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
     COOKED_KARAMBWAN_ID,
     comboEat,
@@ -441,10 +444,11 @@ export function hasOpenBotPrayerGuard(s: unknown): boolean {
 
 const MELEE_STRENGTH_PRAYERS = [10, 4, 1] as const;
 const MELEE_ATTACK_PRAYERS = [11, 5, 2] as const;
+const DEFENCE_PRAYERS = [9, 3, 0] as const;
 
 export function selectEligiblePvmPrayers(
     prayers: { prayerPoints?: number; prayerLevel?: number } | undefined,
-    opts: { protectIndex?: number; style?: 'melee' | 'ranged' | 'magic'; maxPrayers?: number } = {},
+    opts: { protectIndex?: number; style?: 'melee' | 'ranged' | 'magic'; maxPrayers?: number; includeDefence?: boolean } = {},
 ): number[] {
     if (!prayers || (prayers.prayerPoints ?? 0) <= 0) return [];
     const level = prayers.prayerLevel ?? 1;
@@ -457,6 +461,13 @@ export function selectEligiblePvmPrayers(
         const atk = MELEE_ATTACK_PRAYERS.find(i => level >= PRAYER_LEVELS[i]!);
         if (str !== undefined) out.push(str);
         if (atk !== undefined) out.push(atk);
+        if (opts.includeDefence) {
+            const def = DEFENCE_PRAYERS.find(i => level >= PRAYER_LEVELS[i]!);
+            if (def !== undefined) out.push(def);
+        }
+    } else if (opts.includeDefence === true || (opts.includeDefence !== false && opts.protectIndex === undefined)) {
+        const def = DEFENCE_PRAYERS.find(i => level >= PRAYER_LEVELS[i]!);
+        if (def !== undefined) out.push(def);
     }
     const limit = opts.maxPrayers ?? 2;
     return out.slice(0, limit);
@@ -471,7 +482,8 @@ export interface PvmPrayerFlicker {
 
 /**
  * Zero-drain 1-tick / 4-tick PvM prayer flicker that respects the 5 USER_EVENT/tick cap,
- * turns prayers off outside combat, and never conflicts with `openBot`'s prayer guard or `withCombatPrayer`.
+ * turns prayers off outside combat, supports Defence & swing-synced melee offensive flicking,
+ * and can hold `openBot`'s external prayer guard cleanly via `holdSessionPrayer`.
  */
 export function createPvmPrayerFlicker(
     s: CombatSession,
@@ -480,6 +492,10 @@ export function createPvmPrayerFlicker(
         style?: 'melee' | 'ranged' | 'magic';
         mode?: '1t' | '4t';
         allowWhenGuardDisabled?: boolean;
+        holdExternalGuard?: boolean;
+        includeDefence?: boolean;
+        maxPrayers?: number;
+        tracker?: SwingTracker;
         paused?: () => boolean;
     } = {},
 ): PvmPrayerFlicker {
@@ -487,9 +503,22 @@ export function createPvmPrayerFlicker(
     const owned = new Set<number>();
     let lastFlickTick = -Infinity;
     let flicks = 0;
+    let guardHold: { release(): void } | null = null;
+
+    const ensureHold = () => {
+        if (opts.holdExternalGuard && !guardHold) {
+            guardHold = holdSessionPrayer(s.sdk);
+        }
+    };
+    const releaseHold = () => {
+        if (guardHold) {
+            guardHold.release();
+            guardHold = null;
+        }
+    };
 
     const managedExternally = (): boolean =>
-        hasOpenBotPrayerGuard(s) ||
+        (!opts.holdExternalGuard && hasOpenBotPrayerGuard(s)) ||
         isPrayerWrappedAttack(s.bot?.attack) ||
         typeof s.direct !== 'function' ||
         (process.env.PRAYER_GUARD === '0' && !opts.allowWhenGuardDisabled);
@@ -517,6 +546,7 @@ export function createPvmPrayerFlicker(
             const toDisable = [...owned].filter(i => prayers.activePrayers[i]);
             if (!toDisable.length) {
                 owned.clear();
+                releaseHold();
                 return;
             }
             const chunk = toDisable.slice(0, budget.remaining());
@@ -524,17 +554,41 @@ export function createPvmPrayerFlicker(
             budget.consume(chunk.length);
             await togglePrayers(chunk);
             for (const i of chunk) owned.delete(i);
+            if (!owned.size) releaseHold();
             return;
         }
 
-        const wanted = selectEligiblePvmPrayers(prayers, {
+        ensureHold();
+        const now = s.tick();
+        const swingSyncMelee = !!opts.tracker && opts.style === 'melee';
+        const swingImminent = !swingSyncMelee || opts.tracker!.lastSwingTick() < 0 || opts.tracker!.cooldownRemaining(now) <= 1;
+        let wanted = selectEligiblePvmPrayers(prayers, {
             protectIndex: opts.protectIndex,
             style: opts.style,
-            maxPrayers: 2,
+            includeDefence: opts.includeDefence,
+            maxPrayers: opts.maxPrayers ?? (swingSyncMelee ? (opts.includeDefence ? 4 : 3) : 2),
         });
+        if (swingSyncMelee && !swingImminent) {
+            // Keep only continuous overhead/defence prayers on cooldown ticks; offensive prayers switch off for 0 drain.
+            const keepSet = new Set<number>();
+            if (opts.protectIndex !== undefined && opts.protectIndex >= 0) keepSet.add(opts.protectIndex);
+            if (opts.includeDefence) {
+                const def = DEFENCE_PRAYERS.find(i => (prayers.prayerLevel ?? 1) >= PRAYER_LEVELS[i]!);
+                if (def !== undefined) keepSet.add(def);
+            }
+            wanted = wanted.filter(i => keepSet.has(i));
+        }
+
+        const wantedSet = new Set(wanted);
+        const staleOwned = [...owned].filter(i => prayers.activePrayers[i] && !wantedSet.has(i));
+        if (staleOwned.length > 0 && budget.canFit(staleOwned.length)) {
+            budget.consume(staleOwned.length);
+            for (const i of staleOwned) owned.delete(i);
+            await togglePrayers(staleOwned, reAttack && !wanted.length ? reAttack : undefined);
+            if (!wanted.length) return;
+        }
         if (!wanted.length) return;
 
-        const now = s.tick();
         const activeOwned = wanted.filter(i => prayers.activePrayers[i]);
         const missing = wanted.filter(i => !prayers.activePrayers[i]);
 
@@ -569,13 +623,21 @@ export function createPvmPrayerFlicker(
     };
 
     const stop = async (): Promise<void> => {
-        if (managedExternally() || !owned.size) return;
+        if (managedExternally() || !owned.size) {
+            releaseHold();
+            return;
+        }
         const prayers = s.sdk.getPrayerState?.() ?? s.sdk.getState()?.prayers;
-        if (!prayers?.activePrayers) return;
+        if (!prayers?.activePrayers) {
+            releaseHold();
+            return;
+        }
         const toDisable = [...owned].filter(i => prayers.activePrayers[i]).slice(0, USER_EVENT_CAP);
-        if (!toDisable.length) return;
-        await togglePrayers(toDisable).catch(() => undefined);
+        if (toDisable.length) {
+            await togglePrayers(toDisable).catch(() => undefined);
+        }
         owned.clear();
+        releaseHold();
     };
 
     return {
@@ -818,4 +880,153 @@ export async function depositFastOrBot(
         deposited[req.id] = (deposited[req.id] ?? 0) + Math.max(0, before - countInv(req.id));
     }
     return { ok: true, deposited, ticks: nowTick() - start };
+}
+
+export function resolveSelfSlot(st: any, client?: any): number | undefined {
+    if (Number.isInteger(client?.selfSlot)) return client.selfSlot;
+    if (typeof st?.player?.index === 'number' && st.player.index >= 0) return st.player.index;
+    return undefined;
+}
+
+export function isNpcTargetingMe(st: any, npc: any, selfSlot?: number): boolean {
+    if (!npc) return false;
+    const resolvedSelf = selfSlot ?? resolveSelfSlot(st);
+    if (npc.targetType === 'player') {
+        return Number.isInteger(resolvedSelf) && npc.targetIndex === resolvedSelf;
+    }
+    if (npc.combatTargetType === 'player') {
+        return Number.isInteger(resolvedSelf) && npc.combatTargetIndex === resolvedSelf;
+    }
+    return Number.isInteger(resolvedSelf) && npc.targetIndex === 32768 + (resolvedSelf as number);
+}
+
+/**
+ * Checks whether an NPC is targeting another player (never confusing an NPC
+ * with `targetIndex === -1` and `inCombat === true` as taken by another player).
+ */
+export function isNpcTargetingOtherPlayer(st: any, npc: any, selfSlot?: number): boolean {
+    if (!npc || isNpcTargetingMe(st, npc, selfSlot)) return false;
+    const resolvedSelf = selfSlot ?? resolveSelfSlot(st);
+    const isOtherSlot = (slot: number) =>
+        Number.isInteger(resolvedSelf)
+            ? slot !== resolvedSelf
+            : (st?.nearbyPlayers ?? []).some((p: any) => p?.index === slot);
+    if (npc.targetType === 'player' && typeof npc.targetIndex === 'number' && npc.targetIndex >= 0) {
+        return isOtherSlot(npc.targetIndex);
+    }
+    if (npc.combatTargetType === 'player' && typeof npc.combatTargetIndex === 'number' && npc.combatTargetIndex >= 0) {
+        return Number.isInteger(resolvedSelf) ? npc.combatTargetIndex !== resolvedSelf : true;
+    }
+    const rawTarget = npc.targetIndex;
+    if (typeof rawTarget === 'number' && rawTarget >= 32768) {
+        return isOtherSlot(rawTarget - 32768);
+    }
+    if (!Array.isArray(st?.nearbyPlayers) || !st.nearbyPlayers.length) return false;
+    return st.nearbyPlayers.some(
+        (p: any) =>
+            (!Number.isInteger(resolvedSelf) || p?.index !== resolvedSelf)
+            && p?.combat?.targetType === 'npc'
+            && p.combat.targetIndex === npc.index,
+    );
+}
+
+export const GLOBAL_COMBAT_STACKABLE_IDS: readonly number[] = [
+    563, 561, 564, 560, 565, 562, 556, 555, 554, 557, // Law, Nature, Cosmic, Death, Blood, Chaos, Air, Water, Fire, Earth
+    995, 314, // Coins, Feather
+    892, 890, 888, 886, 884, 882, // Rune..Bronze arrows
+    830, 829, 443, // RDT Rune javelin, Adamant javelin, noted Silver ore
+];
+export const GLOBAL_COMBAT_STACKABLE_SET: ReadonlySet<number> = new Set(GLOBAL_COMBAT_STACKABLE_IDS);
+
+export const RDT_LOOT_IDS: readonly number[] = [
+    2366, 1149, 1249, 1247, 1201, 1319, 1373, 1185, 2363, 1615, // Shield left half, D med, D spear, Rune spear/kite/2h/baxe/sq, Runite bar, Dragonstone
+    985, 987, 1617, 1619, 1621, 1623, 1452, 1462, 830, 829, 443, // Half keys, Uncut gems, Chaos/Nature talisman, RDT javelins/ore
+];
+export const RDT_LOOT_SET: ReadonlySet<number> = new Set(RDT_LOOT_IDS);
+
+export const GLOBAL_COMBAT_NONSTACKABLE_IDS: readonly number[] = [
+    ...RDT_LOOT_IDS.filter(id => !GLOBAL_COMBAT_STACKABLE_SET.has(id)),
+    207, 257, 209, 211, 213, 215, 217, 219, 2485, // Ranarr..Torstol herbs
+    225, 231, 1444, 536, // Limpwurt root, Snape grass, Water talisman, Dragon bones
+];
+export const GLOBAL_COMBAT_NONSTACKABLE_SET: ReadonlySet<number> = new Set(GLOBAL_COMBAT_NONSTACKABLE_IDS);
+export const GLOBAL_COMBAT_LOOT_IDS: ReadonlySet<number> = new Set([
+    ...GLOBAL_COMBAT_STACKABLE_IDS,
+    ...GLOBAL_COMBAT_NONSTACKABLE_IDS,
+]);
+
+export function combatLootPriority(
+    item: { id: number; count?: number; distance?: number },
+    inv: readonly { id: number; count: number }[] | undefined,
+    tables?: LootTables,
+    maxNewNonStackableInv = 26,
+): number {
+    const rows = Array.isArray(inv) ? inv : [];
+    const invLen = rows.length;
+    const heldStack = rows.some(i => i.id === item.id && i.count > 0);
+    const count = Math.max(1, item.count ?? 1);
+    const val = tables ? pileValue({ id: item.id, count }, tables) : 0;
+    const wanted = tables?.wanted(item.id) ?? false;
+
+    if (RDT_LOOT_SET.has(item.id) || val >= 2000) {
+        if (GLOBAL_COMBAT_STACKABLE_SET.has(item.id)) {
+            if (heldStack || invLen < 28) return 3;
+            return 0;
+        }
+        if (invLen < 28) return 3;
+        return 0;
+    }
+    if (GLOBAL_COMBAT_STACKABLE_SET.has(item.id)) {
+        if (!heldStack && invLen >= 27) return 0;
+        if ((item.id === 995 || item.id === 314) && count < 5 && !wanted && val < 25) return 0;
+        return 1;
+    }
+    if (GLOBAL_COMBAT_NONSTACKABLE_SET.has(item.id) || wanted || (tables && unitValue(item.id, tables) >= 500)) {
+        if (invLen < maxNewNonStackableInv) return 1;
+    }
+    return 0;
+}
+
+export function safeSharedLootTables(): LootTables | undefined {
+    try {
+        return sharedLootTables();
+    } catch {
+        return undefined;
+    }
+}
+
+export async function rechargeCombatAltarIfLow(
+    s: CombatSession,
+    opts: { threshold?: number; stop?: () => boolean; skip?: boolean; label?: string } = {},
+): Promise<boolean> {
+    if (opts.skip || opts.stop?.() || typeof s.direct !== 'function' || typeof s.onTick !== 'function') return false;
+    const st = s.sdk.getState();
+    const p = st?.player;
+    if (!p || p.level !== 0 || p.worldZ >= 6400) return false;
+    const praySk = s.sdk.getSkill?.('Prayer');
+    const base = praySk?.baseLevel ?? st?.prayers?.prayerLevel ?? 1;
+    const points = st?.prayers?.prayerPoints ?? praySk?.level ?? 0;
+    if (!Number.isFinite(base) || base <= 1) return false;
+    const threshold = opts.threshold ?? 0.7;
+    if (points >= Math.floor(base * threshold)) return false;
+    if (opts.stop?.()) return false;
+    try {
+        const world = await getWorld();
+        const ac = opts.stop ? new AbortController() : undefined;
+        if (ac && opts.stop?.()) ac.abort('stopped');
+        const res = await rechargePrayerNearest(s as any, world, {
+            minMissing: Math.max(1, base - points),
+            maxCost: 60,
+            legTimeoutTicks: 80,
+            signal: ac?.signal,
+            routeOpts: { deadline: performance.now() + 8_000 },
+        });
+        if (res.ok && res.after > res.before) {
+            console.log(`PRAYER_ALTAR_RECHARGE ${JSON.stringify({ label: opts.label ?? 'combat', altar: res.altar?.name ?? 'altar', before: res.before, after: res.after, base })}`);
+            return true;
+        }
+    } catch {
+        // Non-fatal: combat banking continues normally if no altar route is available.
+    }
+    return false;
 }

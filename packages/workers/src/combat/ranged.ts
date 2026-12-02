@@ -18,7 +18,7 @@ import { buyWithBudget } from '../market/shop-buy';
 import { orderPaths } from '../market/ge-common';
 import { runOwnedItem } from '../market/ge-buy';
 import type { ItemRequest } from '../market/types';
-import { ARROWS, BOWS, LOWE_ARROWS, MIN_TRIP_ARROWS, bestBow, chooseArrow, gearById, usableArrows } from './gear';
+import { ARROWS, BOWS, LOWE_ARROWS, MIN_TRIP_ARROWS, THROWN_WEAPONS, bestBow, chooseArrow, gearById, usableArrows } from './gear';
 import { TROOPER_SITE, runGiants } from './melee-gather';
 import {
     combatAlchPolicy,
@@ -1068,56 +1068,106 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         }
         bankReady = true;
         for (trips = 0; trips < o.maxTrips && level() < o.target && !over(); ) {
-            await deposit([BONES, CHICKEN, FEATHER, ...ARROW_IDS]);
-            const bow = o.kit ? BOWS.find(b => b.id === o.kit!.bow && b.req <= level() && countPackItems(owned(), b.id) > 0) : bestBow(owned(), level());
-            if (!bow) throw Error('ranged-train prerequisite: no owned bow usable at Ranged ' + level());
-            if (sumCounts(owned(), usableArrows(bow.req, level())) < o.minArrows) await restock(bow.req);
-            const arrow = o.kit
-                ? usableArrows(bow.req, level()).includes(o.kit.arrow) && countPackItems(owned(), o.kit.arrow) >= MIN_TRIP_ARROWS
-                    ? { id: o.kit.arrow, count: countPackItems(owned(), o.kit.arrow) }
-                    : undefined
-                : chooseArrow(owned(), bow.req, level());
-            if (!arrow) {
-                stop = 'ammo-short';
-                break;
+            const kitThrown = !!o.kit && ((o.kit as { thrown?: boolean }).thrown || o.kit.arrow === 0);
+            await deposit([BONES, CHICKEN, FEATHER, ...ARROW_IDS, ...(kitThrown && o.kit ? [o.kit.bow] : [])]);
+            let bow: { id: number; req: number };
+            let arrow: { id: number; count: number };
+            if (kitThrown && o.kit) {
+                const thrownDef = THROWN_WEAPONS.find(t => t.id === o.kit!.bow && t.req <= level());
+                if (!thrownDef || countPackItems(owned(), thrownDef.id) < MIN_TRIP_ARROWS) {
+                    stop = 'ammo-short';
+                    break;
+                }
+                bow = { id: thrownDef.id, req: thrownDef.req };
+                arrow = { id: thrownDef.id, count: countPackItems(owned(), thrownDef.id) };
+                if (countPackItems(owned(), foodId) < o.food) await stageFood();
+                const food = Math.max(0, o.food - held(foodId));
+                if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
+                if (28 - inv().length < 2 * o.killsPerTrip + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
+                await withdraw(thrownDef.id, Math.min(o.ammo, stored(thrownDef.id)));
+                await withdraw(foodId, food);
+                await close();
+                if (st()?.autoRetaliateEnabled) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'Ranged exact target XP: auto-retaliate OFF' });
+                if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('ranged-train auto-retaliate OFF unobserved');
+                if (held(thrownDef.id) > 0) await equip(thrownDef.id);
+                await s.sdk.sendSetCombatStyle(1);
+                if (
+                    !(await waitUntil(
+                        s,
+                        () => {
+                            const c = st()?.combatStyle;
+                            return !!c?.known && c.currentStyle === 1 && c.styles.some(i => i.index === 1 && i.trainsSkills.length === 1 && i.trainsSkills[0] === 'Ranged');
+                        },
+                        { timeoutTicks: 10 },
+                    ))
+                ) {
+                    throw Error('ranged-train rapid style unobserved');
+                }
+                bowUsed = thrownDef.id;
+                arrowUsed = thrownDef.id;
+                trips++;
+                stopAmmo();
+                let lastAmmo = countPackItems(inv(), thrownDef.id) + countPackItems(eq(), thrownDef.id);
+                stopAmmo = s.onTick(() => {
+                    const a = countPackItems(inv(), thrownDef.id) + countPackItems(eq(), thrownDef.id);
+                    shots += Math.max(0, lastAmmo - a);
+                    lastAmmo = a;
+                });
+                console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: thrownDef.id, arrow: 0, ammo: lastAmmo, level: level(), tick: s.tick() }));
+                await walk(OUT);
+            } else {
+                const chosenBow = o.kit ? BOWS.find(b => b.id === o.kit!.bow && b.req <= level() && countPackItems(owned(), b.id) > 0) : bestBow(owned(), level());
+                if (!chosenBow) throw Error('ranged-train prerequisite: no owned bow usable at Ranged ' + level());
+                if (sumCounts(owned(), usableArrows(chosenBow.req, level())) < o.minArrows) await restock(chosenBow.req);
+                const chosenArrow = o.kit
+                    ? usableArrows(chosenBow.req, level()).includes(o.kit.arrow) && countPackItems(owned(), o.kit.arrow) >= MIN_TRIP_ARROWS
+                        ? { id: o.kit.arrow, count: countPackItems(owned(), o.kit.arrow) }
+                        : undefined
+                    : chooseArrow(owned(), chosenBow.req, level());
+                if (!chosenArrow) {
+                    stop = 'ammo-short';
+                    break;
+                }
+                bow = chosenBow;
+                arrow = chosenArrow;
+                if (countPackItems(owned(), foodId) < o.food) await stageFood();
+                const food = Math.max(0, o.food - held(foodId));
+                if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
+                if (28 - inv().length < 2 * o.killsPerTrip + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
+                if (!countPackItems(eq(), bow.id) && !held(bow.id)) await withdraw(bow.id, 1);
+                await withdraw(arrow.id, Math.min(o.ammo, stored(arrow.id)));
+                await withdraw(foodId, food);
+                await close();
+                if (st()?.autoRetaliateEnabled) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'Ranged exact target XP: auto-retaliate OFF' });
+                if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('ranged-train auto-retaliate OFF unobserved');
+                if (!countPackItems(eq(), bow.id)) await equip(bow.id);
+                if (held(arrow.id) > 0) await equip(arrow.id);
+                await s.sdk.sendSetCombatStyle(1);
+                if (
+                    !(await waitUntil(
+                        s,
+                        () => {
+                            const c = st()?.combatStyle;
+                            return !!c?.known && c.currentStyle === 1 && c.styles.some(i => i.index === 1 && i.trainsSkills.length === 1 && i.trainsSkills[0] === 'Ranged');
+                        },
+                        { timeoutTicks: 10 },
+                    ))
+                ) {
+                    throw Error('ranged-train rapid style unobserved');
+                }
+                bowUsed = bow.id;
+                arrowUsed = arrow.id;
+                trips++;
+                stopAmmo();
+                let lastAmmo = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
+                stopAmmo = s.onTick(() => {
+                    const a = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
+                    shots += Math.max(0, lastAmmo - a);
+                    lastAmmo = a;
+                });
+                console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: bow.id, arrow: arrow.id, ammo: lastAmmo, level: level(), tick: s.tick() }));
+                await walk(OUT);
             }
-            if (countPackItems(owned(), foodId) < o.food) await stageFood();
-            const food = Math.max(0, o.food - held(foodId));
-            if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
-            if (28 - inv().length < 2 * o.killsPerTrip + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
-            if (!countPackItems(eq(), bow.id) && !held(bow.id)) await withdraw(bow.id, 1);
-            await withdraw(arrow.id, Math.min(o.ammo, stored(arrow.id)));
-            await withdraw(foodId, food);
-            await close();
-            if (st()?.autoRetaliateEnabled) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'Ranged exact target XP: auto-retaliate OFF' });
-            if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('ranged-train auto-retaliate OFF unobserved');
-            if (!countPackItems(eq(), bow.id)) await equip(bow.id);
-            if (held(arrow.id) > 0) await equip(arrow.id);
-            await s.sdk.sendSetCombatStyle(1);
-            if (
-                !(await waitUntil(
-                    s,
-                    () => {
-                        const c = st()?.combatStyle;
-                        return !!c?.known && c.currentStyle === 1 && c.styles.some(i => i.index === 1 && i.trainsSkills.length === 1 && i.trainsSkills[0] === 'Ranged');
-                    },
-                    { timeoutTicks: 10 },
-                ))
-            ) {
-                throw Error('ranged-train rapid style unobserved');
-            }
-            bowUsed = bow.id;
-            arrowUsed = arrow.id;
-            trips++;
-            stopAmmo();
-            let lastAmmo = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
-            stopAmmo = s.onTick(() => {
-                const a = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
-                shots += Math.max(0, lastAmmo - a);
-                lastAmmo = a;
-            });
-            console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: bow.id, arrow: arrow.id, ammo: lastAmmo, level: level(), tick: s.tick() }));
-            await walk(OUT);
             if (!near(PEN, 0)) throw Error('ranged-train coop entry unobserved');
             const trainSwingTracker = createCombatSwingTracker(s);
             const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t' });
@@ -1130,7 +1180,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             try {
             while (tripKills < o.killsPerTrip && lostTargets < 5 && level() < o.target && !over() && s.tick() - start < o.cap - 500) {
                 await heal();
-                if (sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS) < 3) break;
+                if ((kitThrown ? countPackItems(inv(), arrow.id) + countPackItems(eq(), arrow.id) : sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS)) < 3) break;
                 if (held(arrow.id) > 0) await equip(arrow.id);
                 const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level);
                 if (!target) {
@@ -1273,7 +1323,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
-                if (o.kit ? countPackItems(owned(), o.kit.arrow) < MIN_TRIP_ARROWS : bestBow(owned(), level())?.id !== bow.id || chooseArrow(owned(), bow.req, level())?.id !== arrow.id) {
+                if (o.kit ? countPackItems(owned(), kitThrown ? o.kit.bow : o.kit.arrow) < MIN_TRIP_ARROWS : bestBow(owned(), level())?.id !== bow.id || chooseArrow(owned(), bow.req, level())?.id !== arrow.id) {
                     break;
                 }
             }
@@ -1837,16 +1887,21 @@ export function rangedKit(a: RangedObservedAccount) {
     if (!a.bank || !a.inventory || !a.equipment) return null;
     const owned = rangedStock(a);
     const level = rangedLevel(a);
-    const armour = Object.keys(a.equipment.value)
+    const equippedGear = Object.keys(a.equipment.value)
         .map(Number)
         .map(id => gearById(id))
-        .filter((g): g is NonNullable<ReturnType<typeof gearById>> => !!g && !['righthand', 'lefthand', 'quiver'].includes(g.slot));
+        .filter((g): g is NonNullable<ReturnType<typeof gearById>> => !!g);
+    const armour = equippedGear.filter(g => !['righthand', 'lefthand', 'quiver'].includes(g.slot));
     const atk = armour.reduce((n, g) => n + g.bonuses.rangeAttack, 0);
     const str = armour.reduce((n, g) => n + g.bonuses.rangeStrength, 0);
-    const options = BOWS.filter(b => b.req <= level && (owned[b.id] ?? 0) > 0).flatMap(b =>
+    const shieldGear = equippedGear.find(g => g.slot === 'lefthand');
+    const shieldAtk = shieldGear?.bonuses.rangeAttack ?? 0;
+    const shieldStr = shieldGear?.bonuses.rangeStrength ?? 0;
+    const bowOptions = BOWS.filter(b => b.req <= level && (owned[b.id] ?? 0) > 0).flatMap(b =>
         ARROWS.filter(q => q.req <= b.req && q.req <= level && (owned[q.id] ?? 0) >= 3).map(q => ({
             bow: b.id,
             arrow: q.id,
+            thrown: false,
             bowLevel: b.req,
             arrows: owned[q.id]!,
             attack: atk + (gearById(b.id)?.bonuses.rangeAttack ?? 0),
@@ -1854,8 +1909,19 @@ export function rangedKit(a: RangedObservedAccount) {
             interval: Math.max(1, (gearById(b.id)?.attackRate ?? 4) - 1),
         })),
     );
+    const thrownOptions = THROWN_WEAPONS.filter(t => t.req <= level && (owned[t.id] ?? 0) >= 3).map(t => ({
+        bow: t.id,
+        arrow: 0,
+        thrown: true,
+        bowLevel: t.req,
+        arrows: owned[t.id]!,
+        attack: atk + shieldAtk + t.rangeAttack,
+        strength: str + shieldStr + t.rangeStrength,
+        // Rapid drops thrown rate by 1t (2t for knives/darts).
+        interval: Math.max(1, t.attackRate - 1),
+    }));
     return (
-        options.sort(
+        [...bowOptions, ...thrownOptions].sort(
             (x, y) =>
                 rangedModelRate(level, y, 22, 12) - rangedModelRate(level, x, 22, 12)
                 || y.strength - x.strength

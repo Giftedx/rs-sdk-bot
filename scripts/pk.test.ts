@@ -1448,3 +1448,103 @@ test('extractKillVictim parses every PvP death message template and onOtherKill 
     expect(otherKills).toEqual(['StragglerX']);
     expect(seenKillKeys.has('101:you have defeated stragglerx.')).toBe(true);
 });
+
+test('OPT-021: fightPlayer drops vial 229 for 2H swaps at 28/28 pack and updates overhead on freeFood karambwan tick', async () => {
+    let tick = 0;
+    const events: string[] = [];
+    const targetPlayer: any = { index: 1, name: 'Foe', worldX: 3067, worldZ: 3640, x: 3067, z: 3640, combatLevel: 100 };
+    const fullPack = [
+        { id: 861, slot: 0, count: 1, name: 'Magic shortbow', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+        { id: 229, slot: 1, count: 1, name: 'Vial', optionsWithIndex: [{ text: 'Drop', opIndex: 5 }] },
+        { id: 3144, slot: 2, count: 1, name: 'Cooked karambwan', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+        ...Array.from({ length: 25 }, (_, i) => ({ id: 385, slot: i + 3, count: 1, name: 'Shark', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] })),
+    ];
+    const state: any = {
+        tick: 0,
+        player: { worldX: 3067, worldZ: 3640, level: 0, hp: 99, maxHp: 99, combatLevel: 100, isDead: false, lifeId: 1 },
+        inventory: fullPack,
+        equipment: [
+            { id: 4587, slot: 3, count: 1, name: 'Dragon scimitar' },
+            { id: 1201, slot: 5, count: 1, name: 'Rune kiteshield' },
+        ],
+        skills: [
+            { name: 'Hitpoints', level: 99, baseLevel: 99 },
+            { name: 'Prayer', level: 99, baseLevel: 99 },
+            { name: 'Attack', level: 99, baseLevel: 99 },
+            { name: 'Strength', level: 99, baseLevel: 99 },
+            { name: 'Defence', level: 99, baseLevel: 99 },
+            { name: 'Ranged', level: 99, baseLevel: 99 },
+        ],
+        prayers: { prayerPoints: 99, activePrayers: new Array(15).fill(false) },
+        nearbyPlayers: [targetPlayer],
+        combatEvents: [],
+        gameMessages: [],
+    };
+    const listeners = new Set<() => void>();
+    const players: any[] = [];
+    players[1] = targetPlayer;
+    const sess: any = {
+        name: 'Tester',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        client: { players, localPlayer: {}, specialEnergy: 0, specialActive: false },
+        sdk: {
+            getState: () => state,
+            getInventory: () => state.inventory,
+            getEquipment: () => state.equipment,
+            getSkill: (n: string) => state.skills.find((k: any) => k.name === n),
+            sendDropItem: (slot: number) => {
+                events.push(`drop:${slot}@${tick}`);
+                state.inventory = state.inventory.filter((i: any) => i.slot !== slot);
+            },
+            sendUseItem: (slot: number, op: number) => {
+                events.push(`use:${slot}:${op}@${tick}`);
+                if (slot === 2) state.inventory = state.inventory.filter((i: any) => i.slot !== 2);
+                if (slot === 0) {
+                    state.equipment = [{ id: 861, slot: 3, count: 1, name: 'Magic shortbow' }];
+                }
+            },
+            sendInteractPlayer: () => { events.push(`atk@${tick}`); },
+            sendTogglePrayer: (p: number) => {
+                state.prayers.activePrayers[p] = !state.prayers.activePrayers[p];
+                events.push(`pray:${p}@${tick}`);
+            },
+            sendClickComponent: () => {},
+            sendWalk: () => {},
+        },
+    };
+    const done = fightPlayer(sess, 'Foe', {
+        kit: { ranged: [861] },
+        rotation: ['ranged'],
+        freeze: false,
+        freeFood: true,
+        protectItem: false,
+        defencePrayer: false,
+        cap: 3,
+        log: () => {},
+    });
+    const step = async () => {
+        tick++;
+        state.tick = tick;
+        for (const fn of [...listeners]) fn();
+        await new Promise(r => setTimeout(r, 0));
+    };
+    await step();
+    // Tick 1 drops vial (slot 1) instead of eating Shark, equips MSB (slot 0), and attacks.
+    expect(events).toContain('drop:1@1');
+    expect(events).toContain('use:0:2@1');
+    expect(events).toContain('atk@1');
+
+    // Drop HP and switch foe to Magic shortbow so freeFood eats karambwan on cooldown tick 2 AND overhead switches to Missiles (13) on tick 2!
+    state.player.hp = 60;
+    targetPlayer.appearance = [-1, -1, -1, 512 + 861];
+    await step();
+    await step();
+    await done;
+    expect(events.some(e => e.startsWith('use:2:') && e.endsWith('@2'))).toBe(true);
+    expect(events).toContain('pray:13@2');
+});
