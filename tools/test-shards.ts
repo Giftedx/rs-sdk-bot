@@ -224,12 +224,19 @@ export function affectedTests(tests: readonly string[], changed: readonly string
 }
 
 // The files `bun test` names in its output, each followed by its failed tests.
+// The test file that a bun output line opens, or null. A line that a test's own expect diff quotes from a nested
+// `bun test` child starts with `+ ` or `- ` and is not a header of this run.
+export function testFileHeader(line: string): string | null {
+    const named = /^(?:::group::)?([^\s+\-|][^\s]*\.test\.tsx?):$/.exec(line.trim());
+    return named ? named[1]!.replaceAll('\\', '/') : null;
+}
+
 export function failedFiles(output: string): string[] {
     const failed = new Set<string>();
     let file: string | null = null;
     for (const line of output.split(/\r?\n/)) {
-        const named = /^(\S.*\.test\.tsx?):$/.exec(line.trim().replace(/^::group::/, ''));
-        if (named) file = named[1]!.replaceAll('\\', '/');
+        const named = testFileHeader(line);
+        if (named) file = named;
         else if (line.startsWith('(fail)') && file) failed.add(file);
     }
     return [...failed];
@@ -266,9 +273,9 @@ export function shardFailure(files: readonly string[], code: number, output: str
     const errored = new Set<string>();
     let file: string | null = null, blocks = 0, unplaced = false, counted = 0;
     for (const line of output.split(/\r?\n/)) {
-        const text = line.trim().replace(/^::group::/, '');
-        const named = /^(\S.*\.test\.tsx?):$/.exec(text);
-        if (named) file = named[1]!.replaceAll('\\', '/');
+        const text = line.trim();
+        const named = testFileHeader(line);
+        if (named) file = named;
         else if (text === '# Unhandled error between tests') { blocks++; if (file) errored.add(file); else unplaced = true; }
         else { const summary = /^(\d+) errors?$/.exec(text); if (summary) counted = Number(summary[1]); }
     }

@@ -115,6 +115,23 @@ test('GitHub Actions groups retain the failed filename without their command pre
     ]);
 });
 
+test('a header quoted in a nested child test diff does not replace the file that holds the failure', () => {
+    // Windows CI shape: a test spawns `bun test` on its own file and its expect diff echoes the child's output
+    // behind a `+ ` prefix, including the child's own group header.
+    const output = [
+        '::group::packages\\core\\test\\session-recovery-permit.test.ts:',
+        'error: expect(received).toEqual(expected)',
+        '+ ::group::packages\\core\\test\\session-recovery-permit.test.ts:',
+        '+ (fail) qualified cross-host fixture body [5404.64ms]',
+        '+  1 fail',
+        '(fail) qualified cross-host recovery interrupted [5695.90ms]',
+        '::endgroup::',
+    ].join('\r\n');
+    expect(failedFiles(output)).toEqual(['packages/core/test/session-recovery-permit.test.ts']);
+    expect(shardFailure(['packages/core/test/session-recovery-permit.test.ts', 'b.test.ts'], 1, output + '\n+ # Unhandled error between tests'))
+        .toEqual({ unknownFailure: false, unknownFailedFiles: [] });
+});
+
 test('a change selects the tests that reach it by import, by a quoted path, or by a scan', () => {
     const base = mkdtempSync(join(tmpdir(), 'test-shards-'));
     const write = (path: string, text: string) => { mkdirSync(dirname(join(base, path)), { recursive: true }); writeFileSync(join(base, path), text); };
