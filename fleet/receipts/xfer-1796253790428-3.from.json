@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796253790428-3",
+ "account": "ballspinner",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 13,
+ "claim": "a5dd6206-5565-4ce3-a240-c0b0b50f9919",
+ "count": 0,
+ "ok": false,
+ "at": 1796254177873,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796253790428-1",
+ "account": "mightyrod",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "0164f633-b444-441b-b82a-a4b8b3b7ce43",
+ "count": 1,
+ "ok": true,
+ "at": 1796254189368,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Sapphire ring",
+   "requested": 1,
+   "count": 1,
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796254176613
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796254176225
+ },
+ "logout": {
+  "attemptId": "1796254167018-0000024640-0000000001",
+  "at": 1796254189354,
+  "sha256": "a6ba2c2432a924661a46edd7002aa84f9775b713890f6a2a3b5772b94f2df788"
+ },
+ "screen": true
+}
