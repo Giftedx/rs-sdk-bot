@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244657641-1",
  "account": "fingersmith",
  "partner": "knightstick",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "9e6264ba-0564-4e76-873f-b8ba04660531",
- "count": 0,
- "ok": false,
- "at": 1796244744796,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796244822961,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796244808598
+ },
+ "logout": {
+  "attemptId": "1796244744805-0000017884-0000000001",
+  "at": 1796244822949,
+  "sha256": "225b3fa0e454300962301e5c8ad3e618f4db16e67ae59f980a65f3e113553e60"
+ },
+ "screen": true
 }
