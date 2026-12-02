@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796236016690-1",
+ "account": "ballspinner",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "14339b33-a7d0-4720-9f7a-313e99ac07dd",
+ "count": 0,
+ "ok": false,
+ "at": 1796236126114,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796236099871-0000026692-0000000001",
+  "at": 1796236126104,
+  "sha256": "66ebacdaa985955dee9a39baf945685d1c5ff37e5f74f41fe6925817bac24992"
+ },
+ "screen": false
+}
