@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796192073560-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "Mightyrod",
+  "to": "pocketpool",
+  "item": "Weapon poison",
+  "count": 1,
+  "itemId": 187,
+  "start": 1796192073560,
+  "end": 1796192973560,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

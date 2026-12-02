@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796192087562-1",
+ "role": "from",
+ "account": "meatntwoveg",
+ "partner": "fatstack",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796192122955,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
