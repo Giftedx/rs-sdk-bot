@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796234593761-1",
+ "account": "swordswallow",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ranarr weed",
+ "requested": 20,
+ "claim": "187194df-6358-410b-a2f0-cead2ea2af55",
+ "count": 20,
+ "ok": true,
+ "at": 1796234714593,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 20
+ },
+ "bank": {
+  "count": 20,
+  "at": 1796234713439
+ },
+ "logout": {
+  "attemptId": "1796234695570-0000019816-0000000001",
+  "at": 1796234714580,
+  "sha256": "d1cec8cd45256617229ab0acfa02904115178f1fa0d4b84b35a8b51cfe0d50f5"
+ },
+ "screen": true
+}
