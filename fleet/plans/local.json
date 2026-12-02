@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796200420101,
+ "at": 1796200478253,
  "jobs": [
   {
    "account": "Balls",
@@ -149,21 +149,6 @@
    "role": "army"
   },
   {
-   "account": "yewgotwood",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=3000 TARGET_COUNT=300 -- thieving knights",
-    "scripts/magic-order.ts TARGET_LEVEL=90 CAP=3000 TRAIN_SKILL=Magic DEMAND_ID=goal:pk_army:yewgotwood BATCH_UNITS=250 STALL_TICKS=224 --"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:yewgotwood",
-   "role": "auto"
-  },
-  {
    "account": "pocketpython",
    "script": "scripts/chain.ts",
    "args": [
@@ -177,6 +162,21 @@
    "repeat": false,
    "goal": "goal:pk_army:pocketpython",
    "role": "army"
+  },
+  {
+   "account": "yewgotwood",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=3000 TARGET_COUNT=300 -- thieving knights",
+    "scripts/magic-order.ts TARGET_LEVEL=90 CAP=3000 TRAIN_SKILL=Magic DEMAND_ID=goal:pk_army:yewgotwood BATCH_UNITS=250 STALL_TICKS=224 --"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:yewgotwood",
+   "role": "auto"
   },
   {
    "account": "trousersnake",
@@ -282,7 +282,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "1391"
+    "BATCH_UNITS": "1396"
    },
    "enabled": true,
    "repeat": false,
@@ -298,7 +298,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1047"
+    "BATCH_UNITS": "1023"
    },
    "enabled": true,
    "repeat": false,
@@ -317,7 +317,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:556",
-    "BATCH_UNITS": "1407"
+    "BATCH_UNITS": "1417"
    },
    "enabled": true,
    "repeat": false,
