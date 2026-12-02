@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796211770510-1",
  "account": "swordswallow",
  "partner": "tacklebox",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "462159f8-ff28-40ff-8e0e-a4aa85e391ec",
- "count": 0,
- "ok": false,
- "at": 1796211811968,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796212002730,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796211983171
+ },
+ "logout": {
+  "attemptId": "1796211811977-0000024800-0000000001",
+  "at": 1796212002717,
+  "sha256": "8267ead636997811baeb14d0cf2194bbbf62a52160c5bb4ff7992778b9fd702f"
+ },
+ "screen": true
 }
