@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796244835739-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "knightstick",
+  "to": "mightyrod",
+  "item": "Coins",
+  "count": 60,
+  "itemId": 995,
+  "start": 1796244835739,
+  "end": 1796245735739,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

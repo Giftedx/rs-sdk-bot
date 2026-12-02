@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796244835739-1",
+ "account": "woodenstaff",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "4f9cae7f-4fa9-455e-9f4b-a0ffa8c918bb",
+ "count": 2,
+ "ok": true,
+ "at": 1796244884975,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796244872225
+ },
+ "logout": {
+  "attemptId": "1796244863675-0000024980-0000000001",
+  "at": 1796244884963,
+  "sha256": "febcf811322f815b9112d462db14d210a8bd4180e419fd45505c1012622e0348"
+ },
+ "screen": true
+}
