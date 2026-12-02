@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796206437682-1",
+ "role": "from",
+ "account": "fingersmith",
+ "partner": "kiltlifter",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796206445189,
+ "detail": "Error: live admission paused by stop file"
+}
