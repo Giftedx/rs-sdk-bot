@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796249731583-1",
  "account": "deeppockets",
  "partner": "rearentry",
@@ -12,6 +12,16 @@
  "claim": "5a979e6d-bdba-4ced-99f0-eddc2db36fea",
  "count": 0,
  "ok": false,
- "at": 1796249823945,
- "detail": "trade claimed"
+ "at": 1796249894781,
+ "detail": "Error: no matching trade completed",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796249823955-0000028824-0000000001",
+  "at": 1796249894769,
+  "sha256": "239c8e974b99dcb306da70832912a9ec626ec88392863c4bc4830af3c540ae1a"
+ },
+ "screen": false
 }
