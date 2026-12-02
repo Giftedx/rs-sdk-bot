@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796211186164-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "tacklebox",
+  "to": "ballbag",
+  "item": "Cowhide",
+  "count": 200,
+  "itemId": 1739,
+  "start": 1796211186164,
+  "end": 1796212086164,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

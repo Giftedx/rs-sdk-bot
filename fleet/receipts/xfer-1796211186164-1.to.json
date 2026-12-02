@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796211186164-1",
+ "account": "ballbag",
+ "partner": "tacklebox",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cowhide",
+ "requested": 200,
+ "claim": "b6c6cfe2-e764-49ca-8f8d-377bb5f8eec9",
+ "count": 0,
+ "ok": false,
+ "at": 1796211207703,
+ "detail": "trade claimed"
+}
