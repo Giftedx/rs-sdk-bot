@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796250050161-2",
  "account": "deeppockets",
  "partner": "bowbeforeme",
@@ -12,6 +12,12 @@
  "claim": "0172e2ac-811f-411e-8e01-5d5a3f1efce6",
  "count": 0,
  "ok": false,
- "at": 1796250300844,
- "detail": "trade claimed"
+ "at": 1796250392417,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25113 ms)",
+ "logout": {
+  "attemptId": "1796250300855-0000011764-0000000001",
+  "at": 1796250392366,
+  "sha256": "df0caaff46524f7466b365014b1fa65a22c81533c552290865aed78671e953e3"
+ },
+ "screen": false
 }
