@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252458714-1",
  "account": "bowbeforeme",
  "partner": "swordswallow",
@@ -12,6 +12,12 @@
  "claim": "c7282a1c-8497-4434-961b-f8de64252021",
  "count": 0,
  "ok": false,
- "at": 1796252496873,
- "detail": "trade claimed"
+ "at": 1796252597444,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796252496881-0000019924-0000000001",
+  "at": 1796252597431,
+  "sha256": "22c553fb95c1bf795d47e4ed5390cf9c964d765fadac033a13d966192460ec30"
+ },
+ "screen": false
 }

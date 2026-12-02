@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252546946-1",
+ "account": "sausagefest",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "debf32c7-c2c1-4ca3-a5d5-3906aaf141d5",
+ "count": 1,
+ "ok": true,
+ "at": 1796252625828,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796252607264-0000019108-0000000001",
+  "at": 1796252625816,
+  "sha256": "fd58aaa50314d42a88848120c1af70cfe4661f45995c9b42443c21c98cae9ba5"
+ },
+ "screen": true
+}
