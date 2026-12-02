@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796248754991-2",
+ "account": "shaftmaker",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "d4f114e0-7eb2-47d9-8255-564b05a987b1",
+ "count": 0,
+ "ok": false,
+ "at": 1796248806231,
+ "detail": "trade claimed"
+}

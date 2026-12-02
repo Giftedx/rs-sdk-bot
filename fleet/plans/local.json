@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796248743236,
+ "at": 1796248820434,
  "jobs": [
   {
    "account": "Balls",
@@ -62,43 +62,18 @@
    "env": {
     "ITEM_ID": "555",
     "ITEMS": "Water rune",
-    "MAX_ITEMS": "876",
+    "MAX_ITEMS": "870",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "mission:mission:pk-squad:item:555",
-    "BATCH_UNITS": "876"
+    "BATCH_UNITS": "870"
    },
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:555",
-   "role": "army"
-  },
-  {
-   "account": "fingersmith",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magicshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "557",
-    "ITEMS": "Earth rune",
-    "MAX_ITEMS": "419",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:557",
-    "BATCH_UNITS": "419"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:557",
    "role": "army"
   },
   {
@@ -118,31 +93,6 @@
    "role": "army"
   },
   {
-   "account": "yewfirst",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "ranging_guild_bowshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "42",
-    "ITEMS": "Mithril arrowtips",
-    "MAX_ITEMS": "3",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:42",
-    "BATCH_UNITS": "3"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:42",
-   "role": "army"
-  },
-  {
    "account": "knightstick",
    "script": "scripts/aio-quester.ts",
    "args": [
@@ -157,6 +107,40 @@
    "repeat": false,
    "goal": "goal:quest_board:barcrawl",
    "role": "army"
+  },
+  {
+   "account": "pocketpool",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "rearentry",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "harpoon",
+    "harpoon"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "catherby-harpoon"
+   ]
   },
   {
    "account": "sporranbulge",
@@ -186,19 +170,6 @@
   },
   {
    "account": "oreelse",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
-  },
-  {
-   "account": "pocketpool",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
    "env": {
@@ -284,6 +255,24 @@
    "enabled": true,
    "repeat": false,
    "role": "auto"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "2619",
+    "3332",
+    "0",
+    "--or=3185,3436,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "ardougne"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
   },
   {
    "account": "kiltlifter",
@@ -378,7 +367,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "438",
+    "BATCH_UNITS": "422",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -415,7 +404,8 @@
   "mmthv2350",
   "pickpockdick",
   "pocketpython",
-  "pocketrocket"
+  "pocketrocket",
+  "yewfirst"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",

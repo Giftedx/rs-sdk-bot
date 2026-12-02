@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796248754991-1",
+ "account": "mineyourbiz",
+ "partner": "mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "41c1902e-9807-4f6f-a5ab-f4a2599773de",
+ "count": 60,
+ "ok": true,
+ "at": 1796248818013,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796248816852
+ },
+ "logout": {
+  "attemptId": "1796248810455-0000026896-0000000001",
+  "at": 1796248817999,
+  "sha256": "99d87597b0fef0a46dbe26c986935e4c7e800d0b479d227fdd1e7b22d40ce034"
+ },
+ "screen": true
+}
