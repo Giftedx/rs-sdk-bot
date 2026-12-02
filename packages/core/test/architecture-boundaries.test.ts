@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
@@ -31,7 +31,11 @@ function relativeDeps(files: readonly string[]): Map<string, string[]> {
         for (const imp of info.importedFiles) {
             if (!imp.fileName.startsWith('.')) continue;
             let target = relative(repoRoot, resolve(dirname(abs), imp.fileName)).replace(/\\/g, '/');
-            if (!target.endsWith('.ts')) target += '.ts';
+            if (!target.endsWith('.ts')) {
+                if (existsSync(join(repoRoot, `${target}.ts`))) target += '.ts';
+                else if (existsSync(join(repoRoot, target, 'index.ts'))) target += '/index.ts';
+                else target += '.ts';
+            }
             deps.push(target);
         }
         graph.set(rel, deps);
@@ -79,10 +83,10 @@ function tarjanSccs(files: readonly string[]): string[][] {
     return sccs;
 }
 
-test('packages/core/src production modules never import from planner, practice, router, dashboard, or scripts', () => {
+test('packages/core/src production modules never import from planner, practice, workers, brain, fleet, dashboard, scripts, or tools', () => {
     const coreFiles = walkTs(join(repoRoot, 'packages', 'core', 'src'));
-    const bannedRoots = ['packages/planner/', 'packages/practice/', 'packages/router/', 'packages/dashboard/', 'scripts/'];
-    const bannedSpecs = ['@rsbot/planner', '@rsbot/practice', '@rsbot/router', '@rsbot/dashboard'];
+    const bannedRoots = ['packages/planner/', 'packages/practice/', 'packages/workers/', 'packages/brain/', 'packages/fleet/', 'packages/dashboard/', 'scripts/', 'tools/'];
+    const bannedSpecs = ['@rsbot/planner', '@rsbot/practice', '@rsbot/workers', '@rsbot/brain', '@rsbot/fleet', '@rsbot/dashboard'];
     const violations: string[] = [];
 
     for (const rel of coreFiles) {

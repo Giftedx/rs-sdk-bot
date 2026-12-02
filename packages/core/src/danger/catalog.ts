@@ -28,8 +28,16 @@ export function accountCombatLevel(acct: Pick<Account, 'skills' | 'baseSkills' |
     return combatLevel(acct.baseSkills ?? acct.skills);
 }
 
-// Engine Player.isInWilderness.
-export const inWilderness = (x: number, z: number) => x >= 2944 && x < 3392 && ((z >= 3520 && z < 6400) || (z >= 9920 && z < 12800));
+// Engine Player.isInWilderness / area_wilderness/scripts/wilderness_levels.rs2.
+export const wildernessLevel = (x: number, z: number): number => x < 2944 || x >= 3392 ? 0
+    : z >= 3520 && z < 6400 ? Math.floor((z - 3520) / 8) + 1
+    : z >= 9920 && z < 12800 ? Math.floor((z - 9920) / 8) + 1 : 0;
+
+export const inWilderness = (x: number, z: number) => wildernessLevel(x, z) > 0;
+
+// Entrana surface bounds (weapons/armour forbidden, including staff swaps).
+export const onEntrana = (tile: Tile) =>
+    tile.level === 0 && tile.x >= 2795 && tile.x <= 2880 && tile.z >= 3325 && tile.z <= 3395;
 
 function parseFields(lines: readonly string[], start: number, end: number): { huntmode?: string; huntrange?: number; wanderrange?: number; maxrange?: number; attackrange?: number } {
     const out: { huntmode?: string; huntrange?: number; wanderrange?: number; maxrange?: number; attackrange?: number } = {};

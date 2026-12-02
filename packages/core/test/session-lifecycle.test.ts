@@ -6,7 +6,7 @@ import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { startInProcessSession, connectInProcess, type Session } from '../src/inprocess';
 import { watchUnexpectedEnd, logoutSession, awaitBotReady, settle } from '../src/bot';
 import {
-    ATTEMPT_KEEP_CONFIRMED, beginSessionAttempt, listAttemptsSince, readAttemptReceiptById,
+    ATTEMPT_KEEP_CONFIRMED, beginSessionAttempt, listAttemptsSince, pruneSupersededAttempts, readAttemptReceiptById,
     readLatestAttemptReceipt, readLogoutProof, readLogoutProofAsync, listAttempts, accountDir,
     DEFAULT_LIFECYCLE_ROOT, lifecycleOwner, scanAttemptsNewestFirst,
 } from '../src/session-lifecycle';
@@ -401,6 +401,21 @@ test('confirmed logged-out prunes superseded attempts down to ATTEMPT_KEEP_CONFI
         const syncProof = readLogoutProof('Pruner', 'localhost:8888', { root });
         const asyncProof = await readLogoutProofAsync('Pruner', 'localhost:8888', { root });
         expect(asyncProof).toEqual(syncProof);
+
+        // Incremental pruning caps per-call unlinks at maxRemove (default 8) and drains remaining entries across calls.
+        const dir = accountDir('Pruner', 'localhost:8888', root);
+        const attemptsDir = join(dir, 'attempts');
+        const template = readFileSync(join(attemptsDir, `${remaining[0]!.attemptId}.json`), 'utf8');
+        const extraIds: string[] = [];
+        for (let i = 0; i < 12; i++) {
+            const fakeId = `1740000000${String(i).padStart(3, '0')}-0000000001-0000000001`;
+            extraIds.push(fakeId);
+            writeFileSync(join(attemptsDir, `${fakeId}.json`), template.replace(remaining[0]!.attemptId, fakeId));
+        }
+        expect(pruneSupersededAttempts(dir, ATTEMPT_KEEP_CONFIRMED, lastId)).toBe(8);
+        expect(listAttempts('Pruner', 'localhost:8888', { root }).length).toBe(ATTEMPT_KEEP_CONFIRMED + 4);
+        expect(pruneSupersededAttempts(dir, ATTEMPT_KEEP_CONFIRMED, lastId)).toBe(4);
+        expect(listAttempts('Pruner', 'localhost:8888', { root }).length).toBe(ATTEMPT_KEEP_CONFIRMED);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

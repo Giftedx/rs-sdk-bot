@@ -248,3 +248,37 @@ test('an expired bank-stop deadline ends observation polling without dispatching
     expect(f.requests).toEqual([]);
     expect(f.closed()).toBe(true);
 });
+
+test('planTrip and itemsFor withdraw a banked covering staff when raw runes are absent and preserve packSlots across 30+ banked items', () => {
+    const travelList = loadTravel('');
+    const varrockTele = travelList.find(t => t.id.startsWith('spell:varrock_teleport'))!;
+    const cw = travelList.find(t => t.id.startsWith('jewellery:ring_of_dueling:Castle Wars'))!;
+    const w = createWorld({ transports: [], doors: [], travel: [varrockTele, cw], pathLength });
+
+    // 1) Bank holds staff_of_air, lawrune, firerune (0 airrune). Account has empty pack.
+    const teleGoal = { x: varrockTele.to.x + 5, z: varrockTele.to.z, level: 0 };
+    const plan = planTrip(
+        w,
+        from,
+        teleGoal,
+        { skills: { magic: 30 }, varps: {}, items: [], coins: 0 },
+        { coins: 0, items: { lawrune: 2, firerune: 2, staff_of_air: 1 } },
+        [bank],
+    );
+    expect(plan).not.toBeNull();
+    expect(plan?.bank?.items).toEqual({ lawrune: 1, firerune: 1, staff_of_air: 1 });
+
+    // 2) Bank holds 30 distinct unrelated items + coins; account holds 1 item and wears ring_of_dueling_1.
+    const bankStock30: Record<string, number> = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`junk_${i}`, 1]));
+    const cwGoal = { x: cw.to.x + 5, z: cw.to.z, level: 0 };
+    const cwPlan = planTrip(
+        w,
+        from,
+        cwGoal,
+        { skills: {}, varps: {}, items: ['bronze_sword'], counts: { bronze_sword: 1 }, worn: ['ring_of_dueling_1'], coins: 0 },
+        { coins: 500, items: bankStock30 },
+        [bank],
+    );
+    expect(cwPlan).not.toBeNull();
+    expect(cwPlan?.legs.some(l => l.kind === 'travel' && l.travel.id === cw.id)).toBe(true);
+});

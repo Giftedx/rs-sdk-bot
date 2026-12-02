@@ -396,15 +396,21 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
     if (isDefault) all = built;
     return built;
 }
-let staffs: { rune: string; staffs: string[] }[] = [];
+let staffs: { rune: string; staffs: string[] }[] | undefined;
+function ensureStaffs(): { rune: string; staffs: string[] }[] {
+    if (staffs) return staffs;
+    const tele = JSON.parse(readFileSync(join(repoRoot, 'knowledge', 'teleports.json'), 'utf8')) as { staffs?: { rune: string; staffs: string[] }[] };
+    staffs = Array.isArray(tele.staffs) ? tele.staffs : [];
+    return staffs;
+}
 // Whether a worn staff gives this rune (knowledge/teleports.json `staffs`, read by loadTravel): a cast takes none of it
 // from the pack, so a route needs none of it held (travelAllowed) and a bank stop takes none (trip.ts itemsFor).
 export function staffCovers(rune: string, worn: readonly string[] | undefined): boolean {
-    return !!worn?.length && staffs.some(s => s.rune === rune && s.staffs.some(st => worn.includes(st)));
+    return !!worn?.length && ensureStaffs().some(s => s.rune === rune && s.staffs.some(st => worn.includes(st)));
 }
-/** Staff debugnames that supply `rune` (populated from `knowledge/teleports.json` on `loadTravel`). */
+/** Staff debugnames that supply `rune` (populated from `knowledge/teleports.json`). */
 export function staffsForRune(rune: string): readonly string[] {
-    return staffs.find(s => s.rune === rune)?.staffs ?? [];
+    return ensureStaffs().find(s => s.rune === rune)?.staffs ?? [];
 }
 /** True if `rune` is supplied by any worn staff or (when `allowSwap`) any staff carried in inventory `items`. */
 export function staffCoversAny(
@@ -414,7 +420,20 @@ export function staffCoversAny(
     allowSwap = true,
 ): boolean {
     if (staffCovers(rune, worn)) return true;
-    return allowSwap && !!items?.length && staffs.some(s => s.rune === rune && s.staffs.some(st => items.includes(st)));
+    return allowSwap && !!items?.length && ensureStaffs().some(s => s.rune === rune && s.staffs.some(st => items.includes(st)));
+}
+/** Returns the first staff matching `hasStaff` that supplies every rune in `runes` in one weapon slot. */
+export function findCoveringStaff(
+    runes: readonly string[],
+    hasStaff: (staff: string) => boolean,
+): string | undefined {
+    if (runes.length === 0) return undefined;
+    const table = ensureStaffs();
+    const first = table.find(s => s.rune === runes[0])?.staffs;
+    if (!first) return undefined;
+    return first.find(st =>
+        hasStaff(st) && runes.every(r => table.some(s => s.rune === r && s.staffs.includes(st))),
+    );
 }
 
 // The completion value of a quest varp (knowledge/quests.json).
@@ -441,10 +460,13 @@ export function travelAllowed(t: Travel, a: Account): boolean {
         else if ('held' in n) { if (count(n.held) < n.count) return false; }
         else if (!a.worn?.includes(n.worn)) return false;
     }
-    for (const r of t.runes) {
-        if (staffCoversAny(r.item, a.worn, a.items)) continue;
-        if (count(r.item) < r.count) return false;
+    const missingIfWornKept = t.runes.filter(r => !staffCovers(r.item, a.worn) && count(r.item) < r.count);
+    if (missingIfWornKept.length > 0) {
+        // Equipping a swapped staff replaces the weapon slot, so one inventory staff must cover every non-held rune.
+        const missingFromPack = t.runes.filter(r => count(r.item) < r.count).map(r => r.item);
+        const hasInvStaff = (st: string) => a.items.includes(st) || (a.counts?.[st] ?? 0) > 0;
+        if (!findCoveringStaff(missingFromPack, hasInvStaff)) return false;
     }
-    if (t.run.how === 'rub' && !t.run.items.some(i => count(i) > 0 || (a.worn?.includes(i) === true && a.items.length < 28))) return false;
+    if (t.run.how === 'rub' && !t.run.items.some(i => count(i) > 0 || (a.worn?.includes(i) === true && (a.packSlots ?? a.items.length) < 28))) return false;
     return true;
 }

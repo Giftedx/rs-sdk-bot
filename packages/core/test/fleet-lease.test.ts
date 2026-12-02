@@ -400,3 +400,26 @@ test('fleetGitWindowAsync executes real git commands concurrently while keeping 
         expect(stdout).not.toContain(tag);
     }
 }, 25_000);
+
+test('fleetLeaseAllowsWorker caches parsed fence by stat metadata and invalidates on update or removal', () => {
+    const base = mkdtempSync(join(tmpdir(), 'fleet-fence-cache-'));
+    try {
+        const h1 = 'local:00000000-0000-4000-8000-000000000001';
+        const h2 = 'local:00000000-0000-4000-8000-000000000002';
+        writeFence(base, h1, 10_000);
+        expect(fleetLeaseAllowsWorker(base, h1, 5_000)).toBe(true);
+        expect(fleetLeaseAllowsWorker(base, h2, 5_000)).toBe(false);
+        expect(fleetLeaseAllowsWorker(base, h1, 15_000)).toBe(false);
+
+        // Updating via writeFence invalidates cache immediately even within the same millisecond.
+        writeFence(base, h2, 20_000);
+        expect(fleetLeaseAllowsWorker(base, h1, 5_000)).toBe(false);
+        expect(fleetLeaseAllowsWorker(base, h2, 15_000)).toBe(true);
+
+        // Removing the fence file invalidates cache and fails closed.
+        rmSync(join(base, '.practice', 'fleet-controller-fence.json'), { force: true });
+        expect(fleetLeaseAllowsWorker(base, h2, 15_000)).toBe(false);
+    } finally {
+        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+    }
+});

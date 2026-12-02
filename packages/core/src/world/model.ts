@@ -95,9 +95,14 @@ const RUNTIME_KNOWLEDGE_FILES: Record<string, string> = {
     'npcs.json': 'knowledge/npcs.json',
 };
 
-/** Reads a JSON asset from the knowledge directory. */
+const knowledgeJsonCache = new Map<string, unknown>();
+
+/** Reads and caches a JSON asset from the knowledge directory. */
 export function loadKnowledgeJson<T>(name: string): T {
     const rel = RUNTIME_KNOWLEDGE_FILES[name];
     if (!rel) throw Error(`unknown runtime knowledge asset: ${name}`);
-    return JSON.parse(readFileSync(join(worldRepoRoot, rel), 'utf8'));
+    if (knowledgeJsonCache.has(name)) return knowledgeJsonCache.get(name) as T;
+    const parsed = JSON.parse(readFileSync(join(worldRepoRoot, rel), 'utf8')) as T;
+    knowledgeJsonCache.set(name, parsed);
+    return parsed;
 }

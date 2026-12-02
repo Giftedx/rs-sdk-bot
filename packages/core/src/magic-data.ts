@@ -27,6 +27,9 @@ function blocks(text: string) {
     return [...text.matchAll(/^\[([^\]]+)\]\r?\n([^\[]*)/gm)].map((m) => ({ name: m[1]!, body: m[2]! }));
 }
 
+let combatSpellsText: string | undefined;
+const npcSpellCache = new Map<string, NpcSpell>();
+
 export function nativeNpcSpell(name: string): NpcSpell {
     if (
         !/^(?:(?:wind|water|earth|fire)_(?:strike|bolt|blast|wave)|confuse|weaken|curse|vulnerability|enfeeble|stun|bind|snare|entangle|crumble_undead|saradomin_strike|claws_of_guthix|flames_of_zamorak|iban_blast)$/.test(
@@ -35,7 +38,9 @@ export function nativeNpcSpell(name: string): NpcSpell {
     ) {
         throw Error('unsupported standard NPC spell');
     }
-    const text = readFileSync(join(contentRoot(), 'scripts', 'skill_combat', 'configs', 'magic', 'magic_combat_spells.dbrow'), 'utf8');
+    const cached = npcSpellCache.get(name);
+    if (cached) return { ...cached, runes: { ...cached.runes } };
+    const text = (combatSpellsText ??= readFileSync(join(contentRoot(), 'scripts', 'skill_combat', 'configs', 'magic', 'magic_combat_spells.dbrow'), 'utf8'));
     const body = text.split('[magic_spell_' + name + ']')[1]?.split('\n[')[0];
     if (!body) throw Error('native NPC spell missing');
     const field = (key: string) => body.match(new RegExp('^data=' + key + ',(.+)$', 'm'))?.[1]?.trim();
@@ -45,7 +50,7 @@ export function nativeNpcSpell(name: string): NpcSpell {
         if (runes[i] !== 'null') costs[objId(runes[i]!)] = Number(runes[i + 1]);
     }
     const worn = field('wornrequired');
-    return {
+    const parsed: NpcSpell = {
         name,
         component: field('spellcom')!,
         level: Number(field('levelrequired')),
@@ -54,6 +59,8 @@ export function nativeNpcSpell(name: string): NpcSpell {
         members: field('members') === 'true',
         ...(worn && worn !== 'null' ? { requiredWorn: objId(worn) } : {}),
     };
+    npcSpellCache.set(name, parsed);
+    return { ...parsed, runes: { ...parsed.runes } };
 }
 
 export function selectMagicTarget(
@@ -106,11 +113,16 @@ export function npcCastEffect(
         : 'invalid';
 }
 
+let teleportsText: string | undefined;
+const teleportCache = new Map<string, NativeTeleport>();
+
 export function nativeTeleport(name: string): NativeTeleport {
     if (!/^(varrock|lumbridge|falador|camelot|ardougne|watchtower|trollheim)$/.test(name)) {
         throw Error('unsupported native teleport');
     }
-    const text = readFileSync(join(contentRoot(), 'scripts', 'skill_magic', 'configs', 'magic_spells.dbrow'), 'utf8');
+    const cached = teleportCache.get(name);
+    if (cached) return { ...cached, runes: { ...cached.runes }, to: { ...cached.to } };
+    const text = (teleportsText ??= readFileSync(join(contentRoot(), 'scripts', 'skill_magic', 'configs', 'magic_spells.dbrow'), 'utf8'));
     const body = text.split('[magic_spell_teleport_' + name + ']')[1]?.split('\n[')[0];
     if (!body) throw Error('native teleport missing');
     const field = (key: string) => body.match(new RegExp('^data=' + key + ',(.+)$', 'm'))?.[1]?.trim();
@@ -120,7 +132,7 @@ export function nativeTeleport(name: string): NativeTeleport {
         if (parts[i] !== 'null') runes[objId(parts[i]!)] = Number(parts[i + 1]);
     }
     const [level, mx, mz, lx, lz] = field('tele_coord')!.split('_').map(Number);
-    return {
+    const parsed: NativeTeleport = {
         name,
         component: 'magic:' + name + '_teleport',
         level: Number(field('levelrequired')),
@@ -128,6 +140,8 @@ export function nativeTeleport(name: string): NativeTeleport {
         runes,
         to: { x: mx! * 64 + lx!, z: mz! * 64 + lz!, level: level! },
     };
+    teleportCache.set(name, parsed);
+    return { ...parsed, runes: { ...parsed.runes }, to: { ...parsed.to } };
 }
 
 export function teleportReceipt(

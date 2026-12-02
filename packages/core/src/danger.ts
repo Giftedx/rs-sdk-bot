@@ -1,7 +1,7 @@
 // Monster hunt-range danger zones, melee-protection exceptions, packed tile sets, synchronous route/walk guards, and
 // walk exposure (the expected damage of a path, and the walk round harm ground).
 export type { Hunter, Roamer } from './danger/catalog';
-export { CAGED, accountCombatLevel, combatLevel, inWilderness, loadHunters, loadRoamers, parseHunter, parseRoamer } from './danger/catalog';
+export { CAGED, accountCombatLevel, combatLevel, inWilderness, loadHunters, loadRoamers, onEntrana, parseHunter, parseRoamer, wildernessLevel } from './danger/catalog';
 export type { LiveHunter } from './danger/threat';
 export { PROTECT_MELEE_LEVEL, deadly, deadlyTo, hunts, liveHunters, meleeOnly, protectedFromMelee } from './danger/threat';
 export type { DangerScope } from './danger/tiles';

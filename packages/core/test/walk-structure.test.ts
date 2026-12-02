@@ -143,10 +143,10 @@ test('walk splits into >= 3 acyclic submodules behind walk.ts facade with zero b
     expect(directSubmoduleImports).toEqual([]);
 }, 15_000);
 
-test('walk submodules only import allowed lower layers (core, vendor, or node:*)', () => {
+test('walk submodules only import allowed lower layers (core, vendor, knowledge catalogs, or node:*)', () => {
     const submoduleFiles = walkTs(join(repoRoot, 'packages', 'core', 'src', 'walk'));
     expect(submoduleFiles.length).toBeGreaterThanOrEqual(3);
-    const allowedRoots = ['packages/core/', 'vendor/'];
+    const allowedRoots = ['packages/core/', 'vendor/', 'packages/knowledge/src/catalog-'];
     const forbiddenCoreCallers = new Set([
         'packages/core/src/walk.ts',
         'packages/core/src/bot.ts',

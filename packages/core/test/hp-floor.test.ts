@@ -419,3 +419,91 @@ test('escape wields an inventory elemental staff before casting teleport, and su
     expect(sent.some(act => act.type === 'walkTo')).toBe(true);
     c.floor.stop();
 });
+
+test('quest-locked members teleports stay gated until completed and simWorn preserves non-weapon equipment', async () => {
+    const { nativeTeleport } = await import('../src/magic-data');
+    const { componentId } = await import('../src/logout');
+    const { questDefinitions } = await import('../src/quest-status');
+    const ardougneCom = componentId(nativeTeleport('ardougne').component);
+    const plagueCityId = questDefinitions().find(q => q.key === 'elena' || q.key === 'plaguecity' || /plague city/i.test(q.name))!.id;
+
+    const runCase = async (opts: { varps?: Record<string, number>; completeQuestId?: number; inv: any[]; equip?: any[] }) => {
+        let tick = 0, hp = 10, x = 3200, z = 3200;
+        let equipment = opts.equip ? [...opts.equip] : [];
+        const sent: any[] = [];
+        const listeners = new Set<() => void>();
+        const s: any = {
+            name: 'QuestTeleBot',
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            client: {
+                ingame: true,
+                ifType: (id: number) => ({ colour: id === opts.completeQuestId ? 0x00f800 : 0xf80000 }),
+            },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player: { worldX: x, worldZ: z, level: 0, isDead: false, hp, maxHp: 10 },
+                    skills: [{ name: 'Hitpoints', level: hp, baseLevel: 10 }, { name: 'Magic', level: 61, baseLevel: 61 }],
+                    inventory: opts.inv,
+                    equipment,
+                    ...(opts.varps ? { varps: opts.varps } : {}),
+                    nearbyNpcs: [{ index: 3, id: 13, name: 'Wizard', combatLevel: 9, x: x + 1, z, distance: 1, targetIndex: 32768 + SELF }],
+                    nearbyPlayers: [],
+                }),
+            },
+            direct: async (a: any) => {
+                sent.push(a);
+                if (a.type === 'useInventoryItem') {
+                    const item = opts.inv.find(i => i.slot === a.slot);
+                    equipment = [...equipment.filter(e => e.slot !== 3), { id: item?.id ?? 1383, slot: 3, count: 1 }];
+                } else if (a.type === 'clickComponent') {
+                    x = 2661; z = 3305;
+                }
+                return { success: true };
+            },
+        };
+        const floor = startHpFloor(s, { log: () => {}, stop: () => {} });
+        await Bun.sleep(20);
+        tick++; for (const cb of [...listeners]) cb(); await Bun.sleep(0);
+        hp = 5;
+        for (let i = 0; i < 3; i++) { tick++; for (const cb of [...listeners]) cb(); await Bun.sleep(0); }
+        floor.stop();
+        return { sent, equipment };
+    };
+
+    // Magic 61 with Ardougne/Watchtower/Trollheim runes (no Air runes for F2P/Camelot) and no quest completion -> skips quest teleports, walks immediately.
+    const gated = await runCase({
+        inv: [
+            { id: 563, slot: 0, count: 10, name: 'Law rune' },
+            { id: 555, slot: 1, count: 5, name: 'Water rune' },
+            { id: 557, slot: 2, count: 5, name: 'Earth rune' },
+            { id: 554, slot: 3, count: 5, name: 'Fire rune' },
+        ],
+    });
+    expect(gated.sent.some(a => a.type === 'clickComponent')).toBe(false);
+    expect(gated.sent.some(a => a.type === 'walkTo')).toBe(true);
+
+    // Live questlist completion unlock enables Ardougne teleport while preserving non-weapon equipment on staff swap.
+    const unlocked = await runCase({
+        completeQuestId: plagueCityId,
+        equip: [{ id: 1052, slot: 1, count: 1 }],
+        inv: [
+            { id: 1383, slot: 0, count: 1, name: 'Staff of water', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+            { id: 563, slot: 1, count: 2, name: 'Law rune' },
+        ],
+    });
+    expect(unlocked.sent.map(x => x.type)).toEqual(['useInventoryItem', 'clickComponent']);
+    expect(unlocked.sent[1].componentId).toBe(ardougneCom);
+    expect(unlocked.equipment.some(e => e.slot === 1 && e.id === 1052)).toBe(true);
+
+    // varps fallback also unlocks Ardougne teleport for unit tests without live questlist flags.
+    const viaVarp = await runCase({
+        varps: { elenaquest: 29 },
+        inv: [
+            { id: 563, slot: 0, count: 2, name: 'Law rune' },
+            { id: 555, slot: 1, count: 2, name: 'Water rune' },
+        ],
+    });
+    expect(viaVarp.sent).toEqual([{ type: 'clickComponent', componentId: ardougneCom, reason: 'hp-floor' }]);
+});

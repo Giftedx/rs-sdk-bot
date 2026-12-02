@@ -55,15 +55,15 @@ function writeAtomic(path: string, text: string, exclusive = false): void {
     }
 }
 // Windows refuses a rename over a file that another process (antivirus, indexer, a reader) holds open for a moment
-// (EPERM/EACCES/EBUSY). Standalone processes retry up to 2 s; shared host pools cap synchronous retries at 150 ms so a
+// (EPERM/EACCES/EBUSY). Standalone processes retry up to 200 ms; shared host pools cap synchronous retries at 150 ms so a
 // locked receipt never stalls sibling bots before falling back to an in-place copy.
 const RENAME_RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const RENAME_DEADLINE_MS = 2000;
+const RENAME_DEADLINE_MS = 200;
 const POOL_RENAME_DEADLINE_MS = 150;
 function replaceFile(from: string, to: string): void {
     const hosted = !!(globalThis as { __rsBotHost?: unknown }).__rsBotHost;
     const deadlineMs = hosted ? POOL_RENAME_DEADLINE_MS : RENAME_DEADLINE_MS;
-    const maxStepMs = hosted ? 25 : 50;
+    const maxStepMs = 25;
     const start = Date.now();
     for (let attempt = 0; ; attempt++) {
         try { renameSync(from, to); return; }
@@ -258,9 +258,10 @@ export function pruneSupersededAttempts(
     keep = ATTEMPT_KEEP_CONFIRMED,
     newestConfirmedId?: string,
     preserveRunId?: string | null,
+    maxRemove = 8,
 ): number {
     const attempts = join(dir, 'attempts');
-    if (!existsSync(attempts) || keep < 1) return 0;
+    if (!existsSync(attempts) || keep < 1 || maxRemove <= 0) return 0;
     let names: string[];
     try { names = readdirSync(attempts).filter(n => n.endsWith('.json')).sort(); }
     catch { return 0; }
@@ -276,6 +277,7 @@ export function pruneSupersededAttempts(
     const candidates = names.slice(0, names.length - keep);
     let removed = 0;
     for (const fileName of candidates) {
+        if (removed >= maxRemove) break;
         const id = fileName.slice(0, -5);
         if (!ATTEMPT.test(id) || id >= pointerId) continue;
         const full = join(attempts, fileName);

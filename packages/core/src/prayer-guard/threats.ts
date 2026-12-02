@@ -1,10 +1,7 @@
+import { wildernessLevel } from '../danger';
 import type { Action, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
-// The Wilderness level of a tile, 0 outside: one level for each 8 tiles north of the south edge of a zone
-// (area_wilderness/scripts/wilderness_levels.rs2; zones in area_wilderness/configs/wilderness_zones.dbrow).
-export const wildernessLevel = (x: number, z: number): number => x < 2944 || x >= 3392 ? 0
-    : z >= 3520 && z < 6400 ? Math.floor((z - 3520) / 8) + 1
-    : z >= 9920 && z < 12800 ? Math.floor((z - 9920) / 8) + 1 : 0;
+export { wildernessLevel };
 
 // The farthest NPC the guard treats as a threat before it attacks.
 const HUNT_VIEW = 15;

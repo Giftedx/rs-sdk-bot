@@ -29,9 +29,10 @@
 
 // The floor imports no session module (inprocess, bot, randomevents): inprocess/connect.ts imports it, and those
 // modules import inprocess.
+import { onEntrana, wildernessLevel } from './danger';
 import { PLAIN_FOOD } from './eat-guard';
+import { completedQuestUnlocks } from './guild-facts';
 import { logout } from './logout';
-import { wildernessLevel } from './prayer-guard';
 import { allFoodIds, selectQuestFood } from './sustain';
 
 /**
@@ -123,7 +124,11 @@ const MOVES = new Set([
 type Teleport = { name: string; componentId: number; level: number; members: boolean; runes: Record<number, number>; to: { x: number; z: number; level: number } };
 type TeleportTable = { list: Teleport[]; runeCost(runeId: number, qty: number, worn: readonly { id: number; slot: number }[], members?: boolean): number };
 const STANDARD_TELEPORTS = ['varrock', 'lumbridge', 'falador', 'camelot', 'ardougne', 'watchtower', 'trollheim'] as const;
-const onEntrana = (me: Tile) => me.level === 0 && me.x >= 2795 && me.x <= 2879 && me.z >= 3325 && me.z <= 3395;
+const TELEPORT_QUEST_GATE: Record<string, { varp: string; complete: number }> = {
+    ardougne: { varp: 'elenaquest', complete: 29 },
+    watchtower: { varp: 'itwatchtower', complete: 13 },
+    trollheim: { varp: 'eadgar_quest', complete: 110 },
+};
 
 // The standard teleports (F2P first, members fallback), read from the content once per process. Null when missing.
 let teleports: TeleportTable | null | undefined;
@@ -284,9 +289,25 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const members = st?.members !== false && (s as { members?: boolean }).members !== false;
         const magic = (st?.skills ?? []).find((k: any) => k?.name === 'Magic')?.level ?? 0;
         const worn = (st?.equipment ?? []).filter(Boolean).map((i: any) => ({ id: i.id, slot: i.slot }));
-        const canCast = (t: Teleport, eq: readonly { id: number; slot: number }[]) =>
-            (!t.members || members) && magic >= t.level
-            && Object.entries(t.runes).every(([id, qty]) => countOf(st, Number(id)) >= teleports!.runeCost(Number(id), qty, eq, members));
+        const unlocks = completedQuestUnlocks((s as { client?: unknown }).client);
+        const questCompleted = (varp: string, complete: number): boolean => {
+            const v = st?.questStages?.[varp] ?? st?.varps?.[varp];
+            if (typeof v === 'number') return v >= complete;
+            const qMap = st?.quests;
+            if (qMap && !Array.isArray(qMap) && typeof qMap === 'object') {
+                const qVal = (qMap as Record<string, unknown>)[varp];
+                if (typeof qVal === 'number') return qVal >= complete;
+                if (typeof qVal === 'boolean') return qVal;
+                if (typeof qVal === 'string') return qVal === 'complete';
+            }
+            return unlocks.includes(`complete:${varp}`);
+        };
+        const canCast = (t: Teleport, eq: readonly { id: number; slot: number }[]) => {
+            const gate = TELEPORT_QUEST_GATE[t.name];
+            if (gate && !questCompleted(gate.varp, gate.complete)) return false;
+            return (!t.members || members) && magic >= t.level
+                && Object.entries(t.runes).every(([id, qty]) => countOf(st, Number(id)) >= teleports!.runeCost(Number(id), qty, eq, members));
+        };
         for (const t of teleports.list) {
             if (canCast(t, worn)) return { teleport: t };
         }
@@ -296,7 +317,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const opts = Array.isArray(item.optionsWithIndex) ? item.optionsWithIndex : undefined;
             const wield = opts ? opts.find((o: any) => /^(wield|wear|equip)$/i.test(o?.text ?? '')) : { opIndex: 2 };
             if (!wield || !Number.isInteger(wield.opIndex)) continue;
-            const simWorn = [{ id: item.id, slot: 3 }];
+            const simWorn = [...worn.filter((e: { id: number; slot: number }) => e.slot !== 3), { id: item.id, slot: 3 }];
             for (const t of teleports.list) {
                 if (canCast(t, simWorn)) return { teleport: t, equip: { id: item.id, slot: item.slot, opIndex: wield.opIndex } };
             }

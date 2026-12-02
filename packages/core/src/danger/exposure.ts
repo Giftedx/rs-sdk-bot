@@ -33,7 +33,7 @@ import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from '.
 export type WalkThreat = {
     readonly id: number; readonly name: string; readonly x: number; readonly z: number; readonly level: number;
     readonly r: number; readonly vislevel: number; readonly tooStrong: boolean; readonly distant: boolean; readonly hitRange?: number;
-    readonly maxHit: number; readonly attackRoll: number; readonly attackRate: number;
+    readonly size?: number; readonly maxHit: number; readonly attackRoll: number; readonly attackRate: number;
 };
 
 type NpcRow = { id?: number; name: string; combat: number; spawns?: Tile[] };
@@ -100,14 +100,15 @@ const LOC_COLLISION_FLAG = 0x100;
 // (>= 2 consecutive CollisionFlag.LOC or unallocated tiles), preserving 1-tile fences/rivers.
 function crossesSolidRock(grid: ReachGrid, level: number, x0: number, z0: number, x1: number, z1: number): boolean {
     const hasAlloc = typeof grid.isZoneAllocated === 'function';
+    const isRock = (cx: number, cz: number) =>
+        (hasAlloc && !grid.isZoneAllocated!(cx, cz, level)) || grid.isFlagged(cx, cz, level, LOC_COLLISION_FLAG);
     let x = x0, z = z0;
     const dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0);
     const sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1;
     let err = dx - dz, run = 0;
     while (true) {
         if ((x !== x0 || z !== z0) && (x !== x1 || z !== z1)) {
-            const blocked = (hasAlloc && !grid.isZoneAllocated!(x, z, level)) || grid.isFlagged(x, z, level, LOC_COLLISION_FLAG);
-            if (blocked) {
+            if (isRock(x, z)) {
                 if (++run >= 2) return true;
             } else {
                 run = 0;
@@ -115,8 +116,11 @@ function crossesSolidRock(grid: ReachGrid, level: number, x0: number, z0: number
         }
         if (x === x1 && z === z1) break;
         const e2 = 2 * err;
-        if (e2 > -dz) { err -= dz; x += sx; }
-        if (e2 < dx) { err += dx; z += sz; }
+        const stepX = e2 > -dz;
+        const stepZ = e2 < dx;
+        if (stepX && stepZ && isRock(x + sx, z) && isRock(x, z + sz)) return true;
+        if (stepX) { err -= dz; x += sx; }
+        if (stepZ) { err += dx; z += sz; }
     }
     return false;
 }
@@ -223,6 +227,7 @@ export function npcReachMask(
             run();
         }
         const hit = Math.max(1, t.hitRange ?? 1);
+        const size = Math.max(1, t.size ?? 1);
         const hasLos = hit > 1 && typeof grid.hasLineOfSight === 'function';
         if (hit > 1) {
             for (let x = -r; x <= r; x++) {
@@ -253,7 +258,7 @@ export function npcReachMask(
                         if (hit > 1) {
                             if ((out[bitIdx >>> 3]! & bitMask) !== 0) continue;
                             const dstZ = t.z + az;
-                            if (hasLos && !grid.hasLineOfSight!(t.level, srcX, srcZ, dstX, dstZ, 1, 1, 1, 1, 0)) continue;
+                            if (hasLos && !grid.hasLineOfSight!(t.level, srcX, srcZ, dstX, dstZ, size, size, 1, 1, 0)) continue;
                             if (crossesSolidRock(grid, t.level, srcX, srcZ, dstX, dstZ)) continue;
                         }
                         out[bitIdx >>> 3] = out[bitIdx >>> 3]! | bitMask;

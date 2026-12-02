@@ -139,12 +139,12 @@ function installEnvProxy(): void {
             }
             return Reflect.getOwnPropertyDescriptor(target, prop);
         },
-        set(target, prop, value, receiver) {
+        set(target, prop, value, _receiver) {
             if (typeof prop === 'string') {
                 const inst = currentHostInstance();
                 if (inst) { inst.env[prop] = value === undefined ? undefined : String(value); return true; }
             }
-            return Reflect.set(target, prop, value, receiver);
+            return Reflect.set(target, prop, value, target);
         },
         deleteProperty(target, prop) {
             if (typeof prop === 'string') {
@@ -154,7 +154,7 @@ function installEnvProxy(): void {
             return Reflect.deleteProperty(target, prop);
         },
     });
-    Object.defineProperty(process, 'env', { value: proxy, configurable: true, writable: true });
+    Object.defineProperty(process, 'env', { value: proxy, configurable: true, writable: true, enumerable: true });
 }
 
 function install(out: (line: string) => void, guard: boolean): void {

@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createExclusiveAtomic, sleepSync } from './atomic-file';
@@ -278,14 +278,25 @@ export function fleetCheckoutId(root: string): string {
 }
 
 const fenceFile = (root: string) => join(root, '.practice', 'fleet-controller-fence.json');
+const fenceCache = new Map<string, { mtimeMs: number; size: number; holder: unknown; until: unknown }>();
 
 export function fleetLeaseAllowsWorker(root: string, holder = process.env.SWARM_LEASE_HOLDER, now = Date.now()): boolean {
     if (holder === undefined) return true; // Workers launched outside swarm have their own admission path.
     if (!WORKER_HOLDER.test(holder)) return false;
+    const path = fenceFile(root);
     try {
-        const fence = JSON.parse(readFileSync(fenceFile(root), 'utf8'));
-        return fence.holder === holder && Number.isSafeInteger(fence.until) && now < fence.until;
-    } catch { return false; }
+        const st = statSync(path);
+        let entry = fenceCache.get(path);
+        if (!entry || entry.mtimeMs !== st.mtimeMs || entry.size !== st.size) {
+            const fence = JSON.parse(readFileSync(path, 'utf8'));
+            entry = { mtimeMs: st.mtimeMs, size: st.size, holder: fence?.holder, until: fence?.until };
+            fenceCache.set(path, entry);
+        }
+        return entry.holder === holder && Number.isSafeInteger(entry.until) && now < (entry.until as number);
+    } catch {
+        fenceCache.delete(path);
+        return false;
+    }
 }
 
 export function writeFence(
@@ -299,6 +310,7 @@ export function writeFence(
     writeFileSync(tmp, JSON.stringify({ holder, until }));
     try {
         renameRetry(tmp, path, rename);
+        fenceCache.delete(path);
     } catch (error) {
         try { unlinkSync(tmp); } catch { /* retain original error */ }
         throw error;
