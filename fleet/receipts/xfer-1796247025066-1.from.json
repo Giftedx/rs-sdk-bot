@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796247025066-1",
  "account": "knightstick",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "ab6cc4fc-3b0a-4ce2-82e6-ef5889ef76eb",
- "count": 0,
- "ok": false,
- "at": 1796247409087,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796247492869,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796247470105
+ },
+ "logout": {
+  "attemptId": "1796247409095-0000006860-0000000001",
+  "at": 1796247492859,
+  "sha256": "80be44820b63b91af5b4010ebfbb3bde79cec43c1aacf6d1ed78370b9b164f3f"
+ },
+ "screen": true
 }
