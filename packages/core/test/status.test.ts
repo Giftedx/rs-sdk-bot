@@ -249,3 +249,35 @@ test('clearStatusLine removes inactive hosted entries while preserving active se
         rmSync(file + '.tmp', { force: true });
     }
 });
+
+test('savedEquipmentReady caches confirmed logout proof per attemptId across repeated payload builds', () => {
+    const name = `EqCache${process.pid}`, server = 'localhost:8888';
+    const file = resolve(import.meta.dir, '../../../.practice/sim/status', `${name}.json`);
+    const attempt = beginSessionAttempt({ account: name, server });
+    const client: any = { ingame: true };
+    const callbacks: (() => void)[] = [];
+    const state: any = { equipment: [{ slot: 3, id: 1277, name: 'Bronze sword', count: 1 }], inventory: [], skills: [] };
+    setEquipmentObserved(client, true);
+    const session: any = { name, client, lifecycle: attempt, sdk: { getState: () => state }, tick: () => 1, onTick: (cb: () => void) => { callbacks.push(cb); return () => {}; } };
+    const status = startStatus(session, server);
+    const flush = () => { for (let i = 0; i < 5; i++) callbacks.forEach(cb => cb()); };
+    try {
+        flush();
+        client.ingame = false;
+        setEquipmentObserved(client, false);
+        attempt.record('ended', 'logged-out');
+        attempt.record('logout', 'logged-out');
+        flush();
+        expect(JSON.parse(readFileSync(file, 'utf8')).equipmentObserved).toBe(true);
+        // Removing lifecycle proof after confirmation still preserves the cached result for this attemptId.
+        const path = accountDir(name, server);
+        rmSync(path, { recursive: true, force: true });
+        status.stop();
+        expect(JSON.parse(readFileSync(file, 'utf8')).equipmentObserved).toBe(true);
+    } finally {
+        status.stop();
+        rmSync(file, { force: true });
+        rmSync(file + '.tmp', { force: true });
+        rmSync(accountDir(name, server), { recursive: true, force: true });
+    }
+});

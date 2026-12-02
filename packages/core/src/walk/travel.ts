@@ -1,6 +1,7 @@
 // Travel edges (NPC transport, spells, jewellery, scripted gates, spirit trees/passages) and ship-deck disembark.
 import type { Outcome } from '../act';
 import type { BoatSession } from '../boat';
+import { onEntrana } from '../danger';
 import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
 import { cheb, type WalkOptions, type Walker } from '../walk-leg';
@@ -260,13 +261,13 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             await waitUntil(s, () => (st()?.equipment ?? []).some((e: any) => e.id === item.id) || stop(), { timeoutTicks: 3 });
         };
         const pHere = here();
-        const onEntrana = !!pHere && pHere.x >= 2800 && pHere.x <= 2880 && pHere.z >= 3328 && pHere.z <= 3392;
+        const atEntrana = !!pHere && onEntrana(pHere);
         const missingElemRunes = t.runes.filter(r => {
             if (acctNow.worn?.some(w => staffsForRune(r.item).includes(w))) return false;
             return (acctNow.counts?.[r.item] ?? 0) < r.count;
         });
         let swappedPrevWeaponId: number | null = null;
-        if (!onEntrana && missingElemRunes.length > 0) {
+        if (!atEntrana && missingElemRunes.length > 0) {
             const inv: any[] = st()?.inventory ?? [];
             const staffCandidates = missingElemRunes
                 .map(r => staffsForRune(r.item).map(itemIdOf).filter((id): id is number => id !== undefined));

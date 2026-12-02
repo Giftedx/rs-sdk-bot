@@ -420,7 +420,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         // opened (`pre`) and the path index of the door tile (`i`): a bot moved off `pre` to `i` or past it has crossed.
         type DoorTry = { loc: PathLoc; sentAt: number; messages: Set<string>; acked: boolean; i: number;
             fare?: NonNullable<ReturnType<NonNullable<PathDeps['fare']>>>; talk: string[]; pre?: PathTile };
-        type AltarTry = { loc: PathLoc; sentAt: number; prePoints: number };
+        type AltarTry = { loc: PathLoc; sentAt: number; prePoints: number; dist: number };
         let door: DoorTry | null = null;
         let altarTry: AltarTry | null = null;
         const triedAltars = new Set<string>();
@@ -660,7 +660,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 if (altarTry) {
                     const pr = deps.prayer?.();
                     const key = `${level},${altarTry.loc.x},${altarTry.loc.z}`;
-                    if (!pr || pr.points >= pr.max || pr.points > altarTry.prePoints || ticks - altarTry.sentAt >= 8) {
+                    if (!pr || pr.points >= pr.max || pr.points > altarTry.prePoints || ticks - altarTry.sentAt >= Math.max(10, altarTry.dist * 2 + 4)) {
                         triedAltars.add(key);
                         altarTry = null;
                         clickAhead(look);
@@ -696,7 +696,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                                 if (!picked || d < picked.d) picked = { loc: l, op, d };
                             }
                             if (picked && send(`pray altar ${picked.loc.x},${picked.loc.z} id${picked.loc.id}`, () => deps.interactLoc(picked!.loc, picked!.op))) {
-                                altarTry = { loc: picked.loc, sentAt: ticks, prePoints: pr.points };
+                                altarTry = { loc: picked.loc, sentAt: ticks, prePoints: pr.points, dist: picked.d };
                                 target = -1;
                                 console.log(`WALK_PASSING_ALTAR ${JSON.stringify({ x: picked.loc.x, z: picked.loc.z, level, id: picked.loc.id, points: pr.points, max: pr.max })}`);
                                 return;

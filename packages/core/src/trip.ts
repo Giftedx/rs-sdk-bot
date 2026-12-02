@@ -8,7 +8,7 @@ import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
 import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
-import { staffCoversAny } from './travel';
+import { findCoveringStaff, staffCovers, staffCoversAny } from './travel';
 import type { Account, Leg, RouteOptions, Tile, World } from './world';
 import { executionContext, withExecutionDeadline } from '../../../vendor/rs-sdk/sdk/execution-context';
 
@@ -40,7 +40,29 @@ export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: rea
     const out: Record<string, number> = {};
     for (const l of legs) {
         if (l.kind !== 'travel') continue;
-        for (const r of l.travel.runes) if (!staffCoversAny(r.item, worn, heldItems)) out[r.item] = (out[r.item] ?? 0) + r.count;
+        const missingWithWorn = l.travel.runes.filter(r => !staffCovers(r.item, worn) && (counts[r.item] ?? 0) < (out[r.item] ?? 0) + r.count);
+        if (missingWithWorn.length > 0) {
+            const missingRaw = l.travel.runes.filter(r => (counts[r.item] ?? 0) < (out[r.item] ?? 0) + r.count).map(r => r.item);
+            const hasStaff = (st: string) => !!heldItems?.includes(st) || (counts[st] ?? 0) > 0;
+            const staff = findCoveringStaff(missingRaw, st => !!heldItems?.includes(st))
+                ?? findCoveringStaff(missingRaw, hasStaff);
+            if (staff) {
+                for (const r of l.travel.runes) {
+                    if (!staffCovers(r.item, [staff])) out[r.item] = (out[r.item] ?? 0) + r.count;
+                }
+                if (!heldItems?.includes(staff)) out[staff] = Math.max(out[staff] ?? 0, 1);
+            } else {
+                for (const r of l.travel.runes) {
+                    if (!staffCoversAny(r.item, worn, heldItems)) out[r.item] = (out[r.item] ?? 0) + r.count;
+                }
+            }
+        } else {
+            for (const r of l.travel.runes) {
+                if (!staffCovers(r.item, worn) && !staffCoversAny(r.item, worn, heldItems)) {
+                    out[r.item] = (out[r.item] ?? 0) + r.count;
+                }
+            }
+        }
         for (const n of l.travel.needs) if ('held' in n) out[n.held] = Math.max(out[n.held] ?? 0, n.count);
         if (l.travel.run.how === 'rub') {
             const j = l.travel.run.items.find(i => (counts[i] ?? 0) > 0 && !worn?.includes(i));
@@ -87,7 +109,13 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     }
     const counts = { ...acct.counts };
     for (const [i, n] of banked) counts[i] = (counts[i] ?? 0) + Math.min(n, BANK_ITEM_CAP);
-    const richer: Account = { ...acct, coins: held + take, counts, items: [...new Set([...acct.items, ...banked.map(([i]) => i)])] };
+    const richer: Account = {
+        ...acct,
+        coins: held + take,
+        counts,
+        items: [...new Set([...acct.items, ...banked.map(([i]) => i)])],
+        packSlots: acct.packSlots ?? acct.items.length,
+    };
     // With no fare coins to take and no travel or key door that the bank's items open, a bank stop gives the same routes
     // as the direct search plus a detour, so it is never cheaper. Each bank search costs a full route search (about 10 s
     // from Varrock West to Port Sarim; the 3 banks made the plan 40 s against 11 s direct, with the same cost).

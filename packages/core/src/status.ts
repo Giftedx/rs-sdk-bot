@@ -211,6 +211,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     let observedEquipment: string | null = null;
     let lastEquipRows: { slot: number; id: number; baseId: number; name: string; count: number }[] | null = null;
     let lastEquipValid = false;
+    let confirmedLogoutAttemptId: string | null = null;
     const sameRawEquipment = (prev: readonly { slot: number; id: number; name: string; count: number }[] | null, raw: unknown): boolean => {
         if (!prev || !Array.isArray(raw) || prev.length !== raw.length) return false;
         for (let k = 0; k < prev.length; k++) {
@@ -249,8 +250,15 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         }
         // Logout clears live container readiness. Retain only this session's actual matching saved kit.
         if (inGame !== false || observedEquipment === null || rows === null || JSON.stringify(rows) !== observedEquipment) return false;
+        const attemptId = (s as { lifecycle?: { attemptId?: unknown } }).lifecycle?.attemptId;
+        if (typeof attemptId !== 'string' || !attemptId) return false;
+        if (confirmedLogoutAttemptId === attemptId) return true;
         const proof = readLogoutProof(s.name, server, { root: opts.lifecycleRoot ?? resolveLifecycleRoot(s.name, server) });
-        return proof.state === 'confirmed' && proof.attemptId === (s as {lifecycle?:{attemptId?:unknown}}).lifecycle?.attemptId;
+        if (proof.state === 'confirmed' && proof.attemptId === attemptId) {
+            confirmedLogoutAttemptId = attemptId;
+            return true;
+        }
+        return false;
     };
     let lastBankGeneration = 0;
     const observeBank = () => {

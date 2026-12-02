@@ -103,13 +103,20 @@ test('guarded entry that falls through without finish still fails', async () => 
 test('runHost runs one script per bot in one process, each with its own argv, log and exit', async () => {
     const lines: string[] = [];
     const logDir = join(tmpdir(), `host-test-${process.pid}`);
+    const prevHostTestTag = process.env.HOST_TEST_TAG;
     process.env.HOST_TEST_TAG = 'shared';
     const script = join(import.meta.dir, 'fixtures', 'host-echo.ts');
-    const r = await runHost(
-        [{ name: 'alpha', script }, { name: 'beta', script, env: { HOST_TEST_TAG: 'own' } }, { name: 'failer', script }, { name: 'exiter', script }],
-        { out: l => lines.push(l), logDir, guard: false },
-    );
-    rmSync(logDir, { recursive: true, force: true });
+    let r;
+    try {
+        r = await runHost(
+            [{ name: 'alpha', script }, { name: 'beta', script, env: { HOST_TEST_TAG: 'own' } }, { name: 'failer', script }, { name: 'exiter', script }],
+            { out: l => lines.push(l), logDir, guard: false },
+        );
+    } finally {
+        if (prevHostTestTag === undefined) delete process.env.HOST_TEST_TAG;
+        else process.env.HOST_TEST_TAG = prevHostTestTag;
+        rmSync(logDir, { recursive: true, force: true });
+    }
     expect(r.map(x => [x.name, x.code])).toEqual([['alpha', 0], ['beta', 0], ['failer', 1], ['exiter', 3]]);
     expect(lines).toContain('[alpha] HELLO alpha env=shared');
     expect(lines).toContain('[beta] HELLO beta env=own');

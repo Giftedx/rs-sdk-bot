@@ -5,7 +5,8 @@
 // (2767,3122) to reach 30 coins or free a slot, falling back to dropping 1 cheapest non-quest/non-gear/non-rare item.
 // Picking 10 bananas from the free plantation trees (loc 2073..2077) and packing them into Luthas's crate (2072 at
 // 2943,3151) pays 30 coins on completion, unlocking the Musa Point -> Port Sarim ferry route.
-import { gearById, itemsById } from '../walk-catalog';
+import { gearById } from '../../../knowledge/src/catalog-gear';
+import { itemsById } from '../../../knowledge/src/catalog-items';
 import { sharedLootTables, unitValue, type LootTables } from '../loot';
 import type { Tile } from '../world';
 import { waitTicks, waitUntil } from '../ticks';

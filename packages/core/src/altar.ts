@@ -57,10 +57,14 @@ export async function rechargePrayerNearest(
     }
     const from = { x: p.worldX, z: p.worldZ, level: p.level };
     const acct: Account = accountForSdk(s.sdk);
+    const routeOpts: RouteOptions = {
+        ...opts.routeOpts,
+        deadline: opts.routeOpts?.deadline ?? performance.now() + 10_000,
+    };
     const picked: PickedAltar | null = pickBestAltar(world, from, acct, {
         altars: opts.altars,
         stock: opts.stock,
-        routeOpts: opts.routeOpts,
+        routeOpts,
         allowUnsafe: opts.allowUnsafe,
         maxCost: opts.maxCost,
     });

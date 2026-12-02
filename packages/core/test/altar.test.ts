@@ -146,3 +146,225 @@ test('rechargePrayerNearest uses pickBestAltar and prays until baseLevel', async
         clearInterval(timer);
     }
 });
+
+test('pickBestAltar does not prune cheaper stairs or Spirit Tree altars via inadmissible lower bounds', () => {
+    const travelList = loadTravel('');
+    // 1) Stairs altar on level 1 has higher Chebyshev + old +12 penalty than a level-0 altar behind a wall detour,
+    // yet lower actual world.route cost.
+    const fromStairs: Tile = { x: 3218, z: 3490, level: 0 };
+    const groundAltar = { id: 409, name: 'Ground Detour Altar', x: 3224, z: 3490, level: 0, stand: { x: 3224, z: 3490, level: 0 }, safe: true };
+    const upperAltar = { id: 409, name: 'Upper Stairs Altar', x: 3208, z: 3493, level: 1, stand: { x: 3208, z: 3493, level: 1 }, safe: true };
+    const stairsWorld = createWorld({
+        transports: [{ locName: 'stairs', option: 'op1', from: { x: 3217, z: 3490, level: 0 }, to: { x: 3208, z: 3493, level: 1 }, exact: true, src: 'test', toSrc: 'test', handler: 'test' }],
+        doors: [],
+        travel: [],
+        pathLength: (a, b, _bl, tol) => {
+            if (a.level !== b.level) return null;
+            if (a.level === 0 && a.x === fromStairs.x && b.x === groundAltar.stand.x) return 20;
+            const d = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+            return d <= 20 ? Math.max(0, d - tol) : null;
+        },
+    });
+    const pickedStairs = pickBestAltar(stairsWorld, fromStairs, { skills: {}, varps: {}, items: [] }, { altars: [groundAltar, upperAltar] });
+    expect(pickedStairs?.altar.name).toBe('Upper Stairs Altar');
+    expect(pickedStairs?.plan.cost).toBeLessThan(20);
+
+    // 2) Spirit Tree (fixed-origin travel) altar beats a closer Chebyshev ground altar with higher walk cost.
+    const spiritTree = travelList.find(t => t.kind === 'spirit_tree' && t.needs.some(n => 'varp' in n && n.varp === 'treequest'))!;
+    const treeFrom = spiritTree.from!;
+    const nearTreeAltar = { id: 409, name: 'Near Ground Altar', x: treeFrom.x + 25, z: treeFrom.z, level: 0, stand: { x: treeFrom.x + 25, z: treeFrom.z, level: 0 }, safe: true };
+    const farTreeAltar = { id: 409, name: 'Spirit Tree Altar', x: spiritTree.to.x + 2, z: spiritTree.to.z, level: 0, stand: { x: spiritTree.to.x + 2, z: spiritTree.to.z, level: 0 }, safe: true };
+    const treeWorld = createWorld({
+        transports: [],
+        doors: [],
+        travel: [spiritTree],
+        pathLength: (a, b, _bl, tol) => {
+            if (a.level !== b.level) return null;
+            if (a.x === treeFrom.x && b.x === nearTreeAltar.stand.x) return 50;
+            const d = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+            return d <= 30 ? Math.max(0, d - tol) : null;
+        },
+    });
+    const pickedTree = pickBestAltar(
+        treeWorld,
+        treeFrom,
+        { skills: {}, varps: { treequest: 9 }, items: [] },
+        { altars: [nearTreeAltar, farTreeAltar] },
+    );
+    expect(pickedTree?.altar.name).toBe('Spirit Tree Altar');
+    expect(pickedTree?.plan.cost).toBeLessThan(50);
+});
+
+test('walkPath passing-altar timeout scales with distance for 10-tile walk', async () => {
+    let x = 3240, z = 3206, clickX = 3240, prayerPoints = 10;
+    const listeners = new Set<() => void>();
+    const inputs: string[] = [];
+    // Altar is 11 tiles away and bot walks 1 tile/tick (> fixed 8-tick window).
+    const altarLoc: PathLoc = { id: 409, x: 3251, z: 3206, name: 'Altar', optionsWithIndex: [{ text: 'Pray-at', opIndex: 1 }] };
+    const deps: PathDeps = {
+        pos: () => ({ x, z, level: 0 }),
+        onTick: cb => { listeners.add(cb); return () => listeners.delete(cb); },
+        walk: (tx) => { clickX = tx; inputs.push(`walk:${tx}`); },
+        interactLoc: (l) => {
+            clickX = l.x - 1;
+            inputs.push(`pray:${l.x},${l.z}`);
+        },
+        locs: () => [altarLoc],
+        plan: (_l, _f, to) => [{ x: to.x, z: to.z }],
+        prayer: () => ({ points: prayerPoints, max: 83 }),
+        inCombat: () => false,
+        inWilderness: () => false,
+    };
+    const p = walkPath(deps, [{ x: 3260, z: 3206, tol: 1 }]);
+    for (let i = 0; i < 60; i++) {
+        const done = await Promise.race([p, Promise.resolve(null)]);
+        if (done) {
+            expect(done.ok).toBe(true);
+            expect(prayerPoints).toBe(83);
+            expect(inputs.filter(v => v.startsWith('pray:'))).toHaveLength(1);
+            return;
+        }
+        if (x < clickX) x++;
+        else if (x > clickX) x--;
+        if (x === altarLoc.x - 1 && inputs.some(v => v.startsWith('pray:'))) prayerPoints = 83;
+        for (const l of [...listeners]) l();
+    }
+    throw new Error('walkPath did not finish');
+});
+
+test('pickBestAltar({ stock }) and rechargePrayerNearest handle bank plans, walk legs, bot.interactLoc fallback, and ok: false', async () => {
+    const travelList = loadTravel('');
+    const lumTele = travelList.find(t => t.id.startsWith('spell:lumbridge_teleport'))!;
+    const lumAltar = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
+    // Next to East Ardougne South Bank (2655,3283,0), within 90 tiles of known bank; Lumbridge Tele -> Lumbridge Altar is 21 tiles (<= FAR_WALK_TILES).
+    const fromNearBank: Tile = { x: 2654, z: 3283, level: 0 };
+    const stock = { coins: 0, items: { lawrune: 2, airrune: 5, earthrune: 2 } };
+    const dist: PathLength = (a, b, _bl, tol) => {
+        if (a.level !== b.level) return null;
+        const d = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+        return d <= 90 ? Math.max(0, d - tol) : null;
+    };
+
+    // 1) pickBestAltar({ stock }) plans bank stop when direct route has no runes.
+    const teleOnlyWorld = createWorld({ transports: [], doors: [], travel: [lumTele], pathLength: dist });
+    const stockPicked = pickBestAltar(teleOnlyWorld, fromNearBank, { skills: { magic: 35 }, varps: {}, items: [] }, {
+        altars: [lumAltar],
+        stock,
+    });
+    expect(stockPicked?.altar.name).toBe(lumAltar.name);
+    expect(stockPicked?.plan.bank?.items).toEqual({ lawrune: 1, airrune: 3, earthrune: 1 });
+
+    // 2) rechargePrayerNearest executes plan.bank withdrawals + plan.bank.then (teleport + walk).
+    let pos = { ...fromNearBank };
+    let tick = 0;
+    let points = 15;
+    let bankOpen = false;
+    let bankGen = 1;
+    let bankItems = [
+        { slot: 0, id: 563, name: 'Law rune', count: 2 },
+        { slot: 1, id: 556, name: 'Air rune', count: 5 },
+        { slot: 2, id: 557, name: 'Earth rune', count: 2 },
+    ];
+    let inv: any[] = [];
+    const prayedDirect: any[] = [];
+    const listeners = new Set<() => void>();
+    const makeState = () => ({
+        inGame: true,
+        player: { worldX: pos.x, worldZ: pos.z, level: pos.level, combat: { inCombat: false } },
+        skills: [
+            { name: 'Prayer', level: points, baseLevel: 50 },
+            { name: 'Magic', level: 35, baseLevel: 35 },
+        ],
+        prayers: { prayerPoints: points },
+        nearbyLocs: pos.x === lumAltar.stand.x && pos.z === lumAltar.stand.z
+            ? [{ id: lumAltar.id, x: lumAltar.x, z: lumAltar.z, level: lumAltar.level, optionsWithIndex: [{ text: 'Pray-at', opIndex: 1 }] }]
+            : [],
+        inventory: inv,
+        equipment: [],
+        bank: { isOpen: bankOpen, items: bankOpen ? bankItems : [] },
+    });
+    const bankSession: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => (bankOpen ? { generation: bankGen, items: bankItems } : null),
+        direct: async (a: any) => {
+            if (a.type === 'walkTo') {
+                pos = { x: a.x, z: a.z, level: pos.level };
+            } else if (a.type === 'bankWithdraw') {
+                const row = bankItems.find(b => b.slot === a.slot);
+                if (row && row.count >= a.amount) {
+                    row.count -= a.amount;
+                    inv.push({ id: row.id, name: row.name, count: a.amount, slot: inv.length });
+                    bankGen++;
+                }
+            } else if (a.type === 'clickComponent') {
+                pos = { ...lumTele.to };
+            } else if (a.type === 'interactLoc') {
+                prayedDirect.push({ id: a.locId, op: a.optionIndex });
+                points = 50;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: makeState,
+            getDialog: () => null,
+            findNearbyLoc: () => null,
+        },
+        bot: {
+            walkTo: async (x: number, z: number) => { pos = { x, z, level: pos.level }; return { success: true }; },
+            openBank: async () => { bankOpen = true; bankGen++; return { success: true }; },
+            withdrawItem: async (row: any, count: number) => {
+                bankItems = bankItems.map(b => (b.id === row.id ? { ...b, count: b.count - count } : b)).filter(b => b.count > 0);
+                inv.push({ id: row.id, name: row.name, count, slot: inv.length });
+                bankGen++;
+                return { success: true };
+            },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const l of [...listeners]) l(); }, 5);
+    try {
+        const res = await rechargePrayerNearest(bankSession, teleOnlyWorld, { altars: [lumAltar], stock });
+        expect(res.ok).toBe(true);
+        expect(res.after).toBe(50);
+        expect(prayedDirect).toEqual([{ id: lumAltar.id, op: 1 }]);
+        expect(inv.map(i => [i.id, i.count]).sort((a, b) => a[0] - b[0])).toEqual([[556, 3], [557, 1], [563, 1]]);
+
+        // 3) plan.legs (walk directly to nearby altar) + bot.interactLoc fallback when session.direct is absent.
+        const prayedViaBot: any[] = [];
+        const botOnlySession: any = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            sdk: { getState: makeState, findNearbyLoc: () => null },
+            bot: {
+                walkTo: async (x: number, z: number) => { pos = { x, z, level: pos.level }; return { success: true }; },
+                interactLoc: async (loc: any, op: number) => {
+                    prayedViaBot.push({ id: loc.id, op });
+                    points = 50;
+                    return { success: true };
+                },
+            },
+        };
+        points = 10;
+        pos = { x: lumAltar.stand.x - 3, z: lumAltar.stand.z, level: 0 };
+        const walkRes = await rechargePrayerNearest(botOnlySession, teleOnlyWorld, { altars: [lumAltar] });
+        expect(walkRes.ok).toBe(true);
+        expect(walkRes.after).toBe(50);
+        expect(prayedViaBot).toEqual([{ id: lumAltar.id, op: 1 }]);
+
+        // 4) ok: false when unreachable or missing player state.
+        inv = [];
+        points = 10;
+        pos = { x: 1000, z: 1000, level: 0 };
+        const failRes = await rechargePrayerNearest(botOnlySession, teleOnlyWorld, { altars: [lumAltar] });
+        expect(failRes.ok).toBe(false);
+        expect(failRes.detail).toContain('no reachable safe prayer altar');
+
+        const noPlayerSession: any = { tick: () => 0, onTick: () => () => {}, sdk: { getState: () => ({ skills: [{ name: 'Prayer', baseLevel: 50 }], prayers: { prayerPoints: 10 } }) }, bot: {} };
+        const noPlayerRes = await rechargePrayerNearest(noPlayerSession, teleOnlyWorld, { altars: [lumAltar] });
+        expect(noPlayerRes.ok).toBe(false);
+        expect(noPlayerRes.detail).toBe('no player state');
+    } finally {
+        clearInterval(timer);
+    }
+});

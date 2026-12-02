@@ -97,3 +97,56 @@ test('fareFloatTake scales rich accounts to 1000 gp while preserving 300 gp at 5
     expect(fareFloatTake(0, 10_000, 10)).toBe(1000);
     expect(fareFloatTake(250, 50_000, 30)).toBe(750);
 });
+
+test('travelAllowed requires a single staff covering all missing runes and preserves packSlots for worn jewellery', () => {
+    const travelList = loadTravel('');
+    const varrockTele = travelList.find(t => t.id.startsWith('spell:varrock_teleport'))!;
+    const cw = travelList.find(t => t.id.startsWith('jewellery:ring_of_dueling:Castle Wars'))!;
+
+    // Two separate single-element staves cannot both be equipped in the single weapon slot.
+    expect(travelAllowed(varrockTele, {
+        skills: { magic: 30 },
+        varps: {},
+        items: ['lawrune', 'staff_of_air', 'staff_of_fire'],
+        counts: { lawrune: 1, staff_of_air: 1, staff_of_fire: 1 },
+    })).toBe(false);
+
+    // Worn air staff + inventory fire staff also fails when air runes are missing (swap unequips air staff).
+    expect(travelAllowed(varrockTele, {
+        skills: { magic: 30 },
+        varps: {},
+        items: ['lawrune', 'staff_of_fire'],
+        counts: { lawrune: 1, staff_of_fire: 1 },
+        worn: ['staff_of_air'],
+    })).toBe(false);
+
+    // One combo staff covers multiple missing elemental runes in a single slot.
+    const earthFireSpell: Travel = {
+        ...varrockTele,
+        id: 'spell:test_lava',
+        runes: [{ item: 'lawrune', count: 1 }, { item: 'earthrune', count: 1 }, { item: 'firerune', count: 1 }],
+    };
+    expect(travelAllowed(earthFireSpell, {
+        skills: { magic: 30 },
+        varps: {},
+        items: ['lawrune', 'lava_battlestaff'],
+        counts: { lawrune: 1, lava_battlestaff: 1 },
+    })).toBe(true);
+
+    // packSlots < 28 allows worn jewellery even when merged items.length >= 28.
+    const thirtyItems = Array.from({ length: 30 }, (_, i) => `item_${i}`);
+    expect(travelAllowed(cw, {
+        skills: {},
+        varps: {},
+        items: thirtyItems,
+        packSlots: 5,
+        worn: ['ring_of_dueling_1'],
+    })).toBe(true);
+    expect(travelAllowed(cw, {
+        skills: {},
+        varps: {},
+        items: thirtyItems,
+        packSlots: 28,
+        worn: ['ring_of_dueling_1'],
+    })).toBe(false);
+});

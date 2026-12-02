@@ -73,22 +73,24 @@ test('readPriestPerilStage reads the live questlist:priestperil modal and honour
         'Priest in Peril',
         '@str@I spoke to King Roald who asked me to investigate why his friend Priest Drezel has stopped communicating with him. @dre@Drezel@dbl@ lives in a @dre@temple@dbl@ to the @dre@east@dbl@ of Varrock Palace.',
     );
-    delete process.env.PRIEST_FROM;
-    expect(await readPriestPerilStage(reader.q)).toBe(1);
-    expect(reader.closed()).toBe(true);
-    expect(reader.actions).toEqual([
-        { type: 'closeModal', reason: 'SDK' },
-        { type: 'clickComponent', componentId: componentId('questlist:priestperil'), reason: 'SDK' },
-        { type: 'closeModal', reason: 'SDK' },
-    ]);
-
+    const prevPriestFrom = process.env.PRIEST_FROM;
     try {
+        delete process.env.PRIEST_FROM;
+        expect(await readPriestPerilStage(reader.q)).toBe(1);
+        expect(reader.closed()).toBe(true);
+        expect(reader.actions).toEqual([
+            { type: 'closeModal', reason: 'SDK' },
+            { type: 'clickComponent', componentId: componentId('questlist:priestperil'), reason: 'SDK' },
+            { type: 'closeModal', reason: 'SDK' },
+        ]);
+
         process.env.PRIEST_FROM = '5';
         expect(await readPriestPerilStage(reader.q)).toBe(5);
         process.env.PRIEST_FROM = 'bad';
         await expect(readPriestPerilStage(reader.q)).rejects.toThrow('Invalid PRIEST_FROM');
     } finally {
-        delete process.env.PRIEST_FROM;
+        if (prevPriestFrom === undefined) delete process.env.PRIEST_FROM;
+        else process.env.PRIEST_FROM = prevPriestFrom;
     }
 });
 
@@ -114,17 +116,19 @@ test('readZanarisStage reads questlist:zanaris and honours ZANARIS_FROM', async 
         'Lost City',
         '@dbl@Apparently there is a @dre@leprechaun@dbl@ hiding in a @dre@tree@dbl@ nearby',
     );
-    delete process.env.ZANARIS_FROM;
-    expect(await readZanarisStage(reader.q)).toBe(1);
-    expect(reader.closed()).toBe(true);
-
+    const prevZanarisFrom = process.env.ZANARIS_FROM;
     try {
+        delete process.env.ZANARIS_FROM;
+        expect(await readZanarisStage(reader.q)).toBe(1);
+        expect(reader.closed()).toBe(true);
+
         process.env.ZANARIS_FROM = '3';
         expect(await readZanarisStage(reader.q)).toBe(3);
         process.env.ZANARIS_FROM = '-1';
         await expect(readZanarisStage(reader.q)).rejects.toThrow('Invalid ZANARIS_FROM');
     } finally {
-        delete process.env.ZANARIS_FROM;
+        if (prevZanarisFrom === undefined) delete process.env.ZANARIS_FROM;
+        else process.env.ZANARIS_FROM = prevZanarisFrom;
     }
 });
 

@@ -157,35 +157,78 @@ export function pickBestAltar(
     if (pool.length === 0) return null;
 
     let anywhereTeles: readonly { cost: number; to: Tile }[] = [];
+    let fixedTravels: readonly { from: Tile; to: Tile; cost: number }[] = [];
     try {
-        anywhereTeles = loadTravel()
-            .filter(t => t.from === null && travelAllowed(t, acct))
+        const allowed = loadTravel().filter(t => travelAllowed(t, acct));
+        anywhereTeles = allowed
+            .filter(t => t.from === null)
             .map(t => ({ cost: t.cost, to: t.to }));
+        fixedTravels = allowed
+            .filter((t): t is typeof t & { from: Tile } => t.from !== null)
+            .map(t => ({ from: t.from, to: t.to, cost: t.cost }));
     } catch {
         anywhereTeles = [];
+        fixedTravels = [];
     }
 
-    const estimateCost = (altar: PrayerAltar): number => {
-        const directEst = from.level === altar.stand.level ? cheb(from, altar.stand) : cheb(from, altar.stand) + 12;
-        let bestEst = directEst;
+    const planeLb = (a: Tile, b: Tile) =>
+        (a.z >= 6400) === (b.z >= 6400) ? Math.max(0, cheb(a, b) - 1) : 0;
+
+    const entryLb = (p: Tile): number => {
+        let best = planeLb(from, p);
         for (const t of anywhereTeles) {
-            const d = t.cost + cheb(t.to, altar.stand) + (t.to.level === altar.stand.level ? 0 : 12);
-            if (d < bestEst) bestEst = d;
+            const d = t.cost + planeLb(t.to, p);
+            if (d < best) best = d;
         }
-        return bestEst;
+        return best;
     };
 
-    const ranked = [...pool].sort((a, b) => estimateCost(a) - estimateCost(b));
+    let minFixedEntry = Infinity;
+    const fixedEntryLbs = fixedTravels.map(ft => {
+        const e = entryLb(ft.from);
+        if (e + ft.cost < minFixedEntry) minFixedEntry = e + ft.cost;
+        return e;
+    });
+
+    const ranked = pool.map(altar => {
+        let est = cheb(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
+        let lb = planeLb(from, altar.stand);
+        for (const t of anywhereTeles) {
+            const c = t.cost + cheb(t.to, altar.stand) + (t.to.level === altar.stand.level ? 0 : 3);
+            if (c < est) est = c;
+            const l = t.cost + planeLb(t.to, altar.stand);
+            if (l < lb) lb = l;
+        }
+        for (let i = 0; i < fixedTravels.length; i++) {
+            const ft = fixedTravels[i]!;
+            const reach = fixedEntryLbs[i]!;
+            const c = reach + ft.cost + cheb(ft.to, altar.stand) + (ft.to.level === altar.stand.level ? 0 : 3);
+            if (c < est) est = c;
+            const l = Math.min(reach, minFixedEntry) + ft.cost + planeLb(ft.to, altar.stand);
+            if (l < lb) lb = l;
+        }
+        return { altar, est, lb };
+    }).sort((a, b) => a.est - b.est || a.lb - b.lb);
+
+    const suffixMinLb = new Array<number>(ranked.length);
+    for (let i = ranked.length - 1; i >= 0; i--) {
+        suffixMinLb[i] = i === ranked.length - 1 ? ranked[i]!.lb : Math.min(ranked[i]!.lb, suffixMinLb[i + 1]!);
+    }
+
+    const deadline = opts.routeOpts?.deadline ?? performance.now() + 10_000;
+    const routeOpts: RouteOptions = { ...opts.routeOpts, deadline };
+
     let best: PickedAltar | null = null;
     let bestCost = opts.maxCost ?? Infinity;
 
-    for (const altar of ranked) {
-        if (opts.routeOpts?.deadline !== undefined && performance.now() >= opts.routeOpts.deadline) break;
-        const est = estimateCost(altar);
-        if (best && est >= bestCost) break;
+    for (let i = 0; i < ranked.length; i++) {
+        if (performance.now() >= deadline) break;
+        if (best && suffixMinLb[i]! >= bestCost) break;
+        const { altar, lb } = ranked[i]!;
+        if (best && lb >= bestCost) continue;
 
         const maxCost = Number.isFinite(bestCost) ? bestCost : undefined;
-        const r = world.route(from, altar.stand, acct, { ...opts.routeOpts, ...(maxCost !== undefined ? { maxCost } : {}) });
+        const r = world.route(from, altar.stand, acct, { ...routeOpts, ...(maxCost !== undefined ? { maxCost } : {}) });
         if (r.ok && r.cost < bestCost) {
             bestCost = r.cost;
             best = { altar, plan: { cost: r.cost, legs: r.legs } };
@@ -193,11 +236,11 @@ export function pickBestAltar(
     }
 
     if (!best && opts.stock) {
-        for (const altar of ranked.slice(0, 6)) {
-            if (opts.routeOpts?.deadline !== undefined && performance.now() >= opts.routeOpts.deadline) break;
+        for (const { altar } of ranked.slice(0, 6)) {
+            if (performance.now() >= deadline) break;
             const maxCost = Number.isFinite(bestCost) ? bestCost : undefined;
             const out = planTripOutcome(world as World, from, altar.stand, acct, opts.stock, undefined, 2, {
-                ...opts.routeOpts,
+                ...routeOpts,
                 ...(maxCost !== undefined ? { maxCost } : {}),
             });
             if (out.plan && out.plan.cost < bestCost) {
