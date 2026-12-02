@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249561467-1",
+ "account": "spitroaster",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Pestle and mortar",
+ "requested": 1,
+ "claim": "ea1b0223-85a4-496a-8a10-ccd97c59298b",
+ "count": 0,
+ "ok": false,
+ "at": 1796249699148,
+ "detail": "trade claimed"
+}

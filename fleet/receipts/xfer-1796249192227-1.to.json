@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249192227-1",
+ "account": "bowbeforeme",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Flax",
+ "requested": 57,
+ "claim": "bd4b98cc-a1f7-421d-bcaf-a901ad0cd557",
+ "count": 57,
+ "ok": true,
+ "at": 1796249696787,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 57
+ },
+ "bank": {
+  "count": 57,
+  "at": 1796249696007
+ },
+ "logout": {
+  "attemptId": "1796249652708-0000017808-0000000001",
+  "at": 1796249696750,
+  "sha256": "dbb67da1f556333634efad9994bec20413e2569aff96b954158ccf4627c81542"
+ },
+ "screen": true
+}

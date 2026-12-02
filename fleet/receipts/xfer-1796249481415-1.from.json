@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249481415-1",
+ "account": "woodenstaff",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Irit leaf",
+ "requested": 1,
+ "claim": "f8873d5c-1ea4-477c-a893-4439c4c41eae",
+ "count": 0,
+ "ok": false,
+ "at": 1796249689322,
+ "detail": "trade claimed"
+}
