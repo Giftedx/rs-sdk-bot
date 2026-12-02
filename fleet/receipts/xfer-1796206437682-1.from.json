@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796206437682-1",
+ "account": "fingersmith",
+ "partner": "kiltlifter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "e3d83046-9400-4417-9a99-aeb6a9434194",
+ "count": 0,
+ "ok": false,
+ "at": 1796206785536,
+ "detail": "trade claimed"
+}
