@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796187243951-1",
+ "account": "ballbag",
+ "partner": "fingerblastr",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "a17bca8c-0f61-4dc6-8981-a4e1311dcb8b",
+ "count": 1,
+ "ok": true,
+ "at": 1796187666171,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796187654582
+ },
+ "logout": {
+  "attemptId": "1796187646551-0000010932-0000000001",
+  "at": 1796187666156,
+  "sha256": "201e5cf765b6657290d578785c765c676d60f4d3946b333b8cc0928dac4beb5c"
+ },
+ "screen": true
+}
