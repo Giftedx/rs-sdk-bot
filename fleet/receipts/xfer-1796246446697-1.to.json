@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796246446697-1",
+ "account": "masterbaiter",
+ "partner": "moneyshot",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Tarromin",
+ "requested": 2,
+ "claim": "4403acf0-dc3f-42db-b9bf-d1863f8db92a",
+ "count": 2,
+ "ok": true,
+ "at": 1796246533709,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 2
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796246532954
+ },
+ "logout": {
+  "attemptId": "1796246523329-0000023128-0000000001",
+  "at": 1796246533701,
+  "sha256": "d8079de5304af94c22bcae52759316c14da7759d78b06cf3bbbd2ee607cbea12"
+ },
+ "screen": true
+}

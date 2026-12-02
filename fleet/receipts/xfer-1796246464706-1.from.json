@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796246464706-1",
+ "account": "shaftmaker",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "20d42fad-3597-4975-90d3-9187be139b44",
+ "count": 0,
+ "ok": false,
+ "at": 1796246535706,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796246506988-0000016512-0000000001",
+  "at": 1796246535695,
+  "sha256": "7371868c8117ec310182844d8b6c0f51681032d46fbb23d399a00af656396edf"
+ },
+ "screen": false
+}

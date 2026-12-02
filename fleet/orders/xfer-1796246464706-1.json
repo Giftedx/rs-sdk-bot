@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796246464706-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftmaker",
+  "to": "dropmyload",
+  "item": "Lobster",
+  "count": 10,
+  "itemId": 379,
+  "start": 1796246464706,
+  "end": 1796247364706,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
