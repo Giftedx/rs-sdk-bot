@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796252998444-3",
+ "account": "quickhandjob",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air rune",
+ "requested": 931,
+ "claim": "cccd2cfb-c12e-48ce-a48a-ea9280a11de1",
+ "count": 0,
+ "ok": false,
+ "at": 1796253111803,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Mind rune",
+   "requested": 13,
+   "count": 0
+  },
+  {
+   "item": "Logs",
+   "requested": 6,
+   "count": 0
+  }
+ ]
+}

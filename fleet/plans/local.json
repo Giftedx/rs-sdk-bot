@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796253043914,
+ "at": 1796253123597,
  "jobs": [
   {
    "account": "Balls",
@@ -174,14 +174,14 @@
    "env": {
     "ITEM_ID": "554",
     "ITEMS": "Fire rune",
-    "MAX_ITEMS": "1917",
+    "MAX_ITEMS": "1743",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:554",
-    "BATCH_UNITS": "1917"
+    "BATCH_UNITS": "1743"
    },
    "enabled": true,
    "repeat": false,
@@ -411,7 +411,7 @@
    "env": {
     "CAP": "3000",
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "378"
+    "BATCH_UNITS": "371"
    },
    "enabled": true,
    "repeat": false,
@@ -460,6 +460,27 @@
    "repeat": false,
    "goal": "campaign:haggis:item:562",
    "role": "army"
+  },
+  {
+   "account": "nockitoff",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fletching",
+    "arrows"
+   ],
+   "env": {
+    "MODE": "headless",
+    "SHAFT_RESERVE": "100",
+    "FEATHER_RESERVE": "100",
+    "DEMAND_ID": "campaign:haggis:item:53",
+    "BATCH_UNITS": "275",
+    "MAX_MAKE": "285",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:53",
+   "role": "auto"
   }
  ],
  "army": [

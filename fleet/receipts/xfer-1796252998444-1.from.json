@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252998444-1",
+ "account": "masterbaiter",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "48eb483a-39b4-4af8-8651-161f8b7dd103",
+ "count": 1,
+ "ok": true,
+ "at": 1796253117829,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 848,
+   "count": 848,
+   "inventory": {
+    "before": 848,
+    "after": 0
+   },
+   "bank": {
+    "count": 848,
+    "at": 1796253099876
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796253099052
+ },
+ "logout": {
+  "attemptId": "1796253092232-0000008548-0000000001",
+  "at": 1796253117810,
+  "sha256": "5638a40a908d7de20f0b0dabfe62ffaa740e9789eed16babe4174ca6e903d179"
+ },
+ "screen": true
+}

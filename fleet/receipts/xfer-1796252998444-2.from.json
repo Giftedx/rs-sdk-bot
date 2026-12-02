@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796252998444-2",
+ "account": "moneyshot",
+ "partner": "pocketpython",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Chisel",
+ "requested": 1,
+ "claim": "6d68f906-a43c-4333-9477-aacb204a7feb",
+ "count": 0,
+ "ok": false,
+ "at": 1796253102135,
+ "detail": "trade claimed"
+}
