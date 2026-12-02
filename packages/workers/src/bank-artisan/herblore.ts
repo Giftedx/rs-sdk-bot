@@ -436,7 +436,8 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
                         left -= c;
                     }
                 }
-                if (chunks.length <= USER_EVENT_CAP) {
+                const remItems = active.length - 1 - idx;
+                if (chunks.length <= 2 && expanded.length + chunks.length + remItems <= USER_EVENT_CAP) {
                     for (const c of chunks) expanded.push({ id: req.id, amount: c });
                 } else {
                     expanded.push({ id: req.id, amount: req.n });
