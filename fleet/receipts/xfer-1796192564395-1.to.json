@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192564395-1",
+ "account": "sporranbulge",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "6c6f9149-073e-4591-840f-7e279c6ee7fc",
+ "count": 0,
+ "ok": false,
+ "at": 1796192606426,
+ "detail": "trade claimed"
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796192191989-1",
  "account": "unsheathed",
  "partner": "billionaire",
@@ -10,8 +10,22 @@
  "item": "Super attack(3)",
  "requested": 6,
  "claim": "263b51ff-bc0e-452a-991a-0d0f5b204d2b",
- "count": 0,
- "ok": false,
- "at": 1796192558973,
- "detail": "trade claimed"
+ "count": 6,
+ "ok": true,
+ "at": 1796192617540,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 6,
+  "after": 0
+ },
+ "bank": {
+  "count": 6,
+  "at": 1796192581164
+ },
+ "logout": {
+  "attemptId": "1796192558982-0000015224-0000000001",
+  "at": 1796192617529,
+  "sha256": "0266aa8c178cbeb5b768cf19187c42c03e1628a633da27daf20e608925300e8b"
+ },
+ "screen": true
 }
