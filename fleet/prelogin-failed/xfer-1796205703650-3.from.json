@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796205703650-3",
+ "role": "from",
+ "account": "deeppockets",
+ "partner": "tossthecaber",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796205720714,
+ "detail": "Error: live admission paused by stop file"
+}

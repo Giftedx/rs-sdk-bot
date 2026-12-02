@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796205703650-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "swordswallow",
+  "to": "oreelse",
+  "item": "Vial of water",
+  "count": 1,
+  "itemId": 227,
+  "start": 1796205703650,
+  "end": 1796206603650,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
