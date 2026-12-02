@@ -284,6 +284,33 @@ const UNSUPPORTED_CARRIER_BY_NAME = new Map<string, string>(UNSUPPORTED_CARRIER_
 
 export const BODY_CARRIER_ALTAR: RuneCarrierAltar = carrierAltar('body');
 
+export const RING_OF_DUELING_IDS: readonly number[] = [2552, 2554, 2556, 2558, 2560, 2562, 2564, 2566];
+export const CASTLE_WARS_BANK: Tile = tile(2443, 3083);
+
+export type MembersCarrierAltarName = 'law' | 'nature';
+export type MembersCarrierAltar = Omit<RuneCarrierAltar, 'name'> & { name: MembersCarrierAltarName };
+
+export const MEMBERS_CARRIER_ALTARS: readonly MembersCarrierAltar[] = [
+    {
+        ...carrierRow('body', 44, 90, 561, 1462, 91, { id: 2486, x: 2399, z: 4840 }, { x: 2400, z: 4835 }, { x: 2852, z: 2955, site: 'bank:shilo-village-bank:0' }),
+        name: 'nature',
+        crafter: { x: 2400, z: 4838 },
+        staging: { x: 2401, z: 4838 },
+    },
+    {
+        ...carrierRow('body', 54, 95, 563, 1458, 100, { id: 2485, x: 2463, z: 4831 }, { x: 2464, z: 4819 }, DRAYNOR_VILLAGE_BANK),
+        name: 'law',
+        crafter: { x: 2464, z: 4830 },
+        staging: { x: 2465, z: 4830 },
+    },
+];
+
+export function membersCarrierAltar(name: MembersCarrierAltarName): RuneCarrierAltar {
+    const a = MEMBERS_CARRIER_ALTARS.find(r => r.name === name);
+    if (!a) throw Error(`unknown members carrier altar: ${name}`);
+    return a as unknown as RuneCarrierAltar;
+}
+
 export function carrierAltar(name: string): RuneCarrierAltar {
     const a = CARRIER_ALTARS_BY_NAME.get(name);
     if (!a) {

@@ -29,6 +29,8 @@
 
 // The floor imports no session module (inprocess, bot, randomevents): inprocess/connect.ts imports it, and those
 // modules import inprocess.
+import { npcAttackStyles, type AttackStyle } from '../../knowledge/src/npc-attack-styles';
+import { npcThreats, type NpcThreat } from '../../knowledge/src/npc-threat';
 import { onEntrana, wildernessLevel } from './danger';
 import { PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
@@ -73,6 +75,8 @@ export interface HpFloorConfig {
     fleeActive?: () => boolean;
     // Stops the other movers (the watcher and its flee job) before the floor walks itself.
     takeOver?: () => void;
+    // True during intentional low-HP quest steps (e.g. Koschei 4th form); skips eating and escaping on that tick.
+    plannedLowHp?: () => boolean;
 }
 
 export const FLOOR_HITS = 2;
@@ -175,6 +179,18 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let edible: ReadonlySet<number>;
     try { edible = new Set([...PLAIN_FOOD, ...allFoodIds()]); } catch { edible = new Set(PLAIN_FOOD); }
     const foodList = [...edible];
+    let attackStylesCache: ReadonlyMap<number, readonly AttackStyle[]> | null | undefined;
+    let npcThreatsCache: ReadonlyMap<number, NpcThreat> | null | undefined;
+    const getAttackStyles = () => {
+        if (attackStylesCache !== undefined) return attackStylesCache;
+        try { attackStylesCache = npcAttackStyles(); } catch { attackStylesCache = null; }
+        return attackStylesCache;
+    };
+    const getNpcThreats = () => {
+        if (npcThreatsCache !== undefined) return npcThreatsCache;
+        try { npcThreatsCache = npcThreats(); } catch { npcThreatsCache = null; }
+        return npcThreatsCache;
+    };
     void loadTeleports();
     const own = new WeakSet<object>();
     const stats: HpFloorStats = { eats: 0, refused: 0, escapes: 0, walks: 0, refusedTiles: 0, blocked: 0, teleports: 0, stopped: false };
@@ -366,8 +382,29 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const att = attackersOf(st);
         let biggest = 0;
         for (const d of drops) biggest = Math.max(biggest, d.damage);
+        const prayers = st?.prayers;
+        const hasPrayerPts = (prayers?.prayerPoints ?? 0) > 0;
+        const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
+        const styleProtected = (style: AttackStyle): boolean =>
+            hasPrayerPts && (
+                (style === 'melee' && activePrayers?.[14] === true)
+                || (style === 'ranged' && activePrayers?.[13] === true)
+                || (style === 'magic' && activePrayers?.[12] === true)
+            );
+        const stylesMap = att.npcs.length ? getAttackStyles() : null;
+        const threatsMap = att.npcs.length ? getNpcThreats() : null;
         let estimate = 0;
-        for (const n of att.npcs) estimate += npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
+        for (const n of att.npcs) {
+            const id = typeof n.id === 'number' ? n.id : undefined;
+            const threat = id !== undefined ? threatsMap?.get(id) : undefined;
+            const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
+            const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
+                ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
+            if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
+            estimate += threat && threat.maxHit > 0
+                ? threat.maxHit
+                : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
+        }
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
         curMaxHit = Math.max(biggest, estimate);
         curFloor = floorLine(curMaxHit);
@@ -377,6 +414,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             if (countOf(st, pendingEat.id) < pendingEat.before) { stats.eats++; refusedStreak = 0; pendingEat = null; }
             else if (now - pendingEat.at >= EAT_TICKS) { stats.refused++; refusedStreak++; pendingEat = null; }
         }
+        if (cfg.plannedLowHp?.()) return;
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.
         if (h.hp <= curFloor && attacked && !pendingEat && now - consumedAt >= EAT_TICKS) {

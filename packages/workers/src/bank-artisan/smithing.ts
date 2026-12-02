@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
+import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
@@ -54,7 +56,19 @@ export type SmeltOrder = {
     bonusGear?: SmeltBonusGear;
     route?: SmeltLocalRoute;
     nearest?: boolean;
+    superheat?: boolean;
     xpRate?: number;
+};
+
+const SMELT_MENU_COMPONENTS: Readonly<Record<string, { make10: string; makex: string }>> = {
+    bronze: { make10: 'smelting:com_13', makex: 'smelting:com_12' },
+    iron: { make10: 'smelting:com_17', makex: 'smelting:com_16' },
+    silver: { make10: 'smelting:com_21', makex: 'smelting:com_20' },
+    steel: { make10: 'smelting:com_25', makex: 'smelting:com_24' },
+    gold: { make10: 'smelting:com_29', makex: 'smelting:com_28' },
+    mithril: { make10: 'smelting:com_33', makex: 'smelting:com_32' },
+    adamantite: { make10: 'smelting:com_37', makex: 'smelting:com_36' },
+    runite: { make10: 'smelting:com_41', makex: 'smelting:com_40' },
 };
 
 const furnaceCache = new Map<number, { name: string; fremennik: boolean; width: number; length: number }>();
@@ -474,8 +488,14 @@ export async function runSmeltBatch(
         throw Error('Shilo access starts at its declared village bank');
     }
     if (!route && !io && !atBank(3269, 3167) && !atBank(3253, 3420)) {
-        const there = await goTo(s, await getWorld(), { x: 3269, z: 3167, level: 0 }, accountOf(s), { legTimeoutTicks: 100 });
-        if (!there.ok) throw Error(`smelt travel to Al Kharid bank failed: ${there.detail}`);
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        try {
+            const there = await goTo(s, await getWorld(), { x: 3269, z: 3167, level: 0 }, accountOf(s), { legTimeoutTicks: 100 });
+            if (!there.ok) throw Error(`smelt travel to Al Kharid bank failed: ${there.detail}`);
+        } finally {
+            setLedgerPhase(s, prevPhase);
+        }
     }
     const p0 = { ...state()!.player! };
     const start = nearestStart ?? s.tick();
@@ -566,10 +586,13 @@ export async function runSmeltBatch(
         const stopRec = s.onTick(() => {
             if (ended || died || hpMin < 7 || s.tick() - began >= budget || (!cleanup && over())) ac.abort('smelt recovery deadline/stop');
         });
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
         try {
             const res = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { maxRetriesPerLeg: 1, legTimeoutTicks: budget, signal: ac.signal });
             return res.ok && near(x, z);
         } finally {
+            setLedgerPhase(s, prevPhase);
             stopRec();
         }
     };
@@ -973,6 +996,8 @@ export async function runSmeltBatch(
         }
         return batch;
     };
+    const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
+    let superheatCasts = 0;
     try {
         if (entry.fare) {
             travel = true;
@@ -1052,11 +1077,39 @@ export async function runSmeltBatch(
                 if (stop !== 'bonus gear depleted') stop = 'depleted';
                 break;
             }
+            if (superheatMode && held(561) > 0) {
+                const superheatComp = componentId('magic:superheat_item');
+                while (r.ingredients.every(i => held(i.id) >= i.units) && held(561) > 0 && made < o.maximum && !over()) {
+                    const ore = inv().find(i => i.id === r.ingredients[0]!.id);
+                    if (!ore) break;
+                    const before = inv().map(i => ({ id: i.id, count: i.count }));
+                    const beforeXp = xp();
+                    attempts++;
+                    await s.direct({ type: 'spellOnItem', slot: ore.slot, spellComponent: superheatComp, reason: 'SDK' });
+                    await waitUntil(s, () => ended || died || held(r.ingredients[0]!.id) < count(before, r.ingredients[0]!.id) || held(r.product) > count(before, r.product), { timeoutTicks: 6 });
+                    const effect = smeltEffect(r, before, inv(), beforeXp, xp());
+                    if (effect.kind === 'none') break;
+                    superheatCasts++;
+                    consumedOre++;
+                    made += effect.made;
+                    await waitTicks(s, 2);
+                }
+                continue;
+            }
             if (shilo) {
                 await enterShilo();
                 if (over()) break;
             }
             if (!await walk(furnaceStand.x, furnaceStand.z)) throw Error('smelt furnace route incomplete');
+            const smeltMenu = SMELT_MENU_COMPONENTS[o.bar];
+            const canMakeX =
+                !cannon &&
+                !bonus &&
+                !route &&
+                !!smeltMenu &&
+                process.env.SMELT_MAKEX !== '0' &&
+                typeof s.sdk.sendInteractLoc === 'function' &&
+                typeof s.sdk.sendClickComponent === 'function';
             while (r.ingredients.every(i => held(i.id) >= i.units) && made < o.maximum && !over()) {
                 const dialog = s.sdk.getDialog();
                 if (dialog?.isOpen) {
@@ -1077,6 +1130,63 @@ export async function runSmeltBatch(
                 const ore = inv().find(i => i.id === r.ingredients[0]!.id);
                 if (!furnace || !ore || (route && !near(furnaceStand.x, furnaceStand.z, 0))) {
                     throw Error('smelt furnace/ore/declared stand missing');
+                }
+                const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
+                if (
+                    canMakeX &&
+                    canMakeBatch >= 2 &&
+                    furnace.optionsWithIndex?.some(op => op.opIndex === 2 && /^smelt$/i.test(op.text))
+                ) {
+                    const interactRes = await s.sdk.sendInteractLoc(furnace.x, furnace.z, furnace.id, 2);
+                    if (interactRes.success) {
+                        const openedSmelt = await waitUntil(
+                            s,
+                            () => ended || died || over() || Boolean(state()?.interface?.isOpen || state()?.dialog?.isOpen),
+                            { timeoutTicks: 6 },
+                        );
+                        if (openedSmelt && !ended && !died && !over()) {
+                            if (typeof s.sdk.sendCountDialog === 'function') {
+                                await s.sdk.sendClickComponent(componentId(smeltMenu!.makex));
+                                await waitUntil(
+                                    s,
+                                    () => ended || died || over() || Boolean((s.client as { isChatBackInputOpen?: () => boolean } | undefined)?.isChatBackInputOpen?.()),
+                                    { timeoutTicks: 3 },
+                                );
+                                await s.sdk.sendCountDialog(canMakeBatch);
+                            } else {
+                                await s.sdk.sendClickComponent(componentId(smeltMenu!.make10));
+                            }
+                            let batchMade = 0;
+                            let batchIdle = 0;
+                            let prevSnap = inv().map(i => ({ id: i.id, count: i.count }));
+                            let prevXpSnap = xp();
+                            const targetBatch = typeof s.sdk.sendCountDialog === 'function' ? canMakeBatch : Math.min(10, canMakeBatch);
+                            for (let t = 0; t < targetBatch * 5 + 8 && batchMade < targetBatch && made < o.maximum && !over() && r.ingredients.every(i => held(i.id) >= i.units); t++) {
+                                await waitTicks(s, 1);
+                                const curSnap = inv().map(i => ({ id: i.id, count: i.count }));
+                                const curXpSnap = xp();
+                                const eff = smeltEffect(r, prevSnap, curSnap, prevXpSnap, curXpSnap);
+                                if (eff.kind !== 'none') {
+                                    attempts++;
+                                    consumedOre++;
+                                    made += eff.made;
+                                    batchMade++;
+                                    if (eff.kind === 'loss') losses++;
+                                    batchIdle = 0;
+                                } else {
+                                    batchIdle++;
+                                }
+                                prevSnap = curSnap;
+                                prevXpSnap = curXpSnap;
+                                if (s.sdk.getDialog()?.isOpen && !state()?.interface?.isOpen) {
+                                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                                    break;
+                                }
+                                if (batchIdle >= 10) break;
+                            }
+                            if (batchMade > 0) continue;
+                        }
+                    }
                 }
                 const before = inv().map(i => ({ id: i.id, count: i.count }));
                 const beforeXp = xp();
@@ -1230,7 +1340,7 @@ export async function runSmeltBatch(
     const finalObservation = s.bankObservation?.();
     const final = initial ? totals() : new Map<number, number>();
     const banked = initial && finalObservation ? (final.get(r.product) ?? 0) - (initial.get(r.product) ?? 0) - held(r.product) : null;
-    const preserved = [...kit].every(([id, n]) => (id === 995 ? true : held(id) === n));
+    const preserved = [...kit].every(([id, n]) => (id === 995 || (id === 561 && superheatCasts > 0) ? true : held(id) === n));
     const allIds = new Set([...(initial?.keys() ?? []), ...final.keys()]);
     const conserved =
         initial && lastBank
@@ -1241,7 +1351,8 @@ export async function runSmeltBatch(
                       (id === r.product ? made * productUnits : 0) -
                       (ingredient ? consumedOre * ingredient.units : 0) -
                       (id === 995 ? coinsSpent : 0) -
-                      (id === 2568 ? ringBreaks : 0);
+                      (id === 2568 ? ringBreaks : 0) -
+                      (id === 561 ? superheatCasts : 0);
                   return (final.get(id) ?? 0) === expected;
               })
             : null;
@@ -1696,10 +1807,13 @@ export async function runSmithBatch(
         const stopRecovery = s.onTick(() => {
             if (over() || s.tick() - began >= budget) ac.abort('smith recovery deadline/stop');
         });
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
         try {
             const result = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { maxRetriesPerLeg: 1, legTimeoutTicks: budget, signal: ac.signal });
             return result.ok && near(x, z);
         } finally {
+            setLedgerPhase(s, prevPhase);
             stopRecovery();
         }
     };
@@ -1813,10 +1927,13 @@ export async function runSmithBatch(
             const stopTravel = s.onTick(() => {
                 if (over()) ac.abort(ended ? 'smith travel session end' : died ? 'smith travel death' : hpMin < 7 ? 'smith travel low hp' : o.stop?.() ? 'smith travel stop' : 'smith travel cap');
             });
+            const prevPhase = ledgerPhaseOf(s);
+            setLedgerPhase(s, 'route-plan');
             try {
                 const there = await goTo(s, await getWorld(), { x: SMITH_BANK.x, z: SMITH_BANK.z, level: 0 }, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal });
                 if (!there.ok) throw Error(`smith refused: travel to Varrock West bank failed: ${there.detail}`);
             } finally {
+                setLedgerPhase(s, prevPhase);
                 stopTravel();
             }
             travelTicks += s.tick() - start;
@@ -2105,6 +2222,7 @@ export async function runSmeltBarsCli(
         smelt.bonusGear = smeltBonusFromEnv(env);
         smelt.route = smeltRouteFromEnv(env);
         smelt.nearest = env.SMELT_NEAREST === '1';
+        smelt.superheat = env.SMELT_SUPERHEAT === '1';
         validateSmeltOrder(smelt);
     }
     let stopped = false;

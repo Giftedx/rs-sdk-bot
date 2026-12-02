@@ -1,5 +1,6 @@
 // Fresh-account 1-to-99 Smithing specialist via Glory-to-Edgeville, Varrock West bank runners, and platebody burst smithing.
 import type { Session } from '../packages/core/src/inprocess';
+import { componentId } from '../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { smithRecipe } from '../packages/workers/src/bank-artisan';
 import {
@@ -323,36 +324,65 @@ export async function runSmithingSpecialist(
    deadlineTick: deadline,
   });
 
-  await rubJewelryTeleport(
-   spec,
-   GLORY_IDS,
-   /edgeville/i,
-   () => {
+  const inv0 = spec.sdk.getInventory();
+  const canVarrockTele =
+   skillLevel(spec, 'Magic') >= 25 &&
+   countItem(inv0, ITEM_IDS.lawrune) >= 1 &&
+   (countItem(inv0, ITEM_IDS.firerune) >= 1 || countItem(inv0, ITEM_IDS.staff_of_fire) >= 1) &&
+   countItem(inv0, ITEM_IDS.airrune) >= 3;
+  if (canVarrockTele) {
+   const varrockTele = componentId('magic:varrock_teleport');
+   while (spec.tick() < deadline) {
     const p = playerPos(spec);
-    return !!p && p.worldX < 3120 && p.worldZ > 3460;
-   },
-   deadline,
-  );
-  logPhase(spec, start, 'smithing_glory_edgeville');
+    if (p && p.level === 0 && p.worldX >= 3195 && p.worldX <= 3230 && p.worldZ >= 3410 && p.worldZ <= 3445) break;
+    await spec.direct({ type: 'clickComponent', componentId: varrockTele, reason: 'SDK' });
+    await waitTicks(spec, 1);
+   }
+   logPhase(spec, start, 'smithing_varrock_tele');
+   const walkVarrock = await sessionWalker(spec);
+   if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
+    await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+   }
+   const vWalk = await walkPath(
+    walkVarrock,
+    [{ x: 3187, z: 3426, tol: 0 }],
+    { maxTicks: Math.max(10, Math.min(40, deadline - spec.tick())) },
+   );
+   if (!vWalk.ok && !nearTile(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 2)) {
+    await navigateWorld(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 0, Math.max(10, deadline - spec.tick()));
+   }
+  } else {
+   await rubJewelryTeleport(
+    spec,
+    GLORY_IDS,
+    /edgeville/i,
+    () => {
+     const p = playerPos(spec);
+     return !!p && p.worldX < 3120 && p.worldZ > 3460;
+    },
+    deadline,
+   );
+   logPhase(spec, start, 'smithing_glory_edgeville');
 
-  const walkEdgeToVarrock = await sessionWalker(spec);
-  if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
-   await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
-  }
-  const vWalk = await walkPath(
-   walkEdgeToVarrock,
-   [
-    { x: 3083, z: 3467, tol: 4 },
-    { x: 3094, z: 3439, tol: 4 },
-    { x: 3099, z: 3421, tol: 3 },
-    { x: 3157, z: 3417, tol: 4 },
-    { x: 3175, z: 3426, tol: 2 },
-    { x: 3187, z: 3426, tol: 0 },
-   ],
-   { maxTicks: Math.max(10, Math.min(95, deadline - spec.tick())) },
-  );
-  if (!vWalk.ok && !nearTile(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 2)) {
-   await navigateWorld(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 0, Math.max(10, deadline - spec.tick()));
+   const walkEdgeToVarrock = await sessionWalker(spec);
+   if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
+    await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+   }
+   const vWalk = await walkPath(
+    walkEdgeToVarrock,
+    [
+     { x: 3083, z: 3467, tol: 4 },
+     { x: 3094, z: 3439, tol: 4 },
+     { x: 3099, z: 3421, tol: 3 },
+     { x: 3157, z: 3417, tol: 4 },
+     { x: 3175, z: 3426, tol: 2 },
+     { x: 3187, z: 3426, tol: 0 },
+    ],
+    { maxTicks: Math.max(10, Math.min(95, deadline - spec.tick())) },
+   );
+   if (!vWalk.ok && !nearTile(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 2)) {
+    await navigateWorld(spec, VARROCK_WEST_ANVIL.x, VARROCK_WEST_ANVIL.z, 0, Math.max(10, deadline - spec.tick()));
+   }
   }
   logPhase(spec, start, 'smithing_at_anvil');
   let delayUntil = await smithHeldBars(spec, target, deadline, keepSet);

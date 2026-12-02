@@ -27,12 +27,12 @@ import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from '.
 // `r`: the square round the spawn in which it can hunt the player: wanderrange (where it stands) + huntrange (how far
 // it looks) + 1 margin tile, as dangerSet counts it. `vislevel`: the NPC's visible combat level. `tooStrong`: the NPC
 // skips a player outside the Wilderness whose combat level is above 2 x vislevel (engine Npc.ts huntPlayers,
-// HuntCheckNotTooStrong.OUTSIDE_WILDERNESS). `distant`: it attacks with ranged or magic, so a wall between does not
-// keep its hits off (npcReach counts the whole square). `hitRange`: the tiles past its walk tiles that npcReach counts
-// (default 1, a melee attack from an adjacent tile).
+// HuntCheckNotTooStrong.OUTSIDE_WILDERNESS). `distant`: it attacks with ranged or magic, so npcReach checks line of
+// sight and solid rock from its wander tiles instead of melee adjacency. `wander`: wanderrange (0 keeps the NPC on its
+// spawn before hunting). `hitRange`: the tiles past its walk tiles that npcReach counts (default 1 for melee, r for distant).
 export type WalkThreat = {
     readonly id: number; readonly name: string; readonly x: number; readonly z: number; readonly level: number;
-    readonly r: number; readonly vislevel: number; readonly tooStrong: boolean; readonly distant: boolean; readonly hitRange?: number;
+    readonly r: number; readonly wander?: number; readonly vislevel: number; readonly tooStrong: boolean; readonly distant: boolean; readonly hitRange?: number;
     readonly size?: number; readonly maxHit: number; readonly attackRoll: number; readonly attackRate: number;
 };
 
@@ -51,10 +51,16 @@ export function walkThreats(): readonly WalkThreat[] {
         if (n.id === undefined || !n.spawns?.length) continue;
         const h = hunters.get(n.id), t = facts.get(n.id);
         if (!h || !t || t.maxHit <= 0) continue;
-        const r = Math.max(0, h.wander) + h.range + 1, distant = t.rangedMaxHit > 0 || t.magicMaxHit > 0;
+        const wander = Math.max(0, h.wander);
+        const r = wander + h.range + 1, distant = t.rangedMaxHit > 0 || t.magicMaxHit > 0;
         for (const s of n.spawns) {
             if (CAGED.some(c => c.x === s.x && c.z === s.z && c.level === s.level)) continue;
-            out.push({ id: n.id, name: n.name, x: s.x, z: s.z, level: s.level, r, vislevel: h.level, tooStrong: h.tooStrong, distant, maxHit: t.maxHit, attackRoll: t.attackRoll, attackRate: Math.max(1, t.attackRate) });
+            out.push({
+                id: n.id, name: n.name, x: s.x, z: s.z, level: s.level, r, wander,
+                ...(distant ? { hitRange: Math.max(1, h.range) } : {}),
+                vislevel: h.level, tooStrong: h.tooStrong, distant, maxHit: t.maxHit,
+                attackRoll: t.attackRoll, attackRate: Math.max(1, t.attackRate),
+            });
         }
     }
     return threats = out;
@@ -179,8 +185,8 @@ function ensureFloodScratch(area: number): void {
 
 export type NpcReachMask = (t: WalkThreat) => Uint8Array | null;
 
-// Returns a bit-packed reach mask (1 bit per tile in (2*r+1)^2) for a WalkThreat, or null when `t.distant` covers
-// the whole square. Reuses typed scratch buffers and caches bitsets in a bounded LRU map.
+// Returns a bit-packed reach mask (1 bit per tile in (2*r+1)^2) for a WalkThreat. Reuses typed scratch buffers and
+// caches bitsets in a bounded LRU map.
 export function npcReachMask(
     grid: ReachGrid,
     doorAt: (level: number, x: number, z: number) => { angle: number; shape: number; blockrange?: boolean } | undefined,
@@ -197,6 +203,8 @@ export function npcReachMask(
             qx[0] = t.x;
             qz[0] = t.z;
             walk[r * side + r] = 1;
+            if (t.wander === 0) return;
+            const wanderBound = t.distant && t.wander !== undefined ? Math.min(r, t.wander) : r;
             const norm = grid.CollisionType.NORMAL;
             while (head < tail) {
                 const x = qx[head]!, z = qz[head++]!;
@@ -205,6 +213,7 @@ export function npcReachMask(
                     const nx = x + dx, nz = z + dz;
                     const rx = nx - t.x + r, rz = nz - t.z + r;
                     if (rx < 0 || rx >= side || rz < 0 || rz >= side) continue;
+                    if (Math.abs(nx - t.x) > wanderBound || Math.abs(nz - t.z) > wanderBound) continue;
                     const idx = rx * side + rz;
                     if (walk[idx] || !grid.canTravel(t.level, x, z, dx, dz, 1, 0, norm)) continue;
                     walk[idx] = 1;
@@ -226,10 +235,11 @@ export function npcReachMask(
         } else {
             run();
         }
-        const hit = Math.max(1, t.hitRange ?? 1);
+        const hit = Math.max(1, t.hitRange ?? (t.distant ? r : 1));
         const size = Math.max(1, t.size ?? 1);
-        const hasLos = hit > 1 && typeof grid.hasLineOfSight === 'function';
-        if (hit > 1) {
+        const checkVis = hit > 1 || !!t.distant;
+        const hasLos = checkVis && typeof grid.hasLineOfSight === 'function';
+        if (checkVis) {
             for (let x = -r; x <= r; x++) {
                 const rowBase = (x + r) * side;
                 for (let z = -r; z <= r; z++) {
@@ -255,7 +265,7 @@ export function npcReachMask(
                     for (let az = azLo; az <= azHi; az++) {
                         const bitIdx = outRow + az + r;
                         const bitMask = 1 << (bitIdx & 7);
-                        if (hit > 1) {
+                        if (checkVis) {
                             if ((out[bitIdx >>> 3]! & bitMask) !== 0) continue;
                             const dstZ = t.z + az;
                             if (hasLos && !grid.hasLineOfSight!(t.level, srcX, srcZ, dstX, dstZ, size, size, 1, 1, 0)) continue;
@@ -269,7 +279,6 @@ export function npcReachMask(
         return out;
     };
     return t => {
-        if (t.distant) return null;
         let bits = reachCache.get(t);
         if (!bits) {
             bits = flood(t);

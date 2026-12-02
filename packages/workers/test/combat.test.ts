@@ -571,4 +571,23 @@ describe('combatWorkerModule contracts and preflight', () => {
         expect(validateRunOutcome(midStopCannon)).toEqual([]);
         expect(midStopCannon.kind).toBe('session_unsettled');
     });
+
+    test('OPT-020: combatEstimate drop rates align with rev-289 .rs2 tables', () => {
+        const acct: WorkerAccountView = { account: 't', skills: {}, items: [] } as any;
+        const world: WorkerWorldView = {} as any;
+        const chickenEst = combatEstimate(acct, { mode: 'chicken' }, world);
+        expect(chickenEst.outputsPerUnit?.[314]).toBe(5);
+
+        const druidEst = combatEstimate(acct, { mode: 'druid' }, world);
+        expect(druidEst.outputsPerUnit?.[563]).toBeCloseTo(14 / 128, 5);
+        expect(druidEst.outputsPerUnit?.[561]).toBeCloseTo(3 / 128, 5);
+        expect(druidEst.outputsPerUnit?.[231]).toBeCloseTo(1 / 128, 5);
+        expect(druidEst.outputsPerUnit?.[207]).toBeCloseTo((57 / 128) * (11 / 128), 5);
+
+        const wizardEst = combatEstimate(acct, { mode: 'wizard' }, world);
+        expect(wizardEst.outputsPerUnit?.[1444]).toBeCloseTo(3 / 128, 5);
+
+        const fireEst = combatEstimate(acct, { mode: 'fire-giant' }, world);
+        expect(fireEst.outputsPerUnit?.[1333]).toBeCloseTo(1 / 128, 5);
+    });
 });

@@ -25,6 +25,7 @@ import {
     carrierAltar,
     chooseRuneAltar,
     insideAirAltar,
+    membersCarrierAltar,
 } from './altars';
 import {
     RUNECRAFT_MODES,
@@ -337,7 +338,8 @@ export function runecraftEstimate(
     }
 
     if (cfg.mode === 'carriers' || cfg.mode === 'staged' || cfg.mode === 'body-continuation' || cfg.mode === 'body-measure') {
-        const altar = carrierAltar(cfg.mode === 'staged' ? cfg.altar ?? 'body' : BODY_CARRIER_ALTAR.name);
+        const altarName = cfg.mode === 'staged' ? cfg.altar ?? 'body' : BODY_CARRIER_ALTAR.name;
+        const altar = altarName === 'law' || altarName === 'nature' ? membersCarrierAltar(altarName) : carrierAltar(altarName);
         const xpPerEss = (altar.xpTenths / 10) * xpRate;
         return {
             xpPerTick: (27 * xpPerEss) / 8,

@@ -510,8 +510,12 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             await waitTicks(s, 1);
             live();
             if (xp() > x0) {
-                await waitUntil(s, () => held(L.id) === n0 - 1, { timeoutTicks: 3 });
-                nextLightReadyTick = s.tick() + 1;
+                if (!guarded && held(L.id) <= n0 - 1) {
+                    nextLightReadyTick = Math.max(s.tick() + 1, sent + 3);
+                } else {
+                    await waitUntil(s, () => held(L.id) === n0 - 1, { timeoutTicks: 3 });
+                    nextLightReadyTick = s.tick() + 1;
+                }
                 if (guarded) {
                     live();
                     const actual = inventoryTotals();

@@ -1931,11 +1931,6 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                     await maintainEnergy(s, 78);
                     await syncPrayer(0);
                     await maybeEat();
-                    if (cfg.alignPipe && (p.worldX !== 3004 || p.worldZ !== 3937)) {
-                        await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                        still = 0;
-                        continue;
-                    }
                 } else {
                     await syncPrayer(i);
                     await maybeEat();
@@ -1958,11 +1953,6 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                     await maintainEnergy(s, 78);
                     await syncPrayer(0);
                     await maybeEat();
-                    if (cfg.alignPipe && (p.worldX !== 3004 || p.worldZ !== 3937)) {
-                        await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                        still = 0;
-                        continue;
-                    }
                     await clickStep(WILDERNESS_STEPS[0]!);
                     still = 0;
                     continue;

@@ -12,7 +12,7 @@ import {
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { emitRunOutcome } from '../shared/run-outcome';
 import { craftAirRunes, exitAirAltar } from './air';
-import { carrierAltar, insideAirAltar } from './altars';
+import { carrierAltar, insideAirAltar, membersCarrierAltar } from './altars';
 import { runeBankOptions, runeBankTarget, runRuneBankCraft } from './bank-craft';
 import { runeCarrierMeasurePacks, runeCarrierRoster, runeCarrierStaged } from './carrier-roster';
 import { mainRuneStage } from './carrier-stage';
@@ -215,7 +215,12 @@ export async function runRunecraftCli(
                 const r = await runRuneCarriers(roster, capVal, {
                     bodyContinuation: allArgs.includes('--body-continuation'),
                     measurePacks: runeCarrierMeasurePacks(allArgs.at(-1)),
-                    ...(staged ? { staged: { altar: carrierAltar(staged.altar), target: staged.target } } : {}),
+                    ...(staged ? {
+                        staged: {
+                            altar: staged.altar === 'law' || staged.altar === 'nature' ? membersCarrierAltar(staged.altar) : carrierAltar(staged.altar),
+                            target: staged.target,
+                        },
+                    } : {}),
                     deps,
                 });
                 console.log('RUNE_CARRIERS_RESULT ' + JSON.stringify(r));

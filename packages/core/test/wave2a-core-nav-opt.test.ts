@@ -213,6 +213,194 @@ test('OPT-003: goTo bypasses full route planning on <40-tile local reach and cac
     }
 });
 
+test('OPT-003: tryShortSinglePlaneBypass enforces avoidHarm, tight detour bounds, <=20t local reach, and walk-plan profile/length limits', async () => {
+    let ticks = 0;
+    const listeners = new Set<() => void>();
+    const pos = { worldX: 3222, worldZ: 3218, level: 0 };
+    const grid = new Int32Array(104 * 104);
+    let baseX = 3170;
+    let baseZ = 3170;
+    let hp = 50;
+    let maxHp = 50;
+    const worldCalls: Array<{ from: Tile; to: Tile; avoidHarm?: boolean }> = [];
+    const mockWorld = createWorld({
+        transports: [],
+        doors: [],
+        travel: [],
+        pathLength: (a, b, _bl, tol) => (a.level === b.level ? Math.max(0, Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - tol) : null),
+    });
+    const origRoute = mockWorld.route;
+    mockWorld.route = (from, to, acct, opts) => {
+        worldCalls.push({ from, to, avoidHarm: acct.avoidHarm });
+        return origRoute(from, to, acct, opts);
+    };
+
+    const session: any = {
+        tick: () => ticks,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        client: {
+            collision: [{ flags: grid }],
+            minusedlevel: 0,
+            get mapBuildBaseX() { return baseX; },
+            get mapBuildBaseZ() { return baseZ; },
+        },
+        direct: async (a: any) => {
+            if (a.type === 'walkTo') {
+                pos.worldX = a.x;
+                pos.worldZ = a.z;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                inGame: true,
+                player: { ...pos, hp, maxHp, combatLevel: 3, runEnergy: 100, combat: { inCombat: false } },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: maxHp }],
+                prayers: { activePrayers: [], prayerPoints: 0 },
+                nearbyNpcs: [],
+                nearbyLocs: [],
+                inventory: [],
+                equipment: [],
+                messages: [],
+            }),
+            getDialog: () => null,
+            findNearbyLoc: () => null,
+        },
+        bot: {
+            walkTo: async (x: number, z: number) => {
+                pos.worldX = x;
+                pos.worldZ = z;
+                return { success: true };
+            },
+        },
+    };
+    const timer = setInterval(() => { ticks++; for (const l of [...listeners]) l(); }, 5);
+    try {
+        const acct = { skills: {}, varps: {}, items: [] };
+
+        // 1) Genuine 20-tile open walk bypasses world.route cleanly (keep x <= 3235 so Al Kharid toll gate is outside +-32t).
+        pos.worldX = 3222; pos.worldZ = 3218;
+        const clear20 = await goTo(session, mockWorld, { x: 3232, z: 3238, level: 0 }, acct, { noHarmCheck: true, noFoodStage: true });
+        expect(clear20.ok).toBe(true);
+        expect(worldCalls).toHaveLength(0);
+
+        // 2) 25-tile walk (> 20t local reach cap) falls through to world.route when no off-thread walk-plan is available.
+        pos.worldX = 3222; pos.worldZ = 3218;
+        const walk25 = await goTo(session, mockWorld, { x: 3232, z: 3243, level: 0 }, acct, { noHarmCheck: true, noFoodStage: true });
+        expect(walk25.ok).toBe(true);
+        expect(worldCalls).toHaveLength(1);
+
+        // 3) 10-tile straight walk blocked by a fence forcing a ~42-tile detour (> straightDist + 16, < 2500 BFS steps)
+        // must NOT take the local bypass and must fall through to world.route.
+        worldCalls.length = 0;
+        pos.worldX = 3222; pos.worldZ = 3218;
+        for (let lz = 28; lz <= 68; lz++) grid[57 * 104 + lz] = 0x100;
+        const detoured = await goTo(session, mockWorld, { x: 3232, z: 3218, level: 0 }, acct, { noHarmCheck: true, noFoodStage: true });
+        expect(detoured.ok).toBe(true);
+        expect(worldCalls).toHaveLength(1);
+        grid.fill(0);
+
+        // 4) avoidHarm: true without noHarmCheck must never bypass via local reach or skip world.route.
+        worldCalls.length = 0;
+        pos.worldX = 3222; pos.worldZ = 3218;
+        const avoidWalk = await goTo(session, mockWorld, { x: 3232, z: 3218, level: 0 }, { ...acct, avoidHarm: true }, { noFoodStage: true });
+        expect(avoidWalk.ok).toBe(true);
+        expect(worldCalls).toHaveLength(1);
+        expect(worldCalls[0]!.avoidHarm).toBe(true);
+
+        // 5) Short 16-tile walk through Dark Wizards at 5 HP without noHarmCheck still runs routeHarm and refuses.
+        clearRouteHarmCache(session);
+        worldCalls.length = 0;
+        baseX = 3176; baseZ = 3328;
+        pos.worldX = 3228; pos.worldZ = 3369;
+        hp = 5; maxHp = 10;
+        const lowAcct = { skills: { hitpoints: 5, defence: 1, attack: 1, strength: 1 }, varps: {}, items: [] };
+        const dangerShort = await goTo(session, mockWorld, { x: 3228, z: 3385, level: 0 }, lowAcct, { noFoodStage: true, signal: AbortSignal.timeout(400) });
+        expect(dangerShort.ok).toBe(false);
+        if (!dangerShort.ok) {
+            expect(dangerShort.reason).toBe('precondition');
+            expect(dangerShort.detail).toContain('walk danger');
+        }
+        expect(worldCalls.length).toBeGreaterThan(0);
+    } finally {
+        clearInterval(timer);
+        clearRouteHarmCache(session);
+    }
+
+    // 6) Verify off-thread walk-plan branch sends profile and rejects detours exceeding straightDist + 16.
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        const seenQueries = [];
+        let planCalls = 0;
+        const actualRoutePlan = await import('./packages/core/src/route-plan');
+        mock.module(resolve('packages/core/src/route-plan.ts'), () => ({
+            ...actualRoutePlan,
+            queryRouteOffThread: async (q) => {
+                seenQueries.push(q);
+                // straightDist is 15; return a 32-tile detour (> 15 + 16 = 31, <= 48) on first call, and a 16-tile clear path on second.
+                if (seenQueries.length === 1) return [{ x: q.from.x, z: q.from.z + 16 }, { x: q.to.x, z: q.to.z }];
+                return [{ x: q.to.x, z: q.to.z }];
+            },
+            planTripOffThreadOutcome: async (_from, to) => {
+                planCalls++;
+                return { status: 'ok', plan: { cost: 18, legs: [{ kind: 'walk', to }] } };
+            },
+            planTripOffThread: async (_from, to) => {
+                planCalls++;
+                return { cost: 18, legs: [{ kind: 'walk', to }] };
+            },
+        }));
+        const { goTo } = await import('./packages/core/src/walk');
+        const { createWorld } = await import('./packages/core/src/world');
+        let ticks = 0;
+        const listeners = new Set();
+        const pos = { worldX: 3222, worldZ: 3218, level: 0 };
+        const session = {
+            tick: () => ticks,
+            onTick: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a) => { if (a.type === 'walkTo') { pos.worldX = a.x; pos.worldZ = a.z; } return { success: true }; },
+            sdk: {
+                getState: () => ({
+                    inGame: true,
+                    player: { ...pos, hp: 50, maxHp: 50, runEnergy: 100, combat: { inCombat: false } },
+                    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50 }],
+                    prayers: { activePrayers: [], prayerPoints: 0 },
+                    nearbyNpcs: [], nearbyLocs: [], inventory: [], equipment: [], messages: [],
+                }),
+                getDialog: () => null,
+                findNearbyLoc: () => null,
+            },
+            bot: { walkTo: async (x, z) => { pos.worldX = x; pos.worldZ = z; return { success: true }; } },
+        };
+        const timer = setInterval(() => { ticks++; for (const l of [...listeners]) l(); }, 5);
+        try {
+            const world = { ...createWorld({ transports: [], doors: [], travel: [], pathLength: () => 5 }), offThread: true };
+            const acct = { skills: { hitpoints: 50, defence: 40 }, varps: {}, items: [] };
+            const r1 = await goTo(session, world, { x: 3237, z: 3218, level: 0 }, acct, { noHarmCheck: true, noFoodStage: true });
+            assert.equal(r1.ok, true);
+            assert.equal(planCalls, 1);
+            assert.equal(seenQueries[0].profile.defence, 40);
+
+            pos.worldX = 3222; pos.worldZ = 3218;
+            const r2 = await goTo(session, world, { x: 3237, z: 3218, level: 0 }, acct, { noHarmCheck: true, noFoodStage: true });
+            assert.equal(r2.ok, true);
+            assert.equal(planCalls, 1);
+        } finally {
+            clearInterval(timer);
+        }
+    `;
+    const sub = Bun.spawnSync(['bun', '-e', probe], {
+        cwd: process.cwd(),
+        stdout: 'pipe',
+        stderr: 'pipe',
+        windowsHide: true,
+        timeout: 20_000,
+    });
+    if (sub.exitCode !== 0) throw new Error(sub.stderr.toString() + sub.stdout.toString());
+});
+
 test('OPT-004: fareFloatNeed relaxes bank search to 40t when detour > 2x bank walk, and planTripOutcome prefers lowerBounds', () => {
     const toll: Travel = {
         id: 'gate:toll', kind: 'gate', name: 'Toll', from: { x: 3050, z: 3200, level: 0 }, to: { x: 3052, z: 3200, level: 0 },

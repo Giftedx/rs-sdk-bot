@@ -11,7 +11,12 @@ import {
     depositFastOrBot,
     hasOpenBotPrayerGuard,
     inferWeaponSpeedTicks,
+    isNpcTargetingMe,
+    isNpcTargetingOtherPlayer,
     pollPotionsWithinBudget,
+    rechargeCombatAltarIfLow,
+    combatLootPriority,
+    safeSharedLootTables,
     selectEligiblePvmPrayers,
     sustainCombatTick,
     weaveCooldownTick,
@@ -759,6 +764,59 @@ describe('tick-combat efficiency', () => {
             expect(d.ok).toBe(true);
             expect(botDepositCalls).toBe(1);
             expect(directActions.length).toBe(0);
+        });
+    });
+
+    describe('Wave 2B OPT-020 holdExternalGuard, Defence/swing-sync prayers, NPC targeting & global loot', () => {
+        test('createPvmPrayerFlicker with holdExternalGuard holds openBot guard, includes Defence, and releases cleanly', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                prayerLevel: 45,
+                prayerPoints: 40,
+            });
+            (s.client as any).executeBotAction = () => ({ success: true });
+            const guard = startPrayerGuard(s as any);
+            expect(hasOpenBotPrayerGuard(s)).toBe(true);
+
+            const tracker = createCombatSwingTracker(s);
+            const flicker = createPvmPrayerFlicker(s, {
+                protectIndex: 14,
+                style: 'melee',
+                mode: '4t',
+                includeDefence: true,
+                holdExternalGuard: true,
+                tracker,
+            });
+            expect(flicker.isManagedExternally()).toBe(false);
+            const wanted = selectEligiblePvmPrayers(state.prayers as any, { protectIndex: 14, style: 'melee', includeDefence: true, maxPrayers: 4 });
+            expect(wanted).toEqual([14, 10, 11, 9]);
+
+            await flicker.tick(true, { npcIndex: 5, optionIndex: 2 }, new TickInputBudget(() => s.tick()));
+            expect(directActions.some(a => a.type === 'togglePrayer' && a.prayerIndex === 9)).toBe(true);
+            advanceTick(1);
+            await flicker.stop();
+            guard.stop();
+            tracker.dispose();
+        });
+
+        test('isNpcTargetingOtherPlayer allows unclaimed targetIndex:-1 even when inCombat:true and flags real competitors', () => {
+            const st = { nearbyPlayers: [{ index: 9, combat: { targetType: 'npc', targetIndex: 50 } }] };
+            const unclaimed = { index: 12, inCombat: true, targetIndex: -1 };
+            const mine = { index: 13, inCombat: true, targetIndex: 32768 + 4 };
+            const competing = { index: 14, inCombat: true, targetIndex: 32768 + 9 };
+            expect(isNpcTargetingMe(st, mine, 4)).toBe(true);
+            expect(isNpcTargetingOtherPlayer(st, unclaimed, 4)).toBe(false);
+            expect(isNpcTargetingOtherPlayer(st, mine, 4)).toBe(false);
+            expect(isNpcTargetingOtherPlayer(st, competing, 4)).toBe(true);
+        });
+
+        test('combatLootPriority prioritizes RDT drops over minor coins/feathers and rechargeCombatAltarIfLow skips >=70%', async () => {
+            const tables = safeSharedLootTables();
+            expect(combatLootPriority({ id: 2366, count: 1 }, [], tables)).toBe(3); // Shield left half (RDT)
+            expect(combatLootPriority({ id: 995, count: 2 }, [], tables)).toBe(0); // Tiny coins skipped
+            expect(combatLootPriority({ id: 563, count: 2 }, [], tables)).toBe(1); // Law runes accepted
+
+            const { s } = makeDirectHarness({ prayerLevel: 50, prayerPoints: 40 });
+            expect(await rechargeCombatAltarIfLow(s, { threshold: 0.7 })).toBe(false);
         });
     });
 });

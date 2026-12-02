@@ -22,7 +22,7 @@ import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
 import { KNIFE, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
-import { MINING_SITES, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
+import { MINING_SITES, oreLag, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
 import {
     MINING_PICKAXES_DESC,
@@ -646,9 +646,15 @@ export async function runProgressiveMining(
             made += r.completed;
         } else {
             const pNow = s.sdk.getState()?.player;
-            const autoKnife = process.env.MINING_KNIFE !== '0' && process.env.MINING_ROTATE !== '0' && typeof s.direct === 'function' && hasKnifeAndLogs(s.sdk.getInventory() ?? []);
-            const multiRocks = autoKnife && pNow ? siteRocks(profile, { x: pNow.worldX, z: pNow.worldZ, level: pNow.level ?? 0 }, 8) : [];
-            const r = autoKnife && multiRocks.length >= 2
+            const invNow = s.sdk.getInventory() ?? [];
+            const eqNow = typeof s.sdk.getEquipment === 'function' ? (s.sdk.getEquipment() ?? []) : [];
+            const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? s.sdk.getSkill('Mining')?.level ?? 1;
+            const activePickId = bestMiningPickaxe([...invNow, ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current?.item.id;
+            const runePickFast = activePickId === 1275 && oreLag(profile) === 0;
+            const autoKnife = process.env.MINING_KNIFE !== '0' && process.env.MINING_ROTATE !== '0' && typeof s.direct === 'function' && hasKnifeAndLogs(invNow) && (!runePickFast || process.env.MINING_KNIFE === '1');
+            const multiRocks = process.env.MINING_ROTATE !== '0' && pNow ? siteRocks(profile, { x: pNow.worldX, z: pNow.worldZ, level: pNow.level ?? 0 }, 8) : [];
+            const canRotateDrop = typeof s.direct === 'function' && (autoKnife || runePickFast) && multiRocks.length >= 2;
+            const r = canRotateDrop
                 ? await runAtSiteMining(
                       createMiningSessionDriver(s, halt),
                       profile,
@@ -657,7 +663,7 @@ export async function runProgressiveMining(
                           cap: cap - j.returnTicks,
                           idleTicks: Math.min(300, cap - j.returnTicks),
                           rotation: {
-                              knife: true,
+                              knife: autoKnife,
                               drop: true,
                               make1: componentId('skill_multi3:make1_a'),
                               players: 1,
@@ -3080,9 +3086,14 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const keepIds = keepRaw ? keepRaw.split(',').filter(Boolean).map(Number) : [...MINING_PICKAXES_DESC];
             const knifeSetting = resolveSetting(cfg, 'MINING_KNIFE');
             const rotateSetting = resolveSetting(cfg, 'MINING_ROTATE');
-            const hasKit = hasKnifeAndLogs(s.sdk.getInventory() ?? []);
-            const useKnife = knifeSetting === '1' || (knifeSetting !== '0' && hasKit);
-            const rotate = rotateSetting === '1' || knifeSetting === '1' || (rotateSetting !== '0' && useKnife);
+            const invNow = s.sdk.getInventory() ?? [];
+            const eqNow = typeof s.sdk.getEquipment === 'function' ? (s.sdk.getEquipment() ?? []) : [];
+            const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? s.sdk.getSkill('Mining')?.level ?? 1;
+            const activePickId = bestMiningPickaxe([...invNow, ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current?.item.id;
+            const runePickFast = activePickId === 1275 && oreLag(profile) === 0;
+            const hasKit = hasKnifeAndLogs(invNow);
+            const useKnife = knifeSetting === '1' || (knifeSetting !== '0' && hasKit && !runePickFast);
+            const rotate = rotateSetting === '1' || knifeSetting === '1' || (rotateSetting !== '0' && (useKnife || runePickFast));
             const pickRaw = resolveSetting(cfg, 'MINING_PICK');
             const posNow = s.sdk.getState()?.player;
             const rocks = site
@@ -3096,7 +3107,7 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const rotation = rotate
                 ? {
                       knife: useKnife,
-                      drop: resolveSetting(cfg, 'MINING_DROP') === '1' || (knifeSetting !== '1' && resolveSetting(cfg, 'MINING_DROP') !== '0' && useKnife),
+                      drop: resolveSetting(cfg, 'MINING_DROP') === '1' || (knifeSetting !== '1' && resolveSetting(cfg, 'MINING_DROP') !== '0' && (useKnife || runePickFast)),
                       make1: componentId('skill_multi3:make1_a'),
                       players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),
                       rocks,
@@ -3133,12 +3144,19 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const siteKey = resolveSetting(cfg, 'MINING_SITE');
             const explicitSite = MINING_SITES.find(t => t.key === siteKey);
             const posNow = s.sdk.getState()?.player;
-            const canAutoKnife =
-                knifeSetting !== '0' &&
+            const invDrop = s.sdk.getInventory() ?? [];
+            const eqDrop = typeof s.sdk.getEquipment === 'function' ? (s.sdk.getEquipment() ?? []) : [];
+            const miningLvDrop = s.sdk.getSkill('Mining')?.baseLevel ?? s.sdk.getSkill('Mining')?.level ?? 1;
+            const activePickDrop = bestMiningPickaxe([...invDrop, ...eqDrop.filter(e => e.slot === 3)], { mining: miningLvDrop, attack: 1 }).current?.item.id;
+            const runePickFastDrop = activePickDrop === 1275 && oreLag(profile) === 0;
+            const useKnifeDrop =
+                knifeSetting === '1' ||
+                (knifeSetting !== '0' && hasKnifeAndLogs(invDrop) && !runePickFastDrop);
+            const canAutoRotate =
                 rotateSetting !== '0' &&
                 typeof s.direct === 'function' &&
-                hasKnifeAndLogs(s.sdk.getInventory() ?? []);
-            const multiRocks = canAutoKnife
+                (useKnifeDrop || runePickFastDrop);
+            const multiRocks = canAutoRotate
                 ? explicitSite
                     ? siteTiles(profile, explicitSite)
                     : posNow
@@ -3146,13 +3164,13 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                       : []
                 : [];
             const driverBase = createMiningSessionDriver(s, stop);
-            const r = canAutoKnife && multiRocks.length >= 2
+            const r = canAutoRotate && multiRocks.length >= 2
                 ? await runAtSiteMining(driverBase, profile, {
                       maximum,
                       cap,
                       idleTicks: Number(resolveSetting(cfg, 'IDLE_TICKS') ?? 300),
                       rotation: {
-                          knife: true,
+                          knife: useKnifeDrop,
                           drop: resolveSetting(cfg, 'MINING_DROP') !== '0',
                           make1: componentId('skill_multi3:make1_a'),
                           players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),

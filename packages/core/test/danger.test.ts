@@ -269,3 +269,27 @@ test('sessionWalker.hunters does not permanently cache drained or incomplete sta
     };
     expect(deps.hunters!()).toEqual([]);
 });
+
+test('npcReach enforces line-of-sight and solid rock barriers for distant threats and locks wander=0 spawns', () => {
+    // 2-tile rock wall at x=104..105 blocks distant threat at (100,100), while 1-tile fence at x=102 preserves sight.
+    const grid: any = {
+        isFlagged: (x: number, _z: number, _l: number, mask: number) => (mask & 0x100) !== 0 && (x === 102 || x === 104 || x === 105),
+        changeFloor: () => {},
+        canTravel: (_l: number, x: number, _z: number, dx: number) => {
+            const nx = x + dx;
+            return !(nx === 102 || nx === 104 || nx === 105);
+        },
+        hasLineOfSight: (_l: number, _sx: number, _sz: number, dx: number) => dx < 107,
+        CollisionType: { NORMAL: 0 },
+    };
+    const r = npcReach(grid, () => undefined);
+    const distantThreat = { id: 99125, name: 'Thrower', x: 100, z: 100, level: 0, r: 9, wander: 0, hitRange: 8, vislevel: 67, tooStrong: false, distant: true, maxHit: 7, attackRoll: 100, attackRate: 7 };
+    expect(r(distantThreat, 103, 100)).toBe(true);  // across 1-tile fence
+    expect(r(distantThreat, 106, 100)).toBe(false); // behind 2-tile rock wall
+    expect(r(distantThreat, 107, 100)).toBe(false); // blocked by hasLineOfSight
+
+    // Stationary melee (wander=0) only threatens within melee range of its spawn, not across r=2.
+    const stationaryMelee = { id: 99126, name: 'Guard', x: 100, z: 100, level: 0, r: 2, wander: 0, vislevel: 91, tooStrong: true, distant: false, maxHit: 23, attackRoll: 100, attackRate: 6 };
+    expect(r(stationaryMelee, 101, 101)).toBe(true);
+    expect(r(stationaryMelee, 102, 102)).toBe(false);
+});

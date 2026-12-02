@@ -318,34 +318,40 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
 }
 
 async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
- const camelot = componentId('magic:camelot_teleport');
+ const useArdy = skillLevel(spec, 'Magic') >= 51 && countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 && countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
+ const teleSpell = componentId(useArdy ? 'magic:ardougne_teleport' : 'magic:camelot_teleport');
  while (spec.tick() < deadline) {
   const p = playerPos(spec);
-  if (p && p.worldX < 2820 && p.worldZ > 3420 && p.worldZ < 4000) break;
+  if (useArdy ? (p && p.worldX >= 2645 && p.worldX <= 2685 && p.worldZ >= 3280 && p.worldZ <= 3325) : (p && p.worldX < 2820 && p.worldZ > 3420 && p.worldZ < 4000)) break;
   if (spec.sdk.getState()?.dialog?.isOpen) {
    await spec.direct({ type: 'closeModal', reason: 'SDK' });
    await waitTicks(spec, 1);
    continue;
   }
-  await spec.direct({ type: 'clickComponent', componentId: camelot, reason: 'SDK' });
+  await spec.direct({ type: 'clickComponent', componentId: teleSpell, reason: 'SDK' });
   await waitTicks(spec, 1);
  }
 
  // East Ardougne Wilderness lever -> Deserted Keep
- const camelotWalker = await sessionWalker(spec);
- logPhase(spec, start, 'magic_cam_tele');
+ const teleWalker = await sessionWalker(spec);
+ logPhase(spec, start, useArdy ? 'magic_ardy_tele' : 'magic_cam_tele');
  const ardyWalk = await walkPath(
-  camelotWalker,
-  [
-   { x: 2749, z: 3458, tol: 2 },
-   { x: 2712, z: 3451, tol: 2 },
-   { x: 2690, z: 3430, tol: 2 },
-   { x: 2664, z: 3406, tol: 2 },
-   { x: 2612, z: 3393, tol: 2 },
-   { x: 2582, z: 3351, tol: 2 },
-   { x: 2580, z: 3321, tol: 2 },
-   { x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 },
-  ],
+  teleWalker,
+  useArdy
+   ? [
+      { x: 2615, z: 3315, tol: 2 },
+      { x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 },
+     ]
+   : [
+      { x: 2749, z: 3458, tol: 2 },
+      { x: 2712, z: 3451, tol: 2 },
+      { x: 2690, z: 3430, tol: 2 },
+      { x: 2664, z: 3406, tol: 2 },
+      { x: 2612, z: 3393, tol: 2 },
+      { x: 2582, z: 3351, tol: 2 },
+      { x: 2580, z: 3321, tol: 2 },
+      { x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 },
+     ],
   { maxTicks: Math.max(10, Math.min(125, deadline - spec.tick())) },
  );
  if (!ardyWalk.ok && !nearTile(spec, ARDOUGNE_LEVER.x, ARDOUGNE_LEVER.z, 2)) {

@@ -38,6 +38,15 @@ export const BODY_RUINS = { x: 3050, z: 3442, level: 0 } as const;
 export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
 export const BODY_ALTAR_CRAFTER = { x: 2523, z: 4832, level: 0 } as const;
 export const BODY_ALTAR_STAND = { x: 2523, z: 4833, level: 0 } as const;
+export const NATURE_ALTAR_CRAFTER = { x: 2400, z: 4838, level: 0 } as const;
+export const NATURE_ALTAR_STAND = { x: 2400, z: 4839, level: 0 } as const;
+export const LAW_ALTAR_CRAFTER = { x: 2464, z: 4830, level: 0 } as const;
+export const LAW_ALTAR_STAND = { x: 2464, z: 4831, level: 0 } as const;
+export const MEMBERS_RC_ALTARS = {
+    body: { altarId: 2483, ruinsId: 2457, talismanId: ITEM_IDS.body_talisman, crafter: BODY_ALTAR_CRAFTER, stand: BODY_ALTAR_STAND },
+    nature: { altarId: 2486, ruinsId: 2460, talismanId: 1462, crafter: NATURE_ALTAR_CRAFTER, stand: NATURE_ALTAR_STAND },
+    law: { altarId: 2485, ruinsId: 2459, talismanId: 1458, crafter: LAW_ALTAR_CRAFTER, stand: LAW_ALTAR_STAND },
+} as const;
 export const BODY_RUNNER_COUNT = 22;
 
 export const RUNECRAFT_SUPPLY_BILL: readonly SupplyEntry[] = [
@@ -407,14 +416,18 @@ export async function runRunecraftSpecialist(
  }
 }
 
-export async function runRunecraftExternal(
+ export async function runRunecraftExternal(
  spec: Session,
  supplierNames: readonly string[],
- opts: { cap: number; target?: number },
+ opts: { cap: number; target?: number; altar?: keyof typeof MEMBERS_RC_ALTARS },
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
  assertCatalogItems(RUNECRAFT_SUPPLY_BILL);
  if (!supplierNames.length) throw Error('runecraft external mode requires at least 1 supplier');
  const target = opts.target ?? 99;
+ const envAltar = (process.env.RC_ALTAR ?? '').toLowerCase();
+ const altarKey: keyof typeof MEMBERS_RC_ALTARS =
+  opts.altar ?? (envAltar === 'law' || envAltar === 'nature' ? envAltar : 'body');
+ const activeAltar = MEMBERS_RC_ALTARS[altarKey];
  const start = spec.tick();
  const deadline = start + opts.cap;
 
@@ -424,65 +437,71 @@ export async function runRunecraftExternal(
  const glorySet = new Set<number>(GLORY_IDS);
  await fastTradeExternalReceive(spec, supplierNames, {
   acceptOffer: offer =>
-   offer.some(o => glorySet.has(o.id)) && offer.some(o => o.id === ITEM_IDS.body_talisman),
+   offer.some(o => glorySet.has(o.id)) && offer.some(o => o.id === activeAltar.talismanId || o.id === ITEM_IDS.body_talisman),
   deadlineTick: deadline,
  });
 
- await rubJewelryTeleport(
-  spec,
-  GLORY_IDS,
-  /draynor/i,
-  () => {
-   const p = playerPos(spec);
-   return !!p && p.worldX < 3140 && p.worldZ < 3280;
-  },
-  deadline,
- );
- logPhase(spec, start, 'rc_glory_draynor');
+ if (altarKey === 'body') {
+  await rubJewelryTeleport(
+   spec,
+   GLORY_IDS,
+   /draynor/i,
+   () => {
+    const p = playerPos(spec);
+    return !!p && p.worldX < 3140 && p.worldZ < 3280;
+   },
+   deadline,
+  );
+  logPhase(spec, start, 'rc_glory_draynor');
 
- await navigateWorld(spec, AIR_RUINS.x, AIR_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
- await enterAltarWithTalisman(
-  spec,
-  ITEM_IDS.air_talisman,
-  2452,
-  () => {
-   const p = playerPos(spec);
-   return !!p && p.worldZ > 4500 && p.worldX > 2700;
-  },
-  deadline,
- );
- await craftAtAltar(spec, 2478, deadline);
- logPhase(spec, start, `rc_air_crafted lvl=${skillLevel(spec, 'Runecraft')}`);
+  await navigateWorld(spec, AIR_RUINS.x, AIR_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
+  await enterAltarWithTalisman(
+   spec,
+   ITEM_IDS.air_talisman,
+   2452,
+   () => {
+    const p = playerPos(spec);
+    return !!p && p.worldZ > 4500 && p.worldX > 2700;
+   },
+   deadline,
+  );
+  await craftAtAltar(spec, 2478, deadline);
+  logPhase(spec, start, `rc_air_crafted lvl=${skillLevel(spec, 'Runecraft')}`);
 
- await rubJewelryTeleport(
-  spec,
-  GLORY_IDS,
-  /edgeville/i,
-  () => {
-   const p = playerPos(spec);
-   return !!p && p.worldX > 3060 && p.worldZ > 3460 && p.worldZ < 4000;
-  },
-  deadline,
- );
-
- await navigateWorld(spec, BODY_RUINS.x, BODY_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
- await enterAltarWithTalisman(
-  spec,
-  ITEM_IDS.body_talisman,
-  2457,
-  () => {
-   const p = playerPos(spec);
-   return !!p && p.worldZ > 4500 && p.worldX < 2600;
-  },
-  deadline,
- );
-
- await dropItemsFast(spec, new Set([ITEM_IDS.bodyrune, ...GLORY_IDS]), deadline);
- await navigateWorld(spec, BODY_ALTAR_CRAFTER.x, BODY_ALTAR_CRAFTER.z, 0, Math.max(10, deadline - spec.tick()));
- if (!nearTile(spec, BODY_ALTAR_CRAFTER.x, BODY_ALTAR_CRAFTER.z, 0)) {
-  await runTo(spec, BODY_ALTAR_CRAFTER.x, BODY_ALTAR_CRAFTER.z, 0, 20);
+  await rubJewelryTeleport(
+   spec,
+   GLORY_IDS,
+   /edgeville/i,
+   () => {
+    const p = playerPos(spec);
+    return !!p && p.worldX > 3060 && p.worldZ > 3460 && p.worldZ < 4000;
+   },
+   deadline,
+  );
+  await navigateWorld(spec, BODY_RUINS.x, BODY_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
+ } else if (altarKey === 'nature') {
+  await navigateWorld(spec, 2865, 3022, 0, Math.max(10, deadline - spec.tick()));
+ } else if (altarKey === 'law') {
+  await navigateWorld(spec, 2858, 3378, 0, Math.max(10, deadline - spec.tick()));
  }
- logPhase(spec, start, 'rc_at_body_altar');
+
+ await enterAltarWithTalisman(
+  spec,
+  activeAltar.talismanId,
+  activeAltar.ruinsId,
+  () => {
+   const p = playerPos(spec);
+   return !!p && p.worldZ > 4500;
+  },
+  deadline,
+ );
+
+ await dropItemsFast(spec, new Set([ITEM_IDS.bodyrune, 561, 563, ...GLORY_IDS]), deadline);
+ await navigateWorld(spec, activeAltar.crafter.x, activeAltar.crafter.z, 0, Math.max(10, deadline - spec.tick()));
+ if (!nearTile(spec, activeAltar.crafter.x, activeAltar.crafter.z, 0)) {
+  await runTo(spec, activeAltar.crafter.x, activeAltar.crafter.z, 0, 20);
+ }
+ logPhase(spec, start, `rc_at_${altarKey}_altar`);
 
  const runnerCooldowns = new Map<string, number>();
  const runnerLastTraded = new Map<string, number>();
@@ -494,9 +513,9 @@ export async function runRunecraftExternal(
    cooldownTicks: 45,
    cooldowns: runnerCooldowns,
    lastTradedTick: runnerLastTraded,
-   canStand: p => Math.max(Math.abs((p.worldX ?? p.x) - BODY_ALTAR_STAND.x), Math.abs((p.worldZ ?? p.z) - BODY_ALTAR_STAND.z)) <= 3,
+   canStand: p => Math.max(Math.abs((p.worldX ?? p.x) - activeAltar.stand.x), Math.abs((p.worldZ ?? p.z) - activeAltar.stand.z)) <= 3,
   });
-  await craftAtAltar(spec, 2483, deadline);
+  await craftAtAltar(spec, activeAltar.altarId, deadline);
  }
 
  const level = skillLevel(spec, 'Runecraft');

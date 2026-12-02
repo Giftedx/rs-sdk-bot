@@ -15,15 +15,22 @@ import { goTo, sessionWalker, walkPath, type PathDeps, type PathPoint, type Path
 import { COW_BEAR_BOXES, guardCowWalker } from '../logistics/walk-helpers';
 import {
     COOKED_KARAMBWAN_ID,
+    GLOBAL_COMBAT_LOOT_IDS,
     TickInputBudget,
     attackNpcNonBlocking,
     canUseFastBankDirect,
+    combatLootPriority,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
     depositFastOrBot,
     findAttackOp,
     hasComboKarambwan,
+    isNpcTargetingMe,
+    isNpcTargetingOtherPlayer,
     pollPotionsWithinBudget,
+    rechargeCombatAltarIfLow,
+    resolveSelfSlot,
+    safeSharedLootTables,
     sustainCombatTick,
     weaveCooldownTick,
     withdrawFastOrBot,
@@ -196,6 +203,7 @@ const COMBAT_KIT_IDS: ReadonlySet<number> = new Set([
 ]);
 
 export const combatKit = (item: { id: number }): boolean => COMBAT_KIT_IDS.has(item.id);
+const COMBAT_GLOBAL_DEPOSIT_IDS: readonly number[] = [...GLOBAL_COMBAT_LOOT_IDS].filter(id => !COMBAT_KIT_IDS.has(id));
 
 // The food of a generic combat run is PLAIN_FOOD, because the eat guard (eat-guard.ts) eats only those items. The guard
 // eats in the fight at its eat level (sustain.ts defaultEatAt) and sends the attack again. The run sends no eat of its
@@ -355,17 +363,33 @@ export function genericCombatNpcIds(target: string): ReadonlySet<number> {
           );
 }
 
-export function genericCombatNpc<T extends { id: number; distance: number; reachable?: boolean; inCombat?: boolean; targetIndex?: number }>(
+export function genericCombatNpc<T extends { id: number; distance: number; reachable?: boolean; inCombat?: boolean; targetIndex?: number; hp?: number | null; maxHp?: number | null }>(
     target: string,
     npcs: readonly T[],
     selfSlot?: number,
+    st?: unknown,
 ): T | undefined {
     const ids = genericCombatNpcIds(target);
-    const owned = (n: T) =>
-        selfSlot !== undefined && Number.isSafeInteger(selfSlot) && selfSlot >= 0 && n.inCombat === true && n.targetIndex === 32768 + selfSlot;
+    const owned = (n: T) => isNpcTargetingMe(st, n, selfSlot);
+    const woundedUnclaimed = (n: T) =>
+        typeof n.hp === 'number' && typeof n.maxHp === 'number' && n.hp > 0 && n.hp < n.maxHp && n.targetIndex === -1;
     return npcs
-        .filter(n => ids.has(n.id) && n.reachable === true && (owned(n) || (n.inCombat === false && n.targetIndex === -1)) && Number.isFinite(n.distance) && n.distance >= 0 && n.distance <= 15)
-        .sort((a, b) => Number(owned(b)) - Number(owned(a)) || a.distance - b.distance)[0];
+        .filter(
+            n =>
+                ids.has(n.id)
+                && n.reachable === true
+                && !isNpcTargetingOtherPlayer(st, n, selfSlot)
+                && (owned(n) || woundedUnclaimed(n) || (n.inCombat === false && n.targetIndex === -1))
+                && Number.isFinite(n.distance)
+                && n.distance >= 0
+                && n.distance <= 15,
+        )
+        .sort(
+            (a, b) =>
+                Number(owned(b)) - Number(owned(a))
+                || Number(woundedUnclaimed(b)) - Number(woundedUnclaimed(a))
+                || a.distance - b.distance,
+        )[0];
 }
 
 export const cowCredit = (gone: boolean, selectedXp: number, newDrops: readonly number[]) =>
@@ -574,7 +598,7 @@ export async function runCows(
     };
     const potions = o.potions ? createCombatPotions(s, o.potions, [training.skill, 'Hitpoints'], over) : undefined;
     const swingTracker = createCombatSwingTracker(s);
-    const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t', paused: () => !!potions });
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t', holdExternalGuard: true, tracker: swingTracker, paused: () => !!potions });
     const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
         if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
             const beforeKaram = held(COOKED_KARAMBWAN_ID);
@@ -866,9 +890,24 @@ export async function runCows(
             const players = state()?.nearbyPlayers ?? [];
             const pen = (state()?.nearbyNpcs ?? []).filter(n => n.id === 81 && n.x >= 2655 && n.x <= 2676 && n.z >= 3338 && n.z <= 3357);
             const beside = (n: { x: number; z: number }) => players.some(p => Math.max(Math.abs(p.x - n.x), Math.abs(p.z - n.z)) <= 2);
+            const stCow = state();
+            const cowSelfSlot = resolveSelfSlot(stCow, s.client);
+            const woundedCow = (n: (typeof pen)[number]) =>
+                typeof n.hp === 'number' && typeof n.maxHp === 'number' && n.hp > 0 && n.hp < n.maxHp && (n.targetIndex === -1 || n.targetIndex === undefined);
             const target = pen
-                .filter(n => !n.inCombat && (n.hp == null || n.maxHp == null || n.hp >= n.maxHp) && !beside(n))
-                .sort((a, b) => a.distance - b.distance)[0];
+                .filter(
+                    n =>
+                        !isNpcTargetingOtherPlayer(stCow, n, cowSelfSlot)
+                        && (isNpcTargetingMe(stCow, n, cowSelfSlot)
+                            || woundedCow(n)
+                            || (!n.inCombat && (n.hp == null || n.maxHp == null || n.hp >= n.maxHp) && !beside(n))),
+                )
+                .sort(
+                    (a, b) =>
+                        Number(isNpcTargetingMe(stCow, b, cowSelfSlot)) - Number(isNpcTargetingMe(stCow, a, cowSelfSlot))
+                        || Number(woundedCow(b)) - Number(woundedCow(a))
+                        || a.distance - b.distance,
+                )[0];
             if (s.tick() - lastProgress >= (o.noProgress ?? 200)) {
                 if (creditedKills > 0) {
                     crowded = true;
@@ -1200,7 +1239,7 @@ export function needsLongSurfaceWalk(from: { x: number; z: number; level: number
 export type CombatWaitState =
     | {
           player?: { combat?: { inCombat?: boolean; targetType?: string; targetIndex?: number } } | null;
-          nearbyNpcs?: readonly { index: number; distance?: number; inCombat?: boolean; targetIndex?: number }[];
+          nearbyNpcs?: readonly { index: number; distance?: number; inCombat?: boolean; targetIndex?: number; hp?: number | null }[];
       }
     | null
     | undefined;
@@ -1215,6 +1254,7 @@ export function combatTargetFinished(
     const npc = state?.nearbyNpcs?.find(n => n.index === monsterIndex);
     if (!npc) return { done: true, dead: true };
     if (anothersFight(npc, selfSlot)) return { done: true, dead: false };
+    if (npc.hp === 0) return { done: true, dead: true };
     if (!state?.player?.combat?.inCombat && !npc.inCombat && idleTicks >= idleLimit) return { done: true, dead: false };
     return { done: false, dead: false };
 }
@@ -1308,7 +1348,7 @@ export async function runGiants(
         return ended || died || !!o.stop?.() || s.tick() - start >= o.cap;
     };
     const swingTracker = createCombatSwingTracker(s);
-    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t' });
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t', holdExternalGuard: true, tracker: swingTracker });
     const giantCooldownState = { lastPotTick: -10, lastBuryTick: -10 };
     let lastEat = -Infinity;
     const eatGap = async () => {
@@ -1596,10 +1636,12 @@ export async function runGiants(
         const before = bankOpen ? (s.bankObservation?.()?.items ?? []).map(i => ({ id: i.id, count: i.count })) : undefined;
         const ownedBefore = new Map<number, number>();
         if (before) for (const i of [...before, ...allKit()]) ownedBefore.set(i.id, (ownedBefore.get(i.id) ?? 0) + i.count);
-        let pin: { weapon: number; ammo: number } | undefined;
+        let pin: { weapon: number; ammo?: number } | undefined;
+        let pinnedThrown = false;
         if (ranged && o.rangedKit) {
             if (before) selectedGiantRangedKit([...before, ...allKit()], s.sdk.getSkill('Ranged')?.baseLevel ?? 1, o.rangedKit);
-            pin = { weapon: o.rangedKit.bow, ammo: o.rangedKit.arrow };
+            pinnedThrown = o.rangedKit.arrow === 0;
+            pin = pinnedThrown ? { weapon: o.rangedKit.bow } : { weapon: o.rangedKit.bow, ammo: o.rangedKit.arrow };
         }
         const r = await reconcileCombatLoadout(s, {
             style: gearStyle,
@@ -1614,9 +1656,9 @@ export async function runGiants(
             ...(!bankOpen && bankKnown ? { bankItems: bankKnown } : {}),
         });
         if (before) bankKnown = before;
-        if (ranged && r.ammo) {
-            ammoId = r.ammo.id;
-            ammoSlot = r.ammo.wearpos;
+        if (ranged && (r.ammo || pinnedThrown)) {
+            ammoId = pinnedThrown ? o.rangedKit!.bow : r.ammo!.id;
+            ammoSlot = pinnedThrown ? 3 : r.ammo!.wearpos;
             ammoIds.add(ammoId);
             if (before) ammoBank = Math.max(0, (ownedBefore.get(ammoId) ?? 0) - count(allKit(), ammoId));
         }
@@ -1641,6 +1683,10 @@ export async function runGiants(
         const r = await gear(true);
         if (r.weaponChanged) await restyle();
         if (over()) return;
+        if (!o.walk && (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10) {
+            await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label });
+            if (over()) return;
+        }
         await enter();
         lastProgress = s.tick();
     };
@@ -1735,16 +1781,27 @@ export async function runGiants(
                 continue;
             }
             if (s.tick() - lastProgress >= (o.noProgress ?? 200)) throw Error(`no ${label} progress: target/loot timeout`);
-            const free = (state()?.nearbyNpcs ?? []).filter(
+            const stGiant = state();
+            const giantSelfSlot = resolveSelfSlot(stGiant, s.client);
+            const woundedGiant = (n: NonNullable<ReturnType<typeof state>>['nearbyNpcs'][number]) =>
+                typeof n.hp === 'number' && typeof n.maxHp === 'number' && n.hp > 0 && n.hp < n.maxHp && (n.targetIndex === -1 || n.targetIndex === undefined);
+            const free = (stGiant?.nearbyNpcs ?? []).filter(
                 n =>
                     site.npcs.includes(n.id)
                     && inBox(site.room, n.tileX ?? n.x, n.tileZ ?? n.z)
-                    && !n.inCombat
+                    && !isNpcTargetingOtherPlayer(stGiant, n, giantSelfSlot)
+                    && (isNpcTargetingMe(stGiant, n, giantSelfSlot)
+                        || woundedGiant(n)
+                        || (!n.inCombat && (n.hp == null || n.maxHp == null || n.hp >= n.maxHp)))
                     && n.reachable !== false
-                    && (n.hp == null || n.maxHp == null || n.hp >= n.maxHp)
                     && (retry.get(n.index) ?? 0) <= s.tick(),
             );
-            const target = roamTarget(s.name, free, roam && (state()?.nearbyPlayers ?? []).some(p => p.distance <= 20));
+            const preferredGiants = free.some(n => isNpcTargetingMe(stGiant, n, giantSelfSlot))
+                ? free.filter(n => isNpcTargetingMe(stGiant, n, giantSelfSlot))
+                : free.some(woundedGiant)
+                  ? free.filter(woundedGiant)
+                  : free;
+            const target = roamTarget(s.name, preferredGiants, roam && (state()?.nearbyPlayers ?? []).some(p => p.distance <= 20));
             if (!target) {
                 if (roam && s.tick() - lastProgress >= 10 && !near(site.spot.x, site.spot.z, 3)) await walk(site.spot.x, site.spot.z, 3, true);
                 else await waitTicks(s, 1);
@@ -1794,7 +1851,7 @@ export async function runGiants(
                     lastProgress = s.tick();
                     lastXp = s.tick();
                 }
-                if (site.creditDrop === undefined ? gone && selectedXp() > beforeXp : giantCredit(gone, selectedXp() - beforeXp, fresh(site.creditDrop))) break;
+                if (site.creditDrop === undefined ? (gone || current?.hp === 0) && selectedXp() > beforeXp : giantCredit(gone, selectedXp() - beforeXp, fresh(site.creditDrop))) break;
                 if (ranged && quiver() < 1) {
                     dry = true;
                     break;
@@ -1966,21 +2023,32 @@ export function lootItemKey(item: { x: number; z: number; id: number }): string 
     return `${item.x},${item.z},${item.id}`;
 }
 
-export function selectCombatLootCandidate<T extends { id: number; name: string; x: number; z: number; distance: number; reachable?: boolean }>(
+export function selectCombatLootCandidate<T extends { id: number; name: string; count?: number; x: number; z: number; distance: number; reachable?: boolean }>(
     groundItems: readonly T[] | undefined,
     drops: RegExp,
     cooldowns: ReadonlyMap<string, number>,
     tick: number,
     telegrab = false,
+    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean } = {},
 ): T | undefined {
     if (!groundItems?.length) return undefined;
+    const includeGlobalLoot = opts.includeGlobalLoot ?? drops.source !== '$^';
+    const inv = opts.inventory ?? [];
+    const tables = includeGlobalLoot ? safeSharedLootTables() : undefined;
     let best: T | undefined;
+    let bestPriority = 0;
     for (let i = 0; i < groundItems.length; i++) {
         const item = groundItems[i]!;
-        if (!drops.test(item.name)) continue;
         if (!telegrab && (item.reachable === false || item.distance > LOOT_MAX_MELEE_DIST)) continue;
         if ((cooldowns.get(lootItemKey(item)) ?? 0) > tick) continue;
-        if (!best || item.distance < best.distance) best = item;
+        const matchesTarget = drops.test(item.name);
+        const globalPrio = includeGlobalLoot ? combatLootPriority(item, inv, tables) : 0;
+        const prio = matchesTarget ? Math.max(2, globalPrio) : globalPrio;
+        if (prio <= 0) continue;
+        if (!best || prio > bestPriority || (prio === bestPriority && item.distance < best.distance)) {
+            best = item;
+            bestPriority = prio;
+        }
     }
     return best;
 }
@@ -2318,6 +2386,86 @@ async function prepareGenericCombatBankExtras(
     }
 }
 
+const COMBAT_SURFACE_WAYPOINTS: readonly { readonly a: { x: number; z: number }; readonly b: { x: number; z: number }; readonly via: readonly PathPoint[] }[] = [
+    // Taverley (Falador West Bank <-> Taverley Dungeon ladder)
+    { a: { x: 2946, z: 3368 }, b: { x: 2884, z: 3397 }, via: [{ x: 2918, z: 3380, tol: 4 }] },
+    // Edgeville Bank <-> Unicorns
+    { a: { x: 3092, z: 3496 }, b: { x: 3087, z: 3452 }, via: [{ x: 3089, z: 3474, tol: 4 }] },
+    // Draynor Bank <-> Wizards' Tower
+    { a: { x: 3092, z: 3243 }, b: { x: 3110, z: 3162 }, via: [{ x: 3104, z: 3214, tol: 4 }, { x: 3106, z: 3186, tol: 4 }] },
+    // Ardougne North Bank <-> Khazard Battlefield
+    { a: { x: 2619, z: 3332 }, b: { x: 2525, z: 3242 }, via: [{ x: 2588, z: 3305, tol: 5 }, { x: 2556, z: 3272, tol: 5 }] },
+    // Ardougne South Bank <-> West Hill Giants
+    { a: { x: 2655, z: 3283 }, b: { x: 2545, z: 3144 }, via: [{ x: 2624, z: 3255, tol: 5 }, { x: 2592, z: 3220, tol: 5 }, { x: 2566, z: 3180, tol: 5 }] },
+];
+
+async function localSurfaceWalker(s: CombatSession): Promise<PathDeps> {
+    const walker = await sessionWalker(s as Session);
+    // Keep short <=48t segments strictly local so route-service RPC stalls do not stall camp/bank loops.
+    return { ...walker, planAsync: undefined };
+}
+
+function surfaceWaypointsFor(from: { x: number; z: number }, to: { x: number; z: number }, tol: number): PathPoint[] | undefined {
+    const near = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z)) <= 18;
+    for (const entry of COMBAT_SURFACE_WAYPOINTS) {
+        if (near(from, entry.a) && near(to, entry.b)) return [...entry.via, { x: to.x, z: to.z, tol }];
+        if (near(from, entry.b) && near(to, entry.a)) return [...[...entry.via].reverse(), { x: to.x, z: to.z, tol }];
+    }
+    return undefined;
+}
+
+async function combatGroundWalk(
+    s: CombatSession,
+    x: number,
+    z: number,
+    tol: number,
+    travelStop: () => boolean,
+    addWalkTicks: (dt: number) => void,
+    logWalkFail = false,
+): Promise<boolean> {
+    const pos = () => s.sdk.getState()?.player;
+    const a = s.tick();
+    for (let i = 0; i < 3 && !travelStop(); i++) {
+        const p = pos();
+        if (p && p.level !== 0) throw Error(`combat travel aborted: level !== 0 (${p.level})`);
+        if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
+        const via = p && p.level === 0 ? surfaceWaypointsFor({ x: p.worldX, z: p.worldZ }, { x, z }, tol) : undefined;
+        if (via) {
+            const localRes = await walkPath(await localSurfaceWalker(s), via, { stop: travelStop, maxTicks: 300 });
+            if (localRes.ok || travelStop()) {
+                const afterLocal = pos();
+                if (afterLocal && Math.max(Math.abs(afterLocal.worldX - x), Math.abs(afterLocal.worldZ - z)) <= tol) break;
+            }
+        }
+        if (p && needsLongSurfaceWalk({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z })) {
+            const longWalk = await combatWalkTargetPersist(s, { x, z, level: 0 }, 3, to => combatApproach(s, to, travelStop));
+            if (travelStop()) break;
+            const after = pos();
+            if (after && Math.max(Math.abs(after.worldX - x), Math.abs(after.worldZ - z)) <= tol) break;
+            if (!longWalk.ok) console.log(`LONG_WALK fail ${longWalk.detail ?? longWalk.reason ?? 'unknown'}`);
+        }
+        const cur = pos();
+        const dist = cur ? Math.max(Math.abs(cur.worldX - x), Math.abs(cur.worldZ - z)) : Infinity;
+        const walker = dist <= 48 ? await localSurfaceWalker(s) : await sessionWalker(s as Session);
+        const r = await walkPath(walker, [{ x, z, tol }], { stop: travelStop, maxTicks: 500 });
+        if (!r.ok) {
+            if (logWalkFail) console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
+            await waitTicks(s, 1);
+        }
+    }
+    addWalkTicks(s.tick() - a);
+    const p = pos();
+    return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
+}
+
+function combatTotalXp(s: CombatSession): number {
+    let total = 0;
+    for (const name of ['Hitpoints', 'Attack', 'Strength', 'Defence', 'Ranged', 'Magic']) {
+        total += s.sdk.getSkill(name)?.experience ?? 0;
+    }
+    return total;
+}
+
 async function engageGenericCombatTarget(
     s: CombatSession,
     monster: NonNullable<ReturnType<CombatSession['sdk']['getState']>>['nearbyNpcs'][number],
@@ -2341,7 +2489,11 @@ async function engageGenericCombatTarget(
         drops: RegExp;
     },
 ): Promise<{ dead: boolean; leaveFight: boolean }> {
-    const a = await attackNpcNonBlocking(s, monster, { stop: () => ctx.over() || ctx.stopCheck() || ctx.lifeDied() });
+    const startXp = combatTotalXp(s);
+    const a = await attackNpcNonBlocking(s, monster, {
+        xp: () => combatTotalXp(s),
+        stop: () => ctx.over() || ctx.stopCheck() || ctx.lifeDied(),
+    });
     if (!a.success) {
         await waitTicks(s, 1);
         return { dead: false, leaveFight: false };
@@ -2362,6 +2514,11 @@ async function engageGenericCombatTarget(
         const outcome = combatTargetFinished(st, monster.index, ctx.selfSlot, idleTicks, 2);
         if (outcome.done) {
             dead = outcome.dead;
+            break;
+        }
+        const xpGain = combatTotalXp(s) > startXp;
+        if (xpGain && npc && npc.hp === 0) {
+            dead = true;
             break;
         }
         if (
@@ -2401,7 +2558,7 @@ async function engageGenericCombatTarget(
                 allowBury: ctx.allowBury,
                 allowBoostPotions: !ctx.potions,
                 allowLoot: s.sdk.getInventory().length < 27,
-                lootFilter: g => ctx.drops.test(g.name),
+                lootFilter: g => ctx.drops.test(g.name) || GLOBAL_COMBAT_LOOT_IDS.has(g.id),
                 maxLootDistance: 0,
                 cooldownState: ctx.cooldownState,
             });
@@ -2502,26 +2659,10 @@ export async function runGenericCombatSession(
         );
         const counters = () => `kills=${kills} looted=${itemsLooted} bankTrips=${bankTrips} walkTicks=${walkTicks} hp=${hp()}`;
         const travelStop = () => over() || (!recoveringPotions && stopCheck());
-        const ground = async (x: number, z: number, tol = 2): Promise<boolean> => {
-            const a = s.tick();
-            for (let i = 0; i < 3 && !travelStop(); i++) {
-                const p = pos();
-                if (p && p.level !== 0) throw Error(`combat travel aborted: level !== 0 (${p.level})`);
-                if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-                if (p && needsLongSurfaceWalk({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z })) {
-                    const longWalk = await combatWalkTargetPersist(s, { x, z, level: 0 }, 3, to => combatApproach(s, to, travelStop));
-                    if (travelStop()) break;
-                    const after = pos();
-                    if (after && Math.max(Math.abs(after.worldX - x), Math.abs(after.worldZ - z)) <= tol) break;
-                    if (!longWalk.ok) console.log(`LONG_WALK fail ${longWalk.detail ?? longWalk.reason ?? 'unknown'}`);
-                }
-                const r = await walkPath(await sessionWalker(s as Session), [{ x, z, tol }], { stop: travelStop, maxTicks: 500 });
-                if (!r.ok) await waitTicks(s, 1);
-            }
-            walkTicks += s.tick() - a;
-            const p = pos();
-            return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
-        };
+        const ground = (x: number, z: number, tol = 2): Promise<boolean> =>
+            combatGroundWalk(s, x, z, tol, travelStop, dt => {
+                walkTicks += dt;
+            });
         const walk = async (x: number, z: number, tol = 2) =>
             opts.walk
                 ? opts.walk(x, z, tol, travelStop)
@@ -2545,6 +2686,9 @@ export async function runGenericCombatSession(
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
             mode: '4t',
+            includeDefence: !!targetConf.prayer,
+            holdExternalGuard: true,
+            tracker: swingTracker,
             paused: () => !!potions,
         });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
@@ -2556,7 +2700,8 @@ export async function runGenericCombatSession(
                 capped = true;
                 return false;
             }
-            await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? [])]);
+            const globalDeposit = targetConf.gatherOnly ? [] : COMBAT_GLOBAL_DEPOSIT_IDS;
+            await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
             await prepareGenericCombatBankExtras(s, targetConf);
@@ -2568,6 +2713,9 @@ export async function runGenericCombatSession(
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
             if (!fed) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            if (!recoveringPotions && !opts.walk && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
+            }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
             return true;
         };
@@ -2650,7 +2798,10 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab));
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
+                    inventory: s.sdk.getInventory(),
+                    includeGlobalLoot: !targetConf.gatherOnly,
+                });
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -2678,8 +2829,8 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (maximum !== undefined && kills >= maximum) break;
-            const selfSlot = (s.client as { selfSlot?: number }).selfSlot;
-            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot);
+            const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
+            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
             if (!monster) {
                 await waitTicks(s, 1);
                 continue;
@@ -2976,29 +3127,18 @@ export async function runMeleeGatherCli(
 
         const counters = () => `kills=${kills} looted=${itemsLooted} bankTrips=${bankTrips} walkTicks=${walkTicks} hp=${hp()}`;
         const travelStop = () => over() || (!recoveringPotions && cowStop.stop());
-        const ground = async (x: number, z: number, tol = 2): Promise<boolean> => {
-            const a = s.tick();
-            for (let i = 0; i < 3 && !travelStop(); i++) {
-                const p = pos();
-                if (p && p.level !== 0) throw Error(`combat travel aborted: level !== 0 (${p.level})`);
-                if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-                if (p && needsLongSurfaceWalk({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z })) {
-                    const longWalk = await combatWalkTargetPersist(s, { x, z, level: 0 }, 3, to => combatApproach(s, to, travelStop));
-                    if (travelStop()) break;
-                    const after = pos();
-                    if (after && Math.max(Math.abs(after.worldX - x), Math.abs(after.worldZ - z)) <= tol) break;
-                    if (!longWalk.ok) console.log(`LONG_WALK fail ${longWalk.detail ?? longWalk.reason ?? 'unknown'}`);
-                }
-                const r = await walkPath(await sessionWalker(s as Session), [{ x, z, tol }], { stop: travelStop, maxTicks: 500 });
-                if (!r.ok) {
-                    console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
-                    await waitTicks(s, 1);
-                }
-            }
-            walkTicks += s.tick() - a;
-            const p = pos();
-            return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
-        };
+        const ground = (x: number, z: number, tol = 2): Promise<boolean> =>
+            combatGroundWalk(
+                s,
+                x,
+                z,
+                tol,
+                travelStop,
+                dt => {
+                    walkTicks += dt;
+                },
+                true,
+            );
 
         const walk = async (x: number, z: number, tol = 2) =>
             dungeonTravel ? dungeonTravel.walk(s, TARGET_KEY as 'druid' | 'giant', { x, z, level: 0 }, ground, travelStop, tol) : ground(x, z, tol);
@@ -3021,6 +3161,9 @@ export async function runMeleeGatherCli(
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
             mode: '4t',
+            includeDefence: !!targetConf.prayer,
+            holdExternalGuard: true,
+            tracker: swingTracker,
             paused: () => !!potions,
         });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
@@ -3033,7 +3176,8 @@ export async function runMeleeGatherCli(
                 capped = true;
                 return false;
             }
-            await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? [])]);
+            const globalDeposit = targetConf.gatherOnly ? [] : COMBAT_GLOBAL_DEPOSIT_IDS;
+            await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
             await prepareGenericCombatBankExtras(s, targetConf);
@@ -3047,6 +3191,9 @@ export async function runMeleeGatherCli(
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
             if (!fed) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            if (!recoveringPotions && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
+            }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
             return true;
         };
@@ -3133,7 +3280,10 @@ export async function runMeleeGatherCli(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab));
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
+                    inventory: s.sdk.getInventory(),
+                    includeGlobalLoot: !targetConf.gatherOnly,
+                });
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -3162,8 +3312,8 @@ export async function runMeleeGatherCli(
             }
             if (maximum !== undefined && kills >= maximum) break;
 
-            const selfSlot = (s.client as { selfSlot?: number }).selfSlot;
-            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot);
+            const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
+            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
             if (!monster) {
                 await waitTicks(s, 1);
                 continue;

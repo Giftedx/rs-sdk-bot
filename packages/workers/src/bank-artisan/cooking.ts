@@ -7,6 +7,7 @@ import { openBot, finish, countItems, randomEventsOf, settle } from '../../../co
 import { bankCargo, exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -314,19 +315,25 @@ export async function runCookFood(
     let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
     const walk = async (x: number, z: number, tol = 1): Promise<boolean> => {
         const a = s.tick();
-        const walker = await (cachedWalker ??= sessionWalker(s));
-        for (let i = 0; i < 3 && !over(); i++) {
-            const p = pos();
-            if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-            const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
-            if (!r.ok) {
-                console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
-                await waitTicks(s, 1);
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        try {
+            const walker = await (cachedWalker ??= sessionWalker(s));
+            for (let i = 0; i < 3 && !over(); i++) {
+                const p = pos();
+                if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
+                const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
+                if (!r.ok) {
+                    console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
+                    await waitTicks(s, 1);
+                }
             }
+            walkTicks += s.tick() - a;
+            const p = pos();
+            return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
+        } finally {
+            setLedgerPhase(s, prevPhase);
         }
-        walkTicks += s.tick() - a;
-        const p = pos();
-        return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
     };
 
     const bank = async (): Promise<'ok' | 'empty' | 'failed'> => {
@@ -339,8 +346,7 @@ export async function runCookFood(
                 await waitTicks(s, 1);
                 return 'failed';
             }
-            const depositPat = foodDepositPattern(FOOD_TYPE);
-            const depIds = [...new Set(s.sdk.getInventory().filter(i => depositPat.test(i.name)).map(i => i.id))];
+            const depIds = [...new Set(s.sdk.getInventory().filter(i => !rawRe.test(i.name)).map(i => i.id))];
             if (depIds.length) {
                 await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
             }
@@ -348,9 +354,9 @@ export async function runCookFood(
                 || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
             const rawRow = (s.sdk.getState()?.bank?.items ?? []).find((i: { name: string; count: number }) => rawRe.test(i.name) && i.count > 0);
             const empty = loaded && !rawRow;
-            const wantWithdraw = Number.isFinite(maximum) ? Math.min(28, Math.max(1, maximum - cookedTotal)) : 28;
+            const free = Math.max(0, 28 - s.sdk.getInventory().length);
+            const wantWithdraw = Number.isFinite(maximum) ? Math.min(free, Math.max(1, maximum - cookedTotal)) : free;
             if (!empty && wantWithdraw > 0 && rawRow) {
-                const free = Math.max(0, 28 - s.sdk.getInventory().length);
                 await withdrawItemsBatchFast(
                     s,
                     [{ id: rawRow.id, amount: wantWithdraw, name: rawRe, fillAllIfFreeSlotsMatch: wantWithdraw >= free }],
@@ -367,11 +373,17 @@ export async function runCookFood(
             await waitTicks(s, 1);
             return 'failed';
         }
-        await s.bot.depositItem(foodDepositPattern(FOOD_TYPE), -1);
+        const seenClutter = new Set<number>();
+        for (const item of [...s.sdk.getInventory()]) {
+            if (rawRe.test(item.name) || seenClutter.has(item.id)) continue;
+            seenClutter.add(item.id);
+            await s.bot.depositItem(item, -1);
+        }
         const loaded = (s.sdk.getState()?.bank?.items?.length ?? 0) > 0
             || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
         const empty = loaded && !(s.sdk.getState()?.bank?.items ?? []).some((i: { name: string; count: number }) => rawRe.test(i.name) && i.count > 0);
-        const wantWithdraw = Number.isFinite(maximum) ? Math.min(28, Math.max(1, maximum - cookedTotal)) : 28;
+        const free = Math.max(0, 28 - s.sdk.getInventory().length);
+        const wantWithdraw = Number.isFinite(maximum) ? Math.min(free, Math.max(1, maximum - cookedTotal)) : free;
         if (!empty && wantWithdraw > 0) await s.bot.withdrawItem(rawRe, wantWithdraw);
         bankTrips++;
         await s.bot.closeInterface();
