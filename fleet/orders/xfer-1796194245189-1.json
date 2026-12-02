@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796194245189-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "fatstack",
+  "item": "Ranarr weed",
+  "count": 2,
+  "itemId": 257,
+  "start": 1796194245189,
+  "end": 1796195145189,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
