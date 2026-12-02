@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796234819962-1",
  "account": "swordswallow",
  "partner": "ballbag",
@@ -12,6 +12,12 @@
  "claim": "fd3a80ec-0c31-4635-9597-6143dd16dd16",
  "count": 0,
  "ok": false,
- "at": 1796234846561,
- "detail": "trade claimed"
+ "at": 1796234873373,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796234846617-0000010444-0000000001",
+  "at": 1796234873361,
+  "sha256": "db2870e4e6cbfc0730f3b991e5a38a32c92f15537e3fd2c4fccad4cf39288a98"
+ },
+ "screen": false
 }

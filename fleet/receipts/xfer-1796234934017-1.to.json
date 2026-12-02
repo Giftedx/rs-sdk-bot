@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796234934017-1",
+ "account": "yewfirst",
+ "partner": "mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "b86a7fa1-6c32-45ed-913d-0d502c30ac0d",
+ "count": 60,
+ "ok": true,
+ "at": 1796235039760,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796235039017
+ },
+ "logout": {
+  "attemptId": "1796235030420-0000016976-0000000001",
+  "at": 1796235039749,
+  "sha256": "234e45eef3065a5c14e1e87394de2c78e9cabcf5801abb639fd8dd489d3ee0d7"
+ },
+ "screen": true
+}
