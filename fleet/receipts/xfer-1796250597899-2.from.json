@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250597899-2",
+ "account": "swordswallow",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 1,
+ "claim": "c1b4a3e0-786b-46e6-b6cf-d8cdbbe0aa94",
+ "count": 1,
+ "ok": true,
+ "at": 1796250705918,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796250688780
+ },
+ "logout": {
+  "attemptId": "1796250682666-0000028788-0000000001",
+  "at": 1796250705904,
+  "sha256": "f5fcccbe0afccc6f736aad05fd28dec96ae89da078c06d2a5c5de16224bc0152"
+ },
+ "screen": true
+}
