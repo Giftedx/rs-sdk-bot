@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796202264789-1",
+ "account": "woodenstaff",
+ "partner": "rearentry",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "a765781f-df81-4884-8af9-9c19694a244f",
+ "count": 0,
+ "ok": false,
+ "at": 1796202333687,
+ "detail": "trade claimed"
+}
