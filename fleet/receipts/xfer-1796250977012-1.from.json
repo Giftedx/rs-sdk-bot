@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796250977012-1",
  "account": "deeppockets",
  "partner": "pocketpython",
@@ -10,8 +10,22 @@
  "item": "Rune essence",
  "requested": 552,
  "claim": "b150c6b2-e4e2-42a3-8257-b9f52a6937cd",
- "count": 0,
- "ok": false,
- "at": 1796251016580,
- "detail": "trade claimed"
+ "count": 552,
+ "ok": true,
+ "at": 1796251120710,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 552,
+  "after": 0
+ },
+ "bank": {
+  "count": 552,
+  "at": 1796251104346
+ },
+ "logout": {
+  "attemptId": "1796251016590-0000028764-0000000001",
+  "at": 1796251120698,
+  "sha256": "5a43bfa2bd1aecc649557f2e184abf5bfaf51da39ed2b745c34b2afb00d8eb34"
+ },
+ "screen": true
 }

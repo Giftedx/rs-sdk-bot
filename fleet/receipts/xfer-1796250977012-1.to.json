@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250977012-1",
+ "account": "pocketpython",
+ "partner": "deeppockets",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 552,
+ "claim": "33d73a75-66a7-45dd-8105-d4f0bee8c9a6",
+ "count": 552,
+ "ok": true,
+ "at": 1796251123924,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 552
+ },
+ "bank": {
+  "count": 552,
+  "at": 1796251122757
+ },
+ "logout": {
+  "attemptId": "1796251110870-0000022644-0000000001",
+  "at": 1796251123891,
+  "sha256": "f0cd41dd482897007e160a05538c5124a7f45db18d7bdda6cb5c878be5076807"
+ },
+ "screen": true
+}
