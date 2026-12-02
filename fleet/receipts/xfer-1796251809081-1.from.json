@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796251809081-1",
  "account": "shaftmaker",
  "partner": "pocketpool",
@@ -10,8 +10,22 @@
  "item": "Arrow shaft",
  "requested": 220,
  "claim": "c09912aa-b648-45b1-8b02-72cabd579823",
- "count": 0,
- "ok": false,
- "at": 1796251838784,
- "detail": "trade claimed"
+ "count": 220,
+ "ok": true,
+ "at": 1796251927067,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 220,
+  "after": 0
+ },
+ "bank": {
+  "count": 220,
+  "at": 1796251912697
+ },
+ "logout": {
+  "attemptId": "1796251838793-0000003360-0000000001",
+  "at": 1796251927053,
+  "sha256": "2047ad86dce27890544d934fbb267fe1452f0d5d5dcba6f59d9d30c6c0a63f7e"
+ },
+ "screen": true
 }

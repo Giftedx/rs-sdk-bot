@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796251809081-1",
+ "account": "pocketpool",
+ "partner": "shaftmaker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 220,
+ "claim": "fc3a94cb-e9b4-45e1-9718-fbb1b6318a8d",
+ "count": 220,
+ "ok": true,
+ "at": 1796251928670,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 220
+ },
+ "bank": {
+  "count": 220,
+  "at": 1796251927899
+ },
+ "logout": {
+  "attemptId": "1796251918456-0000021720-0000000001",
+  "at": 1796251928654,
+  "sha256": "da5aec5c8cc7871e59b0df0a830fa0905f7e5bc435e0f4c2147b20d647d29c89"
+ },
+ "screen": true
+}
