@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796189238122-1",
+ "account": "masterbaiter",
+ "partner": "nockitoff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "1aaad78c-de10-4ff5-8b3a-354e71e3418d",
+ "count": 0,
+ "ok": false,
+ "at": 1796189941671,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "logout": {
+  "attemptId": "1796189905079-0000025604-0000000001",
+  "at": 1796189941651,
+  "sha256": "57ffb743f19e390bd87182ba47eca07e160fd686338020b8f7c025f9ab4a9262"
+ },
+ "screen": false
+}

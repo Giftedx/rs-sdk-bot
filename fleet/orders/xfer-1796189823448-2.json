@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796189823448-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "oreelse",
+  "item": "Vial of water",
+  "count": 1,
+  "itemId": 227,
+  "start": 1796189823448,
+  "end": 1796190723448,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

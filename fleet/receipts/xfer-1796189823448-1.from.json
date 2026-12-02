@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796189823448-1",
+ "account": "fatstack",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 8,
+ "claim": "064c0ea6-9099-49f2-88c7-10249a21b5fb",
+ "count": 0,
+ "ok": false,
+ "at": 1796189914739,
+ "detail": "trade claimed"
+}

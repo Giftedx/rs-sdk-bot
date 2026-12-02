@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796189260295-1",
  "account": "oreelse",
  "partner": "woodpecker",
@@ -12,6 +12,12 @@
  "claim": "588f21f6-89b4-4f71-a5a7-503322ce4f08",
  "count": 0,
  "ok": false,
- "at": 1796189512622,
- "detail": "trade claimed"
+ "at": 1796189590474,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796189512633-0000010656-0000000001",
+  "at": 1796189590458,
+  "sha256": "a91c78765f02a5def61abf1abb23d5be3d7148b2386682c5ece50a3141699e2e"
+ },
+ "screen": false
 }
