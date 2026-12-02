@@ -182,6 +182,19 @@ function resolveIsolatedGeDb(engineCwd: string, rawDb: string | undefined, insta
     return resolve(engineCwd, rawDb);
 }
 
+// Starts a child with stdout and stderr both going to a fresh `log` through one append descriptor, so the two
+// streams interleave. Two separate opens would each write from offset 0 and overwrite each other's bytes.
+export function spawnLogged(cwd: string, cmd: string[], env: Record<string, string>, log: string): Subprocess {
+    mkdirSync(dirname(log), { recursive: true });
+    writeFileSync(log, '');
+    const fd = openSync(log, 'a');
+    try {
+        return Bun.spawn(cmd, { cwd, env: { ...process.env, ...env }, stdout: fd, stderr: fd, windowsHide: true });
+    } finally {
+        closeSync(fd);
+    }
+}
+
 export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     const ports = opts.ports ?? DEFAULT_PORTS;
     for (const port of opts.gateway === false ? [ports.engine] : [ports.engine, ports.gateway]) {
@@ -199,11 +212,6 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
         gateway: join(practiceDir(), 'logs', `gateway${tag}.log`),
     };
     const timeout = opts.readyTimeoutMs ?? 180_000;
-    const spawn = (cwd: string, cmd: string[], env: Record<string, string>, log: string) => {
-        mkdirSync(dirname(log), { recursive: true });
-        writeFileSync(log, '');
-        return Bun.spawn(cmd, { cwd, env: { ...process.env, ...env }, stdout: Bun.file(log), stderr: Bun.file(log) ,windowsHide:true});
-    };
 
     // Spawn the server files directly (package.json `quickstart` and `gateway` are plain `bun run <file>`),
     // so the saved PID is the server itself, not a wrapper whose child could outlive it.
@@ -217,7 +225,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     } else if (existsSync(dbSidecar)) {
         rmSync(dbSidecar, { force: true });
     }
-    const engine = spawn(engineCwd, launch.cmd, launch.env, logs.engine);
+    const engine = spawnLogged(engineCwd, launch.cmd, launch.env, logs.engine);
     const saved: Saved = { engine: { pid: engine.pid, marker: MARKERS.engine } };
     const pidFile = pidsFile(opts.instance);
     mkdirSync(dirname(pidFile), { recursive: true });
@@ -242,7 +250,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     };
     if (launch.env.WEB_MANAGEMENT_PORT) gatewayEnv.WEB_MANAGEMENT_PORT = launch.env.WEB_MANAGEMENT_PORT;
     if (launch.env.ENGINE_MANAGEMENT_URL) gatewayEnv.ENGINE_MANAGEMENT_URL = launch.env.ENGINE_MANAGEMENT_URL;
-    const gateway = spawn(join(root, 'server', 'gateway'), ['bun', MARKERS.gateway], gatewayEnv, logs.gateway);
+    const gateway = spawnLogged(join(root, 'server', 'gateway'), ['bun', MARKERS.gateway], gatewayEnv, logs.gateway);
     saved.gateway = { pid: gateway.pid, marker: MARKERS.gateway };
     writeFileSync(pidFile, JSON.stringify(saved));
     try {

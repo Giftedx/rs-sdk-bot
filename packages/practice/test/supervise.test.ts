@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {supervisorParticipants,workerCommand,participantsStopped,participantsHaveStopFile,lineKeeper,keepOutput,madeProgress,MAX_KEPT_LINE} from '../src/supervise';
+import {supervisorParticipants,workerCommand,participantsStopped,participantsHaveStopFile,lineKeeper,keepOutput,madeProgress,MAX_KEPT_LINE,supervisorStdoutMatch} from '../src/supervise';
 
 test('lineKeeper keeps the last line of each key across chunk splits, CRLF and an unended last line', () => {
     const keep = lineKeeper(l => l.startsWith('RESULT') ? 'RESULT' : /^LEDGER ticks=\d+/.test(l) ? 'LEDGER' : null);
@@ -640,7 +640,7 @@ function chainRoot(): string {
     writeFileSync(join(root, 'scripts', 'b.ts'), 'throw new Error("boom");\n');
     return root;
 }
-const chainMatch = { stdout: (l: string) => l.startsWith('RESULT') ? 'RESULT' : /^LEDGER ticks=\d+/.test(l) ? 'LEDGER' : null, stderr: (l: string) => /^error: /.test(l) ? 'ERROR' : null };
+const chainMatch = { stdout: supervisorStdoutMatch, stderr: (l: string) => /^error: /.test(l) ? 'ERROR' : null };
 
 test('a chain job runs its steps in the supervisor with the output of chain.ts', async () => {
     const { runChainHere } = await import('../src/supervise');
@@ -657,8 +657,25 @@ test('a chain job runs its steps in the supervisor with the output of chain.ts',
         expect(lines).toContain('CHAIN round=1 scripts/a.ts ok RESULT ok a');
         expect(lines).toContain('CHAIN round=1 scripts/b.ts fail RESULT fail boom');
         expect(lines.at(-1)).toBe('RESULT fail boom chain rounds=1 ok=1 failed=1');
-        // As under chain.ts, the step's LEDGER line is indented, so only the chain's RESULT is kept.
-        expect(r).toEqual({ stdout: 'RESULT fail boom chain rounds=1 ok=1 failed=1', stderr: expect.stringMatching(/^error: /), exitCode: 1, stalled: false });
+        // The step's LEDGER line keeps the chain's indent and is kept beside the chain's RESULT.
+        expect(r).toEqual({ stdout: '  | LEDGER ticks=400 xp=1 inventory=1 idle=3\nRESULT fail boom chain rounds=1 ok=1 failed=1', stderr: expect.stringMatching(/^error: /), exitCode: 1, stalled: false });
+    } finally { rmSync(root, { recursive: true, force: true }); }
+}, 30_000);
+
+test('a chain step that worked before its failure counts as work and gain for the supervisor', async () => {
+    const { runChainHere, gainedInRun } = await import('../src/supervise');
+    const root = mkdtempSync(join(tmpdir(), 'supervise-chain-ledger-'));
+    mkdirSync(join(root, 'scripts'));
+    writeFileSync(join(root, 'scripts', 'step.ts'), 'console.log("LEDGER ticks=5000 xp=900 inventory=40 idle=200");\nconsole.log("RESULT fail session ended: disconnected");\n');
+    try {
+        const r = await runChainHere('Acc', ['scripts/step.ts'], {
+            accounts: ['Acc'], root, env: { ...process.env, ROUNDS: '' },
+            match: { stdout: supervisorStdoutMatch, stderr: () => null },
+            write: { stdout: () => undefined, stderr: () => undefined },
+        });
+        expect(r.exitCode).toBe(1);
+        expect(madeProgress(r.stdout)).toBe(true);
+        expect(gainedInRun(r.stdout)).toBe(true);
     } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
@@ -668,7 +685,7 @@ test('a chain job repeats ROUNDS times, and a stop file ends it before a step', 
     const opts = { accounts: ['Acc'], root, match: chainMatch, write: { stdout: () => undefined, stderr: () => undefined } };
     try {
         const ok = await runChainHere('Acc', ['scripts/a.ts'], { ...opts, env: { ...process.env, ROUNDS: '2' } });
-        expect(ok).toMatchObject({ stdout: 'RESULT ok chain rounds=2 ok=2 failed=0', exitCode: 0 });
+        expect(ok).toMatchObject({ stdout: '  | LEDGER ticks=400 xp=1 inventory=1 idle=3\nRESULT ok chain rounds=2 ok=2 failed=0', exitCode: 0 });
         mkdirSync(join(root, '.practice'));
         writeFileSync(join(root, '.practice', 'stop-Acc'), 'owner');
         const stopped = await runChainHere('Acc', ['scripts/a.ts'], { ...opts, env: { ...process.env, ROUNDS: '2' } });

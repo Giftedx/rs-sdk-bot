@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { classify, deathAccounts, keptHostLine, lastResults, runNonPoolHost, superviseHost } from '../src/supervise-host';
-import { CLAIM_AUTHORITY_PAUSE_MS, HELD_CLAIM_TRIES, lineKeeper } from '../src/supervise';
+import { CLAIM_AUTHORITY_PAUSE_MS, HELD_CLAIM_TRIES, lineKeeper, supervise } from '../src/supervise';
 
 test('the host keeper holds the last RESULT and LEDGER line of each account and reads the same as the full output', () => {
     const full = ['[A] noise', '[A] LEDGER ticks=10', '[B] RESULT fail x', '[A] RESULT ok one', '[B] LEDGER ticks=400 idle=2', '[A] LEDGER ticks=900', '[A] RESULT ok two', 'bare line'].join('\n');
@@ -30,6 +30,26 @@ test('classify applies the supervise.ts rules to one account', () => {
     expect(classify('RESULT fail walk', false)).toBeNull();
     expect(classify('RESULT okay', false)).toBeNull();
     expect(classify(undefined, false)).toBeNull();
+});
+
+test('a hosted account ends after one run with the reason supervise.ts gives for a flee stop, a named refusal and a death before no food', async () => {
+    const cases: { result: string; extra?: string; reason: string }[] = [
+        { result: 'RESULT fail session ended: fled at low hitpoints: hp=3 max=40', reason: 'stopped' },
+        { result: 'RESULT fail quest-sweep cooks_assistant refused: quest complete', reason: 'refused' },
+        { result: 'RESULT fail no food ticks=900', extra: 'DEATH at=3200,3200,0 cause=goblin', reason: 'died' },
+    ];
+    for (const c of cases) {
+        const single = await supervise({
+            run: async () => ({ stdout: [c.extra, c.result].filter(Boolean).join('\n'), exitCode: 1 }),
+            stopped: () => false, pause: async () => {}, maxRestarts: 5,
+        });
+        expect(single).toEqual({ reason: c.reason as typeof single.reason, runs: 1 });
+        const hosted = await superviseHost(['A'], {
+            run: async () => ({ stdout: [c.extra && `[A] ${c.extra}`, `[A] ${c.result}`].filter(Boolean).join('\n'), exitCode: 1 }),
+            stopped: () => false, pause: async () => {}, maxRestarts: 5,
+        });
+        expect(hosted).toEqual({ ends: { A: c.reason as typeof hosted.ends[string] }, runs: 1 });
+    }
 });
 
 test('the host blocks a real missing quest after one attempt, while success keeps priority', () => {

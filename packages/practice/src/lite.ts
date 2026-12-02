@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { practiceDir, rsSdkRoot } from './paths';
 import { killTree, processMatches, safeKill } from '../../core/src/proc';
-import { waitReady } from './stack';
+import { spawnLogged, waitReady } from './stack';
 
 export interface LiteHandle {
     name: string;
@@ -47,12 +47,7 @@ export async function stopLite(name: string): Promise<void> {
 
 export async function startLite(name: string, timeoutMs = 120_000): Promise<LiteHandle> {
     const log = join(practiceDir(), 'logs', `lite-${name}.log`);
-    writeFileSync(log, '');
-    const proc = Bun.spawn(['bun', LITE_MARKER, name], {
-        cwd: join(rsSdkRoot(), 'server', 'webclient'),
-        stdout: Bun.file(log),
-        stderr: Bun.file(log),
-    windowsHide:true});
+    const proc = spawnLogged(join(rsSdkRoot(), 'server', 'webclient'), ['bun', LITE_MARKER, name], {}, log);
     writeLite({ ...readLite(), [name]: { pid: proc.pid, marker: LITE_MARKER } });
     try {
         await waitReady(proc, 'lite', log, timeoutMs);
