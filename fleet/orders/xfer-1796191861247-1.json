@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796191861247-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "spitroaster",
+  "to": "ballbag",
+  "item": "Water talisman",
+  "count": 1,
+  "itemId": 1444,
+  "start": 1796191861247,
+  "end": 1796192761247,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

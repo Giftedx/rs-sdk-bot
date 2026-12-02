@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796191861247-1",
+ "account": "spitroaster",
+ "partner": "ballbag",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "bbbd5a43-ad6e-446f-8186-f0da5c668537",
+ "count": 0,
+ "ok": false,
+ "at": 1796191941229,
+ "detail": "trade claimed"
+}
