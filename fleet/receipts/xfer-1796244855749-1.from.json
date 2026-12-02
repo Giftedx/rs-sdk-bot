@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244855749-1",
  "account": "fingersmith",
  "partner": "deeppockets",
@@ -10,15 +10,37 @@
  "item": "Hammer",
  "requested": 1,
  "claim": "d76bbf40-085b-4d8b-a288-27103f3d9fbc",
- "count": 0,
- "ok": false,
- "at": 1796244884280,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796244944600,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Iron bar",
    "requested": 2,
-   "count": 0
+   "count": 2,
+   "inventory": {
+    "before": 2,
+    "after": 0
+   },
+   "bank": {
+    "count": 2,
+    "at": 1796244909401
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796244908217
+ },
+ "logout": {
+  "attemptId": "1796244884318-0000010144-0000000001",
+  "at": 1796244944559,
+  "sha256": "4814f0fde72e0b099e3c68d3711014cd4abdbb3fac9828c4a493332624e5e79b"
+ },
+ "screen": true
 }

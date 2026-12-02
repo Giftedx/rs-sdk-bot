@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796244835739-2",
+ "account": "knightstick",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "e0301f53-ef5c-44d4-bf89-da93de753623",
+ "count": 0,
+ "ok": false,
+ "at": 1796244913817,
+ "detail": "trade claimed"
+}

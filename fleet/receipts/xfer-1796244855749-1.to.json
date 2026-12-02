@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796244855749-1",
+ "account": "deeppockets",
+ "partner": "fingersmith",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Hammer",
+ "requested": 1,
+ "claim": "cafbb4de-ed85-4ce3-847c-a3d7d761a1f9",
+ "count": 1,
+ "ok": true,
+ "at": 1796244947769,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Iron bar",
+   "requested": 2,
+   "count": 2,
+   "inventory": {
+    "before": 0,
+    "after": 2
+   },
+   "bank": {
+    "count": 2,
+    "at": 1796244947014
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796244946287
+ },
+ "logout": {
+  "attemptId": "1796244917404-0000014952-0000000001",
+  "at": 1796244947759,
+  "sha256": "b07986cd756062147b22f64eff71ddaffe1af27986933c272383022efc7bb106"
+ },
+ "screen": true
+}
