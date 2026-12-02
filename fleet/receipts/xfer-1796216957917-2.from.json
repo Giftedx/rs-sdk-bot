@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796216957917-2",
+ "account": "pocketrocket",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "45b2fc2d-ebed-4060-a84f-65fc1ce08864",
+ "count": 0,
+ "ok": false,
+ "at": 1796217314449,
+ "detail": "trade claimed"
+}

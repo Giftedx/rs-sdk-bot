@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796216957917-1",
+ "account": "bigpackage",
+ "partner": "woodpecker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 44,
+ "claim": "b197d112-a6be-4ea1-bfdd-f86f9830491e",
+ "count": 0,
+ "ok": false,
+ "at": 1796217380587,
+ "detail": "trade claimed"
+}
