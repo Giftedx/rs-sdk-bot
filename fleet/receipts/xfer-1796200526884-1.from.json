@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796200526884-1",
+ "account": "quickhandjob",
+ "partner": "oreelse",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ruby",
+ "requested": 1,
+ "claim": "9cfa925a-9ebf-4e10-b417-eb34496f7604",
+ "count": 0,
+ "ok": false,
+ "at": 1796200546631,
+ "detail": "trade claimed"
+}
