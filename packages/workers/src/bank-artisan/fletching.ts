@@ -1755,6 +1755,17 @@ async function runLegacyFletchArrowsOrBows(
                         ...(tRow ? [{ id: tRow.id, amount: 1000, name: tipRe }] : []),
                     ];
                     if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
+                } else if (mode === 'darts') {
+                    const dartIds = [...new Set(inv().filter(i => /\bdart$/i.test(i.name)).map(i => i.id))];
+                    if (dartIds.length) await depositItemsBatchFast(s, dartIds.map(id => ({ id, amount: -1 })), { stop: over });
+                    const tipRe = new RegExp(`^${tipType} dart tip$`, 'i');
+                    const fRow = bankItems.find(i => i.id === 314 || /^feather$/i.test(i.name));
+                    const tRow = bankItems.find(i => tipRe.test(i.name));
+                    const wReqs = [
+                        ...(fRow ? [{ id: fRow.id, amount: 1000, name: /^feather$/i }] : []),
+                        ...(tRow ? [{ id: tRow.id, amount: 1000, name: tipRe }] : []),
+                    ];
+                    if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
                 } else if (mode === 'bows') {
                     const strungIds = [...new Set(inv().filter(i => BOWS.strung.includes(i.id)).map(i => i.id))];
                     if (strungIds.length) await depositItemsBatchFast(s, strungIds.map(id => ({ id, amount: -1 })), { stop: over });
@@ -1779,6 +1790,10 @@ async function runLegacyFletchArrowsOrBows(
                 const tipRe = new RegExp(`${tipType} arrowtip`, 'i');
                 await s.bot.withdrawItem(/headless arrow/i, 1000);
                 await s.bot.withdrawItem(tipRe, 1000);
+            } else if (mode === 'darts') {
+                await s.bot.depositItem(/\bdart$/i, -1);
+                await s.bot.withdrawItem(/^feather$/i, 1000);
+                await s.bot.withdrawItem(new RegExp(`^${tipType} dart tip$`, 'i'), 1000);
             } else if (mode === 'bows') {
                 for (const item of inv().filter(i => BOWS.strung.includes(i.id))) await s.bot.depositItem(item, -1);
                 for (const wanted of [[BOWS.string], BOWS.unstrung]) {
@@ -1822,6 +1837,39 @@ async function runLegacyFletchArrowsOrBows(
                     }
                 } else {
                     await s.sdk.sendUseItemOnItem(h.slot, t.slot);
+                    await waitUntil(s, () => over() || countRe(finishedRe) > before, { timeoutTicks: 2 });
+                }
+                const gained = countRe(finishedRe) - before;
+                if (gained > 0) fletched += gained;
+            } else if (mode === 'darts') {
+                const featherRe = /^feather$/i;
+                const tipRe = new RegExp(`^${tipType} dart tip$`, 'i');
+                const feathers = findItem(featherRe);
+                const tips = findItem(tipRe);
+                if (!feathers || !tips || feathers.count < 10 || tips.count < 10) {
+                    await bank();
+                    const f2 = findItem(featherRe);
+                    const t2 = findItem(tipRe);
+                    if (!f2 || !t2 || f2.count < 10 || t2.count < 10) {
+                        exhausted = `bank holds no feathers or ${tipType} dart tips`;
+                        break;
+                    }
+                }
+                const finishedRe = new RegExp(`^${tipType} dart$`, 'i');
+                const f = findItem(featherRe)!;
+                const t = findItem(tipRe)!;
+                const before = countRe(finishedRe);
+                if (hasDirectChannel(s)) {
+                    const possible = Math.min(USER_EVENT_CAP, Math.floor(f.count / 10), Math.floor(t.count / 10));
+                    if (possible > 0) {
+                        await burstUseItemOnItem(
+                            s,
+                            Array.from({ length: possible }, () => ({ sourceSlot: f.slot, targetSlot: t.slot })),
+                            possible,
+                        );
+                    }
+                } else {
+                    await s.sdk.sendUseItemOnItem(f.slot, t.slot);
                     await waitUntil(s, () => over() || countRe(finishedRe) > before, { timeoutTicks: 2 });
                 }
                 const gained = countRe(finishedRe) - before;

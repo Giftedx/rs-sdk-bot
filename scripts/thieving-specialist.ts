@@ -324,6 +324,7 @@ export async function runArdougneStunRelogThieving(opts: {
         pf: { isTileWalkable(level: number, x: number, z: number): boolean } | undefined;
         recipes: Map<string, any>;
         sightMap: Map<string, any>;
+        stallWatched: (r: any, tile: { worldX: number; worldZ: number; level: number }, npcs: any[], sight: any) => boolean;
     }> | undefined;
     const getStallCtx = () => {
         if (!stallCtxPromise) {
@@ -333,7 +334,7 @@ export async function runArdougneStunRelogThieving(opts: {
                     const { loadPathfinding } = await import('../packages/core/src/pathcache');
                     await loadPathfinding();
                 }
-                const { stallRecipes, stallSight } = await import('../packages/workers/src/gather');
+                const { stallRecipes, stallSight, stallWatched } = await import('../packages/workers/src/gather');
                 const recipes = new Map<string, any>();
                 const sightMap = new Map<string, any>();
                 for (const spec of MARKET_STALLS) {
@@ -344,7 +345,7 @@ export async function runArdougneStunRelogThieving(opts: {
                         if (sg) sightMap.set(spec.recipeName, sg);
                     }
                 }
-                return { pf, recipes, sightMap };
+                return { pf, recipes, sightMap, stallWatched };
             })();
         }
         return stallCtxPromise;
@@ -442,6 +443,42 @@ export async function runArdougneStunRelogThieving(opts: {
             }
         }
 
+        // Lv 5..54: steal from Ardougne Market stalls (0 stun, 0 relog, 3t cycle) before Knights at 55.
+        if (lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
+            const ctx = await getStallCtx();
+            const spec = MARKET_STALLS.find(m => lvl >= m.minLevel);
+            const recipe = spec ? ctx.recipes.get(spec.recipeName) : undefined;
+            const sight = spec ? ctx.sightMap.get(spec.recipeName) : undefined;
+            if (spec && recipe && sight) {
+                const locs = st.nearbyLocs
+                    .filter(l => spec.locPattern.test(l.name) && l.x <= spec.maxX && l.optionsWithIndex.some((o: { text: string }) => /^steal/i.test(o.text)))
+                    .sort((a, b) => a.distance - b.distance);
+                const px = st.player.worldX;
+                const pz = st.player.worldZ;
+                const plane = st.player.level ?? 0;
+                const choices = locs.flatMap(loc =>
+                    spec.offsets
+                        .map(([dx, dz]: readonly [number, number]) => ({ loc, x: loc.x + dx, z: loc.z + dz }))
+                        .filter(c => (!ctx.pf || ctx.pf.isTileWalkable(plane, c.x, c.z)) && !ctx.stallWatched(recipe, { worldX: c.x, worldZ: c.z, level: plane }, st.nearbyNpcs, sight)),
+                );
+                const pickTile = choices.find(c => c.x === px && c.z === pz) ?? choices[0];
+                if (pickTile) {
+                    if (pickTile.x !== px || pickTile.z !== pz) {
+                        await walkWaypointsSafe(main, [[pickTile.x, pickTile.z, 0]], () => opts.isStopped() || elapsedNow() >= opts.cap);
+                    } else if (main.tick() - lastPickTick >= 3) {
+                        const op = pickTile.loc.optionsWithIndex.find((o: { text: string; opIndex: number }) => /^steal/i.test(o.text));
+                        if (op) {
+                            lastPickTick = main.tick();
+                            attempts++;
+                            await main.direct({ type: 'interactLoc', x: pickTile.loc.x, z: pickTile.loc.z, locId: pickTile.loc.id, optionIndex: op.opIndex, reason: 'SDK' });
+                        }
+                    }
+                    await waitTicks(main, 1);
+                    continue;
+                }
+            }
+        }
+
         const { target: npc, blocked } = selectPickpocketTarget(st.nearbyNpcs, tier, lastPickTarget);
 
         if (!npc) {
@@ -461,7 +498,8 @@ export async function runArdougneStunRelogThieving(opts: {
             pickPending = false;
         }
         const sincePick = main.tick() - lastPickTick;
-        const staleTimeout = Math.max(4, Math.ceil(lastPickDist / 2) + 2);
+        // Leader 2t cadence when adjacent; re-dispatch by distance while chasing.
+        const staleTimeout = npc.distance <= 1 ? 2 : Math.max(4, Math.ceil(lastPickDist / 2) + 2);
         if (!pickPending || sincePick >= staleTimeout) {
             const op = npc.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
             if (op) {

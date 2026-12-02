@@ -194,7 +194,83 @@ export async function equipItemSpellStaff(s: Session, recipe: ItemMagicRecipe, m
     }
 }
 
-export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { count: number; cap: number; members?: boolean; stop?: () => boolean }) {
+const WEAVE_BONE_IDS = new Set([526, 528, 530, 532, 534, 536]);
+const WEAVE_ARROW_TIPS = [
+    { id: 39, level: 1 },
+    { id: 40, level: 15 },
+    { id: 41, level: 30 },
+    { id: 42, level: 45 },
+    { id: 43, level: 60 },
+    { id: 44, level: 75 },
+] as const;
+const WEAVE_DART_TIPS = [
+    { id: 819, level: 1 },
+    { id: 820, level: 22 },
+    { id: 821, level: 37 },
+    { id: 822, level: 52 },
+    { id: 823, level: 67 },
+    { id: 824, level: 81 },
+] as const;
+
+export type MagicWeaveMode = 'auto' | 'arrows' | 'darts' | 'herbs' | 'bones';
+
+async function dispatchZeroTickWeaveTick(s: Session, mode: MagicWeaveMode, remainingTicks: number, maxActions = 5): Promise<number> {
+    if (typeof s.direct !== 'function' || maxActions < 1) return 0;
+    const inv = s.sdk.getInventory() ?? [];
+    const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
+    let sent = 0;
+    if (mode === 'auto' || mode === 'herbs') {
+        for (const item of inv) {
+            if (sent >= maxActions) break;
+            if (!/^grimy /i.test(item.name)) continue;
+            const op = item.optionsWithIndex?.find(o => /^(identify|clean)$/i.test(o.text))?.opIndex ?? 1;
+            const r = (await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' })) as { success?: boolean };
+            if (r?.success === false) break;
+            sent++;
+        }
+    }
+    if (sent < maxActions && (mode === 'auto' || mode === 'arrows')) {
+        const headless = inv.find(i => i.id === 53);
+        const feather = inv.find(i => i.id === 314);
+        const shaft = inv.find(i => i.id === 52);
+        const tip = headless ? inv.find(i => WEAVE_ARROW_TIPS.some(t => t.id === i.id && fletch >= t.level)) : undefined;
+        if (headless && tip) {
+            const cap = Math.min(maxActions - sent, Math.floor(headless.count / 15), Math.floor(tip.count / 15));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: headless.slot, targetSlot: tip.slot, reason: 'SDK' });
+                sent++;
+            }
+        } else if (feather && shaft) {
+            const cap = Math.min(maxActions - sent, Math.floor(feather.count / 15), Math.floor(shaft.count / 15));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: shaft.slot, reason: 'SDK' });
+                sent++;
+            }
+        }
+    }
+    if (sent < maxActions && (mode === 'auto' || mode === 'darts')) {
+        const feather = inv.find(i => i.id === 314);
+        const dartTip = feather ? inv.find(i => WEAVE_DART_TIPS.some(t => t.id === i.id && fletch >= t.level)) : undefined;
+        if (feather && dartTip) {
+            const cap = Math.min(maxActions - sent, Math.floor(feather.count / 10), Math.floor(dartTip.count / 10));
+            for (let k = 0; k < cap; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: dartTip.slot, reason: 'SDK' });
+                sent++;
+            }
+        }
+    }
+    if (sent === 0 && remainingTicks >= 2 && (mode === 'auto' || mode === 'bones')) {
+        const bone = inv.find(i => WEAVE_BONE_IDS.has(i.id) || i.optionsWithIndex?.some(o => /^bury$/i.test(o.text)));
+        if (bone) {
+            const op = bone.optionsWithIndex?.find(o => /^bury$/i.test(o.text))?.opIndex ?? 1;
+            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: op, reason: 'SDK' });
+            sent++;
+        }
+    }
+    return sent;
+}
+
+export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { count: number; cap: number; members?: boolean; weave?: MagicWeaveMode; stop?: () => boolean }) {
     if (!Number.isSafeInteger(o.count) || o.count < 1 || o.count > 10000 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
         throw Error('invalid finite magic limits');
     }
@@ -282,11 +358,98 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
         const remainingDelay = gapEnv !== undefined
             ? Math.max(0, Number(gapEnv) - Math.max(0, s.tick() - castTick))
             : Math.max(0, spellDelay(recipe.name) + 1 - Math.max(0, s.tick() - effectTick));
+        const weaveMode = o.weave ?? (process.env.MAGIC_WEAVE === '1' ? 'auto' : undefined);
         if (remainingDelay > 0 && casts < o.count && !over()) {
-            await waitTicks(s, Math.min(remainingDelay, Math.max(1, o.cap - (s.tick() - start))));
+            const waitMax = Math.min(remainingDelay, Math.max(1, o.cap - (s.tick() - start)));
+            if (weaveMode) {
+                for (let w = 0; w < waitMax && !over(); w++) {
+                    await dispatchZeroTickWeaveTick(s, weaveMode, waitMax - w, 5);
+                    await waitTicks(s, 1);
+                }
+            } else {
+                await waitTicks(s, waitMax);
+            }
         }
     }
     return { ok: casts === o.count, stop, casts, ticks: s.tick() - start, magicXp: xp() - xp0, product: recipe.product, produced: casts * recipe.output };
+}
+
+// Charge (magic_spell_charge: Lv 80, members, %magearena >= staff_given, 3 fire + 3 blood + 3 air, zero p_delay -> up to 5 casts/tick).
+export const CHARGE_RUNES: Record<number, number> = { 554: 3, 565: 3, 556: 3 };
+
+export async function runMagicCharge(
+    s: Session,
+    o: { count: number; cap: number; members?: boolean; stop?: () => boolean },
+) {
+    if (!Number.isSafeInteger(o.count) || o.count < 1 || o.count > 50000 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
+        throw Error('invalid finite charge limits');
+    }
+    if (!o.members) throw Error('member spell requires explicit member batch scope');
+    if ((s.sdk.getSkill('Magic')?.level ?? 0) < 80) throw Error('Charge requires Magic 80');
+    const comp = componentId('magic:charge');
+    const xp = () => s.sdk.getSkillXp('Magic') ?? 0;
+    const inv = () => s.sdk.getInventory();
+    const state = () => s.sdk.getState();
+    const start = s.tick();
+    const xp0 = xp();
+    let casts = 0;
+    let ended = false;
+    let stop = 'target';
+    void s.ended.then(() => { ended = true; });
+    const life = watchProductionLife(s, o.stop);
+    const over = () => ended || life.stopped() || s.tick() - start >= o.cap;
+    const eq0 = (state()?.equipment ?? []) as readonly { id: number; slot: number }[];
+    const staff = bestElementalStaffForRunes([...inv(), ...eq0.filter(e => e.slot === 3).map(e => ({ id: e.id, count: 1 }))], readSkillLevels(s.sdk), {
+        runeIds: [554, 556],
+        members: true,
+    }).current;
+    if (staff && !eq0.some(e => e.slot === 3 && e.id === staff.item.id) && typeof s.bot?.equipItem === 'function') {
+        const held = inv().find(i => i.id === staff.item.id);
+        if (held) {
+            await s.bot.equipItem(held);
+            await waitUntil(s, () => over() || (state()?.equipment ?? []).some(e => e.slot === 3 && e.id === staff.item.id), { timeoutTicks: 4 });
+        }
+    }
+    while (casts < o.count) {
+        if (over()) {
+            stop = ended ? 'session ended' : life.stopped() ? 'stopped' : 'cap';
+            break;
+        }
+        const counts: Record<number, number> = {};
+        for (const i of inv()) counts[i.id] = (counts[i.id] ?? 0) + i.count;
+        const eq = (state()?.equipment ?? []) as readonly { id: number; slot: number }[];
+        const perCast = {
+            554: elementalRuneCost(554, CHARGE_RUNES[554]!, eq, true),
+            565: CHARGE_RUNES[565]!,
+            556: elementalRuneCost(556, CHARGE_RUNES[556]!, eq, true),
+        };
+        const affordable = Math.min(
+            o.count - casts,
+            5,
+            ...Object.entries(perCast).filter(([, n]) => n > 0).map(([id, n]) => Math.floor((counts[Number(id)] ?? 0) / n)),
+        );
+        if (affordable < 1) {
+            stop = 'supplies';
+            break;
+        }
+        const xBefore = xp();
+        for (let k = 0; k < affordable; k++) {
+            const res = typeof s.direct === 'function'
+                ? ((await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' })) as { success?: boolean })
+                : await s.sdk.sendClickComponent(comp);
+            if (res?.success === false) throw Error('charge cast dispatch refused');
+        }
+        await waitUntil(s, () => over() || xp() > xBefore || (state()?.gameMessages ?? []).some(m => m.tick >= s.tick() && /mage arena/i.test(m.text)), {
+            timeoutTicks: Math.min(4, Math.max(1, o.cap - (s.tick() - start))),
+        });
+        if (xp() <= xBefore) {
+            stop = (state()?.gameMessages ?? []).some(m => /mage arena/i.test(m.text)) ? 'mage-arena-required' : 'no-xp';
+            break;
+        }
+        const expectedCastGain = Math.round((xp() - xBefore) / 4500);
+        casts += Math.max(1, Math.min(affordable, expectedCastGain || affordable));
+    }
+    return { ok: casts >= o.count, stop, casts, ticks: s.tick() - start, magicXp: xp() - xp0 };
 }
 
 // ---- Bank staging for spells cast from the pack ----
@@ -2954,6 +3117,26 @@ export async function runMagicCli(
             await finish([s], result.ok, JSON.stringify(result));
         } catch (e) {
             await finish([s], false, String(e));
+        }
+        return;
+    }
+    if (method === 'charge') {
+        let s: Session | undefined;
+        let stopped = false;
+        try {
+            const [count, cap] = restArgs;
+            if (!botName) throw Error('account required');
+            s = await openBot(botName, { onStop: async () => { stopped = true; } });
+            const r = await runMagicCharge(s, {
+                count: Number(count ?? 100),
+                cap: Number(cap ?? 400),
+                members: env.MEMBERS !== '0',
+                stop: () => magicStopRequested(botName, stopped),
+            });
+            console.log('CHARGE_MAGIC_RESULT ' + JSON.stringify(r));
+            await finish([s], r.ok, JSON.stringify(r));
+        } catch (e) {
+            await finish(s ? [s] : [], false, String(e));
         }
         return;
     }

@@ -598,11 +598,13 @@ async function completeDruidicRitual(spec: Session, start: number, deadline: num
   if (!adjacent) {
    await spec.direct({ type: 'walkTo', x: 2892, z: 9831, running: true, reason: 'SDK' });
   } else {
-   const first = pending[0]!;
-   const slotItem = inv.find(i => i.id === first.raw);
-   if (slotItem) {
-    await spec.direct({ type: 'useItemOnLoc', itemSlot: slotItem.slot, x: 2893, z: 9831, locId: 2142, reason: 'SDK' });
-   }
+   const slotsToDip = pending
+    .map(m => inv.find(i => i.id === m.raw))
+    .filter((i): i is NonNullable<typeof i> => !!i)
+    .slice(0, 4);
+   await Promise.all(
+    slotsToDip.map(slotItem => spec.direct({ type: 'useItemOnLoc', itemSlot: slotItem.slot, x: 2893, z: 9831, locId: 2142, reason: 'SDK' })),
+   );
   }
   await waitTicks(spec, 1);
  }

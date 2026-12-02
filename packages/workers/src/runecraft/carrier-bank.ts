@@ -5,12 +5,39 @@ import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
 import { interactionApproach } from '../../../core/src/world';
-import { BODY_CARRIER_ALTAR, RUNE_ALTARS, insideCarrierAltar, ruinTarget, type RuneCarrierAltar } from './altars';
+import { BODY_CARRIER_ALTAR, RUNE_ALTARS, insideCarrierAltar, ruinTarget, type RuneAltar, type RuneCarrierAltar } from './altars';
 import { dispatchRuneEntry } from './bank-craft';
 import { ess, state } from './carrier-trade';
 
-const ruinsOf = (a: RuneCarrierAltar) => {
-    const r = RUNE_ALTARS.find(row => row.name === a.name);
+const MEMBERS_RUINS: Readonly<Record<string, RuneAltar>> = {
+    law: {
+        name: 'law',
+        level: 54,
+        xp: 9.5,
+        multiplier: 100,
+        rune: 563,
+        talisman: 1458,
+        ruins: { x: 2858, z: 3381, level: 0 },
+        inside: { x: 2464, z: 4819, level: 0 },
+        outside: { x: 2858, z: 3378, level: 0 },
+        portal: 2472,
+    },
+    nature: {
+        name: 'nature',
+        level: 44,
+        xp: 9,
+        multiplier: 91,
+        rune: 561,
+        talisman: 1462,
+        ruins: { x: 2869, z: 3019, level: 0 },
+        inside: { x: 2400, z: 4835, level: 0 },
+        outside: { x: 2865, z: 3022, level: 0 },
+        portal: 2473,
+    },
+};
+
+const ruinsOf = (a: RuneCarrierAltar): RuneAltar => {
+    const r = RUNE_ALTARS.find(row => row.name === a.name) ?? MEMBERS_RUINS[a.name];
     if (!r) throw Error('no ruins for altar ' + a.name);
     return r;
 };

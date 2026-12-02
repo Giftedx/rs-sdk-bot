@@ -226,40 +226,78 @@ if (import.meta.main) {
         const rocks = siteTiles(ironProfile, site);
         const need = remainingIronOresTo99(main.sdk.getSkillXp('Mining') ?? 0);
 
-        const rot = await runRotationMining(
-            {
-                state: () => main.sdk.getState(),
-                tick: () => main.tick(),
-                stop: isStopped,
-                mine: l => main.sdk.sendInteractLoc(l.x, l.z, l.id, 1).then(r => r.success),
-                wait: (test, ticks) => waitUntil(main, test, { timeoutTicks: ticks }),
-                step: () => waitTicks(main, 1),
-                clearModal: () => main.direct({ type: 'closeModal', reason: 'SDK' }).then(() => {}),
-                send: async acts => {
-                    const st = main.sdk.getState();
-                    const all: BotAction[] = [];
-                    if ((st?.dialog?.isOpen || st?.modalOpen) && !acts.some(a => a.type === 'closeModal') && acts.length < 5) {
-                        all.push({ type: 'closeModal', reason: 'SDK' });
-                    }
-                    for (const a of acts) all.push({ ...a, reason: 'SDK' });
-                    await Promise.all(all.map(a => main.direct(a)));
+        const keepIds = [OBJ_RUNE_PICKAXE, ...MINING_GLORY_IDS, ...RING_OF_DUELING_IDS, OBJ_COINS];
+        const invHasRunePick = () =>
+            main.sdk.getInventory().some(i => i.id === OBJ_RUNE_PICKAXE) ||
+            (main.sdk.getEquipment?.() ?? []).some(e => e.id === OBJ_RUNE_PICKAXE);
+        type MiningSendActions = Parameters<NonNullable<Parameters<typeof runRotationMining>[0]['send']>>[0];
+        const makeMiningDriver = () => ({
+            state: () => main.sdk.getState(),
+            tick: () => main.tick(),
+            stop: isStopped,
+            mine: (l: { x: number; z: number; id: number }) => main.sdk.sendInteractLoc(l.x, l.z, l.id, 1).then(r => r.success),
+            wait: (test: () => boolean, ticks: number) => waitUntil(main, test, { timeoutTicks: ticks }),
+            step: () => waitTicks(main, 1),
+            clearModal: () => main.direct({ type: 'closeModal', reason: 'SDK' }).then(() => {}),
+            send: async (acts: MiningSendActions) => {
+                const st = main.sdk.getState();
+                const all: BotAction[] = [];
+                if ((st?.dialog?.isOpen || st?.modalOpen) && !acts.some(a => a.type === 'closeModal') && acts.length < 5) {
+                    all.push({ type: 'closeModal', reason: 'SDK' });
+                }
+                for (const a of acts) all.push({ ...(a as BotAction), reason: 'SDK' });
+                await Promise.all(all.map(a => main.direct(a)));
+            },
+        });
+        let totalMade = 0;
+        const knifeEnv = process.env.MINING_KNIFE;
+        const xpNow = main.sdk.getSkillXp('Mining') ?? 0;
+        const lvNow = main.sdk.getSkill('Mining')?.baseLevel ?? 1;
+        // Lv 1..41 uses 3t knife-reset; from Lv 41+ Rune pickaxe achieves 3t natively on iron without knife.
+        if (knifeEnv !== '0' && knifeEnv !== '1' && lvNow < 41 && invHasRunePick()) {
+            const preNeed = Math.min(need, Math.max(1, Math.ceil((xpForLevel(41) - xpNow) / (35 * 25))));
+            const preRot = await runRotationMining(
+                makeMiningDriver(),
+                ironProfile,
+                {
+                    maximum: preNeed,
+                    cap: Math.max(200, cap - (main.tick() - t0)),
+                    idleTicks: 240,
+                    knife: true,
+                    drop: true,
+                    make1: SKILL_MULTI3_MAKE1_A,
+                    rocks,
+                    pick: 'roll',
+                    keep: keepIds,
                 },
-            },
-            ironProfile,
-            {
-                maximum: need,
-                cap: Math.max(200, cap - (main.tick() - t0)),
-                idleTicks: 240,
-                knife: process.env.MINING_KNIFE !== '0',
-                drop: true,
-                make1: SKILL_MULTI3_MAKE1_A,
-                rocks,
-                pick: 'roll',
-                keep: [OBJ_RUNE_PICKAXE, ...MINING_GLORY_IDS, ...RING_OF_DUELING_IDS, OBJ_COINS],
-            },
-            2,
-            incidentalMiningGems,
-        );
+                2,
+                incidentalMiningGems,
+            );
+            totalMade += preRot.made;
+        }
+        const remNeed = remainingIronOresTo99(main.sdk.getSkillXp('Mining') ?? 0);
+        const lvAfterPre = main.sdk.getSkill('Mining')?.baseLevel ?? 1;
+        const usePostKnife = knifeEnv === '1' || (knifeEnv !== '0' && !(lvAfterPre >= 41 && invHasRunePick()));
+        const rot = remNeed > 0 && !isStopped()
+            ? await runRotationMining(
+                  makeMiningDriver(),
+                  ironProfile,
+                  {
+                      maximum: remNeed,
+                      cap: Math.max(200, cap - (main.tick() - t0)),
+                      idleTicks: 240,
+                      knife: usePostKnife,
+                      drop: true,
+                      make1: SKILL_MULTI3_MAKE1_A,
+                      rocks,
+                      pick: 'roll',
+                      keep: keepIds,
+                  },
+                  2,
+                  incidentalMiningGems,
+              )
+            : { made: 0 };
+        rot.made += totalMade;
 
         const totalTicks = main.tick() - t0;
         const lvl = main.sdk.getSkill('Mining')?.baseLevel ?? 0;

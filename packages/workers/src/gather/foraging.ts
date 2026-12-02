@@ -480,12 +480,74 @@ export async function runFeathers(
     const TARGET = opts.target ?? 2000;
     const FEATHER = /^feather$/i;
     const CHICKEN = /^chicken$/i;
+    const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 };
     const st = () => s.sdk.getState() as any;
     const start = s.tick();
     const over = () => !!opts.stop?.() || s.tick() - start >= TICKS || countItems(s, FEATHER) >= TARGET;
     const f0 = countItems(s, FEATHER);
     let kills = 0;
     let idle = 0;
+
+    if (countItems(s, /^coins$/i) >= 500 && !opts.pen) {
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        let approachRes: Awaited<ReturnType<typeof defaultApproach>>;
+        try {
+            approachRes = await defaultApproach(s, GERRANT_SHOP, () => !!opts.stop?.() || s.tick() - start >= TICKS, opts.deps);
+        } finally {
+            setLedgerPhase(s, prevPhase);
+        }
+        if (approachRes.ok) {
+            const shopRes = await s.bot.openShop(/^gerrant$/i);
+            if (shopRes.success) {
+                await waitUntil(s, () => over() || !!st()?.shop?.isOpen, { timeoutTicks: 6 });
+                while (!over() && st()?.shop?.isOpen) {
+                    const row = (st()?.shop?.shopItems ?? []).find((i: any) => FEATHER.test(i.name) && i.count > 0);
+                    const coins = countItems(s, /^coins$/i);
+                    const price = Math.max(1, row?.buyPrice ?? 2);
+                    const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
+                    if (!row || coins < price || (freeSlots <= 0 && countItems(s, FEATHER) === 0)) break;
+                    let want = Math.min(TARGET - countItems(s, FEATHER), row.count, Math.floor(coins / price));
+                    if (want <= 0) break;
+                    if (typeof s.direct === 'function') {
+                        let sent = 0;
+                        const before = countItems(s, FEATHER);
+                        for (const chunk of [10, 5, 1]) {
+                            while (want >= chunk && sent < 5) {
+                                await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' });
+                                want -= chunk;
+                                sent++;
+                            }
+                        }
+                        if (sent > 0) {
+                            await waitTicks(s, 1);
+                            if (countItems(s, FEATHER) <= before && countItems(s, /^coins$/i) >= coins) break;
+                        } else {
+                            break;
+                        }
+                    } else if (typeof s.bot?.buyFromShop === 'function') {
+                        const res = await s.bot.buyFromShop(row, Math.min(50, want));
+                        if (!res.success) break;
+                    } else {
+                        break;
+                    }
+                }
+                await s.bot.closeShop().catch(() => undefined);
+                const heldAfterShop = countItems(s, FEATHER);
+                const gotShop = heldAfterShop - f0;
+                if (gotShop > 0 || heldAfterShop >= TARGET) {
+                    return {
+                        ok: featherRunOk(gotShop, heldAfterShop, TARGET),
+                        feathers: heldAfterShop,
+                        gained: gotShop,
+                        kills: 0,
+                        idle: 0,
+                        ticks: s.tick() - start,
+                    };
+                }
+            }
+        }
+    }
     const spawns = chickenSpawns();
     const fault = await enterPen(s, PEN, [...penTiles(PEN, spawns).slice(0, 4), PEN], to =>
         defaultApproach(s, to, () => !!opts.stop?.(), opts.deps),

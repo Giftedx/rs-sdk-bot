@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
+import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
@@ -343,6 +344,8 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         const coins = totals()[995] ?? 0;
         const from = here();
         const trace = tracedWalker(s);
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
         let r: Awaited<ReturnType<typeof goTo>> | undefined;
         try {
             r = await boundedHerbloreMove(
@@ -353,6 +356,7 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
             check();
             return r;
         } finally {
+            setLedgerPhase(s, prevPhase);
             const change = (totals()[995] ?? 0) - coins;
             add(995, change);
             const doors = (s.sdk.getState()?.nearbyLocs ?? [])
@@ -409,11 +413,37 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         }
         if (hasDirectChannel(s)) {
             const before = new Map(active.map(req => [req.id, held(req.id)]));
-            const res = await withdrawItemsBatchFast(
-                s,
-                active.map(req => ({ id: req.id, amount: req.n })),
-                { timeoutTicks: 8 },
-            );
+            let remFree = Math.max(0, 28 - inv().length);
+            const expanded: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+            for (let idx = 0; idx < active.length; idx++) {
+                const req = active[idx]!;
+                const isLast = idx === active.length - 1;
+                if (req.n === 1 || req.n === 5 || req.n === 10 || req.n === -1) {
+                    expanded.push({ id: req.id, amount: req.n });
+                    remFree = Math.max(0, remFree - (req.n === -1 ? remFree : req.n));
+                    continue;
+                }
+                if (isLast && !isItemStackable(req.id) && req.n === remFree && remFree > 0) {
+                    expanded.push({ id: req.id, amount: req.n, fillAllIfFreeSlotsMatch: true });
+                    remFree = 0;
+                    continue;
+                }
+                const chunks: number[] = [];
+                let left = req.n;
+                for (const c of [10, 5, 1]) {
+                    while (left >= c) {
+                        chunks.push(c);
+                        left -= c;
+                    }
+                }
+                if (chunks.length <= USER_EVENT_CAP) {
+                    for (const c of chunks) expanded.push({ id: req.id, amount: c });
+                } else {
+                    expanded.push({ id: req.id, amount: req.n });
+                }
+                remFree = Math.max(0, remFree - req.n);
+            }
+            const res = await withdrawItemsBatchFast(s, expanded, { timeoutTicks: 8 });
             if (!res.ok) throw Error(`withdraw ${active.map(r => r.id).join(',')}`);
             await observed(() => active.every(req => held(req.id) === (before.get(req.id) ?? 0) + req.n), `withdraw ${active.map(r => r.id).join(',')}`);
             return;
@@ -638,7 +668,68 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
                 ...(plan.needsVial ? [{ id: 227, n }] : []),
                 ...(plan.needsSec ? [{ id: r.sec, n }] : []),
             ]);
-            await s.bot.closeBank();
+            const pClose = s.sdk.getState()?.player;
+            if (hasDirectChannel(s) && pClose && s.sdk.isBankOpen()) {
+                const closeActs: Promise<unknown>[] = [
+                    s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }),
+                ];
+                if (input === r.dirty) {
+                    const d0 = held(r.dirty);
+                    const c0 = held(r.clean);
+                    const dirtySlots = inv().filter(i => i.id === r.dirty).slice(0, 4).map(i => i.slot);
+                    for (const slot of dirtySlots) {
+                        closeActs.push(s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' }));
+                    }
+                    await Promise.all(closeActs);
+                    await waitTicks(s, 1);
+                    const cleaned = Math.min(d0 - held(r.dirty), held(r.clean) - c0);
+                    if (cleaned > 0) {
+                        add(r.dirty, -cleaned);
+                        add(r.clean, cleaned);
+                    }
+                } else if (plan.needsVial) {
+                    const a0 = held(r.clean);
+                    const b0 = held(227);
+                    const c0 = held(r.unf);
+                    const rowsA = inv().filter(i => i.id === r.clean);
+                    const rowsB = inv().filter(i => i.id === 227);
+                    const kMax = Math.min(4, rowsA.length, rowsB.length);
+                    for (let k = 0; k < kMax; k++) {
+                        closeActs.push(s.direct({ type: 'useItemOnItem', sourceSlot: rowsA[k]!.slot, targetSlot: rowsB[k]!.slot, reason: 'SDK' }));
+                    }
+                    await Promise.all(closeActs);
+                    await waitTicks(s, 1);
+                    const mixed = Math.min(a0 - held(r.clean), b0 - held(227), held(r.unf) - c0);
+                    if (mixed > 0) {
+                        add(r.clean, -mixed);
+                        add(227, -mixed);
+                        add(r.unf, mixed);
+                    }
+                } else if (plan.needsSec) {
+                    const a0 = held(r.unf);
+                    const b0 = held(r.sec);
+                    const c0 = held(r.pot);
+                    const rowsA = inv().filter(i => i.id === r.unf);
+                    const rowsB = inv().filter(i => i.id === r.sec);
+                    const stackable = isItemStackable(r.sec);
+                    const kMax = stackable ? Math.min(4, rowsA.length, b0) : Math.min(4, rowsA.length, rowsB.length);
+                    for (let k = 0; k < kMax; k++) {
+                        closeActs.push(s.direct({ type: 'useItemOnItem', sourceSlot: rowsA[k]!.slot, targetSlot: stackable ? rowsB[0]!.slot : rowsB[k]!.slot, reason: 'SDK' }));
+                    }
+                    await Promise.all(closeActs);
+                    await waitTicks(s, 1);
+                    const mixed = Math.min(a0 - held(r.unf), b0 - held(r.sec), held(r.pot) - c0);
+                    if (mixed > 0) {
+                        add(r.unf, -mixed);
+                        add(r.sec, -mixed);
+                        add(r.pot, mixed);
+                        brewed += mixed;
+                    }
+                }
+                if (s.sdk.isBankOpen()) await s.bot.closeBank();
+            } else {
+                await s.bot.closeBank();
+            }
             if (input === r.dirty) {
                 while (held(r.dirty) > 0 && level() < o.target) {
                     check();

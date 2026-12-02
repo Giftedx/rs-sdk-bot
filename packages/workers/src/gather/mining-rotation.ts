@@ -321,7 +321,8 @@ export async function runRotationMining(
     const start = d.tick();
     const me = initial.player;
     const keep = new Set([...(o.keep ?? []), KNIFE, NORMAL_LOGS]);
-    const rocks = (o.rocks ?? siteRocks(p, { x: me.worldX, z: me.worldZ, level: me.level }, 3)).filter(r => r.level === me.level);
+    const near3 = o.rocks ?? siteRocks(p, { x: me.worldX, z: me.worldZ, level: me.level }, 3);
+    const rocks = (o.rocks ?? (near3.length >= 5 ? near3 : siteRocks(p, { x: me.worldX, z: me.worldZ, level: me.level }, 6))).filter(r => r.level === me.level);
     if (!rocks.length) throw Error('no ' + p.name + ' rocks at this site in the map files');
     const key = (t: Tile) => `${t.x},${t.z}`;
     const initialEquipment = initial.equipment.map(i => ({ id: i.id, slot: i.slot })).sort((a, b) => a.slot - b.slot);

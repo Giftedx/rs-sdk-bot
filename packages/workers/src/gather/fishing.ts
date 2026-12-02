@@ -13,6 +13,7 @@ import {
     sessionDied,
     settle,
 } from '../../../core/src/bot';
+import { depositBatchFast, fastBankWaitUntil, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -1187,6 +1188,8 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
     };
 
     let consecutiveBankFails = 0;
+    const knifeEnabled = resolveSetting(cfg, 'FISH_KNIFE') !== '0';
+    const useFastBank = hasFastBankDirect(s) && typeof s.bankObservation === 'function';
     const bank = async () => {
         const reached = await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2);
         if (!reached) {
@@ -1203,9 +1206,16 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         consecutiveBankFails = 0;
         const currentFish = countFish();
         if (currentFish > 0) {
-            for (const item of inv()) {
-                if (/raw (lobster|swordfish|tuna)/i.test(item.name)) {
-                    await s.bot.depositItem(item.name, -1);
+            if (useFastBank) {
+                const fishIds = [...new Set(inv().filter(i => /raw (lobster|swordfish|tuna)/i.test(i.name)).map(i => i.id))];
+                if (fishIds.length > 0) {
+                    await depositBatchFast(s as any, fishIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
+                }
+            } else {
+                for (const item of inv()) {
+                    if (/raw (lobster|swordfish|tuna)/i.test(item.name)) {
+                        await s.bot.depositItem(item.name, -1);
+                    }
                 }
             }
             if (countFish() >= currentFish) await waitUntil(s, () => over() || countFish() < currentFish, { timeoutTicks: 3 });
@@ -1213,15 +1223,28 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         // Deposit non-target leftovers (e.g., raw karambwanji from a prior task) when the pack is still full.
         if (freeSpace() === 0) {
             let keptTool = false;
+            const keepLogSlot = knifeEnabled ? protectedLogSlot(inv(), true) : undefined;
             const depositedNames = new Set<string>();
+            const depositItems: { id: number; name: string }[] = [];
             for (const item of inv()) {
                 if (!keptTool && requiredTool.test(item.name)) {
                     keptTool = true;
                     continue;
                 }
+                if (knifeEnabled && (item.id === KNIFE || (keepLogSlot !== undefined && item.slot === keepLogSlot))) continue;
                 if (depositedNames.has(item.name)) continue;
                 depositedNames.add(item.name);
-                await s.bot.depositItem(item.name, -1);
+                depositItems.push({ id: item.id, name: item.name });
+            }
+            if (depositItems.length > 0) {
+                if (useFastBank) {
+                    const depIds = [...new Set(depositItems.map(i => i.id))];
+                    await depositBatchFast(s as any, depIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
+                } else {
+                    for (const item of depositItems) {
+                        await s.bot.depositItem(item.name, -1);
+                    }
+                }
             }
             if (freeSpace() === 0) await waitUntil(s, () => over() || freeSpace() > 0, { timeoutTicks: 3 });
             if (freeSpace() === 0) throw Error('gather-fish pack full after bank deposit');
@@ -1239,6 +1262,31 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             });
             if (!ensured.ok || !inv().some(i => requiredTool.test(i.name))) {
                 throw Error(`no ${toolName} in the pack, bank, or Harry's shop (${ensured.reason ?? 'unavailable'})`);
+            }
+        }
+        if (knifeEnabled && typeof s.direct === 'function' && freeSpace() > 2 && !hasKnifeAndLogs(inv())) {
+            const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+            const needKnife = !inv().some(i => i.id === KNIFE) && bankItems.some(i => i.id === KNIFE && i.count > 0);
+            const needLog = (inv().some(i => i.id === KNIFE) || needKnife) && !inv().some(i => i.id === NORMAL_LOGS) && bankItems.some(i => i.id === NORMAL_LOGS && i.count > 0);
+            const reqs = [
+                ...(needKnife ? [{ id: KNIFE, amount: 1 }] : []),
+                ...(needLog ? [{ id: NORMAL_LOGS, amount: 1 }] : []),
+            ];
+            if (reqs.length > 0 && freeSpace() > reqs.length + 1) {
+                if (!s.sdk.getState()?.bank?.isOpen) {
+                    await s.bot.openBank();
+                    await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 5 });
+                }
+                if (s.sdk.getState()?.bank?.isOpen) {
+                    if (useFastBank) {
+                        await withdrawBatchFast(s as any, reqs, fastBankWaitUntil(s as any), { timeoutTicks: 5, asNote: false });
+                    } else {
+                        for (const req of reqs) {
+                            const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === req.id);
+                            if (row) await s.bot.withdrawItem(row, 1, { asNote: false });
+                        }
+                    }
+                }
             }
         }
         // Count only the fish that left the pack; a refused deposit keeps them in countFish().
@@ -1289,6 +1337,49 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             await waitTicks(s, 1);
             continue;
         }
+        const curInv = inv();
+        const cut = knifeEnabled && typeof s.direct === 'function' ? knifeCut(curInv, componentId('skill_multi3:make1_a')) : undefined;
+        if (cut) {
+            const adjacent = Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1;
+            if (!adjacent) {
+                activeSpot = undefined;
+                await s.sdk.sendInteractNpc(spot.index, opt.opIndex);
+                await waitUntil(
+                    s,
+                    st => {
+                        if (over()) return true;
+                        const cur = st?.player;
+                        if (cur && Math.abs(cur.worldX - spot.x) + Math.abs(cur.worldZ - spot.z) === 1) return true;
+                        return !(st?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z);
+                    },
+                    { timeoutTicks: 10 },
+                );
+                continue;
+            }
+            const closeAct = { type: 'closeModal', reason: 'SDK' } as const;
+            const clickAct = { type: 'interactNpc', npcIndex: spot.index, optionIndex: opt.opIndex, reason: 'SDK' } as const;
+            const firstActs = stNow?.dialog?.isOpen
+                ? [closeAct, ...cut.map(a => ({ ...a, reason: 'SDK' }))]
+                : cut.map(a => ({ ...a, reason: 'SDK' }));
+            await Promise.all(firstActs.map(a => s.direct(a)));
+            await waitTicks(s, 1);
+            if (!over()) {
+                await s.direct(closeAct);
+                await waitTicks(s, 1);
+            }
+            if (!over()) {
+                const stLater = s.sdk.getState();
+                if ((stLater?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z)) {
+                    const finalActs = stLater?.dialog?.isOpen ? [closeAct, clickAct] : [clickAct];
+                    await Promise.all(finalActs.map(a => s.direct(a)));
+                    activeSpot = { index: spot.index, x: spot.x, z: spot.z };
+                } else {
+                    activeSpot = undefined;
+                }
+                await waitTicks(s, 1);
+            }
+            continue;
+        }
         if (!sameActive) {
             await s.sdk.sendInteractNpc(spot.index, opt.opIndex);
             activeSpot = { index: spot.index, x: spot.x, z: spot.z };
@@ -1304,7 +1395,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 }
                 const anim = st.player?.animId ?? -1;
                 if (anim !== -1) idleStreak = 0;
-                else if (++idleStreak >= (spot.distance <= 1 ? 3 : 6)) {
+                else if (++idleStreak >= (spot.distance <= 1 ? 2 : 4)) {
                     activeSpot = undefined;
                     return true;
                 }

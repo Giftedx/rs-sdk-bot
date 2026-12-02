@@ -1539,11 +1539,22 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
 
     const refusedWields = new Set<number>();
     let toolLevels = readSkillLevels(s.sdk);
+    const knifeEnabled = resolveSetting(cfg, 'WC_KNIFE') !== '0';
     const activeAxe = () =>
         bestWoodcuttingAxe(
             [...s.sdk.getInventory(), ...(s.sdk.getEquipment?.() ?? s.sdk.getState()?.equipment ?? []).filter(e => e.slot === 3)],
             readSkillLevels(s.sdk),
         ).current;
+    const isBesideTreeLoc = (px: number, pz: number, tree: { id: number; name: string; x: number; z: number }) => {
+        const locType = (s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined)?.locTypeOf?.(tree.id);
+        const fallbackSize = /^(oak|willow|maple|yew|magic)/i.test(tree.name) ? 2 : 1;
+        const w = Math.max(1, locType?.width ?? fallbackSize);
+        const l = Math.max(1, locType?.length ?? fallbackSize);
+        if (px >= tree.x && px < tree.x + w && pz >= tree.z && pz < tree.z + l) return false;
+        const onX = px >= tree.x && px < tree.x + w;
+        const onZ = pz >= tree.z && pz < tree.z + l;
+        return (onX && (pz === tree.z - 1 || pz === tree.z + l)) || (onZ && (px === tree.x - 1 || px === tree.x + w));
+    };
     const bank = async (forceToolCheck = false) => {
         const n = heldLogs();
         if (n === 0 && freeSpace() > 0 && !forceToolCheck) return;
@@ -1630,6 +1641,34 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 deps: cfg.deps,
             });
         }
+        if (knifeEnabled && woodGroveArg !== 'native-processing' && typeof s.bot?.withdrawItem === 'function' && !over()) {
+            const ensureBankOpen = async () => {
+                if (!s.sdk.getState()?.bank?.isOpen) {
+                    await s.bot.openBank();
+                    await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
+                }
+                return !!s.sdk.getState()?.bank?.isOpen;
+            };
+            const curInv = s.sdk.getInventory();
+            const bankList = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+            if (!curInv.some(i => i.id === KNIFE) && freeSpace() > 2) {
+                const knifeBank = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE && i.count > 0);
+                const knifeAvail = knifeBank ?? bankList.find(i => i.id === KNIFE && i.count > 0);
+                if (knifeAvail && (await ensureBankOpen())) {
+                    await s.bot.withdrawItem(knifeBank ?? KNIFE, 1, { asNote: false });
+                    await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === KNIFE), { timeoutTicks: 4 });
+                }
+            }
+            if (s.sdk.getInventory().some(i => i.id === KNIFE) && !s.sdk.getInventory().some(i => i.id === NORMAL_LOGS) && freeSpace() > 1) {
+                const latestObs = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+                const logBank = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOGS && i.count > 0);
+                const logAvail = logBank ?? latestObs.find(i => i.id === NORMAL_LOGS && i.count > 0);
+                if (logAvail && (await ensureBankOpen())) {
+                    await s.bot.withdrawItem(logBank ?? NORMAL_LOGS, 1, { asNote: false });
+                    await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === NORMAL_LOGS), { timeoutTicks: 4 });
+                }
+            }
+        }
         if (draynor) {
             const logs = s.sdk.getState()?.bank?.items.find(i => /^logs$/i.test(i.name))?.count ?? 0;
             treeKind = treeAfterBank(explicitTree, logs);
@@ -1674,7 +1713,6 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         };
 
         let activeTree: { id: number; x: number; z: number } | undefined;
-        const knifeEnabled = resolveSetting(cfg, 'WC_KNIFE') !== '0';
         const dropMode = resolveSetting(cfg, 'WC_DROP') === '1';
         const buryEnabled = resolveSetting(cfg, 'WC_BURY') !== '0';
         let lastWcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
@@ -1798,8 +1836,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     continue;
                 }
                 const treeKey = `${tree.id}@${tree.x},${tree.z}`;
-                const dist = Math.abs(p.worldX - tree.x) + Math.abs(p.worldZ - tree.z);
-                if (dist !== 1) {
+                const beside = isBesideTreeLoc(p.worldX, p.worldZ, tree);
+                if (!beside) {
                     lastKnifeTreeKey = '';
                     activeTree = undefined;
                     if (typeof s.sdk.sendInteractLoc === 'function') {
@@ -1814,7 +1852,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                             st => {
                                 if (over()) return true;
                                 const cur = st?.player;
-                                if (cur && Math.abs(cur.worldX - tree.x) + Math.abs(cur.worldZ - tree.z) === 1) return true;
+                                if (cur && isBesideTreeLoc(cur.worldX, cur.worldZ, tree)) return true;
                                 return !(st?.nearbyLocs ?? []).some((l: any) => l.id === tree.id && l.x === tree.x && l.z === tree.z);
                             },
                             { timeoutTicks: 15 },
@@ -1927,12 +1965,20 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 let idleStreak = 0;
                 let prevX = pos()?.worldX;
                 let prevZ = pos()?.worldZ;
-                const idleLimit = sameActive ? 4 : 6;
+                const idleLimit = sameActive ? 2 : 4;
+                const treeAlive = (locs: readonly NearbyLoc[] | undefined) =>
+                    !!(locs ?? []).some(
+                        l =>
+                            l.id === tree.id &&
+                            l.x === tree.x &&
+                            l.z === tree.z &&
+                            l.optionsWithIndex.some(o => CHOP_DOWN_OP_RE.test(o.text)),
+                    );
                 await waitUntil(
                     s,
                     st => {
                         if (over() || heldLogs() > before || freeSpace() === 0 || !!st?.dialog?.isOpen || !!st?.modalOpen) return true;
-                        if (!(st?.nearbyLocs ?? []).some((l: any) => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {
+                        if (!treeAlive(st?.nearbyLocs)) {
                             activeTree = undefined;
                             return true;
                         }
@@ -1953,14 +1999,14 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 if (heldLogs() > before) {
                     chops = banked + heldLogs();
                     progressTick = s.tick();
-                    if (!(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {
+                    if (!treeAlive(s.sdk.getState()?.nearbyLocs)) {
                         activeTree = undefined;
                     }
                 } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
                     await dismissModal();
                     activeTree = undefined;
                 } else if (!activeTree) {
-                    if ((s.sdk.getState()?.nearbyLocs ?? []).some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {
+                    if (treeAlive(s.sdk.getState()?.nearbyLocs)) {
                         retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 15);
                         await waitTicks(s, 1);
                     }
