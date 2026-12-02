@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796242497974-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketrocket",
+  "to": "rearentry",
+  "item": "Copper ore",
+  "count": 4,
+  "itemId": 436,
+  "extra": [
+    {
+      "item": "Tin ore",
+      "count": 4,
+      "itemId": 438
+    }
+  ],
+  "start": 1796242497974,
+  "end": 1796243397974,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

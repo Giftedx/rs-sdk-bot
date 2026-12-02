@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796242497974-1",
+ "account": "rearentry",
+ "partner": "pocketrocket",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 4,
+ "claim": "a040277c-8e99-44cd-b30e-99bbcf9de9c5",
+ "count": 4,
+ "ok": true,
+ "at": 1796242616644,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 4,
+   "count": 4,
+   "inventory": {
+    "before": 0,
+    "after": 4
+   },
+   "bank": {
+    "count": 4,
+    "at": 1796242615907
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 4
+ },
+ "bank": {
+  "count": 4,
+  "at": 1796242615161
+ },
+ "logout": {
+  "attemptId": "1796242604410-0000017776-0000000001",
+  "at": 1796242616636,
+  "sha256": "a41c932f774614d8ad7e7c099050e91210765f7c0a04065c157a8dab50f9399e"
+ },
+ "screen": true
+}
