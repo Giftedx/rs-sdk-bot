@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796193750849-1",
+ "role": "from",
+ "account": "quickhandjob",
+ "partner": "fatstack",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796193772341,
+ "detail": "Error: fleet trade claim authority unavailable or changed: ! [rejected] 44a61ae7ca95462de12e2ef3a0b83b85890bdb94 -> fleet-trade-claim/quickhandjob (non-fast-forward) ...  you want to integrate the remote changes, use 'git pull' hint: before pushing again. hint: See the 'Note about fast-forwards' in 'git push --help' for details."
+}

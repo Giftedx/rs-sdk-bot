@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796193750849-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "fatstack",
+  "item": "Herb",
+  "count": 1,
+  "itemId": 209,
+  "start": 1796193750849,
+  "end": 1796194650849,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
