@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252644092-2",
  "account": "nockitoff",
  "partner": "pocketpython",
@@ -12,6 +12,12 @@
  "claim": "997853a2-3801-4b97-b0c1-fd8d9e3e9538",
  "count": 0,
  "ok": false,
- "at": 1796252787771,
- "detail": "trade claimed"
+ "at": 1796252862232,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796252787780-0000029484-0000000001",
+  "at": 1796252862220,
+  "sha256": "beef9e41da4701513286c6e52962b81c17b99810372d7cec3be65b9dedec8e1a"
+ },
+ "screen": false
 }

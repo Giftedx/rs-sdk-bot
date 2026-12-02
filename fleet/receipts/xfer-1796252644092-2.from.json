@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252644092-2",
  "account": "pocketpython",
  "partner": "nockitoff",
@@ -12,6 +12,16 @@
  "claim": "56daffbe-0e34-4737-a7f8-a63e896ad3a7",
  "count": 0,
  "ok": false,
- "at": 1796252684957,
- "detail": "trade claimed"
+ "at": 1796252853418,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 105,
+  "at": 1796252772270
+ },
+ "logout": {
+  "attemptId": "1796252684967-0000014916-0000000001",
+  "at": 1796252853404,
+  "sha256": "c4eb46a9f52d0e38b17ab98ba53e16bb9ae9be13c58d74970455b107efe00029"
+ },
+ "screen": false
 }

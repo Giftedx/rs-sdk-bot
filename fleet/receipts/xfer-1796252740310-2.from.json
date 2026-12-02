@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252740310-2",
  "account": "ballspinner",
  "partner": "fatstack",
@@ -12,6 +12,12 @@
  "claim": "64a395bd-c361-4438-a4c1-b7154727580b",
  "count": 0,
  "ok": false,
- "at": 1796252813440,
- "detail": "trade claimed"
+ "at": 1796252855407,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796252813449-0000020732-0000000001",
+  "at": 1796252855393,
+  "sha256": "9065cfed4683358cbfbb4ee4471e7f1dbb06ed60eeecf87970bfc67855716d61"
+ },
+ "screen": false
 }
