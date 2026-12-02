@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796249703561-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "hocuspokeus",
+  "to": "bowbeforeme",
+  "item": "Rune arrowtips",
+  "count": 67,
+  "itemId": 44,
+  "start": 1796249703561,
+  "end": 1796250603561,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
