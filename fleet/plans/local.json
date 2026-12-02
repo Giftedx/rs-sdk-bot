@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796191185231,
+ "at": 1796191212771,
  "jobs": [
   {
    "account": "Balls",
@@ -338,7 +338,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1072"
+    "BATCH_UNITS": "1061"
    },
    "enabled": true,
    "repeat": false,

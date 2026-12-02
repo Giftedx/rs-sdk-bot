@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796191021349-1",
  "account": "quickhandjob",
  "partner": "masterbaiter",
@@ -12,23 +12,45 @@
  "claim": "ccdd4640-2a2d-42ee-86f3-54d05a63f9b8",
  "count": 0,
  "ok": false,
- "at": 1796191133491,
- "detail": "trade claimed",
+ "at": 1796191208439,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
  "lines": [
   {
    "item": "Lobster",
    "requested": 2,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   },
   {
    "item": "Staff of fire",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   },
   {
    "item": "Mind rune",
    "requested": 13,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796191133500-0000027624-0000000001",
+  "at": 1796191208426,
+  "sha256": "225f659819eaffdefee65c33f44da26514142245336b23a0c9cecaff436d8f16"
+ },
+ "screen": true
 }

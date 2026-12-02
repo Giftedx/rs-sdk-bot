@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796191021349-1",
  "account": "masterbaiter",
  "partner": "quickhandjob",
@@ -12,23 +12,57 @@
  "claim": "a5c6786e-1873-4a5a-b87b-c098ca4ca6ff",
  "count": 0,
  "ok": false,
- "at": 1796191124725,
- "detail": "trade claimed",
+ "at": 1796191208391,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
  "lines": [
   {
    "item": "Lobster",
    "requested": 2,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 10,
+    "after": 10
+   }
   },
   {
    "item": "Staff of fire",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 1,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796191132845
+   }
   },
   {
    "item": "Mind rune",
    "requested": 13,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 13,
+    "after": 13
+   },
+   "bank": {
+    "count": 13,
+    "at": 1796191133645
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 68,
+  "after": 68
+ },
+ "bank": {
+  "count": 68,
+  "at": 1796191132039
+ },
+ "logout": {
+  "attemptId": "1796191124734-0000002864-0000000001",
+  "at": 1796191208382,
+  "sha256": "60355e1b0f08f0048438fe33172292ae3afc37e9c4a0977f1e6a613a308de2c8"
+ },
+ "screen": true
 }
