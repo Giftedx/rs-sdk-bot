@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796232355874-1",
+ "account": "yewgotwood",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 555,
+ "claim": "0ec7281e-c4be-43b2-81c4-8846eedde09c",
+ "count": 0,
+ "ok": false,
+ "at": 1796232477880,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796232450547-0000015952-0000000001",
+  "at": 1796232477872,
+  "sha256": "2fce0287ead729c3a3210d9416d80cfdec4833460c43209e1429d5d84d877876"
+ },
+ "screen": false
+}
