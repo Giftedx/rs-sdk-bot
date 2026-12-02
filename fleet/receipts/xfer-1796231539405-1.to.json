@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796231539405-1",
+ "account": "mightyrod",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire ring",
+ "requested": 1,
+ "claim": "08af6833-b378-4e0d-8952-226f72d504d8",
+ "count": 1,
+ "ok": true,
+ "at": 1796231599098,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796231598364
+ },
+ "logout": {
+  "attemptId": "1796231590996-0000005396-0000000001",
+  "at": 1796231599088,
+  "sha256": "e2770bf55341225b35268ee1ed04ca55bf0c22f43b0446707c4353a08a5f0999"
+ },
+ "screen": true
+}
