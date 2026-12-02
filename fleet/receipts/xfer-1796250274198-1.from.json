@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796250274198-1",
+ "account": "hocuspokeus",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "b7857152-ab21-4d9d-9869-33941a3bc08b",
+ "count": 0,
+ "ok": false,
+ "at": 1796250361944,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796250339267-0000022044-0000000001",
+  "at": 1796250361928,
+  "sha256": "1cada75d2664d10cfffdff03f621f7c577053bcbcfa7f2270b67eae146e2234f"
+ },
+ "screen": false
+}
