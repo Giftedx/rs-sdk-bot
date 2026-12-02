@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { parseStep, runChain } from './chain';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chainStopped, parseStep, runChain } from './chain';
 import { lastResult } from '../packages/core/src/run-child';
 
 test('a chain step splits into script, arguments and its own environment', () => {
@@ -81,4 +84,17 @@ test('a waiting live update that drains the chain ends it before the next step w
     calls.length = 0;
     expect(await runChain(steps, 1, { ...deps, drained: () => [] })).toBe('RESULT ok chain rounds=1 ok=2 failed=0');
     expect(calls).toEqual(['scripts/gather-fish.ts', 'scripts/cook-food.ts']);
+});
+
+test('a chain stops on a stop file in any case, in the practice or the live root', () => {
+    const root = mkdtempSync(join(tmpdir(), 'chain-stop-'));
+    try {
+        mkdirSync(join(root, '.practice', 'live'), { recursive: true });
+        expect(chainStopped('Chainstoptest', root)).toBe(false);
+        writeFileSync(join(root, '.practice', 'stop-chainstoptest'), 'owner pause\n');
+        expect(chainStopped('Chainstoptest', root)).toBe(true);
+        rmSync(join(root, '.practice', 'stop-chainstoptest'));
+        writeFileSync(join(root, '.practice', 'live', 'stop-Chainstoptest'), 'owner pause\n');
+        expect(chainStopped('Chainstoptest', root)).toBe(true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });

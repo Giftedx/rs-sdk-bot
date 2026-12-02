@@ -8,12 +8,13 @@
 // TAKER_WAITS=1 keeps the receiver offline until the giver is at the meet (both accounts on one side).
 // MEET=<bank x>,<bank z> or MEET=<bank name> meets at that bank's tile pair (BANK_MEETS) instead
 // of Varrock West: MEET=2619,3332 is the Ardougne north bank, where the PK army's accounts already stand; MEET=draynor.
-// Withdraw: bun scripts/fleet-order.ts --withdraw <order id>... deletes each order file, and the next fleet sync
-// publishes the deletion. It refuses an order that a held trade claim names (withdrawFleetOrder).
+// Withdraw: bun scripts/fleet-order.ts --withdraw <order id>... deletes each order file and publishes the deletion with
+// a fleet sync (withdrawFleetOrders). It refuses an order that a held trade claim names (withdrawFleetOrder), and an
+// order with a party on another side stays FLEET_ORDER_WITHDRAW_PENDING until the deletion is published.
 import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { FLEET_DIR, loadOwners } from '../packages/core/src/fleet';
+import { FLEET_DIR, loadOwners, mySide, type Owner } from '../packages/core/src/fleet';
 import type { FleetTradeClaim } from '../packages/core/src/fleet-trade-claim';
 import { BANK_MEETS, meetingTiles, orderLines, validOrder, type Order, type OrderLine } from '../packages/workers/src/logistics';
 
@@ -102,6 +103,48 @@ export function withdrawFleetOrder(directory: string, id: string, readHeld: () =
     return file;
 }
 
+// Withdraw several orders and publish the deletions. Another side's trade worker checks its own copy of fleet/orders,
+// so an order with a party on another side is withdrawn only once `publish` (a fleet sync) has pushed the deletion and
+// the held trade claims, read again after the push, name it nowhere. A claim taken during the withdrawal makes the
+// sync put the file back from HEAD (keepClaimedOrders), or shows in that second read: either refuses the order. When
+// the publish fails, a same-side order is still withdrawn (only this side's workers read this copy), and a
+// cross-side order is pending until a later sync publishes the deletion and the other side pulls it.
+export type WithdrawOutcome = { id: string; status: 'withdrawn' | 'pending' | 'refused'; detail: string };
+export function withdrawFleetOrders(ids: readonly string[], deps: { directory: string; readHeld: () => readonly FleetTradeClaim[];
+    publish: () => string; owners: ReadonlyMap<string, Owner>; side: string }): WithdrawOutcome[] {
+    const { directory, readHeld, publish, owners, side } = deps;
+    const out: WithdrawOutcome[] = [], withdrawn: { at: number; name: string; remote: string[] }[] = [];
+    const orderFile = (name: string) => existsSync(directory) ? readdirSync(directory).find(f => f.toLowerCase() === `${name.toLowerCase()}.json`) : undefined;
+    for (const id of ids) {
+        const name = id.replace(/\.json$/i, '');
+        // The parties' sides, read before the file goes. An order whose parties are unreadable counts as cross-side.
+        const own = ORDER_ID.test(name) ? orderFile(name) : undefined;
+        const order = own ? (() => { try { return JSON.parse(readFileSync(join(directory, own), 'utf8')); } catch { return null; } })() : null;
+        const parties = [order?.from, order?.to].filter((p): p is string => typeof p === 'string');
+        const remote = parties.length === 2 ? [...new Set(parties.map(p => owners.get(p.toLowerCase())?.side ?? 'local'))].filter(s => s !== side) : ['unknown'];
+        try { withdrawFleetOrder(directory, id, readHeld); }
+        catch (e) { out.push({ id, status: 'refused', detail: (e as Error).message }); continue; }
+        withdrawn.push({ at: out.length, name, remote });
+        out.push({ id, status: 'withdrawn', detail: 'deletion published' });
+    }
+    if (!withdrawn.length) return out;
+    let unpublished: string | null = null;
+    try { publish(); } catch (e) { unpublished = String(e).replace(/\s+/g, ' ').slice(0, 240); }
+    let held: readonly FleetTradeClaim[] | null;
+    try { held = readHeld(); } catch { held = null; }
+    for (const w of withdrawn) {
+        const row = out[w.at]!;
+        const holders = held?.filter(c => c.orderId.toLowerCase() === w.name.toLowerCase()) ?? [];
+        if (orderFile(w.name)) Object.assign(row, { status: 'refused', detail: `the publish put order ${w.name} back: a held trade claim taken during the withdrawal names it` });
+        else if (holders.length) Object.assign(row, { status: 'refused', detail: `a held trade claim names order ${w.name} after its deletion (${holders.map(c => `${c.account} ${c.role}`).join(', ')}): that side runs the trade from its own copy` });
+        else if (unpublished !== null) Object.assign(row, w.remote.length
+            ? { status: 'pending', detail: `deleted here but not published (${unpublished}): the ${w.remote.join(', ')} side can still run it until a fleet sync publishes the deletion and that side pulls it` }
+            : { detail: `same-side order; the next fleet sync publishes the deletion (${unpublished})` });
+        else if (held === null && w.remote.length) Object.assign(row, { status: 'pending', detail: `deletion published, but the held trade claims are unreadable: the ${w.remote.join(', ')} side may hold a claim on it` });
+    }
+    return out;
+}
+
 // Why the sides' fleet agents may not run this order, from their published plans and snapshots. Plans change, so these
 // warn and never refuse. `plans` and `snapshots` are keyed by side.
 export function orderWarnings(order: Order, plans: Readonly<Record<string, { jobs?: any[] } | null | undefined>>,
@@ -161,14 +204,16 @@ if (import.meta.main && process.argv[2] === '--withdraw') {
     const root = resolve(import.meta.dir, '..'), directory = join(FLEET_DIR(), 'orders');
     const { readHeldFleetTradeClaims } = await import('../packages/core/src/fleet-trade-claim');
     const { withFleetDataWrite } = await import('../packages/core/src/fleet-owner-claim');
-    // Under the fleet-data write lock, so a sync that is pulling cannot put a deleted file back.
+    const { runSync } = await import('../packages/fleet/src/fleet-sync');
+    // Under the fleet-data write lock, so a sync that is pulling cannot put a deleted file back, and the publish is
+    // this withdrawal's own sync.
     const refused = await withFleetDataWrite(root, () => {
-        let count = 0;
-        for (const id of ids) {
-            try { withdrawFleetOrder(directory, id, () => readHeldFleetTradeClaims(root)); console.log(`FLEET_ORDER_WITHDRAWN ${id}`); }
-            catch (e) { count++; console.error(`FLEET_ORDER_WITHDRAW_REFUSED ${id}: ${(e as Error).message}`); }
+        const outcomes = withdrawFleetOrders(ids, { directory, readHeld: () => readHeldFleetTradeClaims(root), publish: () => runSync(true), owners: loadOwners(), side: mySide() });
+        for (const o of outcomes) {
+            if (o.status === 'withdrawn') console.log(`FLEET_ORDER_WITHDRAWN ${o.id}${o.detail === 'deletion published' ? '' : `: ${o.detail}`}`);
+            else console.error(`FLEET_ORDER_WITHDRAW_${o.status === 'pending' ? 'PENDING' : 'REFUSED'} ${o.id}: ${o.detail}`);
         }
-        return count;
+        return outcomes.filter(o => o.status !== 'withdrawn').length;
     }).catch(e => { console.error(`FLEET_ORDER_WITHDRAW_REFUSED all: ${String(e)}`); return ids.length; });
     process.exit(refused ? 1 : 0);
 }
