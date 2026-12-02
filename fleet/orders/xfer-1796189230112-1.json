@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796189230112-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "rearentry",
+  "to": "ballbag",
+  "item": "Feather",
+  "count": 689,
+  "itemId": 314,
+  "start": 1796189230112,
+  "end": 1796190130112,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

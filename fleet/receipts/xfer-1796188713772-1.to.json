@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796188713772-1",
  "account": "masterbaiter",
  "partner": "rearentry",
@@ -12,13 +12,19 @@
  "claim": "176e6a6e-d55a-4b5d-97d0-24575cf8623d",
  "count": 0,
  "ok": false,
- "at": 1796189158694,
- "detail": "trade claimed",
+ "at": 1796189228443,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Air rune",
    "requested": 39,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1796189158749-0000013484-0000000001",
+  "at": 1796189228075,
+  "sha256": "3b61db00edc65743800808b9c20332cf878f352bbb85ddb8ff27b57b61bc5277"
+ },
+ "screen": false
 }

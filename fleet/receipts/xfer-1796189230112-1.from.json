@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796189230112-1",
+ "account": "rearentry",
+ "partner": "ballbag",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 689,
+ "claim": "5b6b608d-4d70-4a8b-aa3e-8bff1349df6d",
+ "count": 0,
+ "ok": false,
+ "at": 1796189472907,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 910,
+  "after": 910
+ },
+ "logout": {
+  "attemptId": "1796189413948-0000019044-0000000001",
+  "at": 1796189472887,
+  "sha256": "85a760ca672084df3a237544f4194bb556d550747d840c97c8b7152fc3121959"
+ },
+ "screen": true
+}

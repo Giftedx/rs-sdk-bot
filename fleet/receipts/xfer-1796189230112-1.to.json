@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796189230112-1",
+ "account": "ballbag",
+ "partner": "rearentry",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 689,
+ "claim": "949091b1-1fc0-4580-8b11-4c3ea41807a1",
+ "count": 0,
+ "ok": false,
+ "at": 1796189472958,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796189426856-0000024692-0000000001",
+  "at": 1796189472897,
+  "sha256": "b1afc19afaab2a9c0f2baf3318a059cad6597c0a2e1cacbb6b7107350f54493d"
+ },
+ "screen": true
+}

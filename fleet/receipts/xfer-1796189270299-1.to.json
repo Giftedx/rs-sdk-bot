@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796189270299-1",
+ "account": "billionaire",
+ "partner": "fatstack",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire ring",
+ "requested": 1,
+ "claim": "772483ba-5977-4d5a-a722-517dc9dea646",
+ "count": 0,
+ "ok": false,
+ "at": 1796189479507,
+ "detail": "trade claimed"
+}
