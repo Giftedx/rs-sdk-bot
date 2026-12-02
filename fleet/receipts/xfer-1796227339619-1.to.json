@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796227339619-1",
  "account": "knightstick",
  "partner": "pocketrocket",
@@ -10,15 +10,37 @@
  "item": "Hammer",
  "requested": 1,
  "claim": "14591fb1-cafd-47be-afc5-91fedc4ed066",
- "count": 0,
- "ok": false,
- "at": 1796227472536,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796227513676,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Bronze bar",
    "requested": 2,
-   "count": 0
+   "count": 2,
+   "inventory": {
+    "before": 0,
+    "after": 2
+   },
+   "bank": {
+    "count": 2,
+    "at": 1796227512927
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796227512534
+ },
+ "logout": {
+  "attemptId": "1796227472545-0000021060-0000000001",
+  "at": 1796227513666,
+  "sha256": "6cb850b1df92ac7b54750873492ce3502d151cc38b8102755cf252ac209a9e5b"
+ },
+ "screen": true
 }
