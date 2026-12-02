@@ -7,10 +7,10 @@
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
 import type { Session } from '../../packages/core/src/inprocess';
-import { openBot, finish, countItems } from '../../packages/core/src/bot';
+import { accountOf, countItems, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { applyKnownDoorBlocks, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
+import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
 
@@ -56,6 +56,11 @@ export function waterfallFood(kind = 'lobster', eatAt?: number, count = 16) {
     if (!Number.isSafeInteger(threshold) || threshold < 1 || (food.id !== 379 && threshold < 23)) throw new Error('Waterfall fish threshold must retain a two-fire-giant-hit margin (>=23)');
     return { ...food, count, eatAt: threshold, crossAt: food.id === 379 && eatAt === undefined ? 9 : threshold };
 }
+export function needsAlmeraTravel(p: { worldX: number; worldZ: number; level: number } | null | undefined, hasAlmera: boolean): boolean {
+    if (hasAlmera) return false;
+    return !p || p.level !== 0 || Math.max(Math.abs(p.worldX - 2522), Math.abs(p.worldZ - 3494)) > 8;
+}
+
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
 const DROP_RUNES = [556, 557, 555];
@@ -565,6 +570,10 @@ try {
     };
     if (!resume) {
         // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
+        if (needsAlmeraTravel(pos(), !!s.sdk.findNearbyNpc(/^almera$/i))) {
+            const there = await goTo(s, await getWorld(), { x: 2522, z: 3494, level: 0 }, accountOf(s));
+            if (!there.ok) await fail(`walk Ardougne to Almera: ${there.detail}`);
+        }
         const talk = await s.bot.talkTo(/^almera$/i);
         if (!talk.success) await fail(`talk Almera: ${talk.message}`);
         const almera = await waterfallDialogue(s, { proof: /you are kind|small raft out back|you can't be too careful these days|tourist centre south/i,

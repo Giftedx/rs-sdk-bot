@@ -1060,6 +1060,7 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
                         BAR_TYPE: barName,
                         MAX_MAKE: '28',
                         ORE_RESERVE: '0',
+                        ...(barName === 'bronze' ? { ORDER_MODE: 'best-effort' } : {}),
                     },
                 };
             } catch { /* keep unsupported bars like perfect_gold experimental */ }

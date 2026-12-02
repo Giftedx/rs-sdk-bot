@@ -11,15 +11,37 @@ const best = (prayers: readonly number[], level: number): number | null => praye
 
 const PROTECT_FROM: Record<AttackStyle, number> = { melee: PROTECT.melee, ranged: PROTECT.missiles, magic: PROTECT.magic };
 
+const ANTI_DRAGON_SHIELD_ID = 1540;
+
+const CHROMATIC_OR_METAL_DRAGON_IDS = new Set([53, 54, 55, 941, 1590, 1591, 1592]);
+
+function npcInMeleeRange(npc: any, st?: any): boolean {
+    const p = st?.player;
+    const size = npc.size ?? 1;
+    if (p && typeof npc.x === 'number' && typeof npc.z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number') {
+        const dx = Math.max(0, npc.x - p.worldX, p.worldX - (npc.x + size - 1));
+        const dz = Math.max(0, npc.z - p.worldZ, p.worldZ - (npc.z + size - 1));
+        return Math.max(dx, dz) <= 1;
+    }
+    return npc.distance <= 1 + Math.floor(size / 2);
+}
+
 // The protection prayer for one NPC, from a table of the styles its attack script can use
 // (packages/knowledge/src/npc-attack-styles.ts). An NPC that is not in the table uses melee. An NPC with melee and
 // another style uses melee while it stands next to the player. `magic` first in the list: a spell of the NPC binds or
-// drains, and magic protection comes first at each distance.
-export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]>) => (npc: any | null): number => {
+// drains, and magic protection comes first at each distance — except dragons when wearing Anti-dragon shield (1540),
+// because server dragon.rs2/metal_dragon.rs2 give zero Protect from Magic reduction while shielded.
+export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]>) => (npc: any | null, st?: any): number => {
     const styles = npc ? table.get(npc.id) : undefined;
     if (!styles) return PROTECT.melee;
+    const inMeleeRange = npcInMeleeRange(npc, st);
+    const hasDfs = (st?.equipment ?? []).some((e: any) => e?.id === ANTI_DRAGON_SHIELD_ID);
+    const isDragon = styles.includes('melee')
+        && styles.includes('magic')
+        && (/\bdragon\b/i.test(String(npc.name ?? '')) || CHROMATIC_OR_METAL_DRAGON_IDS.has(npc.id));
+    if (hasDfs && isDragon && (npc.id !== 50 || inMeleeRange)) return PROTECT.melee;
     if (styles[0] === 'magic') return PROTECT.magic;
-    if (styles.includes('melee') && npc.distance <= 1 + Math.floor((npc.size ?? 1) / 2)) return PROTECT.melee;
+    if (styles.includes('melee') && inMeleeRange) return PROTECT.melee;
     return styles.includes('magic') ? PROTECT.magic : styles.includes('ranged') ? PROTECT.missiles : PROTECT.melee;
 };
 
@@ -103,7 +125,7 @@ export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions
     if (threat.threatNow) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
-            : o.protect ? o.protect(threat.npc) : PROTECT.melee;
+            : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;
         if (choice !== null && prayers.prayerLevel >= (LEVEL[choice] ?? Infinity)) wanted.push(choice);
     }
     if (o.protect !== false && threat.rival && prayers.prayerLevel >= LEVEL[PROTECT_ITEM]!) wanted.push(PROTECT_ITEM);

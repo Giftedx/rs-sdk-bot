@@ -1679,6 +1679,10 @@ export async function supplySharks(s: Session, o: SharkOptions) {
         }
         const entry = sharkEntry(first);
         if (!entry) throw Error('shark entry requires west bank or Catherby ground floor');
+        if (entry === 'catherby' && d8({ x: first.worldX, z: first.worldZ }, SHARK_BANK) > 5 && (o.walker || typeof (s as { direct?: unknown }).direct === 'function')) {
+            await walk([{ ...SHARK_BANK, tol: 2 }]);
+            first = { ...state()!.player! };
+        }
         await open();
         initial = assets();
         await store(true);

@@ -276,6 +276,28 @@ export async function runInventoryBank(
             throw Error('production fresh bank unknown');
         }
     };
+    const unequipWornInputsIfNeeded = async (
+        missingIds: readonly number[],
+        halt: () => boolean,
+    ): Promise<boolean> => {
+        if (!missingIds.length || typeof s.bot?.unequipItem !== 'function') return false;
+        const equip = s.sdk.getEquipment?.() ?? [];
+        const wornMissing = missingIds
+            .map(id => equip.find(e => e?.id === id))
+            .filter((e): e is NonNullable<typeof e> => Boolean(e));
+        if (!wornMissing.length || inv().length + wornMissing.length > 28) return false;
+        await s.bot.closeBank();
+        await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen || halt(), { timeoutTicks: 4 });
+        for (const worn of wornMissing) {
+            if (halt()) break;
+            const beforeCount = count(worn.id);
+            await s.bot.unequipItem(worn);
+            await waitUntil(s, () => count(worn.id) > beforeCount || halt(), { timeoutTicks: 6 });
+        }
+        if (halt()) return false;
+        await open();
+        return true;
+    };
     let maximum = o.maximum;
     if (o.productTarget !== undefined) {
         await open();
@@ -415,11 +437,24 @@ export async function runInventoryBank(
                     if (batchLimit < 1) {
                         throw Error(`production inputs unavailable: pack full (occupiedOther=${occupiedOther}, freeForBatch=${freeForBatch}, extraSlot=${Boolean(r.extraSlot)})`);
                     }
-                    let feasible = Math.min(remActions, batchLimit);
-                    for (const inp of r.inputs) {
-                        const inInv = count(inp.id);
-                        const availBank = Math.max(0, bankStockCount(inp.id) - (reserves[inp.id] ?? 0));
-                        feasible = Math.min(feasible, Math.floor((inInv + availBank) / inp.units));
+                    const computeFeasible = () => {
+                        let f = Math.min(remActions, batchLimit);
+                        for (const inp of r.inputs) {
+                            const inInv = count(inp.id);
+                            const availBank = Math.max(0, bankStockCount(inp.id) - (reserves[inp.id] ?? 0));
+                            f = Math.min(f, Math.floor((inInv + availBank) / inp.units));
+                        }
+                        return f;
+                    };
+                    let feasible = computeFeasible();
+                    if (feasible < 1) {
+                        const missingIds = r.inputs
+                            .filter(inp => count(inp.id) + Math.max(0, bankStockCount(inp.id) - (reserves[inp.id] ?? 0)) < inp.units)
+                            .map(inp => inp.id);
+                        if (await unequipWornInputsIfNeeded(missingIds, over)) {
+                            if (over() || stopped()) break;
+                            feasible = computeFeasible();
+                        }
                     }
                     if (feasible < 1) {
                         if (o.levelOrder || (o.partial && made > 0)) {
@@ -652,10 +687,17 @@ export async function runInventoryBank(
                 await open();
                 if (stopped()) return false;
                 for (const need of [...[...r.tools, ...(r.optionalInputs ?? [])].map(id => ({ id, units: 1, input: false })), ...r.inputs.map(i => ({ ...i, input: true }))]) {
-                    const missing = Math.max(0, need.units - count(need.id));
+                    let missing = Math.max(0, need.units - count(need.id));
                     if (!missing) continue;
-                    const item = s.bankObservation?.()?.items.find(i => i.id === need.id);
-                    if (!item || item.count - missing < (reserves[need.id] ?? 0)) return need.input ? 'spent' : false;
+                    let item = s.bankObservation?.()?.items.find(i => i.id === need.id);
+                    if (!item || item.count - missing < (reserves[need.id] ?? 0)) {
+                        if (await unequipWornInputsIfNeeded([need.id], stopped)) {
+                            missing = Math.max(0, need.units - count(need.id));
+                            if (!missing) continue;
+                            item = s.bankObservation?.()?.items.find(i => i.id === need.id);
+                        }
+                        if (!item || item.count - missing < (reserves[need.id] ?? 0)) return need.input ? 'spent' : false;
+                    }
                     const target = s.sdk.getState()?.bank?.items.find(i => i.id === need.id);
                     if (!target || !Number.isSafeInteger(target.slot)) return false;
                     const before = count(need.id);

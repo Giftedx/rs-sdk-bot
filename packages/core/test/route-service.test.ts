@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-    claimLaunch, DEFAULT_RECYCLE_COOLDOWN_MS, DEFAULT_RECYCLE_MIN_REQUESTS, DEFAULT_RECYCLE_RSS_BYTES,
+    claimLaunch, DEFAULT_RECYCLE_COOLDOWN_MS, DEFAULT_RECYCLE_MIN_REQUESTS, DEFAULT_RECYCLE_RSS_BYTES, DEFAULT_WORKERS,
     LAUNCH_LOCK_MS, planResponse, readServiceInfo, routeServiceEnv, serveRoutes, usableService, workerPool,
     type ServiceInfo,
 } from '../src/route-service';
@@ -174,14 +174,28 @@ test('overflow workers terminate after overflowIdleMs while slot 0 stays warm, a
     } finally { pool.stop(); }
 });
 
-test('routeServiceEnv keeps DFG JIT enabled and clears low bot RAM cap and host pool flags inherited from caller env', () => {
-    const env = routeServiceEnv({ BUN_JSC_useDFGJIT: '0', BUN_JSC_forceRAMSize: '268435456', RS_HOST_POOL: '1', HOST_POOL: '1', PATH: 'x' });
+test('routeServiceEnv keeps DFG JIT enabled, enables concurrent GC without MiniVM, and clears low bot RAM cap and host pool flags', () => {
+    const env = routeServiceEnv({
+        BUN_JSC_useDFGJIT: '0',
+        BUN_JSC_useConcurrentGC: '0',
+        BUN_JSC_forceMiniVMMode: '1',
+        BUN_JSC_numberOfGCMarkers: '1',
+        UV_THREADPOOL_SIZE: '1',
+        BUN_JSC_forceRAMSize: '268435456',
+        RS_HOST_POOL: '1',
+        HOST_POOL: '1',
+        PATH: 'x',
+    });
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
+    expect(env.BUN_JSC_useConcurrentGC).toBe('1');
+    expect(env.BUN_JSC_forceMiniVMMode).toBe('0');
+    expect(env.BUN_JSC_numberOfGCMarkers).toBe('2');
+    expect(env.UV_THREADPOOL_SIZE).toBe('4');
     expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
     expect(env.RS_HOST_POOL).toBeUndefined();
     expect(env.HOST_POOL).toBeUndefined();
     expect(env.BUN_JSC_numberOfWasmCompilerThreads).toBe('1');
-    expect(env.BUN_JSC_numberOfGCMarkers).toBe('1');
+    expect(DEFAULT_WORKERS).toBe(3);
 });
 
 test('serveRoutes answers POST /query for single-plane path queries and rejects unknown kinds', async () => {

@@ -280,8 +280,9 @@ export async function runArtisan(
                 const bonus = smeltBonusFromEnv(cfg.env);
                 const route = smeltRouteFromEnv(cfg.env);
                 const nearest = setting('SMELT_NEAREST') === '1';
+                const mode = setting('ORDER_MODE', bar === 'bronze' ? 'exact' : 'best-effort') as SmeltOrder['mode'];
                 if (bar === 'bronze' && !route && !nearest && (await bronzeStartsStaged(s))) {
-                    const r = await runBronze(s, { maximum: Number(setting('MAX_MAKE', '8')), reserve: Number(setting('ORE_RESERVE', '1')), cap, stop: halted });
+                    const r = await runBronze(s, { maximum: Number(setting('MAX_MAKE', '8')), reserve: Number(setting('ORE_RESERVE', '1')), cap, mode, stop: halted });
                     return { ok: r.ok, summary: `made=${r.made}`, ticks: r.ticks, produced: r.made, failure: r.ok ? undefined : r.failure };
                 }
                 const order: SmeltOrder = {
@@ -289,7 +290,7 @@ export async function runArtisan(
                     cap,
                     maximum: Number(setting('MAX_MAKE', bar === 'bronze' ? '8' : '28')),
                     reserve: Number(setting('ORE_RESERVE', '1')),
-                    mode: (bar === 'bronze' ? 'exact' : setting('ORDER_MODE', 'best-effort')) as SmeltOrder['mode'],
+                    mode,
                     bonusGear: bonus,
                     route,
                     nearest,

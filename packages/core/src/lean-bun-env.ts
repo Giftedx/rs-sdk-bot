@@ -64,6 +64,22 @@ export function poolSoftRssBytes(maxBots: number): number {
     return Math.round(ramMb * POOL_SOFT_RSS_RATIO) * 1024 * 1024;
 }
 
+export const HOST_POOL_OVERRIDE_KEYS = [
+    'BUN_JSC_numberOfGCMarkers',
+    'BUN_JSC_useConcurrentGC',
+    'BUN_JSC_useDFGJIT',
+    'BUN_JSC_forceMiniVMMode',
+    'BUN_JSC_jitMemoryReservationSize',
+    'BUN_JSC_forceRAMSize',
+    'UV_THREADPOOL_SIZE',
+] as const;
+
+export function stripHostPoolOverrides<T extends Record<string, string | undefined>>(env: T): Record<string, string | undefined> {
+    const out: Record<string, string | undefined> = { ...env };
+    for (const k of HOST_POOL_OVERRIDE_KEYS) delete out[k];
+    return out;
+}
+
 export function hostPoolBunEnv<T extends Record<string, string | undefined>>(
     env: T,
     maxBots?: number,

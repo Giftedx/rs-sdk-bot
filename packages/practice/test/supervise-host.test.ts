@@ -527,12 +527,10 @@ test('runHostPool awaits async release checks without blocking and triggers non-
         expect(summary.ends.alpha).toBe('done after 1 runs');
         expect(summary.ends.beta).toBe('release-paused after 1 runs');
         expect(releaseTicksDuringWait).toBeGreaterThanOrEqual(2);
-        // Exactly 2 active watermark hints (at +4s and +18s; +7s suppressed by cooldown) + 1 idle hint on drain.
+        // Active bots suppress stop-the-world Bun.gc(false) hints; GC fires once active.size === 0 (idle between/after bots).
         const hintLogs = logs.filter(l => l.startsWith('HOST-POOL gc-hint '));
-        expect(hintLogs.length).toBe(2);
-        expect(hintLogs[0]).toContain('rssMb=520');
-        expect(hintLogs[0]).toContain('softMb=400');
-        expect(gcHints).toBeGreaterThanOrEqual(2);
+        expect(hintLogs.every(l => l.includes('active=0'))).toBe(true);
+        expect(gcHints).toBe(1);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -593,9 +591,8 @@ test('runHostPool triggers GC hints when heapBytes exceeds softRssBytes even wit
         const summary = await poolPromise;
         expect(summary.ends.alpha).toBe('done after 1 runs');
         const hintLogs = logs.filter(l => l.startsWith('HOST-POOL gc-hint '));
-        expect(hintLogs.length).toBe(1);
-        expect(hintLogs[0]).toContain('heapMb=430');
-        expect(gcHints).toBeGreaterThanOrEqual(1);
+        expect(hintLogs.every(l => l.includes('active=0'))).toBe(true);
+        expect(gcHints).toBe(1);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

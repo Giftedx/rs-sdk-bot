@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes } from './waterfall';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 function runeDropFixture(mode: 'moving' | 'missing-credit' | 'occupied' | 'neighbour' | 'unstable' = 'moving') {
     let tick = 0;
@@ -136,4 +136,11 @@ test('a proved line still needs the final page to close; an ended guard stops fu
     const f=dialogueFixture([{isOpen:true,isWaiting:true,allComponents:[{text:"I'm fine alone."}]}]);
     try{const r=await waterfallDialogue(f.s,{proof:/fine alone/i,maxTicks:3});expect(r.ok).toBe(false);expect(r.proofSeen).toBe(true);expect(f.clicks).toEqual([]);
         expect((await waterfallDialogue(f.s,{proof:/fine alone/i,maxTicks:3,stop:()=>true})).reason).toBe('stopped');}finally{f.close();}
+});
+test('needsAlmeraTravel skips travel at preset/near Almera and travels from far/wrong-level starts',()=>{
+    expect(needsAlmeraTravel({worldX:2522,worldZ:3494,level:0},false)).toBe(false);
+    expect(needsAlmeraTravel({worldX:2600,worldZ:3100,level:0},true)).toBe(false);
+    expect(needsAlmeraTravel({worldX:2606,worldZ:3093,level:0},false)).toBe(true);
+    expect(needsAlmeraTravel({worldX:2522,worldZ:3494,level:1},false)).toBe(true);
+    expect(needsAlmeraTravel(undefined,false)).toBe(true);
 });
