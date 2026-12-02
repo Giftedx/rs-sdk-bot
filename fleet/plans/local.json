@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796209533557,
+ "at": 1796209549123,
  "jobs": [
   {
    "account": "Balls",
@@ -52,28 +52,28 @@
    "role": "pvp"
   },
   {
-   "account": "pocketpool",
+   "account": "mmsmk1232",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "runeshop",
+    "ranging_guild_bowshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "555",
-    "ITEMS": "Water rune",
-    "MAX_ITEMS": "1755",
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "193",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:555",
-    "BATCH_UNITS": "1755"
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "193"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
+   "goal": "campaign:haggis:item:43",
    "role": "army"
   },
   {
@@ -102,28 +102,28 @@
    "role": "army"
   },
   {
-   "account": "mmsmk1232",
+   "account": "pocketpool",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "ranging_guild_bowshop",
+    "runeshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "43",
-    "ITEMS": "Adamant arrowtips",
-    "MAX_ITEMS": "193",
+    "ITEM_ID": "555",
+    "ITEMS": "Water rune",
+    "MAX_ITEMS": "1755",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:43",
-    "BATCH_UNITS": "193"
+    "DEMAND_ID": "mission:mission:pk-squad:item:555",
+    "BATCH_UNITS": "1755"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:43",
+   "goal": "mission:mission:pk-squad:item:555",
    "role": "army"
   },
   {
@@ -241,6 +241,25 @@
    ]
   },
   {
+   "account": "dipstick",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "thieving",
+    "knights-stable"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "903"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "ardougne-knights"
+   ]
+  },
+  {
    "account": "bigpackage",
    "script": "scripts/chain.ts",
    "args": [
@@ -286,42 +305,6 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "auto"
-  },
-  {
-   "account": "yewgotwood",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "dipstick",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "2619",
-    "3332",
-    "0",
-    "--or=3185,3436,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "ardougne"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
   },
   {
    "account": "abracadickra",
