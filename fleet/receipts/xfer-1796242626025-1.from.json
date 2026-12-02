@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796242626025-1",
  "account": "pocketrocket",
  "partner": "fishandchips",
@@ -12,6 +12,16 @@
  "claim": "aa0d8ce5-1703-4622-8bc3-3455db60d0b4",
  "count": 0,
  "ok": false,
- "at": 1796242662587,
- "detail": "trade claimed"
+ "at": 1796242749846,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 10,
+  "at": 1796242668693
+ },
+ "logout": {
+  "attemptId": "1796242662596-0000011260-0000000001",
+  "at": 1796242749837,
+  "sha256": "f8b309dfb4a19420cd5c0cdc37da95161279605bded3c13982e0ed367ebac9dd"
+ },
+ "screen": false
 }
