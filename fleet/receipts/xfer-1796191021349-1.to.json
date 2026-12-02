@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796191021349-1",
+ "account": "quickhandjob",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 68,
+ "claim": "ccdd4640-2a2d-42ee-86f3-54d05a63f9b8",
+ "count": 0,
+ "ok": false,
+ "at": 1796191133491,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Lobster",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Staff of fire",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Mind rune",
+   "requested": 13,
+   "count": 0
+  }
+ ]
+}
