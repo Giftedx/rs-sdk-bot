@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192113577-2",
+ "account": "oreelse",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Sapphire ring",
+ "requested": 1,
+ "claim": "ba3503df-d25c-4180-9c9e-f2e5fbd7004b",
+ "count": 0,
+ "ok": false,
+ "at": 1796192322590,
+ "detail": "trade claimed"
+}

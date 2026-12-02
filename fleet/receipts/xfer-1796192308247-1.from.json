@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796192308247-1",
+ "account": "Mightyrod",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "e027ba98-7833-4861-844a-5462829ab682",
+ "count": 1,
+ "ok": true,
+ "at": 1796192340735,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192323578
+ },
+ "logout": {
+  "attemptId": "1796192319135-0000001028-0000000001",
+  "at": 1796192340725,
+  "sha256": "ed228991f90ffdc1133b7a1830878833880bf71a60d32f102ab8faaf29f6074e"
+ },
+ "screen": true
+}
