@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796236695001-1",
+ "account": "fatstack",
+ "partner": "swordswallow",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 7,
+ "claim": "83b583f3-65cc-4db2-9379-0b78e895d2eb",
+ "count": 7,
+ "ok": true,
+ "at": 1796236910487,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 7,
+   "count": 7,
+   "inventory": {
+    "before": 0,
+    "after": 7
+   },
+   "bank": {
+    "count": 7,
+    "at": 1796236909326
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 7
+ },
+ "bank": {
+  "count": 7,
+  "at": 1796236908938
+ },
+ "logout": {
+  "attemptId": "1796236897451-0000012284-0000000001",
+  "at": 1796236910478,
+  "sha256": "d950cc618c5f91da5d1c5c22aff6be99e74ac8e30ef6716f6e7002b2fd47b2b0"
+ },
+ "screen": true
+}

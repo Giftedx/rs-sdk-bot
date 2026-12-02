@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796236695001-1",
  "account": "swordswallow",
  "partner": "fatstack",
@@ -10,15 +10,37 @@
  "item": "Harralander",
  "requested": 7,
  "claim": "cd18bd5c-2a0e-4e01-846f-1b8a365b0e85",
- "count": 0,
- "ok": false,
- "at": 1796236724421,
- "detail": "trade claimed",
+ "count": 7,
+ "ok": true,
+ "at": 1796236906880,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Vial of water",
    "requested": 7,
-   "count": 0
+   "count": 7,
+   "inventory": {
+    "before": 7,
+    "after": 0
+   },
+   "bank": {
+    "count": 7,
+    "at": 1796236892537
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 7,
+  "after": 0
+ },
+ "bank": {
+  "count": 7,
+  "at": 1796236891752
+ },
+ "logout": {
+  "attemptId": "1796236724429-0000022252-0000000001",
+  "at": 1796236906871,
+  "sha256": "42783d6bf9531efab0a326cbabf3cbd8606a3a7777d6ce95269907d1b7dc728d"
+ },
+ "screen": true
 }
