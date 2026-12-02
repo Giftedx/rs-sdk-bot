@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796231194813-1",
+ "account": "swordswallow",
+ "partner": "shaftmaker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 535,
+ "claim": "fb81a04c-13c2-4154-9181-cff7c25965ef",
+ "count": 0,
+ "ok": false,
+ "at": 1796231248926,
+ "detail": "trade claimed"
+}
