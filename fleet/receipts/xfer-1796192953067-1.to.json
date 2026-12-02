@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192953067-1",
  "account": "swordswallow",
  "partner": "chaosinpants",
@@ -12,13 +12,19 @@
  "claim": "97f952ec-9a03-436e-933f-86a9bae71524",
  "count": 0,
  "ok": false,
- "at": 1796193104324,
- "detail": "trade claimed",
+ "at": 1796193145966,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Nature rune",
    "requested": 3,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1796193104333-0000024904-0000000001",
+  "at": 1796193145899,
+  "sha256": "598441f93749d5439642e75bb509d9df2eb5386ea269b1a22df89ef1dce54de0"
+ },
+ "screen": false
 }

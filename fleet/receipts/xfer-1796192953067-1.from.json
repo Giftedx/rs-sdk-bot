@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796192953067-1",
  "account": "chaosinpants",
  "partner": "swordswallow",
@@ -12,13 +12,27 @@
  "claim": "6a76b166-84c6-46a3-9125-e8cf317edf03",
  "count": 0,
  "ok": false,
- "at": 1796193046891,
- "detail": "trade claimed",
+ "at": 1796193137212,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
  "lines": [
   {
    "item": "Nature rune",
    "requested": 3,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 3,
+    "at": 1796193106361
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 52,
+  "at": 1796193105138
+ },
+ "logout": {
+  "attemptId": "1796193046902-0000004516-0000000001",
+  "at": 1796193137090,
+  "sha256": "d7e9901dc7af994cb05c969b94f845454670ecc9393ad8de604d4f474612fd56"
+ },
+ "screen": false
 }
