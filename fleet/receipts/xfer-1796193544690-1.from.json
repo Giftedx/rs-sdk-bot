@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796193544690-1",
+ "account": "tossthecaber",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Vial of water",
+ "requested": 4,
+ "claim": "e4cdecac-f04a-4efd-b6b6-a017e6746915",
+ "count": 4,
+ "ok": true,
+ "at": 1796193705472,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 4,
+  "after": 0
+ },
+ "bank": {
+  "count": 4,
+  "at": 1796193695133
+ },
+ "logout": {
+  "attemptId": "1796193684939-0000023848-0000000001",
+  "at": 1796193705456,
+  "sha256": "4662181fbd2825cc663b8ffee6c9914031c544073e31108432d0f39c919b409d"
+ },
+ "screen": true
+}
