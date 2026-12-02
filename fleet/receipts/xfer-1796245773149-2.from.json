@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796245773149-2",
  "account": "ballbag",
  "partner": "woodenstaff",
@@ -12,6 +12,12 @@
  "claim": "7777c280-2e6f-4f03-aae6-8007bdc80ee7",
  "count": 0,
  "ok": false,
- "at": 1796245808105,
- "detail": "trade claimed"
+ "at": 1796245833325,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796245808113-0000013372-0000000001",
+  "at": 1796245833316,
+  "sha256": "2a950109a24b56a57b48d5147e217c6525db9f9d99aa67e42914785dd30ff1e2"
+ },
+ "screen": false
 }

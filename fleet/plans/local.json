@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796245823858,
+ "at": 1796245913082,
  "jobs": [
   {
    "account": "Balls",
@@ -60,20 +60,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "119",
+    "ITEM_ID": "557",
+    "ITEMS": "Earth rune",
+    "MAX_ITEMS": "449",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "119"
+    "DEMAND_ID": "mission:mission:pk-squad:item:557",
+    "BATCH_UNITS": "449"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
+   "goal": "mission:mission:pk-squad:item:557",
    "role": "army"
   },
   {
@@ -116,6 +116,27 @@
    "repeat": false,
    "goal": "campaign:haggis:item:2349",
    "role": "army"
+  },
+  {
+   "account": "mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "shark"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:385",
+    "BATCH_UNITS": "455",
+    "MAX_COOKED": "100",
+    "SHARK_COUNT": "100"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "army",
+   "resources": [
+    "catherby-sharks"
+   ]
   },
   {
    "account": "pocketpool",
@@ -165,27 +186,6 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
-  },
-  {
-   "account": "mightyrod",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "harpoon",
-    "harpoon"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "catherby-harpoon"
-   ]
   },
   {
    "account": "mmsmk1232",
@@ -249,13 +249,11 @@
   },
   {
    "account": "fatstack",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
-   ],
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,

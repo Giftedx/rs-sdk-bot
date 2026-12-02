@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796245795158-1",
+ "account": "sausagefest",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 10,
+ "claim": "65d90d70-3e53-4a76-9131-f85a39180f0a",
+ "count": 10,
+ "ok": true,
+ "at": 1796245911727,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796245910975
+ },
+ "logout": {
+  "attemptId": "1796245873439-0000015480-0000000001",
+  "at": 1796245911710,
+  "sha256": "71357458d1b493abc34d548bdc92dd1d1f57f57a5d9c46119e7c82371e2ab214"
+ },
+ "screen": true
+}

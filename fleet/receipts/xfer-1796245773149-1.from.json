@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796245773149-1",
  "account": "dipstick",
  "partner": "mineyourbiz",
@@ -12,6 +12,12 @@
  "claim": "1f21a328-e4e7-47af-8d4d-8ac58f2718a7",
  "count": 0,
  "ok": false,
- "at": 1796245822777,
- "detail": "trade claimed"
+ "at": 1796245843053,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796245822786-0000002296-0000000001",
+  "at": 1796245842932,
+  "sha256": "9f9930ea34680fd8c09ad28f1184836e204751e0e91147e011235d333c649ab2"
+ },
+ "screen": false
 }
