@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796233522659-1",
  "account": "rearentry",
  "partner": "woodenstaff",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "813ad7f2-6cd3-42a5-98d4-80b856a58a17",
- "count": 0,
- "ok": false,
- "at": 1796234180506,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796234260604,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796234259847
+ },
+ "logout": {
+  "attemptId": "1796234180514-0000004152-0000000001",
+  "at": 1796234260594,
+  "sha256": "0e6c877e2fb96a20a561a117c8e6ba45a9c63508b7fe4e538e23dc33d135ba29"
+ },
+ "screen": true
 }
