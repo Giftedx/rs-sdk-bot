@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796203544022-2",
  "account": "woodenstaff",
  "partner": "dipstick",
@@ -12,6 +12,16 @@
  "claim": "7e71354f-b47b-46ae-8536-dcc090310c89",
  "count": 0,
  "ok": false,
- "at": 1796204101595,
- "detail": "trade claimed"
+ "at": 1796204244636,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796204111091
+ },
+ "logout": {
+  "attemptId": "1796204101717-0000004068-0000000001",
+  "at": 1796204244626,
+  "sha256": "c53641ad8d136946884a559d2ccdf8997198d1406a63337ab335e35195802587"
+ },
+ "screen": false
 }

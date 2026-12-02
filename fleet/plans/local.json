@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796203977538,
+ "at": 1796204266868,
  "jobs": [
   {
    "account": "Balls",
@@ -200,24 +200,18 @@
   },
   {
    "account": "woodpecker",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "fishing",
-    "shark"
+    "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=27 -- woodcutting yews"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "283",
-    "MAX_COOKED": "100",
-    "SHARK_COUNT": "100"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "army",
-   "resources": [
-    "catherby-sharks"
-   ]
+   "goal": "campaign:haggis:item:1513",
+   "role": "army"
   },
   {
    "account": "mineyourbiz",
@@ -353,12 +347,12 @@
     "REGION": "seers",
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
+    "DEMAND_ID": "campaign:lightmylog:item:1513",
     "BATCH_UNITS": "27"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1513",
+   "goal": "campaign:lightmylog:item:1513",
    "role": "helper",
    "resources": [
     "seers-magic-trees"
@@ -391,18 +385,21 @@
   },
   {
    "account": "rearentry",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:lightmylog:item:1513 BATCH_UNITS=27 -- woodcutting yews"
+    "chicken"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:lightmylog:item:1513",
-   "role": "helper"
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "chickens"
+   ]
   },
   {
    "account": "nockitoff",
@@ -437,21 +434,38 @@
   },
   {
    "account": "wellhung",
-   "script": "scripts/aio-fighter.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "chicken"
+    "thieving",
+    "knights"
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "BATCH_UNITS": "963"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "helper",
    "resources": [
-    "chickens"
+    "ardougne-knights"
    ]
+  },
+  {
+   "account": "pocketpython",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:pocketpython:druid",
+   "role": "army"
   },
   {
    "account": "chaosinpants",
@@ -474,63 +488,13 @@
    ]
   },
   {
-   "account": "pocketpython",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 -- fishing fishcook",
-    "scripts/aio-fighter.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:pk_army:pocketpython BATCH_UNITS=250 BANK_PACK=1 -- trooper"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:pocketpython",
-   "role": "army"
-  },
-  {
-   "account": "tacklebox",
+   "account": "meatntwoveg",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "chicken"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "ballbag",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "jewellery-trip"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "TARGET": "2000",
-    "CAP": "60300",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper"
-  },
-  {
-   "account": "meatntwoveg",
-   "script": "scripts/ranged-train.ts",
-   "args": [],
-   "env": {
-    "TRAIN_SKILL": "Ranged",
+    "TRAIN_SKILL": "Strength",
     "TARGET_LEVEL": "90",
     "DEMAND_ID": "goal:pk_army:meatntwoveg",
     "BATCH_UNITS": "250"
@@ -538,7 +502,10 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:pk_army:meatntwoveg",
-   "role": "auto"
+   "role": "auto",
+   "resources": [
+    "chickens"
+   ]
   }
  ],
  "army": [
