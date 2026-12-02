@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796228336280-1",
  "account": "ballspinner",
  "partner": "trousersnake",
@@ -10,8 +10,22 @@
  "item": "Coins",
  "requested": 60,
  "claim": "1d3fbc07-1ed7-461b-acca-a8cded12b1d8",
- "count": 0,
- "ok": false,
- "at": 1796228422566,
- "detail": "trade claimed"
+ "count": 60,
+ "ok": true,
+ "at": 1796228570044,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 60,
+  "after": 0
+ },
+ "bank": {
+  "count": 51,
+  "at": 1796228491681
+ },
+ "logout": {
+  "attemptId": "1796228422575-0000005232-0000000001",
+  "at": 1796228570034,
+  "sha256": "187fffbcf329c7fd19f4158e57fb4390be955d8b108d1318121b3dadab605d59"
+ },
+ "screen": true
 }
