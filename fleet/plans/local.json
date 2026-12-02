@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796200634114,
+ "at": 1796200660889,
  "jobs": [
   {
    "account": "Balls",
@@ -98,43 +98,20 @@
     "jewellery-trip"
    ],
    "env": {
-    "RECIPE": "unstrung_ruby_amulet",
+    "RECIPE": "ruby_ring",
     "TARGET": "1",
     "BATCH": "13",
     "CAP": "1500",
     "RETURN_TICKS": "100",
     "RESERVE": "0",
-    "DEMAND_ID": "goal:supply_chain:1679",
+    "DEMAND_ID": "campaign:castmyload:item:1641",
     "BATCH_UNITS": "1",
     "STALL_TICKS": "280"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:1679",
+   "goal": "campaign:castmyload:item:1641",
    "role": "auto"
-  },
-  {
-   "account": "oreelse",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "jewellery-trip"
-   ],
-   "env": {
-    "RECIPE": "unstrung_ruby_amulet",
-    "TARGET": "1",
-    "BATCH": "13",
-    "CAP": "1500",
-    "RETURN_TICKS": "100",
-    "RESERVE": "0",
-    "DEMAND_ID": "goal:supply_chain:1679",
-    "BATCH_UNITS": "1",
-    "STALL_TICKS": "280"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1679",
-   "role": "army"
   },
   {
    "account": "quickhandjob",
@@ -179,6 +156,42 @@
    "resources": [
     "hill-giants"
    ]
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fletching",
+    "worker"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000",
+    "STALL_TICKS": "224"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
+   "account": "bonetopick",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "thieving",
+    "knights"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "965"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto",
+   "resources": [
+    "ardougne-knights"
+   ]
   }
  ],
  "army": [
@@ -207,6 +220,7 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
+  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",

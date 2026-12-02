@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796200558902-1",
  "account": "hocuspokeus",
  "partner": "shaftmaker",
@@ -10,8 +10,22 @@
  "item": "Rune arrowtips",
  "requested": 111,
  "claim": "8477a197-4848-4f8c-a027-cd207809cb5f",
- "count": 0,
- "ok": false,
- "at": 1796200570793,
- "detail": "trade claimed"
+ "count": 111,
+ "ok": true,
+ "at": 1796200655988,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 111,
+  "after": 0
+ },
+ "bank": {
+  "count": 111,
+  "at": 1796200638454
+ },
+ "logout": {
+  "attemptId": "1796200570804-0000002112-0000000001",
+  "at": 1796200655977,
+  "sha256": "195b9e9e8a174410ce153b5778999c6dcaf08c7947d39d0ed8e483f923ae2712"
+ },
+ "screen": true
 }
