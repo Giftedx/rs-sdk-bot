@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796186780377-1",
+ "account": "mmtha0205",
+ "partner": "bigchopper",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "7171f5cd-0d02-4562-b7af-ddc316de217c",
+ "count": 10,
+ "ok": true,
+ "at": 1796186901783,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Magic shortbow",
+   "requested": 1,
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796186900663
+   }
+  }
+ ],
+ "inventory": {
+  "before": 2,
+  "after": 12
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796186899802
+ },
+ "logout": {
+  "attemptId": "1796186889791-0000019388-0000000001",
+  "at": 1796186901757,
+  "sha256": "f8cd51dcb3b29222604055dd743fdd71b5b872439921b0a39ad2f154abdd1f70"
+ },
+ "screen": true
+}

@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796186848699,
+ "at": 1796186907585,
  "jobs": [
   {
    "account": "Balls",
@@ -136,7 +136,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "34"
+    "BATCH_UNITS": "37"
    },
    "enabled": true,
    "repeat": false,
@@ -159,7 +159,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "34"
+    "BATCH_UNITS": "37"
    },
    "enabled": true,
    "repeat": false,
@@ -178,7 +178,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "111",
+    "BATCH_UNITS": "127",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -216,7 +216,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=34 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=37 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -227,26 +227,23 @@
    "role": "helper"
   },
   {
-   "account": "bigpackage",
-   "script": "scripts/aio-fighter.ts",
+   "account": "dipstick",
+   "script": "scripts/chain.ts",
    "args": [
-    "druid"
+    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=70 TARGET_COUNT=65 CAP=1000 STALL_TICKS=200 -- herblore potions",
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=13 PRODUCT_TARGET=13 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=13 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:267 BATCH_UNITS=13 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:dwarf_weed"
    ],
    "env": {
-    "DEMAND_ID": "goal:supply_chain:231",
-    "BATCH_UNITS": "95",
-    "BANK_PACK": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:231",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
+   "goal": "goal:supply_chain:267",
+   "role": "army"
   },
   {
-   "account": "dipstick",
+   "account": "bigpackage",
    "script": "scripts/aio-fighter.ts",
    "args": [
     "druid"
@@ -284,6 +281,25 @@
    ]
   },
   {
+   "account": "oreelse",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "95",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
    "account": "chaosinpants",
    "script": "scripts/aio-quester.ts",
    "args": [
@@ -301,14 +317,13 @@
   },
   {
    "account": "wandwaver",
-   "script": "scripts/aio-quester.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "sweep",
-    "fluffs"
+    "scripts/aio-skiller.ts CAP=3560 TARGET_COUNT=356 -- thieving knights",
+    "scripts/aio-quester.ts DEMAND_ID=goal:quest_board:fluffs BATCH_UNITS=1 -- sweep fluffs"
    ],
    "env": {
-    "DEMAND_ID": "goal:quest_board:fluffs",
-    "BATCH_UNITS": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -583,24 +598,6 @@
    "role": "auto"
   },
   {
-   "account": "wellhung",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "helper"
-  },
-  {
    "account": "Mightyrod",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -645,24 +642,19 @@
    "role": "army"
   },
   {
-   "account": "nockitoff",
-   "script": "scripts/aio-skiller.ts",
+   "account": "moneyshot",
+   "script": "scripts/chain.ts",
    "args": [
-    "prayer",
-    "bury"
+    "scripts/aio-skiller.ts CAP=2560 TARGET_COUNT=256 -- thieving knights",
+    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:moneyshot:zanaris BATCH_UNITS=1 -- sweep zanaris"
    ],
    "env": {
-    "BONE_ID": "536",
-    "TRAIN_SKILL": "Prayer",
-    "TARGET_LEVEL": "70",
-    "DEMAND_ID": "goal:pk_army:nockitoff",
-    "BATCH_UNITS": "42",
-    "STALL_TICKS": "150"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:nockitoff",
-   "role": "auto"
+   "goal": "goal:pvp_unlock:moneyshot:zanaris",
+   "role": "army"
   },
   {
    "account": "tacklebox",
@@ -699,8 +691,6 @@
   "knightrider",
   "mmtha0205",
   "mmthv2350",
-  "moneyshot",
-  "oreelse",
   "pickpockdick",
   "quickhandjob",
   "sporrandip"
