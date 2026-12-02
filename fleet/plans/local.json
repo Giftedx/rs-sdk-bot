@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796213422993,
+ "at": 1796213594225,
  "jobs": [
   {
    "account": "Balls",
@@ -113,46 +113,6 @@
    ]
   },
   {
-   "account": "fishandchips",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:fishandchips",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:fishandchips",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:meatntwoveg",
-    "BATCH_UNITS": "250"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:meatntwoveg",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
    "account": "shaftmaker",
    "script": "scripts/aio-quester.ts",
    "args": [
@@ -183,6 +143,38 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
+  },
+  {
+   "account": "bonetopick",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
+   "account": "chaosinpants",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
   },
   {
    "account": "mmsmk1232",
@@ -236,25 +228,7 @@
    "role": "auto"
   },
   {
-   "account": "rearentry",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "chaosinpants",
+   "account": "yewgotwood",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
@@ -270,10 +244,11 @@
    "role": "auto"
   },
   {
-   "account": "yewgotwood",
-   "script": "scripts/aio-fighter.ts",
+   "account": "rearentry",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "chicken"
+    "foraging",
+    "feathers"
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
@@ -282,9 +257,43 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
+   "role": "helper"
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
+   "account": "fishandchips",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "cage",
+    "cage"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "1798"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
    "role": "auto",
    "resources": [
-    "chickens"
+    "catherby-lobsters"
    ]
   }
  ],
