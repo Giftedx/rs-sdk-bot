@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252998444-2",
  "account": "moneyshot",
  "partner": "pocketpython",
@@ -12,6 +12,12 @@
  "claim": "6d68f906-a43c-4333-9477-aacb204a7feb",
  "count": 0,
  "ok": false,
- "at": 1796253102135,
- "detail": "trade claimed"
+ "at": 1796253133808,
+ "detail": "Error: route to 3183, 3440: timeout route-service timeout (25086 ms)",
+ "logout": {
+  "attemptId": "1796253102150-0000011172-0000000001",
+  "at": 1796253133789,
+  "sha256": "e8e84ea6323dc099ffdd8d4800d151f56cf86d9aeed01fe37e9073d3b559dc2a"
+ },
+ "screen": false
 }

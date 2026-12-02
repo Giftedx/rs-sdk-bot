@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796253048420-1",
  "account": "spitroaster",
  "partner": "ballbag",
@@ -10,8 +10,22 @@
  "item": "Steel pickaxe",
  "requested": 1,
  "claim": "55eb0582-399d-4aa7-8041-0324f927c68a",
- "count": 0,
- "ok": false,
- "at": 1796253116448,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796253129821,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796253129047
+ },
+ "logout": {
+  "attemptId": "1796253116457-0000011676-0000000001",
+  "at": 1796253129806,
+  "sha256": "e9476edee6a7f218089a2127b6c0f3ebe48ca86eb50c93836f6ae1d399a51012"
+ },
+ "screen": true
 }

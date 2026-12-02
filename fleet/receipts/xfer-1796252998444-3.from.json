@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252998444-3",
  "account": "hocuspokeus",
  "partner": "quickhandjob",
@@ -12,18 +12,36 @@
  "claim": "630f2315-8db5-42c7-8206-8c2f57ededc0",
  "count": 0,
  "ok": false,
- "at": 1796253076186,
- "detail": "trade claimed",
+ "at": 1796253169426,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
  "lines": [
   {
    "item": "Mind rune",
    "requested": 13,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 13,
+    "at": 1796253086673
+   }
   },
   {
    "item": "Logs",
    "requested": 6,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 6,
+    "at": 1796253088247
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 931,
+  "at": 1796253085458
+ },
+ "logout": {
+  "attemptId": "1796253076195-0000019916-0000000001",
+  "at": 1796253169408,
+  "sha256": "c84db509b71e96bee5d4a1af283be69bfa20cce827efa7b6208c2895248ecc50"
+ },
+ "screen": false
 }
