@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796249846325-1",
  "account": "spitroaster",
  "partner": "dropmyload",
@@ -12,13 +12,31 @@
  "claim": "ae6283b2-659a-44ab-9958-7b789bbf7833",
  "count": 0,
  "ok": false,
- "at": 1796249924001,
- "detail": "trade claimed",
+ "at": 1796250008345,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
  "lines": [
   {
    "item": "Feather",
    "requested": 375,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 1060,
+    "after": 1060
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 375,
+  "after": 375
+ },
+ "bank": {
+  "count": 375,
+  "at": 1796249930401
+ },
+ "logout": {
+  "attemptId": "1796249924016-0000013492-0000000001",
+  "at": 1796250008333,
+  "sha256": "5ae2daaf0a5e98b549dbebe87eab81ad553519f3688bed84edeb81ed2a2fe8cb"
+ },
+ "screen": true
 }

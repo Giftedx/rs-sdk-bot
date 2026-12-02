@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796249902405-1",
  "account": "rearentry",
  "partner": "meatntwoveg",
@@ -12,6 +12,16 @@
  "claim": "2f8042be-1689-41a0-9106-d1b39ebe6e10",
  "count": 0,
  "ok": false,
- "at": 1796249947507,
- "detail": "trade claimed"
+ "at": 1796250039966,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 1,
+  "at": 1796249957992
+ },
+ "logout": {
+  "attemptId": "1796249947532-0000010936-0000000001",
+  "at": 1796250039951,
+  "sha256": "51617390487882c593e1fc1ed4c434f991f58c420de8e43c6f7fc5198e50856c"
+ },
+ "screen": false
 }

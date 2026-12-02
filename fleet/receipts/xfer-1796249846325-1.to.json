@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796249846325-1",
  "account": "dropmyload",
  "partner": "spitroaster",
@@ -12,13 +12,27 @@
  "claim": "e4bf074f-2829-4e0e-b96f-3503e9980899",
  "count": 0,
  "ok": false,
- "at": 1796249942798,
- "detail": "trade claimed",
+ "at": 1796250007957,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
  "lines": [
   {
    "item": "Feather",
    "requested": 375,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796249942808-0000015280-0000000001",
+  "at": 1796250007946,
+  "sha256": "93b533b4fd27236420682ff9970de7ca54f658249af7984fee871254575ea99e"
+ },
+ "screen": true
 }

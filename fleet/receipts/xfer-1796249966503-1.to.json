@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796249966503-1",
+ "account": "bowbeforeme",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "fb09a6e6-5fda-4bc6-8bcc-1f8e91781e5b",
+ "count": 0,
+ "ok": false,
+ "at": 1796250039731,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Rune essence",
+   "requested": 249,
+   "count": 0
+  }
+ ]
+}

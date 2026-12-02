@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796249966503-1",
+ "account": "hocuspokeus",
+ "partner": "bowbeforeme",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "8ad467c2-5169-4c95-bb71-d3758fb69c8e",
+ "count": 1,
+ "ok": true,
+ "at": 1796250047145,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Rune essence",
+   "requested": 249,
+   "count": 249,
+   "inventory": {
+    "before": 249,
+    "after": 0
+   },
+   "bank": {
+    "count": 249,
+    "at": 1796250033982
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796250032792
+ },
+ "logout": {
+  "attemptId": "1796250025258-0000021764-0000000001",
+  "at": 1796250047134,
+  "sha256": "0d171b1c47fb8ce7c282dc5502edceced40684cf6b7ad21bf8b1311952c7f403"
+ },
+ "screen": true
+}
