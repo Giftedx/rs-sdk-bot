@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796189238122-1",
  "account": "nockitoff",
  "partner": "masterbaiter",
@@ -12,6 +12,16 @@
  "claim": "9db29a8f-7e97-4ca8-96d8-e86a8c6757df",
  "count": 0,
  "ok": false,
- "at": 1796189909637,
- "detail": "trade claimed"
+ "at": 1796189992874,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796189991381
+ },
+ "logout": {
+  "attemptId": "1796189909647-0000003016-0000000001",
+  "at": 1796189992845,
+  "sha256": "1a5d59eaeae35be6a07102030924a2a4cfc4a5502400735484e02ab45f9653ce"
+ },
+ "screen": false
 }

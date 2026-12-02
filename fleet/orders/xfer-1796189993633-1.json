@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796189993633-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "Mightyrod",
+  "to": "masterbaiter",
+  "item": "Rune platelegs",
+  "count": 1,
+  "itemId": 1079,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 19,
+      "itemId": 563
+    },
+    {
+      "item": "Air rune",
+      "count": 952,
+      "itemId": 556
+    }
+  ],
+  "start": 1796189993633,
+  "end": 1796190893633,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
