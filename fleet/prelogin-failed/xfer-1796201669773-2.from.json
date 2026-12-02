@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796201669773-2",
+ "role": "from",
+ "account": "knightstick",
+ "partner": "mmsmk1232",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796201824905,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
