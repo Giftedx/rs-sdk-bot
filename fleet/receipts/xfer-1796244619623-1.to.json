@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796244619623-1",
+ "account": "dropmyload",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "830ef815-4f0a-4a9c-9cf3-c05a5fce1953",
+ "count": 10,
+ "ok": true,
+ "at": 1796245076162,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796245075420
+ },
+ "logout": {
+  "attemptId": "1796245032835-0000012848-0000000001",
+  "at": 1796245076153,
+  "sha256": "2f4684845bb978a2922ab57e6284fd4b6206f47627d3c225d6ba330c2e58c3c6"
+ },
+ "screen": true
+}
