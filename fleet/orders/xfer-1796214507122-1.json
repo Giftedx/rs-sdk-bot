@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796214507122-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "tossthecaber",
+  "item": "Arrow shaft",
+  "count": 375,
+  "itemId": 52,
+  "start": 1796214507122,
+  "end": 1796215407122,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
