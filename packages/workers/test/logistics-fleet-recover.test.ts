@@ -1176,6 +1176,7 @@ test('runChargeGlory withdraws uncharged/partial glories, dips at fountain, clea
 
 test('antipoison family doses, pack/bank ordering and nearest bank', () => {
     expect([ITEMS.antipoison.map(dosesOf)]).toEqual([[4, 3, 2, 1, 4, 3, 2, 1]]);
+    expect(dosesOf(999999)).toBe(0);
     expect(chooseAntipoison([{ id: 175, count: 1 }], [{ id: 179, count: 1 }])).toEqual({ where: 'pack', id: 175 });
     expect(chooseAntipoison([{ id: 175, count: 1 }, { id: 177, count: 1 }, { id: 2446, count: 1 }], [])).toEqual({ where: 'pack', id: 177 });
     expect(chooseAntipoison([], [{ id: 2446, count: 2 }, { id: 177, count: 1 }])).toEqual({ where: 'bank', id: 177 });
@@ -1200,9 +1201,11 @@ test('ALTAR is read from argument else env and nearest safe altar wins', () => {
     expect(PRAYER_ALTARS.filter(inWilderness).map(a => a.label)).toEqual(['Wilderness chaos temple']);
     expect(parseAltar('3239,3608')?.label).toBe('Wilderness chaos temple');
     expect(parseAltar('3253,3486')?.label).toBe('Varrock east church');
+    expect(parseAltar('2853,3348')?.label).toBe('Entrana church');
+    expect(SAFE_ALTARS.some(a => a.x === 2853 && a.z === 3348)).toBe(false);
     expect(parseAltar(undefined)).toBeUndefined();
     expect(() => parseAltar('1,2')).toThrow('not in PRAYER_ALTARS');
-    expect(new Set(PRAYER_ALTARS.map(a => a.id))).toEqual(new Set([61, 409, 410, 411]));
+    expect(new Set(PRAYER_ALTARS.map(a => a.id))).toEqual(new Set([61, 409, 410, 411, 2640, 3521, 4859]));
 });
 
 function mockLabelsForOffHub(areaIdByTile: (x: number, z: number) => number): Labels {

@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { renameRetry } from '../../core/src/status';
+import { maskSecrets } from '../../core/src/url-mask';
 
 export type InfraFaultKind = 'remote_git_claim' | 'proxy' | 'server_drain';
 
@@ -108,8 +109,7 @@ function emptyBucket(): InfraBreakerBucket {
 
 function sanitizeErrorText(errorOrMessage: unknown): string {
     const raw = errorOrMessage instanceof Error ? errorOrMessage.message : String(errorOrMessage ?? '');
-    return raw.replace(/PASSWORD=[^\s"']+/gi, 'PASSWORD=[redacted]')
-        .replace(/https?:\/\/[^@\s]+@/gi, 'https://[redacted]@')
+    return maskSecrets(raw)
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 240);

@@ -368,6 +368,114 @@ function stopChecker(account: string): () => boolean {
     return () => isStopFilePresent(account);
 }
 
+type SingleLoadoutOutcome =
+    | { kind: 'ok'; detail: string; unitsCompleted: number }
+    | { kind: 'invalid_config'; detail: string }
+    | { kind: 'missing_supply'; detail: string; missing: { itemId: number; itemName?: string; required: number; available: number } }
+    | { kind: 'error'; detail: string };
+
+async function runSingleItemLoadout(
+    s: Session,
+    opts: { itemId: number | string; quantity?: number | string; equip?: boolean; itemName?: string },
+): Promise<SingleLoadoutOutcome> {
+    const itemId = Number(opts.itemId);
+    const quantity = Math.max(1, Number(opts.quantity ?? 1));
+    const equip = Boolean(opts.equip);
+    if (!Number.isSafeInteger(itemId) || itemId < 0 || !Number.isSafeInteger(quantity) || quantity < 1) {
+        return { kind: 'invalid_config', detail: `invalid loadout ITEM_ID=${opts.itemId} QUANTITY=${opts.quantity}` };
+    }
+    const { waitUntil } = await import('../../../core/src/ticks');
+    await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
+    const heldCount = () => s.sdk.getInventory().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
+    const wornCount = () => s.sdk.getEquipment().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
+    let haveTotal = heldCount() + (equip ? wornCount() : 0);
+    if (haveTotal < quantity) {
+        const pos = s.sdk.getState()?.player;
+        if (!pos) return { kind: 'error', detail: 'loadout player state unavailable' };
+        const { knownBanks } = await import('../../../core/src/trip');
+        const nearestBank = [...knownBanks()]
+            .filter(b => b.level === pos.level)
+            .sort((a, b) => Math.max(Math.abs(a.x - pos.worldX), Math.abs(a.z - pos.worldZ)) - Math.max(Math.abs(b.x - pos.worldX), Math.abs(b.z - pos.worldZ)))[0]
+            ?? HUB_BANKS.varrockWest;
+        const dist = Math.max(Math.abs(pos.worldX - nearestBank.x), Math.abs(pos.worldZ - nearestBank.z));
+        if (dist > 4) {
+            const { accountOf, getWorld } = await import('../../../core/src/bot');
+            const { goTo } = await import('../../../core/src/walk');
+            const world = await getWorld();
+            const walked = await goTo(s, world, nearestBank, accountOf(s), { legTimeoutTicks: 120 });
+            if (!walked.ok) return { kind: 'error', detail: `loadout bank walk failed: ${walked.reason}` };
+        }
+        const gen = s.bankObservation?.()?.generation ?? 0;
+        if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, { timeoutTicks: 15 })) {
+            return { kind: 'error', detail: 'loadout bank open failed' };
+        }
+        const need = quantity - haveTotal;
+        const { clientStackable, loadoutSpaceRefusal } = await import('./loadout-space');
+        const spaceRefusal = loadoutSpaceRefusal(itemId, need, s.sdk.getInventory(), clientStackable(s.client, itemId));
+        if (spaceRefusal) {
+            await s.bot.closeBank();
+            return { kind: 'error', detail: spaceRefusal };
+        }
+        const bankItem = s.sdk.getState()?.bank?.items.find(i => i.id === itemId);
+        if (!bankItem || bankItem.count < need) {
+            await s.bot.closeBank();
+            const available = bankItem?.count ?? 0;
+            return {
+                kind: 'missing_supply',
+                detail: `loadout bank missing itemId=${itemId} need=${need} have=${available}`,
+                missing: { itemId, ...(opts.itemName ? { itemName: opts.itemName } : {}), required: need, available },
+            };
+        }
+        const beforeInv = heldCount();
+        const w = await s.bot.withdrawItem(bankItem, need, { asNote: false });
+        if (!w.success || !await waitUntil(s, () => heldCount() >= beforeInv + need, { timeoutTicks: 10 })) {
+            await s.bot.closeBank();
+            return { kind: 'error', detail: `loadout withdraw failed itemId=${itemId} need=${need}` };
+        }
+        await s.sdk.sendCloseModal();
+        await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
+    }
+    if (equip && wornCount() < 1) {
+        const invItem = s.sdk.getInventory().find(i => i.id === itemId);
+        if (!invItem) return { kind: 'error', detail: `loadout equip missing inv itemId=${itemId}` };
+        const eq = await s.bot.equipItem(invItem);
+        if (!eq.success || !await waitUntil(s, () => wornCount() >= 1, { timeoutTicks: 8 })) {
+            return { kind: 'error', detail: `loadout equip failed itemId=${itemId}` };
+        }
+    }
+    haveTotal = heldCount() + (equip ? wornCount() : 0);
+    if (haveTotal < quantity || (equip && wornCount() < 1)) {
+        return { kind: 'error', detail: `loadout itemId=${itemId} qty=${haveTotal}/${quantity} equip=${equip ? 1 : 0}` };
+    }
+    return {
+        kind: 'ok',
+        detail: `loadout itemId=${itemId} qty=${haveTotal}/${quantity} equip=${equip ? 1 : 0}`,
+        unitsCompleted: haveTotal,
+    };
+}
+
+async function runKitLoadout(s: Session, kitPath: string, stop: () => boolean) {
+    const { runOwnedLoadoutCured, validateOwnedKit } = await import('./stage');
+    const kit = validateOwnedKit(readJsonArg(kitPath));
+    return runOwnedLoadoutCured(s, kit, stop);
+}
+
+async function prepareWalkStage(
+    s: Session,
+    env: Readonly<Record<string, string | undefined>>,
+): Promise<{ ok: true } | { ok: false; detail: string }> {
+    const { parseStageKeep, parseStageKit, stagePvpKitAndRestorePrayer, withdrawStageKit } = await import('./stage-kit');
+    const stageKit = parseStageKit(env.STAGE_KIT);
+    const stageKeep = parseStageKeep(env.STAGE_KEEP);
+    if (env.STAGE_RESTORE_PRAYER === '1') {
+        const staged = await stagePvpKitAndRestorePrayer(s, stageKit, stageKeep);
+        if (!staged.ok) return { ok: false, detail: staged.detail };
+    } else {
+        await withdrawStageKit(s, stageKit, stageKeep);
+    }
+    return { ok: true };
+}
+
 export async function runLogisticsRole(
     account: string,
     roleInput: string,
@@ -554,74 +662,21 @@ export async function runLogisticsRole(
             case 'loadout': {
                 const kitPath = args[0] ?? mergedEnv.LOADOUT_FILE;
                 if (kitPath) {
-                    const { runOwnedLoadoutCured, validateOwnedKit } = await import('./stage');
-                    const kit = validateOwnedKit(readJsonArg(kitPath));
-                    const r = await runOwnedLoadoutCured(s, kit, isStopped(account));
+                    const r = await runKitLoadout(s, kitPath, isStopped(account));
                     console.log('LOADOUT ' + JSON.stringify(r));
                     ok = r.ok;
                     detail = `loadout ${r.ok ? 'exact' : r.failure} moves=${r.moves} ticks=${r.ticks}${r.cure ? ` cure: ${r.cure.detail}` : ''}`;
                     break;
                 }
                 if (!mergedEnv.ITEM_ID) throw Error('usage: aio-logistics <account> loadout <kit.json>');
-                const itemId = Number(mergedEnv.ITEM_ID);
-                const quantity = Math.max(1, Number(mergedEnv.QUANTITY ?? 1));
-                const equip = mergedEnv.EQUIP === '1';
-                if (!Number.isSafeInteger(itemId) || itemId < 0 || !Number.isSafeInteger(quantity) || quantity < 1) {
-                    throw Error(`invalid loadout ITEM_ID=${mergedEnv.ITEM_ID} QUANTITY=${mergedEnv.QUANTITY}`);
-                }
-                await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
-                const heldCount = () => s.sdk.getInventory().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
-                const wornCount = () => s.sdk.getEquipment().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
-                let haveTotal = heldCount() + (equip ? wornCount() : 0);
-                if (haveTotal < quantity) {
-                    const pos = s.sdk.getState()?.player;
-                    if (!pos) throw Error('loadout player state unavailable');
-                    const nearestBank = [...knownBanks()]
-                        .filter(b => b.level === pos.level)
-                        .sort((a, b) => Math.max(Math.abs(a.x - pos.worldX), Math.abs(a.z - pos.worldZ)) - Math.max(Math.abs(b.x - pos.worldX), Math.abs(b.z - pos.worldZ)))[0]
-                        ?? HUB_BANKS.varrockWest;
-                    const dist = Math.max(Math.abs(pos.worldX - nearestBank.x), Math.abs(pos.worldZ - nearestBank.z));
-                    if (dist > 4) {
-                        const world = await getWorld();
-                        const walked = await goTo(s, world, nearestBank, accountOf(s), { legTimeoutTicks: 120 });
-                        if (!walked.ok) throw Error(`loadout bank walk failed: ${walked.reason}`);
-                    }
-                    const gen = s.bankObservation?.()?.generation ?? 0;
-                    if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen, { timeoutTicks: 15 })) {
-                        throw Error('loadout bank open failed');
-                    }
-                    const need = quantity - haveTotal;
-                    const { clientStackable, loadoutSpaceRefusal } = await import('./loadout-space');
-                    const spaceRefusal = loadoutSpaceRefusal(itemId, need, s.sdk.getInventory(), clientStackable(s.client, itemId));
-                    if (spaceRefusal) {
-                        await s.bot.closeBank();
-                        throw Error(spaceRefusal);
-                    }
-                    const bankItem = s.sdk.getState()?.bank?.items.find(i => i.id === itemId);
-                    if (!bankItem || bankItem.count < need) {
-                        await s.bot.closeBank();
-                        throw Error(`loadout bank missing itemId=${itemId} need=${need} have=${bankItem?.count ?? 0}`);
-                    }
-                    const beforeInv = heldCount();
-                    const w = await s.bot.withdrawItem(bankItem, need, { asNote: false });
-                    if (!w.success || !await waitUntil(s, () => heldCount() >= beforeInv + need, { timeoutTicks: 10 })) {
-                        await s.bot.closeBank();
-                        throw Error(`loadout withdraw failed itemId=${itemId} need=${need}`);
-                    }
-                    await s.sdk.sendCloseModal();
-                    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
-                }
-                if (equip && wornCount() < 1) {
-                    const invItem = s.sdk.getInventory().find(i => i.id === itemId);
-                    if (!invItem) throw Error(`loadout equip missing inv itemId=${itemId}`);
-                    const eq = await s.bot.equipItem(invItem);
-                    if (!eq.success || !await waitUntil(s, () => wornCount() >= 1, { timeoutTicks: 8 })) {
-                        throw Error(`loadout equip failed itemId=${itemId}`);
-                    }
-                }
-                haveTotal = heldCount() + (equip ? wornCount() : 0);
-                ok = haveTotal >= quantity && (!equip || wornCount() >= 1);
-                detail = `loadout itemId=${itemId} qty=${haveTotal}/${quantity} equip=${equip ? 1 : 0}`;
+                const res = await runSingleItemLoadout(s, {
+                    itemId: mergedEnv.ITEM_ID,
+                    quantity: mergedEnv.QUANTITY,
+                    equip: mergedEnv.EQUIP === '1',
+                });
+                if (res.kind !== 'ok') throw Error(res.detail);
+                ok = true;
+                detail = res.detail;
                 break;
             }
             case 'bank-sort': {
@@ -638,18 +693,11 @@ export async function runLogisticsRole(
             case 'walk-to': {
                 const { runWalkTo } = await import('./walk');
                 // A stage walk takes its pack kit from the nearest bank before it walks.
-                const { parseStageKeep, parseStageKit, stagePvpKitAndRestorePrayer, withdrawStageKit } = await import('./stage-kit');
-                const stageKit = parseStageKit(mergedEnv.STAGE_KIT);
-                const stageKeep = parseStageKeep(mergedEnv.STAGE_KEEP);
-                if (mergedEnv.STAGE_RESTORE_PRAYER === '1') {
-                    const staged = await stagePvpKitAndRestorePrayer(s, stageKit, stageKeep);
-                    if (!staged.ok) {
-                        ok = false;
-                        detail = staged.detail;
-                        break;
-                    }
-                } else {
-                    await withdrawStageKit(s, stageKit, stageKeep);
+                const staged = await prepareWalkStage(s, mergedEnv);
+                if (!staged.ok) {
+                    ok = false;
+                    detail = staged.detail;
+                    break;
                 }
                 const r = await runWalkTo(s, args);
                 ok = r.ok;
@@ -889,11 +937,17 @@ export async function runLogisticsWorkerSession(sessionCore: SessionCore, cfg: L
                     ok = r.ok;
                     summary = r.detail;
                 } else {
-                    const { runWalkTo } = await import('./walk');
-                    const walkArgs = target ? [String(target.x), String(target.z), String(target.level), ...args] : args;
-                    const r = await runWalkTo(s, walkArgs);
-                    ok = r.ok;
-                    summary = r.summary;
+                    const staged = await prepareWalkStage(s, env);
+                    if (!staged.ok) {
+                        ok = false;
+                        summary = staged.detail;
+                    } else {
+                        const { runWalkTo } = await import('./walk');
+                        const walkArgs = target ? [String(target.x), String(target.z), String(target.level), ...args] : args;
+                        const r = await runWalkTo(s, walkArgs);
+                        ok = r.ok;
+                        summary = r.summary;
+                    }
                 }
                 const ticksElapsed = Math.max(0, s.tick() - startTick);
                 if (ok) return { kind: 'target_met', activityId, account: sessionCore.name, ticksElapsed, unitsCompleted: 1, summary };
@@ -990,21 +1044,39 @@ export async function runLogisticsWorkerSession(sessionCore: SessionCore, cfg: L
                         detail: 'multi-account supply-chain must run via runLogisticsRole / scripts/aio-logistics.ts',
                     };
                 }
-                const kitPath = cfg.setupFile ?? args[0];
-                if (!kitPath) {
+                const kitPath = cfg.setupFile ?? args[0] ?? env.LOADOUT_FILE;
+                if (kitPath) {
+                    const r = await runKitLoadout(s, kitPath, isStopped);
+                    const ticksElapsed = Math.max(0, s.tick() - startTick);
+                    if (r.ok) return { kind: 'target_met', activityId, account: sessionCore.name, ticksElapsed, unitsCompleted: r.moves };
+                    // A poisoned account with no antipoison anywhere needs one bought, not another try (as cure-poison above).
+                    if (r.cure && !r.cure.ok && /no antipoison/i.test(r.cure.detail)) {
+                        return settleFailure(() => ({ kind: 'missing_supply', activityId, account: sessionCore.name, ticksElapsed, missing: [{ itemId: 175, itemName: 'Antipoison', required: 1, available: 0 }] }), r.cure.detail);
+                    }
+                    const reason = r.cure ? `${r.failure}; cure: ${r.cure.detail}` : r.failure;
+                    return settleFailure(() => ({ kind: 'session_unsettled', activityId, account: sessionCore.name, ticksElapsed, reason }), reason);
+                }
+                const rawItemId = cfg.itemId ?? env.ITEM_ID;
+                if (rawItemId === undefined || rawItemId === '') {
                     return { kind: 'worker_defect', activityId, account: sessionCore.name, ticksElapsed: 0, faultSignature: 'missing_loadout_setup_file' };
                 }
-                const { runOwnedLoadoutCured, validateOwnedKit } = await import('./stage');
-                const kit = validateOwnedKit(readJsonArg(kitPath));
-                const r = await runOwnedLoadoutCured(s, kit, isStopped);
+                const res = await runSingleItemLoadout(s, {
+                    itemId: rawItemId,
+                    quantity: cfg.count ?? env.QUANTITY,
+                    equip: env.EQUIP === '1',
+                    itemName: cfg.itemName,
+                });
                 const ticksElapsed = Math.max(0, s.tick() - startTick);
-                if (r.ok) return { kind: 'target_met', activityId, account: sessionCore.name, ticksElapsed, unitsCompleted: r.moves };
-                // A poisoned account with no antipoison anywhere needs one bought, not another try (as cure-poison above).
-                if (r.cure && !r.cure.ok && /no antipoison/i.test(r.cure.detail)) {
-                    return settleFailure(() => ({ kind: 'missing_supply', activityId, account: sessionCore.name, ticksElapsed, missing: [{ itemId: 175, itemName: 'Antipoison', required: 1, available: 0 }] }), r.cure.detail);
+                if (res.kind === 'ok') {
+                    return { kind: 'target_met', activityId, account: sessionCore.name, ticksElapsed, unitsCompleted: res.unitsCompleted, summary: res.detail };
                 }
-                const reason = r.cure ? `${r.failure}; cure: ${r.cure.detail}` : r.failure;
-                return settleFailure(() => ({ kind: 'session_unsettled', activityId, account: sessionCore.name, ticksElapsed, reason }), reason);
+                if (res.kind === 'invalid_config') {
+                    return { kind: 'worker_defect', activityId, account: sessionCore.name, ticksElapsed, faultSignature: 'invalid_loadout_item', detail: res.detail };
+                }
+                if (res.kind === 'missing_supply') {
+                    return settleFailure(() => ({ kind: 'missing_supply', activityId, account: sessionCore.name, ticksElapsed, missing: [res.missing] }), res.detail);
+                }
+                return settleFailure(() => ({ kind: 'session_unsettled', activityId, account: sessionCore.name, ticksElapsed, reason: res.detail }), res.detail);
             }
             case 'trade': {
                 return {

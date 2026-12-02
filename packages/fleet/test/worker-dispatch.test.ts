@@ -12,6 +12,8 @@ import {
     dispatchPlannedStep,
     dispatchWorkerStep,
     preflightAccountDispatch,
+    preflightWorkerModuleStep,
+    resolveWorkerModuleConfig,
     runWorkerModuleStep,
     UNIFIED_WORKER_MODULES,
 } from '../src/worker-dispatch';
@@ -322,4 +324,158 @@ test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.pr
     expect(fleetState.activeChains.AgiBot).toBeUndefined();
     expect(fleetState.idleReasons.AgiBot).toContain('worker preflight blocked:');
     expect(fleetState.heldAccounts?.AgiBot).toContain('worker preflight blocked:');
+});
+
+test('F-001 resolveWorkerModuleConfig and preflight handle logistics recover/walk-to, loadout, and inspect', () => {
+    const now = 1_800_000_000_000;
+    const acct: any = {
+        name: 'bigchopper',
+        side: 'local',
+        role: 'auto',
+        protectedClock: false,
+        lifecycle: 'idle',
+        skills: { Hitpoints: { level: 10, xp: 1154 } },
+        quests: {},
+        pos: { x: 3222, z: 3218, level: 0 },
+        inventory: {},
+        equipment: {},
+        bank: { items: { 775: 1 }, observedAt: now, trusted: true },
+    };
+    const world: any = {
+        schemaVersion: 1,
+        at: now,
+        side: 'local',
+        server: 'rs-sdk-demo.fly.dev',
+        accounts: { bigchopper: acct },
+    };
+    const catalog = createActivityCatalog();
+
+    // recover -> location -> walk-to
+    const recoverPlan: AccountPlan = {
+        account: 'bigchopper',
+        demandId: 'd:recover',
+        scorePerHour: 1,
+        steps: [{ stepKind: 'recover', recoveryKind: 'location', targetHub: 'varrock_west', estimatedTicks: 60, reason: 'stranded' }],
+    };
+    const recoverDispatched = dispatchAccountPlan(recoverPlan, { catalog, account: acct, world });
+    expect(recoverDispatched.preflight).toEqual({ ok: true, blockers: [] });
+    const recoverCfg = resolveWorkerModuleConfig(recoverDispatched.route.steps[0]!, recoverDispatched.steps[0]!.step) as any;
+    expect(recoverCfg.operation).toBe('walk');
+    expect(recoverCfg.role).toBe('walk-to');
+    expect(recoverCfg.target).toEqual({ x: 3185, z: 3436, level: 0 });
+    expect(recoverCfg.args[0]).toBe('3185');
+
+    // own_bank gear_upgrade -> loadout
+    const loadoutPlan: AccountPlan = {
+        account: 'bigchopper',
+        demandId: 'd:loadout',
+        scorePerHour: 1,
+        steps: [{
+            stepKind: 'gear_upgrade',
+            itemId: 775,
+            slot: 'hands',
+            netXpPerTickGain: 2,
+            remainingBandTicks: 3000,
+            acquisitionTicks: 20,
+            paybackNetTicks: 200,
+            source: 'own_bank',
+        }],
+    };
+    const loadoutDispatched = dispatchAccountPlan(loadoutPlan, { catalog, account: acct, world });
+    expect(loadoutDispatched.preflight).toEqual({ ok: true, blockers: [] });
+    const loadoutCfg = resolveWorkerModuleConfig(loadoutDispatched.route.steps[0]!, loadoutDispatched.steps[0]!.step) as any;
+    expect(loadoutCfg.operation).toBe('stage');
+    expect(loadoutCfg.role).toBe('loadout');
+    expect(loadoutCfg.args).toEqual([]);
+    expect(loadoutCfg.itemId).toBe(775);
+    expect(loadoutCfg.count).toBe(1);
+
+    // inspect route
+    const inspectRoute: WorkerRouteStep = {
+        account: 'bigchopper',
+        stepKind: 'work',
+        executionMode: 'worker',
+        family: 'logistics',
+        workerId: 'logistics',
+        routeKey: 'inspect',
+        args: ['inspect', '--require-bank'],
+        env: {},
+        config: { role: 'inspect' },
+        warnings: [],
+    };
+    const inspectStep = dispatchWorkerStep(inspectRoute);
+    expect(preflightWorkerModuleStep(acct, inspectRoute, inspectStep.step, world)).toEqual({ ok: true, blockers: [] });
+    const inspectCfg = resolveWorkerModuleConfig(inspectRoute, inspectStep.step) as any;
+    expect(inspectCfg.operation).toBe('inspect');
+    expect(inspectCfg.role).toBe('inspect');
+    expect(inspectCfg.args).toEqual(['--require-bank']);
+});
+
+test('F-002 resolveWorkerModuleConfig strips leading mode/prefix tokens for combat and pvp', () => {
+    const chompyRoute = resolveActivityWorkerRoute({
+        id: 'combat:chompy',
+        family: 'combat',
+        kind: 'gather',
+        config: { aioCategory: 'fighter', aioRoute: 'chompy', target: 'chompy', defaultArgs: ['5', '1', '1200'] },
+    });
+    const chompyFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...chompyRoute };
+    const chompyCfg = resolveWorkerModuleConfig(chompyFull, dispatchWorkerStep(chompyFull).step) as any;
+    expect(chompyCfg.mode).toBe('chompy');
+    expect(chompyCfg.args).toEqual(['5', '1', '1200']);
+
+    const splashRoute = resolveActivityWorkerRoute({
+        id: 'combat:magic-splash',
+        family: 'combat',
+        kind: 'train',
+        skill: 'Magic',
+        config: { aioCategory: 'skiller', skill: 'magic', method: 'splash', defaultArgs: ['33', '600'] },
+    });
+    const splashFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...splashRoute };
+    const splashCfg = resolveWorkerModuleConfig(splashFull, dispatchWorkerStep(splashFull).step) as any;
+    expect(splashCfg.mode).toBe('magic-splash');
+    expect(splashCfg.args).toEqual(['33', '600']);
+
+    const trawlerRoute = resolveActivityWorkerRoute({
+        id: 'combat:trawler-at-site',
+        family: 'combat',
+        kind: 'gather',
+        config: { aioCategory: 'fighter', aioRoute: 'trawler-at-site', target: 'trawler-at-site', defaultArgs: ['trip', '2200'] },
+    });
+    const trawlerFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...trawlerRoute };
+    const trawlerCfg = resolveWorkerModuleConfig(trawlerFull, dispatchWorkerStep(trawlerFull).step) as any;
+    expect(trawlerCfg.mode).toBe('trawler-at-site');
+    expect(trawlerCfg.args).toEqual(['trip', '2200']);
+
+    const huntRoute = resolveActivityWorkerRoute({
+        id: 'pvp:hunt',
+        family: 'pvp',
+        kind: 'pk',
+        config: { aioCategory: 'pvp', aioRoute: 'hunt', mode: 'hunt' },
+    });
+    const huntFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...huntRoute };
+    const huntCfg = resolveWorkerModuleConfig(huntFull, dispatchWorkerStep(huntFull).step) as any;
+    expect(huntCfg.mode).toBe('hunt');
+    expect(huntCfg.args).toEqual([]);
+
+    const standbyRoute = resolveActivityWorkerRoute({
+        id: 'pvp:standby',
+        family: 'pvp',
+        kind: 'pk',
+        config: { aioCategory: 'pvp', aioRoute: 'standby', mode: 'standby', defaultArgs: ['stage'] },
+    });
+    const standbyFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...standbyRoute };
+    const standbyCfg = resolveWorkerModuleConfig(standbyFull, dispatchWorkerStep(standbyFull).step) as any;
+    expect(standbyCfg.mode).toBe('standby');
+    expect(standbyCfg.args).toEqual(['stage']);
+
+    const fightRoute = resolveActivityWorkerRoute({
+        id: 'pvp:fight',
+        family: 'pvp',
+        kind: 'pk',
+        config: { aioCategory: 'pvp', aioRoute: 'fight', mode: 'fight', defaultArgs: ['TargetBot', '500'] },
+    });
+    const fightFull: WorkerRouteStep = { account: 'Tester', stepKind: 'work', executionMode: 'worker', ...fightRoute };
+    const fightCfg = resolveWorkerModuleConfig(fightFull, dispatchWorkerStep(fightFull).step) as any;
+    expect(fightCfg.mode).toBe('fight');
+    expect(fightCfg.args).toEqual(['TargetBot', '500']);
 });
