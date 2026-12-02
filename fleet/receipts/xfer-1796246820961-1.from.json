@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796246820961-1",
+ "account": "fingersmith",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "c386269e-ea26-4ef4-acb1-bf844b9e36c2",
+ "count": 0,
+ "ok": false,
+ "at": 1796247213274,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25065 ms)",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 60,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796247185064-0000018192-0000000001",
+  "at": 1796247213263,
+  "sha256": "bf27337f529ca9671637145e1a7f3db63aabad294edf103659ee88000602e189"
+ },
+ "screen": false
+}
