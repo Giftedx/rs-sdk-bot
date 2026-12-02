@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796228705125-1",
+ "account": "ballspinner",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "0ddf1133-39b6-45bf-9e44-f323480652bc",
+ "count": 60,
+ "ok": true,
+ "at": 1796228770834,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 60,
+  "after": 0
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796228759305
+ },
+ "logout": {
+  "attemptId": "1796228753262-0000009212-0000000001",
+  "at": 1796228770824,
+  "sha256": "2abbbd8c856e4fae295ce4e18ceb19ca844e9c00ffc4f2a1aecb539bb6739e7e"
+ },
+ "screen": true
+}
