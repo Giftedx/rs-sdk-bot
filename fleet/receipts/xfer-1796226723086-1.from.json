@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796226723086-1",
+ "account": "sausagefest",
+ "partner": "masterbaiter",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harpoon",
+ "requested": 1,
+ "claim": "9c0eac24-5c48-4a50-b4d9-212f391e0ca8",
+ "count": 0,
+ "ok": false,
+ "at": 1796226822018,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 12,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 622,
+   "count": 0
+  }
+ ]
+}

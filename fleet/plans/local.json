@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796226811448,
+ "at": 1796226852199,
  "jobs": [
   {
    "account": "Balls",
@@ -85,37 +85,40 @@
   },
   {
    "account": "bigpackage",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=4 PRODUCT_TARGET=28 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "army"
-  },
-  {
-   "account": "moneyshot",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "fishing",
+    "cage",
+    "cage"
    ],
    "env": {
+    "CAP": "3000",
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1058"
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army",
    "resources": [
-    "edgeville-yews"
+    "catherby-lobsters"
    ]
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "wool"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
   },
   {
    "account": "oreelse",
@@ -245,40 +248,6 @@
    "role": "army"
   },
   {
-   "account": "meatntwoveg",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto"
-  },
-  {
-   "account": "mineyourbiz",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "cage",
-    "cage"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "catherby-lobsters"
-   ]
-  },
-  {
    "account": "pocketrocket",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
@@ -380,7 +349,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "434",
+    "BATCH_UNITS": "405",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -413,7 +382,9 @@
   "hocuspokeus",
   "irnbru",
   "knightrider",
+  "mineyourbiz",
   "mmthv2350",
+  "moneyshot",
   "pickpockdick",
   "quickhandjob",
   "sausagefest",
