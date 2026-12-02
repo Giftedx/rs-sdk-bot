@@ -29,11 +29,18 @@ function writeText(filePath: string, text: string): void {
     writeFileSync(filePath, text, 'utf8');
 }
 
+// The loader reads FLEET_SIDE; pin it to the default side so ambient env cannot change results.
+let savedFleetSide: string | undefined;
+
 beforeEach(() => {
+    savedFleetSide = process.env.FLEET_SIDE;
+    delete process.env.FLEET_SIDE;
     tempRoot = mkdtempSync(join(tmpdir(), 'brain-snapshot-'));
 });
 
 afterEach(() => {
+    if (savedFleetSide === undefined) delete process.env.FLEET_SIDE;
+    else process.env.FLEET_SIDE = savedFleetSide;
     if (tempRoot) {
         rmSync(tempRoot, { recursive: true, force: true });
         tempRoot = '';

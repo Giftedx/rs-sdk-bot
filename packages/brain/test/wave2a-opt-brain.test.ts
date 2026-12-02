@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,7 +68,17 @@ function makeSnapshot(accounts: Record<string, AccountState>, overrides: Partial
     };
 }
 
+// The snapshot loader reads FLEET_SIDE; pin it to the default side so ambient env cannot change results.
+let savedFleetSide: string | undefined;
+
+beforeEach(() => {
+    savedFleetSide = process.env.FLEET_SIDE;
+    delete process.env.FLEET_SIDE;
+});
+
 afterEach(() => {
+    if (savedFleetSide === undefined) delete process.env.FLEET_SIDE;
+    else process.env.FLEET_SIDE = savedFleetSide;
     while (tempDirs.length > 0) {
         rmSync(tempDirs.pop()!, { recursive: true, force: true });
     }
