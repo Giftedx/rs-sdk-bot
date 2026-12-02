@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796205703650-3",
+ "account": "deeppockets",
+ "partner": "tossthecaber",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 3,
+ "claim": "d5944a14-db4e-42e2-835b-5b13b9ece52a",
+ "count": 0,
+ "ok": false,
+ "at": 1796206041564,
+ "detail": "trade claimed"
+}
