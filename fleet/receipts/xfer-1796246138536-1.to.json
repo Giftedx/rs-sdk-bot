@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796246138536-1",
+ "account": "mmtha0205",
+ "partner": "moneyshot",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 14,
+ "claim": "fbb01a6b-328a-459c-a88d-6bfc9dfd50fc",
+ "count": 0,
+ "ok": false,
+ "at": 1796246366180,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796246298631-1",
+ "account": "masterbaiter",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "fa74ae69-d009-4100-9d59-b36ac1656da3",
+ "count": 0,
+ "ok": false,
+ "at": 1796246335208,
+ "detail": "trade claimed"
+}
