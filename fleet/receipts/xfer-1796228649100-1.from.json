@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796228649100-1",
+ "account": "ballspinner",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 3,
+ "claim": "cf5c4bdb-5b9a-449c-9c85-229488edbaf2",
+ "count": 3,
+ "ok": true,
+ "at": 1796228694822,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 3,
+  "after": 0
+ },
+ "bank": {
+  "count": 3,
+  "at": 1796228684473
+ },
+ "logout": {
+  "attemptId": "1796228676150-0000014748-0000000001",
+  "at": 1796228694811,
+  "sha256": "a0cc1e3039bd22908ba3a51f9242030af525dd20e2d72c7d54ba9a438417c908"
+ },
+ "screen": true
+}
