@@ -1,7 +1,7 @@
 // High-level goTo orchestration: guild preflight, ship-deck exit, trip planning, spell-fallback replan, and bank stops.
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
-import { clientReach } from '../reach';
+import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
@@ -23,6 +23,91 @@ const journalCheckedByClient = new WeakMap<object, Set<string>>();
 export const ROUTE_HARM_REFUSAL_TTL_MS = 30_000;
 const ROUTE_HARM_REFUSAL_LIMIT = 64;
 const SHORT_BYPASS_TILES = 40;
+const SHORT_CLIENT_REACH_TILES = 20;
+const SHORT_CLIENT_REACH_MAX_EXPANSIONS = 128;
+const SHORT_BYPASS_DETOUR_PAD = 16;
+const SCENE_SIZE = 104;
+const LOCAL_DIRS: readonly [number, number][] = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+const localSeen = new Uint32Array(SCENE_SIZE * SCENE_SIZE);
+const localBestG = new Uint16Array(SCENE_SIZE * SCENE_SIZE);
+let localStamp = 0;
+
+type SceneClient = {
+    ensureCollision?(): void;
+    collision?: ({ flags: ArrayLike<number> } | null)[];
+    minusedlevel?: number;
+    mapBuildBaseX?: number;
+    mapBuildBaseZ?: number;
+};
+
+// Bounded 8-way Chebyshev A* over the loaded 104x104 scene: returns exact walk step count when reachable within
+// `maxPathSteps` and `maxExpansions`, or null when blocked, detoured, or outside the scene.
+function localShortWalkSteps(
+    client: unknown,
+    from: Tile,
+    to: Tile,
+    maxPathSteps: number,
+    maxExpansions = SHORT_CLIENT_REACH_MAX_EXPANSIONS,
+): number | null {
+    const c = client as SceneClient | undefined;
+    if (!c || !Array.isArray(c.collision) || typeof c.mapBuildBaseX !== 'number' || typeof c.mapBuildBaseZ !== 'number') return null;
+    if (from.level !== to.level) return null;
+    if (c.minusedlevel !== undefined && c.minusedlevel !== from.level) return null;
+    c.ensureCollision?.();
+    const map = c.collision[c.minusedlevel ?? from.level];
+    if (!map?.flags || map.flags.length < SCENE_SIZE * SCENE_SIZE) return null;
+    const bx = c.mapBuildBaseX, bz = c.mapBuildBaseZ;
+    const fx = from.x - bx, fz = from.z - bz, tx = to.x - bx, tz = to.z - bz;
+    const inScene = (lx: number, lz: number) => lx >= 0 && lz >= 0 && lx < SCENE_SIZE && lz < SCENE_SIZE;
+    if (!inScene(fx, fz) || !inScene(tx, tz)) return null;
+    const straight = Math.max(Math.abs(tx - fx), Math.abs(tz - fz));
+    if (straight === 0) return 0;
+    if (straight > maxPathSteps) return null;
+
+    const flagsAt = (lx: number, lz: number): number | null => (inScene(lx, lz) ? (map.flags[lx * SCENE_SIZE + lz] ?? null) : null);
+    if (flagsAt(fx, fz) === null) return null;
+
+    if (localStamp >= 0xffff_ffff) {
+        localSeen.fill(0);
+        localStamp = 0;
+    }
+    const stamp = ++localStamp;
+    const startIdx = fx * SCENE_SIZE + fz;
+    localSeen[startIdx] = stamp;
+    localBestG[startIdx] = 0;
+
+    const buckets: number[][] = Array.from({ length: maxPathSteps + 1 }, () => []);
+    buckets[straight]!.push((fx << 7) | fz);
+    let expansions = 0;
+
+    for (let f = straight; f <= maxPathSteps; f++) {
+        const bucket = buckets[f]!;
+        while (bucket.length > 0) {
+            const packed = bucket.pop()!;
+            const g = packed >>> 14;
+            const cx = (packed >>> 7) & 127;
+            const cz = packed & 127;
+            if (g > localBestG[cx * SCENE_SIZE + cz]!) continue;
+            if (cx === tx && cz === tz) return g;
+            if (++expansions > maxExpansions) return null;
+            const ng = g + 1;
+            for (let d = 0; d < 8; d++) {
+                const [dx, dz] = LOCAL_DIRS[d]!;
+                const nx = cx + dx, nz = cz + dz;
+                if (!inScene(nx, nz)) continue;
+                const nf = ng + Math.max(Math.abs(nx - tx), Math.abs(nz - tz));
+                if (nf > maxPathSteps) continue;
+                const nidx = nx * SCENE_SIZE + nz;
+                if (localSeen[nidx] === stamp && localBestG[nidx]! <= ng) continue;
+                if (!canStepLocal(flagsAt, cx, cz, dx, dz)) continue;
+                localSeen[nidx] = stamp;
+                localBestG[nidx] = ng;
+                buckets[nf]!.push((ng << 14) | (nx << 7) | nz);
+            }
+        }
+    }
+    return null;
+}
 const harmRefusalBySession = new WeakMap<object, Map<string, { at: number; detail: string }>>();
 
 export function clearRouteHarmCache(s?: object): void {
@@ -69,6 +154,11 @@ export function fareDetour(plan: { cost: number }, paid: { cost: number } | null
     return !!paid && paid.cost + DETOUR_MARGIN < plan.cost;
 }
 
+function refreshAccount(sdk: Walker['sdk'], acct: Account): Account {
+    const fresh = accountForSdk(sdk);
+    return acct.avoidHarm ? { ...fresh, avoidHarm: true } : fresh;
+}
+
 async function preflightGuildEvidence(
     s: Walker,
     to: Tile,
@@ -89,7 +179,7 @@ async function preflightGuildEvidence(
             const fresh = await refreshGuildEvidence(s as any, requests as any);
             if (requests.includes('legends-entry')) legendsEntry = fresh.admission?.legendsEntry ?? 'unknown';
         }
-        acct = accountForSdk(s.sdk);
+        acct = refreshAccount(s.sdk, acct);
     }
     return { acct, legendsEntry };
 }
@@ -158,12 +248,21 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     let planMsTotal = 0;
     let why = '';
     const tryShortSinglePlaneBypass = async (): Promise<TripPlan | null> => {
+        if (!opts.noHarmCheck && acct.avoidHarm) return null;
         const straightDist = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
         if (from.level !== to.level || straightDist <= 0 || straightDist >= SHORT_BYPASS_TILES) return null;
-        if (blockedDoorsNear(from, to, acct).length === 0) {
-            const reach = clientReach(s.client, () => from);
-            if (reach?.(to, { adjacentOk: false, maxSteps: 2500 }) === true) {
-                return { cost: straightDist, legs: [{ kind: 'walk', to }] };
+        const tempDoors = (s.sdk as { temporaryDoorBlocks?: { active?: () => { level?: number; x?: number; z?: number }[] } }).temporaryDoorBlocks?.active?.() ?? [];
+        const hasNearTempDoor = tempDoors.some(d =>
+            d.level === from.level
+            && typeof d.x === 'number' && typeof d.z === 'number'
+            && d.x >= Math.min(from.x, to.x) - 32 && d.x <= Math.max(from.x, to.x) + 32
+            && d.z >= Math.min(from.z, to.z) - 32 && d.z <= Math.max(from.z, to.z) + 32,
+        );
+        if (straightDist <= SHORT_CLIENT_REACH_TILES && !hasNearTempDoor && blockedDoorsNear(from, to, acct).length === 0) {
+            const maxPathSteps = Math.min(straightDist + SHORT_BYPASS_DETOUR_PAD, straightDist * 2 + 8);
+            const steps = localShortWalkSteps(s.client, from, to, maxPathSteps, SHORT_CLIENT_REACH_MAX_EXPANSIONS);
+            if (steps !== null) {
+                return { cost: steps, legs: [{ kind: 'walk', to }] };
             }
         }
         if (routePlanMod && typeof routePlanMod.queryRouteOffThread === 'function') {
@@ -176,7 +275,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
                     from: { x: from.x, z: from.z },
                     to: { x: to.x, z: to.z },
                     blocks: applyKnownDoorBlocks(s.sdk, from.level, from, to),
-                    tempDoors: (s.sdk as { temporaryDoorBlocks?: { active?: () => unknown[] } }).temporaryDoorBlocks?.active?.() ?? [],
+                    tempDoors,
                     acct: JSON.parse(JSON.stringify(acct)),
                     profile: stateWalkProfile(acct, stNow?.player, stNow?.prayers),
                 }, { timeoutMs: Math.min(5_000, budgetMs) });
@@ -184,7 +283,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
                     const expanded = expandPath(from, corners);
                     const lastTile = expanded[expanded.length - 1];
                     const endDist = lastTile ? Math.max(Math.abs(lastTile.x - to.x), Math.abs(lastTile.z - to.z)) : Infinity;
-                    if (expanded.length > 0 && expanded.length <= Math.max(48, straightDist * 2 + 16) && endDist <= 2) {
+                    if (expanded.length > 0 && expanded.length <= straightDist + SHORT_BYPASS_DETOUR_PAD && endDist <= 2) {
                         return { cost: expanded.length, legs: [{ kind: 'walk', to }] };
                     }
                 }
@@ -238,7 +337,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             for (const q of unread) checked.add(q);
             const prevStages = JSON.stringify(acct.questStages ?? {});
             await refreshGuildEvidence(s as any, unread);
-            acct = accountForSdk(s.sdk);
+            acct = refreshAccount(s.sdk, acct);
             if (opts.noJewelry) acct = withoutJewelry(acct);
             const seen = acct.questStages ?? {};
             if (JSON.stringify(seen) !== prevStages) r = await plan(acct);
@@ -253,7 +352,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         if (escaped === 'picked') {
             const after = s.sdk.getState()?.player;
             if (after) from = { x: after.worldX, z: after.worldZ, level: after.level };
-            acct = accountForSdk(s.sdk);
+            acct = refreshAccount(s.sdk, acct);
             if (opts.noJewelry) acct = withoutJewelry(acct);
             r = await plan(acct);
         }
@@ -263,7 +362,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         if (earned === 'earned') {
             const after = s.sdk.getState()?.player;
             if (after) from = { x: after.worldX, z: after.worldZ, level: after.level };
-            acct = accountForSdk(s.sdk);
+            acct = refreshAccount(s.sdk, acct);
             if (opts.noJewelry) acct = withoutJewelry(acct);
             r = await plan(acct);
         }
