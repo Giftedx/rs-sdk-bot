@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796228777158-1",
+ "account": "ballspinner",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "ba74d064-7379-41f1-af5a-7203a5765d55",
+ "count": 0,
+ "ok": false,
+ "at": 1796228827632,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796228799455-0000002676-0000000001",
+  "at": 1796228827621,
+  "sha256": "de3872e5dd6d95d79be52709f7cde6457d0769d04fce91c8634c4620c1d4f184"
+ },
+ "screen": false
+}
