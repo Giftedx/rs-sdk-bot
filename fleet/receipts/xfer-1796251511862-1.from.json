@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796251511862-1",
  "account": "mineyourbiz",
  "partner": "pocketpool",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "2ab5cf47-7714-4b89-8946-8e79244eb465",
- "count": 0,
- "ok": false,
- "at": 1796251638437,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796251800034,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796251742323
+ },
+ "logout": {
+  "attemptId": "1796251638449-0000018380-0000000001",
+  "at": 1796251799868,
+  "sha256": "ffde32a46779adc73a77ff5cfa2ffc3527b58a2eb75e3b7aa3ccef4bf2b46292"
+ },
+ "screen": true
 }
