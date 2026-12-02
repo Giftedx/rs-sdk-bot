@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796247280178,
+ "at": 1796247402950,
  "jobs": [
   {
    "account": "Balls",
@@ -56,24 +56,24 @@
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magicshop",
+    "runeshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "166",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "983",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "166"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "983"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
+   "goal": "campaign:haggis:item:556",
    "role": "army"
   },
   {
@@ -101,7 +101,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "445",
+    "BATCH_UNITS": "419",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -145,26 +145,6 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "helper",
-   "resources": [
-    "varrock-se-mine"
-   ]
-  },
-  {
-   "account": "moneyshot",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "ore"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:mineshafted:item:440",
-    "BATCH_UNITS": "27",
-    "MAX_ORE": "27"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:mineshafted:item:440",
-   "role": "army",
    "resources": [
     "varrock-se-mine"
    ]
@@ -223,15 +203,29 @@
    "role": "army"
   },
   {
-   "account": "ballbag",
+   "account": "deeppockets",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "thieving",
-    "stalls",
-    "stealing_bakery_stall",
-    "28",
-    "600"
+    "mining",
+    "ore"
    ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000",
+    "MAX_ORE": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "varrock-se-mine"
+   ]
+  },
+  {
+   "account": "fatstack",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
@@ -239,13 +233,10 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "ardougne-stalls"
-   ]
+   "role": "army"
   },
   {
-   "account": "deeppockets",
+   "account": "quickhandjob",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
    "env": {
@@ -306,14 +297,14 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "walk-to",
-    "3185",
-    "3436",
+    "2619",
+    "3332",
     "0",
-    "--or=2619,3332,0",
+    "--or=3185,3436,0",
     "--or-bank"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "RECOVERY_TARGET_HUB": "ardougne"
    },
    "enabled": true,
    "repeat": false,
@@ -398,6 +389,21 @@
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
    "role": "army"
+  },
+  {
+   "account": "shaftmaker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=3 PRODUCT_TARGET=3 BANK_PACK=1 -- unicorn",
+    "scripts/aio-skiller.ts MAX_MAKE=3 CAP=1000 MEMBERS=1 DEMAND_ID=campaign:haggis:item:235 BATCH_UNITS=3 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory grind:unicorn_horn"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:235",
+   "role": "auto"
   }
  ],
  "army": [
@@ -415,7 +421,6 @@
   "bigpackage",
   "billionaire",
   "bowbeforeme",
-  "fatstack",
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
@@ -423,9 +428,9 @@
   "knightrider",
   "mineyourbiz",
   "mmthv2350",
+  "moneyshot",
   "pickpockdick",
   "pocketrocket",
-  "quickhandjob",
   "sausagefest",
   "woodpecker"
  ],

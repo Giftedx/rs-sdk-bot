@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796247323204-1",
+ "account": "ballbag",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "3e4f6f74-87ed-4f15-8a9c-6f37ca991b61",
+ "count": 0,
+ "ok": false,
+ "at": 1796247399250,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 45000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796247348223-0000011688-0000000001",
+  "at": 1796247399242,
+  "sha256": "7c4604d9806e0e5c3076b2a1e2cafd5d5477ecdae11e5953513b5de4cf19c2b7"
+ },
+ "screen": false
+}
