@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796218908646-1",
+ "account": "oreelse",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Emerald ring",
+ "requested": 2,
+ "claim": "9fcdd5ca-71d6-43e2-aea7-0aaf550503af",
+ "count": 0,
+ "ok": false,
+ "at": 1796218929703,
+ "detail": "trade claimed"
+}
