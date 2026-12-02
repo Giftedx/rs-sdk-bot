@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796252206766,
+ "at": 1796252271300,
  "jobs": [
   {
    "account": "Balls",
@@ -62,14 +62,14 @@
    "env": {
     "ITEM_ID": "556",
     "ITEMS": "Air rune",
-    "MAX_ITEMS": "1542",
+    "MAX_ITEMS": "1399",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "1542"
+    "BATCH_UNITS": "1399"
    },
    "enabled": true,
    "repeat": false,
@@ -85,7 +85,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "417",
+    "BATCH_UNITS": "407",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -98,45 +98,22 @@
    ]
   },
   {
-   "account": "fingerblastr",
-   "script": "scripts/aio-skiller.ts",
+   "account": "billionaire",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "fishing",
-    "shark"
+    "druid"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "417",
-    "MAX_COOKED": "100",
-    "SHARK_COUNT": "100"
+    "DEMAND_ID": "campaign:haggis:item:1619",
+    "BATCH_UNITS": "50",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
+   "goal": "campaign:haggis:item:1619",
    "role": "army",
    "resources": [
-    "catherby-sharks"
-   ]
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "shark"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "417",
-    "MAX_COOKED": "100",
-    "SHARK_COUNT": "100"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
-   "role": "army",
-   "resources": [
-    "catherby-sharks"
+    "chaos-druids"
    ]
   },
   {
@@ -156,26 +133,23 @@
    "role": "army"
   },
   {
-   "account": "billionaire",
-   "script": "scripts/aio-fighter.ts",
+   "account": "backdoorman",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "druid"
+    "foraging",
+    "wool"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:1619",
-    "BATCH_UNITS": "150",
-    "BANK_PACK": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1619",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
   },
   {
-   "account": "backdoorman",
+   "account": "ballbag",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
@@ -284,6 +258,51 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:2436",
+   "role": "army"
+  },
+  {
+   "account": "sporranbulge",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1880 TARGET_COUNT=188 PRODUCT_TARGET=188 MAX_ORE=188 -- mining ore",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=94 ORE_RESERVE=0 MAX_MAKE=94 STALL_TICKS=350 -- smithing smelt"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2353",
+   "role": "helper"
+  },
+  {
+   "account": "woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 MAX_COOKED=10 SHARK_COUNT=10 -- fishing shark",
+    "scripts/aio-fighter.ts TRAIN_SKILL=Strength TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 BANK_PACK=1 -- trooper"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "fingerblastr",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=10 MAX_COOKED=10 SHARK_COUNT=10 -- fishing shark",
+    "scripts/aio-fighter.ts TRAIN_SKILL=Strength TARGET_LEVEL=90 CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 BANK_PACK=1 -- trooper"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
    "role": "army"
   }
  ],

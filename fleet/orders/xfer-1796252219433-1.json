@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796252219433-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "mineyourbiz",
+  "to": "pocketpool",
+  "item": "Arrow shaft",
+  "count": 60,
+  "itemId": 52,
+  "extra": [
+    {
+      "item": "Feather",
+      "count": 60,
+      "itemId": 314
+    }
+  ],
+  "start": 1796252219433,
+  "end": 1796253119433,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

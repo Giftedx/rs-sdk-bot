@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252219433-1",
+ "account": "pocketpool",
+ "partner": "mineyourbiz",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 60,
+ "claim": "bea09146-4740-42e7-8a5d-581a3320d234",
+ "count": 60,
+ "ok": true,
+ "at": 1796252269079,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 60,
+   "count": 60,
+   "inventory": {
+    "before": 0,
+    "after": 60
+   },
+   "bank": {
+    "count": 60,
+    "at": 1796252268285
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796252267510
+ },
+ "logout": {
+  "attemptId": "1796252256005-0000028796-0000000001",
+  "at": 1796252269062,
+  "sha256": "9e78ce995ae953a8925ffa1257045e2b4e7bd46ffb5150d3f646d88b24e0491a"
+ },
+ "screen": true
+}
