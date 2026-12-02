@@ -122,7 +122,8 @@ const playerRoute=serverSource.slice(playerRouteAt,playerRouteEnd);
 async function nativeLookup(world:any,seen:any,name='ProbeFriend'){
  let calls=0;
  const hit={name:'ProbeFriend',rows:lookupRows,at:7,worn:lookupWorn,wornAt:8};
- const env={url:new URL('http://dashboard.test/api/player?name='+encodeURIComponent(name)),MAIN:'PrivateMain',world,roster:new Map(seen?[['probefriend',seen]]:[]),lookupView,Date:{now:()=>now},Response,
+ const url=new URL('http://dashboard.test/api/player?name='+encodeURIComponent(name));
+ const env={url,req:new Request(url,{headers:{'sec-fetch-site':'same-origin'}}),MAIN:'PrivateMain',world,roster:new Map(seen?[['probefriend',seen]]:[]),lookupView,Date:{now:()=>now},Response,
   lookupPlayer:async()=>{calls++;return hit;}};
  const response=await new Function(...Object.keys(env),playerRoute)(...Object.values(env)) as Response;
  return {status:response.status,body:await response.json(),calls};

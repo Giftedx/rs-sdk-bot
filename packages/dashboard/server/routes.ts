@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
-import { isLoopback } from '../collection';
+import { isLocalRequest } from '../collection';
 import { deathRecap } from '../death-recap';
 import { createOperatorControl } from '../operator-control';
 import { VIEWER_MANIFEST_SHA256, viewerAssetRoute, viewerBridgeSource, viewerEntry } from '../viewer';
@@ -17,6 +17,8 @@ const operatorControl=createOperatorControl({root,readOnly:process.env.DASH_READ
 
 // The page embeds the rs-world viewer (COEP require-corp); credentialless keeps Google Fonts loadable.
 const ISO = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' };
+// The page holds the operator command nonce, so no other origin may frame it (clickjacking).
+const PAGE_HEADERS = { ...ISO, 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN', 'content-type': 'text/html;charset=utf-8' };
 // DASH_VIEWER_ROOT names another rs-world folder (build/ and caches/), for a server whose pin differs from the build in root.
 const viewerRoot=resolve(process.env.DASH_VIEWER_ROOT??join(root,'vendor','rs-world')),viewerBuild=join(viewerRoot,'build'),viewerCaches=join(viewerRoot,'caches');
 const VIEWER_ISO={...ISO,'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin'};
@@ -84,6 +86,8 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
     const triggerProcs = deps.scanProcs ?? scanProcs;
     return function fetch(req: Request, server: { requestIP: (req: Request) => { address: string } | null }) {
         const url = new URL(req.url);
+        // Owner-only data needs a loopback peer and a local Host (DNS rebinding sends a foreign Host from 127.0.0.1).
+        const local = isLocalRequest(req, server.requestIP(req)?.address ?? '');
         if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'').then(async response=>new Response((await response.text()).replace(SECRET_RE,SECRET_MARK),{status:response.status,headers:response.headers}));
         if(url.pathname==='/RUNELITE-LICENSE.txt')return new Response(Bun.file(join(dashboardDir,'RUNELITE-LICENSE.txt')),{headers:{'content-type':'text/plain;charset=utf-8'}});
         if (SHELL_ASSETS.has(url.pathname)) return new Response(Bun.file(join(dashboardDir, url.pathname.slice(1))), { headers: { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' } });
@@ -109,6 +113,9 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         }
         if (url.pathname === '/api/player') {
             const name = url.searchParams.get('name') ?? '';
+            // Only the dashboard page asks; a cross-site page must not queue outbound hiscore fetches.
+            const site = req.headers.get('sec-fetch-site'), origin = req.headers.get('origin');
+            if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== url.origin)) return new Response('forbidden', { status: 403 });
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return Response.json({ error: 'a player name is 1-12 letters, digits, spaces, - or _' }, { status: 400 });
             if (name.replace(/[ _-]/g, '').toLowerCase().includes(MAIN.toLowerCase())) return Response.json({ error: 'not available' }, { status: 404 });
             return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(name.toLowerCase()), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
@@ -124,7 +131,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         const asset=viewerAsset(url.pathname);if(asset)return asset;
         // The page relays the 3D viewer's follow-change timings (time until the destination is loaded).
         if (url.pathname === '/api/viewer-timing' && req.method === 'POST') {
-            if (!isLoopback(server.requestIP(req)?.address ?? '')) return new Response('forbidden', { status: 403 });
+            if (!local) return new Response('forbidden', { status: 403 });
             const origin = req.headers.get('origin');
             if (!origin || origin !== url.origin) return new Response('forbidden', { status: 403 });
             if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return new Response('unsupported media type', { status: 415 });
@@ -140,11 +147,10 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             }).catch(() => new Response('bad', { status: 400 }));
         }
         if (url.pathname === '/api/state') {
-            const loopback = isLoopback(server.requestIP(req)?.address ?? '');
-            if (loopback) checkProcs();
+            if (local) checkProcs();
             const body = readCurrent();
             const latest = readLatest();
-            if (!loopback) {
+            if (!local) {
                 try {
                     const pub = latest.publicState(body);
                     if (pub.tag && req.headers.get('if-none-match') === pub.tag) {
@@ -163,7 +169,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         // never holds the name: the iframe URL carries only this endpoint.
         // Our live accounts, for the viewer's gold nameplates (the main account stays hidden, not highlighted).
         if (url.pathname === '/api/our-names') return Response.json([...new Set([...liveAccounts(), ...remoteNames()])].filter(n => n.toLowerCase() !== MAIN.toLowerCase()), { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
-        if (LOOPBACK_ONLY_ROUTES.has(url.pathname) && !isLoopback(server.requestIP(req)?.address ?? '')) return new Response('forbidden', { status: 403 });
+        if (LOOPBACK_ONLY_ROUTES.has(url.pathname) && !local) return new Response('forbidden', { status: 403 });
         // Death recap: the newest death in the account's tick records, read when the page asks, kept for 30 s.
         if (url.pathname === '/api/death-recap') {
             const name = url.searchParams.get('name') ?? '';
@@ -181,7 +187,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             });
         }
         if (url.pathname === '/api/hidden-names') return Response.json([MAIN], { headers: { 'cache-control': 'no-store' } });
-        // The server may listen on every address (DASH_HOST); only this PC may read the main account's name.
+        // The server may listen on every address (DASH_HOST); only this PC, at a local address, may read the main account's name.
 
         if (url.pathname === '/api/reveal') return new Response(MAIN, { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
         if (url.pathname === '/api/gear-catalog') {
@@ -194,14 +200,13 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             return mapBytes ? new Response(mapBytes, { headers: { 'content-type': 'application/octet-stream' } }) : new Response('building', { status: 503 });
         }
         if (url.pathname === '/events') {
-            const loopback = isLoopback(server.requestIP(req)?.address ?? '');
             let me: ReadableStreamDefaultController;
             const latest = readLatest();
             const rawBody = latest.json && Date.now() - latest.at < FIRST_STATE_MAX_AGE_MS ? latest.json : readCurrent();
             const active = readLatest();
             let initialBody = rawBody;
             let initialTag = active.tag;
-            if (!loopback) {
+            if (!local) {
                 try {
                     const pub = active.publicState(rawBody);
                     initialBody = pub.json;
@@ -213,9 +218,9 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             const stream = new ReadableStream({
                 start(c) {
                     me = c;
-                    if (!loopback) active.publicClients.add(c);
+                    if (!local) active.publicClients.add(c);
                     stateClients.add(c);
-                    if (loopback && stateClients.size === 1) void triggerProcs();
+                    if (local && stateClients.size === 1) void triggerProcs();
                     c.enqueue(`data: ${initialBody}\n\n`);
                     if (initialTag) active.tags.set(c, initialTag);
                 },
@@ -227,7 +232,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         if (/^\/map-squares\/\d{1,3}_\d{1,3}\.png$/.test(url.pathname)) { const file = join(dashboardDir, 'map-squares', url.pathname.slice(13)); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no square', { status: 404 }); }
         // The game's map art (packages/dashboard/tools/export-world-map.ts); absent, the page keeps the collision map.
         if (url.pathname === '/worldmap.png') { const file = join(dashboardDir, 'worldmap.png'); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no world map', { status: 404 }); }
-        if (url.pathname === '/' || url.pathname === '/index.html') return new Response(Bun.file(PAGE_FILE), { headers: { ...ISO, 'content-type': 'text/html;charset=utf-8' } });
+        if (url.pathname === '/' || url.pathname === '/index.html') return new Response(Bun.file(PAGE_FILE), { headers: PAGE_HEADERS });
         return new Response('not found', { status: 404 });
     };
 }

@@ -190,11 +190,15 @@ const recapCache = new Map<string, { at: number; recap: DeathRecap | null }>();
 const wornOf = (name: string, seen: { x: number; z: number } | undefined) => seen && OBJS.size ? readWorn(gameDialAddress(DEMO.replace(/^http/, 'ws') + '/worldfeed'), name, seen, OBJS) : Promise.resolve(null);
 let lookupChain: Promise<unknown> = Promise.resolve();
 const lookupPending = new Map<string, Promise<Lookup | null>>();
+// At most this many distinct names wait on the serial chain; a further name gets null at once, so a flood of
+// requests cannot hold the owner's lookups behind minutes of 1.2 s cooldowns.
+const LOOKUP_QUEUE_MAX = 8;
 function lookupPlayer(name: string): Promise<Lookup | null> {
     const key = name.toLowerCase(), hit = lookups.get(key);
     if (hit && Date.now() - hit.at < 1_800_000) return Promise.resolve(hit);
     const pending = lookupPending.get(key);
     if (pending) return pending;
+    if (lookupPending.size >= LOOKUP_QUEUE_MAX) return Promise.resolve(null);
     const job = lookupChain.then(async () => {
         const again = lookups.get(key);
         if (again && Date.now() - again.at < 1_800_000) return again;
