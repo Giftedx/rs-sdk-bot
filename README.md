@@ -40,7 +40,7 @@ The Fleet Brain (`packages/brain/`) owns deterministic account planning, supply 
 ## Safety
 
 - The default server is the local practice server (`localhost:8888`). Connecting anywhere else needs `DEMO_OK=1` set on purpose (`packages/core/src/bot.ts`).
-- The dashboard listens on `127.0.0.1` only. `DASH_HOST=0.0.0.0` opens it to the network on purpose; its state shows bot positions, inventories, banks and account names.
+- The dashboard listens on `127.0.0.1` by default and serves full owner state (including `Haggis`, `bots[].bank`, `requests`, `prs`, and `sys.procs`) to loopback clients. `DASH_HOST=0.0.0.0` binds all interfaces; non-loopback clients receive only `publicView` (hiding `Haggis`, `bots[].bank`, `requests`, `prs`, and `sys.procs`) and are blocked from loopback-only reveal routes, while loopback retains full state.
 - `bot.env` holds bot credentials. It is gitignored. Never commit it or print its `PASSWORD=` line.
 - The core attempts logout before exit. Check `LOGOUT logged-out`: failed logout can leave scored playtime running until the server timeout. Stop-file handling is in `packages/core/src/bot.ts`. Preserve bots owned by another task.
 
