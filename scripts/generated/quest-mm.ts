@@ -570,15 +570,15 @@ try {
     let rejails = 0;
     const knockout = async (label: string): Promise<void> => {
         if (!inCell()) {
-            // Enable Protect from Melee before planning the ravine walk so jungle spiders/snakes on the path are covered,
-            // then hand back to auto so the ravine archers trigger knockout.
-            want = PFM;
-            await setPfm(true);
-            try {
-                await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
-            } finally {
-                want = 'auto';
+            // Pre-arm Protect from Melee at the landing so walkPath covers jungle spiders,
+            // then run under auto so ravine archers still receive Protect from Missiles.
+            if (q.near(2801, 2707, 12) && pts() > 0) {
+                want = null;
+                await setPfm(true);
+                quiet = 0;
             }
+            want = 'auto';
+            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
             for (let t = 0; t < 400 && !inCell(); t++) {
                 await q.guard(label);
                 await q.waitTicks(1);
@@ -621,7 +621,6 @@ try {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 12 && !q.near(g.x, g.z, g.tol ?? 2); i++) {
             if (inCell()) { rejails++; await knockout(`${label} rejail`); }
-            if (!greegree() && pts() > 0) { await setPfm(true); quiet = 0; }
             await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), inCell);
             if (!q.near(g.x, g.z, (g.tol ?? 2) + 1) && !inCell()) {
                 await q.waitUntil(() => inCell() || q.near(g.x, g.z, (g.tol ?? 2) + 1), 6);
