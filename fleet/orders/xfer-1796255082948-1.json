@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796255082948-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "backdoorman",
+  "to": "wandwaver",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "extra": [
+    {
+      "item": "Rune essence",
+      "count": 168,
+      "itemId": 1436
+    }
+  ],
+  "start": 1796255082948,
+  "end": 1796255982948,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

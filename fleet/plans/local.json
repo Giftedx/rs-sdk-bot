@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796255070053,
+ "at": 1796255718689,
  "jobs": [
   {
    "account": "Balls",
@@ -52,6 +52,31 @@
    "role": "pvp"
   },
   {
+   "account": "abracadickra",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "archeryshop2",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "42",
+    "ITEMS": "Mithril arrowtips",
+    "MAX_ITEMS": "240",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:42",
+    "BATCH_UNITS": "240"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:42",
+   "role": "auto"
+  },
+  {
    "account": "shaftmaker",
    "script": "scripts/chain.ts",
    "args": [
@@ -82,29 +107,19 @@
    "role": "army"
   },
   {
-   "account": "abracadickra",
-   "script": "scripts/aio-market.ts",
+   "account": "mightyrod",
+   "script": "scripts/chain.ts",
    "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=16 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "170",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "170"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
-   "role": "auto"
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
   },
   {
    "account": "masterbaiter",
@@ -137,85 +152,35 @@
    "role": "army"
   },
   {
-   "account": "fingersmith",
+   "account": "oreelse",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ORDER_KEY=brain-440-35-o0-p97 ITEM_ID=440 QUANTITY=35 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=97 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2351",
+   "role": "army"
+  },
+  {
+   "account": "mmtha0205",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:fingersmith:druid",
+    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:fingersmith:druid",
+   "goal": "goal:pvp_unlock:mmtha0205:druid",
    "role": "army"
-  },
-  {
-   "account": "sporranbulge",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "woodcutting",
-    "yews"
-   ],
-   "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "100"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper",
-   "resources": [
-    "seers-magic-trees"
-   ]
-  },
-  {
-   "account": "hocuspokeus",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "woodcutting",
-    "yews"
-   ],
-   "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "100"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "army",
-   "resources": [
-    "seers-magic-trees"
-   ]
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:1623",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1623",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
   },
   {
    "account": "swordswallow",
@@ -238,24 +203,36 @@
    ]
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-fighter.ts",
+   "account": "hocuspokeus",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "chicken"
+    "sweep",
+    "barcrawl"
    ],
    "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
+   "goal": "goal:quest_board:barcrawl",
+   "role": "army"
+  },
+  {
+   "account": "sporrandip",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "zanaris"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:sporrandip:zanaris",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:sporrandip:zanaris",
+   "role": "army"
   },
   {
    "account": "ballbag",
@@ -295,11 +272,14 @@
   },
   {
    "account": "rearentry",
-   "script": "scripts/aio-fighter.ts",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "chicken"
+    "fishing",
+    "cage",
+    "cage"
    ],
    "env": {
+    "CAP": "3000",
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
    },
@@ -308,7 +288,7 @@
    "goal": "goal:coin_fund:fleet",
    "role": "helper",
    "resources": [
-    "chickens"
+    "catherby-lobsters"
    ]
   },
   {
@@ -344,7 +324,7 @@
    "role": "army"
   },
   {
-   "account": "moneyshot",
+   "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
@@ -358,6 +338,38 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
+  },
+  {
+   "account": "deeppockets",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "nockitoff",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
   },
   {
    "account": "sausagefest",
@@ -374,6 +386,73 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
+  },
+  {
+   "account": "spitroaster",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "auto"
+  },
+  {
+   "account": "quickhandjob",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts METHOD=fly MODE=COOK_AND_DROP TARGET=100 BATCH=24 CAP=3000 RETURN_TICKS=100 RESERVE=0 TRAIN_SKILL=Fishing TARGET_LEVEL=35 -- fishing village",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "shaftsinker",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "auto"
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "2619",
+    "3332",
+    "0",
+    "--or=3185,3436,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "ardougne"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
   }
  ],
  "army": [
@@ -388,20 +467,17 @@
   "Deeppockets",
   "UnderMyKilt",
   "bigpackage",
-  "bowbeforeme",
-  "dipstick",
   "fatstack",
+  "fingersmith",
   "irnbru",
   "kiltlifter",
   "knightrider",
   "mineyourbiz",
   "mmthv2350",
-  "oreelse",
+  "moneyshot",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
-  "quickhandjob",
-  "sporrandip",
   "woodpecker",
   "yewfirst"
  ],

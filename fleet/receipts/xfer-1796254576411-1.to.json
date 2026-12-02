@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796254576411-1",
  "account": "wandwaver",
  "partner": "deeppockets",
@@ -12,6 +12,12 @@
  "claim": "d972fbf4-630a-47c1-b06c-6b81272a54cf",
  "count": 0,
  "ok": false,
- "at": 1796255001266,
- "detail": "trade claimed"
+ "at": 1796255078551,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796255001276-0000010320-0000000001",
+  "at": 1796255078537,
+  "sha256": "5ae5889d6ac15c17aa8fe4a1ebaaadd6824f29681b1535741d2005fe73c333bf"
+ },
+ "screen": false
 }
