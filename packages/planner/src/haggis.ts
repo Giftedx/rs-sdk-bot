@@ -28,6 +28,8 @@ export {
 
 export { haggisTravel } from './haggis/travel';
 
+export { leverTable, type LeverClass, type LeverRow, type LeverRun, type LeverTable } from './haggis/levers';
+
 export {
     bestSet, schedule, scheduleOverall, scheduleQpSpecialist,
 } from './haggis/schedule';

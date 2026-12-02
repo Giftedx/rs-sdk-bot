@@ -9,7 +9,7 @@ import { statusReadDirs } from '../../core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { dirname, join, resolve } from 'node:path';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
-import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, schedule, scheduleOverall, SCENARIOS, TRICKS } from './haggis';
+import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, schedule, scheduleOverall, TRICKS } from './haggis';
 
 const root = resolve(import.meta.dir, '../../..');
 export type BillRow = { item: string; itemId?: number; need: number; owned: number; short: number; ids: number[]; holders: { account: string; count: number }[]; aliases?: string[] };
@@ -163,7 +163,7 @@ export function boardSupplyDemand(snapshot = defaultHiscoresPath(), board: strin
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
     if (!boards.some(b => b.id === board && b.rule.kind === 'clock' && b.id !== 'overall')) throw new Error(`no clock board named ${board}`);
 // Solo specialist skill boards run without the 5-tank Deserted Keep PvP relog route.
-    const options = { mode: 'realistic' as const, tricks: new Set(SCENARIOS[2]!.tricks), travel: haggisTravel(), disable: new Set(['pvp-relog-combat']) };
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), disable: new Set(['pvp-relog-combat']) };
     const plan = schedule(boards, activities, { ...options, sacrificed: new Set(boards.filter(b => b.id !== board).map(b => b.id)) });
     const finish = plan.boards.find(b => b.id === board)?.finish ?? null;
     if (finish === null) return null;
@@ -179,7 +179,7 @@ export function specialBoardSupplyDemand(snapshot = defaultHiscoresPath(), board
     if (!meta) throw new Error(`no value board named ${board}`);
     const row = activities.find(a => a.serves.includes(board));
     if (!row) throw new Error(`no activity serving special board ${board}`);
-    const options = { mode: 'realistic' as const, tricks: new Set(SCENARIOS[2]!.tricks), travel: haggisTravel(), disable: new Set(['pvp-relog-combat']) };
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), disable: new Set(['pvp-relog-combat']) };
     const plan = schedule(boards, activities, options);
     const finish = plan.boards.find(b => b.id === board)?.finish ?? null;
     const supplies = (row.supplies ?? []).map(s => ({ ...s }));

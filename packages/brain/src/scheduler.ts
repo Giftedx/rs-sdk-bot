@@ -3,7 +3,7 @@
 // anti-ping-pong rules, protectedClock isolation, and versioned FleetState (schemaVersion: 1) output.
 import { MAX_ORDER_LINES } from '../../core/src/fleet-trade-settlement';
 import type { LogoutProof } from '../../core/src/session-lifecycle';
-import type { TrustTier } from '../../workers/src/contracts';
+import type { RateEstimate, TrustTier } from '../../workers/src/contracts';
 import {
     DEFAULT_RETENTION_MARGIN_RATIO,
     FLEET_STATE_SCHEMA_VERSION,
@@ -248,10 +248,13 @@ function pickHubBanker(
     return best?.name;
 }
 
-function estimateDemandContribution(
+// How much of `demand` one planned run covers. `rateFor` gives the rate the planner used for the activity
+// (rate store, then rate estimator, then catalog baseline).
+export function estimateDemandContribution(
     plan: AccountPlan,
     demand: GoalDemand,
     activityById: ReadonlyMap<string, ActivityDefinition>,
+    rateFor: (act: ActivityDefinition) => RateEstimate = (act) => act.baselineRate,
 ): number {
     const workStep = plan.steps.find((s): s is TargetWorkPlannedStep => s.stepKind === 'work');
     if (!workStep) {
@@ -280,8 +283,11 @@ function estimateDemandContribution(
             return Math.max(1, Math.round(workStep.batchUnits * Math.max(0.01, outPerUnit)));
         }
         case 'coins': {
-            const gpPerTick = Math.max(1, act?.baselineRate.gpPerTick ?? 1);
-            return Math.max(1, Math.round(workStep.estimatedTicks * gpPerTick));
+            if (!act) return Math.max(1, Math.round(workStep.estimatedTicks));
+            // The run earns only while it works: its batch at the activity's unit rate, without setup or travel.
+            const rate = rateFor(act);
+            const workTicks = rate.unitsPerTick > 0 ? workStep.batchUnits / rate.unitsPerTick : workStep.estimatedTicks;
+            return Math.round(workTicks * Math.max(0, rate.gpPerTick));
         }
         case 'skill':
         case 'combat_readiness':
@@ -332,7 +338,10 @@ export function scheduleFleet(input: FleetSchedulerInput): FleetPlan {
         if (!demandId) return;
         const dem = demandById.get(demandId);
         if (!dem) return;
-        const contrib = estimateDemandContribution(plan, dem, activityById);
+        const acct = accountsByLower.get(plan.account.toLowerCase());
+        const contrib = estimateDemandContribution(plan, dem, activityById, (act) => (input.rateStore
+            ? input.rateStore.estimate(act.id, acct, world)
+            : input.rateEstimator && acct ? input.rateEstimator.estimate(act, acct, world) : act.baselineRate));
         if (contrib <= 0) return;
         const cur = remainingByDemand.get(demandId) ?? 0;
         const next = Math.max(0, cur - contrib);

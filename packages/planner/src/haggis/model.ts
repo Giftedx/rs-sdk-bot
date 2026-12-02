@@ -169,7 +169,6 @@ export const LEVERS: { id: string; owner: boolean; label: string; retired?: bool
 export const SCENARIOS: { id: string; label: string; tricks: Trick[] }[] = [
     { id: 'a', label: 'All server mechanics (default)', tricks: TRICKS },
     { id: 'b', label: 'With login wine', tricks: ['loginWine'] },
-    { id: 'c', label: 'All tricks optional (login wine, stun relog, sacred oil)', tricks: TRICKS },
 ];
 
 const RETIRED_LEVERS = new Set(LEVERS.filter(l => l.retired).map(l => l.id));

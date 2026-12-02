@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repoRoot } from '../../core/src/practice-paths';
-import { xpForLevel } from '../../core/src/xp-curve';
+import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
 import { accountOwnedItemCount, type RateEstimate } from '../../workers/src/contracts';
 import { evaluateCampaigns, loadCampaignManifests, type CampaignEvaluation } from './campaigns';
 import type { ActivityCatalog } from './catalog';
@@ -28,6 +28,8 @@ import { fileStatStamp, readJsonOnce } from './json-cache';
 import {
     isValidGeAskQuote,
     loadShopCatalogByItem,
+    SHOP_BUY_CAP_TICKS,
+    shopRestockWaitTicks,
     type MarketQuotesMap,
     type ShopCatalogEntry,
 } from './acquire';
@@ -398,24 +400,41 @@ export class DemandEngine {
         const allCandidates = this.catalog.findBySkill(skill).filter((act) => act.family !== 'quest');
         const trusted = allCandidates.filter((act) => act.trust !== 'experimental');
         const pool = trusted.length > 0 ? trusted : allCandidates;
-        const candidates = pool.filter((act) => {
-            const reqLvl = typeof act.config?.requiredLevel === 'number' ? act.config.requiredLevel : 1;
-            return reqLvl <= targetLevel;
-        });
-        const effectiveCandidates = candidates.length > 0 ? candidates : pool;
-        if (effectiveCandidates.length === 0) {
+        if (pool.length === 0) {
             return Math.max(DEFAULT_MIN_DEMAND_HOURS, needXp / 50_000);
         }
-        let bestHours = Number.POSITIVE_INFINITY;
-        for (const act of effectiveCandidates) {
+        const rated = pool.flatMap((act) => {
             const rate = this.rateFor(act, acct, snapshot);
             const xpPerTick = rate.skillXpPerTick?.[skill] ?? rate.xpPerTick;
-            if (xpPerTick <= 0) continue;
-            const ticks = rate.setupTicks + needXp / xpPerTick;
-            const hours = ticks / TICKS_PER_HOUR;
-            if (hours < bestHours) bestHours = hours;
+            if (!(xpPerTick > 0)) return [];
+            const req = typeof act.config?.requiredLevel === 'number' ? act.config.requiredLevel : 1;
+            return [{ id: act.id, req, xpPerTick, setupTicks: rate.setupTicks }];
+        });
+        if (rated.length === 0) return 1.0;
+        // The climb as a ladder (planner/src/plan.ts planSkill): each band runs the fastest method the level allows,
+        // until a faster method unlocks. Below every requirement the lowest-requirement methods stand in.
+        const minReq = Math.min(...rated.map((r) => r.req));
+        const usedSetup = new Set<string>();
+        let xp = rawCurrentXp;
+        let level = Math.max(minReq, currentLevel, levelForXp(xp));
+        let ticks = 0;
+        while (xp < rawTargetXp) {
+            const best = rated.filter((r) => r.req <= level).reduce((a, b) => (b.xpPerTick > a.xpPerTick ? b : a));
+            const nextUnlock = rated
+                .filter((r) => r.req > level && r.xpPerTick > best.xpPerTick)
+                .reduce<number | undefined>((min, r) => (min === undefined || r.req < min ? r.req : min), undefined);
+            const unlockXp = nextUnlock !== undefined ? levelToXp(nextUnlock) : rawTargetXp;
+            const stopXp = unlockXp > xp ? Math.min(rawTargetXp, unlockXp) : rawTargetXp;
+            ticks += (stopXp - xp) / best.xpPerTick;
+            if (!usedSetup.has(best.id)) {
+                usedSetup.add(best.id);
+                ticks += best.setupTicks;
+            }
+            xp = stopXp;
+            if (nextUnlock === undefined) break;
+            level = nextUnlock;
         }
-        return Number.isFinite(bestHours) ? Math.max(DEFAULT_MIN_DEMAND_HOURS, bestHours) : 1.0;
+        return Math.max(DEFAULT_MIN_DEMAND_HOURS, ticks / TICKS_PER_HOUR);
     }
 
     estimateEndToEndHours(demand: GoalDemand, snapshot?: WorldSnapshot): number {
@@ -450,8 +469,7 @@ export class DemandEngine {
                     }
                     const restock = Math.max(5, shop.restockTicks ?? 30);
                     const buyRate = shop.stock >= 50 ? 50 : Math.max(1, Math.min(10, shop.stock));
-                    const stockCycles = shop.stock >= remaining ? 0 : Math.ceil((remaining - shop.stock) / Math.max(1, shop.stock));
-                    const shopTicks = 450 + Math.ceil(remaining / buyRate) + stockCycles * restock;
+                    const shopTicks = 450 + Math.ceil(remaining / buyRate) + shopRestockWaitTicks(shop.stock, restock, remaining);
                     const shopHours = shopTicks / TICKS_PER_HOUR;
                     if (shopHours < bestHours) bestHours = shopHours;
                 }
@@ -904,7 +922,9 @@ export class DemandEngine {
                 if (shop.requiresQuest || shop.requiresSkill || shop.requiresQuestPoints) return false;
                 if (shop.cost > 50) return false;
                 const restock = Math.max(5, shop.restockTicks ?? 30);
-                return (shop.stock >= 50 && restock <= 100) || (shop.stock >= needed && restock <= 30);
+                // A big, quick shelf covers what one shop-buy run restocks; any shelf covers what it holds.
+                return (shop.stock >= 50 && restock <= 100 && shopRestockWaitTicks(shop.stock, restock, needed) <= SHOP_BUY_CAP_TICKS)
+                    || (shop.stock >= needed && restock <= 30);
             });
         };
 

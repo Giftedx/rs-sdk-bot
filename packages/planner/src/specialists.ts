@@ -11,7 +11,6 @@ import {
     loadSnapshot,
     schedule,
     scheduleOverall,
-    SCENARIOS,
     TRICKS,
     type Board,
     type BoardId,
@@ -555,7 +554,7 @@ export function compareSoloVsOverall(
         const others = new Set<BoardId>(resolvedBoards.filter(x => x.id !== spec.skill).map(x => x.id));
         const soloPlan = schedule(resolvedBoards, activities, {
             mode,
-            tricks: new Set(SCENARIOS[2]!.tricks),
+            tricks: new Set(TRICKS),
             travel,
             disable: new Set(['pvp-relog-combat']),
             sacrificed: others,
