@@ -693,7 +693,7 @@ describe('repeat faults', () => {
         expect(isFleetWideDefect(cowFault('Billionaire', NOW + 70, 'rel-c'))).toBe(false);
     });
 
-    test('a quest worker-defect hold keeps its time limit when the shared quest worker changes, also with saved entries', () => {
+    test('a quest worker-defect hold lifts when the quest worker release changes', () => {
         const c = new OutcomeClassifier({ persist: false });
         const entries = ['scripts/aio-quester.ts'];
         for (const [i, account] of ['Fatstack', 'Earlyshooter'].entries()) {
@@ -703,8 +703,10 @@ describe('repeat faults', () => {
             );
         }
         expect(c.quarantinedDefects(NOW + 5)[0]?.workerEntries).toEqual(entries);
-        expect(c.liftChangedReleaseHolds(() => 'rel-b', NOW + 10, () => entries)).toEqual([]);
-        expect(c.quarantinedDefects(NOW + 10).map((d) => d.activityId)).toEqual(['quest:druid']);
+        expect(c.liftChangedReleaseHolds(() => 'rel-a', NOW + 8, () => entries)).toEqual([]);
+        const lifted = c.liftChangedReleaseHolds(() => 'rel-b', NOW + 10, () => entries);
+        expect(lifted.map((d) => d.activityId)).toEqual(['quest:druid']);
+        expect(c.quarantinedDefects(NOW + 10)).toEqual([]);
     });
 
     test('repeat faults survive a classifier reload', () => {

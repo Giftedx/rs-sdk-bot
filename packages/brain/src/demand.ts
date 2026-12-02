@@ -440,6 +440,21 @@ export class DemandEngine {
                     const hours = ticks / TICKS_PER_HOUR;
                     if (hours < bestHours) bestHours = hours;
                 }
+                const shopEntries = loadShopCatalogByItem().get(target.itemId) ?? [];
+                for (const shop of shopEntries) {
+                    if (shop.stock <= 0 || shop.requiresQuestPoints) continue;
+                    if (shop.requiresQuest && (!acct || !hasCompletedQuest(acct, shop.requiresQuest))) continue;
+                    if (shop.requiresSkill) {
+                        const lvl = acct?.skills[shop.requiresSkill.skill]?.level ?? 1;
+                        if (lvl < shop.requiresSkill.level) continue;
+                    }
+                    const restock = Math.max(5, shop.restockTicks ?? 30);
+                    const buyRate = shop.stock >= 50 ? 50 : Math.max(1, Math.min(10, shop.stock));
+                    const stockCycles = shop.stock >= remaining ? 0 : Math.ceil((remaining - shop.stock) / Math.max(1, shop.stock));
+                    const shopTicks = 450 + Math.ceil(remaining / buyRate) + stockCycles * restock;
+                    const shopHours = shopTicks / TICKS_PER_HOUR;
+                    if (shopHours < bestHours) bestHours = shopHours;
+                }
                 if (Number.isFinite(bestHours)) {
                     return Math.max(DEFAULT_MIN_DEMAND_HOURS, bestHours);
                 }

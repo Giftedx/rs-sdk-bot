@@ -1342,13 +1342,24 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             && !(latestReceiptMatchesSession(latestAttempt, status) && rawBankAt >= (latestAttempt?.createdAt ?? Infinity))
             ? settledAtRaw
             : undefined;
-        // If the latest confirmed attempt never opened the bank (rawBankAt < latestAttempt.createdAt),
-        // lastLoginAttemptAt > rawBankAt causes reconcileOfflineBankTrust to mark bank trusted=false automatically.
+        // Preserve offline bank.trusted across clean non-banking sessions when bank observation wasn't invalidated by
+        // death, unsettled session, or a settled transfer.
+        const cleanNonBankingSession = confirmedOffline
+            && !dead
+            && statusSettledOffline !== false
+            && rawBankAt > 0
+            && lastSettledTransferAt === undefined
+            && (!latestAttempt || latestReceiptMatchesSession(latestAttempt, status))
+            && typeof status?.result === 'string'
+            && status.result.trim().length > 0;
+        const trustLoginAttemptAt = cleanNonBankingSession ? undefined : lastLoginAttemptAt;
+        // If the latest confirmed attempt never opened the bank and did not cleanly settle a matching session,
+        // trustLoginAttemptAt > rawBankAt causes reconcileOfflineBankTrust to mark bank trusted=false automatically.
         const bank: AccountBankState = reconcileOfflineBankTrust(
             { items: rawBankItems, observedAt: rawBankAt, trusted: rawBankAt > 0 },
             {
                 confirmedOffline,
-                ...(lastLoginAttemptAt !== undefined ? { lastLoginAttemptAt } : {}),
+                ...(trustLoginAttemptAt !== undefined ? { lastLoginAttemptAt: trustLoginAttemptAt } : {}),
                 ...(lastSettledTransferAt !== undefined ? { lastSettledTransferAt } : {}),
             },
         );
@@ -1358,8 +1369,11 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             ...(overlay.accountHolds[lower] ?? []),
             ...(opts.holdsByAccount?.get(lower) ?? []),
         ];
-        const activeHolds = pruneExpiredHolds(mergedHolds, now);
-        const strandedHold = activeHolds.some((h) => h.kind === 'maintenance' && h.key === 'location_stranded')
+        const atResolvedHubBank = standsAtHubBank(pos) && !walledInAt(pos ?? null, quests) && !fencedInAt(pos ?? null);
+        const activeHolds = pruneExpiredHolds(mergedHolds, now).filter(
+            (h) => !(atResolvedHubBank && h.kind === 'maintenance' && h.key === 'location_stranded'),
+        );
+        const strandedHold = (!atResolvedHubBank && activeHolds.some((h) => h.kind === 'maintenance' && h.key === 'location_stranded'))
             || overlay.lifecycleOverrides[lower] === 'needs_location_recovery';
         const logoutHoldOverride = overlay.lifecycleOverrides[lower] === 'needs_logout_recovery';
 
@@ -1409,7 +1423,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             ...(accountReserves ? { reserves: accountReserves } : {}),
             ...(Object.keys(mergedCooldowns).length > 0 ? { cooldowns: mergedCooldowns } : {}),
             ...(activeHolds.length > 0 ? { systemHolds: activeHolds } : {}),
-            ...(lastLoginAttemptAt !== undefined ? { lastLoginAttemptAt } : {}),
+            ...(trustLoginAttemptAt !== undefined ? { lastLoginAttemptAt: trustLoginAttemptAt } : {}),
             ...(lastSettledTransferAt !== undefined ? { lastSettledTransferAt } : {}),
             ...(lifecycle === 'running' && activeJob ? { activeJob } : {}),
         };

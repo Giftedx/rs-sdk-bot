@@ -587,10 +587,11 @@ export function resolveAcquireItem(
                 }
                 const stockPerCycle = Math.max(1, shop.stock);
                 const restockTicks = Math.max(5, shop.restockTicks ?? 30);
+                const buyPerTick = stockPerCycle >= 50 ? 50 : 10;
                 // A fresh shelf count replaces the full first shelf that the catalog stock assumes.
                 const firstShelf = seen ? Math.min(stockPerCycle, seen.count) : stockPerCycle;
                 const restockWaitFor = (qty: number) => Math.ceil(Math.max(0, qty - firstShelf) / stockPerCycle) * restockTicks;
-                const runTicksFor = (qty: number) => travelTicks + Math.ceil(qty / 10) + restockWaitFor(qty) + 15;
+                const runTicksFor = (qty: number) => travelTicks + Math.ceil(qty / buyPerTick) + restockWaitFor(qty) + 15;
                 // One run must fill the order. A partial order takes what the shop restocks inside the cap; a full
                 // order goes to the next source (the Ardougne gem stall restocks its 2 sapphires each 15000 ticks).
                 const minPartialFloor = req.allowPartial === true && req.quantity >= 20 && (itemMeta?.cost ?? 0) < 5000
@@ -598,7 +599,7 @@ export function resolveAcquireItem(
                     : 1;
                 let shopQty = req.quantity;
                 if (runTicksFor(shopQty) > SHOP_BUY_CAP_TICKS) {
-                    const cycles = Math.floor((SHOP_BUY_CAP_TICKS - travelTicks - 15 - Math.ceil(shopQty / 10)) / restockTicks) + 1;
+                    const cycles = Math.floor((SHOP_BUY_CAP_TICKS - travelTicks - 15 - Math.ceil(shopQty / buyPerTick)) / restockTicks) + 1;
                     // The first shelf, then one full shelf for each restock inside the cap.
                     const fits = cycles < 1 ? 0 : Math.max(0, Math.min(shopQty, firstShelf + (cycles - 1) * stockPerCycle));
                     if (req.allowPartial !== true || fits < minPartialFloor) {

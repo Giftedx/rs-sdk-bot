@@ -23,18 +23,18 @@ const GEAR_SOURCES_PATH = resolve(import.meta.dir, '../../../../knowledge/gear-s
 
 let cache:
     | {
-          shops: Map<string, string[]>;
+          shops: Map<string, { item: string; count: number }[]>;
           npcs: Map<string, string>;
-          items: Map<string, string>;
+          items: Map<string, { name: string; stackable: boolean }>;
           spawns: Map<string, { npc: string; x: number; z: number; level: number }[]>;
       }
     | undefined;
 
 function load() {
     if (cache) return cache;
-    const shops = new Map(loadShops().map(s => [s.inv, s.stock.map(i => i.item)]));
+    const shops = new Map(loadShops().map(s => [s.inv, s.stock.map(i => ({ item: i.item, count: i.count }))]));
     const neededItems = new Set<string>();
-    for (const stock of shops.values()) for (const item of stock) neededItems.add(item);
+    for (const stock of shops.values()) for (const entry of stock) neededItems.add(entry.item);
     const spawns = new Map<string, { npc: string; x: number; z: number; level: number }[]>();
     const neededNpcs = new Set<string>();
     const gearSources = JSON.parse(readFileSync(GEAR_SOURCES_PATH, 'utf8')) as {
@@ -53,9 +53,9 @@ function load() {
     for (const n of loadNpcs()) {
         if (neededNpcs.has(n.debugname)) npcs.set(n.debugname, n.name);
     }
-    const items = new Map<string, string>();
+    const items = new Map<string, { name: string; stackable: boolean }>();
     for (const i of loadItems()) {
-        if (i.debugname && i.name && neededItems.has(i.debugname)) items.set(i.debugname, i.name);
+        if (i.debugname && i.name && neededItems.has(i.debugname)) items.set(i.debugname, { name: i.name, stackable: i.stackable === true });
     }
     return (cache = { shops, npcs, items, spawns });
 }
@@ -101,11 +101,12 @@ export function derivedProfile(shop: string): ShopProfile | undefined {
     }
     const seen = new Set<string>();
     const items: ShopProfile['items'] = [];
-    for (const itemKey of stock) {
-        const itemName = t.items.get(itemKey);
-        if (itemName && !seen.has(itemName)) {
-            seen.add(itemName);
-            items.push({ re: new RegExp(`^${escapeRe(itemName)}$`, 'i'), buyPerTick: 1 });
+    for (const entry of stock) {
+        const info = t.items.get(entry.item);
+        if (info && !seen.has(info.name)) {
+            seen.add(info.name);
+            const buyPerTick = info.stackable || entry.count >= 50 ? 50 : 1;
+            items.push({ re: new RegExp(`^${escapeRe(info.name)}$`, 'i'), buyPerTick });
         }
     }
     if (!items.length) {

@@ -338,14 +338,13 @@
       "took": 3099,
       "ours": [
         "ranged",
-        "str-top",
-        "att-top",
         "def-top",
         "hp-top"
       ],
       "scripts": [
         "scripts/ranged-specialist.ts"
-      ]
+      ],
+      "note": "Defence, Ranged, and Hitpoints at Deserted Keep; str-top and att-top train Strength and Attack separately"
     },
     {
       "id": "wilderness-agility",

@@ -44,8 +44,13 @@ import {
 } from './acquire';
 import { TICKS_PER_HOUR } from './demand';
 import { campaignShortfalls } from './campaigns';
-import { walledInAt } from './snapshot';
-import { walledRecoveryReason } from './worker-routing';
+import { fencedInAt, walledInAt } from './snapshot';
+import {
+    preflightWorkerRouteStep,
+    resolvePlannedStepWorkerRoute,
+    walledRecoveryReason,
+    type WorkerRoutingContext,
+} from './worker-routing';
 import {
     ROUTE_DANGER_PREFIX,
     STANDARD_FOOD_IDS,
@@ -576,11 +581,13 @@ export const FLEET_DEATH_HOLD_MS = 24 * 3_600_000;
 export function isFleetWideDefect(d: DefectRecord, now?: number): boolean {
     if (ACCOUNT_SCOPED_DEFECT_ACTIVITY_IDS.has(d.activityId)) return false;
     if (d.outcomeKind === 'death') {
-        if (!d.deathLevels && d.faultSignature === 'exit_unknown') {
+        if (!d.deathLevels && (d.faultSignature === 'exit_unknown' || d.faultSignature === 'exit unknown')) {
             return false;
         }
         return !d.deathLevels || now === undefined || now < d.quarantinedAt + FLEET_DEATH_HOLD_MS;
     }
+    if (d.activityId.startsWith('quest:') && !d.faultSignature.startsWith('repeat ')) return false;
+    if (d.faultSignature === 'exit_unknown' || d.faultSignature === 'exit unknown' || d.faultSignature.endsWith(':exit_unknown') || d.faultSignature.endsWith(':exit unknown')) return false;
     return (d.count ?? 1) >= FLEET_QUARANTINE_MIN_COUNT;
 }
 
@@ -664,9 +671,14 @@ function hasBlockingSystemHold(acct: AccountState, now: number): string | null {
     if (!acct.systemHolds?.length) return null;
     for (const h of acct.systemHolds) {
         if (!isHoldActive(h, now)) continue;
-        // Recovery lifecycles are resolved directly by planAccount() recovery steps.
+        // Recovery lifecycles are resolved directly by planAccount() recovery steps; a stranded hold whose account
+        // already stands at an un-walled hub bank cannot block it from normal planning.
+        const strandedAtHub = h.kind === 'maintenance'
+            && h.key === 'location_stranded'
+            && (acct.lifecycle === 'needs_location_recovery'
+                || (standsAtHubBank(acct.pos) && !walledInAt(acct.pos ?? null, acct.quests) && !fencedInAt(acct.pos ?? null)));
         if (
-            (h.kind === 'maintenance' && h.key === 'location_stranded' && acct.lifecycle === 'needs_location_recovery')
+            strandedAtHub
             || (h.kind === 'retry_backoff' && h.key === 'session_unsettled' && acct.lifecycle === 'needs_logout_recovery')
         ) {
             continue;
@@ -1458,6 +1470,61 @@ function planAccountCore(
     };
 
     const acctProtectedAllowed = protection.allowed;
+    const activityById = new Map<string, ActivityDefinition>();
+    for (const a of input.activities) activityById.set(a.id, a);
+    const routingCtx: WorkerRoutingContext = { activityById };
+    const workerPreflightCache = new Map<string, PreflightResult>();
+    const workerPreflightFor = (step: PlannedStep): PreflightResult => {
+        if (step.stepKind !== 'work' && step.stepKind !== 'unlock') {
+            return { ok: true, blockers: [] };
+        }
+        const act = activityById.get(step.activityId);
+        const stepConfig = step.stepKind === 'work' ? step.config : undefined;
+        const cfg = (act?.config ?? stepConfig) as Record<string, unknown> | undefined;
+        if (!cfg || !Boolean(cfg.aioRoute || cfg.aioCategory || cfg.script || cfg.course)) {
+            return { ok: true, blockers: [] };
+        }
+        const allowProtected = Boolean(acctProtectedAllowed && act?.protectedAllowed);
+        const key = `${step.stepKind}:${step.activityId}:${allowProtected ? 1 : 0}:${JSON.stringify(stepConfig ?? {})}`;
+        const cached = workerPreflightCache.get(key);
+        if (cached) return cached;
+        const route = resolvePlannedStepWorkerRoute(acct.name, step, routingCtx);
+        if (route.warnings.length > 0) {
+            const ok = { ok: true, blockers: [] } as PreflightResult;
+            workerPreflightCache.set(key, ok);
+            return ok;
+        }
+        const checkAcct = allowProtected && acct.protectedClock ? { ...acct, protectedClock: false } : acct;
+        const res = preflightWorkerRouteStep(checkAcct, route, world);
+        workerPreflightCache.set(key, res);
+        return res;
+    };
+    const workerPreflightAccepts = (steps: readonly PlannedStep[]): boolean => {
+        const first = steps[0];
+        if (!first) return true;
+        const firstPre = workerPreflightFor(first);
+        if (!firstPre.ok) {
+            const kind = firstPre.blockers[0]?.kind ?? 'blocked';
+            const id = 'activityId' in first && typeof first.activityId === 'string' ? first.activityId : first.stepKind;
+            noteBlocker(`${id}:worker_preflight_${kind}`);
+            return false;
+        }
+        const last = steps[steps.length - 1];
+        if (steps.length > 1 && last && last !== first) {
+            const workPre = workerPreflightFor(last);
+            if (!workPre.ok) {
+                const permanent = workPre.blockers.find((b) =>
+                    b.kind === 'invalid_config' || b.kind === 'max_level_cap' || b.kind === 'protected_clock',
+                );
+                if (permanent) {
+                    const id = 'activityId' in last && typeof last.activityId === 'string' ? last.activityId : last.stepKind;
+                    noteBlocker(`${id}:worker_preflight_${permanent.kind}`);
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
     const rateCache = reuse ? reuse.rateCache : new Map<string, RateEstimate>();
     const getRate = (activity: ActivityDefinition): RateEstimate => {
         let r = rateCache.get(activity.id);
@@ -1888,7 +1955,9 @@ function planAccountCore(
                 ? Math.max(0.25, Math.min(1.0, mc.throughput / bestThroughput))
                 : 1.0;
             const baselineMarketTicks = Math.max(120, Math.min(3_000, mc.quantity * 0.25 + 120));
-            const speedEfficiency = Math.min(1.25, baselineMarketTicks / Math.max(60, mc.workTicks));
+            const speedEfficiency = mc.source === 'npc_shop'
+                ? Math.max(1.0, baselineMarketTicks / Math.max(60, mc.workTicks))
+                : Math.min(1.25, baselineMarketTicks / Math.max(60, mc.workTicks));
             const coverageFactor = effectiveDemand.remaining > 0
                 ? Math.max(0.25, Math.min(1.0, mc.quantity / Math.min(effectiveDemand.remaining, 250)))
                 : 1.0;
@@ -1923,6 +1992,7 @@ function planAccountCore(
                 steps: [workStep],
                 scorePerHour,
             };
+            if (!workerPreflightAccepts(candidatePlan.steps)) continue;
             if (!demandBest || scorePerHour > demandBest.scorePerHour) {
                 demandBest = candidatePlan;
             }
@@ -2308,6 +2378,7 @@ function planAccountCore(
             };
 
             const steps: PlannedStep[] = [...prepSteps, workStep];
+            if (!workerPreflightAccepts(steps)) continue;
             const candidatePlan: AccountPlan = {
                 account: acct.name,
                 demandId: demand.id,

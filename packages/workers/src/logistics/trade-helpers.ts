@@ -1113,7 +1113,7 @@ function receiverSpace(s: Session, offer: readonly Pick<TradeItem, 'id' | 'count
     return { required, free: 28 - pack.length };
 }
 
-export const PARTNER_NO_SHOW_TICKS = 75;
+export const PARTNER_NO_SHOW_TICKS = 200;
 
 export async function performFleetTransfer(s: Session, order: Order, role: TradeRole, progress: FleetTradeProgress, {
     now = Date.now, wait = waitUntil, deposit = depositObserved, gone = () => false, arrivalTimeoutTicks = PARTNER_NO_SHOW_TICKS,
@@ -1233,20 +1233,27 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
                     } catch (error) { capacityDetail = String(error); }
                     return false;
                 };
-                result = useFast
-                    ? await fastTradeSession(s, peer, {
+                if (useFast) {
+                    // Only role==='from' sends proactive/reRequest OpPlayer packets; role==='to' responds passively to avoid declined: Other races.
+                    const served = await fastServeTrade(s, {
+                        from: peer,
                         accept: acceptPolicy,
-                        requestTimeoutMs: Math.min(TRADE_REQUEST_TIMEOUT_MS, left()),
+                        maxTrades: 1,
+                        proactive: false,
                         timeoutMs: Math.min(60_000, left()),
-                        reRequestTicks: 3,
-                        busyRetryTicks: 2,
-                        until: () => gone() || ended || left() <= 0,
+                        tradeTimeoutMs: Math.min(60_000, left()),
+                        onTrade: trade => { result = trade; },
+                        until: () => result !== undefined || gone() || ended || left() <= 0 || (noShow = arrivalTimedOut()),
                         now,
-                    })
-                    : await s.bot.trade(peer, {
+                    });
+                    if (!result && (served.reason === 'timeout' || served.reason === 'until') && !served.trades.length && still()) progress.uncertain = false;
+                    if (!result && noShow && !progress.uncertain) throw Error(`partner_no_show: partner did not arrive within ${arrivalTimeoutTicks} ticks`);
+                } else {
+                    result = await s.bot.trade(peer, {
                         accept: acceptPolicy,
                         requestTimeout: Math.min(TRADE_REQUEST_TIMEOUT_MS, left()), timeout: Math.min(60_000, left()),
                     });
+                }
                 if (gone() && !result?.success && still()) {
                     progress.uncertain = false;
                     throw Error('partner failed: no trade');

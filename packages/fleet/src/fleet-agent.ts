@@ -603,6 +603,28 @@ export function agentLog(
 // The environment of a detached agent: the daemon child and each reload successor write their own log lines.
 export const agentDaemonEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, [AGENT_LOG_DIRECT]: '1' });
 
+export const CLAIM_SERIALIZE_WAIT_MS = 5_000;
+
+export async function waitForClaimRegistration(opts: {
+    done: () => boolean;
+    maxWaitMs?: number;
+    pollMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+}): Promise<boolean> {
+    const maxWaitMs = opts.maxWaitMs ?? CLAIM_SERIALIZE_WAIT_MS;
+    const pollMs = opts.pollMs ?? 100;
+    const sleep = opts.sleep ?? (ms => Bun.sleep(ms));
+    const now = opts.now ?? Date.now;
+    const deadline = now() + maxWaitMs;
+    while (!opts.done()) {
+        const rem = deadline - now();
+        if (rem <= 0) return false;
+        await sleep(Math.min(pollMs, rem));
+    }
+    return true;
+}
+
 export async function runFleetAgentCli(argv: readonly string[] = process.argv.slice(2), base = root): Promise<void> {
     const lock = join(base, '.practice', 'fleet-agent.lock'), logFile = join(base, '.practice', 'fleet-agent.log');
     if (argv.includes('--daemon')) {
@@ -742,7 +764,8 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             writeTradeStop(base, e.account);
             log(`FLEET_AGENT end ${e.account}: order ${e.order} ends early (${e.why})`);
         }
-        for (const t of starts) {
+        for (let si = 0; si < starts.length; si++) {
+            const t = starts[si]!;
             const spawnNow = Date.now();
             if (spawnNow >= t.order.end) {
                 log(`FLEET_AGENT skip ${t.account}: order ${t.order.id} expired before dispatch`);
@@ -752,6 +775,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             if (stop.cleared) log(`FLEET_AGENT removed the swarm's own stop file for ${t.account}`);
             if (stop.held) { log(`FLEET_AGENT held ${t.account}: order ${t.order.id} waits (${stop.held})`); continue; }
             const accountKey = t.account.toLowerCase();
+            const role: TradeRole = t.order.from.toLowerCase() === accountKey ? 'from' : 'to';
             running.set(accountKey, t.account);
             runningOrders.set(accountKey, t.order.id);
             askedToStop.delete(accountKey);
@@ -788,6 +812,14 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
                         if (renewLease(lock)) void sync();
                     }
                 })();
+                // Serialize trade claim acquisition across starts in the same pass to prevent fleet-data git push races.
+                if (si + 1 < starts.length) {
+                    const receiptPath = join(dir, 'receipts', `${t.order.id}.${role}.json`);
+                    const preloginPath = join(dir, 'prelogin-failed', `${t.order.id}.${role}.json`);
+                    await waitForClaimRegistration({
+                        done: () => stopping || !running.has(accountKey) || existsSync(receiptPath) || existsSync(preloginPath),
+                    });
+                }
             } catch (err) {
                 running.delete(accountKey);
                 runningOrders.delete(accountKey);

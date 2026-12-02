@@ -1624,10 +1624,10 @@ test('a first worker defect holds the activity only for the account that failed;
         assignedAccount: 'Packhorse',
         active: true,
     };
-    const druidDefect = (account: string, count: number, outcomeKind: DefectRecord['outcomeKind'] = 'worker_defect'): DefectRecord => ({
-        id: `defect:quest:sweep-druid:${account}:${count}:${outcomeKind}`,
-        activityId: 'quest:sweep-druid',
-        faultSignature: 'exit unknown',
+    const activityDefect = (account: string, count: number, outcomeKind: DefectRecord['outcomeKind'] = 'worker_defect', overrides: Partial<DefectRecord> = {}): DefectRecord => ({
+        id: `defect:${overrides.activityId ?? 'bank-artisan:herblore-attack'}:${account}:${count}:${outcomeKind}`,
+        activityId: 'bank-artisan:herblore-attack',
+        faultSignature: 'failed to withdraw potion',
         outcomeKind,
         account,
         observedAt: NOW - 1000,
@@ -1635,8 +1635,9 @@ test('a first worker defect holds the activity only for the account that failed;
         expiresAt: NOW + 60_000,
         quarantined: true,
         logPath: '.practice/live/logs/test.log',
-        detail: 'exit unknown',
+        detail: 'failed to withdraw potion',
         count,
+        ...overrides,
     });
     const plan = (defects: DefectRecord[], shared: boolean) => planAccount(acct, {
         world,
@@ -1645,31 +1646,36 @@ test('a first worker defect holds the activity only for the account that failed;
         defects,
         ...(shared ? { _sharedIndex: buildPlannerSharedIndex({ world, activities: ACTIVITIES, defects }) } : {}),
     });
-    const usesDruid = (p: ReturnType<typeof planAccount>) =>
-        p.steps.some((s) => s.stepKind === 'unlock' && s.questSlug?.toLowerCase() === 'druid');
+    const usesHerb = (p: ReturnType<typeof planAccount>) =>
+        p.steps.some((s) => s.stepKind === 'work' && s.activityId === 'bank-artisan:herblore-attack');
 
     for (const shared of [false, true]) {
-        // Another account's single failure leaves the Druidic Ritual unlock open to this account.
-        expect(usesDruid(plan([druidDefect('Ballspinner', 1)], shared))).toBe(true);
+        // Another account's single failure leaves the activity open to this account.
+        expect(usesHerb(plan([activityDefect('Ballspinner', 1)], shared))).toBe(true);
         // This account's own failure holds the activity for this account.
-        expect(usesDruid(plan([druidDefect('Packhorse', 1)], shared))).toBe(false);
-        expect(usesDruid(plan([druidDefect('packhorse', 1)], shared))).toBe(false);
+        expect(usesHerb(plan([activityDefect('Packhorse', 1)], shared))).toBe(false);
+        expect(usesHerb(plan([activityDefect('packhorse', 1)], shared))).toBe(false);
         // A repeated fault signature holds it for every account.
-        expect(usesDruid(plan([druidDefect('Ballspinner', FLEET_QUARANTINE_MIN_COUNT)], shared))).toBe(false);
+        expect(usesHerb(plan([activityDefect('Ballspinner', FLEET_QUARANTINE_MIN_COUNT)], shared))).toBe(false);
         // A death holds it for every account at the first occurrence.
-        expect(usesDruid(plan([druidDefect('Ballspinner', 1, 'death')], shared))).toBe(false);
+        expect(usesHerb(plan([activityDefect('Ballspinner', 1, 'death')], shared))).toBe(false);
         // An expired or released defect holds nothing.
-        expect(usesDruid(plan([{ ...druidDefect('Packhorse', 3), expiresAt: NOW - 1 }], shared))).toBe(true);
-        expect(usesDruid(plan([{ ...druidDefect('Packhorse', 3), quarantined: false }], shared))).toBe(true);
+        expect(usesHerb(plan([{ ...activityDefect('Packhorse', 3), expiresAt: NOW - 1 }], shared))).toBe(true);
+        expect(usesHerb(plan([{ ...activityDefect('Packhorse', 3), quarantined: false }], shared))).toBe(true);
+        // Quest defects and pool exit_unknown crashes remain per-account even at repeat count >= FLEET_QUARANTINE_MIN_COUNT.
+        expect(usesHerb(plan([activityDefect('Ballspinner', FLEET_QUARANTINE_MIN_COUNT, 'worker_defect', { activityId: 'quest:sweep-druid' })], shared))).toBe(true);
+        expect(usesHerb(plan([activityDefect('Ballspinner', FLEET_QUARANTINE_MIN_COUNT, 'worker_defect', { faultSignature: 'exit_unknown' })], shared))).toBe(true);
     }
 
-    expect(defectBlocksAccount(druidDefect('Ballspinner', 1), 'Packhorse', NOW)).toBe(false);
-    expect(defectBlocksAccount(druidDefect('Ballspinner', 1), 'BALLSPINNER', NOW)).toBe(true);
-    expect(defectBlocksAccount(druidDefect('Ballspinner', 2), 'Packhorse', NOW)).toBe(true);
-    const sharedIndex = buildPlannerSharedIndex({ world, activities: ACTIVITIES, defects: [druidDefect('Ballspinner', 1)] });
-    expect(sharedIndex.eligibleActivities.some((a) => a.id === 'quest:sweep-druid')).toBe(true);
-    const fleetIndex = buildPlannerSharedIndex({ world, activities: ACTIVITIES, defects: [druidDefect('Ballspinner', 2)] });
-    expect(fleetIndex.eligibleActivities.some((a) => a.id === 'quest:sweep-druid')).toBe(false);
+    expect(defectBlocksAccount(activityDefect('Ballspinner', 1), 'Packhorse', NOW)).toBe(false);
+    expect(defectBlocksAccount(activityDefect('Ballspinner', 1), 'BALLSPINNER', NOW)).toBe(true);
+    expect(defectBlocksAccount(activityDefect('Ballspinner', 2), 'Packhorse', NOW)).toBe(true);
+    expect(defectBlocksAccount(activityDefect('Ballspinner', 2, 'worker_defect', { activityId: 'quest:sweep-druid' }), 'Packhorse', NOW)).toBe(false);
+    expect(defectBlocksAccount(activityDefect('Ballspinner', 2, 'worker_defect', { faultSignature: 'exit_unknown' }), 'Packhorse', NOW)).toBe(false);
+    const sharedIndex = buildPlannerSharedIndex({ world, activities: ACTIVITIES, defects: [activityDefect('Ballspinner', 1)] });
+    expect(sharedIndex.eligibleActivities.some((a) => a.id === 'bank-artisan:herblore-attack')).toBe(true);
+    const fleetIndex = buildPlannerSharedIndex({ world, activities: ACTIVITIES, defects: [activityDefect('Ballspinner', 2)] });
+    expect(fleetIndex.eligibleActivities.some((a) => a.id === 'bank-artisan:herblore-attack')).toBe(false);
 });
 
 test('a shortfall of banked stock shrinks the batch to that stock instead of a loadout from the same bank', () => {
