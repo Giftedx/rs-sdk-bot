@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796230924635-2",
  "account": "quickhandjob",
  "partner": "masterbaiter",
@@ -12,6 +12,12 @@
  "claim": "6bccfbc2-72fe-4ac4-a1c6-16cb45099aa2",
  "count": 0,
  "ok": false,
- "at": 1796231015584,
- "detail": "trade claimed"
+ "at": 1796231050322,
+ "detail": "Error: stock short: Law rune 36 banked + 0 held < 37",
+ "logout": {
+  "attemptId": "1796231015593-0000016200-0000000001",
+  "at": 1796231050313,
+  "sha256": "93b44739ac7240ecc23c9ff0a0d9de6e327185b41171e5519d3a1a434c9425fb"
+ },
+ "screen": false
 }
