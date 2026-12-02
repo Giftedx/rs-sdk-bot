@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796193762884-1",
+ "account": "billionaire",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 15,
+ "claim": "43f59f6a-ffb7-4c7e-a3c0-fceef7fd4ff1",
+ "count": 0,
+ "ok": false,
+ "at": 1796193798686,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 15,
+  "at": 1796193797943
+ },
+ "logout": {
+  "attemptId": "1796193787406-0000025596-0000000001",
+  "at": 1796193798669,
+  "sha256": "a7fe15c2061a50094590a78ae8b03f62575d66fccb9ba04cf9e414c96f56f78c"
+ },
+ "screen": false
+}
