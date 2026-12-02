@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250597899-1",
+ "account": "woodenstaff",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 1,
+ "claim": "803c4d50-84e1-4ce1-a4a9-3be890d069e8",
+ "count": 1,
+ "ok": true,
+ "at": 1796250651934,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796250635974
+ },
+ "logout": {
+  "attemptId": "1796250628321-0000029044-0000000001",
+  "at": 1796250651924,
+  "sha256": "d8f177ff84c5ad6f193a61e721d3d29c3c1bfb7475ea4088419b8c6d534fa0d0"
+ },
+ "screen": true
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796250597899-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "woodenstaff",
+  "to": "knightstick",
+  "item": "Harralander",
+  "count": 1,
+  "itemId": 255,
+  "start": 1796250597899,
+  "end": 1796251497899,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
