@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796231194813-1",
  "account": "swordswallow",
  "partner": "shaftmaker",
@@ -12,6 +12,16 @@
  "claim": "fb81a04c-13c2-4154-9181-cff7c25965ef",
  "count": 0,
  "ok": false,
- "at": 1796231248926,
- "detail": "trade claimed"
+ "at": 1796231302355,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796231248935-0000000832-0000000001",
+  "at": 1796231302345,
+  "sha256": "d0d372e676d498e95332c76f89d5000c675ddee75e0a517c3b753f5c90a4c0d5"
+ },
+ "screen": true
 }

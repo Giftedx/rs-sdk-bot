@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796231300699,
+ "at": 1796231383972,
  "jobs": [
   {
    "account": "Balls",
@@ -52,19 +52,64 @@
    "role": "pvp"
   },
   {
-   "account": "billionaire",
+   "account": "mightyrod",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=28 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
+  },
+  {
+   "account": "fishandchips",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=15 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "auto"
+  },
+  {
+   "account": "fingerblastr",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=27 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
+  },
+  {
+   "account": "pocketpython",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:billionaire:druid",
+    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:billionaire:druid",
+   "goal": "goal:pvp_unlock:pocketpython:druid",
    "role": "army"
   },
   {
@@ -75,7 +120,7 @@
    ],
    "env": {
     "DEMAND_ID": "campaign:haggis:item:1619",
-    "BATCH_UNITS": "250",
+    "BATCH_UNITS": "200",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -104,27 +149,6 @@
    "role": "helper",
    "resources": [
     "varrock-se-mine"
-   ]
-  },
-  {
-   "account": "fishandchips",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "cage",
-    "cage"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "auto",
-   "resources": [
-    "catherby-lobsters"
    ]
   },
   {
@@ -168,7 +192,7 @@
    ]
   },
   {
-   "account": "pocketpython",
+   "account": "bonetopick",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "mining",
@@ -182,52 +206,9 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "army",
+   "role": "auto",
    "resources": [
     "varrock-se-mine"
-   ]
-  },
-  {
-   "account": "mightyrod",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "trooper"
-   ],
-   "env": {
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "khazard-troopers"
-   ]
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "cage",
-    "cage"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "catherby-lobsters"
    ]
   },
   {
@@ -242,6 +223,24 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "auto"
+  },
+  {
+   "account": "billionaire",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
   },
   {
    "account": "shaftsinker",

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796231194813-1",
  "account": "shaftmaker",
  "partner": "swordswallow",
@@ -12,6 +12,16 @@
  "claim": "56580dbd-b440-4923-b828-4731d446ab60",
  "count": 0,
  "ok": false,
- "at": 1796231229303,
- "detail": "trade claimed"
+ "at": 1796231302321,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 555,
+  "after": 555
+ },
+ "logout": {
+  "attemptId": "1796231229312-0000026116-0000000001",
+  "at": 1796231302311,
+  "sha256": "922659f405b5fbe9fed5551e35774a3a0c9ed638816b08e7e0791b8be08f044b"
+ },
+ "screen": true
 }
