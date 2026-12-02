@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796251640879-1",
+ "account": "sausagefest",
+ "partner": "yewfirst",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "97c5fdc7-1a42-4fb5-9b81-e05f9676d3d9",
+ "count": 0,
+ "ok": false,
+ "at": 1796251707883,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25022 ms)",
+ "logout": {
+  "attemptId": "1796251673256-0000028528-0000000001",
+  "at": 1796251707867,
+  "sha256": "3844f954f33cb8f55ecf7ab820fdf9152f9de5363d49538de12c7409d1d5f9fb"
+ },
+ "screen": false
+}

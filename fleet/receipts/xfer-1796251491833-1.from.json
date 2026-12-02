@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796251491833-1",
  "account": "nockitoff",
  "partner": "hocuspokeus",
@@ -12,6 +12,12 @@
  "claim": "cb13ca94-fd15-4908-9679-d6f417e14980",
  "count": 0,
  "ok": false,
- "at": 1796251535359,
- "detail": "trade claimed"
+ "at": 1796251641890,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25025 ms)",
+ "logout": {
+  "attemptId": "1796251535369-0000014072-0000000001",
+  "at": 1796251641879,
+  "sha256": "bcbb409dd010399dd5e9f97ac99cb9f7a47fd6f0c131eb649cf5773d9da1d728"
+ },
+ "screen": false
 }
