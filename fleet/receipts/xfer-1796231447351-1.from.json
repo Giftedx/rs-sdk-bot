@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796231447351-1",
+ "account": "bonetopick",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 15,
+ "claim": "1edf3b6b-5d40-431d-be22-9f3fa3d27ea0",
+ "count": 0,
+ "ok": false,
+ "at": 1796231499527,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 15,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796231475440-0000018932-0000000001",
+  "at": 1796231499517,
+  "sha256": "8a738558b76e4c4effcf9674dc8090a92ed8c3aff81d012353843f68eb2b5035"
+ },
+ "screen": false
+}

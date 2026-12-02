@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796231463363-1",
+ "account": "yewgotwood",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron pickaxe",
+ "requested": 1,
+ "claim": "8acb7344-0433-4c75-89cd-f7d35b6b1f06",
+ "count": 0,
+ "ok": false,
+ "at": 1796231491143,
+ "detail": "trade claimed"
+}
