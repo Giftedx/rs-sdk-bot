@@ -536,6 +536,39 @@ test('a settled receipt left in an autostash entry by a failed pull comes back, 
     }
 }, 30_000);
 
+test('a rebase conflict in the pull leaves no stopped rebase, and the local commit and change stay', () => {
+    const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const base = mkdtempSync(join(tmpdir(), 'fleet-rebase-'));
+    const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
+    Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
+    try {
+        const remote = join(base, 'remote.git'), here = join(base, 'here'), other = join(base, 'other');
+        g(base, 'init', '--bare', '-b', 'fleet-data', remote);
+        g(base, 'clone', '-q', remote, here);
+        g(here, 'checkout', '-q', '-b', 'fleet-data');
+        mkdirSync(join(here, 'fleet'), { recursive: true });
+        const owners = join(here, 'fleet', 'owners.json'), receipt = join(here, 'fleet', 'receipt.json');
+        writeFileSync(owners, '{"Alpha":"local"}\n'); writeFileSync(receipt, '{"phase":"waiting"}\n');
+        g(here, 'add', '.'); g(here, 'commit', '-qm', 'sync'); g(here, 'push', '-q', 'origin', 'fleet-data');
+        g(base, 'clone', '-q', '--branch', 'fleet-data', remote, other);
+        writeFileSync(join(other, 'fleet', 'owners.json'), '{"Alpha":"cloud"}\n'); g(other, 'add', '.'); g(other, 'commit', '-qm', 'other side'); g(other, 'push', '-q', 'origin', 'fleet-data');
+        // An unpushed local commit (a failed push) changes the same path, and an uncommitted receipt waits beside it.
+        writeFileSync(owners, '{"Alpha":"claude-cloud"}\n'); g(here, 'commit', '-qam', 'handback');
+        const local = g(here, 'rev-parse', 'HEAD');
+        writeFileSync(receipt, '{"phase":"settled"}\n');
+        expect(() => pullFleetData(here)).toThrow('pull:');
+        expect(worktreeProblem(here, 0)).toBeNull();
+        expect(g(here, 'rev-parse', 'HEAD')).toBe(local);
+        expect(g(here, 'symbolic-ref', '--short', 'HEAD')).toBe('fleet-data');
+        expect(readFileSync(receipt, 'utf8').replace(/\r/g, '')).toBe('{"phase":"settled"}\n');
+        expect(g(here, 'diff', '--name-only', '--diff-filter=U')).toBe('');
+    } finally {
+        for (const [k, v] of [['GIT_AUTHOR_NAME', saved.name], ['GIT_AUTHOR_EMAIL', saved.email], ['GIT_COMMITTER_NAME', saved.cname], ['GIT_COMMITTER_EMAIL', saved.cemail]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        rmSync(base, { recursive: true, force: true });
+    }
+}, 30_000);
+
 test('of two autostash entries that change one receipt, the newer one wins and both entries go', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
     const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();

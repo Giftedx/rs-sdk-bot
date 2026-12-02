@@ -323,3 +323,19 @@ test('parseAckEvidence aggregates capped/held stats and computeSuppliersDigest h
     const dChanged = computeSuppliersDigest([{...supA, args: ['{ACTOR}', 'EXTRA=1']}], repoRoot, capabilityRevision, workerEntries, memo);
     expect(dChanged.configHash).not.toBe(d1.configHash);
 });
+
+test('rehearse removes its new account when the start state fails to load', async () => {
+    const {readdirSync} = await import('node:fs');
+    const {rehearse} = await import('../src/rehearse');
+    const {practiceBotsRoot} = await import('../src/paths');
+    const {playerSavePath} = await import('../src/save-library');
+    const prefix = 'rhqzx';
+    const saveDir = join(playerSavePath('a'), '..');
+    const ours = (dir: string) => { try { return readdirSync(dir).filter(n => n.toLowerCase().startsWith(prefix)); } catch { return []; } };
+    const beforeBots = ours(practiceBotsRoot()), beforeSaves = ours(saveDir);
+    const out = mkdtempSync(join(tmpdir(), 'rehearse-setup-'));
+    const seg: Segment = {id: 'qzx', start: {preset: 'no-such-preset'}, script: 'scripts/none.ts', expect: {}};
+    await expect(rehearse(seg, {out})).rejects.toThrow('unknown preset no-such-preset');
+    expect(ours(practiceBotsRoot())).toEqual(beforeBots);
+    expect(ours(saveDir)).toEqual(beforeSaves);
+});

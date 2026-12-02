@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { LIVE_MS, STRANDED_MS, planTransfers, type ClaimRow, type OwnerRow, type SideView } from './fleet-assign';
+import { LIVE_MS, STRANDED_MS, exempt, planTransfers, type ClaimRow, type OwnerRow, type SideView } from './fleet-assign';
 import { ORPHAN_CLAIM_MS } from './fleet-trade-claim';
+import { MAIN_ACCOUNT } from './haggisgate';
+import { SPECIALIST_BOARDS } from './specialist-launch';
 
 const NOW = 1_800_000_000_000, S = 'rs-sdk-demo.fly.dev';
 const row = (side: string, home?: string): OwnerRow => ({ side, server: S, ...(home ? { home } : {}) });
@@ -67,5 +69,19 @@ describe('fleet adoption', () => {
         expect(base({ owners, capacity: 9, sides: { ...sides, local: { seen: NOW, capacity: 5, stopped: true } } }).map(m => m.account)).toEqual(['Kilo']);
         // Paused by the owner of the side holding it: the stop file is here, so it stays here.
         expect(base({ owners, capacity: 9, sides: { ...sides, 'claude-cloud': { seen: NOW, paused: ['alpha'] } } })).toEqual([{ account: 'Bravo', from: 'claude-cloud', to: 'local', home: null }]);
+    });
+
+    test('room counts only the accounts that take a live slot: the main account and the specialists never do', () => {
+        const owners: Record<string, OwnerRow> = { [MAIN_ACCOUNT]: row('local') };
+        for (const n of Object.keys(SPECIALIST_BOARDS)) owners[n] = row('local');
+        for (let i = 0; i < 10; i++) owners[`Plain${i}`] = row('local');
+        expect(Object.keys(owners).filter(n => !exempt(n)).length).toBe(10);
+        expect(Object.keys(owners).length).toBeGreaterThan(25);
+        owners.Adopted = row('claude-cloud', 'local');
+        const sides: Record<string, SideView> = { local: { seen: NOW - 60_000, capacity: 25 } };
+        expect(base({ owners, sides, capacity: 9 })).toEqual([{ account: 'Adopted', from: 'claude-cloud', to: 'local', home: null }]);
+        // The adopting side's own exempt rows leave its room alone too.
+        const mine: Record<string, OwnerRow> = { [MAIN_ACCOUNT]: row('claude-cloud'), Alpha: row('local') };
+        expect(base({ owners: mine, capacity: 1 }).map(m => m.account)).toEqual(['Alpha']);
     });
 });

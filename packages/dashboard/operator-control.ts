@@ -19,6 +19,7 @@ import {
  validateCommand,
  type Action,
 } from './publish-commands';
+import { isLocalHostname } from './collection';
 import { MAIN_ACCOUNT } from './publish-relay';
 
 const require = createRequire(import.meta.url);
@@ -215,7 +216,7 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
 
  return async (req: Request, remote: string) => {
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) return Response.json({ error: 'Local operator access only' }, { status: 403 });
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(req.url).hostname)) return Response.json({ error: 'Use the local dashboard address' }, { status: 403 });
+  if (!isLocalHostname(new URL(req.url).hostname)) return Response.json({ error: 'Use the local dashboard address' }, { status: 403 });
   if (req.method === 'GET') return Response.json(metadata(), { headers: { 'cache-control': 'no-store' } });
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   if (options.readOnly) return Response.json({ error: 'This dashboard is read-only; commands are disabled' }, { status: 403 });

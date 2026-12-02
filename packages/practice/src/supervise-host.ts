@@ -1,6 +1,6 @@
 // Keeps a bot host run going (packages/core/src/host.ts: N accounts in one process). Same rules as supervise.ts,
-// applied per account: an account is done after RESULT ok, stopped after a stop file or "no food", and never run
-// again after a death or no-progress block. The host is restarted with only the accounts that failed otherwise, until each account has
+// applied per account: an account is done after RESULT ok, stopped after a stop file, "no food" or a flee stop, and
+// never run again after a death, a refusal or a no-progress block. The host is restarted with only the accounts that failed otherwise, until each account has
 // an end or the restarts run out.
 // CLI: bun packages/practice/src/supervise-host.ts <script> <maxRestarts> <account...> [--arg v]... [--args a,b]
 //      [--env <account> KEY=value]...   (the process env passes through to every account)
@@ -9,12 +9,12 @@
 // Prints `SUPERVISE-HOST account <name> <reason> after <n> runs` once per account, then `SUPERVISE-HOST end`.
 
 import {
-    CLAIM_AUTHORITY_PAUSE_MS, drainPause, isDeathLine, isHpFloorLine, isHpFloorStop, isUncaughtErrorLine,
-    gainedInRun, isClaimAuthorityFault, failureShape, HELD_CLAIM_TRIES, isEntryRefusal, isHeldClaimRefusal,
-    isNoProgressFailure, isPrerequisiteFailure, isTransportStall, keepOutput, lineKeeper, madeProgress,
-    newestStatusWrite, participantsDrainStopped, participantsHaveStopFile, repeatableFailure, STALL_MS, supervise,
+    CLAIM_AUTHORITY_PAUSE_MS, drainPause, failedRunEnd, isUncaughtErrorLine,
+    gainedInRun, isClaimAuthorityFault, failureShape, HELD_CLAIM_TRIES, isHeldClaimRefusal, isLedgerLine,
+    keepOutput, lineKeeper, madeProgress, newestStatusWrite, participantsDrainStopped, participantsHaveStopFile,
+    repeatableFailure, STALL_MS, supervise, supervisorStdoutMatch, type SuperviseReason,
 } from './supervise';
-import { assertWorkerRelease, assertWorkerReleaseAsync, isWorkerReleaseHold } from '../../core/src/worker-release';
+import { assertWorkerRelease, assertWorkerReleaseAsync } from '../../core/src/worker-release';
 import { fleetLeaseAllowsWorker } from '../../core/src/fleet-lease';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { killTree } from '../../core/src/proc';
@@ -27,36 +27,35 @@ import { writeAtomicFile, writeAtomicFileAsync } from '../../core/src/atomic-fil
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-export type AccountEnd = 'done' | 'stopped' | 'died' | 'blocked' | 'gave-up' | 'release-paused' | 'refused';
+export type AccountEnd = SuperviseReason;
 
-// The end an account's last RESULT line means, or null when the account must run again. Same order as supervise.ts.
-export function classify(result: string | undefined, stopFile: boolean): AccountEnd | null {
+// The end an account's last RESULT line and its own DEATH and HP_FLOOR lines mean, or null when the account must run
+// again. The failure order is supervise.ts failedRunEnd, shared with the single-bot supervisor.
+export function classify(result: string | undefined, stopFile: boolean, run: { died: boolean; hpFloor: boolean } = { died: false, hpFloor: false }): AccountEnd | null {
     const r = result ?? '(no RESULT)';
     if (/^RESULT ok\b/.test(r)) return 'done';
     if (stopFile || /stop file/.test(r)) return 'stopped';
-    // A death means the route or the food plan failed; a blind restart repeats it.
-    if (/died=true|RESULT fail died/.test(r)) return 'died';
-    // The session HP floor escaped at low Hitpoints (supervise.ts isHpFloorStop): a defect to fix, never a retry.
-    if (isHpFloorStop(r)) return 'blocked';
-    // Out of food: a restart only logs in again and finds the same empty bank.
-    if (/RESULT fail no food/.test(r)) return 'stopped';
-    if (isWorkerReleaseHold(r)) return 'release-paused';
-    if (isEntryRefusal(r)) return 'refused';
-    if (!isTransportStall(r) && (isNoProgressFailure(r) || isPrerequisiteFailure(r))) return 'blocked';
-    return null;
+    return failedRunEnd(r, run);
 }
 
 // The lines of host output that the supervisor reads: the RESULT, the LEDGER, DEATH at=, and the HP_FLOOR escape line
 // of each account (the key is the kind and the account). Everything else is dropped as it arrives.
 const HOST_FLOOR_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?HP_FLOOR escape /;
 const HOST_DEATH_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?DEATH at=/;
+// `[name] <line>` with a LEDGER line, plain or with a chain step's `  | ` prefix (supervise.ts isLedgerLine).
+function hostLedger(line: string): [account: string, ledger: string] | null {
+    const x = line.match(/^\[([^\]]+)\] (.*)$/);
+    return x && isLedgerLine(x[2]!) ? [x[1]!, x[2]!] : null;
+}
 export function keptHostLine(line: string): string | null {
     const floor = line.match(HOST_FLOOR_RE);
     if (floor) return `H${floor[1]}`;
     const death = line.match(HOST_DEATH_RE);
     if (death) return `D${death[1]}`;
-    const x = line.match(/^\[([^\]]+)\] (RESULT |LEDGER ticks=\d)/);
-    return x ? `${x[2]![0]}${x[1]}` : null;
+    const ledger = hostLedger(line);
+    if (ledger) return `L${ledger[0]}`;
+    const x = line.match(/^\[([^\]]+)\] RESULT /);
+    return x ? `R${x[1]}` : null;
 }
 
 // The accounts whose session HP floor started an escape in this host output. Such an account ends as blocked whatever
@@ -110,17 +109,15 @@ export async function superviseHost(accounts: string[], d: SuperviseHostDeps): P
         // A peer's work cannot reset this account's streak. Only its own last ledger counts, as in supervise.ts.
         const ledgers = new Map<string, string>();
         for (const line of r.stdout.split(/\r?\n/)) {
-            const match = line.match(/^\[([^\]]+)\] (LEDGER ticks=\d+.*)$/);
-            if (match) ledgers.set(match[1]!, match[2]!);
+            const ledger = hostLedger(line);
+            if (ledger) ledgers.set(ledger[0], ledger[1]);
         }
         let retry = 0, slowAuthority = false;
         for (const a of active) {
             const res = results.get(a);
             d.log?.(`SUPERVISE-HOST run ${runs} exit ${r.exitCode} ${a}: ${(res ?? '(no RESULT)').slice(0, 200)}`);
-            const why = classify(res, d.stopped(a));
+            const why = classify(res, d.stopped(a), { died: deaths.has(a), hpFloor: floors.has(a) });
             if (why) { end(a, why, runs); continue; }
-            if (deaths.has(a)) { end(a, 'died', runs); continue; }
-            if (floors.has(a)) { end(a, 'blocked', runs); continue; }
             const heldTries = res && isHeldClaimRefusal(res) ? (held.get(a) ?? 0) + 1 : 0;
             held.set(a, heldTries);
             if (heldTries >= HELD_CLAIM_TRIES) { end(a, 'gave-up', runs); continue; }
@@ -420,13 +417,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                             }
                             recordLoopPhase(`pool:boot:${cmd.bot}`);
                         }
-                        const keepOut = lineKeeper(l =>
-                            l.startsWith('RESULT') ? 'RESULT'
-                                : /^LEDGER ticks=\d+/.test(l) ? 'LEDGER'
-                                : isDeathLine(l) ? 'DEATH'
-                                : isHpFloorLine(l) ? 'HP_FLOOR'
-                                : null,
-                        );
+                        const keepOut = lineKeeper(supervisorStdoutMatch);
                         const keepErr = lineKeeper(l => isUncaughtErrorLine(l) ? 'ERROR' : null);
                         let steps: ReturnType<typeof parseStep>[] | undefined;
                         if (isChainScript(cmd.script)) {

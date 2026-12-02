@@ -818,5 +818,35 @@ describe('tick-combat efficiency', () => {
             const { s } = makeDirectHarness({ prayerLevel: 50, prayerPoints: 40 });
             expect(await rechargeCombatAltarIfLow(s, { threshold: 0.7 })).toBe(false);
         });
+
+        test('rechargeCombatAltarIfLow aborts the altar trip signal within one tick of a stop', async () => {
+            const { s, advanceTick } = makeDirectHarness({ prayerLevel: 50, prayerPoints: 10 });
+            const startTick = s.tick();
+            let stopped = false;
+            let abortedAt: number | undefined;
+            let listeners = 0;
+            const onTick = s.onTick!.bind(s);
+            s.onTick = fn => {
+                listeners++;
+                const off = onTick(fn);
+                return () => {
+                    listeners--;
+                    off();
+                };
+            };
+            const recharge = (async (_s: unknown, _world: unknown, o: { signal?: AbortSignal }) => {
+                for (let i = 0; i < 10 && !o.signal?.aborted; i++) {
+                    if (s.tick() - startTick === 3) stopped = true;
+                    advanceTick();
+                    await Promise.resolve();
+                }
+                abortedAt = o.signal?.aborted ? s.tick() - startTick : undefined;
+                return { ok: false, before: 10, after: 10 };
+            }) as any;
+            const result = await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: () => stopped }, { recharge, world: (async () => ({})) as any });
+            expect(result).toBe(false);
+            expect(abortedAt).toBe(4);
+            expect(listeners).toBe(0);
+        });
     });
 });

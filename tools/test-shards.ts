@@ -7,7 +7,7 @@
 // Windows runs each file in a fresh process inside its shard. Bun 1.3.14's cached sync-spawn clock can otherwise
 // spend a child's timeout on idle time in another file. The shard count still bounds concurrent processes.
 // A file that fails in a shard runs once more alone: a test that fails only beside other processes then passes,
-// and a real failure fails twice and is reported.
+// and a real failure fails twice and is reported. A file that throws outside a test runs alone too (shardFailure).
 import { Glob } from 'bun';
 import { dirname, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
@@ -224,12 +224,19 @@ export function affectedTests(tests: readonly string[], changed: readonly string
 }
 
 // The files `bun test` names in its output, each followed by its failed tests.
+// The test file that a bun output line opens, or null. A line that a test's own expect diff quotes from a nested
+// `bun test` child starts with `+ ` or `- ` and is not a header of this run.
+export function testFileHeader(line: string): string | null {
+    const named = /^(?:::group::)?([^\s+\-|][^\s]*\.test\.tsx?):$/.exec(line.trim());
+    return named ? named[1]!.replaceAll('\\', '/') : null;
+}
+
 export function failedFiles(output: string): string[] {
     const failed = new Set<string>();
     let file: string | null = null;
     for (const line of output.split(/\r?\n/)) {
-        const named = /^(\S.*\.test\.tsx?):$/.exec(line.trim().replace(/^::group::/, ''));
-        if (named) file = named[1]!.replaceAll('\\', '/');
+        const named = testFileHeader(line);
+        if (named) file = named;
         else if (line.startsWith('(fail)') && file) failed.add(file);
     }
     return [...failed];
@@ -253,8 +260,29 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
     const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(process.env.TEST_SHARDS_JUNIT ? ['--reporter=junit', `--reporter-outfile=${process.env.TEST_SHARDS_JUNIT}-${++runs}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     const output = out + err;
-    const unknownFailure = code !== 0 && !failedFiles(output).length;
-    return { code, output, unknownFailure, unknownFailedFiles: unknownFailure && files.length === 1 ? [files[0]!] : [] };
+    return { code, output, ...shardFailure(files, code, output) };
+}
+
+// The failures of a shard that its `(fail)` lines do not name. bun prints `# Unhandled error between tests` for a file
+// that throws outside a test (a broken import, a top-level throw) and counts it in its ` N error` summary, with no
+// `(fail)` line. Each such block belongs to the file header above it, and that file runs again alone. An error under
+// no header, or more errors in the summary than blocks, cannot be placed, so every file of the shard runs again alone.
+// A shard that exits non-zero with no failure named at all is an unknown failure; with one file, that file is named.
+export function shardFailure(files: readonly string[], code: number, output: string): { unknownFailure: boolean; unknownFailedFiles: string[] } {
+    if (code === 0) return { unknownFailure: false, unknownFailedFiles: [] };
+    const errored = new Set<string>();
+    let file: string | null = null, blocks = 0, unplaced = false, counted = 0;
+    for (const line of output.split(/\r?\n/)) {
+        const text = line.trim();
+        const named = testFileHeader(line);
+        if (named) file = named;
+        else if (text === '# Unhandled error between tests') { blocks++; if (file) errored.add(file); else unplaced = true; }
+        else { const summary = /^(\d+) errors?$/.exec(text); if (summary) counted = Number(summary[1]); }
+    }
+    if (unplaced || counted > blocks) return { unknownFailure: true, unknownFailedFiles: [...files] };
+    if (errored.size) return { unknownFailure: true, unknownFailedFiles: files.length === 1 ? [files[0]!] : [...errored] };
+    const unknownFailure = !failedFiles(output).length;
+    return { unknownFailure, unknownFailedFiles: unknownFailure && files.length === 1 ? [files[0]!] : [] };
 }
 
 export function parsePorcelainPaths(raw: string): string[] {

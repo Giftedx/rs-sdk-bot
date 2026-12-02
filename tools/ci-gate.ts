@@ -2,7 +2,7 @@
 // status, so a PR can merge when hosted runners are out of minutes or slow to start.
 // Usage: bun tools/ci-gate.ts [--post] [--force] [--full]   (vendor/rs-sdk must carry patches/rs-sdk-working.patch, as in CI)
 //   --full   run every test file, not only the files that the change since origin/master can reach
-//   --part i/n  run part i of n of each test step; part 1 also runs the other checks (CI runs the parts on n runners)
+//   --part i/n  run part i of n of each test step; part 1 also runs the other checks (CI runs the parts on n runners; no --post)
 //   --post   post `local-gate` success or failure on HEAD (needs gh, and no changed or untracked files)
 //   --force  run while the local swarm reports running bots (tsc and the suites slow every bot client)
 // The checks are the workflow's single-line `bun run` and `bun test` steps, read from ci.yml, so the two cannot drift.
@@ -99,6 +99,13 @@ export function checkoutProblem(porcelain:string,patched:boolean,post:boolean):s
     return null;
 }
 
+// Why this run cannot post `local-gate`, or null. A `--part` run holds one part of the test files and, past part 1, none
+// of the other checks, so its success does not stand for HEAD, and parts posted one after another overwrite each other.
+export function postScopeProblem(post:boolean,part:string|undefined):string|null{
+    if(post&&part!==undefined)return `--post needs every check on this PC, so it cannot run with --part ${part}: drop --part, or leave --post out`;
+    return null;
+}
+
 const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...process.env,...env},windowsHide:true});
 
 if(import.meta.main){
@@ -107,12 +114,12 @@ if(import.meta.main){
     for(const need of ['vendor/rs-sdk/package.json','node_modules'])if(!existsSync(join(root,need))){console.error(`gate: ${need} is missing in ${root}. Init the submodule and install, or link them from the main checkout.`);process.exit(2);}
     const porcelain=sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString();
     const patched=sh(['git','-C',join(root,'vendor','rs-sdk'),'apply','--check','-R',join(root,'patches','rs-sdk-working.patch')]).exitCode===0;
-    const problem=checkoutProblem(porcelain,patched,post);
+    const partAt=process.argv.indexOf('--part'),part=partAt>=0?process.argv[partAt+1]:undefined;
+    if(partAt>=0&&!/^\d+\/\d+$/.test(part??'')){console.error(`gate: --part needs i/n, not ${part}`);process.exit(2);}
+    const problem=postScopeProblem(post,part)??checkoutProblem(porcelain,patched,post);
     if(problem){console.error('gate: '+problem);process.exit(2);}
     if(!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
         if(active>0&&!force){console.error(`gate: ${active} bots run now; tsc and the suites slow their clients. Rerun with --force to run anyway.`);process.exit(2);}}catch{/* no local dashboard: no swarm load to read */}
-    const partAt=process.argv.indexOf('--part'),part=partAt>=0?process.argv[partAt+1]:undefined;
-    if(partAt>=0&&!/^\d+\/\d+$/.test(part??'')){console.error(`gate: --part needs i/n, not ${part}`);process.exit(2);}
     const steps=partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part),results:{name:string;ok:boolean;s:number}[]=[];
     for(const step of steps){
         const t=performance.now();console.log(`gate: ${step.name}`);

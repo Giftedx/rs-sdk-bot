@@ -156,6 +156,10 @@ export const productionGoal = (goal: string, script = '') =>
     || PRODUCTION_SCRIPTS.has(script.split(/[\\/]/).pop() ?? '');
 
 export const isLoopback = (address: string) => /^(127\.|::1$|::ffff:127\.)/.test(address);
+// A loopback peer is this PC only when the browser also addressed this PC: under DNS rebinding a foreign page
+// reaches 127.0.0.1 with its own name in the Host header.
+export const isLocalHostname = (hostname: string) => hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+export const isLocalRequest = (req: Request, address: string) => isLoopback(address) && isLocalHostname(new URL(req.url).hostname);
 
 const BOUNDED_BASE_FIELDS = ['boughtTotal', 'bankedTotal', 'spentTotal', 'coinsLeft', 'coinReserve', 'maxSpend', 'maxItems', 'noBuyTicks', 'noBuyLimit'] as const;
 const BOUNDED_OUTPUT_FIELDS = ['made', 'banked', 'planned', 'xpGain'] as const;

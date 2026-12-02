@@ -1,6 +1,7 @@
-// Prints the Haggis 24-board schedule for the three trick scenarios.
+// Prints the Haggis 24-board schedule for each trick scenario.
 // Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel]
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
+import { leverTable, type LeverRun } from './haggis/levers';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
 
 const args = process.argv.slice(2);
@@ -81,55 +82,33 @@ if (args.includes('--evidence')) {
 }
 
 // Each clock board alone: it goes first (after the tutorial and its own prerequisites), everything else after.
-console.log('\n## Each board alone, done first (scenario c, all tricks allowed)\n');
+console.log('\n## Each board alone, done first (scenario a, all tricks allowed)\n');
 console.log('| Board | Deadline | Finish (floor) | Slack (floor) | Finish (realistic) | Slack (realistic) |');
 console.log('|---|---|---|---|---|---|');
 for (const b of boards) {
     if (b.rule.kind !== 'clock' || b.id === 'overall') continue;
     const others = new Set(boards.filter(x => x.id !== b.id).map(x => x.id));
-    const one = (mode: Mode) => schedule(boards, activities, { mode, tricks: new Set(SCENARIOS[2]!.tricks), sacrificed: others }).boards.find(x => x.id === b.id)!;
+    const one = (mode: Mode) => schedule(boards, activities, { mode, tricks: new Set(TRICKS), sacrificed: others }).boards.find(x => x.id === b.id)!;
     const f = one('floor'), r = one('realistic');
     console.log(`| ${b.label} | ${fmt(b.rule.deadline)} | ${fmt(f.finish)} | ${sl(f)} | ${fmt(r.finish)} | ${sl(r)} |`);
 }
 
 // Gap-closer levers (research/gap-closers.md): Overall finish with each lever alone, and with all of them.
 if (args.includes('--levers')) {
-    const safe = LEVERS.filter(l => !l.owner && !l.retired).map(l => l.id);
-    const owner = LEVERS.filter(l => l.owner).map(l => l.id);
-    const leverCache = new Map<string, { fin: number; slack: number; wins: string[] }>();
-    const run = (mode: Mode, disable: string[], own: string[] = [], tricks: boolean = false) => {
-        const dis = new Set(disable), ownSet = new Set(own);
-        const sig = `${mode}|${tricks ? 1 : 0}|` + LEVERS.map(l => (l.retired ? ownSet.has(l.id) : !dis.has(l.id)) ? '1' : '0').join('');
-        const hit = leverCache.get(sig);
-        if (hit) return hit;
-        const r = scheduleOverall(boards, activities, { mode, tricks: new Set(tricks ? TRICKS : []), disable: dis, owner: ownSet, travel });
-        const o = r.boards.find(b => b.id === 'overall')!;
-        const wins = r.boards.filter(b => b.status === 'WIN' && b.deadline !== null).map(b => b.id);
-        const res = { fin: o.finish ?? NaN, slack: o.slack ?? NaN, wins };
-        leverCache.set(sig, res);
-        return res;
-    };
+    const table = leverTable(boards, activities, travel);
     console.log('\n## Levers: Overall finish (scenario a order, EDF)\n');
     console.log('| Lever | Class | Floor finish | Saved alone (floor) | Saved last (floor) | Realistic finish | Saved alone (realistic) | Saved last (realistic) |');
     console.log('|---|---|---|---|---|---|---|---|');
-    const base = { floor: run('floor', safe), realistic: run('realistic', safe) };
-    const all = { floor: run('floor', []), realistic: run('realistic', []) };
-    console.log(`| none (model before this work) | | ${fmt(base.floor.fin)} | | | ${fmt(base.realistic.fin)} | | |`);
+    console.log(`| none (model before this work) | | ${fmt(table.base('floor').fin)} | | | ${fmt(table.base('realistic').fin)} | | |`);
     for (const l of LEVERS) {
-        const alone = (m: Mode) => l.owner ? run(m, safe, [l.id]) : run(m, safe.filter(s => s !== l.id));
-        const last = (m: Mode) => l.owner ? run(m, [], [l.id]) : run(m, [l.id]);
-        const cell = (m: Mode) => {
-            const a = alone(m), z = last(m);
-            const savedLast = l.owner ? all[m].fin - z.fin : z.fin - all[m].fin;
-            return `${fmt(base[m].fin - a.fin)} | ${fmt(savedLast)}`;
-        };
-        console.log(`| ${l.id} | ${l.owner ? 'OWNER DECISION' : 'safe'} | | ${cell('floor')} | | ${cell('realistic')} |`);
+        const row = table.row(l.id);
+        const cell = (m: Mode) => `${fmt(row.savedAlone[m])} | ${fmt(row.savedLast[m])}`;
+        console.log(`| ${l.id} | ${row.cls} | | ${cell('floor')} | | ${cell('realistic')} |`);
     }
-    const line = (label: string, f: ReturnType<typeof run>, r: ReturnType<typeof run>) =>
+    const line = (label: string, f: LeverRun, r: LeverRun) =>
         console.log(`| ${label} | | ${fmt(f.fin)} (slack ${fmt(f.slack)}; wins ${f.wins.join(', ') || 'none'}) | | | ${fmt(r.fin)} (slack ${fmt(r.slack)}; wins ${r.wins.join(', ') || 'none'}) | | |`);
-    line('all safe levers', all.floor, all.realistic);
-    line('all safe + all owner levers + all tricks', run('floor', [], owner, true), run('realistic', [], owner, true));
-    for (const o of owner) line(`all safe + ${o} + all tricks`, run('floor', [], [o], true), run('realistic', [], [o], true));
+    line('all safe levers', table.all('floor'), table.all('realistic'));
+    line('all safe levers + all tricks', table.run('floor', [], [], true), table.run('realistic', [], [], true));
 }
 
 // Travel model: calibration against the measured walks, and the OUT rows (content bugs).

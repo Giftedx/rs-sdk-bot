@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COOLDOWN_MS, MAX_PER_DAY, launchRequest, launchDecisions, launchDecisionLine, planLaunches, readConfig, writeLaunchState, type Config, type Launch } from './cloud-launch';
+import { COOLDOWN_MS, MAX_PER_DAY, launchBudgetMs, launchRequest, launchDecisions, launchDecisionLine, planLaunches, readConfig, runLaunches, writeLaunchState, type Config, type Launch } from './cloud-launch';
 import { LIVE_MS } from '../packages/core/src/fleet-assign';
 
 const NOW = 1_800_000_000_000;
@@ -129,6 +129,9 @@ describe('cloud launch', () => {
         expect(() => readConfig('{"sides":[{"side":"local","kind":"claude","via":"cli"}]}')).toThrow('bad side');
         expect(() => readConfig('{"sides":[{"side":"cloud","kind":"codex"}]}')).toThrow('Codex env');
         expect(() => readConfig('{"sides":[{"side":"claude-cloud","kind":"claude","routine":"trig_x"}]}')).toThrow('token');
+        expect(() => readConfig('{"sides":[{"kind":"codex","env":"x"}]}')).toThrow('bad side');
+        expect(() => readConfig('{"sides":[{"side":"c","kind":"claude","via":"clii"}]}')).toThrow('via must be routine or cli');
+        expect(() => readConfig('{"sides":[{"side":"cloud","kind":"codex","env":"a"},{"side":"cloud","kind":"codex","env":"b"}]}')).toThrow('more than once');
     });
 
     test('CLI --prompt rejects unknown provider kinds and missing sides with exit 2', () => {
@@ -165,5 +168,32 @@ describe('cloud launch', () => {
         expect(existsSync(stateFile)).toBe(true);
         const saved = JSON.parse(readFileSync(stateFile, 'utf8')) as { launches: Launch[] };
         expect(saved.launches).toEqual([freshEntry]);
+    });
+
+    test('a launch is recorded as pending before it runs, so a killed pass leaves the side starting', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'cloud-launch-pending-'));
+        tempDirs.push(dir);
+        const stateFile = join(dir, 'state.json');
+        const side = config.sides[2]!;
+        void runLaunches([side], [], stateFile, () => new Promise(() => {}), () => NOW, NOW + 200_000);
+        await Bun.sleep(10);
+        const saved = (JSON.parse(readFileSync(stateFile, 'utf8')) as { launches: Launch[] }).launches;
+        expect(saved).toEqual([{ side: 'cloud', kind: 'codex', via: 'codex', at: NOW, ok: true, pending: true, detail: 'pending: outcome unknown until the launch returns' }]);
+        const d = launchDecisions({ config, seen: new Map(), owned: new Map([['cloud', 15]]), stranded: 0, history: saved, now: NOW + 1000 });
+        expect(d.find(x => x.config.side === 'cloud')!.reason).toBe('starting');
+    });
+
+    test('a finished launch replaces its pending row; a pass out of time skips the remaining sides', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'cloud-launch-outcome-'));
+        tempDirs.push(dir);
+        const stateFile = join(dir, 'state.json');
+        const budgets: number[] = [];
+        let clock = NOW;
+        const history = await runLaunches([config.sides[2]!, config.sides[0]!], [], stateFile,
+            async (_s, budget) => { budgets.push(budget); clock = NOW + 190_000; return { ok: false, detail: 'exit 1' }; }, () => clock, NOW + 200_000);
+        expect(budgets).toEqual([200_000]);
+        expect(history).toEqual([{ side: 'cloud', kind: 'codex', via: 'codex', at: NOW + 190_000, ok: false, detail: 'exit 1' }]);
+        expect((JSON.parse(readFileSync(stateFile, 'utf8')) as { launches: Launch[] }).launches).toEqual(history);
+        expect(launchBudgetMs(config.sides[2]!)).toBeGreaterThan(launchBudgetMs(config.sides[0]!));
     });
 });

@@ -77,6 +77,18 @@ export function expandWithReverseImporters(files:readonly string[],root:string,c
     return [...new Set([...base,...reverseImporters(base,root,candidateFiles)])].sort();
 }
 
+// The files to check for a list of changed paths. A deleted or renamed-away path stays a reverse-import target, so the
+// files that still import it are checked; only paths on disk go to the compiler.
+export function narrowTargets(listed:readonly string[],root:string,candidateFiles?:readonly string[]):{changed:string[];deleted:string[];files:string[]}{
+    const onDisk=(f:string)=>existsSync(resolve(root,f));
+    const all=tsFiles([...listed]).filter(f=>!EXCLUDED_TS.has(f));
+    return {
+        changed:all.filter(onDisk),
+        deleted:all.filter(f=>!onDisk(f)),
+        files:expandWithReverseImporters(all,root,candidateFiles).filter(onDisk),
+    };
+}
+
 // A project file that takes the compiler options of the root project and checks only `files`. The paths are absolute,
 // because `.practice` can be a link to the folder of a different checkout.
 export function narrowConfig(root:string,files:string[],typeRoot:string,buildInfoFile?:string){
@@ -111,10 +123,10 @@ if(import.meta.main){
         return r.stdout.toString();
     };
     const base=argv.length?'':git('merge-base','origin/master','HEAD').trim();
-    const listed=argv.length?argv:[...git('diff','--name-only','--diff-filter=d',base).split('\n'),...git('ls-files','--others','--exclude-standard').split('\n')];
-    const seedFiles=tsFiles(listed).filter(f=>!EXCLUDED_TS.has(f)&&existsSync(resolve(root,f)));
-    if(!seedFiles.length){console.log('typecheck-narrow: no changed .ts file, nothing to check');process.exit(0);}
-    const files=expandWithReverseImporters(seedFiles,root).filter(f=>existsSync(resolve(root,f)));
+    // --no-renames lists a rename as the deleted old path and the added new path, so importers of the old path are checked.
+    const listed=argv.length?argv:[...git('diff','--name-only','--no-renames',base).split('\n'),...git('ls-files','--others','--exclude-standard').split('\n')];
+    const {changed:seedFiles,deleted,files}=narrowTargets(listed,root);
+    if(!files.length){console.log(`typecheck-narrow: no changed .ts file${deleted.length?` and no importer of ${deleted.length} deleted`:''}, nothing to check`);process.exit(0);}
     // A worktree with no install uses the compiler of the main checkout.
     const modules=compilerModules(root,()=>dirname(resolve(root,git('rev-parse','--git-common-dir').trim())));
     if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
@@ -126,6 +138,6 @@ if(import.meta.main){
     if(limit<heap)console.log(sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor));
     const start=Date.now();
     const run=Bun.spawnSync([process.execPath,join(modules,'typescript','lib','tsc.js'),'-p',config,'--pretty','false'],{stdout:'inherit',stderr:'inherit',windowsHide:true});
-    console.log(`typecheck-narrow: ${seedFiles.length} changed + ${files.length-seedFiles.length} reverse importers (${files.length} total), exit ${run.exitCode}, ${Math.round((Date.now()-start)/1000)} s`);
+    console.log(`typecheck-narrow: ${seedFiles.length} changed + ${deleted.length?`${deleted.length} deleted + `:''}${files.length-seedFiles.length} reverse importers (${files.length} total), exit ${run.exitCode}, ${Math.round((Date.now()-start)/1000)} s`);
     process.exit(run.exitCode??1);
 }

@@ -10,7 +10,7 @@ import {
     type TransferOrder,
     type WorldSnapshot,
 } from '../src/contracts';
-import { buildFleetState, scheduleFleet } from '../src/scheduler';
+import { buildFleetState, estimateDemandContribution, scheduleFleet } from '../src/scheduler';
 
 const NOW = 1_700_000_000_000;
 
@@ -1417,4 +1417,32 @@ test('scheduleFleet surfaces recovery_budget_exhausted in idleReasons instead of
     const state = buildFleetState(plan, { world, goals: [] });
     expect(state.activeChains.StuckBot).toBeUndefined();
     expect(state.idleReasons.StuckBot).toBe('recovery_budget_exhausted');
+});
+
+test('a coin run covers its coin demand at the activity gp rate over its work ticks, not its setup and travel', () => {
+    const act: ActivityDefinition = {
+        id: 'bank-artisan:slow-coins',
+        workerId: 'bank-artisan',
+        family: 'bank-artisan',
+        kind: 'produce',
+        label: 'Slow coins',
+        config: {},
+        baselineRate: { xpPerTick: 1, unitsPerTick: 0.25, gpPerTick: 0.5, setupTicks: 500, minBatchUnits: 50, confidence: 'practice' },
+        trust: 'practice_passed',
+    };
+    const demand: GoalDemand = {
+        id: 'd:coins', goalKind: 'coin_fund', valueScore: 10, priorityWeight: 1, active: true,
+        target: { kind: 'coins', amount: 100_000 }, fulfilled: 0, remaining: 100_000,
+    };
+    const plan = {
+        account: 'Packhorse',
+        demandId: demand.id,
+        steps: [{ stepKind: 'work' as const, activityId: act.id, demandId: demand.id, workerId: act.workerId, batchUnits: 625, estimatedTicks: 3000, expectedValuePerHour: 1, config: {} }],
+        scorePerHour: 1,
+    };
+    const byId = new Map([[act.id, act]]);
+    // 625 units at 0.25 per tick is 2,500 work ticks at 0.5 gp per tick.
+    expect(estimateDemandContribution(plan, demand, byId)).toBe(1250);
+    // The rate the planner used wins over the catalog baseline.
+    expect(estimateDemandContribution(plan, demand, byId, () => ({ ...act.baselineRate, gpPerTick: 2 }))).toBe(5000);
 });

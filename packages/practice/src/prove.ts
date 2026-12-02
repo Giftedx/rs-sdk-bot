@@ -189,14 +189,24 @@ export async function proveInProcess(opts: InProcessOptions, deps: InProcessDeps
             const ok = logOk && (!opts.outcome || outcome?.ok === true);
             const tail = stdout.split(/\r?\n/).filter(l => /^(START|RESULT|ERR|WARN|MILESTONE|RATE|LEDGER)/.test(l) || l.includes('Error')).slice(-16).join('\n');
             results[i - 1] = { ok, logOk, outcome, seconds: (Date.now() - t0) / 1000, tail: (start.ok ? tail : `preset not loaded: ${start.detail}\n${tail}`) + (outcome ? `\nOUTCOME ${outcome.ok ? 'ok' : 'fail'} ${outcome.detail}` : '') };
+        } catch (error) {
+            // A run that could not be set up or started (createBot collision, unknown preset) is one failed run; the
+            // other runs and their results go on.
+            results[i - 1] = { ok: false, logOk: false, seconds: (Date.now() - t0) / 1000, tail: `RUN fail ${String(error)}` };
         } finally {
             await Promise.all(names.map(n => deps.cleanup(n)));
         }
     };
-    // Each run is its own account and process, so runs can share the server. `parallel` of them run at once.
-    let next = 1;
-    const worker = async () => { while (next <= opts.runs) await one(next++); };
+    // Each run is its own account and process, so runs can share the server. `parallel` of them run at once. A cleanup
+    // error stops new runs, and it is thrown only after every started run has ended.
+    let next = 1, fault: { error: unknown } | undefined;
+    const worker = async () => {
+        while (!fault && next <= opts.runs) {
+            try { await one(next++); } catch (error) { fault ??= { error }; }
+        }
+    };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.parallel ?? 1, opts.runs)) }, worker));
+    if (fault) throw fault.error;
     return { runs: opts.runs, passes: results.filter(r => r.ok).length, results };
 }
 

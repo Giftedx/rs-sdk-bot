@@ -1,6 +1,7 @@
 // The fleet credential vault (packages/core/src/fleet-vault.ts) from the command line. No command prints a password.
 //   status                         each listed account: bot.env here, vault entry, key match
-//   put <name...> | --side <side> | --all-here   seal this machine's bot.env files, then sync (unless --no-sync)
+//   put <name...> | --side <side> | --all-here   seal this machine's bot.env files, then sync (unless --no-sync);
+//                                  an entry that differs from this bot.env is kept and named unless --replace is given
 //   restore <name...> | --side <side> | --all     write each missing bot.env from the vault
 //   keygen                         write a new key to .practice/fleet-vault-key.txt for the owner to copy into the
 //                                  environment secrets (FLEET_VAULT_KEY); it refuses to replace an existing file
@@ -33,6 +34,23 @@ export function selectNames(args: string[], listed: Map<string, { name: string; 
     return args.filter(a => !a.startsWith('--')).map(a => listed.get(a.toLowerCase())?.name ?? a);
 }
 
+export const USAGE = 'usage: bun scripts/fleet-vault.ts status | put <name...>|--side <side>|--all-here [--replace] [--no-sync] | restore <name...>|--side <side>|--all | keygen\n'
+    + '  put --replace reseals an entry whose password differs from this machine\'s bot.env (an intended password change)';
+
+// Seals each named account's bot.env and counts the results. A 'differs' entry keeps the vault's text unless `replace`;
+// each skipped or differing account is named, never its credentials.
+export function putNames(names: string[], key: Buffer, opts: { here: (name: string) => boolean; replace?: boolean; botsDir?: string; dir?: string; log?: (line: string) => void }): Record<string, number> {
+    const log = opts.log ?? console.log;
+    const counts: Record<string, number> = {};
+    for (const n of names) {
+        const r = opts.here(n) ? putCredential(n, key, { botsDir: opts.botsDir, dir: opts.dir, replace: opts.replace }) : 'no bot.env here';
+        counts[r] = (counts[r] ?? 0) + 1;
+        if (r === 'no bot.env here') log(`VAULT skip ${n}: no bot.env here`);
+        else if (r === 'differs') log(`VAULT differs ${n}: the vault entry differs from this bot.env and is kept; pass --replace to reseal it from this bot.env`);
+    }
+    return counts;
+}
+
 if (import.meta.main) {
     const [cmd, ...args] = process.argv.slice(2);
     const ownersFile = join(FLEET_WORKTREE, 'fleet', 'owners.json');
@@ -60,12 +78,7 @@ if (import.meta.main) {
             if (!key) throw Error('FLEET_VAULT_KEY is not set');
             const names = selectNames(args, listed, here);
             if (!names.length) throw Error('no accounts selected');
-            const counts: Record<string, number> = {};
-            for (const n of names) {
-                const r = here(n) ? putCredential(n, key) : 'no bot.env here';
-                counts[r] = (counts[r] ?? 0) + 1;
-                if (r === 'no bot.env here') console.log(`VAULT skip ${n}: no bot.env here`);
-            }
+            const counts = putNames(names, key, { here, replace: args.includes('--replace') });
             console.log(`VAULT put ${JSON.stringify(counts)}`);
             if (!args.includes('--no-sync') && counts.sealed) console.log(`VAULT sync ${await withFleetDataWrite(root, () => runSync(true))}`);
         } else if (cmd === 'restore') {
@@ -75,7 +88,7 @@ if (import.meta.main) {
             for (const n of names) { const r = restoreCredential(n); counts[r] = (counts[r] ?? 0) + 1; if (r !== 'present' && r !== 'restored') console.log(`VAULT ${n}: ${r}`); }
             console.log(`VAULT restore ${JSON.stringify(counts)}`);
         } else {
-            console.log('usage: bun scripts/fleet-vault.ts status | put <name...>|--side <side>|--all-here [--no-sync] | restore <name...>|--side <side>|--all | keygen');
+            console.log(USAGE);
             process.exit(2);
         }
     } catch (e) { console.log(`RESULT fail fleet-vault ${String(e)}`); process.exit(1); }

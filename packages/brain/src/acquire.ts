@@ -59,6 +59,12 @@ export const DEFAULT_MAX_GE_ASK_FLOOR_GP = 25_000;
 // The tick cap of a planned shop-buy run (worker-routing.ts npc_shop args). A shop whose travel and restock waits
 // exceed it cannot fill the order in one run.
 export const SHOP_BUY_CAP_TICKS = 3000;
+
+// The ticks a shop shelf of `shelf` units needs to supply `quantity`: the shelf gains one unit each restockTicks
+// while under its stock (World.ts shop restock), so each unit past the shelf waits one restock.
+export function shopRestockWaitTicks(shelf: number, restockTicks: number, quantity: number): number {
+    return Math.max(0, quantity - Math.max(0, shelf)) * restockTicks;
+}
 // The activity that a market acquire step is charged to. A failed shop or GE buy inside a chain then reaches the
 // outcome classifier, which sets the venue cooldown (fleet/src/swarm.ts chainOutcomeActivity).
 export const SHOP_BUY_ACTIVITY_ID = 'market:shop-buy';
@@ -585,23 +591,23 @@ export function resolveAcquireItem(
                     if (!skipDiag) shopRejectReason = `insufficient spendable coins ${coinBalance.spendable} (after ${operatingFloat} gp float) for cost ${totalCost}`;
                     continue;
                 }
-                const stockPerCycle = Math.max(1, shop.stock);
+                const shelfStock = Math.max(1, shop.stock);
                 const restockTicks = Math.max(5, shop.restockTicks ?? 30);
-                const buyPerTick = stockPerCycle >= 50 ? 50 : 10;
+                const buyPerTick = shelfStock >= 50 ? 50 : 10;
                 // A fresh shelf count replaces the full first shelf that the catalog stock assumes.
-                const firstShelf = seen ? Math.min(stockPerCycle, seen.count) : stockPerCycle;
-                const restockWaitFor = (qty: number) => Math.ceil(Math.max(0, qty - firstShelf) / stockPerCycle) * restockTicks;
+                const firstShelf = seen ? Math.min(shelfStock, seen.count) : shelfStock;
+                const restockWaitFor = (qty: number) => shopRestockWaitTicks(firstShelf, restockTicks, qty);
                 const runTicksFor = (qty: number) => travelTicks + Math.ceil(qty / buyPerTick) + restockWaitFor(qty) + 15;
                 // One run must fill the order. A partial order takes what the shop restocks inside the cap; a full
-                // order goes to the next source (the Ardougne gem stall restocks its 2 sapphires each 15000 ticks).
+                // order goes to the next source (the Ardougne gem stall restocks one sapphire each 15000 ticks).
                 const minPartialFloor = req.allowPartial === true && req.quantity >= 20 && (itemMeta?.cost ?? 0) < 5000
                     ? Math.min(req.quantity, Math.max(5, Math.min(25, Math.ceil(req.quantity * 0.1))))
                     : 1;
                 let shopQty = req.quantity;
                 if (runTicksFor(shopQty) > SHOP_BUY_CAP_TICKS) {
-                    const cycles = Math.floor((SHOP_BUY_CAP_TICKS - travelTicks - 15 - Math.ceil(shopQty / buyPerTick)) / restockTicks) + 1;
-                    // The first shelf, then one full shelf for each restock inside the cap.
-                    const fits = cycles < 1 ? 0 : Math.max(0, Math.min(shopQty, firstShelf + (cycles - 1) * stockPerCycle));
+                    const restockBudget = SHOP_BUY_CAP_TICKS - travelTicks - 15 - Math.ceil(shopQty / buyPerTick);
+                    // The first shelf, then one unit for each restock inside the cap.
+                    const fits = restockBudget < 0 ? 0 : Math.min(shopQty, firstShelf + Math.floor(restockBudget / restockTicks));
                     if (req.allowPartial !== true || fits < minPartialFloor) {
                         if (!skipDiag) shopRejectReason = `shop ${shop.shop} restock wait ${restockWaitFor(shopQty)} + travel ${travelTicks} > cap ${SHOP_BUY_CAP_TICKS} ticks (fits ${fits} < min batch ${minPartialFloor})`;
                         continue;
@@ -610,8 +616,10 @@ export function resolveAcquireItem(
                 }
                 const shopCost = Math.ceil(shop.cost * shopQty);
                 const buyTicks = Math.max(10, runTicksFor(shopQty));
-                if (!bestShopStep || shopCost < bestShopStep.estimatedCoinCost
-                    || (shopCost === bestShopStep.estimatedCoinCost && buyTicks < bestShopStep.estimatedTicks)) {
+                // The shop that fills more of the order wins; a part fill is cheaper only because it buys less.
+                if (!bestShopStep || shopQty > bestShopStep.quantity
+                    || (shopQty === bestShopStep.quantity && (shopCost < bestShopStep.estimatedCoinCost
+                        || (shopCost === bestShopStep.estimatedCoinCost && buyTicks < bestShopStep.estimatedTicks)))) {
                     bestShopTravelCoins = travelCoins;
                     bestShopStep = {
                         stepKind: 'acquire',

@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeOrder, orderMeet, orderWarnings, parseWith, withdrawFleetOrder } from './fleet-order';
+import { existsSync } from 'node:fs';
+import { makeOrder, orderMeet, orderWarnings, parseWith, withdrawFleetOrder, withdrawFleetOrders } from './fleet-order';
 import { validOrder } from './fleet-trade-settlement';
 
 const server = 'rs-sdk-demo.fly.dev';
@@ -121,4 +122,79 @@ test('--withdraw without an order id prints its usage and exits 2', () => {
     const r = Bun.spawnSync([process.execPath, 'scripts/fleet-order.ts', '--withdraw'], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     expect(r.exitCode).toBe(2);
     expect(r.stderr.toString()).toContain('usage: bun scripts/fleet-order.ts --withdraw <order id>...');
+});
+
+test('--withdraw publishes the deletion before it reports a cross-side order withdrawn', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-order-withdraw-publish-'));
+    const id = 'xfer-1795587227524-4';
+    const events: string[] = [];
+    try {
+        writeFileSync(join(dir, `${id}.json`), JSON.stringify({ id, from: 'Pocketpython', to: 'TheFullMonty' }) + '\n');
+        const out = withdrawFleetOrders([id], { directory: dir, owners, side: 'local',
+            readHeld: () => { events.push('read'); return []; }, publish: () => { events.push(`publish ${existsSync(join(dir, `${id}.json`))}`); return 'pushed=true'; } });
+        expect(events).toEqual(['read', 'publish false', 'read']);
+        expect(out).toEqual([{ id, status: 'withdrawn', detail: 'deletion published' }]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--withdraw reports a cross-side order pending while the deletion is unpublished, and a same-side order withdrawn', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-order-withdraw-pending-'));
+    const cross = 'xfer-1795587227524-5', same = 'xfer-1795587227524-6';
+    try {
+        writeFileSync(join(dir, `${cross}.json`), JSON.stringify({ id: cross, from: 'Pocketpython', to: 'TheFullMonty' }) + '\n');
+        writeFileSync(join(dir, `${same}.json`), JSON.stringify({ id: same, from: 'Pocketpython', to: 'mmthv2350' }) + '\n');
+        const out = withdrawFleetOrders([cross, same], { directory: dir, owners, side: 'local', readHeld: () => [], publish: () => { throw Error('push: rejected'); } });
+        expect(out[0]!.status).toBe('pending');
+        expect(out[0]!.detail).toContain('claude-cloud');
+        expect(out[0]!.detail).toContain('push: rejected');
+        expect(out[1]!.status).toBe('withdrawn');
+        expect(readdirSync(dir)).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--withdraw refuses an order that a claim taken during the withdrawal names, or that the publish put back', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-order-withdraw-race-'));
+    const raced = 'xfer-1795587227524-7', restored = 'xfer-1795587227524-8';
+    const claim = { account: 'thefullmonty', server, side: 'claude-cloud', orderId: raced, role: 'to' as const, nonce: 'n2', phase: 'held' as const, at: 1 };
+    try {
+        for (const id of [raced, restored]) writeFileSync(join(dir, `${id}.json`), JSON.stringify({ id, from: 'Pocketpython', to: 'TheFullMonty' }) + '\n');
+        let reads = 0;
+        const out = withdrawFleetOrders([raced, restored], { directory: dir, owners, side: 'local',
+            readHeld: () => ++reads <= 2 ? [] : [claim],
+            publish: () => { writeFileSync(join(dir, `${restored}.json`), '{}\n'); return 'kept-claimed-orders=1'; } });
+        expect(out.map(o => o.status)).toEqual(['refused', 'refused']);
+        expect(out[0]!.detail).toContain('thefullmonty to');
+        expect(out[1]!.detail).toBe(`the publish put order ${restored} back: a held trade claim taken during the withdrawal names it`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--withdraw reports a cross-side order pending when the sync kept its deletion out of the commit', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-order-withdraw-kept-'));
+    const cross = 'xfer-1795587227524-9', same = 'xfer-1795587227524-10';
+    try {
+        writeFileSync(join(dir, `${cross}.json`), JSON.stringify({ id: cross, from: 'Pocketpython', to: 'TheFullMonty' }) + '\n');
+        writeFileSync(join(dir, `${same}.json`), JSON.stringify({ id: same, from: 'Pocketpython', to: 'mmthv2350' }) + '\n');
+        // The sync's own claims read failed, so keepClaimedOrders unstaged both deletions; the later read succeeds.
+        const out = withdrawFleetOrders([cross, same], { directory: dir, owners, side: 'local', readHeld: () => [],
+            publish: () => 'side=local accounts=3 claims=1 lease=ours committed=false pushed=false kept-claimed-orders=2' });
+        expect(out[0]!.status).toBe('pending');
+        expect(out[0]!.detail).toContain('claude-cloud');
+        expect(out[0]!.detail).not.toContain('deletion published');
+        expect(out[1]!.status).toBe('withdrawn');
+        expect(out[1]!.detail).not.toBe('deletion published');
+        expect(readdirSync(dir)).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--withdraw reports a cross-side order withdrawn when the sync kept only a raced order it put back', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-order-withdraw-mixed-'));
+    const raced = 'xfer-1795587227524-11', cross = 'xfer-1795587227524-12';
+    try {
+        for (const id of [raced, cross]) writeFileSync(join(dir, `${id}.json`), JSON.stringify({ id, from: 'Pocketpython', to: 'TheFullMonty' }) + '\n');
+        // The sync read the claims: one names the raced order, so it put that file back from HEAD and pushed the other deletion.
+        const out = withdrawFleetOrders([raced, cross], { directory: dir, owners, side: 'local', readHeld: () => [],
+            publish: () => { writeFileSync(join(dir, `${raced}.json`), '{}\n'); return 'side=local committed=true pushed=true kept-claimed-orders=1'; } });
+        expect(out[0]!.status).toBe('refused');
+        expect(out[1]).toEqual({ id: cross, status: 'withdrawn', detail: 'deletion published' });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });

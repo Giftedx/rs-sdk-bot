@@ -232,3 +232,60 @@ test('non-loopback /api/state and /events fail closed with 503 if publicView rej
     expect(sseRes.status).toBe(503);
     expect(await sseRes.text()).toBe('public state unavailable');
 });
+
+test('a loopback peer under a foreign Host (DNS rebinding) gets the public view, not owner-only routes', async () => {
+    const baseLatest = getLatest();
+    const { json: maskedBody, tag: ownerTag } = maskOwnerJson(sampleOwnerState());
+    const fetch = createFetchHandler({
+        current: () => maskedBody,
+        getLatest: () => ({ ...baseLatest, at: Date.now(), json: maskedBody, tag: ownerTag }),
+        maybeScanProcs: () => {},
+        scanProcs: async () => {},
+    });
+    const loopbackServer = { requestIP: () => ({ address: '127.0.0.1' }) };
+
+    for (const path of ['/api/reveal', '/api/hidden-names', '/api/death-recap?name=Worker']) {
+        const res = await fetch(new Request(`http://evil.example:3100${path}`), loopbackServer);
+        expect(res.status).toBe(403);
+        expect(await res.text()).not.toContain(MAIN);
+    }
+    const reveal = await fetch(new Request('http://127.0.0.1:3100/api/reveal'), loopbackServer);
+    expect(reveal.status).toBe(200);
+    expect(await reveal.text()).toBe(MAIN);
+    expect((await fetch(new Request('http://localhost:3100/api/reveal'), loopbackServer)).status).toBe(200);
+
+    const stateRes = await fetch(new Request('http://evil.example:3100/api/state'), loopbackServer);
+    expect(stateRes.status).toBe(200);
+    const stateText = await stateRes.text();
+    expect(stateText).not.toContain(SECRET_MARK);
+    const stateJson = JSON.parse(stateText);
+    expect(stateJson.hosted?.kind).toBe('public');
+    expect(stateJson.bots[0].bank).toBeUndefined();
+    expect(stateRes.headers.get('etag')).not.toBe(ownerTag);
+
+    const sseRes = await fetch(new Request('http://evil.example:3100/events'), loopbackServer);
+    const reader = sseRes.body!.getReader();
+    const first = String((await reader.read()).value);
+    await reader.cancel();
+    expect(first).not.toContain(SECRET_MARK);
+    expect(first).toContain('"public"');
+
+    const timing = await fetch(new Request('http://evil.example:3100/api/viewer-timing', { method: 'POST', headers: { origin: 'http://evil.example:3100', 'content-type': 'application/json' }, body: '{"ms":1}' }), loopbackServer);
+    expect(timing.status).toBe(403);
+});
+
+test('/api/player refuses cross-site requests before queueing a lookup', async () => {
+    const fetch = createFetchHandler({ maybeScanProcs: () => {}, scanProcs: async () => {} });
+    const loopbackServer = { requestIP: () => ({ address: '127.0.0.1' }) };
+    const crossSite = await fetch(new Request('http://127.0.0.1:3100/api/player?name=Worker', { headers: { 'sec-fetch-site': 'cross-site' } }), loopbackServer);
+    expect(crossSite.status).toBe(403);
+    const foreignOrigin = await fetch(new Request('http://127.0.0.1:3100/api/player?name=Worker', { headers: { origin: 'http://evil.example' } }), loopbackServer);
+    expect(foreignOrigin.status).toBe(403);
+});
+
+test('the dashboard page forbids framing by other origins', async () => {
+    const fetch = createFetchHandler({ maybeScanProcs: () => {}, scanProcs: async () => {} });
+    const res = await fetch(new Request('http://127.0.0.1:3100/'), { requestIP: () => ({ address: '127.0.0.1' }) });
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+});

@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
+import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
@@ -701,7 +701,7 @@ test('insideIdx propagates guest deadlines to hosts and solo Prayer runs standal
     const soloBoards = new Set(boards.filter(b => b.id !== 'prayer').map(b => b.id));
     const soloPlan = schedule(boards, haggisActivities(), {
         mode: 'realistic',
-        tricks: new Set(SCENARIOS[2]!.tricks),
+        tricks: new Set(TRICKS),
         travel: haggisTravel(),
         disable: new Set(['pvp-relog-combat']),
         sacrificed: soloBoards,
@@ -709,7 +709,7 @@ test('insideIdx propagates guest deadlines to hosts and solo Prayer runs standal
     const prayerFinish = finish(soloPlan, 'prayer').finish!;
     expect(prayerFinish).toBeLessThan(1500);
     expect(soloPlan.order.find(p => p.id === 'prayer')!.end).toBe(prayerFinish);
-    expect(overallRequirementsFor(haggisActivities(), { mode: 'realistic', tricks: new Set(SCENARIOS[2]!.tricks), disable: new Set(['pvp-relog-combat']) }, { overallFinish: prayerFinish, order: soloPlan.order, route: soloPlan.route }).supplies.map(s => s.item)).toEqual(['dragon bones']);
+    expect(overallRequirementsFor(haggisActivities(), { mode: 'realistic', tricks: new Set(TRICKS), disable: new Set(['pvp-relog-combat']) }, { overallFinish: prayerFinish, order: soloPlan.order, route: soloPlan.route }).supplies.map(s => s.item)).toEqual(['dragon bones']);
 });
 
 test('craft schedules after trade-start at Castle Wars, realistic travel exceeds floor, and wilderness pockets are cached', () => {
@@ -740,4 +740,28 @@ test('OPT-011: scheduleSpecialist isolates solo specialist routes from Overall p
     const soloQp = scheduleSpecialist(boards, acts, 'questpoints', { mode: 'realistic', tricks: new Set(TRICKS), travel });
     expect(finish(soloQp, 'questpoints').status).toBe('WIN');
     expect(soloQp.qp).toBe(145);
+});
+
+test('every trick scenario has its own trick set', () => {
+    const keys = SCENARIOS.map(sc => [...sc.tricks].sort().join(','));
+    expect(new Set(keys).size).toBe(SCENARIOS.length);
+});
+
+test('a retired lever row turns the lever on and shows its Overall finish delta', () => {
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const table = leverTable(boards, haggisActivities(), haggisTravel());
+    const safe = LEVERS.filter(l => !l.retired).map(l => l.id);
+    for (const id of LEVERS.filter(l => l.retired).map(l => l.id)) {
+        const row = table.row(id);
+        expect(row.cls).toBe('retired');
+        for (const m of ['floor', 'realistic'] as const) {
+            expect(row.savedAlone[m]).toBe(table.base(m).fin - table.run(m, safe, [id]).fin);
+            expect(row.savedLast[m]).toBe(table.all(m).fin - table.run(m, [], [id]).fin);
+        }
+    }
+    // Cannon during melee top-ups was measured to lose ticks (model.ts LEVERS), so its savings are losses.
+    const cannon = table.row('cannon-melee');
+    expect(cannon.savedAlone.realistic).toBeLessThan(0);
+    expect(cannon.savedLast.realistic).toBeLessThan(0);
+    expect(table.row('magic-teleports').cls).toBe('safe');
 });

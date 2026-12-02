@@ -244,9 +244,11 @@ export function createAccount(
     // seed-derived or random one that the server would refuse.
     if (!existsSync(envFile) && shared) restoreCredential(name);
     if (!existsSync(envFile)) writeEnv(envFile, `SERVER=${server}\nPASSWORD=${accountPassword(name, server)}\n`, { mode: 0o600 });
-    // Seal it so every other session can log it in too; fleet sync publishes the file.
+    // Seal it so every other session can log it in too; fleet sync publishes the file. A vault entry with another
+    // password is kept (this bot.env may be a seed-derived guess) and reported.
     const key = shared ? vaultKey() : null;
-    if (key && existsSync(join(FLEET_WORKTREE, '.git'))) putCredential(name, key);
+    if (key && existsSync(join(FLEET_WORKTREE, '.git')) && putCredential(name, key) === 'differs')
+        console.log(`FLEET vault holds another bot.env for ${name}; neither changed. To use the vault's, move ${envFile} aside and run create again`);
     return dir;
 }
 

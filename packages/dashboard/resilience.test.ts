@@ -71,13 +71,25 @@ test('state-build failures keep retained data private even when an exception nam
 function playerLookupHarness(fetcher:(url:string,init?:RequestInit)=>Promise<Response>,sleep:(ms:number)=>Promise<void>=async()=>{}){
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(world.slice(world.indexOf('let lookupChain:'),world.indexOf('// Equipment, Bank and Runite boards:')));
  let round!:()=>void,period=0;
- const api=new Function('fetch','Bun','gameDialAddress','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
+ const api=new Function('fetch','Bun','gameDialAddress','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,pending:lookupPending,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
  return {...api,round,period};
 }
 function lookupGate<T>(){
  let resolve!:(value:T)=>void,reject!:(reason:unknown)=>void;
  const promise=new Promise<T>((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};
 }
+
+test('the player lookup queue is bounded: extra distinct names resolve null at once without a fetch',async()=>{
+ const gate=lookupGate<void>();let calls=0;
+ const h=playerLookupHarness(async()=>{calls++;await gate.promise;return new Response('player rows');});
+ const jobs=Array.from({length:50},(_,i)=>h.lookup('Name'+i));
+ expect(h.pending.size).toBeLessThanOrEqual(8);
+ const extra=await Promise.race([Promise.all(jobs.slice(8)),Bun.sleep(50).then(()=>'waiting')]);
+ expect(extra).toEqual(Array(42).fill(null));
+ gate.resolve();
+ const served=await Promise.all(jobs.slice(0,8));
+ expect(served.every((hit:any)=>hit?.rows?.length===1)).toBe(true);expect(calls).toBe(8);expect(h.pending.size).toBe(0);
+});
 
 test('an upstream player service failure is not cached as an unranked player for thirty minutes',async()=>{
  let calls=0;const {lookup}=playerLookupHarness(async()=>++calls===1?new Response('unavailable',{status:503}):new Response('player rows'));

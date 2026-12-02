@@ -16,6 +16,7 @@ import {
     validateCampaign,
     validateGoalDemand,
     validateMission,
+    TICKS_PER_HOUR,
     type AccountState,
     type ActivityDefinition,
     type Campaign,
@@ -644,6 +645,50 @@ describe('Campaigns, Missions & DemandEngine', () => {
         const hours = engine.estimateEndToEndHours(unproducibleItemDemand, snap);
         // 450+ ticks at 400ms/tick = >= 0.05 hours (prevents 4x inflation over quests/combat).
         expect(hours).toBeGreaterThanOrEqual(0.05);
+    });
+
+    test('estimateEndToEndHours waits one shop restock per unit past the shelf', () => {
+        // Item 1592 sells only at craftingshop2: a shelf of 4, one unit restocked each 100 ticks (knowledge/shops.json).
+        const engine = createDemandEngine({ catalog: defaultActivityCatalog(), campaigns: [], missions: [] });
+        const demand = {
+            id: 'd:small-shelf',
+            goalKind: 'main_supply' as const,
+            valueScore: 100,
+            target: { kind: 'item' as const, itemId: 1592, count: 50 },
+            fulfilled: 0,
+            remaining: 50,
+            priorityWeight: 1,
+            active: true,
+        };
+        const hours = engine.estimateEndToEndHours(demand, makeSnapshot({ IdleBot: makeAccount('IdleBot') }));
+        expect(hours).toBeGreaterThanOrEqual((450 + 46 * 100) / TICKS_PER_HOUR);
+    });
+
+    test('estimateEndToEndHours prices a skill climb with the methods the account can use at each level', () => {
+        const catalog = defaultActivityCatalog();
+        const engine = createDemandEngine({ catalog, campaigns: [], missions: [] });
+        const smith = makeAccount('Smith', { skills: { Smithing: { level: 1, xp: 0 } } });
+        const snap = makeSnapshot({ Smith: smith });
+        const hoursTo = (targetLevel: number) => engine.estimateEndToEndHours({
+            id: `d:smithing-${targetLevel}`,
+            goalKind: 'specialist_prep' as const,
+            valueScore: 100,
+            target: { kind: 'skill' as const, account: 'Smith', skill: 'Smithing', targetLevel },
+            fulfilled: 0,
+            remaining: 1,
+            priorityWeight: 1,
+            active: true,
+        }, snap);
+        expect(hoursTo(99)).toBeGreaterThanOrEqual(hoursTo(98));
+        // Levels 1->2 can only use a level-1 method.
+        const levelOneRates = catalog.findBySkill('Smithing')
+            .filter((a) => a.family !== 'quest' && a.trust !== 'experimental')
+            .filter((a) => (typeof a.config?.requiredLevel === 'number' ? a.config.requiredLevel : 1) <= 1)
+            .map((a) => a.baselineRate.skillXpPerTick?.Smithing ?? a.baselineRate.xpPerTick)
+            .filter((x) => x > 0);
+        expect(levelOneRates.length).toBeGreaterThan(0);
+        expect(hoursTo(99)).toBeGreaterThanOrEqual(levelToXp(2) / Math.max(...levelOneRates) / TICKS_PER_HOUR);
+        expect(hoursTo(99)).toBeGreaterThan(hoursTo(30));
     });
 
     test('DemandEngine propagates finite multi-hop supply-chain demands when intermediate items have GE sell=0 and 0 fleet stock', () => {

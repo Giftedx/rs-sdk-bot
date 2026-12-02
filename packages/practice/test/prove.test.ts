@@ -106,6 +106,33 @@ test('in-process mode runs up to `parallel` runs at once and keeps results in ru
     expect(r.results.map(x => x.tail.match(/run\d/)?.[0])).toEqual(['run1', 'run2', 'run3', 'run4', 'run5']);
 });
 
+test('in-process mode records a run whose prepare throws as failed and starts no run after it returns', async () => {
+    const { proveInProcess, okPass } = await import('../src/prove');
+    let settled = false, lateStarts = 0, prepared = 0;
+    const deps = {
+        prepare: async () => {
+            const me = ++prepared;
+            if (me === 2) throw new Error('createBot collision');
+        },
+        run: async () => {
+            if (settled) lateStarts++;
+            await Bun.sleep(40);
+            return { stdout: 'START 3222 3218 0\nRESULT ok', exitCode: 0 };
+        },
+        cleanup: async () => {},
+    };
+    const r = await proveInProcess({ bot: 'prep', script: 's.ts', runs: 3, preset: 'floors_lumbridge', pass: okPass, parallel: 2 }, deps)
+        .finally(() => { settled = true; });
+    await Bun.sleep(120);
+    expect(r.results.length).toBe(3);
+    expect(r.results[1]!.ok).toBe(false);
+    expect(r.results[1]!.tail).toContain('createBot collision');
+    expect(r.results[0]!.ok).toBe(true);
+    expect(r.results[2]!.ok).toBe(true);
+    expect(r.passes).toBe(2);
+    expect(lateStarts).toBe(0);
+});
+
 test('in-process mode: a chain.ts run passes on the START line of its first step', async () => {
     const { proveInProcess, okPass } = await import('../src/prove');
     const deps = (out: string) => ({ prepare: async () => {}, run: async () => ({ stdout: out, exitCode: 0 }), cleanup: async () => {} });

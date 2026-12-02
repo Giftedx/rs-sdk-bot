@@ -998,6 +998,7 @@ export function safeSharedLootTables(): LootTables | undefined {
 export async function rechargeCombatAltarIfLow(
     s: CombatSession,
     opts: { threshold?: number; stop?: () => boolean; skip?: boolean; label?: string } = {},
+    deps: { recharge?: typeof rechargePrayerNearest; world?: typeof getWorld } = {},
 ): Promise<boolean> {
     if (opts.skip || opts.stop?.() || typeof s.direct !== 'function' || typeof s.onTick !== 'function') return false;
     const st = s.sdk.getState();
@@ -1010,11 +1011,13 @@ export async function rechargeCombatAltarIfLow(
     const threshold = opts.threshold ?? 0.7;
     if (points >= Math.floor(base * threshold)) return false;
     if (opts.stop?.()) return false;
+    // The altar trip can bank, walk and pray for tens of ticks; a stop seen on any tick aborts it.
+    const ac = opts.stop ? new AbortController() : undefined;
+    const off = ac ? s.onTick(() => { if (!ac.signal.aborted && opts.stop?.()) ac.abort('stopped'); }) : undefined;
     try {
-        const world = await getWorld();
-        const ac = opts.stop ? new AbortController() : undefined;
-        if (ac && opts.stop?.()) ac.abort('stopped');
-        const res = await rechargePrayerNearest(s as any, world, {
+        const world = await (deps.world ?? getWorld)();
+        if (ac?.signal.aborted) return false;
+        const res = await (deps.recharge ?? rechargePrayerNearest)(s as any, world, {
             minMissing: Math.max(1, base - points),
             maxCost: 60,
             legTimeoutTicks: 80,
@@ -1027,6 +1030,8 @@ export async function rechargeCombatAltarIfLow(
         }
     } catch {
         // Non-fatal: combat banking continues normally if no altar route is available.
+    } finally {
+        off?.();
     }
     return false;
 }

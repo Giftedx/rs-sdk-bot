@@ -88,17 +88,24 @@ export async function rehearse(seg: Segment, opts: {out: string; port?: number; 
         const state = await onlineState(account, port);
         if (state.online || state.pendingLogout) throw Error('fresh account already has an engine session');
     } else if (opts.scored) throw Error('specialist rehearsal refuses a fixture start');
-    const {envPath} = await createBot(account);
     const host = opts.scored ? '127.0.0.1' : 'localhost';
-    pointBotAt(envPath, engine, gateway, host);
-    if ('snapshot' in seg.start) await loadSnapshot(seg.start.snapshot, account, {port});
-    else if ('save' in seg.start) await applyPreset(account, seg.start.save);
-    else if ('preset' in seg.start) {
-        const p = PRESETS[seg.start.preset];
-        if (!p) throw new Error(`unknown preset ${seg.start.preset}`);
-        await applyPreset(account, p);
+    let loadedAt: number;
+    // The account is new (checked above), so a start state that fails to load leaves nothing of it behind.
+    try {
+        const {envPath} = await createBot(account);
+        pointBotAt(envPath, engine, gateway, host);
+        if ('snapshot' in seg.start) await loadSnapshot(seg.start.snapshot, account, {port});
+        else if ('save' in seg.start) await applyPreset(account, seg.start.save);
+        else if ('preset' in seg.start) {
+            const p = PRESETS[seg.start.preset];
+            if (!p) throw new Error(`unknown preset ${seg.start.preset}`);
+            await applyPreset(account, p);
+        }
+        loadedAt = fresh ? 0 : statSync(savePath).mtimeMs;
+    } catch (error) {
+        cleanupEphemeralBot(account);
+        throw error;
     }
-    const loadedAt = fresh ? 0 : statSync(savePath).mtimeMs;
     const saved = () => (statSync(savePath, {throwIfNoEntry: false})?.mtimeMs ?? 0) > loadedAt;
 
     const log = join(opts.out, `${seg.id}.log`);

@@ -36,6 +36,28 @@ function runStep(script: string, outDir?: string): void {
     }
 }
 
+// The differences between the committed knowledge/ files and a fresh build in `builtDir`: a built file that is missing or
+// differs, and a committed .json or .md file that no build step writes. The hand-kept files are not build outputs.
+export function knowledgeMismatches(knowledgeRoot: string, builtDir: string): string[] {
+    const hand = STATIC_HAND_FILES as readonly string[];
+    const files = (dir: string) => readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && !hand.includes(e.name)).map(e => e.name).sort();
+    const built = files(builtDir), mismatches: string[] = [];
+    for (const name of built) {
+        const actualPath = join(knowledgeRoot, name);
+        if (!existsSync(actualPath)) {
+            mismatches.push(`missing in knowledge/: ${name}`);
+            continue;
+        }
+        const actual = readFileSync(actualPath, 'utf8');
+        const expected = readFileSync(join(builtDir, name), 'utf8');
+        if (actual !== expected) mismatches.push(`stale in knowledge/: ${name} (expected ${expected.length}B, got ${actual.length}B)`);
+    }
+    for (const name of files(knowledgeRoot)) {
+        if (/\.(?:json|md)$/.test(name) && !built.includes(name)) mismatches.push(`orphaned in knowledge/ (no build step writes it): ${name}`);
+    }
+    return mismatches;
+}
+
 export function runBuildAll(check: boolean): void {
     if (!check) {
         for (const step of BUILD_STEPS) {
@@ -63,22 +85,7 @@ export function runBuildAll(check: boolean): void {
             runStep(step, tmpDir);
         }
 
-        const mismatches: string[] = [];
-        for (const entry of readdirSync(tmpDir, { withFileTypes: true })) {
-            if (!entry.isFile()) continue;
-            if ((STATIC_HAND_FILES as readonly string[]).includes(entry.name)) continue;
-            const actualPath = join(knowledgeRoot, entry.name);
-            const expectedPath = join(tmpDir, entry.name);
-            if (!existsSync(actualPath)) {
-                mismatches.push(`missing in knowledge/: ${entry.name}`);
-                continue;
-            }
-            const actual = readFileSync(actualPath, 'utf8');
-            const expected = readFileSync(expectedPath, 'utf8');
-            if (actual !== expected) {
-                mismatches.push(`stale in knowledge/: ${entry.name} (expected ${expected.length}B, got ${actual.length}B)`);
-            }
-        }
+        const mismatches = knowledgeMismatches(knowledgeRoot, tmpDir);
         if (mismatches.length > 0) {
             throw new Error(`knowledge:build --check failed:\n${mismatches.join('\n')}`);
         }

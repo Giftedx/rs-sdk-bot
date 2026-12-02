@@ -216,11 +216,14 @@ function lastMatchingLine(text: string, test: (line: string) => boolean): string
 // PROGRESS_TICKS game ticks, not all of them idle. A failed login or a session dropped at once prints none, so a dead
 // server still gives up. A session that was idle on every tick (idle= equal to ticks=) is no work: it adds to the streak
 // and its failure can repeat, so a worker that stands still ends instead of logging in again.
+// A chain step's LEDGER line carries the chain's `  | ` prefix (packages/core/src/run-child.ts indentWriter) and counts
+// the same as a worker's own.
 export const PROGRESS_TICKS = 300;
-const LEDGER_TICKS_RE = /^LEDGER ticks=(\d+)/;
+const LEDGER_TICKS_RE = /^(?:\s*\|\s*)?LEDGER ticks=(\d+)/;
+export const isLedgerLine = (line: string) => LEDGER_TICKS_RE.test(line);
 const LEDGER_IDLE_RE = /\bidle=(\d+)\b/;
 export function madeProgress(stdout: string): boolean {
-    const line = lastMatchingLine(stdout, l => l.startsWith('LEDGER ticks=') && LEDGER_TICKS_RE.test(l));
+    const line = lastMatchingLine(stdout, isLedgerLine);
     const m = line ? LEDGER_TICKS_RE.exec(line) : null;
     if (!m || Number(m[1]) < PROGRESS_TICKS) return false;
     const idle = LEDGER_IDLE_RE.exec(line!);
@@ -231,7 +234,7 @@ export function madeProgress(stdout: string): boolean {
 // above 0). Walking, animations and dialogs alone are work with no gain.
 const LEDGER_GAIN_RE = /\bxp=(\d+)\b.*\binventory=(\d+)\b/;
 export function gainedInRun(stdout: string): boolean {
-    const line = lastMatchingLine(stdout, l => l.startsWith('LEDGER ticks='));
+    const line = lastMatchingLine(stdout, isLedgerLine);
     const m = line ? LEDGER_GAIN_RE.exec(line) : null;
     return !!m && (Number(m[1]) > 0 || Number(m[2]) > 0);
 }
@@ -253,6 +256,11 @@ const HP_FLOOR_LINE_RE = /^(?:\s*\|\s*)?HP_FLOOR escape /;
 export const isHpFloorLine = (line: string) => HP_FLOOR_LINE_RE.test(line);
 export const isHpFloorStop = (result: string) => /^RESULT fail\b/.test(result) && /\bstop=hp-floor\b/.test(result);
 export const hpFloorInRun = (stdout: string) => lastMatchingLine(stdout, isHpFloorLine) !== undefined;
+
+// The stdout lines a supervisor keeps from a run (lineKeeper keys): its RESULT, its last LEDGER, a DEATH line and an
+// HP_FLOOR escape line.
+export const supervisorStdoutMatch = (l: string): string | null =>
+    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null;
 
 export const isFleeStop = (result: string) => /^RESULT fail\b/.test(result) && /\bfled=true\b|fled at low hitpoints/.test(result);
 
@@ -357,7 +365,28 @@ export function crashResult(stderr: string | undefined): string | undefined {
     return `RESULT fail ${line.startsWith('error: ') ? `Error: ${line.slice('error: '.length)}` : line}`.trimEnd();
 }
 
-export async function supervise(d: SuperviseDeps): Promise<{ reason: 'done' | 'stopped' | 'died' | 'blocked' | 'gave-up' | 'release-paused' | 'refused'; runs: number }> {
+export type SuperviseReason = 'done' | 'stopped' | 'died' | 'blocked' | 'gave-up' | 'release-paused' | 'refused';
+
+// The end that a run which neither succeeded nor hit a stop file reaches at once, or null when the retry rules decide.
+// `died` and `hpFloor` say whether the run's output held a DEATH line or an HP_FLOOR escape line. supervise() and
+// superviseHost() (one account of a host run) both end through this, so the two supervisors apply one order.
+export function failedRunEnd(result: string, run: { died: boolean; hpFloor: boolean }): Exclude<SuperviseReason, 'done' | 'gave-up'> | null {
+    // A death means the route or the food plan failed; a blind restart repeats it.
+    if (/died=true|RESULT fail died/.test(result) || run.died) return 'died';
+    if (isHpFloorStop(result) || run.hpFloor) return 'blocked';
+    // Out of food: a restart only logs in again and finds the same empty bank. A resupply job must run first.
+    if (/RESULT fail no food/.test(result)) return 'stopped';
+    // A flee stop leaves the account at low hitpoints with no food next to the same monsters. A restart logs in at
+    // that HP and fights again, so a heal or resupply job must run first.
+    if (isFleeStop(result)) return 'stopped';
+    if (isWorkerReleaseHold(result)) return 'release-paused';
+    // A worker that refuses before it acts (no game ticks) changed nothing: the account is free for its next job.
+    if (isEntryRefusal(result) || isNamedRefusal(result)) return 'refused';
+    if (!isTransportStall(result) && (isNoProgressFailure(result) || isPrerequisiteFailure(result))) return 'blocked';
+    return null;
+}
+
+export async function supervise(d: SuperviseDeps): Promise<{ reason: SuperviseReason; runs: number }> {
     let fails = 0, held = 0, lastShape: string | null = null;
     for (let runs = 1; ; runs++) {
         if (d.stopped()) return { reason: d.drainStopped?.() ? 'release-paused' : 'stopped', runs: runs - 1 };
@@ -368,18 +397,8 @@ export async function supervise(d: SuperviseDeps): Promise<{ reason: 'done' | 's
         d.log?.(`SUPERVISE run ${runs} exit ${r.exitCode}: ${result.slice(0, 200)}`);
         if (r.exitCode === 0 && /^RESULT ok\b/.test(result)) return { reason: 'done', runs };
         if (d.stopped() || /stop file/.test(result)) return { reason: d.drainStopped?.() ? 'release-paused' : 'stopped', runs };
-        // A death means the route or the food plan failed; a blind restart repeats it.
-        if (/died=true|RESULT fail died/.test(result) || diedInRun(r.stdout)) return { reason: 'died', runs };
-        if (isHpFloorStop(result) || hpFloorInRun(r.stdout)) return { reason: 'blocked', runs };
-        // Out of food: a restart only logs in again and finds the same empty bank. A resupply job must run first.
-        if (/RESULT fail no food/.test(result)) return { reason: 'stopped', runs };
-        // A flee stop leaves the account at low hitpoints with no food next to the same monsters. A restart logs in at
-        // that HP and fights again, so a heal or resupply job must run first.
-        if (isFleeStop(result)) return { reason: 'stopped', runs };
-        if (isWorkerReleaseHold(result)) return { reason: 'release-paused', runs };
-        // A worker that refuses before it acts (no game ticks) changed nothing: the account is free for its next job.
-        if (isEntryRefusal(result) || isNamedRefusal(result)) return { reason: 'refused', runs };
-        if (!isTransportStall(result) && (isNoProgressFailure(result) || isPrerequisiteFailure(result))) return { reason: 'blocked', runs };
+        const end = failedRunEnd(result, { died: diedInRun(r.stdout), hpFloor: hpFloorInRun(r.stdout) });
+        if (end) return { reason: end, runs };
         held = isHeldClaimRefusal(result) ? held + 1 : 0;
         if (held >= HELD_CLAIM_TRIES) return { reason: 'gave-up', runs };
         const worked = madeProgress(r.stdout);
@@ -414,7 +433,7 @@ if (import.meta.main) {
                 accounts: participants,
                 root: process.cwd(),
                 match: {
-                    stdout: (l: string) => l.startsWith('RESULT') ? 'RESULT' : /^LEDGER ticks=\d+/.test(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null,
+                    stdout: supervisorStdoutMatch,
                     stderr: (l: string) => isUncaughtErrorLine(l) ? 'ERROR' : null,
                 },
             };

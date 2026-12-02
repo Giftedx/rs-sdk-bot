@@ -1,6 +1,6 @@
 // Starts cloud fleet sessions from the PC when accounts need a running side: a Claude Code cloud session (a scheduled
 // task's API trigger, or `claude --cloud`) or a Codex cloud task (`codex cloud exec`), each told only to run
-// scripts/cloud-side.ts. The local watchdog calls `--once` each pass (packages/router/src/watchdog.ts); a person can run
+// scripts/cloud-side.ts. The local watchdog calls `--once` each pass (packages/fleet/src/watchdog.ts); a person can run
 // it by hand. .practice/stop-cloud-launch keeps it off.
 // Config: .practice/cloud-launch/config.json (local only; it may name token files):
 //   { "enabled": true, "maxClaude": 1, "maxCodex": 1,
@@ -12,7 +12,8 @@
 // A side launches when its controller lease is silent (no renewal within LIVE_MS), it owns accounts or some side's
 // accounts are stranded, its last launch is older than COOLDOWN_MS, fewer than its kind's cap of sessions are live or
 // starting, and it has had fewer than MAX_PER_DAY launches in 24 hours. Each launch is recorded in
-// .practice/cloud-launch/state.json.
+// .practice/cloud-launch/state.json as pending before it runs and with its outcome once it returns, so a pass killed
+// mid-launch still counts that side as starting. One pass ends within PASS_BUDGET_MS of its start.
 // Usage: bun scripts/cloud-launch.ts --once | --dry | --prompt <claude|codex> <side>
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,19 +28,29 @@ const dir = join(root, '.practice', 'cloud-launch');
 export const COOLDOWN_MS = 40 * 60_000;
 export const MAX_PER_DAY = 12;
 export const ROUTINE_BETA = 'experimental-cc-routine-2026-04-01';
+// The watchdog kills `--once` at 240 s (packages/fleet/src/watchdog.ts). The pass, its fleet git window included,
+// stops launching before that, and each launch gets at most the time left.
+export const PASS_BUDGET_MS = 200_000;
+const MIN_LAUNCH_MS = 15_000;
 
 // `bin`: the CLI's executable when `claude` or `codex` is not one Node can start by name (on Windows npm installs a
 // .cmd shim, which needs a shell that would split the prompt; name the native .exe). `watchMinutes`: the watch of a
 // launched session's command (cloud-side.ts), for a Codex task that must end within its time limit.
 export type SideConfig = { side: string; kind: 'claude' | 'codex'; via?: 'routine' | 'cli'; routine?: string; tokenFile?: string; tokenEnv?: string; env?: string; bin?: string; watchMinutes?: number };
 export type Config = { enabled?: boolean; maxClaude?: number; maxCodex?: number; sides: SideConfig[] };
-export type Launch = { side: string; kind: string; via: string; at: number; ok: boolean; detail: string };
+// `pending`: written before the launch runs and replaced by its outcome. A pending row counts as admitted (ok), since
+// the session may have been submitted by a pass that was killed before the outcome came back.
+export type Launch = { side: string; kind: string; via: string; at: number; ok: boolean; pending?: true; detail: string };
 
 export function readConfig(text: string): Config {
     const c = JSON.parse(text) as Config;
     if (!Array.isArray(c?.sides)) throw Error('cloud-launch: config has no sides list');
+    const names = new Set<string>();
     for (const s of c.sides) {
-        if (!SIDE_NAME.test(s?.side) || s.side === 'local') throw Error(`cloud-launch: bad side ${s?.side}`);
+        if (typeof s?.side !== 'string' || !SIDE_NAME.test(s.side) || s.side === 'local') throw Error(`cloud-launch: bad side ${s?.side}`);
+        if (names.has(s.side)) throw Error(`cloud-launch: side ${s.side} is configured more than once`);
+        names.add(s.side);
+        if (s.via !== undefined && s.via !== 'routine' && s.via !== 'cli') throw Error(`cloud-launch: ${s.side} via must be routine or cli, not ${s.via}`);
         if (s.watchMinutes !== undefined && !(s.watchMinutes > 0 && s.watchMinutes <= 1440)) throw Error(`cloud-launch: ${s.side} watchMinutes must be 1..1440`);
         if (s.kind === 'codex') { if (!s.env) throw Error(`cloud-launch: ${s.side} needs a Codex env`); }
         else if (s.kind === 'claude') { if ((s.via ?? 'routine') === 'routine' && (!/^trig_[A-Za-z0-9]+$/.test(s.routine ?? '') || !(s.tokenFile || s.tokenEnv))) throw Error(`cloud-launch: ${s.side} needs a routine trigger id and a token file or variable`); }
@@ -120,15 +131,20 @@ function token(s: SideConfig): string | undefined {
     return undefined;
 }
 
-async function launch(s: SideConfig): Promise<{ ok: boolean; detail: string }> {
+// The longest one launch may take: an HTTP fire 30 s, a CLI launch 180 s.
+export const launchBudgetMs = (s: SideConfig): number => s.kind === 'claude' && (s.via ?? 'routine') === 'routine' ? 30_000 : 180_000;
+
+type LaunchOutcome = { ok: boolean; detail: string };
+async function launch(s: SideConfig, budgetMs: number): Promise<LaunchOutcome> {
     const req = launchRequest(s, s.kind === 'claude' && (s.via ?? 'routine') === 'routine' ? token(s) : undefined);
+    const timeout = Math.min(launchBudgetMs(s), budgetMs);
     if (req.kind === 'http') {
-        const r = await fetch(req.url, { method: 'POST', headers: req.headers, body: req.body, signal: AbortSignal.timeout(30_000) });
+        const r = await fetch(req.url, { method: 'POST', headers: req.headers, body: req.body, signal: AbortSignal.timeout(timeout) });
         const text = (await r.text()).replace(/\s+/g, ' ');
         const url = text.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9_\/-]+/)?.[0];
         return { ok: r.ok, detail: r.ok ? `fired${url ? ' ' + url : ''}` : `HTTP ${r.status} ${text.slice(0, 160)}` };
     }
-    const p = spawnSync(req.cmd[0]!, req.cmd.slice(1), { cwd: root, encoding: 'utf8', timeout: 180_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawnSync(req.cmd[0]!, req.cmd.slice(1), { cwd: root, encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const out = `${p.stdout ?? ''} ${p.stderr ?? ''}`.replace(/\s+/g, ' ').trim();
     return { ok: p.status === 0, detail: p.status === 0 ? out.slice(-200) : `exit ${p.status ?? p.error?.message} ${out.slice(-200)}` };
 }
@@ -146,7 +162,30 @@ export function writeLaunchState(stateFile: string, history: readonly Launch[], 
     }
 }
 
+// Launch each due side in turn. Its pending row is saved before the launch runs and replaced by the outcome after it.
+// A side whose turn comes with less than MIN_LAUNCH_MS left before `deadline` waits for the next pass.
+export async function runLaunches(due: readonly SideConfig[], history: Launch[], stateFile: string,
+    run: (s: SideConfig, budgetMs: number) => Promise<LaunchOutcome>, now: () => number, deadline: number,
+    log: (line: string) => void = () => {}): Promise<Launch[]> {
+    for (const s of due) {
+        const left = deadline - now();
+        if (left < MIN_LAUNCH_MS) { log(`CLOUD_LAUNCH ${s.side} skipped: ${Math.max(0, Math.floor(left / 1000))}s left in this pass`); continue; }
+        const via = s.kind === 'codex' ? 'codex' : s.via ?? 'routine';
+        const pending: Launch = { side: s.side, kind: s.kind, via, at: now(), ok: true, pending: true, detail: 'pending: outcome unknown until the launch returns' };
+        history.push(pending);
+        writeLaunchState(stateFile, history, pending.at);
+        let r: LaunchOutcome;
+        try { r = await run(s, left); } catch (e) { r = { ok: false, detail: String(e).slice(0, 200) }; }
+        const attemptedAt = now();
+        history.splice(history.indexOf(pending), 1, { side: s.side, kind: s.kind, via, at: attemptedAt, ok: r.ok, detail: r.detail });
+        writeLaunchState(stateFile, history, attemptedAt);
+        log(`CLOUD_LAUNCH ${s.side} ${r.ok ? 'admitted' : 'failed'}: ${r.detail}`);
+    }
+    return history;
+}
+
 if (import.meta.main) {
+    const passStart = Date.now();
     const args = process.argv.slice(2);
     if (args[0] === '--prompt') {
         const kind = args[1];
@@ -183,14 +222,7 @@ if (import.meta.main) {
         console.log(`CLOUD_LAUNCH controllers-recent=${liveSides.join(',') || 'none'} stranded=${stranded} due=${due.map(s => s.side).join(',') || 'none'}${args.includes('--dry') ? ' (dry)' : ''}`);
         for (const decision of decisions) console.log(launchDecisionLine(decision));
         if (args.includes('--dry')) process.exit(0);
-        for (const s of due) {
-            let r: { ok: boolean; detail: string };
-            try { r = await launch(s); } catch (e) { r = { ok: false, detail: String(e).slice(0, 200) }; }
-            const attemptedAt = Date.now();
-            history.push({ side: s.side, kind: s.kind, via: s.kind === 'codex' ? 'codex' : s.via ?? 'routine', at: attemptedAt, ok: r.ok, detail: r.detail });
-            writeLaunchState(stateFile, history, attemptedAt);
-            console.log(`CLOUD_LAUNCH ${s.side} ${r.ok ? 'admitted' : 'failed'}: ${r.detail}`);
-        }
+        await runLaunches(due, history, stateFile, launch, Date.now, passStart + PASS_BUDGET_MS, console.log);
         writeLaunchState(stateFile, history, now);
     } catch (e) { console.log(`CLOUD_LAUNCH fail ${String(e).replace(/\s+/g, ' ').slice(0, 240)}`); process.exit(1); }
 }

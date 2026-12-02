@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, partFiles, parsePart } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, shardFailure, partFiles, parsePart } from './test-shards';
 
 test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fresh process before any retry', async () => {
     const root = resolve(import.meta.dir, '..'), scratch = join(root, '.practice');
@@ -79,6 +79,30 @@ test('a failed test names its file and a passing file is not named', () => {
     expect(failedFiles(output)).toEqual(['packages/core/test/two.test.ts']);
 });
 
+test('a load error in one file of a shard is retried alone even when another file names a (fail)', () => {
+    const output = [
+        'a.test.ts:', 'error: expect(received).toBe(expected)', '(fail) flaky [3.53ms]', '',
+        'b.test.ts:', '', '# Unhandled error between tests', '-------------------------------',
+        "error: Cannot find module './does-not-exist' from 'b.test.ts'", '-------------------------------', '',
+        ' 0 pass', ' 2 fail', ' 1 error', 'Ran 2 tests across 2 files. [9.00ms]',
+    ].join('\n');
+    expect(shardFailure(['a.test.ts', 'b.test.ts', 'c.test.ts'], 1, output)).toEqual({ unknownFailure: true, unknownFailedFiles: ['b.test.ts'] });
+});
+
+test('an error that bun names under no file reruns every file of the shard alone', () => {
+    const before = ['# Unhandled error between tests', 'error: boom', 'a.test.ts:', '(fail) flaky', ' 1 fail', ' 1 error'].join('\n');
+    expect(shardFailure(['a.test.ts', 'b.test.ts'], 1, before)).toEqual({ unknownFailure: true, unknownFailedFiles: ['a.test.ts', 'b.test.ts'] });
+    const counted = ['a.test.ts:', '(fail) flaky', ' 1 fail', ' 2 errors'].join('\n');
+    expect(shardFailure(['a.test.ts', 'b.test.ts'], 1, counted)).toEqual({ unknownFailure: true, unknownFailedFiles: ['a.test.ts', 'b.test.ts'] });
+});
+
+test('a shard whose only failures are (fail) lines is not an unknown failure, and a silent exit names its single file', () => {
+    expect(shardFailure(['a.test.ts', 'b.test.ts'], 1, ['a.test.ts:', '(fail) broken', ' 1 fail', ' 0 error'].join('\n'))).toEqual({ unknownFailure: false, unknownFailedFiles: [] });
+    expect(shardFailure(['a.test.ts', 'b.test.ts'], 1, 'Segmentation fault')).toEqual({ unknownFailure: true, unknownFailedFiles: [] });
+    expect(shardFailure(['a.test.ts'], 1, 'Segmentation fault')).toEqual({ unknownFailure: true, unknownFailedFiles: ['a.test.ts'] });
+    expect(shardFailure(['a.test.ts', 'b.test.ts'], 0, ' 2 pass')).toEqual({ unknownFailure: false, unknownFailedFiles: [] });
+});
+
 test('GitHub Actions groups retain the failed filename without their command prefix', () => {
     const output = [
         '  ::group::scripts\\passing.test.ts:  ', '(pass) fine', '::endgroup::',
@@ -89,6 +113,23 @@ test('GitHub Actions groups retain the failed filename without their command pre
     expect(failedFiles(output)).toEqual([
         'packages/practice/test/goldfarm-order-proof.test.ts', 'packages/dashboard/panel.test.tsx', 'scripts/plain.test.ts',
     ]);
+});
+
+test('a header quoted in a nested child test diff does not replace the file that holds the failure', () => {
+    // Windows CI shape: a test spawns `bun test` on its own file and its expect diff echoes the child's output
+    // behind a `+ ` prefix, including the child's own group header.
+    const output = [
+        '::group::packages\\core\\test\\session-recovery-permit.test.ts:',
+        'error: expect(received).toEqual(expected)',
+        '+ ::group::packages\\core\\test\\session-recovery-permit.test.ts:',
+        '+ (fail) qualified cross-host fixture body [5404.64ms]',
+        '+  1 fail',
+        '(fail) qualified cross-host recovery interrupted [5695.90ms]',
+        '::endgroup::',
+    ].join('\r\n');
+    expect(failedFiles(output)).toEqual(['packages/core/test/session-recovery-permit.test.ts']);
+    expect(shardFailure(['packages/core/test/session-recovery-permit.test.ts', 'b.test.ts'], 1, output + '\n+ # Unhandled error between tests'))
+        .toEqual({ unknownFailure: false, unknownFailedFiles: [] });
 });
 
 test('a change selects the tests that reach it by import, by a quoted path, or by a scan', () => {

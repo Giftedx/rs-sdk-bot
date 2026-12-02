@@ -97,15 +97,22 @@ function writeAtomic(file: string, text: string) {
     writeAtomicFile(file, text, { mode: 0o600 });
 }
 
-export type PutResult = 'sealed' | 'unchanged';
+export type PutResult = 'sealed' | 'unchanged' | 'differs';
 // Seals this machine's bot.env of `name` into the vault directory. An entry that already opens to the same text is
-// left alone, so a repeated put makes no commit.
-export function putCredential(name: string, key: Buffer, opts: { botsDir?: string; dir?: string; now?: number } = {}): PutResult {
+// left alone, so a repeated put makes no commit. An entry that opens to different text is left alone too and reported
+// as 'differs': this machine's bot.env may be a seed-derived guess, and the vault's may be the password the server
+// knows. `replace` reseals it anyway. An entry this key cannot open is resealed.
+export function putCredential(name: string, key: Buffer, opts: { botsDir?: string; dir?: string; now?: number; replace?: boolean } = {}): PutResult {
     checkName(name);
     const envText = readFileSync(join(opts.botsDir ?? BOTS_DIR, name, 'bot.env'), 'utf8'), dir = opts.dir ?? vaultDir();
     if (!opts.dir && !existsSync(join(FLEET_WORKTREE, '.git'))) throw Error('fleet vault: no fleet-data worktree; run scripts/fleet-sync.ts first');
     const prior = readEntry(name, dir);
-    if (prior && prior.kid === keyId(key)) { try { if (unseal(prior, key) === envText) return 'unchanged'; } catch { /* reseal below */ } }
+    if (prior && prior.kid === keyId(key)) {
+        let text: string | null = null;
+        try { text = unseal(prior, key); } catch { /* reseal below */ }
+        if (text === envText) return 'unchanged';
+        if (text !== null && !opts.replace) return 'differs';
+    }
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeAtomic(join(dir, `${name.toLowerCase()}.json`), JSON.stringify(seal(name, envText, key, opts.now)) + '\n');
     return 'sealed';

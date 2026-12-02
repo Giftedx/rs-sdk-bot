@@ -726,11 +726,11 @@ test('a market acquire step names its market activity, so a failed chain buy rea
 test('a shop whose restock wait exceeds one shop-buy run is no source for a full order, and caps a partial order', () => {
     const acct = makeAcct();
     const world: WorldSnapshot = { schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: { Packhorse: acct } };
-    // The Ardougne gem stall shape: 2 on the shelf, a restock each 15000 ticks.
+    // The Ardougne gem stall shape: 2 on the shelf, one unit restocked each 15000 ticks.
     const stall = { shop: 'slow_test_stall', itemId: 383, stock: 2, restockTicks: 15_000, cost: 250, tile: { x: 3093, z: 3245, level: 0 } };
     const full = resolveAcquireItem(acct, { itemId: 383, quantity: 10, allowedSources: ['npc_shop'] }, { world, customShops: [stall] });
     expect(full.ok).toBe(false);
-    expect(full.skippedReasons.some((r) => r.source === 'npc_shop' && /restock wait 60000 .* > cap 3000/.test(r.reason))).toBe(true);
+    expect(full.skippedReasons.some((r) => r.source === 'npc_shop' && /restock wait 120000 .* > cap 3000/.test(r.reason))).toBe(true);
     const partial = resolveAcquireItem(acct, { itemId: 383, quantity: 10, allowPartial: true, allowedSources: ['npc_shop'] }, { world, customShops: [stall] });
     expect(partial.step?.shopId).toBe('slow_test_stall');
     expect(partial.step?.quantity).toBe(2);
@@ -781,7 +781,32 @@ test('an empty seller shelf sends the order to the GE unless the next seller is 
     const part = resolveAcquireItem(acct, { itemId: 383, quantity: 5, allowedSources: ['npc_shop'] }, {
         world: { ...base, shopShelves: { '383:shop:stall_b': { count: 2, at: NOW - 60_000 } } }, customShops: [next(200)],
     });
-    expect(part.step!.estimatedTicks - full.step!.estimatedTicks).toBe(100);
+    // The shelf gains one unit per restock (World.ts), so the 3 missing units wait 3 restocks.
+    expect(part.step!.estimatedTicks - full.step!.estimatedTicks).toBe(300);
+});
+
+test('a shop restocks one unit per restockTicks, so a large order on a small shelf waits one restock per missing unit', () => {
+    const acct = makeAcct({ bank: { items: { 995: 100_000 }, observedAt: NOW - 10_000, trusted: true } });
+    const world: WorldSnapshot = { schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: { Packhorse: acct } };
+    const shop = { shop: 'small_test_shelf', itemId: 383, stock: 5, restockTicks: 100, cost: 1, tile: { x: 3093, z: 3245, level: 0 } };
+    const full = resolveAcquireItem(acct, { itemId: 383, quantity: 50, allowedSources: ['npc_shop'] }, { world, customShops: [shop] });
+    expect(full.ok).toBe(false);
+    expect(full.skippedReasons.some((r) => r.source === 'npc_shop' && /restock wait 4500 /.test(r.reason))).toBe(true);
+    const partial = resolveAcquireItem(acct, { itemId: 383, quantity: 50, allowPartial: true, allowedSources: ['npc_shop'] }, { world, customShops: [shop] });
+    expect(partial.step?.shopId).toBe('small_test_shelf');
+    expect(partial.step!.quantity).toBeGreaterThan(5);
+    expect(partial.step!.quantity).toBeLessThanOrEqual(5 + Math.floor((3000 - 15 - 5) / 100));
+    expect(partial.step!.estimatedTicks).toBeLessThanOrEqual(3000);
+});
+
+test('a shop that fills the whole order beats a cheaper part fill from a slower shelf', () => {
+    const acct = makeAcct({ bank: { items: { 995: 100_000 }, observedAt: NOW - 10_000, trusted: true } });
+    const world: WorldSnapshot = { schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: { Packhorse: acct } };
+    const tile = { x: 3093, z: 3245, level: 0 };
+    const slow = { shop: 'slow_shelf', itemId: 314, stock: 500, restockTicks: 50, cost: 2, tile };
+    const quick = { shop: 'quick_shelf', itemId: 314, stock: 1000, restockTicks: 1, cost: 2, tile };
+    const r = resolveAcquireItem(acct, { itemId: 314, quantity: 1000, allowPartial: true, allowedSources: ['npc_shop'] }, { world, customShops: [slow, quick] });
+    expect(r.step).toMatchObject({ shopId: 'quick_shelf', quantity: 1000 });
 });
 
 test('a GE buy whose pack would hold over 26 items after banking coins and the item is refused before login', () => {

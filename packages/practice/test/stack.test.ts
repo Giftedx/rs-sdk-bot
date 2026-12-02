@@ -1,10 +1,10 @@
 import { test, expect } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { practiceDir } from '../src/paths';
 import { ISOLATED_ENGINE_ENV } from '../src/rehearse';
-import { engineCommand, MARKERS, pidsFile, startStack, stopStack, waitHttpReady, waitReady } from '../src/stack';
+import { engineCommand, MARKERS, pidsFile, spawnLogged, startStack, stopStack, waitHttpReady, waitReady } from '../src/stack';
 
 test('quest proof carries private endpoints through stack, fresh account and real CLI without changing the parent', async () => {
     const { selectQuestSweepProofEndpoints, questSweepProofAccountEnv, startQuestSweepProofStack, questSweepChildConfiguration } = await import('../src/quest-sweep-proof');
@@ -167,6 +167,37 @@ test('startStack removes its pids file when the engine exits before becoming rea
     } finally {
         rmSync(pidsFile(instance), { force: true });
         rmSync(join(practiceDir(), 'logs', `engine-${instance}.log`), { force: true });
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('spawnLogged keeps stdout and stderr in one log so waitReady sees the ready line', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stack-both-'));
+    const log = join(dir, 'engine.log');
+    try {
+        const proc = spawnLogged(dir, ['bun', '-e', "console.log('A');console.error('B'.repeat(400));console.log('World ready');setTimeout(() => {}, 10000)"], {}, log);
+        try {
+            await expect(waitReady(proc, 'engine', log, 10_000)).resolves.toBeUndefined();
+            const text = readFileSync(log, 'utf8');
+            expect(text).toContain('A\n');
+            expect(text).toContain('B'.repeat(400));
+            expect(text).toContain('World ready');
+        } finally {
+            proc.kill();
+            await proc.exited;
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('spawnLogged keeps a crash cause written after many stdout lines in the waitReady rejection', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stack-crash-'));
+    const log = join(dir, 'engine.log');
+    try {
+        const proc = spawnLogged(dir, ['bun', '-e', "for (let i = 0; i < 40; i++) console.log('INFO line ' + i); throw new Error('pack missing xyz')"], {}, log);
+        await expect(waitReady(proc, 'engine', log, 10_000)).rejects.toThrow(/engine exited with code 1[\s\S]*pack missing xyz/);
+    } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });
