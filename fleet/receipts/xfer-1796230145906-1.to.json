@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796230145906-1",
+ "account": "ballbag",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "95464715-739b-42f4-a72b-74db32c16d27",
+ "count": 0,
+ "ok": false,
+ "at": 1796230835713,
+ "detail": "trade claimed"
+}
