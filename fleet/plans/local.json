@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796192001810,
+ "at": 1796192070361,
  "jobs": [
   {
    "account": "Balls",
@@ -67,31 +67,6 @@
    "role": "army"
   },
   {
-   "account": "meatntwoveg",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "162",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "162"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:562",
-   "role": "auto"
-  },
-  {
    "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -104,7 +79,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "68"
+    "BATCH_UNITS": "63"
    },
    "enabled": true,
    "repeat": false,
@@ -127,7 +102,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "68"
+    "BATCH_UNITS": "63"
    },
    "enabled": true,
    "repeat": false,
@@ -138,11 +113,27 @@
    ]
   },
   {
+   "account": "meatntwoveg",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ORDER_KEY=brain-436-15-o0-p23 ITEM_ID=436 QUANTITY=15 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=23 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-market.ts ORDER_KEY=brain-438-15-o0-p23 ITEM_ID=438 QUANTITY=15 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=23 EXPECTED_OWNED=0 -- ge-buy",
+    "scripts/aio-skiller.ts BAR_TYPE=bronze MAX_MAKE=15 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2349 BATCH_UNITS=15 STALL_TICKS=280 -- smithing smelt 1500 bronze"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:2349",
+   "role": "auto"
+  },
+  {
    "account": "shaftmaker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1000 TARGET_COUNT=41 PRODUCT_TARGET=48 MAX_COOKED=41 SHARK_COUNT=41 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=48 MAX_MAKE=48 CAP=1500 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=1000 TARGET_COUNT=34 PRODUCT_TARGET=49 MAX_COOKED=34 SHARK_COUNT=34 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=49 MAX_MAKE=49 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -157,7 +148,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=68 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=63 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -166,6 +157,25 @@
    "repeat": false,
    "goal": "campaign:haggis:item:1513",
    "role": "helper"
+  },
+  {
+   "account": "wandwaver",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "thieving",
+    "knights-stable"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "1188"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "ardougne-knights"
+   ]
   },
   {
    "account": "pocketrocket",
@@ -385,25 +395,6 @@
    "role": "army"
   },
   {
-   "account": "backdoorman",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "thieving",
-    "knights-stable"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1326"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "ardougne-knights"
-   ]
-  },
-  {
    "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -437,6 +428,7 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
+  "ballspinner",
   "bigpackage",
   "billionaire",
   "dipstick",

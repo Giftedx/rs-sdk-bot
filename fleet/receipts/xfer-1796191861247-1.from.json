@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796191861247-1",
  "account": "spitroaster",
  "partner": "ballbag",
@@ -12,6 +12,12 @@
  "claim": "bbbd5a43-ad6e-446f-8186-f0da5c668537",
  "count": 0,
  "ok": false,
- "at": 1796191941229,
- "detail": "trade claimed"
+ "at": 1796192012353,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796191941237-0000023380-0000000001",
+  "at": 1796192012346,
+  "sha256": "8dfec4af2d4a93af06038e584266131927f19f5c8a6f513943d6312fe4926d96"
+ },
+ "screen": false
 }

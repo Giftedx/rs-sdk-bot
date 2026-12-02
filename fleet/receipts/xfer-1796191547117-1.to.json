@@ -1,0 +1,98 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796191547117-1",
+ "account": "quickhandjob",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Nails",
+ "requested": 12,
+ "claim": "4de7486b-181a-464f-b4d9-f86a5ef1bb42",
+ "count": 12,
+ "ok": true,
+ "at": 1796192070409,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 12340,
+   "count": 12340,
+   "inventory": {
+    "before": 60,
+    "after": 12400
+   },
+   "bank": {
+    "count": 12340,
+    "at": 1796192066802
+   }
+  },
+  {
+   "item": "Chaos rune",
+   "requested": 2,
+   "count": 2,
+   "inventory": {
+    "before": 0,
+    "after": 2
+   },
+   "bank": {
+    "count": 2,
+    "at": 1796192068084
+   }
+  },
+  {
+   "item": "Mind rune",
+   "requested": 15,
+   "count": 15,
+   "inventory": {
+    "before": 0,
+    "after": 15
+   },
+   "bank": {
+    "count": 15,
+    "at": 1796192068795
+   }
+  },
+  {
+   "item": "Logs",
+   "requested": 6,
+   "count": 6,
+   "inventory": {
+    "before": 0,
+    "after": 6
+   },
+   "bank": {
+    "count": 6,
+    "at": 1796192069201
+   }
+  },
+  {
+   "item": "Air rune",
+   "requested": 667,
+   "count": 667,
+   "inventory": {
+    "before": 0,
+    "after": 667
+   },
+   "bank": {
+    "count": 667,
+    "at": 1796192069587
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 12
+ },
+ "bank": {
+  "count": 12,
+  "at": 1796192067603
+ },
+ "logout": {
+  "attemptId": "1796192055833-0000021596-0000000001",
+  "at": 1796192070403,
+  "sha256": "2ce9ca3f3dccec414da1362bfbba5fab6c92662293b2cf10f7881ddf01cc4e88"
+ },
+ "screen": true
+}
