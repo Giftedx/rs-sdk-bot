@@ -1,0 +1,72 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250371348-1",
+ "account": "woodenstaff",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ring of dueling(8)",
+ "requested": 1,
+ "claim": "9832ca57-008c-42a2-a073-a4a63693481e",
+ "count": 1,
+ "ok": true,
+ "at": 1796250449158,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Logs",
+   "requested": 5,
+   "count": 5,
+   "inventory": {
+    "before": 5,
+    "after": 0
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796250420778
+   }
+  },
+  {
+   "item": "Feather",
+   "requested": 1500,
+   "count": 1500,
+   "inventory": {
+    "before": 1500,
+    "after": 0
+   },
+   "bank": {
+    "count": 1500,
+    "at": 1796250421986
+   }
+  },
+  {
+   "item": "Small fishing net",
+   "requested": 1,
+   "count": 1,
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796250422381
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796250419587
+ },
+ "logout": {
+  "attemptId": "1796250410551-0000027240-0000000001",
+  "at": 1796250449126,
+  "sha256": "d84a542625bcff6c9ecbc5311e099455b83a3e5e9c89dd7e9e626fa684acc812"
+ },
+ "screen": true
+}
