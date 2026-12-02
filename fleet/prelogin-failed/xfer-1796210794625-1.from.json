@@ -5,6 +5,6 @@
  "account": "bonetopick",
  "partner": "dropmyload",
  "server": "rs-sdk-demo.fly.dev",
- "at": 1796210803691,
- "detail": "Error: fleet trade: account has an unsettled swarm worker"
+ "at": 1796211143419,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
 }
