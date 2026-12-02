@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796250050161-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "deeppockets",
+  "to": "bowbeforeme",
+  "item": "Coal",
+  "count": 49,
+  "itemId": 453,
+  "start": 1796250050161,
+  "end": 1796250950161,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

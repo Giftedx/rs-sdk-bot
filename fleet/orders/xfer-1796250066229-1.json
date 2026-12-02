@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796250066229-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "chaosinpants",
+  "item": "Coins",
+  "count": 560,
+  "itemId": 995,
+  "start": 1796250066229,
+  "end": 1796250966229,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

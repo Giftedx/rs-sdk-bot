@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796250010548-1",
+ "account": "dropmyload",
+ "partner": "spitroaster",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 375,
+ "claim": "ad383be9-dff6-4e30-b0a0-e83df67f55b8",
+ "count": 0,
+ "ok": false,
+ "at": 1796250148017,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 375,
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796250081360-0000000904-0000000001",
+  "at": 1796250147985,
+  "sha256": "5ebda9a0a143ec6c9f4a915502d705202d3f7b146083748ba68a9f41140d3b5d"
+ },
+ "screen": true
+}

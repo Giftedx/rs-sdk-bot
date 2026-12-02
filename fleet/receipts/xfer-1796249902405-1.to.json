@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796249902405-1",
  "account": "meatntwoveg",
  "partner": "rearentry",
@@ -12,6 +12,12 @@
  "claim": "7f0778bb-4096-4c29-bc84-3c0f0e4fa7c4",
  "count": 0,
  "ok": false,
- "at": 1796249965304,
- "detail": "trade claimed"
+ "at": 1796250057950,
+ "detail": "Error: receiver capacity preparation ended before trade",
+ "logout": {
+  "attemptId": "1796249965318-0000029548-0000000001",
+  "at": 1796250057939,
+  "sha256": "022a050a4c161173fea19fe8a30f4558f2bf09e12bba4acce060d426b3922606"
+ },
+ "screen": false
 }
