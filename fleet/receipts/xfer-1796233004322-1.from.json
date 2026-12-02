@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796233004322-1",
+ "account": "swordswallow",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 1,
+ "claim": "1eb4602a-3b17-4137-a589-e740abab3ef3",
+ "count": 0,
+ "ok": false,
+ "at": 1796233442876,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Water rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 5,
+   "count": 0
+  }
+ ]
+}
