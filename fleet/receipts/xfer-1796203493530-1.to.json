@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203493530-1",
+ "account": "mmsmk1232",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "161e06c7-bb19-4fe3-808b-f6ee5430aa42",
+ "count": 0,
+ "ok": false,
+ "at": 1796204139804,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 60,
+   "count": 0
+  }
+ ]
+}

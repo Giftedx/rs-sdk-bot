@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203478372-1",
+ "account": "quickhandjob",
+ "partner": "shaftmaker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 5,
+ "claim": "4b4ac330-e5a9-4cb2-bf82-2f8030cbfff4",
+ "count": 0,
+ "ok": false,
+ "at": 1796204129303,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Lobster",
+   "requested": 2,
+   "count": 0
+  }
+ ]
+}
