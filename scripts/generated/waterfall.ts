@@ -452,6 +452,7 @@ try {
     const mazeWalker: typeof walker = {
         ...walker,
         hunters: () => [],
+        planAsync: undefined,
         plan: (level, from, to) => {
             pfMaze.initPathfinding();
             const blocks = applyKnownDoorBlocks(s.sdk, level, from, to).map((b: any) =>

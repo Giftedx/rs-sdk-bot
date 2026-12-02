@@ -533,7 +533,7 @@ try {
                 // A melee NPC within 2 tiles first (a jungle scorpion hit 15 at the warehouse door while the prayer
                 // was on the archers), then an archer in its hunt range (a posted archer hit 18), then melee within 4.
                 if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2)) w = PFM;
-                else if (npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 7))) w = PFMISS;
+                else if (npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10))) w = PFMISS;
                 else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
             }
         }
@@ -541,11 +541,29 @@ try {
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     });
     const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
-    const { walkPath, sessionWalker } = await import('../../packages/core/src/walk');
+    const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
+    const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
+    const gridAtoll: any = await import('../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const { withDoorPolicy } = await import('../../packages/core/src/door-policy');
     const walker = await sessionWalker(q.s as any);
     // On Ape Atoll (guarded tick-by-tick by offWant PFM/PFMISS switching + 22-HP shark eating, or non-aggro greegree),
     // static pre-walk prayer checks cannot satisfy mixed archer (floorLine 36) and melee (floorLine 96) zones on 35 HP.
-    const atollWalker: typeof walker = { ...walker, danger: undefined, dangerAsync: undefined };
+    const atollWalker: typeof walker = {
+        ...walker,
+        hunters: () => [],
+        danger: undefined,
+        dangerAsync: undefined,
+        planAsync: undefined,
+        plan: (level, from, to) => {
+            pfAtoll.initPathfinding();
+            const blocks = applyKnownDoorBlocks(q.s.sdk, level, from, to).map((b: any) =>
+                b.whenAxis === undefined ? { ...b, ...pfAtoll.getDoorAt(b.level, b.x, b.z) } : b,
+            );
+            return withDoorPolicy(gridAtoll, blocks, () =>
+                pfAtoll.findLongPath(level, from.x, from.z, to.x, to.z, 500, (q.s.sdk as any).temporaryDoorBlocks?.active?.() ?? []),
+            );
+        },
+    };
     // A walk that stops when `stop()` holds (a knockout teleport, a cutscene).
     const walkStop = async (label: string, pts0: { x: number; z: number; tol?: number }[], stop: () => boolean): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
@@ -596,15 +614,14 @@ try {
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room. The
         // patrol (enum mm_jail_patrol_route) holds the lane for points 2-10, then hands over in the rest zone; a pick
         // only in the handover window (tried) waited 60-275 ticks a jailing against about 70 for this rule.
-        const strictLane = rejails > 0 || /rejail/i.test(label);
         const t0 = q.T();
         for (let i = 0; i < 240 && inCell(); i++) {
             await q.guard(`${label} lock`);
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) { void q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
             const g = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name) && (
-                strictLane
-                    ? (n.x >= 2770 && n.x <= 2775 && n.z >= 2795 && n.z <= 2801)
+                i < 180
+                    ? (n.x >= 2770 && n.x <= 2775 && n.z >= 2795 && n.z <= 2802)
                     : Math.max(Math.abs(n.x - DOOR.x), Math.abs(n.z - (DOOR.z + 1))) <= 4
             ));
             if (g.length > 0) { await q.waitTicks(1); continue; }
