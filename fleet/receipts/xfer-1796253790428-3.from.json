@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796253790428-3",
  "account": "ballspinner",
  "partner": "spitroaster",
@@ -12,6 +12,12 @@
  "claim": "a5dd6206-5565-4ce3-a240-c0b0b50f9919",
  "count": 0,
  "ok": false,
- "at": 1796254177873,
- "detail": "trade claimed"
+ "at": 1796254238981,
+ "detail": "Error: route to 3183, 3440: timeout route-service timeout (55103 ms)",
+ "logout": {
+  "attemptId": "1796254177898-0000029060-0000000001",
+  "at": 1796254238961,
+  "sha256": "3450fb8418776f8b5638e6aa9f8a04e35e6c7072dfdccfe8fd94e05efe567cc6"
+ },
+ "screen": false
 }
