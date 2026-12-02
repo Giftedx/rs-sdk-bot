@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796230994695-1",
+ "role": "to",
+ "account": "mineyourbiz",
+ "partner": "wandwaver",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796231135962,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796230994695-1",
  "account": "wandwaver",
  "partner": "mineyourbiz",
@@ -12,6 +12,12 @@
  "claim": "4d1411e2-bfd5-4fc8-a058-c0948a2e5a6c",
  "count": 0,
  "ok": false,
- "at": 1796231056992,
- "detail": "trade claimed"
+ "at": 1796231136330,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796231057025-0000012060-0000000001",
+  "at": 1796231136317,
+  "sha256": "6d1f9cdba567574550c5580d07af446a4020a063f4d788e41468f2f71c2197cf"
+ },
+ "screen": false
 }
