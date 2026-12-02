@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796190737603-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "unsheathed",
+  "to": "Mightyrod",
+  "item": "Rune arrowtips",
+  "count": 29,
+  "itemId": 44,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 77,
+      "itemId": 563
+    },
+    {
+      "item": "Air rune",
+      "count": 11,
+      "itemId": 556
+    }
+  ],
+  "start": 1796190737603,
+  "end": 1796191637603,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

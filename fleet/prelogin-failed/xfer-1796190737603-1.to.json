@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796190737603-1",
+ "role": "to",
+ "account": "Mightyrod",
+ "partner": "unsheathed",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796190840764,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}

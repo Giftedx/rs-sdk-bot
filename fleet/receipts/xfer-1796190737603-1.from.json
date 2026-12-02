@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796190737603-1",
+ "account": "unsheathed",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 29,
+ "claim": "1159002a-14e2-4542-ae60-095825c1e3e7",
+ "count": 0,
+ "ok": false,
+ "at": 1796190837091,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 77,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 11,
+   "count": 0
+  }
+ ]
+}
