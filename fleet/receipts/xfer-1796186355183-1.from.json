@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796186355183-1",
  "account": "moneyshot",
  "partner": "unsheathed",
@@ -12,6 +12,16 @@
  "claim": "42ead51b-d9e6-4070-9136-72d4e114d4fa",
  "count": 0,
  "ok": false,
- "at": 1796186801907,
- "detail": "trade claimed"
+ "at": 1796186831437,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 60,
+  "after": 60
+ },
+ "logout": {
+  "attemptId": "1796186801927-0000003884-0000000001",
+  "at": 1796186831411,
+  "sha256": "15f04bb2d5c812e91d62344ebb5afa86b57928ba63b06cb56d000459560cc9ea"
+ },
+ "screen": true
 }

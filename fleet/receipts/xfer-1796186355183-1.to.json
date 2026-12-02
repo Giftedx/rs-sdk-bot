@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796186355183-1",
+ "account": "unsheathed",
+ "partner": "moneyshot",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 49,
+ "claim": "82910809-26cb-4825-847b-64ce08b56871",
+ "count": 0,
+ "ok": false,
+ "at": 1796186831819,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 11,
+  "after": 11
+ },
+ "logout": {
+  "attemptId": "1796186823971-0000014464-0000000001",
+  "at": 1796186831751,
+  "sha256": "1cac9fa4c9378a0d96d30996cf29e7733fa4dea7d79b5b229fa01b39279cdcb8"
+ },
+ "screen": true
+}
