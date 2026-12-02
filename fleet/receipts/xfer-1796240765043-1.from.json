@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796240765043-1",
  "account": "bonetopick",
  "partner": "sporrandip",
@@ -12,13 +12,27 @@
  "claim": "0e62a7c8-e647-4200-9921-5bae46f8d9fd",
  "count": 0,
  "ok": false,
- "at": 1796240815578,
- "detail": "trade claimed",
+ "at": 1796240913125,
+ "detail": "Error: partner failed: no trade",
  "lines": [
   {
    "item": "Tin ore",
    "requested": 15,
-   "count": 0
+   "count": 0,
+   "bank": {
+    "count": 15,
+    "at": 1796240824776
+   }
   }
- ]
+ ],
+ "bank": {
+  "count": 15,
+  "at": 1796240823972
+ },
+ "logout": {
+  "attemptId": "1796240815586-0000013972-0000000001",
+  "at": 1796240913115,
+  "sha256": "aa8afc79638c22401439b8aca7c268ea9006c8338c0e1565b38306f1a9d8ada3"
+ },
+ "screen": false
 }
