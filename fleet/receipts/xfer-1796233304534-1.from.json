@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796233304534-1",
+ "account": "abracadickra",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 555,
+ "claim": "94bd530b-2ade-43c8-baf7-b285cf5314c9",
+ "count": 555,
+ "ok": true,
+ "at": 1796233371836,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 555,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796233331829-0000021000-0000000001",
+  "at": 1796233371826,
+  "sha256": "54d71dd67415596f28bab729ace939721cfa015917428a9c83c439573840f2b8"
+ },
+ "screen": true
+}
