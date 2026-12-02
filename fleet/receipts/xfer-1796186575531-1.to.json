@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796186575531-1",
  "account": "ballbag",
  "partner": "rearentry",
@@ -10,8 +10,22 @@
  "item": "Iron pickaxe",
  "requested": 1,
  "claim": "66f3ddfe-19e4-45d8-8b9d-507796e3c02b",
- "count": 0,
- "ok": false,
- "at": 1796187188425,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796187231770,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796187230198
+ },
+ "logout": {
+  "attemptId": "1796187188458-0000008116-0000000001",
+  "at": 1796187231752,
+  "sha256": "57da8f9ebc486926d482223883469d918e5a9427ced28b697736c9fb25d36db5"
+ },
+ "screen": true
 }

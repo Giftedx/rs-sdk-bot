@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796187204702,
+ "at": 1796187238810,
  "jobs": [
   {
    "account": "Balls",
@@ -100,7 +100,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "59"
+    "BATCH_UNITS": "57"
    },
    "enabled": true,
    "repeat": false,
@@ -115,7 +115,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=59 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=57 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -130,7 +130,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=59 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=57 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -164,7 +164,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:563",
-    "BATCH_UNITS": "96",
+    "BATCH_UNITS": "97",
     "BANK_PACK": "1"
    },
    "enabled": true,
@@ -221,7 +221,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:563 BATCH_UNITS=96 BANK_PACK=1 -- druid"
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:563 BATCH_UNITS=97 BANK_PACK=1 -- druid"
    ],
    "env": {
     "ROUNDS": "1"
@@ -543,20 +543,23 @@
    "role": "army"
   },
   {
-   "account": "tacklebox",
+   "account": "wellhung",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "foraging",
-    "feathers"
+    "thieving",
+    "knights"
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "BATCH_UNITS": "1352"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "helper"
+   "role": "helper",
+   "resources": [
+    "ardougne-knights"
+   ]
   }
  ],
  "army": [

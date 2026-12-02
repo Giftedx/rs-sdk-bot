@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796186935245-1",
  "account": "bigchopper",
  "partner": "shaftsinker",
@@ -10,15 +10,37 @@
  "item": "Dragonhide chaps",
  "requested": 1,
  "claim": "6db3c951-f3a6-4bdb-81f7-405734651e37",
- "count": 0,
- "ok": false,
- "at": 1796187175505,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796187210185,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Dragon vambraces",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796187209009
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796187208211
+ },
+ "logout": {
+  "attemptId": "1796187175645-0000022800-0000000001",
+  "at": 1796187210162,
+  "sha256": "6ee005f1503da3e0c6ac2d4049a588556f8782d8641a84ff9218f6e6db52b889"
+ },
+ "screen": true
 }

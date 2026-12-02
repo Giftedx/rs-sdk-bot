@@ -19,4 +19,28 @@
    "item": "Dragon vambraces",
    "requested": 1,
    "count": 1,
-   "in
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796187172208
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796187171413
+ },
+ "logout": {
+  "attemptId": "1796187162955-0000017712-0000000001",
+  "at": 1796187206951,
+  "sha256": "2c9ce0bc586f3b31db4472faefafbd0a19b857e6a885a8ebaa8a1e0306af1177"
+ },
+ "screen": true
+}
