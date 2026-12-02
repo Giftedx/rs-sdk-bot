@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796208525991-1",
+ "account": "pocketpool",
+ "partner": "mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "34519291-5c36-433d-b139-c307ac994651",
+ "count": 0,
+ "ok": false,
+ "at": 1796208573485,
+ "detail": "trade claimed"
+}
