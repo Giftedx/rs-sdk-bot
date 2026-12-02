@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796207648728-1",
+ "role": "from",
+ "account": "rearentry",
+ "partner": "swordswallow",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796207660160,
+ "detail": "Error: fleet trade: account has an unsettled swarm worker"
+}
