@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796212206867,
+ "at": 1796212237337,
  "jobs": [
   {
    "account": "Balls",
@@ -52,28 +52,28 @@
    "role": "pvp"
   },
   {
-   "account": "oreelse",
+   "account": "hocuspokeus",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "magic_guild",
+    "ranging_guild_bowshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
-    "MAX_ITEMS": "2000",
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "188",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "2000"
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "188"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "campaign:haggis:item:43",
    "role": "army"
   },
   {
@@ -101,8 +101,8 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=1 PRODUCT_TARGET=1 BANK_PACK=1 -- wizard",
-    "scripts/aio-skiller.ts CAP=17550 TARGET_COUNT=1755 PRODUCT_TARGET=1755 -- mining essence",
-    "scripts/aio-skiller.ts RUNE_ALTAR=water DEMAND_ID=mission:mission:pk-squad:item:555 BATCH_UNITS=1755 ESSENCE_TARGET=1755 -- runecraft bank-craft"
+    "scripts/aio-skiller.ts CAP=16800 TARGET_COUNT=1680 PRODUCT_TARGET=1680 -- mining essence",
+    "scripts/aio-skiller.ts RUNE_ALTAR=water DEMAND_ID=mission:mission:pk-squad:item:555 BATCH_UNITS=1680 ESSENCE_TARGET=1680 -- runecraft bank-craft"
    ],
    "env": {
     "ROUNDS": "1"
@@ -149,8 +149,11 @@
   },
   {
    "account": "pocketrocket",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
@@ -161,29 +164,70 @@
    "role": "army"
   },
   {
-   "account": "hocuspokeus",
+   "account": "oreelse",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "ranging_guild_bowshop",
+    "magic_guild",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "43",
-    "ITEMS": "Adamant arrowtips",
-    "MAX_ITEMS": "454",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "902",
     "COIN_RESERVE": "1000",
-    "FLOAT": "20160",
+    "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:43",
-    "BATCH_UNITS": "454"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "902"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:43",
+   "goal": "campaign:haggis:item:556",
    "role": "army"
+  },
+  {
+   "account": "sporrandip",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "cooking",
+    "food"
+   ],
+   "env": {
+    "FOOD_TYPE": "shark",
+    "DEMAND_ID": "mission:mission:pk-squad:item:385",
+    "BATCH_UNITS": "68",
+    "MAX_MAKE": "68",
+    "CAP": "1500",
+    "STALL_TICKS": "255"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "army"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "shark"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:385",
+    "BATCH_UNITS": "222",
+    "MAX_COOKED": "100",
+    "SHARK_COUNT": "100"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "army",
+   "resources": [
+    "catherby-sharks"
+   ]
   }
  ],
  "army": [
@@ -217,7 +261,6 @@
   "pocketpython",
   "quickhandjob",
   "sausagefest",
-  "sporrandip",
   "woodpecker",
   "yewfirst"
  ],
