@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { fareFloatTake } from '../src/trip';
 import { loadTravel, MAGIC_GUILD_PORTAL_TRAVEL, staffCoversAny, travelAllowed, type Travel } from '../src/travel';
-import { travelLeg } from '../src/walk/travel';
+import { travelLeg } from '../src/walk';
 
 test('travelAllowed and staffCoversAny recognize inventory elemental staves including lava_battlestaff', () => {
     loadTravel('');

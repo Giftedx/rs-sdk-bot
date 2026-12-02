@@ -1,6 +1,6 @@
 // Session-bound PathDeps adapter and door-policy masking for in-process bot walks.
 import { blockedDoorsNear, installDoorPolicy, type Account, type Door, type DoorBlock } from '../world';
-import { inWilderness as isInWilderness } from '../danger/catalog';
+import { inWilderness as isInWilderness } from '../danger';
 import { accountForSdk, withDoorPolicy } from '../door-policy';
 import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
 import type { WalkDangerResult } from '../route-worker';

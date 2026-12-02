@@ -1,4 +1,4 @@
-import { inWilderness } from './danger/catalog';
+import { inWilderness } from './danger';
 import { loadTravel, travelAllowed, type TravelNeed } from './travel';
 import { planTripOutcome, type BankStock, type TripPlan } from './trip';
 import type { Account, RouteOptions, Tile, World } from './world';

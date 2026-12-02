@@ -2,7 +2,7 @@
 // backed by cohesive acyclic submodules under ./walk/.
 export type { WalkOptions, Walker } from './walk/legs';
 export { FAR_WALK_TILES, walkRoute } from './walk/legs';
-export { DECK_REACH, leaveDeck, travelNpc } from './walk/travel';
+export { DECK_REACH, leaveDeck, travelLeg, travelNpc } from './walk/travel';
 export {
     MINE_JAIL_ROCKS, MINE_JAIL_WINDOW, inMineJail, leaveMineJail, mineJailRock, onMineJailCliff,
 } from './walk/mine-jail';
