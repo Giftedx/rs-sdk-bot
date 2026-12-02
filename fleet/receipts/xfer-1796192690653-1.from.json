@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796192690653-1",
+ "account": "quickhandjob",
+ "partner": "sporrandip",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ranarr weed",
+ "requested": 2,
+ "claim": "9fb2a306-e40d-471d-949f-87b3c97ab281",
+ "count": 0,
+ "ok": false,
+ "at": 1796192776873,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796192636624-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sporranbulge",
+  "to": "unsheathed",
+  "item": "Vial of water",
+  "count": 4,
+  "itemId": 227,
+  "start": 1796192636624,
+  "end": 1796193536624,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

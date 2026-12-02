@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796192690653-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "sporrandip",
+  "item": "Ranarr weed",
+  "count": 2,
+  "itemId": 257,
+  "start": 1796192690653,
+  "end": 1796193590653,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

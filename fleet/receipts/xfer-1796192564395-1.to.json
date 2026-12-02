@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796192564395-1",
  "account": "sporranbulge",
  "partner": "masterbaiter",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "6c6f9149-073e-4591-840f-7e279c6ee7fc",
- "count": 0,
- "ok": false,
- "at": 1796192606426,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796192628724,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796192627967
+ },
+ "logout": {
+  "attemptId": "1796192606434-0000026820-0000000001",
+  "at": 1796192628715,
+  "sha256": "9eace79fd31f74412d13ec1277850ee123a17e56e4f6bd795a098754a6a16be1"
+ },
+ "screen": true
 }
