@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796251137263-1",
+ "account": "pocketpython",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 95,
+ "claim": "2f0c52a9-09b4-4e20-b013-36aef1a45837",
+ "count": 95,
+ "ok": true,
+ "at": 1796251203499,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 95,
+  "after": 0
+ },
+ "bank": {
+  "count": 95,
+  "at": 1796251183550
+ },
+ "logout": {
+  "attemptId": "1796251173078-0000027088-0000000001",
+  "at": 1796251203487,
+  "sha256": "f400e7951ef9e6a9a281af2d6a83548712bb54cc036ed68a5a64d3086d47f8a6"
+ },
+ "screen": true
+}
