@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796252039301-1",
+ "account": "pocketpool",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 105,
+ "claim": "e0bfe9ac-a506-4d1e-b93c-f91045fce20a",
+ "count": 105,
+ "ok": true,
+ "at": 1796252097086,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 105
+ },
+ "bank": {
+  "count": 105,
+  "at": 1796252095904
+ },
+ "logout": {
+  "attemptId": "1796252085823-0000029064-0000000001",
+  "at": 1796252097067,
+  "sha256": "7e02088005fc01491acf9241f9b697a6dced014a230a3b4ae06fed6f415e2012"
+ },
+ "screen": true
+}

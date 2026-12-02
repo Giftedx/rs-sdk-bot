@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796252039301-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "mineyourbiz",
+  "to": "pocketpool",
+  "item": "Feather",
+  "count": 105,
+  "itemId": 314,
+  "start": 1796252039301,
+  "end": 1796252939301,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
