@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796229767744-1",
  "account": "abracadickra",
  "partner": "shaftmaker",
@@ -12,6 +12,16 @@
  "claim": "a713f9c6-8322-4f85-a74b-3ffca952becc",
  "count": 0,
  "ok": false,
- "at": 1796230030955,
- "detail": "trade claimed"
+ "at": 1796230121176,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 555,
+  "at": 1796230040011
+ },
+ "logout": {
+  "attemptId": "1796230030964-0000005108-0000000001",
+  "at": 1796230121164,
+  "sha256": "4cec08fdeaee8d1581a3e019d0f0a433501d2b50828834bc39307798648c6ba4"
+ },
+ "screen": false
 }

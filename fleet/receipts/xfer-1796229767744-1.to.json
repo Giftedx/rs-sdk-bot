@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796229767744-1",
  "account": "shaftmaker",
  "partner": "abracadickra",
@@ -12,6 +12,12 @@
  "claim": "51d5834e-93a2-436d-a6d8-b49580eabdf1",
  "count": 0,
  "ok": false,
- "at": 1796230050696,
- "detail": "trade claimed"
+ "at": 1796230145598,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796230050705-0000001704-0000000001",
+  "at": 1796230145590,
+  "sha256": "a84fc41f1329dde045528032abb77a0ba6f5e9f1e90fa7ee4faa2fe230a00385"
+ },
+ "screen": false
 }
