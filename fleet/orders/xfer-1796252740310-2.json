@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796252740310-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballspinner",
+  "to": "fatstack",
+  "item": "Flax",
+  "count": 2000,
+  "itemId": 1779,
+  "start": 1796252740310,
+  "end": 1796253640310,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796252644092-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "nockitoff",
+  "item": "Arrow shaft",
+  "count": 105,
+  "itemId": 52,
+  "start": 1796252644092,
+  "end": 1796253544092,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

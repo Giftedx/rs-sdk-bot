@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796252721508-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "mightyrod",
+  "to": "masterbaiter",
+  "item": "Rune platelegs",
+  "count": 2,
+  "itemId": 1079,
+  "start": 1796252721508,
+  "end": 1796253621508,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
