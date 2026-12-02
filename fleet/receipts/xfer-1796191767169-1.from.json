@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796191767169-1",
+ "account": "unsheathed",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unfinished potion",
+ "requested": 7,
+ "claim": "061e0d4e-ab3d-4774-8c92-c13a6b8eb67d",
+ "count": 7,
+ "ok": true,
+ "at": 1796191809163,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 7,
+  "after": 0
+ },
+ "bank": {
+  "count": 7,
+  "at": 1796191797615
+ },
+ "logout": {
+  "attemptId": "1796191789916-0000027032-0000000001",
+  "at": 1796191809153,
+  "sha256": "197a445a8734bd448ad6eb20dc80f2064cf5a7f730fe1fc65b8204053e5d32ea"
+ },
+ "screen": true
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796191767169-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "oreelse",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "start": 1796191767169,
+  "end": 1796192667169,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

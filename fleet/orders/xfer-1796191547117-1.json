@@ -1,0 +1,51 @@
+{
+  "id": "xfer-1796191547117-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpool",
+  "to": "quickhandjob",
+  "item": "Nails",
+  "count": 12,
+  "itemId": 1539,
+  "extra": [
+    {
+      "item": "Coins",
+      "count": 12340,
+      "itemId": 995
+    },
+    {
+      "item": "Chaos rune",
+      "count": 2,
+      "itemId": 562
+    },
+    {
+      "item": "Mind rune",
+      "count": 15,
+      "itemId": 558
+    },
+    {
+      "item": "Logs",
+      "count": 6,
+      "itemId": 1511
+    },
+    {
+      "item": "Air rune",
+      "count": 667,
+      "itemId": 556
+    }
+  ],
+  "start": 1796191547117,
+  "end": 1796192447117,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
