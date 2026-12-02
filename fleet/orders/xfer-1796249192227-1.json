@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796249192227-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "hocuspokeus",
+  "to": "bowbeforeme",
+  "item": "Flax",
+  "count": 57,
+  "itemId": 1779,
+  "start": 1796249192227,
+  "end": 1796250092227,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
