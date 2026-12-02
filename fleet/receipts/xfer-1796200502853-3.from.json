@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796200502853-3",
+ "account": "yewgotwood",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "f70775fb-73f8-4415-88ca-4b83fa08b6ca",
+ "count": 0,
+ "ok": false,
+ "at": 1796200550127,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796200506863-1",
+ "role": "from",
+ "account": "shaftsinker",
+ "partner": "deeppockets",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796200557958,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
