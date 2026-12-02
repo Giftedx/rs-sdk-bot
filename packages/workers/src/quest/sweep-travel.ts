@@ -939,14 +939,7 @@ async function walkFarLegs(
     const acct = accountOf(s);
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
-    const nav = world.navigationGraph?.();
-    const hasTransportDown = (nav?.transports ?? []).some(
-        (t) => t.from.level === curPos.level && t.to.level < curPos.level && cheb(t.from, curPos) <= 80,
-    );
-    const hasTravelExit = (nav?.travel ?? []).some(
-        (t) => t.from && t.from.level === curPos.level && cheb(t.from, curPos) <= 80,
-    );
-    if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to) && (!hasTransportDown || hasTravelExit)) {
+    if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to);
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {

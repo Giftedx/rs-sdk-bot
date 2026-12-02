@@ -1,7 +1,6 @@
 // Pure zero-heavy-dependency logistics preflight parsers, validators, and location/kit checks.
 import { PRAYER_ALTARS as CORE_PRAYER_ALTARS, type PrayerAltar } from '../../../core/src/altar-catalog';
-import { combatLevel } from '../../../core/src/danger';
-import { inWilderness as inCoreWilderness } from '../../../core/src/danger/catalog';
+import { combatLevel, inWilderness as inCoreWilderness } from '../../../core/src/danger';
 
 export const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;
 

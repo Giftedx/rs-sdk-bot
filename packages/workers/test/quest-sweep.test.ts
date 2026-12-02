@@ -2104,7 +2104,7 @@ test('Heckel travel descends from the failed Bolkoy upstairs entry before the St
  try{
   const r=await heckelIO(g as unknown as Session,world).travel(south);
   expect(r).toEqual({ok:true});
-  expect(planned[0]).toEqual(down);
+  expect(planned).toEqual([south,down]);
   expect(g.calls).toContain('interact 2525,3162 op1');
   expect(g.state.player.level).toBe(0);
   expect(Math.max(Math.abs(g.state.player.worldX-south.x),Math.abs(g.state.player.worldZ-south.z))).toBeLessThanOrEqual(1);
