@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796242626025-1",
+ "account": "fishandchips",
+ "partner": "pocketrocket",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "e9e92a20-236a-4272-a2a5-942659062067",
+ "count": 0,
+ "ok": false,
+ "at": 1796242673820,
+ "detail": "trade claimed"
+}
