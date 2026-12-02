@@ -1,127 +1,199 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
 import { liveStatusDir, simBotsDir, simStatusDir } from './practice-paths';
 
 const root = resolve(import.meta.dir, '../../..');
-const verifiedFile = join(root, '.practice/owned-accounts.json');
+const defaultVerifiedFile = join(root, '.practice/owned-accounts.json');
+const defaultBotsDir = resolve(import.meta.dir, '../../../vendor/rs-sdk/bots');
 const OWNED_CACHE_MS = 5 * 60_000;
 
+export type OwnedAccountsOptions = {
+    dir?: string;
+    simDir?: string;
+    statusDirs?: readonly string[];
+    verifiedFile?: string;
+    fresh?: boolean;
+};
+
+type CachedHosts = { sim?: string | null; dir?: string | null };
 type BotScanCache = {
     at: number;
+    key: string;
     dir: string;
     simDir: string;
     dirMtime: number;
     simDirMtime: number;
-    servers: Map<string, string>;
-    statusVerified: Map<string, string>;
+    dirScanned: boolean;
+    servers: Map<string, CachedHosts>;
+    statusVerified: Map<string, Set<string>>;
+    unresolvedStatus: Array<{ lower: string; server: string }>;
 };
 let botScan: BotScanCache | null = null;
-let verifiedCache: { version: number; entries: Record<string, { server: string }> } | null = null;
+let verifiedCache: { file: string; version: number; entries: Record<string, { server: string }> } | null = null;
 
 function readBotServer(dir: string, name: string): string | null {
     try {
-        const env = readFileSync(join(dir, name, 'bot.env'), 'utf8');
+        const env = fs.readFileSync(join(dir, name, 'bot.env'), 'utf8');
         if (!/^PASSWORD=\S+/m.test(env)) return null;
         return (env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888').toLowerCase();
     } catch { return null; }
 }
 
-function getBotScan(dir: string, simDir: string, force = false): BotScanCache {
+function probeBotServer(dir: string, names: readonly string[]): string | null {
+    const tried = new Set<string>();
+    for (const name of names) {
+        if (!name || tried.has(name)) continue;
+        tried.add(name);
+        const host = readBotServer(dir, name);
+        if (host) return host;
+    }
+    return null;
+}
+
+function addStatusVerified(map: Map<string, Set<string>>, server: string, lower: string): void {
+    let set = map.get(server);
+    if (!set) {
+        set = new Set();
+        map.set(server, set);
+    }
+    set.add(lower);
+}
+
+// Invert status verification: read the small status directories and probe only their bot.env files
+// instead of enumerating all directories under vendor/rs-sdk/bots.
+function getBotScan(dir: string, simDir: string, statusDirs: readonly string[], force = false): BotScanCache {
     const now = Date.now();
-    if (!force && botScan && botScan.dir === dir && botScan.simDir === simDir && now - botScan.at < OWNED_CACHE_MS) return botScan;
-    let dirMtime = 0;
-    try { dirMtime = statSync(dir).mtimeMs; } catch { /* missing bots dir */ }
-    let simDirMtime = 0;
-    try { simDirMtime = statSync(simDir).mtimeMs; } catch { /* missing sim bots dir */ }
-    const servers = new Map<string, string>();
-    const statusVerified = new Map<string, string>();
-    const statusDirs = [join(root, '.practice/status'), simStatusDir(root), liveStatusDir(root)];
-    for (const botDir of [dir, simDir]) {
-        if (!existsSync(botDir)) continue;
-        for (const name of readdirSync(botDir)) {
+    const key = `${dir}\0${simDir}\0${statusDirs.join('\0')}`;
+    if (!force && botScan && botScan.key === key && now - botScan.at < OWNED_CACHE_MS) return botScan;
+    const servers = new Map<string, CachedHosts>();
+    const statusVerified = new Map<string, Set<string>>();
+    const unresolvedStatus: Array<{ lower: string; server: string }> = [];
+    for (const sDir of statusDirs) {
+        if (!fs.existsSync(sDir)) continue;
+        let files: string[];
+        try { files = fs.readdirSync(sDir); } catch { continue; }
+        for (const file of files) {
+            if (!file.endsWith('.json') || file.startsWith('_')) continue;
+            let status: any;
+            try { status = JSON.parse(fs.readFileSync(join(sDir, file), 'utf8')); } catch { continue; }
+            if (typeof status?.name !== 'string' || typeof status?.server !== 'string' || !status.pos || (status.skills?.length ?? 0) <= 0) continue;
+            const stem = file.slice(0, -5);
+            const lower = status.name.toLowerCase();
+            if (stem.toLowerCase() !== lower) continue;
+            const statusServer = status.server.toLowerCase();
+            const candidates = [status.name, stem, lower];
+            const cached = servers.get(lower) ?? {};
+            const simHost = cached.sim !== undefined ? cached.sim : (cached.sim = probeBotServer(simDir, candidates));
+            if (simHost && simHost === statusServer) addStatusVerified(statusVerified, simHost, lower);
+            const dirHost = simHost === statusServer ? cached.dir : (cached.dir !== undefined ? cached.dir : (cached.dir = probeBotServer(dir, candidates)));
+            if (dirHost && dirHost === statusServer) addStatusVerified(statusVerified, dirHost, lower);
+            servers.set(lower, cached);
+            if (!simHost && !dirHost && process.platform !== 'win32') {
+                unresolvedStatus.push({ lower, server: statusServer });
+            }
+        }
+    }
+    botScan = { at: now, key, dir, simDir, dirMtime: 0, simDirMtime: 0, dirScanned: false, servers, statusVerified, unresolvedStatus };
+    return botScan;
+}
+
+function scanBotDirsIfNeeded(scan: BotScanCache, dir: string, simDir: string): void {
+    let mtime = 0;
+    try { mtime = fs.statSync(dir).mtimeMs; } catch { /* missing bots dir */ }
+    let simMtime = 0;
+    try { simMtime = fs.statSync(simDir).mtimeMs; } catch { /* missing sim bots dir */ }
+    if (scan.dirScanned && mtime === scan.dirMtime && simMtime === scan.simDirMtime) return;
+    scan.dirScanned = true;
+    scan.dirMtime = mtime;
+    scan.simDirMtime = simMtime;
+    for (const [botDir, slot] of [[dir, 'dir'], [simDir, 'sim']] as const) {
+        if (!fs.existsSync(botDir)) continue;
+        let entries: string[];
+        try { entries = fs.readdirSync(botDir); } catch { continue; }
+        for (const name of entries) {
             if (name.startsWith('_')) continue;
             const host = readBotServer(botDir, name);
             if (!host) continue;
             const lower = name.toLowerCase();
-            servers.set(lower, host);
-            for (const sDir of statusDirs) {
-                try {
-                    const status = JSON.parse(readFileSync(join(sDir, `${name}.json`), 'utf8'));
-                    if (status.name?.toLowerCase() === lower && status.server?.toLowerCase() === host && !!status.pos && (status.skills?.length ?? 0) > 0) {
-                        statusVerified.set(lower, host);
-                        break;
-                    }
-                } catch { /* credentials alone are not proof */ }
-            }
+            const cached = scan.servers.get(lower) ?? {};
+            cached[slot] = host;
+            scan.servers.set(lower, cached);
         }
     }
-    botScan = { at: now, dir, simDir, dirMtime, simDirMtime, servers, statusVerified };
-    return botScan;
+    for (const { lower, server } of scan.unresolvedStatus) {
+        const cached = scan.servers.get(lower);
+        if (cached?.sim === server || cached?.dir === server) {
+            addStatusVerified(scan.statusVerified, server, lower);
+        }
+    }
 }
 
-function readVerifiedEntries(): Record<string, { server: string }> {
+function readVerifiedEntries(verifiedFile: string, force = false): Record<string, { server: string }> {
     let version = 0;
-    try { version = statSync(verifiedFile).mtimeMs; } catch { /* no verified registry yet */ }
-    if (verifiedCache && verifiedCache.version === version) return verifiedCache.entries;
+    try { version = fs.statSync(verifiedFile).mtimeMs; } catch { /* no verified registry yet */ }
+    if (!force && verifiedCache && verifiedCache.file === verifiedFile && verifiedCache.version === version) return verifiedCache.entries;
     let entries: Record<string, { server: string }> = {};
-    try { entries = JSON.parse(readFileSync(verifiedFile, 'utf8')); } catch (e) {
+    try { entries = JSON.parse(fs.readFileSync(verifiedFile, 'utf8')); } catch (e) {
         // A partial or damaged file is read again on the next call; only a missing file is cached as empty.
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return {};
     }
-    verifiedCache = { version, entries };
+    verifiedCache = { file: verifiedFile, version, entries };
     return entries;
 }
 
 // Called only after successful game authentication. This proves control, unlike a locally created bot.env.
 export function recordOwnedAccount(name: string, server: string): void {
     let entries: Record<string, { server:string; at:number }> = {};
-    try { entries=JSON.parse(readFileSync(verifiedFile,'utf8')); } catch (e) {
+    try { entries=JSON.parse(fs.readFileSync(defaultVerifiedFile,'utf8')); } catch (e) {
         // Only a missing file is a first verified login. A damaged registry is never replaced with one entry.
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
     }
     entries[name.toLowerCase()]={server:server.toLowerCase(),at:Date.now()};
-    writeAtomicFile(verifiedFile,JSON.stringify(entries),{ensureDir:true});
+    writeAtomicFile(defaultVerifiedFile,JSON.stringify(entries),{ensureDir:true});
     verifiedCache = null;
 }
 
 // Credentials stay in bot.env. A previous live status or a verified login also proves account control.
-// Keep the full directory scan cached across owned-accounts.json writes so a new specialist login never
+// Keep the status and direct-probe cache across owned-accounts.json writes so a new specialist login never
 // blocks an active supplier's trade tick on disk I/O.
-export function ownedAccounts(server: string): Set<string> {
+export function ownedAccounts(server: string, opts?: OwnedAccountsOptions): Set<string> {
     const targetServer = server.toLowerCase();
-    const dir = resolve(import.meta.dir, '../../../vendor/rs-sdk/bots');
-    const simDir = simBotsDir(root);
-    let scan = getBotScan(dir, simDir);
-    const verified = readVerifiedEntries();
-    const names = new Set<string>();
-    for (const [lower, host] of scan.statusVerified) {
-        if (host === targetServer) names.add(lower);
-    }
-    let dirChecked = false;
+    const dir = opts?.dir ?? defaultBotsDir;
+    const simDir = opts?.simDir ?? simBotsDir(root);
+    const verifiedFile = opts?.verifiedFile ?? defaultVerifiedFile;
+    const statusDirs = opts?.statusDirs ?? [join(root, '.practice/status'), simStatusDir(root), liveStatusDir(root)];
+    const force = opts?.fresh === true;
+    const scan = getBotScan(dir, simDir, statusDirs, force);
+    const verified = readVerifiedEntries(verifiedFile, force);
+    const names = new Set<string>(scan.statusVerified.get(targetServer));
+    const missedVerified: string[] = [];
     for (const [key, entry] of Object.entries(verified)) {
         if (entry?.server?.toLowerCase() !== targetServer) continue;
         const lower = key.toLowerCase();
-        let botServer = scan.servers.get(lower);
-        if (botServer === undefined) {
-            const found = readBotServer(simDir, key) ?? readBotServer(simDir, lower) ?? readBotServer(dir, key) ?? readBotServer(dir, lower);
-            if (found) {
-                scan.servers.set(lower, found);
-                botServer = found;
-            } else if (!dirChecked) {
-                dirChecked = true;
-                let mtime = 0;
-                try { mtime = statSync(dir).mtimeMs; } catch { /* ignore */ }
-                let simMtime = 0;
-                try { simMtime = statSync(simDir).mtimeMs; } catch { /* ignore */ }
-                if (mtime !== scan.dirMtime || simMtime !== scan.simDirMtime) {
-                    scan = getBotScan(dir, simDir, true);
-                    botServer = scan.servers.get(lower);
-                }
-            }
+        const cached = scan.servers.get(lower) ?? {};
+        if (cached.sim === undefined) cached.sim = probeBotServer(simDir, [key, lower]);
+        if (cached.sim === targetServer) {
+            scan.servers.set(lower, cached);
+            names.add(lower);
+            continue;
         }
-        if (botServer === targetServer) names.add(lower);
+        if (cached.dir === undefined) cached.dir = probeBotServer(dir, [key, lower]);
+        scan.servers.set(lower, cached);
+        if (cached.dir === targetServer) {
+            names.add(lower);
+            continue;
+        }
+        if (cached.sim === null && cached.dir === null) missedVerified.push(lower);
+    }
+    if (process.platform !== 'win32' && (missedVerified.length > 0 || scan.unresolvedStatus.some(u => u.server === targetServer))) {
+        scanBotDirsIfNeeded(scan, dir, simDir);
+        for (const lower of scan.statusVerified.get(targetServer) ?? []) names.add(lower);
+        for (const lower of missedVerified) {
+            const cached = scan.servers.get(lower);
+            if (cached?.sim === targetServer || cached?.dir === targetServer) names.add(lower);
+        }
     }
     return names;
 }

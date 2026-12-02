@@ -1,4 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ownedAccounts, tradeRefusal } from '../src/tradeguard';
 
 const owned = new Set(['our mule']);
@@ -16,10 +20,85 @@ test('both accept screens refuse unknown or unowned partners', () => {
     }
     expect(tradeRefusal({ type: 'walkTo' }, state(null), owned)).toBeNull();
 });
+test('cold ownedAccounts completes fast without scanning all bot directories', () => {
+    const t0 = performance.now();
+    ownedAccounts('localhost:8888');
+    expect(performance.now() - t0).toBeLessThan(500);
+});
 test('ownedAccounts cache stays fast across repeated trade-tick lookups', () => {
     // Warm up once, then verify repeated calls take well under a single 400ms game tick.
     ownedAccounts('rs-sdk-demo.fly.dev');
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) ownedAccounts('rs-sdk-demo.fly.dev');
     expect(performance.now() - t0).toBeLessThan(100);
+});
+test('ownedAccounts inverts lookup via statusDirs and verified entries without calling readdirSync on bots dirs', () => {
+    const base = mkdtempSync(join(tmpdir(), 'tradeguard-'));
+    const dir = join(base, 'bots');
+    const simDir = join(base, 'sim-bots');
+    const statusDir = join(base, 'status');
+    const verifiedFile = join(base, 'owned-accounts.json');
+    const mkBot = (parent: string, name: string, server = 'localhost:8888') => {
+        mkdirSync(join(parent, name), { recursive: true });
+        writeFileSync(join(parent, name, 'bot.env'), `PASSWORD=fixture-pw\nSERVER=${server}\n`);
+    };
+    const mkStatus = (file: string, data: Record<string, unknown>) => {
+        writeFileSync(join(statusDir, file), JSON.stringify(data));
+    };
+    try {
+        mkdirSync(statusDir, { recursive: true });
+        mkBot(simDir, 'StatusBot');
+        mkBot(dir, 'verifiedbot');
+        mkBot(dir, 'wrongserverbot', 'rs-sdk-demo.fly.dev');
+        mkBot(dir, 'EnvOnlyDecoy');
+        mkBot(simDir, 'IncompleteStatusBot');
+        mkStatus('StatusBot.json', { name: 'StatusBot', server: 'localhost:8888', pos: { x: 3222, z: 3218 }, skills: [{ name: 'Attack', level: 1 }] });
+        mkStatus('IncompleteStatusBot.json', { name: 'IncompleteStatusBot', server: 'localhost:8888', pos: { x: 3222, z: 3218 }, skills: [] });
+        mkStatus('_ignored.json', { name: 'EnvOnlyDecoy', server: 'localhost:8888', pos: { x: 3222, z: 3218 }, skills: [{ name: 'Attack', level: 1 }] });
+        writeFileSync(verifiedFile, JSON.stringify({
+            verifiedbot: { server: 'localhost:8888' },
+            wrongserverbot: { server: 'localhost:8888' },
+        }));
+
+        const readdirSpy = spyOn(fs, 'readdirSync');
+        try {
+            const result = ownedAccounts('localhost:8888', { dir, simDir, statusDirs: [statusDir], verifiedFile, fresh: true });
+            expect([...result].sort()).toEqual(['statusbot', 'verifiedbot']);
+            const scannedPaths = readdirSpy.mock.calls.map(call => String(call[0]));
+            expect(scannedPaths).toEqual([statusDir]);
+            expect(scannedPaths).not.toContain(dir);
+            expect(scannedPaths).not.toContain(simDir);
+        } finally {
+            readdirSpy.mockRestore();
+        }
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+test('ownedAccounts excludes missing bot.env entries and resolves mixed-case directories via fallback', () => {
+    const base = mkdtempSync(join(tmpdir(), 'tradeguard-fallback-'));
+    const dir = join(base, 'bots');
+    const simDir = join(base, 'sim-bots');
+    const statusDir = join(base, 'status');
+    const verifiedFile = join(base, 'owned-accounts.json');
+    const mkBot = (parent: string, name: string, server = 'localhost:8888') => {
+        mkdirSync(join(parent, name), { recursive: true });
+        writeFileSync(join(parent, name, 'bot.env'), `PASSWORD=fixture-pw\nSERVER=${server}\n`);
+    };
+    try {
+        mkdirSync(statusDir, { recursive: true });
+        mkdirSync(simDir, { recursive: true });
+        mkBot(dir, 'VerifiedBot');
+        mkBot(dir, 'WrongServerBot', 'rs-sdk-demo.fly.dev');
+        writeFileSync(verifiedFile, JSON.stringify({
+            verifiedbot: { server: 'localhost:8888' },
+            wrongserverbot: { server: 'localhost:8888' },
+            missingenvbot: { server: 'localhost:8888' },
+        }));
+
+        const result = ownedAccounts('localhost:8888', { dir, simDir, statusDirs: [statusDir], verifiedFile, fresh: true });
+        expect([...result]).toEqual(['verifiedbot']);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });
