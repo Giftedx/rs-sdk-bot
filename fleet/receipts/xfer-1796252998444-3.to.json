@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796252998444-3",
  "account": "quickhandjob",
  "partner": "hocuspokeus",
@@ -12,8 +12,8 @@
  "claim": "cccd2cfb-c12e-48ce-a48a-ea9280a11de1",
  "count": 0,
  "ok": false,
- "at": 1796253111803,
- "detail": "trade claimed",
+ "at": 1796253261005,
+ "detail": "release moved under the session: Error: partner failed: no trade",
  "lines": [
   {
    "item": "Mind rune",
@@ -25,5 +25,11 @@
    "requested": 6,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1796253111813-0000011232-0000000001",
+  "at": 1796253260986,
+  "sha256": "7f70655a5ec4ca7da9d364f98182442472f59352af9ed0f80e0e194f723d3aa1"
+ },
+ "screen": false
 }
