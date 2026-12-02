@@ -13,6 +13,7 @@
 // Tegid gives the dirty robe only at stage 70 (eadgar_druid_washing.rs2:7-16), so Taverley is visited twice more.
 // EA_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const ITEM = { chunks: 2116, vodka: 2015, alco: 3270, parrot: 3266, logs: 1511, grain: 1947, chicken: 2138,
     tinderbox: 590, pestle: 233, ranarr: 99, thistle: 3262, dried: 3263, ground: 3264, potion: 3265, robe: 3267,
@@ -302,7 +303,7 @@ try {
                     await q.s.direct({ type: 'walkTo', x: CRATE.x, z: CRATE.z + 1, running: true, reason: 'SDK' });
                     await q.waitUntil(() => x() === CRATE.x && z() === CRATE.z + 1, 25);
                 } else {
-                    await q.s.bot.walkTo(CRATE.x, CRATE.z + 1, 0, { timeout: 30_000 } as any).catch(() => undefined);
+                    await walkPath(await sessionWalker(q.s as any), [{ x: CRATE.x, z: CRATE.z + 1, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
                 }
             }
             if (x() === CRATE.x && z() === CRATE.z + 1) {

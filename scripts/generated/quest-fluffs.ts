@@ -6,6 +6,7 @@
 // Server truth: areas/area_varrock/scripts/gertrude.rs2, shilop.rs2, quests/quest_fluffs/scripts/quest_fluffs.rs2.
 import { openQuest } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { FLUFFS_FENCE, fluffsExit, fluffsKittenGiven } from '../../packages/workers/src/quest/sweep';
 
 const GERTRUDE = { x: 3151, z: 3410 };
@@ -97,6 +98,7 @@ try {
             for (let bit = 0; bit < 32; bit++) if (grid.isFlagged(k.x, k.z, 0, 1 << bit)) mask |= 1 << bit;
             grid.__set(k.x, k.z, 0, mask | 2097152);
         }
+        const fluffsWalker = await sessionWalker(q.s as any);
         const order = [...CRATES].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z));
         for (const c of order) {
             if (q.has(ITEM.kitten)) break;
@@ -106,7 +108,7 @@ try {
             for (const [dx, dz] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
                 if (q.cheb(c.x, c.z) <= 1) break;
                 if (!pfm.isTileWalkable(0, c.x + dx!, c.z + dz!)) continue;
-                await q.s.bot.walkTo(c.x + dx!, c.z + dz!, 0);
+                await walkPath(fluffsWalker, [{ x: c.x + dx!, z: c.z + dz!, tol: 0 }], { maxTicks: 20 });
             }
             const m0 = q.msgCount(/you find nothing/i);
             await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.[0]?.opIndex ?? 1, reason: 'SDK' });

@@ -20,6 +20,7 @@
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -125,18 +126,19 @@ try {
         await q.waitTicks(2);
     };
     const kill = async (label: string, pick: () => any) => {
+        const regWalker = await sessionWalker(q.s as any);
         for (let i = 0; i < 6; i++) {
             await q.guard(label);
             const n = pick();
             if (!n) { await q.waitTicks(2); continue; }
-            if (n.distance > 2) await q.s.bot.walkTo(n.x, n.z, 2);
+            if (n.distance > 2) await walkPath(regWalker, [{ x: n.x, z: n.z, tol: 2 }], { maxTicks: 12 });
             const alive = () => (q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index);
             for (let k = 0; k < 25 && alive(); k++) {
                 await q.guard(label);
                 const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === n.index) ?? n;
                 const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
                 if (!engaged) {
-                    if (cur.distance > 2 && cur.reachable !== true) await q.s.bot.walkTo(cur.x, cur.z, 2);
+                    if (cur.distance > 2 && cur.reachable !== true) await walkPath(regWalker, [{ x: cur.x, z: cur.z, tol: 2 }], { maxTicks: 12 });
                     await q.attack(cur);
                 }
                 await q.waitUntil(() => !alive(), 6);

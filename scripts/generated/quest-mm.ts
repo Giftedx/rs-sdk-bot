@@ -956,6 +956,27 @@ try {
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
+        const tileHasGuard = (tx: number, tz: number): boolean =>
+            (q.st()?.nearbyNpcs ?? []).some((n: any) => {
+                if (!/guard/i.test(n.name ?? '')) return false;
+                const gx = n.tileX ?? n.x, gz = n.tileZ ?? n.z, sz = n.size ?? 2;
+                return tx >= gx && tx < gx + sz && tz >= gz && tz < gz + sz;
+            });
+        const ladderReachable = (p: { worldX: number; worldZ: number }): boolean => {
+            const dx = Math.abs(p.worldX - 2805), dz = Math.abs(p.worldZ - 2785);
+            if (dx + dz === 1) return true;
+            if (Math.max(dx, dz) > 2) return false;
+            const steps: [number, number][] = [[2806, 2785], [2805, 2784], [2805, 2786], [2804, 2785]];
+            return steps.some(([sx, sz]) =>
+                !tileHasGuard(sx, sz)
+                && Math.max(Math.abs(p.worldX - sx), Math.abs(p.worldZ - sz)) <= 1
+                && (p.worldX === sx || p.worldZ === sz || (!tileHasGuard(sx, p.worldZ) || !tileHasGuard(p.worldX, sz))));
+        };
+        const floorLaneClear = (p: { worldX: number; worldZ: number }): { x: number; z: number } | null => {
+            if (p.worldZ <= 2784 && !tileHasGuard(p.worldX, 2783) && !tileHasGuard(2807, 2782)) return { x: 2801, z: 2782 };
+            if (p.worldZ >= 2786 && !tileHasGuard(p.worldX, 2787) && !tileHasGuard(2807, 2788)) return { x: 2801, z: 2788 };
+            return null;
+        };
         // A boxed landing within 1 tile of the trapdoor (it stays open 500 ticks, mm_temple.rs2:6) goes back down
         // and up the rope again for a new tile (about 12 ticks) instead of the Varrock Teleport (about 700).
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
@@ -965,17 +986,19 @@ try {
             for (let t = 0; t < 90 && level() === 0 && !floorOut(); t += 3) {
                 await q.guard('temple out');
                 const p = q.pos()!;
-                if (p.worldX === 2806 && p.worldZ === 2785 || t % 12 >= 6) {
-                    const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
+                const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
+                const lane = floorLaneClear(p);
+                if (ladderReachable(p) || !lane || t % 12 >= 6) {
+                    if (!ladderReachable(p) && !lane && Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) <= 1 && k < 5 && t > 0) break;
                     await q.opLoc(lad, 1);
                 } else {
-                    const out = p.worldZ <= 2785 ? { x: 2801, z: 2782 } : { x: 2801, z: 2788 };
-                    await q.s.direct({ type: 'walkTo', x: out.x, z: out.z, running: true, reason: 'SDK' });
+                    await q.s.direct({ type: 'walkTo', x: lane.x, z: lane.z, running: true, reason: 'SDK' });
                 }
                 await q.waitUntil(() => level() === 1 || floorOut(), 3);
                 const p1 = q.pos()!;
                 still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 3 : 0;
-                if (still >= 12 && k < 5) break;
+                const nearTrapdoor = Math.max(Math.abs(p1.worldX - 2807), Math.abs(p1.worldZ - 2785)) <= 1;
+                if (still >= (nearTrapdoor ? 6 : 12) && k < 5) break;
             }
             if (level() !== 0 || floorOut()) break;
             const p = q.pos()!;
@@ -1105,19 +1128,38 @@ try {
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
-        await giveZooknock('talisman', ITEM.talisman, () => q.has(ITEM.greegree));
-        // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
-        // (mm_zooknock.rs2:282-284, both parts are already his).
-        if (!q.has(ITEM.greegree)) await talk1('zooknock greegree', /^zooknock$/i, [/need for the monkey talisman/i], () => q.has(ITEM.greegree), 60, ZOOKNOCK);
+        want = PFM;
+        await setPfm(true);
+        await clearPests('zooknock2', 2);
         // The chapter 3 cutscene runs in region 0_41_71 (2624-2687, 4544-4607) and returns the player to the coord
         // saved at its start (%mm_cutscene_coord).
         const inCut3 = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2624 && p.worldX < 2688 && p.worldZ >= 4544 && p.worldZ < 4608; };
-        // Asked about the talisman, his pages end in a choice menu (:285), and the queued cutscene waits for the talk to end.
-        let shut3 = 0;
-        await converse1([/be back later/i], () => { shut3 = q.dialogOpen() ? 0 : shut3 + 1; return inCut3() || shut3 >= 4; }, 40);
-        await q.waitUntil(() => inCut3(), 30);
-        await cutscene(inCut3);
-        if (!q.has(ITEM.greegree) || inCut3()) await q.fail('chapter 3');
+        let sawCut3 = false;
+        const offCut3 = addTick(() => { if (inCut3()) sawCut3 = true; });
+        try {
+            await giveZooknock('talisman', ITEM.talisman, () => (q.has(ITEM.greegree) && !q.dialogOpen()) || inCut3() || sawCut3);
+            // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
+            // (mm_zooknock.rs2:282-284, both parts are already his). stopOpen=true prevents burst past :285's choice.
+            for (let i = 0; i < 4 && !q.has(ITEM.greegree) && !inCut3() && !sawCut3; i++) {
+                want = PFM;
+                await setPfm(true);
+                await clearPests('zooknock greegree', 2);
+                await q.talk('zooknock greegree', /^zooknock$/i, [/need for the monkey talisman/i], () => q.has(ITEM.greegree) || inCut3() || sawCut3, ZOOKNOCK, 80, true);
+            }
+            if (!q.has(ITEM.greegree)) await q.fail('chapter 3: no greegree');
+            // Verify Protect from Melee is active before closing Zooknock's :285 choice so the queued cutscene is combat-safe.
+            want = PFM;
+            await setPfm(true);
+            if (!inCut3() && !sawCut3) {
+                let shut3 = 0;
+                await converse1([/be back later/i], () => { shut3 = q.dialogOpen() ? 0 : shut3 + 1; return inCut3() || sawCut3 || shut3 >= 6; }, 60);
+                await q.waitUntil(() => inCut3() || sawCut3, 30);
+            }
+            if (inCut3()) await cutscene(inCut3);
+            if (!q.has(ITEM.greegree) || inCut3()) await q.fail('chapter 3');
+        } finally {
+            offCut3();
+        }
         await ms(110);
     }
     // ---- Chapter 3: a monkey. The Karamjan greegree works only in the greegree zones (the atoll, its dungeons, the

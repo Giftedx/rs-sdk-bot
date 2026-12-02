@@ -114,6 +114,16 @@ export function safeContinueRunLength(plan: readonly PlanToken[] | undefined): n
     }
     return count;
 }
+// Advance a remaining plan tail past a single clicked token ('R' or choice componentId), consuming leading 'F' fences.
+export function advancePlanTail(tail: readonly PlanToken[] | undefined, token: PlanToken): PlanToken[] | undefined {
+    if (!tail?.length) return undefined;
+    let idx = 0;
+    while (idx < tail.length && tail[idx] === 'F') idx++;
+    if (idx >= tail.length) return undefined;
+    const expected = tail[idx];
+    if (token === 'R') return expected === 'R' ? tail.slice(idx + 1) : undefined;
+    return typeof expected === 'number' && expected === token ? tail.slice(idx + 1) : undefined;
+}
 // Safe Q_BURST state machine: bursts only continue-only chat modals bounded by safeContinueRun / maxBatch,
 // latches client.resumedPauseButton, and falls back to single-step when a burst stalls or hits an unverified run.
 export function createDialogueBurster(deps: DialogueBurstDeps) {
@@ -506,7 +516,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (lite && typeof lite.chatModalId === 'number') return lite.chatModalId !== -1;
         return true;
     };
-    const dialogOpen = (): boolean => !!s.sdk.getDialog()?.isOpen || pagePending();
+    const dialogOpen = (): boolean => {
+        if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
+        return !!s.sdk.getDialog()?.isOpen || pagePending();
+    };
     // Dialog text seen so far: getDialog().text is often empty and recentDialogs keeps few pages, so every tick's page
     // text (text plus allComponents[].text) is kept here (last 400 pages).
     const pages: string[] = [];
@@ -805,9 +818,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
             // A choice records its component; a choice with no component ends the record for this talk.
             clicked: (d, opt, choice) => {
+                const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
+                if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
                 if (!recording) return;
-                const id = choice ? (opt ?? d.options[0])?.componentId : 'R';
-                if (id === undefined) recording = null; else recording.push(id);
+                if (token === undefined) recording = null; else recording.push(token);
             },
         }, pats, ok, maxTicks, { allowBurst });
     };
@@ -942,15 +956,20 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const tr: any = await talkTo(npc(re) ?? n);
-                if (tr && tr.success === false) console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
+                if (tr && tr.success === false) {
+                    console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
+                    if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
+                    continue;
+                }
                 let at0 = '', still = 0;
                 for (let w = 0; w < 25 && !dialogOpen() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
+                    if (msgCount(/can't reach that/i) > blocked0) break;
                     const at = `${pos()?.worldX},${pos()?.worldZ}`;
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
-                    if (still >= 3) break;
+                    if (still >= 2) break;
                 }
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
@@ -965,15 +984,23 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             const planned = first ? talkPlan : undefined;
             if (planned && dialogOpen()) {
                 activePlanTail = undefined;
-                await waitTicks(s, sendPlan(planned));
+                const drain = sendPlan(planned);
+                if (drain > 0) {
+                    await waitUntil(s, () => (ok() && (stopOpen || !dialogOpen())) || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
+                }
             } else {
                 activePlanTail = talkPlan ? [...talkPlan] : undefined;
             }
+            if (ok() && (stopOpen || !dialogOpen())) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            let shut = 0;
-            try {
-                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
-            } finally {
+            if (dialogOpen() || planned) {
+                let shut = 0;
+                try {
+                    await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
+                } finally {
+                    activePlanTail = undefined;
+                }
+            } else {
                 activePlanTail = undefined;
             }
             if (ok()) { if (recording?.length) recordedPlans[label] = recording; recording = null; return; }
@@ -1039,11 +1066,29 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (!shutAt(x, z)) return;
         await step(label, () => { const d = shutAt(x, z); return d ? opLoc(d, opIndex(d, /^open$/i)) : undefined; }, () => !shutAt(x, z), 12, 4);
     };
-    // Client-routed walk click (the client routes round walls but not through shut doors), retried until near.
+    // Client-routed walk click (the client routes round walls but not through shut doors), retried when stationary or not near.
     const dash = async (label: string, x: number, z: number, tol = 1, ticks = 30): Promise<void> => {
         const t1 = T();
-        await step(label, () => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }), () => near(x, z, tol), ticks, 3);
+        for (let i = 0; i < 3 && !near(x, z, tol); i++) {
+            await guard(label);
+            if (i > 0) stats.retries++;
+            const r: any = await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+            if (r && r.success === false) continue;
+            let at0 = '', still = 0;
+            const end = T() + ticks;
+            while (T() < end && !near(x, z, tol) && !stats.died && !retreating && !sustain.failure()) {
+                await waitTicks(s, 1);
+                await guard(label);
+                const p = pos();
+                const at = p ? `${p.worldX},${p.worldZ}` : '';
+                still = at && at === at0 ? still + 1 : 0;
+                at0 = at;
+                if (still >= 2) break;
+            }
+        }
         stats.walkTicks += T() - t1;
+        await guard(label);
+        if (!near(x, z, tol)) await fail(`step ${label}`);
     };
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's

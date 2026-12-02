@@ -11,9 +11,10 @@ import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { holdSessionEater, questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
+import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
 import { waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
-import type { Tile, World } from '../../../core/src/world';
+import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { fireRunesFor } from './fire-spells';
@@ -57,6 +58,7 @@ import {
     bareWornDeposits,
     buildPack,
     catalogItem,
+    coalesceItems,
     countItems,
     depositPlan,
     eatAtFor,
@@ -83,6 +85,8 @@ import {
     plan,
     prayerCovers,
     presetFor,
+    prestageBankHubItems,
+    prestageSharedHubItems,
     questGatherPlan,
     questSkillTraining,
     questTravelItems,
@@ -455,8 +459,33 @@ function resolveShiloTransitSync(s: Session, j: { protectMelee?: boolean }, aliv
 }
 
 export async function wearQuestKit(s: Session, wear: readonly { id: number; required: boolean }[]): Promise<string | null> {
-    for (const i of wear) {
-        if (s.sdk.getEquipment().some((e) => e.id === i.id && e.count > 0)) continue;
+    const missing = wear.filter((i) => !s.sdk.getEquipment().some((e) => e.id === i.id && e.count > 0));
+    if (!missing.length) return null;
+    if (hasFastBankDirect(s)) {
+        const todo: { id: number; required: boolean; slot: number }[] = [];
+        const inv = s.sdk.getState()?.inventory ?? [];
+        for (const i of missing) {
+            const row = inv.find((e: any) => e.id === i.id && e.count > 0);
+            if (!row) return `${i.required ? 'required' : 'selected'} worn item ${i.id} unavailable`;
+            todo.push({ id: i.id, required: i.required, slot: row.slot });
+        }
+        for (let k = 0; k < todo.length; k += USER_EVENT_CAP) {
+            const chunk = todo.slice(k, k + USER_EVENT_CAP);
+            await Promise.all(chunk.map((c) => s.direct({ type: 'useInventoryItem', slot: c.slot, optionIndex: 2, reason: 'SDK' }).catch(() => undefined)));
+            const observed = await waitUntil(
+                s,
+                () => chunk.every((c) => s.sdk.getEquipment().some((e) => e.id === c.id && e.count > 0)),
+                { timeoutTicks: 10 },
+            );
+            for (const c of chunk) {
+                const ok = s.sdk.getEquipment().some((e) => e.id === c.id && e.count > 0);
+                console.log(`QUEST_SWEEP_WORN ${JSON.stringify({ id: c.id, required: c.required, observed: ok })}`);
+                if (!observed && !ok) return `${c.required ? 'required' : 'selected'} worn item ${c.id} equip unobserved`;
+            }
+        }
+        return null;
+    }
+    for (const i of missing) {
         const row = s.sdk.getState()?.inventory.find((e) => e.id === i.id && e.count > 0);
         if (!row) return `${i.required ? 'required' : 'selected'} worn item ${i.id} unavailable`;
         await s.bot.equipItem(row);
@@ -743,9 +772,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!westArdougne.ok) return fail(westArdougne.detail!);
         const { goTo } = await import('../../../core/src/walk');
         const { wayDown: wd, downward: dn, SWEEP_PLAN_BUDGET_MS: spb } = await import('./sweep-plan');
+        const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
         for (let i = 0; i < 4 && (st()?.player?.level ?? 0) > 0; i++) {
             const level = st()?.player?.level ?? 0;
-            const down = wd(world.navigationGraph?.().transports ?? [], here());
+            const down = wd(transports, here());
             console.log(`QUEST_SWEEP_DOWN ${JSON.stringify({ from: here(), to: down })}`);
             const r = await goTo(s, world, down, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: spb });
             if (r.ok && (st()?.player?.level ?? level) < level) continue;
@@ -789,7 +819,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         ) {
             const exit = await leaveStronghold(s);
             if (!exit.ok) return fail(exit.detail!);
-            const bankTravel = world.navigationGraph?.().travel ?? loadTravel();
+            const bankTravel = world.offThread ? loadTravel() : (world.navigationGraph?.().travel ?? loadTravel());
             const findBank = async () => {
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
@@ -832,33 +862,48 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return null;
                 };
                 const bankRows = async (extraIds: readonly number[] = []) => {
+                    const baseIds = [...bareDeposits(quest, pack(), need, food, tradeableId), ...extraIds];
+                    const meals = quest === 'ikov' ? ikovExcessMeals(pack(), food) : [];
+                    if (hasFastBankDirect(s)) {
+                        const reqs: { id: number; amount: number }[] = [];
+                        const seen = new Set<number>();
+                        for (const id of baseIds) {
+                            if (seen.has(id) || !pack().some((i) => i.id === id)) continue;
+                            seen.add(id);
+                            reqs.push({ id, amount: -1 });
+                        }
+                        const mealChecks: { id: number; deposit: number; before: number }[] = [];
+                        for (const { id, deposit } of meals) {
+                            if (seen.has(id)) continue;
+                            seen.add(id);
+                            reqs.push({ id, amount: deposit });
+                            mealChecks.push({ id, deposit, before: countItems(pack(), id) });
+                        }
+                        if (reqs.length) {
+                            const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+                            const missing = baseIds.find((id) => countItems(pack(), id) > 0);
+                            if (missing !== undefined) return `bare deposit unobserved ${missing}`;
+                            const mealFail = mealChecks.find(({ id, deposit, before }) => countItems(pack(), id) > before - deposit);
+                            if (!res.ok || mealFail) return `bare meal trim unobserved ${mealFail?.id ?? reqs[0]!.id}`;
+                        }
+                        return null;
+                    }
                     const baseErr = await depositIds(bareDeposits(quest, pack(), need, food, tradeableId), 'bare deposit');
                     if (baseErr) return baseErr;
                     const extraErr = await depositIds(extraIds, 'bare worn deposit');
                     if (extraErr) return extraErr;
-                    if (quest === 'ikov') {
-                        const meals = ikovExcessMeals(pack(), food);
-                        if (meals.length && hasFastBankDirect(s)) {
-                            const reqs = meals.map(({ id, deposit }) => ({ id, amount: deposit }));
-                            const before = new Map(meals.map(({ id }) => [id, countItems(pack(), id)]));
-                            const res = await depositBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
-                            const failed = meals.find(({ id, deposit }) => countItems(pack(), id) > (before.get(id) ?? 0) - deposit);
-                            if (!res.ok || failed) return `bare meal trim unobserved ${failed?.id ?? meals[0]!.id}`;
-                        } else {
-                            for (const { id, deposit } of meals) {
-                                let rem = deposit;
-                                while (rem > 0) {
-                                    const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
-                                    if (!row) break;
-                                    const n = Math.min(rem, row.count);
-                                    const before = countItems(pack(), id);
-                                    await s.bot.depositItem(row, n);
-                                    if (!(await waitUntil(s, () => countItems(pack(), id) <= before - n, { timeoutTicks: 10 }))) {
-                                        return `bare meal trim unobserved ${id}`;
-                                    }
-                                    rem -= n;
-                                }
+                    for (const { id, deposit } of meals) {
+                        let rem = deposit;
+                        while (rem > 0) {
+                            const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
+                            if (!row) break;
+                            const n = Math.min(rem, row.count);
+                            const before = countItems(pack(), id);
+                            await s.bot.depositItem(row, n);
+                            if (!(await waitUntil(s, () => countItems(pack(), id) <= before - n, { timeoutTicks: 10 }))) {
+                                return `bare meal trim unobserved ${id}`;
                             }
+                            rem -= n;
                         }
                     }
                     return null;
@@ -881,12 +926,25 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const freeSlots = 28 - pack().length;
                     if (freeSlots < 1) return fail(`bare unequip has no free pack slot for worn item ${worn[0]!.id}`);
                     const batch = worn.slice(0, freeSlots);
-                    for (const item of batch) {
-                        await s.bot.unequipItem(item);
-                        if (!(await waitUntil(s, () => !s.sdk.getEquipment().some((e) => e.slot === item.slot), { timeoutTicks: 8 }))) {
-                            return fail(`worn item ${item.id} did not come off`);
+                    if (hasFastBankDirect(s)) {
+                        if (st()?.bank?.isOpen) await s.bot.closeBank();
+                        for (let k = 0; k < batch.length; k += USER_EVENT_CAP) {
+                            const chunk = batch.slice(k, k + USER_EVENT_CAP);
+                            await Promise.all(chunk.map((item) => s.direct({ type: 'useEquipmentItem', slot: item.slot, optionIndex: 1, reason: 'SDK' }).catch(() => undefined)));
+                            if (!(await waitUntil(s, () => chunk.every((item) => !s.sdk.getEquipment().some((e) => e.slot === item.slot)), { timeoutTicks: 8 }))) {
+                                const stuck = chunk.find((item) => s.sdk.getEquipment().some((e) => e.slot === item.slot)) ?? chunk[0]!;
+                                return fail(`worn item ${stuck.id} did not come off`);
+                            }
+                            for (const item of chunk) removedIds.push(item.id);
                         }
-                        removedIds.push(item.id);
+                    } else {
+                        for (const item of batch) {
+                            await s.bot.unequipItem(item);
+                            if (!(await waitUntil(s, () => !s.sdk.getEquipment().some((e) => e.slot === item.slot), { timeoutTicks: 8 }))) {
+                                return fail(`worn item ${item.id} did not come off`);
+                            }
+                            removedIds.push(item.id);
+                        }
                     }
                     if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 }))) {
                         return fail('bank did not reopen for the worn items');
@@ -994,6 +1052,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0);
+            const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+            const hubShop = prestageSharedHubItems(
+                quest,
+                upcomingQuests,
+                here(),
+                shop.buys,
+                pack(),
+                rows(),
+                Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+                skill,
+            );
+            shop.buys = hubShop.buys;
+            shop.coins += hubShop.extraCoins;
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;
                 const take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
@@ -1022,25 +1093,28 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
-            const keep = (id: number) => need.has(id) || toolIds.has(id) || keepsItem(quest, id, tradeable);
+            const hubIds = new Set<number>();
+            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
-            const slots = slotNeed(
-                slotsFor(
-                    [
-                        ...p.withdraw,
-                        ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
-                        ...gather.gathers.map((g) => ({ id: g.id, count: g.count })),
-                        ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
-                        ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
-                        ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
-                        ...(QUEST_PICKUPS[quest] ?? []),
-                        ...(training?.pickups ?? []),
-                    ],
-                    pack(),
-                ),
-                staysCount(pack(), (id) => keep(id) && !leftover(id)),
-            );
+            const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
+            const extraSupplyItems = [
+                ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
+                ...gather.gathers.map((g) => ({ id: g.id, count: g.count })),
+                ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
+                ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
+                ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
+                ...(QUEST_PICKUPS[quest] ?? []),
+                ...(training?.pickups ?? []),
+            ];
+            const curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            const hubBank = prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
+            if (hubBank.length) {
+                for (const item of hubBank) hubIds.add(item.id);
+                p.withdraw.push(...hubBank);
+                console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
+            }
+            const slots = hubBank.length ? slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays) : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
             if (planDeposits.length && hasFastBankDirect(s)) {
                 const res = await depositBatchFast(s, planDeposits.map((d) => ({ id: d.id, amount: d.count })), waitBank, { timeoutTicks: 10 });
@@ -1074,6 +1148,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(capacity);
             }
+            p.withdraw = coalesceItems(p.withdraw);
             if (p.withdraw.length && hasFastBankDirect(s)) {
                 const expectedById = new Map<number, number>();
                 const beforeById = new Map<number, number>();
@@ -1086,7 +1161,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     }
                     expectedById.set(w.id, (expectedById.get(w.id) ?? 0) + w.count);
                 }
-                const res = await withdrawBatchFast(s, p.withdraw.map((w) => ({ id: w.id, amount: w.count })), waitBank, { timeoutTicks: 10 });
+                const packFree = 28 - pack().length;
+                const reqs = p.withdraw.map((w) => {
+                    const bankBefore = bankBeforeById.get(w.id)!;
+                    const useAll = w.count === bankBefore && w.count > 1 && (STACKS.has(w.id) || (w.count > 10 && packFree >= w.count));
+                    return { id: w.id, amount: useAll ? -1 : w.count };
+                });
+                const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
                 for (const [id, want] of expectedById) {
                     const before = beforeById.get(id)!;
                     const bankBefore = bankBeforeById.get(id)!;

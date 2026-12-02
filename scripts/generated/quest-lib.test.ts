@@ -8,6 +8,7 @@ import {
  BUTTON_OK,
  CHOICE_ROOTS,
  CONTINUE_ROOTS,
+ advancePlanTail,
  clickDialoguePage,
  converseDialogue,
  createDialogueBurster,
@@ -372,4 +373,19 @@ test('a quest fight does not start under half the base hitpoints with no food', 
  expect(fightRefusal(9,31,false)).toBe('hp 9 of 31, no food');
  expect(fightRefusal(9,31,true)).toBeUndefined();
  expect(fightRefusal(16,31,false)).toBeUndefined();
+});
+
+test('advancePlanTail advances across choices and fences and clears on divergence', () => {
+ const tail = ['R', 'R', 2461, 'F', 'R', 'R'] as const;
+ expect(safeContinueRunLength(tail)).toBe(2);
+ const afterBurst = tail.slice(2);
+ expect(afterBurst).toEqual([2461, 'F', 'R', 'R']);
+ const afterChoice = advancePlanTail(afterBurst, 2461);
+ expect(afterChoice).toEqual(['F', 'R', 'R']);
+ expect(safeContinueRunLength(afterChoice)).toBe(0);
+ const afterFencedContinue = advancePlanTail(afterChoice, 'R');
+ expect(afterFencedContinue).toEqual(['R']);
+ expect(safeContinueRunLength(afterFencedContinue)).toBe(1);
+ expect(advancePlanTail(afterBurst, 2462)).toBeUndefined();
+ expect(advancePlanTail(['F'], 'R')).toBeUndefined();
 });

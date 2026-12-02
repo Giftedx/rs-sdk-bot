@@ -158,7 +158,19 @@ export async function runQuestChainFromAccount(account: string, quests: string[]
     const result = await runQuestChain(quests, {
         status,
         stopped: () => existsStop(account),
-        run: q => (hosted() ? inProcess(account, q) : subprocess(account, q)),
+        run: async q => {
+            const idx = quests.indexOf(q);
+            const upcoming = idx >= 0 ? quests.slice(idx + 1).join(',') : '';
+            const prev = process.env.QUEST_CHAIN_NEXT;
+            if (upcoming) process.env.QUEST_CHAIN_NEXT = upcoming;
+            else delete process.env.QUEST_CHAIN_NEXT;
+            try {
+                return await (hosted() ? inProcess(account, q) : subprocess(account, q));
+            } finally {
+                if (prev === undefined) delete process.env.QUEST_CHAIN_NEXT;
+                else process.env.QUEST_CHAIN_NEXT = prev;
+            }
+        },
         log: line => console.log(line),
     });
     return { ok: result.startsWith('RESULT ok'), result };

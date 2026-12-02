@@ -2551,3 +2551,117 @@ test('D-001 walkFar routes directly from Watchtower top (2934, 4714, 2) to Yanil
  expect(routedTargets).not.toContainEqual({ x: 2934, z: 4714, level: 0 });
  expect(logs.some(l => l.startsWith('QUEST_SWEEP_DOWN '))).toBe(false);
 });
+
+test('OPT-022 sweep batching coalesces duplicate withdrawals, pre-stages shared hub items, and batches wearQuestKit', async () => {
+ const { coalesceItems, prestageSharedHubItems, prestageBankHubItems, wearQuestKit } = await import('../src/quest/sweep');
+ expect(coalesceItems([{ id: 563, count: 2 }, { id: 379, count: 4 }, { id: 563, count: 3 }, { id: 995, count: 0 }])).toEqual([
+  { id: 563, count: 5 },
+  { id: 379, count: 4 },
+ ]);
+
+ const hub = prestageSharedHubItems(
+  'cook',
+  ['desertrescue', 'prince'],
+  { x: 3268, z: 3227, level: 0 },
+  [{ id: 556, count: 3, name: 'Air rune', npcId: 553, npc: 'Aubury', tile: { x: 3253, z: 3401, level: 0 } }],
+  [],
+  [],
+  5000,
+  () => 99,
+ );
+ expect(hub.buys[0]!.count).toBeGreaterThanOrEqual(3);
+
+ const banked = prestageBankHubItems(
+  'cook',
+  ['desertrescue'],
+  { x: 3268, z: 3227, level: 0 },
+  [],
+  [{ id: 1854, count: 2 }],
+  [],
+  10,
+ );
+ expect(banked).toEqual([{ id: 1854, count: 1 }]);
+
+ // wearQuestKit uses 5/t direct equip batching when session exposes direct+onTick+tick.
+ let tick = 0;
+ const cbs = new Set<() => void>();
+ const inv = [
+  { id: 1833, count: 1, slot: 0 },
+  { id: 1835, count: 1, slot: 1 },
+  { id: 1837, count: 1, slot: 2 },
+ ];
+ const worn: { id: number; count: number; slot: number }[] = [];
+ const directs: unknown[] = [];
+ const timer = setInterval(() => { tick++; for (const cb of [...cbs]) cb(); }, 1);
+ try {
+  const s = {
+   tick: () => tick,
+   onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); },
+   sdk: { getState: () => ({ inventory: inv }), getEquipment: () => worn },
+   direct: async (a: { type: string; slot: number }) => {
+    directs.push(a);
+    const item = inv.find((x) => x.slot === a.slot);
+    if (item) worn.push({ id: item.id, count: 1, slot: item.slot });
+    return { success: true };
+   },
+  } as unknown as Session;
+  expect(await wearQuestKit(s, [{ id: 1833, required: true }, { id: 1835, required: true }, { id: 1837, required: true }])).toBeNull();
+  expect(directs).toHaveLength(3);
+  expect(tick).toBeLessThanOrEqual(2);
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('OPT-022 buyFromShops hops immediately to next reachable seller on empty shelf instead of spinning 50t x 3', async () => {
+ const { buyFromShops } = await import('../src/quest/sweep');
+ let tick = 0;
+ const cbs = new Set<() => void>();
+ let openNpc = 0;
+ const inv: { id: number; count: number }[] = [{ id: 995, count: 500 }];
+ const timer = setInterval(() => { tick++; for (const cb of [...cbs]) cb(); }, 1);
+ const s: any = {
+  tick: () => tick,
+  onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); },
+  sdk: {
+   getState: () => ({
+    player: { worldX: 3212, worldZ: 3415, level: 0 },
+    inventory: inv,
+    nearbyNpcs: [
+     { id: 520, name: 'Seller A', distance: 1 },
+     { id: 521, name: 'Seller B', distance: 1 },
+    ],
+    shop: {
+     isOpen: openNpc > 0,
+     shopItems: [{ id: 590, count: openNpc === 521 ? 1 : 0, name: 'Tinderbox' }],
+    },
+   }),
+   getSkill: () => ({ level: 1 }),
+  },
+  bot: {
+   openShop: async (n: { id: number }) => { openNpc = n.id; return { success: true }; },
+   closeShop: async () => { openNpc = 0; return { success: true }; },
+   buyFromShop: async (row: { id: number; count: number }, want: number) => {
+    inv.push({ id: row.id, count: want });
+    return { success: true };
+   },
+   openDoor: async () => ({ success: false }),
+  },
+ };
+ const world: any = { offThread: true, route: () => ({ ok: true, cost: 0, legs: [] }) };
+ try {
+  const err = await buyFromShops(s, world, [{
+   id: 590,
+   name: 'Tinderbox',
+   count: 1,
+   npc: 'Seller A',
+   npcId: 520,
+   tile: { x: 3212, z: 3415, level: 0 },
+   alts: [{ npc: 'Seller B', npcId: 521, tile: { x: 3212, z: 3415, level: 0 } }],
+  }]);
+  expect(err).toBeNull();
+  expect(tick).toBeLessThan(20);
+ } finally {
+  clearInterval(timer);
+ }
+});

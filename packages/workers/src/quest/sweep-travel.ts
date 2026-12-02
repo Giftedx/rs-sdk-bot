@@ -11,7 +11,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
-import type { Account, Tile, World } from '../../../core/src/world';
+import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
@@ -956,14 +956,15 @@ async function walkFarLegs(
         return r.ok && (cheb(atTile(s), t) <= 1 || (await sameArea(atTile(s), t))) ? { ok: true } : router(t);
     };
     if (stopped()) return STOPPED;
+    const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
     for (let i = 0; i < 3 && atTile(s).level !== 0 && cheb(atTile(s), to) > MAX_HOP; i++) {
-        const down = wayDown(world.navigationGraph?.().transports ?? [], atTile(s));
+        const down = wayDown(transports, atTile(s));
         console.log(`QUEST_SWEEP_DOWN ${JSON.stringify({ from: atTile(s), to: down })}`);
         const r = await router(down);
         if (!r.ok) return r;
     }
     const under = to.z >= UNDERGROUND;
-    const beneath = approachOf(world.navigationGraph?.().transports ?? [], to);
+    const beneath = approachOf(transports, to);
     if (eastOfArdougne(atTile(s), under ? beneath : to, acct)) {
         const r = await crossEast(s, world, under ? beneath : to, signal);
         if (!r.ok) return r;
@@ -1229,6 +1230,7 @@ export async function buyFromShops(
                         const t: any = await s.bot.talkTo(npc);
                         if (!t?.success) return false;
                         for (let i = 0, next = 0; i < 30 && !st()?.shop?.isOpen; i++) {
+                            const tBefore = s.tick();
                             const dlg: any = s.sdk.getDialog();
                             if (dlg?.isOpen && !dlg.isWaiting) {
                                 const opts: any[] = dlg.options ?? [];
@@ -1241,7 +1243,7 @@ export async function buyFromShops(
                                 }
                                 if (st()?.shop?.isOpen) break;
                             }
-                            await waitTicks(s, 1);
+                            if (s.tick() === tBefore) await waitTicks(s, 1);
                         }
                         return !!st()?.shop?.isOpen;
                     };
@@ -1254,14 +1256,22 @@ export async function buyFromShops(
                     openNpcId = c.npcId;
                 }
                 tried++;
-                const rounds = k === sellers.length - 1 ? 12 : 3;
+                const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
+                const hasNextSeller = sellers.slice(k + 1).some((alt) =>
+                    travelDistance(here(), alt.tile) <= FAR_SELLER && !magicGuildApproach(alt.tile, here(), magicLv).refused);
+                const rounds = hasNextSeller ? 1 : 3;
                 const had0 = held(b.id);
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
+                let restockWaits = 0;
                 for (let i = 0; i < rounds && held(b.id) < target; i++) {
-                    const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id);
+                    const shopItems: any[] = st()?.shop?.shopItems ?? [];
+                    const row = shopItems.find((x: any) => x.id === b.id);
                     stock = row?.count ?? null;
+                    if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
+                        if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= 2) break;
+                        restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes) instead of sleeping 50 ticks blindly.
                         await waitUntil(
                             s,
