@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796247769396-1",
+ "account": "mineyourbiz",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "0bed5a63-4be0-49ac-9684-7a82c96470a5",
+ "count": 0,
+ "ok": false,
+ "at": 1796247818393,
+ "detail": "trade claimed"
+}

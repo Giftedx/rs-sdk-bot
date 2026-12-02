@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796247769396-2",
+ "account": "wandwaver",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "a19ff9d9-f81a-47a5-af03-7ec954c8b4ee",
+ "count": 2,
+ "ok": true,
+ "at": 1796247830455,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 60,
+   "count": 60,
+   "inventory": {
+    "before": 60,
+    "after": 0
+   },
+   "bank": {
+    "count": 60,
+    "at": 1796247818950
+   }
+  }
+ ],
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796247817700
+ },
+ "logout": {
+  "attemptId": "1796247809275-0000005684-0000000001",
+  "at": 1796247830444,
+  "sha256": "ebae5f14560a52e24308c1bef3ff2bb0f14095878e2509f57be895f31e31074d"
+ },
+ "screen": true
+}
