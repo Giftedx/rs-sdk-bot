@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796236917169-1",
  "account": "ballbag",
  "partner": "swordswallow",
@@ -10,8 +10,22 @@
  "item": "Steel pickaxe",
  "requested": 1,
  "claim": "a152eda0-8ad9-4f7d-a5df-f5163283aff6",
- "count": 0,
- "ok": false,
- "at": 1796236967675,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796237046085,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796237045326
+ },
+ "logout": {
+  "attemptId": "1796236967683-0000005060-0000000001",
+  "at": 1796237046076,
+  "sha256": "430dc0a54a17d2733fb03fae77aacae3748fca6d5d0489357f1298ca69e5695e"
+ },
+ "screen": true
 }
