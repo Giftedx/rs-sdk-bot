@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796223352966-1",
  "account": "moneyshot",
  "partner": "mightyrod",
@@ -10,15 +10,37 @@
  "item": "Rune arrowtips",
  "requested": 162,
  "claim": "a84f8e9d-71cf-4ef7-9781-89093aa0fc19",
- "count": 0,
- "ok": false,
- "at": 1796223448977,
- "detail": "trade claimed",
+ "count": 162,
+ "ok": true,
+ "at": 1796223609839,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Headless arrow",
    "requested": 357,
-   "count": 0
+   "count": 357,
+   "inventory": {
+    "before": 357,
+    "after": 0
+   },
+   "bank": {
+    "count": 357,
+    "at": 1796223565469
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 162,
+  "after": 0
+ },
+ "bank": {
+  "count": 162,
+  "at": 1796223564676
+ },
+ "logout": {
+  "attemptId": "1796223448997-0000013560-0000000001",
+  "at": 1796223609829,
+  "sha256": "64da5e802162979506c89a2b99b53b699bcd4163fb5fb2417fe556a3474198cd"
+ },
+ "screen": true
 }
