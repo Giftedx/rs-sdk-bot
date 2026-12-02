@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796229767744-1",
+ "account": "shaftmaker",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 555,
+ "claim": "51d5834e-93a2-436d-a6d8-b49580eabdf1",
+ "count": 0,
+ "ok": false,
+ "at": 1796230050696,
+ "detail": "trade claimed"
+}

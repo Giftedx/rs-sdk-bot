@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796229879786-1",
+ "account": "quickhandjob",
+ "partner": "nockitoff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Uncut sapphire",
+ "requested": 1,
+ "claim": "b382d43f-d2f0-4314-b120-63d9256c56e2",
+ "count": 0,
+ "ok": false,
+ "at": 1796230069628,
+ "detail": "trade claimed"
+}

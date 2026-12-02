@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796229879786-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "nockitoff",
+  "to": "quickhandjob",
+  "item": "Uncut sapphire",
+  "count": 1,
+  "itemId": 1623,
+  "start": 1796229879786,
+  "end": 1796230779786,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

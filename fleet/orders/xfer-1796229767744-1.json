@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796229767744-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "abracadickra",
+  "to": "shaftmaker",
+  "item": "Feather",
+  "count": 555,
+  "itemId": 314,
+  "start": 1796229767744,
+  "end": 1796230667744,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
