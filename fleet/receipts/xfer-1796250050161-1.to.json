@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796250050161-1",
+ "account": "bowbeforeme",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 5,
+ "claim": "ebb72616-ed68-4f28-b996-dfa0ef9ca659",
+ "count": 5,
+ "ok": true,
+ "at": 1796250261161,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 5
+ },
+ "bank": {
+  "count": 5,
+  "at": 1796250260007
+ },
+ "logout": {
+  "attemptId": "1796250249507-0000025128-0000000001",
+  "at": 1796250261135,
+  "sha256": "6f85c2fb53cf4d5679e431086c8ee82e207ca3de930d38ba7b7f787148376059"
+ },
+ "screen": true
+}

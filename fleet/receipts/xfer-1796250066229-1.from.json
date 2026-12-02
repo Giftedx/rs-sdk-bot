@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796250066229-1",
+ "account": "meatntwoveg",
+ "partner": "chaosinpants",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 560,
+ "claim": "1a7aa453-1d0e-44d3-9f8b-a6629fc19762",
+ "count": 0,
+ "ok": false,
+ "at": 1796250265933,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796250238353-0000026788-0000000001",
+  "at": 1796250265922,
+  "sha256": "9a16cc8725bd8bd28ab5e58a2aa16056e8ded424442687bfcf088828fa86c6df"
+ },
+ "screen": false
+}
