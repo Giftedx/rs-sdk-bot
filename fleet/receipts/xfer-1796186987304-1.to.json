@@ -1,0 +1,70 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796186987304-1",
+ "account": "moneyshot",
+ "partner": "oreelse",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "ff1b73d4-4463-43fe-ab79-3c7f1d18dc88",
+ "count": 0,
+ "ok": false,
+ "at": 1796187724140,
+ "detail": "Error: partner_no_show: partner did not arrive within 75 ticks",
+ "lines": [
+  {
+   "item": "Ring of dueling(8)",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Logs",
+   "requested": 4,
+   "count": 0
+  },
+  {
+   "item": "Copper ore",
+   "requested": 4,
+   "count": 0
+  },
+  {
+   "item": "Iron ore",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Feather",
+   "requested": 1500,
+   "count": 0
+  },
+  {
+   "item": "Fishing bait",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Small fishing net",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Fishing rod",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Knife",
+   "requested": 1,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796187683460-0000026920-0000000001",
+  "at": 1796187724126,
+  "sha256": "b822a3aeb93154c7a26b811576fb95301e50bf407b4871630e29a556320b2015"
+ },
+ "screen": false
+}
