@@ -3,12 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('Entrana sellers are off the map: Frincos sells no eye of newt to the sweep', async () => {
-    const { shopSellers, offMap } = await import('../src/shop-index');
+test('Entrana and Mage Arena cellar sellers are off the map', async () => {
+    const { shopSellers, offMap, isEntrana, isMageArenaCellar } = await import('../src/shop-index');
     expect(offMap({ x: 2808, z: 3342, level: 0 })).toBe(true);
+    expect(isEntrana({ x: 2808, z: 3342, level: 0 })).toBe(true);
+    expect(isMageArenaCellar({ x: 2534, z: 4714, level: 0 })).toBe(true);
+    expect(offMap({ x: 2534, z: 4714, level: 0 })).toBe(true);
+    expect(isEntrana({ x: 2534, z: 4714, level: 0 })).toBe(false);
     expect(offMap({ x: 2528, z: 3048, level: 0 })).toBe(false);
     expect((shopSellers().get('eye_of_newt') ?? []).map(s => s.npc)).not.toContain('Frincos');
     expect((shopSellers().get('eye_of_newt') ?? []).map(s => s.npc)).toContain('Betty');
+    expect((shopSellers().get('lawrune') ?? []).map(s => s.npc)).not.toContain('Lundail');
 });
 
 test('shopSellers caches built sellers and invalidates when source files change', async () => {
@@ -27,7 +32,7 @@ test('shopSellers caches built sellers and invalidates when source files change'
 
         const first = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(first.get('hammer')?.[0]?.shop).toBe('general_store');
-        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(1);
+        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(2);
 
         const hit = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(hit.get('hammer')?.[0]?.npc).toBe('Keeper');

@@ -828,7 +828,9 @@ test('recoveryBudgetExhaustedAccounts resets automatically when recoveryRelease 
         expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(true);
         // Advancing recovery release resets budget immediately.
         expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 10_000, currentRelease: 'rel-2', history, ended }).has('bot1')).toBe(false);
-        // Elapsing cooldown also resets budget automatically.
+        expect(RECOVERY_BUDGET_COOLDOWN_MS).toBe(30 * 60_000);
+        // Almost-elapsed cooldown stays exhausted; elapsing 30 min cooldown resets budget automatically.
+        expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 2_000 + RECOVERY_BUDGET_COOLDOWN_MS - 1, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(true);
         expect(recoveryBudgetExhaustedAccounts(dir, { now: endedAt + 2_000 + RECOVERY_BUDGET_COOLDOWN_MS, currentRelease: 'rel-1', history, ended }).has('bot1')).toBe(false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
