@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796240765043-1",
+ "account": "sporrandip",
+ "partner": "bonetopick",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 15,
+ "claim": "73e2e82f-c32e-4182-a9e3-fd20043ca1d0",
+ "count": 0,
+ "ok": false,
+ "at": 1796240830101,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 15,
+   "count": 0
+  }
+ ]
+}
