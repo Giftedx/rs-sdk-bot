@@ -8,6 +8,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { componentId } from '../../../core/src/logout';
+import { elementalRuneCost } from '../../../core/src/magic-data';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
@@ -998,6 +999,12 @@ export async function runSmeltBatch(
     };
     const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
     let superheatCasts = 0;
+    let superheatFire = 0;
+    // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
+    // a members-only staff only on a members account. The kit debit uses the fire runes each cast actually removed.
+    const superheatMembers = (s.client as { membersAccount?: number }).membersAccount === 1;
+    const canSuperheat = () => held(561) > 0 && held(554) >= elementalRuneCost(554, 4, s.sdk.getEquipment(), superheatMembers);
+    const superheatSpent = (id: number) => (id === 561 ? superheatCasts : id === 554 ? superheatFire : 0);
     try {
         if (entry.fare) {
             travel = true;
@@ -1077,9 +1084,9 @@ export async function runSmeltBatch(
                 if (stop !== 'bonus gear depleted') stop = 'depleted';
                 break;
             }
-            if (superheatMode && held(561) > 0) {
+            if (superheatMode && canSuperheat()) {
                 const superheatComp = componentId('magic:superheat_item');
-                while (r.ingredients.every(i => held(i.id) >= i.units) && held(561) > 0 && made < o.maximum && !over()) {
+                while (r.ingredients.every(i => held(i.id) >= i.units) && canSuperheat() && made < o.maximum && !over()) {
                     const ore = inv().find(i => i.id === r.ingredients[0]!.id);
                     if (!ore) break;
                     const before = inv().map(i => ({ id: i.id, count: i.count }));
@@ -1090,6 +1097,7 @@ export async function runSmeltBatch(
                     const effect = smeltEffect(r, before, inv(), beforeXp, xp());
                     if (effect.kind === 'none') break;
                     superheatCasts++;
+                    superheatFire += Math.max(0, count(before, 554) - held(554));
                     consumedOre++;
                     made += effect.made;
                     await waitTicks(s, 2);
@@ -1340,7 +1348,7 @@ export async function runSmeltBatch(
     const finalObservation = s.bankObservation?.();
     const final = initial ? totals() : new Map<number, number>();
     const banked = initial && finalObservation ? (final.get(r.product) ?? 0) - (initial.get(r.product) ?? 0) - held(r.product) : null;
-    const preserved = [...kit].every(([id, n]) => (id === 995 || (id === 561 && superheatCasts > 0) ? true : held(id) === n));
+    const preserved = [...kit].every(([id, n]) => id === 995 || held(id) === n - superheatSpent(id));
     const allIds = new Set([...(initial?.keys() ?? []), ...final.keys()]);
     const conserved =
         initial && lastBank
@@ -1352,7 +1360,7 @@ export async function runSmeltBatch(
                       (ingredient ? consumedOre * ingredient.units : 0) -
                       (id === 995 ? coinsSpent : 0) -
                       (id === 2568 ? ringBreaks : 0) -
-                      (id === 561 ? superheatCasts : 0);
+                      superheatSpent(id);
                   return (final.get(id) ?? 0) === expected;
               })
             : null;

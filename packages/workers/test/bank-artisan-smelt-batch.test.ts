@@ -326,3 +326,66 @@ test('actual cannon adapter refills28 steel as two loads and restores a bank-own
 test('actual cannon adapter preserves default three-bar Al Kharid rate1 and an originally held mould',async()=>{const g=cannonFake(false,'',1);g.bank.find(i=>i.id===4)!.count=0;g.held().push({id:4,name:'Ammo mould',count:1,slot:1});try{const r=await runCannonballs(g.s,{bars:3,cap:200},{walk:g.walk});expect(r).toMatchObject({ok:true,bars:3,balls:12,banked:12,cannonRawXp:1125,xp:112,gearRestored:true});expect(g.held().some(i=>i.id===4)).toBe(true);expect(g.paid()).toBe(3);}finally{g.stop();}});
 test('cannon missing member/level/mould and unknown terminal/XP/stock never start another paid input',async()=>{for(const bad of['member','level','mould','terminal','xp','stock']){const g=cannonFake(false,bad);if(bad==='member')g.s.client.membersAccount=0;if(bad==='level'){const skill=g.s.sdk.getSkill;g.s.sdk.getSkill=(k:string)=>k==='Smithing'?{level:34,baseLevel:99}:skill(k);}if(bad==='mould')g.bank.find(i=>i.id===4)!.count=0;try{const run=runCannonballs(g.s,{bars:2,cap:200,xpRate:25},{walk:g.walk});if(['member','level'].includes(bad))await expect(run).rejects.toThrow('Smithing35');else{const r=await run;expect(r.ok).toBe(false);if(bad!=='mould')expect(r.deferred).toBe(true);}expect(g.paid()).toBe(['member','level','mould'].includes(bad)?0:1);expect(g.afterUnknownInputs()).toBe(0);}finally{g.stop();}}});
 test('cannon Shilo composes existing two paid entries and free exits with112 balls and40coin debit',async()=>{const g=cannonFake(true);try{const r=await runCannonballs(g.s,{bars:28,cap:1000,xpRate:25,reserve:1,route:shiloRoute},{walk:g.walk});expect(r).toMatchObject({ok:true,bars:28,balls:112,banked:112,coinsSpent:40,shiloEntries:2,finalCoins:37,cannonRawXp:262500,conserved:true,gearRestored:true});expect(g.loads()).toEqual([25,3]);expect(r.accessReceipts?.map(x=>x.kind)).toEqual(['entry','exit','entry','exit']);}finally{g.stop();}});
+
+// staffId 1387 is the free-to-play staff of fire; 1393 (fire battlestaff) covers fire runes only on a members account.
+function superheatFake(staffId?:number,members=false,fire=40){
+ const g=fake('iron',[{id:440,count:10}]),read=g.s.sdk.getState,names:Record<number,string>={561:'Nature rune',554:'Fire rune'};
+ const wear=staffId===undefined?[]:[{id:staffId,count:1,slot:3}];const staff=staffId===1387||(staffId===1393&&members);
+ g.s.client.membersAccount=members?1:0;
+ for(const [id,n] of [[561,10],[554,fire]] as const)if(n)g.held().push({id,name:names[id]!,count:n,slot:g.held().length});
+ const rune=(id:number)=>g.held().find(i=>i.id===id);
+ const spend=(id:number,n:number)=>{const row=rune(id);if(!row||row.count<n)throw Error('mock rune short '+id);row.count-=n;if(!row.count)g.held().splice(g.held().indexOf(row),1);};
+ let casts=0,magicXp=0,smithXp=0;const smithBase=g.s.sdk.getSkillXp;g.s.sdk.getSkillXp=(k:string)=>k==='Magic'?magicXp:smithBase(k)+smithXp;
+ g.s.sdk.getState=()=>{const s=read();return{...s,equipment:wear,skills:[...s.skills,{name:'Magic',level:60,baseLevel:60,experience:magicXp}]};};
+ g.s.sdk.getSkill=(k:string)=>g.s.sdk.getState().skills.find((v:any)=>v.name===k);g.s.sdk.getEquipment=()=>wear;
+ g.s.direct=async(a:any)=>{
+  if(a.type!=='spellOnItem')throw Error('unexpected action '+a.type);
+  const ore=g.held().find(i=>i.slot===a.slot&&i.id===440);if(!ore)return{success:false};
+  spend(561,1);if(!staff)spend(554,4);
+  g.held().splice(g.held().indexOf(ore),1);g.held().push({id:2351,name:'Iron bar',count:1,slot:g.held().length});g.held().forEach((v,n)=>v.slot=n);
+  casts++;magicXp+=530;smithXp+=125;return{success:true};
+ };
+ return{...g,casts:()=>casts,rune:(id:number)=>rune(id)?.count??0};
+}
+test('superheat with fire runes in the pack accepts the per-cast nature and fire rune debit',async()=>{
+ const g=superheatFake();try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r.failure ?? '').not.toContain('acceptance unproved');
+  expect(r).toMatchObject({ok:true,made:10,banked:10,preserved:true,conserved:true});
+  expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,0]);
+ }finally{g.stop();}
+});
+test('superheat without enough fire runes or a fire staff never casts',async()=>{
+ const g=superheatFake();g.held().find(i=>i.id===554)!.count=3;let casts=0;const direct=g.s.direct;g.s.direct=async(a:any)=>{casts++;return direct(a);};
+ g.s.sdk.sendUseItemOnLoc=async()=>({success:true});
+ try{await runSmeltBatch(g.s,{bar:'iron',cap:60,maximum:1,reserve:0,mode:'exact',superheat:true},{walk:g.walk});expect(casts).toBe(0);}finally{g.stop();}
+});
+test('superheat with a worn fire staff spends nature runes only and keeps the fire runes',async()=>{
+ const g=superheatFake(1387);try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,made:10,banked:10,preserved:true,conserved:true});
+  expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,40]);
+ }finally{g.stop();}
+});
+test('members superheat with a worn fire battlestaff keeps pack fire runes and accepts the run',async()=>{
+ const g=superheatFake(1393,true);try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r.failure ?? '').not.toContain('acceptance unproved');
+  expect(r).toMatchObject({ok:true,made:10,banked:10,preserved:true,conserved:true});
+  expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,40]);
+ }finally{g.stop();}
+});
+test('members superheat with a worn fire battlestaff and no fire runes still casts',async()=>{
+ const g=superheatFake(1393,true,0);try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,made:10,banked:10,preserved:true,conserved:true});
+  expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,0]);
+ }finally{g.stop();}
+});
+test('free-to-play superheat with a members fire battlestaff debits the pack fire runes it spends',async()=>{
+ const g=superheatFake(1393,false);try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,made:10,banked:10,preserved:true,conserved:true});
+  expect([g.casts(),g.rune(561),g.rune(554)]).toEqual([10,0,0]);
+ }finally{g.stop();}
+});
