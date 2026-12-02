@@ -1066,29 +1066,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (!shutAt(x, z)) return;
         await step(label, () => { const d = shutAt(x, z); return d ? opLoc(d, opIndex(d, /^open$/i)) : undefined; }, () => !shutAt(x, z), 12, 4);
     };
-    // Client-routed walk click (the client routes round walls but not through shut doors), retried when stationary or not near.
+    // Client-routed walk click (the client routes round walls but not through shut doors), retried until near.
     const dash = async (label: string, x: number, z: number, tol = 1, ticks = 30): Promise<void> => {
         const t1 = T();
-        for (let i = 0; i < 3 && !near(x, z, tol); i++) {
-            await guard(label);
-            if (i > 0) stats.retries++;
-            const r: any = await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
-            if (r && r.success === false) continue;
-            let at0 = '', still = 0;
-            const end = T() + ticks;
-            while (T() < end && !near(x, z, tol) && !stats.died && !retreating && !sustain.failure()) {
-                await waitTicks(s, 1);
-                await guard(label);
-                const p = pos();
-                const at = p ? `${p.worldX},${p.worldZ}` : '';
-                still = at && at === at0 ? still + 1 : 0;
-                at0 = at;
-                if (still >= 2) break;
-            }
-        }
+        await step(label, () => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }), () => near(x, z, tol), ticks, 3);
         stats.walkTicks += T() - t1;
-        await guard(label);
-        if (!near(x, z, tol)) await fail(`step ${label}`);
     };
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's

@@ -569,15 +569,23 @@ try {
     });
     let rejails = 0;
     const knockout = async (label: string): Promise<void> => {
-        want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
         if (!inCell()) {
-            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
+            // Enable Protect from Melee before planning the ravine walk so jungle spiders/snakes on the path are covered,
+            // then hand back to auto so the ravine archers trigger knockout.
+            want = PFM;
+            await setPfm(true);
+            try {
+                await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
+            } finally {
+                want = 'auto';
+            }
             for (let t = 0; t < 400 && !inCell(); t++) {
                 await q.guard(label);
                 await q.waitTicks(1);
             }
             if (!inCell()) await q.fail(`${label}: no knockout`);
         }
+        want = 'auto';
         q.milestone(`${label} jailed`);
         const fails0 = q.msgCount(/fail to pick the lock/i);
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room. The
@@ -613,6 +621,7 @@ try {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 12 && !q.near(g.x, g.z, g.tol ?? 2); i++) {
             if (inCell()) { rejails++; await knockout(`${label} rejail`); }
+            if (!greegree() && pts() > 0) { await setPfm(true); quiet = 0; }
             await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), inCell);
             if (!q.near(g.x, g.z, (g.tol ?? 2) + 1) && !inCell()) {
                 await q.waitUntil(() => inCell() || q.near(g.x, g.z, (g.tol ?? 2) + 1), 6);
