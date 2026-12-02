@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796244173356-1",
+ "account": "masterbaiter",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "887e47e1-5552-4cf8-8602-b810d1b648b0",
+ "count": 0,
+ "ok": false,
+ "at": 1796244200068,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 8,
+   "count": 0
+  }
+ ]
+}
