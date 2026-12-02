@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796239432275-1",
+ "account": "nockitoff",
+ "partner": "swordswallow",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 4,
+ "claim": "c144c646-28a4-4b87-a705-82d0c563bf3e",
+ "count": 4,
+ "ok": true,
+ "at": 1796239631577,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 4
+ },
+ "bank": {
+  "count": 4,
+  "at": 1796239630823
+ },
+ "logout": {
+  "attemptId": "1796239602118-0000011660-0000000001",
+  "at": 1796239631567,
+  "sha256": "4299836649205250288554fc7de804f282fbfd6b44ae40e3c57038cb32ca94f8"
+ },
+ "screen": true
+}
