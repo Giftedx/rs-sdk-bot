@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796230145906-1",
  "account": "ballbag",
  "partner": "abracadickra",
@@ -12,6 +12,12 @@
  "claim": "95464715-739b-42f4-a72b-74db32c16d27",
  "count": 0,
  "ok": false,
- "at": 1796230835713,
- "detail": "trade claimed"
+ "at": 1796230888351,
+ "detail": "Error: route to 3182, 3440: precondition no route (search over 45000 ms) to 3182,3440,0",
+ "logout": {
+  "attemptId": "1796230835722-0000023068-0000000001",
+  "at": 1796230888340,
+  "sha256": "7f7156fcdd1664e09b3a49089e6ab1bdb3250b0f1ce74aac68589a188232148a"
+ },
+ "screen": false
 }
