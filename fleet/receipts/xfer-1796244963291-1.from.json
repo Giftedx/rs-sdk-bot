@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796244963291-1",
+ "account": "deeppockets",
+ "partner": "ballspinner",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unicorn horn dust",
+ "requested": 1,
+ "claim": "a230dd06-930d-405d-b009-6201f45dd131",
+ "count": 0,
+ "ok": false,
+ "at": 1796245383561,
+ "detail": "trade claimed"
+}
