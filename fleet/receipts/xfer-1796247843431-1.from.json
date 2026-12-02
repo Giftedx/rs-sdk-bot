@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796247843431-1",
+ "account": "mightyrod",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "6b5c1d34-d560-42d8-bc73-5c3a5ad974f1",
+ "count": 0,
+ "ok": false,
+ "at": 1796248007236,
+ "detail": "Error: partner failed: no trade",
+ "lines": [
+  {
+   "item": "Sapphire ring",
+   "requested": 1,
+   "count": 0,
+   "bank": {
+    "count": 1,
+    "at": 1796248004874
+   }
+  }
+ ],
+ "bank": {
+  "count": 1,
+  "at": 1796248004491
+ },
+ "logout": {
+  "attemptId": "1796247996418-0000002384-0000000001",
+  "at": 1796248007226,
+  "sha256": "abc3e5fcdd7338c8ecd18a182b566e2bc9f664319c6047a0d30009180197a21c"
+ },
+ "screen": false
+}
