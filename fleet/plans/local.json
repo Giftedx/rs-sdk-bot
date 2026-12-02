@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796226852199,
+ "at": 1796226894518,
  "jobs": [
   {
    "account": "Balls",
@@ -85,24 +85,34 @@
   },
   {
    "account": "bigpackage",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "fishing",
-    "cage",
-    "cage"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=20 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
-    "CAP": "3000",
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
+  },
+  {
+   "account": "ballbag",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "wool"
+   ],
+   "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "catherby-lobsters"
-   ]
+   "role": "helper"
   },
   {
    "account": "meatntwoveg",
@@ -180,19 +190,6 @@
    "resources": [
     "catherby-lobsters"
    ]
-  },
-  {
-   "account": "ballbag",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper"
   },
   {
    "account": "sporranbulge",
@@ -349,7 +346,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "405",
+    "BATCH_UNITS": "434",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
