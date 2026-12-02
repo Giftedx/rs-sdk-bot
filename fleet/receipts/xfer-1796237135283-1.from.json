@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796237135283-1",
+ "account": "ballbag",
+ "partner": "swordswallow",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "59b8259d-ace3-442e-9efe-282816fbc9f3",
+ "count": 1,
+ "ok": true,
+ "at": 1796237196875,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796237184114
+ },
+ "logout": {
+  "attemptId": "1796237174999-0000008684-0000000001",
+  "at": 1796237196867,
+  "sha256": "6ba21d1159e2768081c8fee23898af2c3d9ad04be19e03f3e18da2b6d9eca4f4"
+ },
+ "screen": true
+}
