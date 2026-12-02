@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796244042457-1",
  "account": "woodenstaff",
  "partner": "masterbaiter",
@@ -10,8 +10,22 @@
  "item": "Air rune",
  "requested": 1631,
  "claim": "5155f4a8-ea73-4a53-818c-efd1974a400c",
- "count": 0,
- "ok": false,
- "at": 1796244075806,
- "detail": "trade claimed"
+ "count": 1631,
+ "ok": true,
+ "at": 1796244158976,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1631,
+  "after": 0
+ },
+ "bank": {
+  "count": 1631,
+  "at": 1796244081423
+ },
+ "logout": {
+  "attemptId": "1796244075814-0000023720-0000000001",
+  "at": 1796244158968,
+  "sha256": "2381503e7a9421439c1d60c235295869e02cef451cc31eae95e5fc6c28481c64"
+ },
+ "screen": true
 }
