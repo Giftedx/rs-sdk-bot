@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796251279190-1",
  "account": "sausagefest",
  "partner": "mmsmk1232",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "3146ab91-9fb0-4053-98e7-86027abd7b07",
- "count": 0,
- "ok": false,
- "at": 1796251312828,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796251391305,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796251339939
+ },
+ "logout": {
+  "attemptId": "1796251312839-0000005784-0000000001",
+  "at": 1796251391081,
+  "sha256": "309c3af03a760abecf0f7162beb29854296db75dcfa5a0c9c7044e391dc10a64"
+ },
+ "screen": true
 }
