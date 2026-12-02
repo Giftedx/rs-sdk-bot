@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796191021349-2",
+ "account": "meatntwoveg",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 16,
+ "claim": "d9680982-747e-43bb-af7f-27b168177682",
+ "count": 0,
+ "ok": false,
+ "at": 1796191055606,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 16,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796191033391-0000002100-0000000001",
+  "at": 1796191055597,
+  "sha256": "ad031e012d8c1f52c4bc12d9cec709d1d117bf284b6197b0b2ad21aef6070465"
+ },
+ "screen": false
+}

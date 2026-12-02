@@ -1,0 +1,41 @@
+{
+  "id": "xfer-1796191021349-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "quickhandjob",
+  "item": "Raw shark",
+  "count": 68,
+  "itemId": 383,
+  "extra": [
+    {
+      "item": "Lobster",
+      "count": 2,
+      "itemId": 379
+    },
+    {
+      "item": "Staff of fire",
+      "count": 1,
+      "itemId": 1387
+    },
+    {
+      "item": "Mind rune",
+      "count": 13,
+      "itemId": 558
+    }
+  ],
+  "start": 1796191021349,
+  "end": 1796191921349,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
