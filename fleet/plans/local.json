@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796227825190,
+ "at": 1796227914731,
  "jobs": [
   {
    "account": "Balls",
@@ -73,7 +73,23 @@
    "args": [
     "scripts/aio-skiller.ts METHOD=fly MODE=COOK_AND_DROP TARGET=100 BATCH=24 CAP=3000 RETURN_TICKS=100 RESERVE=0 TRAIN_SKILL=Fishing TARGET_LEVEL=76 -- fishing village",
     "scripts/aio-skiller.ts TRAIN_SKILL=Cooking TARGET_LEVEL=80 STALL_TICKS=280 -- cooking stock",
-    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=397 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
+    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=449 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
+   "role": "army"
+  },
+  {
+   "account": "sausagefest",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=76 --",
+    "scripts/aio-skiller.ts TRAIN_SKILL=Cooking TARGET_LEVEL=80 STALL_TICKS=280 -- cooking stock",
+    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=449 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
    ],
    "env": {
     "ROUNDS": "1"
@@ -240,31 +256,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "mission:mission:pk-squad:item:1231",
-   "role": "army"
-  },
-  {
-   "account": "sausagefest",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "magic_guild",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "1",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "3",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:560",
    "role": "army"
   }
  ],

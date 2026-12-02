@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796227642448-1",
+ "account": "tossthecaber",
+ "partner": "hocuspokeus",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 375,
+ "claim": "58a6c732-ff14-4a0b-825f-5753fe8adcf3",
+ "count": 0,
+ "ok": false,
+ "at": 1796227911263,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 375,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796227893278-0000023300-0000000001",
+  "at": 1796227911255,
+  "sha256": "d0b5b386e40ad9fa4ef3b5c5c35ae23ba875cd16c074c9ba4f2fa7bf114b66cc"
+ },
+ "screen": false
+}
