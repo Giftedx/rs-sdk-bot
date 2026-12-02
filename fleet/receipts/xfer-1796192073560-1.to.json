@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796192073560-1",
+ "account": "pocketpool",
+ "partner": "Mightyrod",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "03772dd1-0fd3-44e6-8e01-543fbef4f547",
+ "count": 1,
+ "ok": true,
+ "at": 1796192232736,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192231992
+ },
+ "logout": {
+  "attemptId": "1796192224352-0000027280-0000000001",
+  "at": 1796192232725,
+  "sha256": "a0e36014df88dd0e50e3925e9d16a49c6ce5144266ba1da0e9253f1eb64fed75"
+ },
+ "screen": true
+}

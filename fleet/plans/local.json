@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796192210645,
+ "at": 1796192235776,
  "jobs": [
   {
    "account": "Balls",
@@ -75,7 +75,7 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "1297"
+    "BATCH_UNITS": "1279"
    },
    "enabled": true,
    "repeat": false,
@@ -135,7 +135,7 @@
    "account": "shaftmaker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3150 TARGET_COUNT=315 PRODUCT_TARGET=315 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3120 TARGET_COUNT=312 PRODUCT_TARGET=315 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
     "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=315 MAX_MAKE=315 CAP=2920 STALL_TICKS=255 -- cooking food"
    ],
    "env": {

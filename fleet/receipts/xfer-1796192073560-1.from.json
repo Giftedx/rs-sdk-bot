@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796192073560-1",
  "account": "Mightyrod",
  "partner": "pocketpool",
@@ -10,8 +10,22 @@
  "item": "Weapon poison",
  "requested": 1,
  "claim": "8debc918-0f1f-4ca3-9850-4ecf933e279e",
- "count": 0,
- "ok": false,
- "at": 1796192129774,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796192231145,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796192220802
+ },
+ "logout": {
+  "attemptId": "1796192129784-0000018296-0000000001",
+  "at": 1796192231136,
+  "sha256": "85d5cac87dcec46d62f4ffb92f65e37c785a80af090230e39d4098b2e2fbb01f"
+ },
+ "screen": true
 }
