@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796247635334-1",
  "account": "yewfirst",
  "partner": "knightstick",
@@ -10,8 +10,22 @@
  "item": "Rune arrowtips",
  "requested": 101,
  "claim": "6d34c276-3bc2-4970-a63e-0f758dfbf807",
- "count": 0,
- "ok": false,
- "at": 1796247827237,
- "detail": "trade claimed"
+ "count": 101,
+ "ok": true,
+ "at": 1796247852076,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 101
+ },
+ "bank": {
+  "count": 101,
+  "at": 1796247851272
+ },
+ "logout": {
+  "attemptId": "1796247827246-0000009968-0000000001",
+  "at": 1796247852063,
+  "sha256": "901e0deaecd292d0cc2b9cf5d954fffcaaf31f0bc85414df514013512f15b7de"
+ },
+ "screen": true
 }

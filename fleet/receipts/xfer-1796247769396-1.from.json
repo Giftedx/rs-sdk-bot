@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796247769396-1",
  "account": "mineyourbiz",
  "partner": "shaftmaker",
@@ -10,8 +10,22 @@
  "item": "Shark",
  "requested": 10,
  "claim": "0bed5a63-4be0-49ac-9684-7a82c96470a5",
- "count": 0,
- "ok": false,
- "at": 1796247818393,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796247841623,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796247823691
+ },
+ "logout": {
+  "attemptId": "1796247818403-0000015028-0000000001",
+  "at": 1796247841613,
+  "sha256": "ed620663ce83f100f219591af0bfffb9188a3cb801a67fe87d7fea489f5f4e45"
+ },
+ "screen": true
 }
