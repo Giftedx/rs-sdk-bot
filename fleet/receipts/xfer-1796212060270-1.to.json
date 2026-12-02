@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796212060270-1",
+ "account": "sporrandip",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 68,
+ "claim": "7e65dd06-da83-4c18-85cc-bc15f081055f",
+ "count": 0,
+ "ok": false,
+ "at": 1796212165651,
+ "detail": "trade claimed"
+}

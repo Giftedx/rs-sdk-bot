@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796212052266-1",
+ "account": "swordswallow",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "74d904dd-75d7-4b5d-b7f4-df63c5559b96",
+ "count": 0,
+ "ok": false,
+ "at": 1796212140830,
+ "detail": "trade claimed"
+}
