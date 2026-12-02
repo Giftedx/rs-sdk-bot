@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796204412037-1",
+ "account": "deeppockets",
+ "partner": "wellhung",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 444,
+ "claim": "a3cd6e0b-6a0d-45f0-a345-f99d8c4767bf",
+ "count": 0,
+ "ok": false,
+ "at": 1796204502087,
+ "detail": "trade claimed"
+}
