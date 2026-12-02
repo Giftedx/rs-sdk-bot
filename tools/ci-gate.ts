@@ -102,6 +102,7 @@ export function checkoutProblem(porcelain:string,patched:boolean,post:boolean):s
 const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...process.env,...env},windowsHide:true});
 
 if(import.meta.main){
+    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n]');process.exit(0);}
     const root=join(import.meta.dir,'..'),post=process.argv.includes('--post'),force=process.argv.includes('--force');
     for(const need of ['vendor/rs-sdk/package.json','node_modules'])if(!existsSync(join(root,need))){console.error(`gate: ${need} is missing in ${root}. Init the submodule and install, or link them from the main checkout.`);process.exit(2);}
     const porcelain=sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString();

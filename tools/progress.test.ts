@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    campaignGates, failClass, goalKey, progressLine, progressLines, readAttempts, readProgress, readResultsSince, readSnapshots, runStats, sessionStats, snapshotDiff, workStats,
+    campaignGates, createAttemptsCache, failClass, goalKey, progressLine, progressLines, readAttempts, readProgress, readResultsSince, readSnapshots, runStats, sessionStats, snapshotDiff, workStats,
     HOUR_MS, type Attempt, type ProgressReport, type Snapshot,
 } from './progress';
 
@@ -146,6 +146,15 @@ test('readAttempts reads, for each account, the attempts of the window and the n
     expect(rows.map(r => [r.account, r.createdAt]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
         ['Other', SINCE - 90 * HOUR_MS], ['Balls', SINCE - HOUR_MS], ['Balls', SINCE + 2 * HOUR_MS]]);
     expect(sessionStats(rows, W).botMs).toBe(2 * HOUR_MS);
+
+    // Per-directory memoization deduplicates overlapping roots and honors a shared cache within one invocation.
+    const cache = createAttemptsCache();
+    const firstPass = readAttempts([live, live, legacy], SINCE, cache);
+    writeAttempt(live, 'Extra', SINCE + 3 * HOUR_MS, [['ready', SINCE + 3 * HOUR_MS], ['ended', SINCE + 3 * HOUR_MS + MIN]]);
+    const cachedPass = readAttempts([live, legacy], SINCE, cache);
+    expect(cachedPass.length).toBe(firstPass.length);
+    const freshPass = readAttempts([live, legacy], SINCE);
+    expect(freshPass.some(r => r.account === 'Extra')).toBe(true);
 });
 
 test('readResultsSince keeps the rows that finished in the window', () => {

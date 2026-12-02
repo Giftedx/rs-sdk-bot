@@ -440,6 +440,10 @@ export function parseTickWasteArgs(argv: readonly string[]): { latest: boolean; 
 }
 
 if (import.meta.main) {
+  if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+    console.log('Usage: bun tools/tick-waste.ts [min ticks per family, default 2000] [--latest] [--since-hours <n>] [--by-account]');
+    process.exit(0);
+  }
   const { latest, sinceHours, minTicks, byAccount } = parseTickWasteArgs(process.argv.slice(2));
   const opts: TickWasteOptions = { latest, ...(sinceHours !== undefined ? { sinceHours } : {}) };
   const rows = [...tickWaste(undefined, opts)].filter(([, e]) => e.ticks >= minTicks).sort((a, b) => (b[1].standStill + b[1].move) - (a[1].standStill + a[1].move));

@@ -205,6 +205,10 @@ export function applyWorktreePrune(root:string,decisions:readonly WorktreeDecisi
 
 if(import.meta.main){
  const args=process.argv.slice(2),arg=(k:string)=>{const i=args.indexOf(k);return i>=0?args[i+1]:undefined;};
+ if(args.includes('--help')||args.includes('-h')){
+  console.log('Usage: bun tools/practice-hygiene.ts [--root DIR] [--apply --archive-dir DIR]\n       bun tools/practice-hygiene.ts --fleet-orders [--keep-days 7] [--apply]\n       bun tools/practice-hygiene.ts --phase0 [--root DIR] [--apply] [--json] [--grace-ms MS]\n       bun tools/practice-hygiene.ts --prune-worktrees [--root DIR] [--apply] [--json]');
+  process.exit(0);
+ }
  const root=resolve(arg('--root')??join(import.meta.dir,'..')),apply=args.includes('--apply');
  if(args.includes('--prune-worktrees')){
   const decisions=scanPrunableWorktrees(root);

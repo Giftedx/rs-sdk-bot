@@ -33,6 +33,10 @@ export function parseShotArgs(argv: readonly string[]): ShotArgs {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/shot.ts <url> <out.png> [width=1600] [height=1200] [waitMs=4000]');
+        process.exit(0);
+    }
     let args: ShotArgs;
     try {
         args = parseShotArgs(process.argv.slice(2));

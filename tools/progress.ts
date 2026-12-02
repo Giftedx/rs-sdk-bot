@@ -263,32 +263,63 @@ export function campaignGates(campaigns: unknown, now: number): CampaignGates {
 
 const safeList = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
 
+const normPath = (p: string): string => {
+    const r = resolve(p);
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+};
+
+export interface AttemptsCache {
+    dirs: Map<string, string[]>;
+    attempts: Map<string, Attempt[]>;
+}
+export const createAttemptsCache = (): AttemptsCache => ({ dirs: new Map(), attempts: new Map() });
+
 // The live-domain attempts that can overlap the window: for each account, the attempts created in it and the newest one
 // created before it (an account runs one session at a time, so no older one can still be online).
-export function readAttempts(roots: readonly string[], since: number): Attempt[] {
+// Memoizes directory listings and parsed attempts per resolved directory within a single invocation (or shared `cache`).
+export function readAttempts(roots: readonly string[], since: number, cache: AttemptsCache = createAttemptsCache()): Attempt[] {
     const out = new Map<string, Attempt>();
+    const seenRoots = new Set<string>();
+    const cachedList = (dir: string): string[] => {
+        const k = normPath(dir);
+        let hit = cache.dirs.get(k);
+        if (!hit) {
+            hit = safeList(dir);
+            cache.dirs.set(k, hit);
+        }
+        return hit;
+    };
     for (const root of roots) {
+        const rk = normPath(root);
+        if (seenRoots.has(rk)) continue;
+        seenRoots.add(rk);
         const live = join(root, 'live');
-        for (const server of safeList(live)) for (const account of safeList(join(live, server))) {
+        for (const server of cachedList(live)) for (const account of cachedList(join(live, server))) {
             const dir = join(live, server, account, 'attempts');
-            const names = safeList(dir).filter(n => ATTEMPT_FILE.test(n)).sort();
-            let first = names.findIndex(n => Number(n.slice(0, 13)) >= since);
-            if (first < 0) first = names.length;
-            for (const name of names.slice(Math.max(0, first - 1))) {
-                const id = name.slice(0, -5);
-                if (out.has(id)) continue;
-                try {
-                    const rec = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-                    out.set(id, {
-                        attemptId: id,
-                        account: typeof rec.account === 'string' ? rec.account : account,
-                        createdAt: finite(rec.createdAt) ? rec.createdAt : Number(name.slice(0, 13)),
-                        updatedAt: finite(rec.updatedAt) ? rec.updatedAt : undefined,
-                        script: typeof rec.owner?.script === 'string' ? rec.owner.script : 'no script',
-                        events: Array.isArray(rec.events) ? rec.events : [],
-                    });
-                } catch { /* a file that is being written or is damaged counts no time */ }
+            const cacheKey = `${normPath(dir)}\0${since}`;
+            let dirAttempts = cache.attempts.get(cacheKey);
+            if (!dirAttempts) {
+                dirAttempts = [];
+                const names = cachedList(dir).filter(n => ATTEMPT_FILE.test(n)).sort();
+                let first = names.findIndex(n => Number(n.slice(0, 13)) >= since);
+                if (first < 0) first = names.length;
+                for (const name of names.slice(Math.max(0, first - 1))) {
+                    const id = name.slice(0, -5);
+                    try {
+                        const rec = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+                        dirAttempts.push({
+                            attemptId: id,
+                            account: typeof rec.account === 'string' ? rec.account : account,
+                            createdAt: finite(rec.createdAt) ? rec.createdAt : Number(name.slice(0, 13)),
+                            updatedAt: finite(rec.updatedAt) ? rec.updatedAt : undefined,
+                            script: typeof rec.owner?.script === 'string' ? rec.owner.script : 'no script',
+                            events: Array.isArray(rec.events) ? rec.events : [],
+                        });
+                    } catch { /* a file that is being written or is damaged counts no time */ }
+                }
+                cache.attempts.set(cacheKey, dirAttempts);
             }
+            for (const a of dirAttempts) if (!out.has(a.attemptId)) out.set(a.attemptId, a);
         }
     }
     return [...out.values()];
@@ -452,7 +483,12 @@ export async function mainCheckout(here: string): Promise<string> {
 }
 
 if (import.meta.main) {
-    const hours = Number(process.argv[2] ?? 24);
+    const argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+        console.log('Usage: bun tools/progress.ts [hours]');
+        process.exit(0);
+    }
+    const hours = Number(argv[0] ?? 24);
     if (!finite(hours) || hours <= 0) { console.error('usage: bun tools/progress.ts [hours]'); process.exit(2); }
     const main = await mainCheckout(resolve(import.meta.dir, '..'));
     for (const line of progressLines(await readProgress(main, hours))) console.log(line);

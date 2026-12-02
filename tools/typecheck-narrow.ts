@@ -99,7 +99,9 @@ export function compilerModules(root:string,mainRoot:()=>string):string|undefine
 }
 
 if(import.meta.main){
-    const root=join(import.meta.dir,'..'),argv=process.argv.slice(2),h=argv.indexOf('--heap');
+    const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
+    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--heap MB] [file ...]');process.exit(0);}
+    const h=argv.indexOf('--heap');
     const heap=h>=0?Number(argv.splice(h,2)[1]):2560;
     if(!Number.isInteger(heap)||heap<256){console.error('typecheck-narrow: --heap needs a number of MB, 256 or more');process.exit(2);}
     // A git command that fails must stop the check. An empty file list from a failed command reads as "nothing to check".

@@ -274,6 +274,10 @@ export function parsePorcelainPaths(raw: string): string[] {
 
 if (import.meta.main) {
     const argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+        console.log('Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref>] [--part i/n] <folder>...');
+        process.exit(0);
+    }
     const at = argv.indexOf('--shards');
     const count = at >= 0 ? Number(argv.splice(at, 2)[1]) : 12;
     const refAt = argv.indexOf('--changed');

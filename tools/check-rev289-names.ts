@@ -503,6 +503,10 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/check-rev289-names.ts [--all]');
+        process.exit(0);
+    }
     const scan = scanNames();
     const byKind = (k: NameFaultKind) => scan.faults.filter(f => f.kind === k);
     for (const f of scan.faults) console.log(`${f.kind}\t${f.file}\t"${f.text}"\t${f.use}\t${f.detail}`);

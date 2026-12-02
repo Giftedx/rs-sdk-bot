@@ -61,8 +61,32 @@ A practice tick that exceeds its wall-clock busy limit (`SIM_BUSY_MS`) and drops
 _Avoid_: slow tick, lag spike
 
 **Standing job**:
-A recurring assignment in `swarm.json` or `.practice/coordinator/jobs.json` managed by the swarm supervisor.
+A recurring or explicit reservation in `swarm.json` managed by `packages/fleet/src/swarm.ts`.
 _Avoid_: daemon, background task
+
+**Fleet Brain**:
+The deterministic planning engine (`packages/brain/`) that builds `WorldSnapshot`, scores `DemandEngine` goals, plans 1-to-3-step account chains, and allocates slots and transfers across fleet sides.
+_Avoid_: LLM coordinator, router
+
+**Campaign**:
+A declarative manifest for the Main account or a reserved Specialist defining its target hiscore board, required staged supplies, staging holder, rehearsal proof, hiscore margin, and lifecycle state (`staging`, `ready`, `running`, `paused`, `completed`).
+_Avoid_: launch script, token file
+
+**Mission**:
+A declarative multi-account operation manifest (such as a PK army squad) specifying participant accounts, kit and consumable targets, priority weight, and state (`staging`, `ready`, `running`, `paused`).
+_Avoid_: squad config, ad-hoc group
+
+**WorkerModule**:
+The unified activity contract (`preflight`, `estimate`, `run`) implemented by the nine worker families in `packages/workers/`.
+_Avoid_: standalone script, microbot
+
+**Trust tier**:
+The qualification level of a `WorkerModule` activity (`experimental`, `practice_passed`, or `live_proven`) governing which account classes may run it.
+_Avoid_: stability flag, maturity tag
+
+**Passing altar**:
+A safe non-Wilderness prayer altar (`PASSING_ALTAR_LOC_IDS`) along an active walk path where `walkPathFrom` recharges Prayer opportunistically outside combat when points fall below threshold.
+_Avoid_: detour altar, manual pray stop
 
 **Owner stop file**:
 A `.practice/stop-*` pause file carrying explicit user instructions; blocks automation for its named scope unlike controller-written stops.

@@ -743,6 +743,10 @@ export function runRev289Parity(opts: {
 }
 
 if (import.meta.main) {
+    if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
+        console.log('Usage: bun tools/check-rev289-parity.ts [--strict]');
+        process.exit(0);
+    }
     const strict = process.argv.includes('--strict');
     const { baseline, ownedIssues, crossIssues, passed } = runRev289Parity({ strict });
 

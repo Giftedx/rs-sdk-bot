@@ -13,4 +13,7 @@ import {runWorktreeSetup} from '../packages/core/src/worktree-setup';
 
 export * from '../packages/core/src/worktree-setup';
 
-if(import.meta.main)process.exit(runWorktreeSetup(process.argv.slice(2),resolve(import.meta.dir,'..')));
+if(import.meta.main){
+    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/worktree-setup.ts [--bench] [--reset-vendor] [--check]');process.exit(0);}
+    process.exit(runWorktreeSetup(process.argv.slice(2),resolve(import.meta.dir,'..')));
+}
