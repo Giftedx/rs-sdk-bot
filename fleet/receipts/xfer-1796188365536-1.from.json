@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796188365536-1",
+ "account": "billionaire",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 58,
+ "claim": "a4df1ede-9923-41bf-b393-6c277beb4de4",
+ "count": 0,
+ "ok": false,
+ "at": 1796188384878,
+ "detail": "trade claimed"
+}

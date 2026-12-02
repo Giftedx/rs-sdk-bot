@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796188365536-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "billionaire",
+  "to": "Mightyrod",
+  "item": "Rune arrowtips",
+  "count": 58,
+  "itemId": 44,
+  "start": 1796188365536,
+  "end": 1796189265536,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
