@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796233004322-1",
  "account": "woodenstaff",
  "partner": "swordswallow",
@@ -10,25 +10,63 @@
  "item": "Shark",
  "requested": 1,
  "claim": "fe7ea78e-fce6-4090-9961-262b6a294cc5",
- "count": 0,
- "ok": false,
- "at": 1796233476722,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796233521037,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Water rune",
    "requested": 6,
-   "count": 0
+   "count": 6,
+   "inventory": {
+    "before": 0,
+    "after": 6
+   },
+   "bank": {
+    "count": 6,
+    "at": 1796233519476
+   }
   },
   {
    "item": "Air rune",
    "requested": 6,
-   "count": 0
+   "count": 6,
+   "inventory": {
+    "before": 0,
+    "after": 6
+   },
+   "bank": {
+    "count": 6,
+    "at": 1796233519878
+   }
   },
   {
    "item": "Earth rune",
    "requested": 5,
-   "count": 0
+   "count": 5,
+   "inventory": {
+    "before": 0,
+    "after": 5
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796233520272
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796233518738
+ },
+ "logout": {
+  "attemptId": "1796233476730-0000014856-0000000001",
+  "at": 1796233521028,
+  "sha256": "cd1daa2058062afeadaeb2a40fd78f10f5cfa4e58739ccff3854826f72967be9"
+ },
+ "screen": true
 }
