@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796187223907-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftsinker",
+  "to": "bigchopper",
+  "item": "Prayer potion(4)",
+  "count": 2,
+  "itemId": 2434,
+  "start": 1796187223907,
+  "end": 1796188123907,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
