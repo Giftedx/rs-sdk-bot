@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796210794625-1",
+ "role": "from",
+ "account": "bonetopick",
+ "partner": "dropmyload",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796210803691,
+ "detail": "Error: fleet trade: account has an unsettled swarm worker"
+}
