@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796253790428-4",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "spitroaster",
+  "item": "Air rune",
+  "count": 13,
+  "itemId": 556,
+  "start": 1796253790428,
+  "end": 1796254690428,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

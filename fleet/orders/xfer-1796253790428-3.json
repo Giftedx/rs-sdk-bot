@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796253790428-3",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballspinner",
+  "to": "spitroaster",
+  "item": "Law rune",
+  "count": 13,
+  "itemId": 563,
+  "start": 1796253790428,
+  "end": 1796254690428,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
