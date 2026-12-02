@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796189823448-1",
  "account": "fatstack",
  "partner": "Mightyrod",
@@ -10,8 +10,22 @@
  "item": "Herb",
  "requested": 8,
  "claim": "064c0ea6-9099-49f2-88c7-10249a21b5fb",
- "count": 0,
- "ok": false,
- "at": 1796189914739,
- "detail": "trade claimed"
+ "count": 8,
+ "ok": true,
+ "at": 1796189972502,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 8,
+  "after": 0
+ },
+ "bank": {
+  "count": 8,
+  "at": 1796189937306
+ },
+ "logout": {
+  "attemptId": "1796189914750-0000026040-0000000001",
+  "at": 1796189972452,
+  "sha256": "e1712b350b6104e3820572c2827c6f6f1079ebf3d5bf964a63532ff5ba41b87d"
+ },
+ "screen": true
 }
