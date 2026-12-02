@@ -2413,3 +2413,48 @@ test('karambwanji allows +1 HP regen and dual-script double catch tick without f
     const res = await runStagedFishing(d, { method: 'karambwanji', amount: 2, cap: 20, maxAttempts: 5, progressTicks: 15, xpRate: 25 });
     expect(res.caught).toBe(2);
 });
+
+test('supplySharks walks Catherby beach starts (2845,3430) to Catherby Bank before opening bank', async () => {
+    const f = sharkFixture({ tool: false });
+    let generation = 0;
+    let openedAt: { x: number; z: number } | undefined;
+    const bank: any[] = [{ id: 311, name: 'Harpoon', count: 1 }, { id: 329, name: 'Salmon', count: 2 }, { id: 995, name: 'Coins', count: 5000 }];
+    const st = f.s.sdk.getState()!;
+    st.player!.worldX = 2845;
+    st.player!.worldZ = 3430;
+    st.inventory = f.items();
+    (f.s.sdk as any).getSkill = (name: string) => ({ level: name === 'Hitpoints' ? 75 : 99, baseLevel: 75 });
+    (f.s.sdk as any).getEquipment = () => [];
+    (f.s as any).bankObservation = () => ({ generation, at: Date.now(), items: bank.map(i => ({ ...i })) });
+    (f.s as any).bot = {
+        openBank: async () => {
+            openedAt = { x: st.player!.worldX, z: st.player!.worldZ };
+            if (Math.max(Math.abs(openedAt.x - 2809), Math.abs(openedAt.z - 3441)) > 5) return { success: false };
+            generation++;
+            return { success: true };
+        },
+        closeInterface: async () => {},
+        depositItem: async () => ({ success: true }),
+    };
+    const walker = async (): Promise<PathDeps> => ({
+        tick: f.s.tick,
+        onTick: f.s.onTick,
+        pos: () => ({ x: st.player!.worldX, z: st.player!.worldZ, level: 0 }),
+        walk: (x, z) => {
+            st.player!.worldX = x;
+            st.player!.worldZ = z;
+        },
+        interactLoc: () => {},
+        locs: () => [],
+        plan: (_level, _from, to) => [{ x: to.x, z: to.z }],
+    });
+    try {
+        // Fails later on 'missing owned travel food' after exhausting Salmon wait — the assertion is that openBank was called AT Catherby Bank, not on the beach!
+        bank.splice(1, 1); // Remove travel food so it stops cleanly right after opening bank at 2809,3441
+        const r = await supplySharks(f.s, { target: 25, maxTicks: 100, consumer: 'staging', walker });
+        expect(openedAt).toEqual({ x: 2809, z: 3441 });
+        expect(r.failure).not.toContain('fresh shark bank unavailable');
+    } finally {
+        f.stop();
+    }
+});

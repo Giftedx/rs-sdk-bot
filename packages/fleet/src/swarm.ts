@@ -17,7 +17,7 @@ import { noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } fr
 import { accountClassLevels, defectBlocksAccount } from '../../brain/src/planner';
 import { COOKED_FOOD_BASE_IDS, COOKED_FOOD_IDS, payoutWaiting, type DemandNear } from '../../core/src/bank-demand';
 import { cargoAccountServer } from '../../core/src/cargo';
-import { hostPoolBunEnv, leanBunEnv } from '../../core/src/lean-bun-env';
+import { hostPoolBunEnv, leanBunEnv, stripHostPoolOverrides } from '../../core/src/lean-bun-env';
 import { parseStep, tokenizeStep, type Step } from '../../core/src/chain-step';
 import { controllerNamed, releaseLease, renewLease, saveLaunch, takeLease } from '../../core/src/controllers';
 import { FLEET_DIR, loadOwners, mySide, sideOf, type Owner } from '../../core/src/fleet';
@@ -479,23 +479,11 @@ export const MAX_RECOVERY_DISPATCHES_PER_TICK = 1;
 export const burstStartAllowed = (startedThisTick: number, cap = MAX_STARTS_PER_TICK): boolean => startedThisTick < cap;
 const START_RESERVE_MS = 30_000;
 
-const HOST_POOL_OVERRIDE_KEYS = [
-    'BUN_JSC_numberOfGCMarkers',
-    'BUN_JSC_useConcurrentGC',
-    'BUN_JSC_useDFGJIT',
-    'BUN_JSC_forceMiniVMMode',
-    'BUN_JSC_jitMemoryReservationSize',
-    'BUN_JSC_forceRAMSize',
-    'UV_THREADPOOL_SIZE',
-] as const;
-
 // Shared host pools run multiple live bots in one Bun process; clear inherited controller LEAN_BUN_ENV overrides and
 // delegate to hostPoolBunEnv(env, POOL_MAX_BOTS) so pools receive concurrent GC (2 markers), DFG JIT, MiniVM=0,
 // 4 libuv threads, and a bounded RAM cap (768 MiB for 4 bots) instead of an unbounded or tight heap.
 export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T): Record<string, string | undefined> {
-    const stripped: Record<string, string | undefined> = { ...env };
-    for (const k of HOST_POOL_OVERRIDE_KEYS) delete stripped[k];
-    return hostPoolBunEnv(stripped, POOL_MAX_BOTS);
+    return hostPoolBunEnv(stripHostPoolOverrides(env), POOL_MAX_BOTS);
 }
 
 export const FLEET_LEASE_RETRY_MAX_MS = 60_000;
@@ -964,7 +952,7 @@ export function supervisorCommand(parsed: ParsedJob, accounts: string[]): string
     const job = parsed.job, maxRestarts = String(job.maxRestarts ?? (job.orchestrate ? 0 : 20));
     return parsed.host
         ? [
-            'bun', '--smol', 'packages/practice/src/supervise-host.ts', job.script, maxRestarts, ...accounts,
+            'bun', 'packages/practice/src/supervise-host.ts', job.script, maxRestarts, ...accounts,
             ...(job.args ?? []).flatMap(a => ['--arg', a]),
             ...accounts.flatMap(a => Object.entries(job.envByAccount?.[a] ?? {}).flatMap(([k, v]) => ['--env', a, `${k}=${v}`])),
         ]
@@ -988,7 +976,7 @@ export function canUseHostPool(parsed: ParsedJob, env: Record<string, string | u
 
 export function poolCommand(poolId: string, source: string, opts: { maxBots?: number; maxLaunches?: number; idleExitMs?: number } = {}): string[] {
     return [
-        'bun', '--smol', 'packages/practice/src/supervise-host.ts',
+        'bun', 'packages/practice/src/supervise-host.ts',
         '--pool', poolId,
         '--max-bots', String(opts.maxBots ?? POOL_MAX_BOTS),
         '--max-launches', String(opts.maxLaunches ?? POOL_MAX_LAUNCHES),

@@ -365,3 +365,76 @@ test('SDK adapter: a run at its target level passes with no bank access, even wi
  expect(await runInventoryBank(s,r,{maximum:390,cap:4000,members:true,targetLevel:54,levelOrder:true})).toMatchObject({ok:true,made:0,attempts:0,failure:'-'});
  expect(opens).toBe(0);
 });
+test('SDK adapter: unequips a worn required input such as Dragon dagger (1215) before failing insufficient bank inputs',async()=>{
+ const r=inventoryRecipes().find(r=>r.name==='poison:dragon-dagger')!;
+ for(const directBurst of [true,false]){
+ let tick=0;const listeners=new Set<()=>void>();
+ const timer=setInterval(()=>{tick++;for(const cb of [...listeners])cb();},1);
+ const inv:any[]=[],bank:any[]=[{id:187,name:'Weapon poison',count:1,slot:0}];
+ const eq:any[]=[{id:1215,name:'Dragon dagger',count:1,slot:3}];
+ let bankOpen=false,unequipped=0,madeCalled=0,gen=0;
+ const s:any={name:'WornInput',directBurst,tick:()=>tick,ended:new Promise(()=>{}),onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+  sdk:{
+   getInventory:()=>inv.filter(i=>i.count>0),
+   getEquipment:()=>eq,
+   getSkill:()=>({level:99}),
+   getSkillXp:()=>0,
+   getDialog:()=>({isOpen:false}),
+   getState:()=>({player:{lifeId:1},inventory:inv.filter(i=>i.count>0),equipment:eq,bank:{isOpen:bankOpen,noteMode:false,items:bank.map((b,slot)=>({...b,slot}))},interface:{isOpen:bankOpen}}),
+   sendUseItemOnItem:async()=>{
+    madeCalled++;
+    inv.splice(inv.findIndex(i=>i.id===1215),1);
+    inv.splice(inv.findIndex(i=>i.id===187),1);
+    inv.push({id:1231,name:'Dragon dagger(p)',count:1,slot:0});
+    inv.push({id:229,name:'Vial',count:1,slot:1});
+    return{success:true};
+   },
+  },
+  bankObservation:()=>({generation:gen,items:bank.filter(b=>b.count>0).map(({id,name,count})=>({id,name,count}))}),
+  bot:{
+   openBank:async()=>{bankOpen=true;gen++;return{success:true};},
+   closeBank:async()=>{bankOpen=false;return{success:true};},
+   unequipItem:async(item:any)=>{
+    unequipped++;
+    const idx=eq.findIndex(e=>e.id===item.id);
+    if(idx>=0){const [removed]=eq.splice(idx,1);inv.push({...removed,slot:inv.length});}
+    return{success:true};
+   },
+   withdrawItem:async(target:{id:number},n:number)=>{
+    const row=bank.find(i=>i.id===target.id)!;
+    row.count-=n;
+    inv.push({id:row.id,name:row.name,count:n,slot:inv.length});
+    gen++;
+    return{success:true};
+   },
+   depositItem:async(row:any)=>{
+    const idx=inv.findIndex(i=>i.id===row.id);
+    if(idx>=0){const [rem]=inv.splice(idx,1);const existing=bank.find(b=>b.id===rem.id);if(existing)existing.count+=rem.count;else bank.push({id:rem.id,name:rem.name,count:rem.count,slot:bank.length});gen++;}
+    return{success:true};
+   },
+  },
+  direct:async(act:any)=>{
+   if(act?.type==='useItemOnItem'){
+    madeCalled++;
+    inv.splice(inv.findIndex(i=>i.id===1215),1);
+    inv.splice(inv.findIndex(i=>i.id===187),1);
+    inv.push({id:1231,name:'Dragon dagger(p)',count:1,slot:0});
+    inv.push({id:229,name:'Vial',count:1,slot:1});
+   }else if(act?.type==='bankDeposit'){
+    const idx=inv.findIndex(i=>i.slot===act.slot);
+    if(idx>=0){const [rem]=inv.splice(idx,1);const existing=bank.find(b=>b.id===rem.id);if(existing)existing.count+=rem.count;else bank.push({id:rem.id,name:rem.name,count:rem.count,slot:bank.length});gen++;}
+   }else if(act?.type==='bankWithdraw'){
+    const row=bank[act.slot];
+    if(row&&row.count>0){const amt=Math.min(row.count,act.amount??1);row.count-=amt;inv.push({id:row.id,name:row.name,count:amt,slot:inv.length});gen++;}
+   }
+   return{success:true};
+  },
+ };
+ try{
+  const res=await runInventoryBank(s,r,{maximum:1,cap:100,members:true});
+  expect(unequipped).toBe(1);
+  expect(madeCalled).toBe(1);
+  expect(res).toMatchObject({ok:true,made:1,banked:1});
+ }finally{clearInterval(timer);}
+ }
+});

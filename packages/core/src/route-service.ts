@@ -25,7 +25,7 @@ export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service
 // Overflow workers (slot >= 1) open only when work waits past DEFAULT_OVERFLOW_DELAY_MS and close after
 // OVERFLOW_WORKER_IDLE_MS idle. Slot 0 also closes after PRIMARY_WORKER_IDLE_MS idle or when idle above
 // DEFAULT_RECYCLE_RSS_BYTES so long-lived services drop accumulated native/WASM/danger memory without dropping requests.
-export const DEFAULT_WORKERS = 2;
+export const DEFAULT_WORKERS = 3;
 export const OVERFLOW_WORKER_IDLE_MS = 3 * 60_000;
 export const DEFAULT_OVERFLOW_DELAY_MS = 250;
 export const PRIMARY_WORKER_IDLE_MS = 5 * 60_000;
@@ -80,7 +80,7 @@ export function claimLaunch(lock = `${SERVICE_FILE}.lock`, now = Date.now()): bo
 function launchDetached(): void {
     mkdirSync(dirname(SERVICE_LOG), { recursive: true });
     const out = openSync(SERVICE_LOG, 'a');
-    try { spawn(process.execPath, ['--smol', import.meta.path], { cwd: repoRoot, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: routeServiceEnv(process.env) }).unref(); }
+    try { spawn(process.execPath, [import.meta.path], { cwd: repoRoot, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: routeServiceEnv(process.env) }).unref(); }
     finally { closeSync(out); }
 }
 

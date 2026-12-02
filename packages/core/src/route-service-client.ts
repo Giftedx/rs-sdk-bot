@@ -152,7 +152,14 @@ export function usableService(info: ServiceInfo | null, rev: string, dataKey: st
 // Route service runs lean GC/WASM thread settings while keeping DFG JIT enabled and avoiding a low bot RAM cap,
 // and never inherits host credential/vault/token secrets.
 export function routeServiceEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
-    const out = leanBunEnv(stripSensitiveEnv({ ...env, BUN_JSC_useDFGJIT: '1' }));
+    const out = leanBunEnv(stripSensitiveEnv({
+        ...env,
+        BUN_JSC_useConcurrentGC: '1',
+        BUN_JSC_forceMiniVMMode: '0',
+        BUN_JSC_numberOfGCMarkers: '2',
+        UV_THREADPOOL_SIZE: '4',
+        BUN_JSC_useDFGJIT: '1',
+    }));
     for (const key of EXTRA_STRIPPED_ENV) delete out[key];
     return out;
 }
@@ -160,7 +167,7 @@ export function routeServiceEnv(env: Record<string, string | undefined> = proces
 // Starts one detached service through a launcher that exits at once. The service's parent is then a dead process, so
 // a tree kill of the bot that asked for it (taskkill /T) does not stop the service that other bots use.
 export function launchService(root = repoRoot): void {
-    spawn(process.execPath, ['--smol', join(root, 'packages', 'core', 'src', 'route-service.ts'), '--launch'], {
+    spawn(process.execPath, [join(root, 'packages', 'core', 'src', 'route-service.ts'), '--launch'], {
         cwd: root, detached: true, windowsHide: true, stdio: 'ignore', env: routeServiceEnv(process.env),
     }).unref();
 }

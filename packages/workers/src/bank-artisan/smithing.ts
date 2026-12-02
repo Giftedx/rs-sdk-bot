@@ -1504,7 +1504,7 @@ export async function bronzeStartsStaged(s: Session): Promise<boolean> {
 
 export async function runBronze(
     raw: Session,
-    options: { maximum: number; reserve: number; cap: number; stop?: () => boolean; keepPattern?: string },
+    options: { maximum: number; reserve: number; cap: number; mode?: 'exact' | 'best-effort'; stop?: () => boolean; keepPattern?: string },
     io?: { walk: (x: number, z: number) => Promise<boolean> },
 ) {
     const owner = smeltOwnedSession(raw, options.stop);
@@ -1598,6 +1598,7 @@ export async function runBronze(
     let finalTin = 0;
     let finalBars = 0;
     let banked = 0;
+    const bronzeMode = options.mode ?? 'exact';
     try {
         await open();
         await deposit(inv().filter(i => !keep.test(i.name)).map(i => i.id));
@@ -1605,7 +1606,9 @@ export async function runBronze(
         initialTin = cnt(bankItems(), 438);
         initialBars = cnt(bankItems(), 2349);
         planned = planBronze(initialCopper, initialTin, 28 - inv().length, options.maximum, options.reserve);
-        if (planned < options.maximum) throw new Error(`bronze input insufficient planned=${planned} target=${options.maximum}`);
+        if (bronzeMode === 'best-effort' ? planned < 1 : planned < options.maximum) {
+            throw new Error(`bronze input insufficient planned=${planned} target=${options.maximum}`);
+        }
         if (hasDirectChannel(s)) {
             const wRes = await withdrawItemsBatchFast(
                 s,
@@ -1653,7 +1656,7 @@ export async function runBronze(
                 await waitTicks(s, 1);
             }
         }
-        if (made !== options.maximum) failure = 'bronze stopped before target';
+        if (made !== planned) failure = 'bronze stopped before target';
     } catch (e) {
         failure = String(e);
     } finally {
@@ -1687,7 +1690,7 @@ export async function runBronze(
         !died &&
         !ended &&
         hpMin >= 7 &&
-        made === options.maximum &&
+        (bronzeMode === 'best-effort' ? planned >= 1 && made === planned : made === options.maximum) &&
         banked === made &&
         xpGain > 0 &&
         preserved &&
@@ -2225,7 +2228,7 @@ export async function runSmeltBarsCli(
             cap: CAP,
             maximum: Number(env.MAX_MAKE ?? (BAR_TYPE === 'bronze' ? 8 : 28)),
             reserve: Number(env.ORE_RESERVE ?? 1),
-            mode: (BAR_TYPE === 'bronze' ? 'exact' : env.ORDER_MODE ?? 'best-effort') as SmeltOrder['mode'],
+            mode: (env.ORDER_MODE ?? (BAR_TYPE === 'bronze' ? 'exact' : 'best-effort')) as SmeltOrder['mode'],
         };
         smelt.bonusGear = smeltBonusFromEnv(env);
         smelt.route = smeltRouteFromEnv(env);
@@ -2244,7 +2247,8 @@ export async function runSmeltBarsCli(
             return;
         }
         if (BAR_TYPE === 'bronze' && !smelt?.route && !smelt?.nearest && (await bronzeStartsStaged(s))) {
-            const result = await runBronze(s, { maximum: Number(env.MAX_MAKE ?? 8), reserve: Number(env.ORE_RESERVE ?? 1), cap: CAP, stop: () => stopped });
+            const bronzeMode = smelt?.mode === 'best-effort' ? 'best-effort' : 'exact';
+            const result = await runBronze(s, { maximum: Number(env.MAX_MAKE ?? 8), reserve: Number(env.ORE_RESERVE ?? 1), cap: CAP, mode: bronzeMode, stop: () => stopped });
             await finishActionSession(owner, result.ok, `mode=bronze ${JSON.stringify(result)}`);
             return;
         }

@@ -20,7 +20,7 @@ import { hasStopFile } from '../../core/src/practice-paths';
 import { killTree } from '../../core/src/proc';
 import { workerDrain } from '../../core/src/live-update-pending';
 import type { HostedBot, RunHostedBotOpts } from '../../core/src/host';
-import { hostPoolBunEnv, poolSoftRssBytes } from '../../core/src/lean-bun-env';
+import { hostPoolBunEnv, poolSoftRssBytes, stripHostPoolOverrides } from '../../core/src/lean-bun-env';
 import { recordLoopPhase } from '../../core/src/loop-watchdog';
 import { parseStep } from '../../core/src/chain-step';
 import { writeAtomicFile, writeAtomicFileAsync } from '../../core/src/atomic-file';
@@ -366,7 +366,7 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
     const IDLE_GC_COOLDOWN_MS = 60_000;
 
     const maybeHintPoolGc = (now: number) => {
-        if (softRssBytes <= 0 || active.size === 0) return;
+        if (softRssBytes <= 0 || active.size > 0) return;
         if (now - lastGcCheckAt < gcCheckMs) return;
         lastGcCheckAt = now;
         const rss = readRss();
@@ -484,13 +484,6 @@ export async function runHostPool(args: PoolArgs, deps: HostPoolDeps = {}): Prom
                 recordLoopPhase(`pool:done:${cmd.bot}`);
                 if (active.size === 0 && doneAt - lastIdleGcAt >= IDLE_GC_COOLDOWN_MS) {
                     lastIdleGcAt = doneAt;
-                    lastSoftGcAt = doneAt;
-                    gcHint();
-                } else if (
-                    softRssBytes > 0
-                    && doneAt - lastSoftGcAt >= gcCooldownMs
-                    && Math.max(readRss(), readHeap()) >= Math.round(softRssBytes * 0.6)
-                ) {
                     lastSoftGcAt = doneAt;
                     gcHint();
                 }
@@ -690,7 +683,7 @@ if (import.meta.main) {
                 script,
                 active,
                 hostOpts: hostOptions(parsed, active),
-                env: hostPoolBunEnv(process.env, active.length),
+                env: hostPoolBunEnv(stripHostPoolOverrides(process.env), active.length),
             });
             return { stdout: res.stdout, exitCode: res.exitCode };
         },

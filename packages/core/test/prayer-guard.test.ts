@@ -4,13 +4,13 @@ import { afterToggle, holdSessionPrayer, protectByStyle, startPrayerGuard, wilde
 // A model of the server rules the guard depends on (skill_prayer/scripts/prayer.rs2 and prayers/*.rs2): a prayer
 // button closes the open window and clears the interaction; the drain timer starts at 5 when the first prayer goes
 // on, is cleared when none is on, and counts down in the tick that set it.
-function world(init: { prayers?: number[]; level?: number; points?: number } = {}) {
+function world(init: { prayers?: number[]; level?: number; points?: number; equipment?: { id: number; count: number; name?: string }[] } = {}) {
     const active = Array(15).fill(false);
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
         active, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
-        interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
+        interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
     };
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
@@ -18,7 +18,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number } = {
     const state = () => ({ tick,
         player: { worldX: w.x, worldZ: w.z, level: 0, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: init.points ?? 50, prayerLevel: init.level ?? 50 },
-        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
+        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
     });
     let published = state();
@@ -1048,4 +1048,28 @@ test('default 4t flick cycle waits 4 ticks and auto-retaliate recovers lastEngag
     };
     advance(4);
     expect(sent.some(a => a.type === 'interactNpc' && a.npcIndex === 3)).toBe(true);
+});
+
+test('protectByStyle picks Protect from Melee for dragons when Anti-dragon shield (1540) is worn, and keeps Magic on KBD at range', () => {
+    const dragonStyles = new Map<number, readonly AttackStyle[]>([
+        [55, ['melee', 'magic']], // Blue dragon
+        [50, ['melee', 'magic']], // King Black Dragon
+    ]);
+    const chooser = protectByStyle(dragonStyles);
+    const dfsState = { player: { worldX: 2587, worldZ: 9447 }, equipment: [{ id: 1540, count: 1 }] };
+    const noDfsState = { player: { worldX: 2587, worldZ: 9447 }, equipment: [] };
+    // Blue dragon (size=4) SW corner (2583, 9444) has distance=4 but NE edge is adjacent to (2587, 9447)
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 4, x: 2583, z: 9444 }, dfsState)).toBe(PROTECT.melee);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, dfsState)).toBe(PROTECT.melee);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfsState)).toBe(PROTECT.magic);
+    // KBD keeps Protect from Magic outside melee range even with DFS, switches to Melee inside range
+    expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 7, x: 2575, z: 9447 }, dfsState)).toBe(PROTECT.magic);
+    expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 3, x: 2582, z: 9445 }, dfsState)).toBe(PROTECT.melee);
+
+    // End-to-end startPrayerGuard integration with DFS worn against Blue dragon at distance=4
+    const { w, s, advance } = world({ equipment: [{ id: 1540, count: 1, name: 'Anti-dragon shield' }] });
+    startPrayerGuard(s, { protect: chooser });
+    w.npcs = [{ ...cow(32768 + 7), id: 55, name: 'Blue dragon', size: 4, distance: 4 }];
+    advance(20);
+    expect(w.active.flatMap((on, i) => (on ? [i] : []))).toEqual([PROTECT.melee]);
 });

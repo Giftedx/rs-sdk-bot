@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { HOST_POOL_BUN_ENV, LEAN_BUN_ENV, hostPoolBunEnv, leanBunEnv, poolSoftRssBytes } from '../src/lean-bun-env';
+import { HOST_POOL_BUN_ENV, HOST_POOL_OVERRIDE_KEYS, LEAN_BUN_ENV, hostPoolBunEnv, leanBunEnv, poolSoftRssBytes, stripHostPoolOverrides } from '../src/lean-bun-env';
 
 test('adds the lean engine options and keeps every other variable', () => {
     const env = leanBunEnv({ PATH: 'p', DEMO_OK: '1' });
@@ -60,4 +60,14 @@ test('hostPoolBunEnv enables concurrent GC, DFG JIT, 16 MiB JIT cache, 4 libuv t
     expect(r.exitCode).toBe(0);
     expect(r.stdout.toString().trim()).toBe('pool-ok');
     expect(r.stderr.toString()).toBe('');
+
+    const stripped = stripHostPoolOverrides({
+        BUN_JSC_forceRAMSize: '268435456',
+        BUN_JSC_useConcurrentGC: '0',
+        BUN_JSC_forceMiniVMMode: '1',
+        UV_THREADPOOL_SIZE: '1',
+        KEEP_ME: 'yes',
+    });
+    for (const k of HOST_POOL_OVERRIDE_KEYS) expect(stripped[k]).toBeUndefined();
+    expect(stripped.KEEP_ME).toBe('yes');
 });
