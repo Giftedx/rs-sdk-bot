@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796244963291-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "woodenstaff",
+  "to": "ballspinner",
+  "item": "Unfinished potion",
+  "count": 1,
+  "itemId": 93,
+  "start": 1796244963291,
+  "end": 1796245863291,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
