@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796248005505-1",
  "account": "masterbaiter",
  "partner": "wandwaver",
@@ -10,8 +10,22 @@
  "item": "Rune platelegs",
  "requested": 3,
  "claim": "1d3c8ad0-0749-44a4-bcc5-6c731ee953dc",
- "count": 0,
- "ok": false,
- "at": 1796248047035,
- "detail": "trade claimed"
+ "count": 3,
+ "ok": true,
+ "at": 1796248121242,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 3
+ },
+ "bank": {
+  "count": 3,
+  "at": 1796248120485
+ },
+ "logout": {
+  "attemptId": "1796248047043-0000018956-0000000001",
+  "at": 1796248121224,
+  "sha256": "78095064c69cc39e1ab69633957a1fb0a198381e408d67ed72d88142d7db1868"
+ },
+ "screen": true
 }
