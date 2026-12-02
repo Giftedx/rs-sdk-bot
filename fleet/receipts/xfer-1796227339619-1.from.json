@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796227339619-1",
+ "account": "pocketrocket",
+ "partner": "knightstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Hammer",
+ "requested": 1,
+ "claim": "ce465358-e872-4b1b-a21e-076cc5ee4013",
+ "count": 0,
+ "ok": false,
+ "at": 1796227368728,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Bronze bar",
+   "requested": 2,
+   "count": 0
+  }
+ ]
+}
