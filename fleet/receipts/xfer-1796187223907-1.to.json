@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796187223907-1",
+ "account": "bigchopper",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Prayer potion(4)",
+ "requested": 2,
+ "claim": "fcbb03f6-80c2-4f99-ad3b-37c95f39a872",
+ "count": 0,
+ "ok": false,
+ "at": 1796187395301,
+ "detail": "trade claimed"
+}
