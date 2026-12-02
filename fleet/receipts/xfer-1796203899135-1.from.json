@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203899135-1",
+ "account": "spitroaster",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "de16683b-3efb-4570-afe3-bff7e5c71942",
+ "count": 0,
+ "ok": false,
+ "at": 1796204178504,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Law rune",
+   "requested": 7,
+   "count": 0
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203544022-2",
+ "account": "dipstick",
+ "partner": "woodenstaff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 1,
+ "claim": "7fd17472-768c-49bf-b268-2fc441ee5e24",
+ "count": 0,
+ "ok": false,
+ "at": 1796204153890,
+ "detail": "trade claimed"
+}

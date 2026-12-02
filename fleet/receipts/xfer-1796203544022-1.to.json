@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796203544022-1",
+ "account": "sporrandip",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Weapon poison",
+ "requested": 1,
+ "claim": "04f7a086-45db-42d9-8d50-c098fe9bc5d0",
+ "count": 0,
+ "ok": false,
+ "at": 1796204149311,
+ "detail": "trade claimed"
+}
