@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796229489624-1",
  "account": "pocketrocket",
  "partner": "sausagefest",
@@ -12,6 +12,16 @@
  "claim": "52ff70b6-9b24-4036-b5c5-cd4be7e96022",
  "count": 0,
  "ok": false,
- "at": 1796229516324,
- "detail": "trade claimed"
+ "at": 1796229591646,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796229589648
+ },
+ "logout": {
+  "attemptId": "1796229516333-0000021856-0000000001",
+  "at": 1796229591636,
+  "sha256": "191fb0d6a1d0c9c304c55f8a2ab79bb52674b58850f1a2149f50be7e132f6726"
+ },
+ "screen": false
 }
