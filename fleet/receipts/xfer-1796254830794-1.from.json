@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796254830794-1",
  "account": "backdoorman",
  "partner": "nockitoff",
@@ -10,8 +10,22 @@
  "item": "Arrow shaft",
  "requested": 22,
  "claim": "b34ad5aa-8a87-4a37-b1d5-4fa096faa16d",
- "count": 0,
- "ok": false,
- "at": 1796254865615,
- "detail": "trade claimed"
+ "count": 22,
+ "ok": true,
+ "at": 1796254970523,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 22,
+  "after": 0
+ },
+ "bank": {
+  "count": 22,
+  "at": 1796254950183
+ },
+ "logout": {
+  "attemptId": "1796254865738-0000027784-0000000001",
+  "at": 1796254970513,
+  "sha256": "c02354ded68b40ed0c4dfdae2e86ea8271c6c594e49aadd6277a96a40763c681"
+ },
+ "screen": true
 }

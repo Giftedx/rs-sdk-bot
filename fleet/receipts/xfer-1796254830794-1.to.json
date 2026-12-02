@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796254830794-1",
+ "account": "nockitoff",
+ "partner": "backdoorman",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 22,
+ "claim": "72d22802-1c07-4e25-a871-a5f3edb1a8af",
+ "count": 22,
+ "ok": true,
+ "at": 1796254973760,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 22
+ },
+ "bank": {
+  "count": 22,
+  "at": 1796254972977
+ },
+ "logout": {
+  "attemptId": "1796254961609-0000024292-0000000001",
+  "at": 1796254973733,
+  "sha256": "c85e59fe4a4e0b8b953f713a29ba6785fa4ee6fb2df332eaa5b95f93ac879540"
+ },
+ "screen": true
+}
