@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796234273579-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "rearentry",
+  "to": "fatstack",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "start": 1796234273579,
+  "end": 1796235173579,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

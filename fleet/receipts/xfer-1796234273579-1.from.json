@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796234273579-1",
+ "account": "rearentry",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "d98af751-25f7-4a43-a09f-e4b7070e6f90",
+ "count": 0,
+ "ok": false,
+ "at": 1796234319391,
+ "detail": "Error: route to 3183, 3440: precondition no route (search over 15000 ms) to 3183,3440,0",
+ "logout": {
+  "attemptId": "1796234299945-0000023876-0000000001",
+  "at": 1796234319380,
+  "sha256": "879108d0de3fa6b7f0f738cee4c0b4a50ae3774c6763ce1a328ad5fa4fded90c"
+ },
+ "screen": false
+}
