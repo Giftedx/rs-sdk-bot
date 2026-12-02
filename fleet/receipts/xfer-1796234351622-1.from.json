@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796234351622-1",
  "account": "mmtha0205",
  "partner": "mineyourbiz",
@@ -12,6 +12,16 @@
  "claim": "d0ee2ba1-0c1a-4385-a91f-8d14e94fff35",
  "count": 0,
  "ok": false,
- "at": 1796234680035,
- "detail": "trade claimed"
+ "at": 1796234863376,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 12822,
+  "after": 12822
+ },
+ "logout": {
+  "attemptId": "1796234680155-0000025844-0000000001",
+  "at": 1796234863365,
+  "sha256": "8c014e25fc39d8f463990895f163f5004eb95ba804a945c8c92d0db37276c41b"
+ },
+ "screen": true
 }

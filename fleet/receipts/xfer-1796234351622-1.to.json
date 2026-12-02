@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "reconcile",
+ "id": "xfer-1796234351622-1",
+ "account": "mineyourbiz",
+ "partner": "mmtha0205",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "e9e99362-ffed-48af-bb65-2f9b000a01cb",
+ "count": 0,
+ "ok": false,
+ "at": 1796234863408,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796234854946-0000023052-0000000001",
+  "at": 1796234863400,
+  "sha256": "b00ab5953fce42bd6cf457e172304d1125e9db76fc69d702d72e7488ec6a0fc0"
+ },
+ "screen": true
+}

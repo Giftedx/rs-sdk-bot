@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796234819962-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "swordswallow",
+  "to": "ballbag",
+  "item": "Steel pickaxe",
+  "count": 1,
+  "itemId": 1269,
+  "start": 1796234819962,
+  "end": 1796235719962,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
