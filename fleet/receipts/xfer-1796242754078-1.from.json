@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796242754078-1",
+ "account": "fingersmith",
+ "partner": "mineyourbiz",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "f9a44477-b7ce-4035-a8d4-c66d6919b692",
+ "count": 0,
+ "ok": false,
+ "at": 1796242801896,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
+ "logout": {
+  "attemptId": "1796242782854-0000003628-0000000001",
+  "at": 1796242801837,
+  "sha256": "bc7921fa0425dc391ee8195e9ea77a1f176b5f2984d72cb002da5d9e64a2484c"
+ },
+ "screen": false
+}

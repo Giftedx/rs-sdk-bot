@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796242626025-1",
  "account": "fishandchips",
  "partner": "pocketrocket",
@@ -12,6 +12,12 @@
  "claim": "e9e92a20-236a-4272-a2a5-942659062067",
  "count": 0,
  "ok": false,
- "at": 1796242673820,
- "detail": "trade claimed"
+ "at": 1796242760655,
+ "detail": "Error: receiver capacity preparation ended before trade",
+ "logout": {
+  "attemptId": "1796242673828-0000008352-0000000001",
+  "at": 1796242760646,
+  "sha256": "ee754753761e36577ffa1d031e90330f953fe6d6dc5f7d457078aca876dcb309"
+ },
+ "screen": false
 }
