@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796188139218-1",
+ "account": "ballbag",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "d8cd0465-71bb-4fb5-b97b-b6dd46f2a19b",
+ "count": 0,
+ "ok": false,
+ "at": 1796188155624,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796187828389-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "Mightyrod",
+  "item": "Rune arrowtips",
+  "count": 198,
+  "itemId": 44,
+  "start": 1796187828389,
+  "end": 1796188728389,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

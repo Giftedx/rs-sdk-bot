@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796187828389-1",
+ "account": "quickhandjob",
+ "partner": "Mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 198,
+ "claim": "c0d70059-cb8f-47c2-80cc-b090522b2381",
+ "count": 0,
+ "ok": false,
+ "at": 1796188160895,
+ "detail": "trade claimed"
+}
