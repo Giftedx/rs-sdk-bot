@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796199590966-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "billionaire",
+  "to": "mineyourbiz",
+  "item": "Iron ore",
+  "count": 33,
+  "itemId": 440,
+  "start": 1796199590966,
+  "end": 1796200490966,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

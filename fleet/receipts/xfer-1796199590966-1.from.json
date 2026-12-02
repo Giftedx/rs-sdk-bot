@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796199590966-1",
+ "account": "billionaire",
+ "partner": "mineyourbiz",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 33,
+ "claim": "ebe77a07-f2b0-4d88-ad63-e4d185520297",
+ "count": 33,
+ "ok": true,
+ "at": 1796199808032,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 33,
+  "after": 0
+ },
+ "bank": {
+  "count": 33,
+  "at": 1796199799676
+ },
+ "logout": {
+  "attemptId": "1796199789728-0000010444-0000000001",
+  "at": 1796199808022,
+  "sha256": "541207c0a40501f849e4e55e2f52bb65e83bffd43d385be381d19f4d825c2e4b"
+ },
+ "screen": true
+}
