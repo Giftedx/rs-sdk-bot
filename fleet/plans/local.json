@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796246078778,
+ "at": 1796246150774,
  "jobs": [
   {
    "account": "Balls",
@@ -77,27 +77,11 @@
    "role": "army"
   },
   {
-   "account": "pocketpython",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:pocketpython:druid",
-   "role": "army"
-  },
-  {
    "account": "knightstick",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "runeshop",
+    "magic_guild",
     "3000"
    ],
    "env": {
@@ -118,6 +102,22 @@
    "role": "army"
   },
   {
+   "account": "pocketpython",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:pocketpython:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:pocketpython:druid",
+   "role": "army"
+  },
+  {
    "account": "mightyrod",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -126,7 +126,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "435",
+    "BATCH_UNITS": "455",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },

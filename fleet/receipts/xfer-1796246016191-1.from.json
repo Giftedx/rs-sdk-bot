@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796246016191-1",
  "account": "ballspinner",
  "partner": "dropmyload",
@@ -12,6 +12,16 @@
  "claim": "df9c5421-d9dc-452c-8fc6-1d6fed2965a2",
  "count": 0,
  "ok": false,
- "at": 1796246043571,
- "detail": "trade claimed"
+ "at": 1796246146525,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "bank": {
+  "count": 10,
+  "at": 1796246065362
+ },
+ "logout": {
+  "attemptId": "1796246043579-0000021980-0000000001",
+  "at": 1796246146514,
+  "sha256": "73bb050c4156aba15a2e01b8f09b406eb6933f019a9ca34970d9d3417c1c39d2"
+ },
+ "screen": false
 }
