@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796221237133,
+ "at": 1796221851136,
  "jobs": [
   {
    "account": "Balls",
@@ -52,6 +52,31 @@
    "role": "pvp"
   },
   {
+   "account": "wellhung",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "runeshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "79",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "3",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "79"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:560",
+   "role": "helper"
+  },
+  {
    "account": "sporrandip",
    "script": "scripts/chain.ts",
    "args": [
@@ -75,36 +100,21 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "170",
+    "ITEM_ID": "560",
+    "ITEMS": "Death rune",
+    "MAX_ITEMS": "79",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
+    "NO_BUY_TICKS": "3",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "170"
+    "DEMAND_ID": "campaign:haggis:item:560",
+    "BATCH_UNITS": "79"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
+   "goal": "campaign:haggis:item:560",
    "role": "army"
-  },
-  {
-   "account": "bonetopick",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=35 PRODUCT_TARGET=35 MAX_ORE=35 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=35 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=35 STALL_TICKS=280 -- smithing smelt 1500 iron"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "auto"
   },
   {
    "account": "masterbaiter",
@@ -119,38 +129,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:379",
-   "role": "army"
-  },
-  {
-   "account": "ballspinner",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=1 PRODUCT_TARGET=1 BANK_PACK=1 -- wizard",
-    "scripts/aio-skiller.ts CAP=17580 TARGET_COUNT=1758 PRODUCT_TARGET=1758 -- mining essence",
-    "scripts/aio-skiller.ts RUNE_ALTAR=water DEMAND_ID=mission:mission:pk-squad:item:555 BATCH_UNITS=1758 ESSENCE_TARGET=1758 -- runecraft bank-craft"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:555",
-   "role": "army"
-  },
-  {
-   "account": "quickhandjob",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "zanaris"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:quickhandjob:zanaris",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:quickhandjob:zanaris",
    "role": "army"
   },
   {
@@ -170,6 +148,41 @@
    "role": "helper"
   },
   {
+   "account": "bowbeforeme",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "flax"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "seers-flax"
+   ]
+  },
+  {
+   "account": "knightstick",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
    "account": "meatntwoveg",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -184,6 +197,22 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "auto"
+  },
+  {
+   "account": "oreelse",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
   },
   {
    "account": "pocketpython",
@@ -255,23 +284,44 @@
    "role": "army"
   },
   {
-   "account": "moneyshot",
+   "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "mining",
-    "ore"
+    "foraging",
+    "flax"
    ],
    "env": {
-    "DEMAND_ID": "campaign:mineshafted:item:440",
-    "BATCH_UNITS": "27",
-    "MAX_ORE": "27"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:mineshafted:item:440",
+   "goal": "goal:coin_fund:fleet",
    "role": "army",
    "resources": [
-    "varrock-se-mine"
+    "seers-flax"
+   ]
+  },
+  {
+   "account": "moneyshot",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "woodcutting",
+    "yews"
+   ],
+   "env": {
+    "REGION": "draynor",
+    "TREE": "normal",
+    "CAP": "3000",
+    "DEMAND_ID": "campaign:lochnessrod:item:1511",
+    "BATCH_UNITS": "27"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:lochnessrod:item:1511",
+   "role": "army",
+   "resources": [
+    "draynor-normal-trees"
    ]
   },
   {
@@ -307,37 +357,15 @@
    "role": "auto"
   },
   {
-   "account": "bowbeforeme",
+   "account": "deeppockets",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
-    "flax"
+    "feathers"
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army",
-   "resources": [
-    "seers-flax"
-   ]
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "jewellery-trip"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000",
-    "TARGET": "2000",
-    "CAP": "60300",
-    "STALL_TICKS": "280"
    },
    "enabled": true,
    "repeat": false,
@@ -346,38 +374,6 @@
   },
   {
    "account": "fingersmith",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "feathers"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
-  },
-  {
-   "account": "knightstick",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "feathers"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
-  },
-  {
-   "account": "oreelse",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",
@@ -459,7 +455,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "419",
+    "BATCH_UNITS": "425",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -469,6 +465,28 @@
    "role": "army",
    "resources": [
     "catherby-sharks"
+   ]
+  },
+  {
+   "account": "quickhandjob",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid",
+    "chaos_wine",
+    "TARGET=chaos_wine"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:245",
+    "BATCH_UNITS": "13",
+    "BANK_PACK": "1",
+    "TARGET": "chaos_wine"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:245",
+   "role": "army",
+   "resources": [
+    "chaos-temple-wine"
    ]
   }
  ],
@@ -483,10 +501,12 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
+  "ballspinner",
   "bigpackage",
   "billionaire",
   "dipstick",
   "fatstack",
+  "fingerblastr",
   "hocuspokeus",
   "irnbru",
   "knightrider",
@@ -495,8 +515,7 @@
   "mmthv2350",
   "pickpockdick",
   "pocketrocket",
-  "sausagefest",
-  "yewfirst"
+  "sausagefest"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
