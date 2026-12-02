@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796218567859,
+ "at": 1796218584013,
  "jobs": [
   {
    "account": "Balls",
@@ -53,27 +53,18 @@
   },
   {
    "account": "oreelse",
-   "script": "scripts/aio-market.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-market.ts ORDER_KEY=brain-385-12-p1092 ITEM_ID=385 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=1092 -- ge-buy",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
-    "MAX_ITEMS": "780",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "780"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "mission:mission:pk-squad:item:1333",
    "role": "army"
   },
   {
@@ -109,18 +100,18 @@
   },
   {
    "account": "bigpackage",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
+    "sweep",
+    "zanaris"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:pvp_unlock:bigpackage:zanaris",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
+   "goal": "goal:pvp_unlock:bigpackage:zanaris",
    "role": "army"
   },
   {
@@ -140,21 +131,6 @@
    "role": "auto"
   },
   {
-   "account": "wellhung",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-market.ts ORDER_KEY=brain-440-23-o0-p97 ITEM_ID=440 QUANTITY=23 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=97 EXPECTED_OWNED=0 -- ge-buy",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=23 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=23 STALL_TICKS=280 -- smithing smelt 1500 iron"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "helper"
-  },
-  {
    "account": "deeppockets",
    "script": "scripts/chain.ts",
    "args": [
@@ -170,37 +146,7 @@
    "role": "army"
   },
   {
-   "account": "bowbeforeme",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=23 PRODUCT_TARGET=23 MAX_ORE=23 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=23 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=23 STALL_TICKS=280 -- smithing smelt 1500 iron"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "army"
-  },
-  {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=23 PRODUCT_TARGET=23 MAX_ORE=23 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=23 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=23 STALL_TICKS=280 -- smithing smelt 1500 iron"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "auto"
-  },
-  {
-   "account": "yewgotwood",
+   "account": "wellhung",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
@@ -208,51 +154,53 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
-    "MAX_ITEMS": "780",
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "170",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "780"
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "170"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:556",
+   "goal": "campaign:haggis:item:562",
+   "role": "helper"
+  },
+  {
+   "account": "yewgotwood",
+   "script": "scripts/magic-order.ts",
+   "args": [],
+   "env": {
+    "TARGET_LEVEL": "90",
+    "CAP": "3000",
+    "TRAIN_SKILL": "Magic",
+    "DEMAND_ID": "goal:pk_army:yewgotwood",
+    "BATCH_UNITS": "250",
+    "STALL_TICKS": "224"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:yewgotwood",
    "role": "auto"
   },
   {
-   "account": "bonetopick",
-   "script": "scripts/chain.ts",
+   "account": "bowbeforeme",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=23 PRODUCT_TARGET=23 MAX_ORE=23 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=23 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=23 STALL_TICKS=280 -- smithing smelt 1500 iron"
+    "sweep",
+    "druid"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:pvp_unlock:bowbeforeme:druid",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2351",
-   "role": "auto"
-  },
-  {
-   "account": "woodpecker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=23 PRODUCT_TARGET=23 MAX_ORE=23 -- mining ore",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/aio-skiller.ts BAR_TYPE=iron MAX_MAKE=23 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2351 BATCH_UNITS=23 STALL_TICKS=280 -- smithing smelt 1500 iron"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2351",
+   "goal": "goal:pvp_unlock:bowbeforeme:druid",
    "role": "army"
   },
   {
@@ -260,7 +208,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=53 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=46 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -275,7 +223,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=53 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=46 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -286,18 +234,34 @@
    "role": "helper"
   },
   {
-   "account": "dipstick",
+   "account": "nockitoff",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-market.ts ORDER_KEY=brain-385-10-p1092 ITEM_ID=385 QUANTITY=10 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=1092 -- ge-buy",
-    "scripts/aio-fighter.ts DEMAND_ID=campaign:haggis:item:225 BATCH_UNITS=20 BANK_PACK=1 -- giant"
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=80 PRODUCT_TARGET=80 MAX_ORE=80 -- mining ore",
+    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1600 TARGET_COUNT=160 PRODUCT_TARGET=160 MAX_ORE=160 -- mining ore",
+    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=80 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=80 STALL_TICKS=280 -- smithing smelt 2000 steel"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:225",
+   "goal": "campaign:haggis:item:2353",
+   "role": "auto"
+  },
+  {
+   "account": "woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3190 TARGET_COUNT=319 PRODUCT_TARGET=327 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=327 MAX_MAKE=327 CAP=3016 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:385",
    "role": "army"
   },
   {
@@ -305,7 +269,7 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts REGION=draynor TREE=normal CAP=3000 TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=53 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=46 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -314,6 +278,22 @@
    "repeat": false,
    "goal": "campaign:haggis:item:1513",
    "role": "auto"
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-market.ts ITEM_ID=563 \"ITEMS=Law rune\" MAX_ITEMS=13 STOCK_TARGET=13 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=3 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy magic_guild 3000",
+    "scripts/aio-market.ts ITEM_ID=556 \"ITEMS=Air rune\" MAX_ITEMS=13 STOCK_TARGET=13 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy magic_guild 3000",
+    "scripts/aio-fighter.ts DEMAND_ID=campaign:haggis:item:245 BATCH_UNITS=13 BANK_PACK=1 TARGET=chaos_wine -- druid chaos_wine TARGET=chaos_wine"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:245",
+   "role": "army"
   },
   {
    "account": "ballspinner",
@@ -331,7 +311,7 @@
    "role": "army"
   },
   {
-   "account": "rearentry",
+   "account": "bonetopick",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "thieving",
@@ -339,12 +319,12 @@
    ],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "111"
+    "BATCH_UNITS": "94"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
-   "role": "helper",
+   "role": "auto",
    "resources": [
     "ardougne-knights"
    ]
@@ -477,6 +457,27 @@
    "role": "army"
   },
   {
+   "account": "mineyourbiz",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "magic",
+    "items",
+    "enchant:emerald_ring",
+    "-",
+    "1",
+    "1200"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:2552",
+    "BATCH_UNITS": "1",
+    "STALL_TICKS": "224"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:2552",
+   "role": "army"
+  },
+  {
    "account": "fatstack",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -500,21 +501,6 @@
   },
   {
    "account": "hocuspokeus",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=54 TARGET_COUNT=19 CAP=1000 STALL_TICKS=200 -- herblore potions",
-    "scripts/aio-skiller.ts MAX_MAKE=2 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:263 BATCH_UNITS=2 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:kwuarm"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:263",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
@@ -524,14 +510,14 @@
    "env": {
     "ITEM_ID": "560",
     "ITEMS": "Death rune",
-    "MAX_ITEMS": "79",
+    "MAX_ITEMS": "71",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "3",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "79"
+    "BATCH_UNITS": "71"
    },
    "enabled": true,
    "repeat": false,
@@ -539,19 +525,47 @@
    "role": "army"
   },
   {
-   "account": "yewfirst",
-   "script": "scripts/chain.ts",
+   "account": "mmtha0205",
+   "script": "scripts/aio-market.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1436 BATCH_UNITS=2000 -- mining essence"
+    "shop-buy",
+    "magicshop",
+    "3000"
    ],
    "env": {
-    "ROUNDS": "1"
+    "ITEM_ID": "557",
+    "ITEMS": "Earth rune",
+    "MAX_ITEMS": "938",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:557",
+    "BATCH_UNITS": "938"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1436",
+   "goal": "mission:mission:pk-squad:item:557",
    "role": "army"
+  },
+  {
+   "account": "backdoorman",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "runecraft",
+    "bank-craft"
+   ],
+   "env": {
+    "RUNE_ALTAR": "air",
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "212",
+    "ESSENCE_TARGET": "212"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:556",
+   "role": "helper"
   }
  ],
  "army": [
@@ -570,12 +584,12 @@
   "fingersmith",
   "irnbru",
   "knightrider",
-  "mineyourbiz",
   "mmthv2350",
   "moneyshot",
   "pickpockdick",
   "pocketrocket",
-  "quickhandjob"
+  "quickhandjob",
+  "yewfirst"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
