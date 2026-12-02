@@ -36,12 +36,12 @@ async function withRoutePlanPhase<T>(s: Session, work: () => Promise<T>): Promis
 export async function walkTarget(s: Session, to: Tile, ground: boolean, operations?: WalkOperations, walkOpts?: { noJewelry?: boolean }) {
     const ops: WalkOperations = operations ?? {
         planned: async (sess, tile) => {
-            const world = await getWorld();
-            return ferryWalk(sess, tile, (dest, planBudgetMs) => withRoutePlanPhase(sess, () => goTo(sess, world, dest, accountOf(sess), {
+            const world = await withRoutePlanPhase(sess, () => getWorld());
+            return ferryWalk(sess, tile, (dest, planBudgetMs) => goTo(sess, world, dest, accountOf(sess), {
                 legTimeoutTicks: 100,
                 planBudgetMs,
                 ...(walkOpts?.noJewelry ? { noJewelry: true } : {}),
-            })));
+            }));
         },
         ground: async (sess, tile) => walkPath(await sessionWalker(sess), [{ ...tile, tol: 1 }], { maxTicks: 600 }),
     };
@@ -267,11 +267,11 @@ export function awayFrom(p: { worldX: number; worldZ: number; level?: number } |
 export async function approach(s: Session, to: Tile, stop: () => boolean = () => false): Promise<Outcome> {
     const cancel = new AbortController(), off = s.onTick(() => { if (stop()) cancel.abort('stop requested'); });
     try {
-        const world = await getWorld();
+        const world = await withRoutePlanPhase(s, () => getWorld());
         return await ferryWalk(
             s,
             to,
-            (tile, planBudgetMs) => withRoutePlanPhase(s, () => goTo(s, world, tile, accountOf(s), { maxRetriesPerLeg: 2, legTimeoutTicks: 150, signal: cancel.signal, planBudgetMs })),
+            (tile, planBudgetMs) => goTo(s, world, tile, accountOf(s), { maxRetriesPerLeg: 2, legTimeoutTicks: 150, signal: cancel.signal, planBudgetMs }),
             () => stop() || cancel.signal.aborted,
         );
     } finally {

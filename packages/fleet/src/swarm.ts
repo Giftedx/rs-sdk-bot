@@ -11,7 +11,7 @@ import { spawn as spawnChild } from 'node:child_process';
 import { freemem, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, createRateStore, OutcomeClassifier, type AccountActiveJob, type AccountPlan, type PlannedStep } from '../../brain/src/index';
-import { DEFAULT_MARKET_COOLDOWN_MS, shopRestockCooldownMs, shopStockWaitText } from '../../brain/src/outcome-classifier';
+import { DEFAULT_MARKET_COOLDOWN_MS, isClaimHeldResult, shopRestockCooldownMs, shopStockWaitText } from '../../brain/src/outcome-classifier';
 import { fencedInAt, isStrandedPosition } from '../../brain/src/snapshot';
 import { noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } from '../../core/src/noop-runs';
 import { accountClassLevels, defectBlocksAccount } from '../../brain/src/planner';
@@ -1178,7 +1178,7 @@ export const BRAIN_SOFT_IDLE: ReadonlySet<string> = new Set([
 // account is no longer in needs_location_recovery), so its re-plan always ends at such a blocker.
 const BRAIN_BLOCKER_PREFIXES = [
     'unresolvable_supply:', 'missing_coins:', 'missing_quest_unlock:', 'quest_unlock_blocked:', 'combat_survivability:',
-    'missing_skill_unlock:', 'unlock_inputs_unavailable:', 'unreachable_tile:',
+    'missing_skill_unlock:', 'unlock_inputs_unavailable:', 'unreachable_tile:', 'worker preflight blocked:',
 ] as const;
 // A planner blocker: the re-plan found no candidate for the account. The planner names the blocker that stopped the
 // most candidates (planner.ts dominantBlocker), often a goal that the running job does not serve.
@@ -1661,7 +1661,7 @@ export function orphanedSessionEnds(
 // max_bots_limit). The server holds one session for each account, so a logout confirmed after the orphaned attempt
 // started shows that no session is open. ORPHAN_SETTLE_MS leaves the logout time to settle, as a standing retry does.
 // Returns each such end with the attempt whose logout is confirmed.
-export const ORPHAN_SETTLE_MS = 120_000;
+export const ORPHAN_SETTLE_MS = 15_000;
 export function resolvedOrphanEnds(
     ended: ReadonlyMap<string, EndRecord>,
     busy: readonly string[],
@@ -2229,12 +2229,27 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             if (!run.host) {
                 const reason = currentEnd ?? `exit ${code}`;
                 const ends = endsOfRun(run.accounts, reason, diedNames);
+                const clearTransientEnded = (acctName: string, runStarted: number, runRevision: string) => {
+                    releasePauseStreaks.delete(acctName.toLowerCase());
+                    const existingEntry = [...ended.entries()].find(([n]) => n.toLowerCase() === acctName.toLowerCase());
+                    if (existingEntry && existingEntry[1].revision === runRevision && existingEntry[1].at >= runStarted) {
+                        ended.delete(existingEntry[0]);
+                        persistEnded(deathsFile, ended);
+                    }
+                };
                 for (const account of run.accounts) {
                     const own = ends.get(account)!;
                     const diedRun = /^died\b/i.test(own);
                     let keepEnded = true;
+                    const gateHeld = gateHeldRunEnd(own, lastResultLine);
+                    if (gateHeld && !diedRun && !successfulEnd(own) && !/^stopped\b|^release-paused\b/i.test(own)
+                        && lastResultLine !== undefined && isClaimHeldResult(lastResultLine)) {
+                        try {
+                            if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') keepEnded = false;
+                        } catch { /* keep ended on unreadable proof */ }
+                    }
                     const outcomeActId = chainOutcomeActivity(run.chainActivityIds, lastResultLine, run.activityId ?? run.outcomeActivityId);
-                    if (outcomeActId && run.accounts.length === 1 && !gateHeldRunEnd(own, lastResultLine)) {
+                    if (outcomeActId && run.accounts.length === 1 && !gateHeld) {
                         try {
                             const raw = extractWorkerOutcomeInput({
                                 root,
@@ -2255,6 +2270,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 ...(run.marketItemId !== undefined ? { marketItemId: run.marketItemId } : {}),
                                 ...(run.marketVenue ? { marketVenue: run.marketVenue } : {}),
                             });
+                            let syncPhaseComplete = false;
                             enqueueOrRunOutcome(() => {
                                 const outcomeRes = recordWorkerOutcome({
                                     root, catalog: getCatalog(), rateStore, classifier, domain: 'live',
@@ -2264,10 +2280,17 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 });
                                 if (outcomeRes.outcome.kind === 'infra_fault' && !diedRun && !successfulEnd(own)) {
                                     try {
-                                        if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') keepEnded = false;
+                                        if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') {
+                                            keepEnded = false;
+                                            if (syncPhaseComplete) {
+                                                clearTransientEnded(account, run.started, run.revision);
+                                                console.log(`SWARM infra-fault exit ${account} ${own} (deferred logout clean; retry allowed after backoff)`);
+                                            }
+                                        }
                                     } catch { /* keep ended on unreadable proof */ }
                                 }
                             });
+                            syncPhaseComplete = true;
                         } catch { /* outcome persistence errors never stop controller */ }
                     }
                     if (run.accounts.length === 1) {
@@ -2307,7 +2330,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                             ended.delete(existingKey);
                             persistEnded(deathsFile, ended);
                         }
-                        console.log(`SWARM infra-fault exit ${account} ${own} (logout clean; retry allowed after backoff)`);
+                        console.log(`SWARM ${gateHeld ? 'claim-held' : 'infra-fault'} exit ${account} ${own} (logout clean; retry allowed after backoff)`);
                     }
                 }
             } else {
@@ -2939,41 +2962,61 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const repairFilesToDrain = [...repairFileSet];
         let recoveryDispatchedThisTick = 0;
         try {
+            const drainedRepairs: { claimedRepair: string; raw: string; request: any; warmKey?: string }[] = [];
+            const batchPrewarm: { taskPid: number; runId: string; warmKey: string }[] = [];
+            const nowWarm = Date.now();
             for (const reqFile of repairFilesToDrain) {
                 const claimedRepair = `${reqFile}.processing`;
                 if (!existsSync(claimedRepair) && existsSync(reqFile)) renameSync(reqFile, claimedRepair);
                 if (!existsSync(claimedRepair)) continue;
                 const raw = readFileSync(claimedRepair, 'utf8');
-                let request: any, result = { changed: false, reason: 'invalid repair JSON' };
+                let request: any;
                 try { request = JSON.parse(raw); } catch { /* retained in the receipt */ }
-                if (request?.kind === 'session-recovery') {
-                    if (recoveryDispatchedThisTick >= MAX_RECOVERY_DISPATCHES_PER_TICK) continue;
-                    // On Windows, pre-warm process command lines asynchronously before invoking synchronous permit
-                    // issuance/binding so processMatchesRecent hits the in-memory cache instead of spawning PowerShell.
-                    if (process.platform === 'win32' && typeof request.runId === 'string' && request.runId) {
-                        let taskPid = 0;
-                        try {
-                            const taskOwner = JSON.parse(readFileSync(join(liveDir, 'fleet-runs', request.runId, 'owner.json'), 'utf8'));
-                            if (Number.isSafeInteger(taskOwner?.pid) && taskOwner.pid > 0) taskPid = taskOwner.pid;
-                        } catch { /* let permit authority handle missing owner */ }
-                        if (taskPid > 0) {
-                            const warmKey = `${process.pid}:${taskPid}:${request.runId}`;
-                            const warmAt = prewarmedRecoveryPids.get(warmKey) ?? 0;
-                            if (Date.now() - warmAt >= 6_000) {
-                                if (!prewarmingRecoveryPids.has(warmKey)) {
-                                    prewarmingRecoveryPids.add(warmKey);
-                                    void processInfoBatchAsync([process.pid, taskPid])
-                                        .then(() => Promise.all([
-                                            processMatchesRecentAsync(process.pid, nonce),
-                                            processMatchesRecentAsync(taskPid, request.runId),
-                                        ]))
-                                        .then(() => { prewarmedRecoveryPids.set(warmKey, Date.now()); })
-                                        .catch(() => { /* fall back to sync check if batch failed */ prewarmedRecoveryPids.set(warmKey, Date.now()); })
-                                        .finally(() => { prewarmingRecoveryPids.delete(warmKey); });
-                                }
-                                continue;
+                let warmKey: string | undefined;
+                if (process.platform === 'win32' && request?.kind === 'session-recovery' && typeof request.runId === 'string' && request.runId) {
+                    let taskPid = 0;
+                    try {
+                        const taskOwner = JSON.parse(readFileSync(join(liveDir, 'fleet-runs', request.runId, 'owner.json'), 'utf8'));
+                        if (Number.isSafeInteger(taskOwner?.pid) && taskOwner.pid > 0) taskPid = taskOwner.pid;
+                    } catch { /* let permit authority handle missing owner */ }
+                    if (taskPid > 0) {
+                        warmKey = `${process.pid}:${taskPid}:${request.runId}`;
+                        const warmAt = prewarmedRecoveryPids.get(warmKey) ?? 0;
+                        if (nowWarm - warmAt >= 6_000) {
+                            if (!prewarmingRecoveryPids.has(warmKey)) {
+                                prewarmingRecoveryPids.add(warmKey);
+                                batchPrewarm.push({ taskPid, runId: request.runId, warmKey });
                             }
                         }
+                    }
+                }
+                drainedRepairs.push({ claimedRepair, raw, request, ...(warmKey ? { warmKey } : {}) });
+            }
+            if (batchPrewarm.length > 0) {
+                const uniquePids = [process.pid, ...new Set(batchPrewarm.map(b => b.taskPid))];
+                void processInfoBatchAsync(uniquePids)
+                    .then(() => Promise.all([
+                        processMatchesRecentAsync(process.pid, nonce),
+                        ...batchPrewarm.map(b => processMatchesRecentAsync(b.taskPid, b.runId)),
+                    ]))
+                    .then(() => {
+                        const doneAt = Date.now();
+                        for (const b of batchPrewarm) prewarmedRecoveryPids.set(b.warmKey, doneAt);
+                    })
+                    .catch(() => {
+                        const doneAt = Date.now();
+                        for (const b of batchPrewarm) prewarmedRecoveryPids.set(b.warmKey, doneAt);
+                    })
+                    .finally(() => {
+                        for (const b of batchPrewarm) prewarmingRecoveryPids.delete(b.warmKey);
+                    });
+            }
+            for (const { claimedRepair, raw, request, warmKey } of drainedRepairs) {
+                let result = { changed: false, reason: 'invalid repair JSON' };
+                if (request?.kind === 'session-recovery') {
+                    if (recoveryDispatchedThisTick >= MAX_RECOVERY_DISPATCHES_PER_TICK) continue;
+                    if (warmKey && Date.now() - (prewarmedRecoveryPids.get(warmKey) ?? 0) >= 6_000) {
+                        continue;
                     }
                     // Refresh swarm-state.json right before permit issuance/child spawn so a slow brain cycle cannot
                     // age the controller heartbeat past FLEET_HEARTBEAT_MAX_MS before the recovery child reads it.
@@ -3058,11 +3101,11 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const startedAccounts: string[] = [];
         for (const r of runs.values()) for (const a of r.accounts) startedAccounts.push(a);
         const nowForSlot = Date.now();
-        let anySlotLeaseHeld = recoveryLeaseHeld(`${repairFile}.lease`, nowForSlot);
+        let anySlotLeaseHeld = recoveryLeaseHeld(`${repairFile}.lease`, nowForSlot, pidAlive, orphanStartsLookup);
         if (!anySlotLeaseHeld && existsSync(repairSlotsDir)) {
             try {
                 for (const f of readdirSync(repairSlotsDir)) {
-                    if (f.endsWith('.json.lease') && recoveryLeaseHeld(join(repairSlotsDir, f), nowForSlot)) {
+                    if (f.endsWith('.json.lease') && recoveryLeaseHeld(join(repairSlotsDir, f), nowForSlot, pidAlive, orphanStartsLookup)) {
                         anySlotLeaseHeld = true;
                         break;
                     }

@@ -311,10 +311,6 @@ export async function runOpenFastTradeSession(
         if (canAcceptNow) {
             lastOfferAcceptTick = s.tick();
             acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }).catch(() => undefined));
-            if (chosen.length <= 3 && trade.partnerAccepted) {
-                lastConfirmAcceptTick = s.tick();
-                acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }).catch(() => undefined));
-            }
         }
         if (acts.length) await Promise.all(acts);
         await waitTicks(s, 1);

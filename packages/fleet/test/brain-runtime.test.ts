@@ -37,11 +37,11 @@ import { InfraCircuitBreaker } from '../src/infra-circuit-breaker';
 
 describe('activityWorkerEntries', () => {
     // A hold saved without entry files takes the entries of its activity's job for the release check.
-    test('a fight takes the entry files of its job; a quest and an unknown activity take none', () => {
+    test('a fight and a quest take the entry files of their jobs; an unknown activity takes none', () => {
         const repo = join(import.meta.dir, '..', '..', '..');
         const entriesOf = activityWorkerEntries(defaultActivityCatalog(repo), repo);
         expect(entriesOf('combat:cow')).toEqual(['scripts/aio-fighter.ts']);
-        expect(entriesOf('quest:druid')).toBeUndefined();
+        expect(entriesOf('quest:druid')).toEqual(['scripts/aio-quester.ts']);
         expect(entriesOf('combat:no-such-target')).toBeUndefined();
     });
 });

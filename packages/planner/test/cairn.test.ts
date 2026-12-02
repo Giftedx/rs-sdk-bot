@@ -68,3 +68,10 @@ test('only succeeded builds and qualifies count as a delivered capability', () =
     expect([...deliveredCapabilities(path)]).toEqual(['x']);
     expect(deliveredCapabilities(join(dir, 'missing.json')).size).toBe(0);
 });
+
+test('OPT-011: Cairn spiders-2 maps only Defence, Ranged, and Hitpoints rows without conflating melee top-ups', () => {
+    const spiders2 = CAIRN_ROUTE.steps.find(s => s.id === 'spiders-2')!;
+    expect(spiders2.ours).toEqual(['ranged', 'def-top', 'hp-top']);
+    expect(spiders2.ours).not.toContain('str-top');
+    expect(spiders2.ours).not.toContain('att-top');
+});

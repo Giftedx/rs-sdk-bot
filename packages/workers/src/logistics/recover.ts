@@ -644,10 +644,24 @@ export async function recoverSessionToHub(
                 return { ok: false, kind: initial.kind, detail: `route failed: ${routed.reason ?? ''} ${routed.detail ?? ''}`.trim(), from, to: at };
             }
         } else {
-            const res = await walkTargetPersist(s, target, 4, t => walkTarget(s, t, false, undefined, { noJewelry: true }));
+            const res = await walkTargetPersist(s, target, 4, t => walkTarget(s, t, false));
             if (!res.ok) {
                 const world = await getWorld();
-                const fallback = await goTo(s, world, target, { skills: {}, varps: {}, items: [] }, { legTimeoutTicks: 120, noJewelry: true });
+                const acct = accountOf(s);
+                let fallback = await goTo(s, world, target, acct, { legTimeoutTicks: 120 });
+                if (!fallback.ok) {
+                    const tried = new Set([`${target.x},${target.z},${target.level}`]);
+                    for (const altHub of Object.values(HUB_BANKS)) {
+                        const key = `${altHub.x},${altHub.z},${altHub.level}`;
+                        if (tried.has(key) || stop()) continue;
+                        tried.add(key);
+                        const altRes = await goTo(s, world, altHub, acct, { legTimeoutTicks: 120 });
+                        if (altRes.ok) {
+                            fallback = altRes;
+                            break;
+                        }
+                    }
+                }
                 if (!fallback.ok) {
                     const end = cur();
                     const at = end ? `${end.worldX},${end.worldZ},${end.level}` : 'unknown';

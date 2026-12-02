@@ -1,6 +1,20 @@
 // Pure worker-family route compilation from Brain AccountPlans onto the 9 unified worker families.
-import { GENERIC_COMBAT_MODES } from '../../workers/src/combat/types';
-import { WORKER_FAMILIES, type WorkerFamily } from '../../workers/src/contracts';
+import type { Step } from '../../core/src/chain-step';
+import {
+    isWorkerTile,
+    type PreflightResult,
+    type WorkerAccountView,
+    type WorkerFamily,
+    type WorkerWorldView,
+    WORKER_FAMILIES,
+} from '../../workers/src/contracts';
+import { VALID_ARTISAN_SKILLS, type ArtisanSkill } from '../../workers/src/bank-artisan/types';
+import { COMBAT_MODE_SET, GENERIC_COMBAT_MODES } from '../../workers/src/combat/types';
+import { VALID_GATHER_SKILLS, type GatherSkill } from '../../workers/src/gather/types';
+import { findLogisticsRole, resolveLogisticsStep } from '../../workers/src/logistics/types';
+import { PVP_MODES, resolvePvpStep } from '../../workers/src/pvp/route-spec';
+import { resolveWorkerModule } from '../../workers/src/registry';
+import { RUNECRAFT_MODES, type RunecraftMode } from '../../workers/src/runecraft/types';
 import {
     DEFAULT_OPERATING_COIN_FLOAT,
     HUB_BANKER_LOCATIONS,
@@ -619,7 +633,7 @@ export const PLANNED_SHOP_NO_BUY_TICKS = 100;
 const MARKET_WORK_NO_BUY_TICKS = 25;
 // A shelf that restocks one unit in more ticks than the planned wait gives no unit in a wait: the Ardougne gem stall
 // restocks a ruby each 60000 ticks, and Fatstack waited 100 ticks at its empty shelf. Such a shop is polled this long.
-export const SLOW_RESTOCK_NO_BUY_TICKS = 5;
+export const SLOW_RESTOCK_NO_BUY_TICKS = 3;
 
 export function shopNoBuyTicks(itemId: number, shopId: string | undefined, plannedOrder: boolean): number {
     const wait = plannedOrder ? PLANNED_SHOP_NO_BUY_TICKS : MARKET_WORK_NO_BUY_TICKS;
@@ -1111,4 +1125,189 @@ export function resolveAccountWorkerPlan(
         steps,
         warnings: steps.flatMap((s) => s.warnings),
     };
+}
+
+let validGatherSkillSetCache: ReadonlySet<string> | undefined;
+let validArtisanSkillSetCache: ReadonlySet<string> | undefined;
+let runecraftModeSetCache: ReadonlySet<string> | undefined;
+let pvpModeSetCache: ReadonlySet<string> | undefined;
+
+const getValidGatherSkillSet = (): ReadonlySet<string> => (validGatherSkillSetCache ??= new Set(VALID_GATHER_SKILLS));
+const getValidArtisanSkillSet = (): ReadonlySet<string> => (validArtisanSkillSetCache ??= new Set(VALID_ARTISAN_SKILLS));
+const getRunecraftModeSet = (): ReadonlySet<string> => (runecraftModeSetCache ??= new Set(RUNECRAFT_MODES));
+const getPvpModeSet = (): ReadonlySet<string> => (pvpModeSetCache ??= new Set(PVP_MODES.map((m) => m.mode)));
+
+function standaloneScriptFromRoute(route: WorkerRouteStep): string | undefined {
+    const candidate = typeof route.config.standaloneScript === 'string'
+        ? route.config.standaloneScript
+        : undefined;
+    return candidate && /^scripts\/[\w./-]+\.ts$/.test(candidate) ? candidate : undefined;
+}
+
+function compiledArgsAndEnv(route: WorkerRouteStep, step?: Pick<Step, 'args' | 'env'>): { args: readonly string[]; env: Record<string, string> } {
+    if (step) {
+        return { args: step.args, env: { ...step.env } };
+    }
+    const baseEnv = { ...route.env };
+    if (route.family === 'logistics') {
+        const role = String(route.config.role ?? route.args[0] ?? 'walk-to');
+        if (findLogisticsRole(role)) {
+            const rest = route.args[0]?.toLowerCase() === role ? route.args.slice(1) : route.args;
+            if (role !== 'loadout-import' || rest.length === 2) {
+                const resolved = resolveLogisticsStep(role, rest);
+                return { args: [...resolved.args], env: { ...resolved.env, ...baseEnv } };
+            }
+        }
+    } else if (route.family === 'pvp') {
+        const mode = String(route.config.mode ?? route.args[0] ?? 'pilot').toLowerCase();
+        if (getPvpModeSet().has(mode)) {
+            const rest = route.args[0]?.toLowerCase() === mode ? route.args.slice(1) : route.args;
+            const resolved = resolvePvpStep(mode, rest);
+            return { args: [...resolved.args], env: { ...resolved.env, ...baseEnv } };
+        }
+    }
+    return { args: route.args, env: baseEnv };
+}
+
+export function resolveWorkerModuleConfig(
+    route: WorkerRouteStep,
+    step?: Pick<Step, 'args' | 'env'>,
+): unknown | null {
+    if (route.executionMode !== 'worker') return null;
+    if (standaloneScriptFromRoute(route)) return null;
+    const { args: stepArgs, env } = compiledArgsAndEnv(route, step);
+    switch (route.family) {
+        case 'gather': {
+            const skill = String(route.config.skill ?? route.args[0] ?? '').toLowerCase();
+            const method = String(route.config.method ?? route.args[1] ?? '').toLowerCase();
+            if (!getValidGatherSkillSet().has(skill) || !method) return null;
+            return { skill: skill as GatherSkill, method, args: stepArgs.slice(2), env };
+        }
+        case 'bank-artisan': {
+            const skill = String(route.config.skill ?? route.args[0] ?? '').toLowerCase();
+            const method = String(route.config.method ?? route.args[1] ?? '').toLowerCase();
+            if (!getValidArtisanSkillSet().has(skill) || !method) return null;
+            return { skill: skill as ArtisanSkill, method, args: stepArgs.slice(2), env };
+        }
+        case 'agility': {
+            const course = typeof route.config.course === 'string' ? route.config.course : undefined;
+            const method = typeof route.config.method === 'string' ? route.config.method : undefined;
+            const targetLevel = Number.isFinite(Number(env.TARGET_LEVEL)) ? Number(env.TARGET_LEVEL) : undefined;
+            return {
+                ...(course ? { course } : {}),
+                ...(method ? { method } : {}),
+                ...(targetLevel !== undefined ? { targetLevel } : {}),
+                args: stepArgs.slice(2),
+                env,
+            };
+        }
+        case 'runecraft': {
+            const rawMode = String(route.config.method ?? route.args[1] ?? 'bank-craft');
+            if (!getRunecraftModeSet().has(rawMode)) return null;
+            const targetLevel = Number.isFinite(Number(env.TARGET_LEVEL)) ? Number(env.TARGET_LEVEL) : undefined;
+            return {
+                mode: rawMode as RunecraftMode,
+                ...(env.RUNE_ALTAR ? { altar: env.RUNE_ALTAR } : {}),
+                ...(targetLevel !== undefined ? { targetLevel } : {}),
+                args: stepArgs.slice(2),
+                env,
+            };
+        }
+        case 'combat': {
+            const mode = (typeof route.config.boss === 'string'
+                ? route.config.boss.toLowerCase()
+                : typeof route.config.skill === 'string' && route.config.skill.toLowerCase() === 'magic'
+                    ? String(route.config.mode ?? 'magic-splash')
+                    : String(route.config.target ?? route.config.mode ?? route.args[0] ?? 'cow')).toLowerCase();
+            if (!COMBAT_MODE_SET.has(mode)) return null;
+            let args = stepArgs;
+            const first = args[0]?.toLowerCase();
+            const second = args[1]?.toLowerCase();
+            const magicMethod = typeof route.config.method === 'string' ? route.config.method.toLowerCase() : '';
+            if (first === 'magic' && (second === mode || (second !== undefined && `magic-${second}` === mode) || (magicMethod !== '' && second === magicMethod))) {
+                args = args.slice(2);
+            } else if (first === 'druid' && second === mode) {
+                args = args.slice(2);
+            } else if (first === mode) {
+                args = args.slice(1);
+            }
+            return { mode, account: route.account, args, env };
+        }
+        case 'logistics': {
+            const role = String(route.config.role ?? route.args[0] ?? '');
+            const spec = findLogisticsRole(role);
+            if (!spec) return null;
+            const args = stepArgs[0] && findLogisticsRole(stepArgs[0])?.role === spec.role
+                ? stepArgs.slice(1)
+                : stepArgs;
+            const itemId = typeof route.config.itemId === 'number' && Number.isSafeInteger(route.config.itemId) && route.config.itemId >= 0
+                ? route.config.itemId
+                : undefined;
+            const rawCount = route.config.count ?? route.config.quantity;
+            const count = typeof rawCount === 'number' && Number.isSafeInteger(rawCount) && rawCount >= 0
+                ? rawCount
+                : undefined;
+            const setupFile = typeof route.config.setupFile === 'string' && route.config.setupFile
+                ? route.config.setupFile
+                : undefined;
+            const capTicks = typeof route.config.capTicks === 'number' && Number.isSafeInteger(route.config.capTicks) && route.config.capTicks > 0
+                ? route.config.capTicks
+                : undefined;
+            return {
+                operation: spec.operation,
+                role: spec.role,
+                account: route.account,
+                args,
+                env,
+                ...(isWorkerTile(route.config.tile) ? { target: route.config.tile } : {}),
+                ...(itemId !== undefined ? { itemId } : {}),
+                ...(count !== undefined ? { count } : {}),
+                ...(setupFile ? { setupFile } : {}),
+                ...(capTicks !== undefined ? { capTicks } : {}),
+            };
+        }
+        case 'pvp': {
+            const mode = String(route.config.mode ?? route.args[0] ?? '').toLowerCase();
+            if (!getPvpModeSet().has(mode)) return null;
+            const first = stepArgs[0]?.toLowerCase();
+            const args = first === mode || (mode === 'escort-ore' && first === '__escort-ore')
+                ? stepArgs.slice(1)
+                : stepArgs;
+            const target = typeof route.config.target === 'string' && route.config.target.trim()
+                ? route.config.target.trim()
+                : undefined;
+            return {
+                mode,
+                ...(target ? { target } : {}),
+                args,
+                env,
+            };
+        }
+        default:
+            return null;
+    }
+}
+
+export function preflightWorkerModuleStep(
+    acct: WorkerAccountView,
+    route: WorkerRouteStep,
+    step: Pick<Step, 'args' | 'env'> | undefined,
+    world: WorkerWorldView,
+): PreflightResult {
+    const cfg = resolveWorkerModuleConfig(route, step);
+    if (!cfg) return { ok: true, blockers: [] };
+    try {
+        const mod = resolveWorkerModule(route.family);
+        return mod.preflight(acct, cfg, world);
+    } catch {
+        return { ok: true, blockers: [] };
+    }
+}
+
+export function preflightWorkerRouteStep(
+    acct: WorkerAccountView,
+    route: WorkerRouteStep,
+    world: WorkerWorldView,
+): PreflightResult {
+    return preflightWorkerModuleStep(acct, route, undefined, world);
 }

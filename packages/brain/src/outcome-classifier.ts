@@ -250,6 +250,8 @@ const MISSING_PAIRS_RE = /\b(?:missing|withdraw short) (\d+:\d+(?:,\d+:\d+)*)\b/
 const MISSING_SUPPLY_RE = /missing.?supply|insufficient.*(?:coins|gp|supply|supplies|food|runes|logs|ore|bars|arrows|tools|item)|out of supplies|no .* in bank|\b(?:missing|withdraw short) \d+:\d+\b/i;
 const FAILURE_MARKER_RE = /\b(?:fail|failed|error|exception|crash|abort|defect|timeout|timed out)\b/i;
 const SUCCESS_MARKER_RE = /\b(?:target.?met|completed?|done)\b/i;
+const RESULT_OK_LINE_RE = /^\s*(?:\[[^\]]+\]\s+)?RESULT ok\b/im;
+const RESULT_FAIL_LINE_RE = /^\s*(?:\[[^\]]+\]\s+)?RESULT fail\b/im;
 
 // A saved defect has no end reason of its supervisor, so only a text that a stop request alone writes counts there.
 // "production session stopped", "herblore stopped" and the smelt send guard also name an ended session or a changed
@@ -463,14 +465,17 @@ export function classifyRawWorkerExit(input: RawWorkerExitInput): RunOutcome {
 
     const headText = [input.status, input.reason, input.error].filter(Boolean).join(' ');
     const hasFailureMarker = FAILURE_MARKER_RE.test(headText);
+    const resultText = [input.status, input.summary, input.detail, input.stdout].filter(Boolean).join('\n');
+    const hasResultOkLine = RESULT_OK_LINE_RE.test(resultText) && !RESULT_FAIL_LINE_RE.test(resultText);
     const hasSuccessStatus =
+        hasResultOkLine ||
         input.exitCode === 0 ||
         input.status === 'done' ||
         input.status === 'ok' ||
         input.status === 'target_met' ||
         SUCCESS_MARKER_RE.test(headText);
 
-    if (hasSuccessStatus && !hasFailureMarker && (input.exitCode === undefined || input.exitCode === 0)) {
+    if (hasResultOkLine || (hasSuccessStatus && !hasFailureMarker && (input.exitCode === undefined || input.exitCode === 0))) {
         const out: TargetMetOutcome = {
             kind: 'target_met',
             ...base,
@@ -787,9 +792,6 @@ export class OutcomeClassifier {
             if (!d.quarantined || d.outcomeKind === 'death' || !d.workerRelease) continue;
             const repeat = d.faultSignature.startsWith('repeat ');
             if (!repeat && d.outcomeKind !== 'worker_defect') continue;
-            // A quest worker defect never lifts on a release change, with saved or derived entries: every quest runs
-            // on one sweep worker, so a fix of one quest changes the release of all held quests.
-            if (!repeat && d.activityId.startsWith('quest:')) continue;
             if (d.expiresAt !== undefined && now >= d.expiresAt) continue;
             let entries: readonly string[] | undefined = d.workerEntries;
             if (!entries?.length) {

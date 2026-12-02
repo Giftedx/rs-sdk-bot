@@ -264,6 +264,15 @@ export function scheduleQpSpecialist(boards: Board[], activities: Activity[], op
     return schedule(boards, qpSpecialistActivities(activities), { ...opts, sacrificed }, legCacheFor(opts.travel));
 }
 
+/** Schedules one dedicated specialist board standalone, disabling multi-account Overall combat levers. */
+export function scheduleSpecialist(boards: Board[], activities: Activity[], target: BoardId, opts: ScheduleOptions): ScheduleResult {
+    if (target === 'questpoints') return scheduleQpSpecialist(boards, activities, opts);
+    const sacrificed = new Set<BoardId>(boards.filter(b => b.id !== target).map(b => b.id));
+    const disable = new Set(opts.disable ?? []);
+    disable.add('pvp-relog-combat');
+    return schedule(boards, activities, { ...opts, sacrificed, disable }, legCacheFor(opts.travel));
+}
+
 const TELEPORT_BANKS = [
     'bank:edgeville-bank:0',
     'bank:draynor-bank:0',

@@ -362,7 +362,7 @@ function pairedZeroTransferClaims(
     const pairs: FleetTradeClaim[][] = [];
     for (const orderId of candidateOrderIds) {
         const order = read(`orders/${orderId}.json`);
-        if (!validOrder(order) || order.id !== orderId || now < order.end) continue;
+        if (!validOrder(order) || order.id !== orderId) continue;
         const pair = byOrder.get(orderId)!;
         if (pair.length !== 2 || pair[0]!.phase !== 'held' || pair[0]!.side !== side || pair[1]!.phase !== 'held' || pair[1]!.side !== side) continue;
         const from = pair[0]!.role === 'from' ? pair[0]! : pair[1]!.role === 'from' ? pair[1]! : null;
@@ -373,6 +373,8 @@ function pairedZeroTransferClaims(
             const receipt = read(`receipts/${orderId}.${claim.role}.json`);
             if (
                 !receipt || receipt.state !== 'reconcile' || receipt.ok !== false || receipt.screen !== true
+                || receipt.count !== 0
+                || (Array.isArray(receipt.lines) && receipt.lines.some((line: { count?: number }) => line.count !== 0))
                 || claim.account.toLowerCase() !== order[claim.role].toLowerCase() || claim.server.toLowerCase() !== order.server.toLowerCase()
                 || receipt.claim !== claim.nonce || receipt.side !== claim.side || receipt.logout?.at < claim.at
                 || !terminalTradeReceipt(order, claim.role, { ...receipt, state: 'failed' }, now)

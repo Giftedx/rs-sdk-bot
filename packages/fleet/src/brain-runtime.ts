@@ -908,7 +908,7 @@ export function activityWorkerEntries(catalog: ActivityCatalog, root: string): (
         if (memo.has(activityId)) return memo.get(activityId);
         let entries: string[] | undefined;
         const act = catalog.get(activityId);
-        if (act && act.family !== 'quest') {
+        if (act) {
             try {
                 const inv = dispatchPlannedStep('release-probe', {
                     stepKind: 'work',

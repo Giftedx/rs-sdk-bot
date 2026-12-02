@@ -19,6 +19,7 @@ import { assertLiveWorkerRelease } from '../../core/src/worker-release';
 import type { Tile } from '../../core/src/world';
 import { ferryFallbackFare } from '../../brain/src/ferry-fare';
 import { isNoRouteFact, noRouteTo, routeDangerFor, type NoRouteFact } from '../../brain/src/no-route';
+import { fencedInAt, isStrandedPosition, walledInAt } from '../../brain/src/snapshot';
 import { meetingTiles } from '../../workers/src/logistics/courier-banks';
 
 // A refused login is not tried again for this long; the agent passes run each minute while an order is due.
@@ -33,7 +34,8 @@ export function meetTile(order: Pick<Order, 'meet'>, role: TradeRole): Tile | nu
 }
 
 type ItemRow = { id?: number; baseId?: number; name?: string; count?: number };
-type StatusRow = { pos?: Tile | null; inventory?: readonly ItemRow[]; bank?: readonly ItemRow[] | null; bankAt?: number; started?: number };
+type StatusQuestRow = { name?: string; state?: string };
+type StatusRow = { pos?: Tile | null; inventory?: readonly ItemRow[]; bank?: readonly ItemRow[] | null; bankAt?: number; started?: number; result?: string | null; quests?: readonly StatusQuestRow[] | null };
 
 // The units of an order line in rows of a pack or bank. A note counts as its base item (the status row's baseId).
 const lineCount = (rows: readonly ItemRow[] | null | undefined, line: { item: string; itemId?: number }) =>
@@ -113,7 +115,35 @@ export function tradePreflight(o: PreflightInput): (account: string, order: Orde
         if (!tile) return undefined;
         const pos = isTile(row?.pos) ? row!.pos! : null;
         const bank = Number.isFinite(row?.bankAt) && Array.isArray(row?.bank) ? coinsIn(row!.bank) : undefined;
-        return routeRefusal(pos, tile, noRoutes(account), { pack: coinsIn(row?.inventory), ...(bank === undefined ? {} : { bank }) }, o.now);
+        const routeWhy = routeRefusal(pos, tile, noRoutes(account), { pack: coinsIn(row?.inventory), ...(bank === undefined ? {} : { bank }) }, o.now);
+        if (routeWhy) return routeWhy;
+        if (pos) {
+            const away = pos.level !== tile.level || Math.max(Math.abs(pos.x - tile.x), Math.abs(pos.z - tile.z)) > 2;
+            if (away) {
+                const quests: Record<string, 'not_started' | 'started' | 'complete'> = {};
+                if (Array.isArray(row?.quests)) {
+                    for (const q of row!.quests!) {
+                        if (typeof q?.name === 'string' && (q.state === 'complete' || q.state === 'started')) {
+                            quests[q.name] = q.state;
+                        }
+                    }
+                }
+                const walled = walledInAt(pos, quests);
+                const fenced = fencedInAt(pos);
+                if (isStrandedPosition(pos) || walled || fenced) {
+                    const reason = walled
+                        ? `walled region ${walled.name} (${walled.openedByQuest})`
+                        : fenced
+                            ? `fenced region ${fenced.name}`
+                            : `stranded at ${tileText(pos)}`;
+                    return `stranded before trade at ${tileText(pos)} (${reason})`;
+                }
+                if (typeof row?.result === 'string' && /\bno route to\b/i.test(row.result)) {
+                    return `last status reported no route from ${tileText(pos)}: ${row.result.slice(0, 120)}`;
+                }
+            }
+        }
+        return undefined;
     };
 }
 

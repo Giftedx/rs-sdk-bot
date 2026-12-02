@@ -34,6 +34,7 @@ export {
 
 const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot/i;
 const SHOP_STACKABLE_RE = /arrow|rune|feather|thread|fishing bait/i;
+const EMPTY_SHELF_EXIT_TICKS = 3;
 
 export function planShopPurchases(
     targets: ShopPurchaseTarget[],
@@ -784,6 +785,17 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
 
     console.log(`START shop-buyer ${s.name} profile=${profileKey} coins=${coins()}`);
     let loggedEmpty = false;
+    const allStackableTargets = conf.items.every(t => SHOP_STACKABLE_RE.test(t.re.source.replace(/[\^$\\]/g, '')));
+    const initialNonCoins = s.sdk.getInventory().filter(i => !/^coins$/i.test(i.name));
+    const desiredInitialFloat = guarded ? Math.min(FLOAT, COIN_RESERVE + MAX_SPEND) : 1000;
+    const preFundedStackable = allStackableTargets
+        && !conf.realm
+        && initialNonCoins.length === 0
+        && coins() >= desiredInitialFloat
+        && coins() >= (conf.fare ?? 0)
+        && coins() > COIN_RESERVE
+        && (!STOP_AT_TARGET || Number.isFinite(MAX_ITEMS))
+        && (28 - s.sdk.getInventory().length) >= Math.max(1, conf.items.length);
     const start = pos();
     if (conf.fare && coins() < conf.fare && start && approachLegs(conf.via, { x: start.worldX, z: start.worldZ }, conf.bankSpot).length) {
         const b = await s.bot.openBank();
@@ -795,22 +807,23 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         if (coins() < conf.fare) console.log(`WARN far trip fares: ${conf.fare} coins needed, ${coins()} in pack${b.success ? '' : `; openBank: ${b.message}`}`);
     }
     await enterRealm();
-    if (BANK_PACK) {
+    if (BANK_PACK && initialNonCoins.length > 0 && initialNonCoins.some(i => !conf.items.some(t => t.re.test(i.name)))) {
         await walk(conf.bankSpot.x, conf.bankSpot.z, 2);
         if ((await s.bot.openBank()).success) {
             await depositPack(s, i => /^coins$/i.test(i.name));
             await s.bot.closeInterface();
         }
     }
-    await bank();
+    if (!preFundedStackable) await bank();
 
     let approachFails = 0;
+    let effectiveNoBuyLimit = NO_BUY_TICKS;
     while (!over() && !ended) {
         if (STOP_AT_TARGET && shopTargetsMet(conf.items, s.sdk.getInventory(), stock, stockTarget)) {
             stopReason = 'stock-target';
             break;
         }
-        if (NO_BUY_TICKS > 0 && noBuySince !== undefined && stockWaitStatus(s.tick(), noBuySince, NO_BUY_TICKS).done) {
+        if (effectiveNoBuyLimit > 0 && noBuySince !== undefined && stockWaitStatus(s.tick(), noBuySince, effectiveNoBuyLimit).done) {
             noBuyTicks = s.tick() - noBuySince;
             stopReason = 'stock-wait';
             break;
@@ -1039,7 +1052,13 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                 stopReason = 'stock-target';
                 break;
             }
-            const waiting = stockWaitStatus(s.tick(), noBuySince, NO_BUY_TICKS, blindWaits ? 1 : STOCK_POLL_TICKS);
+            const openShop = s.sdk.getState()?.shop;
+            const watchable = planTargets.length > 0
+                && (openShop?.shopItems ?? []).some(i => conf.items.some(t => t.re.test(i.name)));
+            effectiveNoBuyLimit = !blindWaits && openShop?.isOpen && !watchable && NO_BUY_TICKS > 0
+                ? Math.min(NO_BUY_TICKS, EMPTY_SHELF_EXIT_TICKS)
+                : NO_BUY_TICKS;
+            const waiting = stockWaitStatus(s.tick(), noBuySince, effectiveNoBuyLimit, blindWaits ? 1 : STOCK_POLL_TICKS);
             if (NO_BUY_TICKS > 0) noBuySince = waiting.since;
             if (waiting.done) {
                 noBuyTicks = s.tick() - waiting.since;
@@ -1047,11 +1066,8 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                 break;
             }
             // A targeted item listed on the shelf (even at 0) restocks there: keep the shop open and wake on the restock
-            // tick. With no targeted item listed, a long wait closes the shop modal and waits blind.
-            const openShop = s.sdk.getState()?.shop;
-            const watchable = planTargets.length > 0
-                && (openShop?.shopItems ?? []).some(i => conf.items.some(t => t.re.test(i.name)));
-            if (!blindWaits && !watchable && waiting.waitTicks > 5 && openShop?.isOpen) {
+            // tick. With no targeted item listed, close the shop modal and exit after <= EMPTY_SHELF_EXIT_TICKS ticks.
+            if (!blindWaits && !watchable && openShop?.isOpen) {
                 if (typeof s.bot.closeShop === 'function') await s.bot.closeShop();
                 else if (typeof s.bot.closeInterface === 'function') await s.bot.closeInterface();
                 else await s.direct?.({ type: 'closeShop', reason: 'shop restock wait' });
@@ -1080,6 +1096,7 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
             }
         } else {
             noBuySince = undefined;
+            effectiveNoBuyLimit = NO_BUY_TICKS;
             if (blindWaits || s.tick() === roundStartTick) await waitTicks(s, 1);
         }
     }
@@ -1087,10 +1104,13 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     closing = true;
     if (!halted()) await blindSettle();
     if (!halted()) await leaveRealm();
-    if (!halted()) await bank(false);
+    const hasHeldTargets = s.sdk.getInventory().some(i => conf.items.some(t => t.re.test(i.name)));
+    const skipPostBank = (boughtTotal === 0 && !hasHeldTargets)
+        || (!BANK_PACK && allStackableTargets && boughtTotal > 0);
+    if (!halted() && !skipPostBank) await bank(false);
     if (!halted() && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && pickDisembarkPlank(s as unknown as BoatSession)) {
         await leaveDeck(s as unknown as Walker, halted);
-        if (!halted() && pos()?.level === 0) await bank(false);
+        if (!halted() && !skipPostBank && pos()?.level === 0) await bank(false);
     }
     const strandedOnDeck = !ended && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && !!pickDisembarkPlank(s as unknown as BoatSession);
     const targetMet = shopTargetsMet(conf.items, s.sdk.getInventory(), stock, stockTarget);

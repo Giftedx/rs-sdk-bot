@@ -519,9 +519,13 @@ test('paired zero-transfer reconciliation keeps uncertain movement, identity and
         expect(f.released, fault).toEqual([]);
     }
     const f = pairedZeroTrade();
-    expect(f.release(f.trade.end - 1)).toBe(0);
-    expect(f.release(f.now, true)).toBe(0);
+    expect(f.release(f.trade.end - 1, true)).toBe(0);
     expect(f.released).toEqual([]);
+    expect(f.release(f.trade.end - 1)).toBe(2);
+    expect(f.released).toEqual(f.claims.map(c => c.nonce));
+    const fAlive = pairedZeroTrade();
+    expect(fAlive.release(fAlive.now, true)).toBe(0);
+    expect(fAlive.released).toEqual([]);
 });
 
 test('paired zero-transfer reconciliation uses one atomic callback and retries a failed batch without a partial release', () => {

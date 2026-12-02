@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
 import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
+import { scheduleSpecialist } from '../src/haggis/schedule';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
 import { join } from 'node:path';
@@ -724,4 +725,19 @@ test('craft schedules after trade-start at Castle Wars, realistic travel exceeds
     expect(real.travel).toBeGreaterThan(floor.travel);
     expect(place(travel, 'glider-karamja').island?.id).toBe('karamja');
     expect(leg(travel, 'deserted-keep-lever', 'mage-arena-lever').method).toBe('path');
+});
+
+test('OPT-011: scheduleSpecialist isolates solo specialist routes from Overall pvp-relog-combat', () => {
+    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const acts = haggisActivities();
+    const travel = haggisTravel();
+    const soloRanged = scheduleSpecialist(boards, acts, 'ranged', { mode: 'realistic', tricks: new Set(TRICKS), travel });
+    expect(soloRanged.blocked).toEqual([]);
+    expect(finish(soloRanged, 'ranged').status).toBe('WIN');
+    expect(finish(soloRanged, 'ranged').finish!).toBeLessThanOrEqual(4379);
+    expect(soloRanged.order.some(p => p.label.includes('Deserted Keep'))).toBe(false);
+
+    const soloQp = scheduleSpecialist(boards, acts, 'questpoints', { mode: 'realistic', tricks: new Set(TRICKS), travel });
+    expect(finish(soloQp, 'questpoints').status).toBe('WIN');
+    expect(soloQp.qp).toBe(145);
 });
