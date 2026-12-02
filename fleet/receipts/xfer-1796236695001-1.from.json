@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796236695001-1",
+ "account": "swordswallow",
+ "partner": "fatstack",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 7,
+ "claim": "cd18bd5c-2a0e-4e01-846f-1b8a365b0e85",
+ "count": 0,
+ "ok": false,
+ "at": 1796236724421,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 7,
+   "count": 0
+  }
+ ]
+}
