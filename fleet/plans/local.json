@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796250551219,
+ "at": 1796250594757,
  "jobs": [
   {
    "account": "Balls",
@@ -56,8 +56,8 @@
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-quester.ts -- sweep runemysteries",
-    "scripts/aio-skiller.ts CAP=18000 TARGET_COUNT=1800 PRODUCT_TARGET=1800 -- mining essence",
-    "scripts/aio-skiller.ts RUNE_ALTAR=air DEMAND_ID=campaign:haggis:item:556 BATCH_UNITS=1800 ESSENCE_TARGET=1800 -- runecraft bank-craft"
+    "scripts/aio-skiller.ts CAP=17890 TARGET_COUNT=1789 PRODUCT_TARGET=1789 -- mining essence",
+    "scripts/aio-skiller.ts RUNE_ALTAR=air DEMAND_ID=campaign:haggis:item:556 BATCH_UNITS=1789 ESSENCE_TARGET=1789 -- runecraft bank-craft"
    ],
    "env": {
     "ROUNDS": "1"
@@ -190,6 +190,22 @@
   },
   {
    "account": "backdoorman",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "wool"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
+  },
+  {
+   "account": "ballbag",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "foraging",

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796250116549-1",
  "account": "knightstick",
  "partner": "swordswallow",
@@ -12,6 +12,12 @@
  "claim": "f7ea661c-5844-446a-98f2-ee569948febd",
  "count": 0,
  "ok": false,
- "at": 1796250490311,
- "detail": "trade claimed"
+ "at": 1796250587979,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796250490320-0000002104-0000000001",
+  "at": 1796250587965,
+  "sha256": "0be82510408bba2d950380997176b967a39f37ca1a5cbceb39d9eec91e979dfa"
+ },
+ "screen": false
 }
