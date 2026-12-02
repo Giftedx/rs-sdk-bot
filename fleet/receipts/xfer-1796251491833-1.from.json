@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796251491833-1",
+ "account": "nockitoff",
+ "partner": "hocuspokeus",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 375,
+ "claim": "cb13ca94-fd15-4908-9679-d6f417e14980",
+ "count": 0,
+ "ok": false,
+ "at": 1796251535359,
+ "detail": "trade claimed"
+}

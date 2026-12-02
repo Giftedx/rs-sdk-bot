@@ -1,0 +1,59 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796251491833-2",
+ "account": "woodenstaff",
+ "partner": "moneyshot",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ring of dueling(8)",
+ "requested": 1,
+ "claim": "cdc1e3b5-8718-467f-adc9-536d62dba6ce",
+ "count": 1,
+ "ok": true,
+ "at": 1796251575491,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Logs",
+   "requested": 5,
+   "count": 5,
+   "inventory": {
+    "before": 5,
+    "after": 0
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796251552710
+   }
+  },
+  {
+   "item": "Feather",
+   "requested": 1500,
+   "count": 1500,
+   "inventory": {
+    "before": 1500,
+    "after": 0
+   },
+   "bank": {
+    "count": 1500,
+    "at": 1796251553932
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796251551520
+ },
+ "logout": {
+  "attemptId": "1796251546057-0000002140-0000000001",
+  "at": 1796251575470,
+  "sha256": "29a1da9756c9a45c40d4833efd4acba1f584d0ec69c8deb04888340203ec1769"
+ },
+ "screen": true
+}

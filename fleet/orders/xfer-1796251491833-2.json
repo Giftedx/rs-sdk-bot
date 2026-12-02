@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796251491833-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "woodenstaff",
+  "to": "moneyshot",
+  "item": "Ring of dueling(8)",
+  "count": 1,
+  "itemId": 2552,
+  "extra": [
+    {
+      "item": "Logs",
+      "count": 5,
+      "itemId": 1511
+    },
+    {
+      "item": "Feather",
+      "count": 1500,
+      "itemId": 314
+    }
+  ],
+  "start": 1796251491833,
+  "end": 1796252391833,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796251431785-1",
+ "account": "pocketpython",
+ "partner": "sausagefest",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Pestle and mortar",
+ "requested": 1,
+ "claim": "c50e2dbe-1bbc-499d-9c95-3e8139f33ee2",
+ "count": 0,
+ "ok": false,
+ "at": 1796251524409,
+ "detail": "trade claimed"
+}
