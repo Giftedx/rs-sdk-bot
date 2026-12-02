@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796216455869,
+ "at": 1796216627992,
  "jobs": [
   {
    "account": "Balls",
@@ -121,7 +121,7 @@
    "account": "wellhung",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=21 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=5 PRODUCT_TARGET=28 -- fishing cage cage",
     "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
@@ -133,7 +133,22 @@
    "role": "helper"
   },
   {
-   "account": "masterbaiter",
+   "account": "shaftmaker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=28 PRODUCT_TARGET=28 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "auto"
+  },
+  {
+   "account": "bigpackage",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=14 PRODUCT_TARGET=28 -- fishing cage cage",
@@ -145,37 +160,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:379",
-   "role": "army"
-  },
-  {
-   "account": "bigpackage",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=8 PRODUCT_TARGET=28 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=28 MAX_MAKE=28 CAP=1500 STALL_TICKS=255 -- cooking food"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:mmtha0205:druid",
    "role": "army"
   },
   {
@@ -195,30 +179,11 @@
    "role": "army"
   },
   {
-   "account": "mineyourbiz",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "giant"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:1623",
-    "BATCH_UNITS": "34",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1623",
-   "role": "army",
-   "resources": [
-    "hill-giants"
-   ]
-  },
-  {
    "account": "woodpecker",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3970 TARGET_COUNT=397 PRODUCT_TARGET=399 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
-    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=399 MAX_MAKE=399 CAP=3592 STALL_TICKS=255 -- cooking food"
+    "scripts/aio-skiller.ts RAW_ONLY=1 CAP=3950 TARGET_COUNT=395 PRODUCT_TARGET=400 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark",
+    "scripts/aio-skiller.ts FOOD_TYPE=shark DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=400 MAX_MAKE=400 CAP=3600 STALL_TICKS=255 -- cooking food"
    ],
    "env": {
     "ROUNDS": "1"
@@ -233,16 +198,81 @@
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
-    "barcrawl"
+    "zanaris"
    ],
    "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "DEMAND_ID": "goal:pvp_unlock:quickhandjob:zanaris",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
+   "goal": "goal:pvp_unlock:quickhandjob:zanaris",
    "role": "army"
+  },
+  {
+   "account": "mineyourbiz",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "giant"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:225",
+    "BATCH_UNITS": "30",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:225",
+   "role": "army",
+   "resources": [
+    "hill-giants"
+   ]
+  },
+  {
+   "account": "moneyshot",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "generalshop3",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1755",
+    "ITEMS": "Chisel",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:1755",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1755",
+   "role": "army"
+  },
+  {
+   "account": "mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "fishing",
+    "cage",
+    "cage"
+   ],
+   "env": {
+    "CAP": "3000",
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army",
+   "resources": [
+    "catherby-lobsters"
+   ]
   },
   {
    "account": "nockitoff",
@@ -274,15 +304,14 @@
    "role": "helper"
   },
   {
-   "account": "dropmyload",
-   "script": "scripts/aio-skiller.ts",
+   "account": "rearentry",
+   "script": "scripts/chain.ts",
    "args": [
-    "thieving",
-    "pickpocket"
+    "scripts/aio-skiller.ts METHOD=fly MODE=COOK_AND_DROP TARGET=100 BATCH=24 CAP=3000 RETURN_TICKS=100 RESERVE=0 TRAIN_SKILL=Fishing TARGET_LEVEL=35 -- fishing village",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -290,15 +319,14 @@
    "role": "helper"
   },
   {
-   "account": "rearentry",
-   "script": "scripts/aio-skiller.ts",
+   "account": "dropmyload",
+   "script": "scripts/chain.ts",
    "args": [
-    "thieving",
-    "pickpocket"
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
    ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -351,28 +379,9 @@
    "role": "auto"
   },
   {
-   "account": "deeppockets",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "thieving",
-    "pickpocket"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "army"
-  },
-  {
-   "account": "knightstick",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "thieving",
-    "pickpocket"
-   ],
+   "account": "mmtha0205",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
@@ -396,12 +405,9 @@
    "role": "army"
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "thieving",
-    "pickpocket"
-   ],
+   "account": "yewgotwood",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
    "env": {
     "DEMAND_ID": "goal:coin_fund:fleet",
     "BATCH_UNITS": "2000"
@@ -412,12 +418,29 @@
    "role": "auto"
   },
   {
-   "account": "yewgotwood",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
+   "account": "deeppockets",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
    "env": {
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
+   "account": "spitroaster",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=35 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:coin_fund:fleet BATCH_UNITS=2000 -- fishing harpoon harpoon"
+   ],
+   "env": {
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
@@ -458,21 +481,6 @@
    },
    "enabled": true,
    "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "moneyshot",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts MODE=headless SHAFT_RESERVE=100 FEATHER_RESERVE=100 TRAIN_SKILL=Fletching TARGET_LEVEL=75 TARGET_COUNT=229 CAP=2748 MAX_MAKE=240 STALL_TICKS=150 -- fletching arrows",
-    "scripts/aio-skiller.ts MODE=native-arrows TIP_TYPE=rune MAX_MAKE=165 HEADLESS_RESERVE=200 TIP_RESERVE=5 DEMAND_ID=campaign:haggis:item:892 BATCH_UNITS=157 STALL_TICKS=150 -- fletching arrows"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:892",
    "role": "army"
   }
  ],

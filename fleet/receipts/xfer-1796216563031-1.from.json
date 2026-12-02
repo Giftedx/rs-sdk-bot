@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796216563031-1",
+ "account": "tacklebox",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water rune",
+ "requested": 6,
+ "claim": "49858956-f09f-4aca-a46e-0c647da1adba",
+ "count": 0,
+ "ok": false,
+ "at": 1796216585348,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 4,
+   "count": 0
+  }
+ ]
+}
