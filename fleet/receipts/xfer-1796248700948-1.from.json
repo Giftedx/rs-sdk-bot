@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796248700948-1",
+ "account": "pocketpython",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "6a575cb2-79c9-40e1-aa63-b09a22452a9e",
+ "count": 0,
+ "ok": false,
+ "at": 1796248738415,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796248736033
+ },
+ "logout": {
+  "attemptId": "1796248729544-0000022640-0000000001",
+  "at": 1796248738403,
+  "sha256": "0f44f57b1c48d1a8d88c617ad3603fbeb5850e28f08215e6104e269d75071464"
+ },
+ "screen": false
+}

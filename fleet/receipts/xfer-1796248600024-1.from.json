@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796248600024-1",
  "account": "woodenstaff",
  "partner": "moneyshot",
@@ -10,25 +10,63 @@
  "item": "Logs",
  "requested": 5,
  "claim": "0e586035-b6a3-469b-a6f1-b40ce57fd6d7",
- "count": 0,
- "ok": false,
- "at": 1796248627706,
- "detail": "trade claimed",
+ "count": 5,
+ "ok": true,
+ "at": 1796248704394,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Copper ore",
    "requested": 2,
-   "count": 0
+   "count": 2,
+   "inventory": {
+    "before": 2,
+    "after": 0
+   },
+   "bank": {
+    "count": 2,
+    "at": 1796248633659
+   }
   },
   {
    "item": "Feather",
    "requested": 1500,
-   "count": 0
+   "count": 1500,
+   "inventory": {
+    "before": 1500,
+    "after": 0
+   },
+   "bank": {
+    "count": 1500,
+    "at": 1796248634862
+   }
   },
   {
    "item": "Knife",
    "requested": 1,
-   "count": 0
+   "count": 1,
+   "inventory": {
+    "before": 1,
+    "after": 0
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796248635256
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 5,
+  "after": 0
+ },
+ "bank": {
+  "count": 5,
+  "at": 1796248632861
+ },
+ "logout": {
+  "attemptId": "1796248627716-0000009800-0000000001",
+  "at": 1796248704384,
+  "sha256": "3b597cc79642b2ad7f75510fa4ee0d96f219877ee877b6ad43b3c2a4351e5075"
+ },
+ "screen": true
 }
