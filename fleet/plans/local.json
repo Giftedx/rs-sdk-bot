@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796247216810,
+ "at": 1796247280178,
  "jobs": [
   {
    "account": "Balls",
@@ -101,7 +101,7 @@
    ],
    "env": {
     "DEMAND_ID": "mission:mission:pk-squad:item:385",
-    "BATCH_UNITS": "444",
+    "BATCH_UNITS": "445",
     "MAX_COOKED": "100",
     "SHARK_COUNT": "100"
    },
@@ -127,22 +127,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:quest_board:barcrawl",
-   "role": "army"
-  },
-  {
-   "account": "yewfirst",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts METHOD=karambwanji BANKED=1 CAP=3000 TRAIN_SKILL=Fishing TARGET_LEVEL=76 -- fishing staged",
-    "scripts/aio-skiller.ts TRAIN_SKILL=Cooking TARGET_LEVEL=80 STALL_TICKS=280 -- cooking stock",
-    "scripts/aio-skiller.ts DEMAND_ID=mission:mission:pk-squad:item:385 BATCH_UNITS=444 MAX_COOKED=100 SHARK_COUNT=100 -- fishing shark"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:385",
    "role": "army"
   },
   {
@@ -226,6 +210,19 @@
    ]
   },
   {
+   "account": "yewfirst",
+   "script": "scripts/generated/thieving60.ts",
+   "args": [],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "army"
+  },
+  {
    "account": "ballbag",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -248,7 +245,7 @@
    ]
   },
   {
-   "account": "quickhandjob",
+   "account": "deeppockets",
    "script": "scripts/generated/thieving60.ts",
    "args": [],
    "env": {
@@ -428,6 +425,7 @@
   "mmthv2350",
   "pickpockdick",
   "pocketrocket",
+  "quickhandjob",
   "sausagefest",
   "woodpecker"
  ],
