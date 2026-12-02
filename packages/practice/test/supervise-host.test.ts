@@ -656,3 +656,24 @@ test('runNonPoolHost attaches a stall watchdog that kills stalled host processes
     expect(res.stalled).toBe(true);
     expect(res.exitCode).toBe(1);
 });
+
+test('the host keeper keeps a chain step LEDGER line under the same key as a plain one', () => {
+    expect(keptHostLine('[A]   | LEDGER ticks=900 xp=10')).toBe('LA');
+    expect(keptHostLine('[A] LEDGER ticks=900')).toBe('LA');
+    const keep = lineKeeper(keptHostLine);
+    keep.push('[A] LEDGER ticks=10\n[A]   | LEDGER ticks=900 xp=5\n[A]   | noise\n');
+    expect(keep.text().split('\n').filter(l => l.includes('LEDGER'))).toEqual(['[A]   | LEDGER ticks=900 xp=5']);
+});
+
+test('a chain step LEDGER line in host output resets the failure budget of its account', async () => {
+    let calls = 0;
+    const r = await superviseHost(['a'], {
+        run: async () => {
+            calls++;
+            return { stdout: calls < 3 ? '[a]   | LEDGER ticks=1200 xp=9000 inventory=3\n[a] RESULT fail session ended: disconnected' : '[a] RESULT ok', exitCode: calls < 3 ? 1 : 0 };
+        },
+        stopped: () => false, pause: async () => {}, maxRestarts: 1,
+    });
+    expect(calls).toBe(3);
+    expect(r.ends).toEqual({ a: 'done' });
+});

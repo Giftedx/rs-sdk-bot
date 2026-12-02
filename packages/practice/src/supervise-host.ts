@@ -10,7 +10,7 @@
 
 import {
     CLAIM_AUTHORITY_PAUSE_MS, drainPause, failedRunEnd, isUncaughtErrorLine,
-    gainedInRun, isClaimAuthorityFault, failureShape, HELD_CLAIM_TRIES, isHeldClaimRefusal,
+    gainedInRun, isClaimAuthorityFault, failureShape, HELD_CLAIM_TRIES, isHeldClaimRefusal, isLedgerLine,
     keepOutput, lineKeeper, madeProgress, newestStatusWrite, participantsDrainStopped, participantsHaveStopFile,
     repeatableFailure, STALL_MS, supervise, supervisorStdoutMatch, type SuperviseReason,
 } from './supervise';
@@ -42,13 +42,20 @@ export function classify(result: string | undefined, stopFile: boolean, run: { d
 // of each account (the key is the kind and the account). Everything else is dropped as it arrives.
 const HOST_FLOOR_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?HP_FLOOR escape /;
 const HOST_DEATH_RE = /^\[([^\]]+)\] (?:\s*\|\s*)?DEATH at=/;
+// `[name] <line>` with a LEDGER line, plain or with a chain step's `  | ` prefix (supervise.ts isLedgerLine).
+function hostLedger(line: string): [account: string, ledger: string] | null {
+    const x = line.match(/^\[([^\]]+)\] (.*)$/);
+    return x && isLedgerLine(x[2]!) ? [x[1]!, x[2]!] : null;
+}
 export function keptHostLine(line: string): string | null {
     const floor = line.match(HOST_FLOOR_RE);
     if (floor) return `H${floor[1]}`;
     const death = line.match(HOST_DEATH_RE);
     if (death) return `D${death[1]}`;
-    const x = line.match(/^\[([^\]]+)\] (RESULT |LEDGER ticks=\d)/);
-    return x ? `${x[2]![0]}${x[1]}` : null;
+    const ledger = hostLedger(line);
+    if (ledger) return `L${ledger[0]}`;
+    const x = line.match(/^\[([^\]]+)\] RESULT /);
+    return x ? `R${x[1]}` : null;
 }
 
 // The accounts whose session HP floor started an escape in this host output. Such an account ends as blocked whatever
@@ -102,8 +109,8 @@ export async function superviseHost(accounts: string[], d: SuperviseHostDeps): P
         // A peer's work cannot reset this account's streak. Only its own last ledger counts, as in supervise.ts.
         const ledgers = new Map<string, string>();
         for (const line of r.stdout.split(/\r?\n/)) {
-            const match = line.match(/^\[([^\]]+)\] (LEDGER ticks=\d+.*)$/);
-            if (match) ledgers.set(match[1]!, match[2]!);
+            const ledger = hostLedger(line);
+            if (ledger) ledgers.set(ledger[0], ledger[1]);
         }
         let retry = 0, slowAuthority = false;
         for (const a of active) {
