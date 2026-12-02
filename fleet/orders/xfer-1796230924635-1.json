@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796230924635-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "yewgotwood",
+  "to": "shaftmaker",
+  "item": "Rune arrowtips",
+  "count": 74,
+  "itemId": 44,
+  "start": 1796230924635,
+  "end": 1796231824635,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

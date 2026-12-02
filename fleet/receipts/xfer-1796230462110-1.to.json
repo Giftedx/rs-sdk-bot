@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796230462110-1",
+ "account": "shaftmaker",
+ "partner": "yewgotwood",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Feather",
+ "requested": 555,
+ "claim": "8252c128-6b9e-4347-b272-d361b4616c90",
+ "count": 555,
+ "ok": true,
+ "at": 1796230906332,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 555
+ },
+ "bank": {
+  "count": 555,
+  "at": 1796230905634
+ },
+ "logout": {
+  "attemptId": "1796230897917-0000005224-0000000001",
+  "at": 1796230906322,
+  "sha256": "8b10ab0c9ec7fd114075f798416982f4ac41890fa59d194d94a02b19e4b2e95b"
+ },
+ "screen": true
+}

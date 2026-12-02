@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796230924635-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "quickhandjob",
+  "to": "masterbaiter",
+  "item": "Law rune",
+  "count": 37,
+  "itemId": 563,
+  "start": 1796230924635,
+  "end": 1796231824635,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

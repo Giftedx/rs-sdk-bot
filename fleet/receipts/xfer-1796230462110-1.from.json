@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796230462110-1",
  "account": "yewgotwood",
  "partner": "shaftmaker",
@@ -10,8 +10,22 @@
  "item": "Feather",
  "requested": 555,
  "claim": "45fe6b03-d6dd-40eb-a7c6-78f9648dd6c4",
- "count": 0,
- "ok": false,
- "at": 1796230856047,
- "detail": "trade claimed"
+ "count": 555,
+ "ok": true,
+ "at": 1796230904729,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 555,
+  "after": 0
+ },
+ "bank": {
+  "count": 555,
+  "at": 1796230876388
+ },
+ "logout": {
+  "attemptId": "1796230856056-0000027316-0000000001",
+  "at": 1796230904719,
+  "sha256": "7a2d3d284e1120a57115e2d44ca24b7781575893bc08ab9f3b821ad79eb93a01"
+ },
+ "screen": true
 }
