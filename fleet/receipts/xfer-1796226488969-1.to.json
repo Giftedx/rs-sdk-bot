@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796226488969-1",
+ "account": "mineyourbiz",
+ "partner": "fingerblastr",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "fc7c5033-1a52-403a-b0f7-72dae9be5a19",
+ "count": 0,
+ "ok": false,
+ "at": 1796226656092,
+ "detail": "trade claimed"
+}

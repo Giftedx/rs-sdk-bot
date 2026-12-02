@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796226597024-1",
+ "account": "sausagefest",
+ "partner": "hocuspokeus",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 6,
+ "claim": "61bcc738-fd73-4348-a9af-7627284a8008",
+ "count": 0,
+ "ok": false,
+ "at": 1796226651930,
+ "detail": "trade claimed"
+}
