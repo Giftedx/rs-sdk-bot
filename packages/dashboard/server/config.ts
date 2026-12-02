@@ -37,8 +37,8 @@ export const HOST = process.env.DASH_HOST ?? '127.0.0.1';
 export const DEMO = 'https://rs-sdk-demo.fly.dev';
 export const BANKER = 'Moneyshot';
 export const MAIN = 'Haggis';
-export const SECRET_RE = new RegExp(`\\b${MAIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
 export const SECRET_MARK = '⟦MAIN⟧';
+export const SECRET_RE = new RegExp(`(?:${MAIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${SECRET_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
 // A script started by hand (outside the swarm) reports its file name as the goal, and the swarm still lists the
 // account's old job. This map names what the script does, so the roster shows the run, not the stale job.
 export const SCRIPT_ROLE: Record<string, { role: string; skill?: string; goal: string }> = {

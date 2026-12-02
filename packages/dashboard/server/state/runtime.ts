@@ -1,4 +1,5 @@
-import { MAP, SECRET_MARK, SECRET_RE } from '../config';
+import { MAIN, MAP, SECRET_MARK, SECRET_RE } from '../config';
+import { publicView } from '../../publish-relay';
 import { buildState } from './build';
 import { clients, refreshPrs, sampleCpu, scanProcs, setBuildMs } from './host';
 import { runGate } from './plans';
@@ -62,7 +63,77 @@ function serializeState() {
     return JSON.stringify(buildState());
 }
 // ---------- SSE broadcast ----------
-function getLatest() { return { ...latest, tags: sseTags }; }
+const ssePublic = new WeakSet<ReadableStreamDefaultController>();
+let publicCache: { sourceJson: string; json: string; tag: string } | null = null;
+
+function publicTagFor(publicJson: string): string {
+    const normalized = publicJson
+        .replace(/"now":\d+/, '"now":0')
+        .replace(/"hosted":\{"at":\d+,"kind":"public"\}/, '"hosted":{"at":0,"kind":"public"}');
+    return `W/"${Bun.hash(normalized).toString(36)}"`;
+}
+
+function toPublicState(sourceJson: string): { json: string; tag: string } {
+    if (publicCache && publicCache.sourceJson === sourceJson) {
+        return { json: publicCache.json, tag: publicCache.tag };
+    }
+    const pub = publicView(JSON.parse(sourceJson), MAIN);
+    const json = JSON.stringify(pub);
+    const tag = publicTagFor(json);
+    publicCache = { sourceJson, json, tag };
+    return { json, tag };
+}
+
+function broadcastSseTick(body: string, tag: string) {
+    let fullMsg: string | null = null;
+    let pingMsg: string | null = null;
+    let pub: { json: string; tag: string } | null | undefined;
+    let pubFullMsg: string | null = null;
+    let pubPingMsg: string | null = null;
+    for (const c of clients) {
+        // A client that holds the socket open and does not read would queue each state without limit.
+        if ((c.desiredSize ?? 1) < -64) { clients.delete(c); try { c.close(); } catch { /* closed */ } continue; }
+        if (ssePublic.has(c)) {
+            if (pub === undefined) {
+                try { pub = toPublicState(body); } catch { pub = null; }
+            }
+            if (!pub) continue;
+            const unchanged = Boolean(pub.tag && sseTags.get(c) === pub.tag);
+            try {
+                if (unchanged) {
+                    pubPingMsg ??= `data: ${JSON.stringify({ unchanged: true, now: Date.now(), tag: pub.tag })}\n\n`;
+                    c.enqueue(pubPingMsg);
+                } else {
+                    pubFullMsg ??= `data: ${pub.json}\n\n`;
+                    c.enqueue(pubFullMsg);
+                    if (pub.tag) sseTags.set(c, pub.tag);
+                }
+            } catch { clients.delete(c); }
+            continue;
+        }
+        const unchanged = Boolean(tag && sseTags.get(c) === tag);
+        try {
+            if (unchanged) {
+                pingMsg ??= `data: ${JSON.stringify({ unchanged: true, now: Date.now(), tag })}\n\n`;
+                c.enqueue(pingMsg);
+            } else {
+                fullMsg ??= `data: ${body}\n\n`;
+                c.enqueue(fullMsg);
+                if (tag) sseTags.set(c, tag);
+            }
+        } catch { clients.delete(c); }
+    }
+}
+
+function getLatest() {
+    return {
+        ...latest,
+        tags: sseTags,
+        publicClients: ssePublic,
+        publicState: (json?: string) => toPublicState(json ?? current()),
+        broadcast: broadcastSseTick,
+    };
+}
 function startStateBackground() {
     setInterval(sampleCpu, 4000);
     setInterval(() => {
@@ -70,6 +141,7 @@ function startStateBackground() {
         // Release stale multi-MB serialized state when no browser client is connected.
         if (!clients.size && latest.json && Date.now() - latest.at >= FIRST_STATE_MAX_AGE_MS) {
             latest = { at: 0, json: '', tag: '' };
+            publicCache = null;
             Bun.gc(true);
         }
     }, 30_000);
@@ -80,18 +152,7 @@ function startStateBackground() {
     setInterval(() => {
         if (!clients.size) return;
         const body = current();
-        const tag = latest.tag;
-        const fullMsg = `data: ${body}\n\n`;
-        const pingMsg = `data: ${JSON.stringify({ unchanged: true, now: Date.now(), tag })}\n\n`;
-        for (const c of clients) {
-            // A client that holds the socket open and does not read would queue each state without limit.
-            if ((c.desiredSize ?? 1) < -64) { clients.delete(c); try { c.close(); } catch { /* closed */ } continue; }
-            const unchanged = tag && sseTags.get(c) === tag;
-            try {
-                c.enqueue(unchanged ? pingMsg : fullMsg);
-                if (!unchanged && tag) sseTags.set(c, tag);
-            } catch { clients.delete(c); }
-        }
+        broadcastSseTick(body, latest.tag);
     }, 2000);
     // The first build reads every status file and every bot.env, which takes seconds. Do it at the start, so the
     // first page load does not wait for it.

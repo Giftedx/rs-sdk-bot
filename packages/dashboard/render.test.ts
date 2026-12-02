@@ -82,6 +82,32 @@ for(const chain of [null,{cook:null,courier:null,farmers:[]},
     });
 }
 
+test('food chain escapes non-numeric cook.level and courier subtext exactly once',()=>{
+    const el={style:{display:''},html:''};
+    const run=new Function('S','$','put','icon','nf','E','ago',source+';chainHud();');
+    run(
+        {
+            now:200,
+            chain:{
+                cook:{name:'Cook',fresh:true,level:'<img src=x onerror=alert(1)>',cooked:5,at:100},
+                courier:{name:'Courier',fresh:true,place:'<b>Draynor & Port</b>',fish:7,at:100},
+                farmers:[],
+            },
+        },
+        ()=>el,
+        (target:any,value:string)=>{target.html=value;},
+        ()=>'',
+        String,
+        escape,
+        String,
+    );
+    expect(el.html).not.toContain('<img');
+    expect(el.html).toContain('Cooking &lt;img src=x onerror=alert(1)&gt;');
+    expect(el.html).not.toContain('<b>Draynor');
+    expect(el.html).toContain('&lt;b&gt;Draynor &amp; Port&lt;/b&gt;');
+    expect(el.html).not.toContain('&amp;lt;b&gt;');
+});
+
 const escape=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 test('next action selects explicit instructions instead of presenting old proof as future work',()=>{
  expect(nextAction({planJob:{note:'Two batches passed. Next: qualify iron production. Keep stocks.'}})).toBe('qualify iron production');

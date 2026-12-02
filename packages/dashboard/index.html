@@ -440,10 +440,10 @@ if(typeof setInterval==='function')setInterval(()=>{if(typeof document==='undefi
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRoofs();});
 
 function chainHud(){const el=$('#chain'),c=S.chain;if(!c){el.style.display='none';return}el.style.display='';
-  const node=(n,fresh,cap,main,sub,tt)=>n?`<div class="cn${fresh?'':' cnoff'}" data-pick="${E(n)}" title="${E(tt)}"><span class="cap">${cap}</span><b>${main}</b><span class="dm ell">${E(n)}${sub?' · '+sub:''}</span></div>`:'';
+  const node=(n,fresh,cap,main,sub,tt)=>n?`<div class="cn${fresh?'':' cnoff'}" data-pick="${E(n)}" title="${E(tt)}"><span class="cap">${cap}</span><b>${main}</b><span class="dm ell">${E(n)}${sub?' · '+E(sub):''}</span></div>`:'';
   const k=c.cook,r=c.courier,fs=c.farmers||[];
   put(el,`<span class="t">food chain</span>`+(k?node(k.name,k.fresh,'fish + cook',`${icon('Salmon',18)}${nf(k.cooked??0)}`,`Cooking ${k.level??'?'}${k.fresh?'':' · '+ago(S.now-k.at)}`,'cooked trout and salmon in the Draynor bank'):'')
-   +'<span class="ar">▸</span>'+(r?node(r.name,r.fresh,'courier',`${icon('Salmon',18)}${nf(r.fish??0)}`,E(r.fresh?(r.place||'on the road'):'parked · '+ago(S.now-r.at)),'fish notes carried; boats Ardougne ⇄ Port Sarim, walk to Draynor'):'')
+   +'<span class="ar">▸</span>'+(r?node(r.name,r.fresh,'courier',`${icon('Salmon',18)}${nf(r.fish??0)}`,r.fresh?(r.place||'on the road'):'parked · '+ago(S.now-r.at),'fish notes carried; boats Ardougne ⇄ Port Sarim, walk to Draynor'):'')
    +'<span class="ar">▸</span>'+(fs.length?fs.map(f=>node(f.name,f.fresh,'gold farm',`${icon('Salmon',18)}${nf(f.food+f.bankFood)}`,'food','food in pack and bank; no stall, no shop')).join(''):'<div class="cn cnoff"><span class="cap">gold farm</span><b>–</b><span class="dm">no farmer running</span></div>'))}
 $('#chain').addEventListener('click',e=>{const n=e.target.closest('[data-pick]');if(n)pick(n.dataset.pick)});
 
