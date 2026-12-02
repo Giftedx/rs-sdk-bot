@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796211888189-1",
+ "account": "mmsmk1232",
+ "partner": "shaftmaker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 78,
+ "claim": "1a859041-f263-49e9-8dae-1e7fc58a39cd",
+ "count": 0,
+ "ok": false,
+ "at": 1796211917647,
+ "detail": "trade claimed"
+}
