@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796200321797-1",
  "account": "masterbaiter",
  "partner": "hocuspokeus",
@@ -12,6 +12,12 @@
  "claim": "487141ad-8189-4b27-8cea-f31b86d15d4d",
  "count": 0,
  "ok": false,
- "at": 1796200447019,
- "detail": "trade claimed"
+ "at": 1796200482824,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796200447029-0000022180-0000000001",
+  "at": 1796200482814,
+  "sha256": "a3fdc779c919375bca7e7082c5270b87fbc1df2c4d8658972d6d6892aef59d4c"
+ },
+ "screen": false
 }

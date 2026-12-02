@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796200506863-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "shaftsinker",
+  "to": "deeppockets",
+  "item": "Herb",
+  "count": 6,
+  "itemId": 205,
+  "start": 1796200506863,
+  "end": 1796201406863,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

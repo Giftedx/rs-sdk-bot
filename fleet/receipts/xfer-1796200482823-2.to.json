@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796200482823-2",
+ "account": "kiltlifter",
+ "partner": "hocuspokeus",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 2,
+ "claim": "33c0eab2-3215-4f8e-aaea-c2f601510c46",
+ "count": 0,
+ "ok": false,
+ "at": 1796200514759,
+ "detail": "trade claimed"
+}
