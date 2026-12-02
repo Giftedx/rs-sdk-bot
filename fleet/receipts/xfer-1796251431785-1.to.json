@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796251431785-1",
+ "account": "sausagefest",
+ "partner": "pocketpython",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Pestle and mortar",
+ "requested": 1,
+ "claim": "8dcc85d8-7bf8-46c0-a885-f5d6a93df19d",
+ "count": 1,
+ "ok": true,
+ "at": 1796251635023,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796251633525
+ },
+ "logout": {
+  "attemptId": "1796251622229-0000028788-0000000001",
+  "at": 1796251634694,
+  "sha256": "44d051fe8b091223f656c88747149d08e47da4f0dfa7c1f4f42cef4b51138efa"
+ },
+ "screen": true
+}

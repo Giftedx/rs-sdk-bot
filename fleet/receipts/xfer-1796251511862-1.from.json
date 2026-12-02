@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796251511862-1",
+ "account": "mineyourbiz",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "2ab5cf47-7714-4b89-8946-8e79244eb465",
+ "count": 0,
+ "ok": false,
+ "at": 1796251638437,
+ "detail": "trade claimed"
+}

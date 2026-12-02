@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796251431785-1",
  "account": "pocketpython",
  "partner": "sausagefest",
@@ -10,8 +10,22 @@
  "item": "Pestle and mortar",
  "requested": 1,
  "claim": "c50e2dbe-1bbc-499d-9c95-3e8139f33ee2",
- "count": 0,
- "ok": false,
- "at": 1796251524409,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796251630679,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796251610738
+ },
+ "logout": {
+  "attemptId": "1796251524421-0000028700-0000000001",
+  "at": 1796251630660,
+  "sha256": "d91031f3fac270f774b135651624872d41c015c126442aa046b69f5a12ba0142"
+ },
+ "screen": true
 }
