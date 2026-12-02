@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796186355183-1",
+ "account": "moneyshot",
+ "partner": "unsheathed",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 49,
+ "claim": "42ead51b-d9e6-4070-9136-72d4e114d4fa",
+ "count": 0,
+ "ok": false,
+ "at": 1796186801907,
+ "detail": "trade claimed"
+}

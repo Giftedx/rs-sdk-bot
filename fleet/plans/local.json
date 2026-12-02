@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796186715340,
+ "at": 1796186806717,
  "jobs": [
   {
    "account": "Balls",
@@ -52,27 +52,51 @@
    "role": "pvp"
   },
   {
-   "account": "sporranbulge",
+   "account": "mmsmk1232",
    "script": "scripts/aio-skiller.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "crafting",
+    "inventory",
+    "decant:prayer_restore"
    ],
    "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "MAX_MAKE": "2",
+    "CAP": "1000",
+    "MEMBERS": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:2434",
+    "BATCH_UNITS": "2",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper",
-   "resources": [
-    "seers-magic-trees"
-   ]
+   "goal": "mission:mission:pk-squad:item:2434",
+   "role": "army"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "44",
+    "ITEMS": "Rune arrowtips",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:44",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:44",
+   "role": "army"
   },
   {
    "account": "oreelse",
@@ -90,6 +114,29 @@
    "role": "army"
   },
   {
+   "account": "sporranbulge",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "woodcutting",
+    "yews"
+   ],
+   "env": {
+    "TREE": "magic",
+    "REGION": "seers",
+    "WOOD_GROVE": "native-processing",
+    "CAP": "3000",
+    "DEMAND_ID": "campaign:haggis:item:1513",
+    "BATCH_UNITS": "40"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1513",
+   "role": "helper",
+   "resources": [
+    "seers-magic-trees"
+   ]
+  },
+  {
    "account": "bowbeforeme",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -102,7 +149,7 @@
     "WOOD_GROVE": "native-processing",
     "CAP": "3000",
     "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "27"
+    "BATCH_UNITS": "40"
    },
    "enabled": true,
    "repeat": false,
@@ -113,84 +160,76 @@
    ]
   },
   {
-   "account": "dipstick",
-   "script": "scripts/aio-quester.ts",
+   "account": "dropmyload",
+   "script": "scripts/chain.ts",
    "args": [
-    "sweep",
-    "druid"
+    "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=40 -- woodcutting yews"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:dipstick:druid",
-    "BATCH_UNITS": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:dipstick:druid",
-   "role": "army"
+   "goal": "campaign:haggis:item:1513",
+   "role": "helper"
   },
   {
-   "account": "fingersmith",
-   "script": "scripts/aio-quester.ts",
+   "account": "bigpackage",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:fingersmith:druid",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "95",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:fingersmith:druid",
-   "role": "army"
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "95",
+    "BANK_PACK": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "kiltlifter",
-   "script": "scripts/aio-quester.ts",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "sweep",
     "druid"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:kiltlifter:druid",
-    "BATCH_UNITS": "1"
+    "DEMAND_ID": "goal:supply_chain:231",
+    "BATCH_UNITS": "95",
+    "BANK_PACK": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:kiltlifter:druid",
-   "role": "army"
-  },
-  {
-   "account": "shaftmaker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-quester.ts -- sweep druid",
-    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=50 PRODUCT_TARGET=50 BANK_PACK=1 -- druid",
-    "scripts/aio-skiller.ts MAX_MAKE=50 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:257 BATCH_UNITS=50 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:ranarr_weed"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:257",
-   "role": "auto"
-  },
-  {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=76 PRODUCT_TARGET=76 MAX_ORE=76 -- mining ore",
-    "scripts/aio-skiller.ts ORE_PROFILE=coal CAP=1520 TARGET_COUNT=152 PRODUCT_TARGET=152 MAX_ORE=152 -- mining ore",
-    "scripts/aio-skiller.ts BAR_TYPE=steel MAX_MAKE=76 ORE_RESERVE=0 DEMAND_ID=campaign:haggis:item:2353 BATCH_UNITS=76 STALL_TICKS=280 -- smithing smelt 1920 steel"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:2353",
-   "role": "auto"
+   "goal": "goal:supply_chain:231",
+   "role": "army",
+   "resources": [
+    "chaos-druids"
+   ]
   },
   {
    "account": "chaosinpants",
@@ -209,7 +248,7 @@
    "role": "auto"
   },
   {
-   "account": "wellhung",
+   "account": "nockitoff",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
@@ -222,7 +261,37 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:quest_board:fluffs",
-   "role": "helper"
+   "role": "auto"
+  },
+  {
+   "account": "wandwaver",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/woodcutting.ts WC_SITE=draynor TRAIN_SKILL=Woodcutting TARGET_LEVEL=36 --",
+    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:wandwaver:zanaris BATCH_UNITS=1 -- sweep zanaris"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:wandwaver:zanaris",
+   "role": "army"
+  },
+  {
+   "account": "yewgotwood",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-logistics.ts \"RECOVERY_REASON=stage combat:ranged-gather at 3253,3421,0\" -- walk-to 3253 3421 0",
+    "scripts/aio-fighter.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:yewgotwood BATCH_UNITS=250 -- ranged-gather"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:yewgotwood",
+   "role": "auto"
   },
   {
    "account": "fishandchips",
@@ -492,6 +561,28 @@
    "role": "auto"
   },
   {
+   "account": "Mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "crafting",
+    "inventory",
+    "decant:prayer_restore"
+   ],
+   "env": {
+    "MAX_MAKE": "3",
+    "CAP": "1000",
+    "MEMBERS": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:2434",
+    "BATCH_UNITS": "3",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:2434",
+   "role": "army"
+  },
+  {
    "account": "yewfirst",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -514,59 +605,11 @@
    "role": "army"
   },
   {
-   "account": "bigpackage",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:bigpackage:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:bigpackage:druid",
-   "role": "army"
-  },
-  {
-   "account": "fingerblastr",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:fingerblastr:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:fingerblastr:druid",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pvp_unlock:mmtha0205:druid",
-   "role": "army"
-  },
-  {
    "account": "spitroaster",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "ranging_guild_bowshop",
+    "archeryshop2",
     "3000"
    ],
    "env": {
@@ -587,25 +630,41 @@
    "role": "auto"
   },
   {
-   "account": "yewgotwood",
-   "script": "scripts/aio-fighter.ts",
+   "account": "shaftmaker",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "druid"
+    "fishing",
+    "shark"
    ],
    "env": {
-    "TRAIN_SKILL": "Defence",
-    "TARGET_LEVEL": "90",
-    "DEMAND_ID": "goal:pk_army:yewgotwood",
-    "BATCH_UNITS": "250",
-    "BANK_PACK": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:385",
+    "BATCH_UNITS": "112",
+    "MAX_COOKED": "100",
+    "SHARK_COUNT": "100"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:yewgotwood",
+   "goal": "mission:mission:pk-squad:item:385",
    "role": "auto",
    "resources": [
-    "chaos-druids"
+    "catherby-sharks"
    ]
+  },
+  {
+   "account": "tacklebox",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "foraging",
+    "feathers"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper"
   }
  ],
  "army": [
@@ -621,8 +680,10 @@
   "UnderMyKilt",
   "billionaire",
   "fatstack",
+  "fingerblastr",
   "irnbru",
   "knightrider",
+  "mmtha0205",
   "mmthv2350",
   "moneyshot",
   "pickpockdick",

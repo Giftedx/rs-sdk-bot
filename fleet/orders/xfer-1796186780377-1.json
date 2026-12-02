@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796186780377-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "bigchopper",
+  "to": "mmtha0205",
+  "item": "Shark",
+  "count": 10,
+  "itemId": 385,
+  "extra": [
+    {
+      "item": "Magic shortbow",
+      "count": 1,
+      "itemId": 861
+    }
+  ],
+  "start": 1796186780377,
+  "end": 1796187680377,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
