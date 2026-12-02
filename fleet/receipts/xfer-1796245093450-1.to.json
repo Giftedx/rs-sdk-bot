@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796245093450-1",
+ "account": "moneyshot",
+ "partner": "masterbaiter",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 2,
+ "claim": "7f5d5b47-774b-43f0-87e0-fca18ddf4db7",
+ "count": 0,
+ "ok": false,
+ "at": 1796245143527,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Ring of dueling(8)",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Fishing bait",
+   "requested": 60,
+   "count": 0
+  },
+  {
+   "item": "Small fishing net",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Fly fishing rod",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}

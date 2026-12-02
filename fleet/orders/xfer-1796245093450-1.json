@@ -1,0 +1,51 @@
+{
+  "id": "xfer-1796245093450-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "masterbaiter",
+  "to": "moneyshot",
+  "item": "Harralander",
+  "count": 2,
+  "itemId": 255,
+  "extra": [
+    {
+      "item": "Vial of water",
+      "count": 2,
+      "itemId": 227
+    },
+    {
+      "item": "Ring of dueling(8)",
+      "count": 1,
+      "itemId": 2552
+    },
+    {
+      "item": "Fishing bait",
+      "count": 60,
+      "itemId": 313
+    },
+    {
+      "item": "Small fishing net",
+      "count": 1,
+      "itemId": 303
+    },
+    {
+      "item": "Fly fishing rod",
+      "count": 1,
+      "itemId": 309
+    }
+  ],
+  "start": 1796245093450,
+  "end": 1796245993450,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
