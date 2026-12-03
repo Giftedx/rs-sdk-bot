@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796271098599-1",
  "account": "pocketpool",
  "partner": "ballspinner",
@@ -10,15 +10,37 @@
  "item": "Law rune",
  "requested": 13,
  "claim": "e950835c-7490-40d6-b7e5-3976eeb8766e",
- "count": 0,
- "ok": false,
- "at": 1796271288402,
- "detail": "trade claimed",
+ "count": 13,
+ "ok": true,
+ "at": 1796271336658,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Air rune",
    "requested": 13,
-   "count": 0
+   "count": 13,
+   "inventory": {
+    "before": 0,
+    "after": 13
+   },
+   "bank": {
+    "count": 13,
+    "at": 1796271335554
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 13
+ },
+ "bank": {
+  "count": 13,
+  "at": 1796271334704
+ },
+ "logout": {
+  "attemptId": "1796271288412-0000021908-0000000001",
+  "at": 1796271336644,
+  "sha256": "b5bc1e4878e44fc73b68eaeae76a4aeadac6a80c98726ab7b4c08ca440d78c11"
+ },
+ "screen": true
 }
