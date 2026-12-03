@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796283551772-1",
+ "account": "dropmyload",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "bb5340d1-a5f2-4153-ba87-568aee566f12",
+ "count": 0,
+ "ok": false,
+ "at": 1796283922452,
+ "detail": "trade claimed"
+}
