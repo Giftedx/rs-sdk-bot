@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { bankCount, carried, sameAssets, total } from '../../packages/practice/src/quest-sweep-proof/assets';
 
-const WORN = 94, BANK = 95;
+const PACK = 93, WORN = 94, BANK = 95;
 const AMULET = 552, SKULL = 553, LAW = 563;
 const SHRIMP = 315, BREAD = 2309;
 const QUEST = 107, QP = 101, HP = 3, PRAYER = 5, MAGIC = 6;
 
+type SaveItems = PracticeSave['inventories'][number];
+const pack = (save: PracticeSave) => save.inventories[PACK] ?? [];
 const worn = (save: PracticeSave) => save.inventories[WORN] ?? [];
+const count = (items: SaveItems, id: number) =>
+    items.reduce((sum, item) => sum + (item.id === id ? item.count : 0), 0);
 const owned = (save: PracticeSave, id: number) =>
-    total(save, id) + worn(save).filter(item => item.id === id).reduce((sum, item) => sum + item.count, 0);
+    Object.values(save.inventories).reduce((sum, items) => sum + count(items, id), 0);
+const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !== SHRIMP && item.id !== BREAD);
 
 // A route segment accepts only observed acquisition, survival and the settled quest reward.
 export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string) {
@@ -39,13 +43,13 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
 
     assert.equal(owned(after, SKULL), 0, 'skull spent at coffin');
     assert.deepEqual(worn(after).filter(item => item.id === AMULET), [{ id: AMULET, count: 1, slot: 2 }], 'worn amulet');
-    assert.equal(carried(after, AMULET) + bankCount(after, AMULET), 0, 'only one amulet');
+    assert.equal(owned(after, AMULET), 1, 'only one amulet');
     assert.deepEqual(after.inventories[BANK] ?? [], before.inventories[BANK] ?? [], 'bank assets');
-    const shrimp = carried(before, SHRIMP) - carried(after, SHRIMP);
-    const bread = carried(before, BREAD) - carried(after, BREAD);
+    const shrimp = count(pack(before), SHRIMP) - count(pack(after), SHRIMP);
+    const bread = count(pack(before), BREAD) - count(pack(after), BREAD);
     assert.ok(shrimp >= 0 && bread >= 0, 'starter food was consumed only');
     const eats = /\beats=(\d+)\b/.exec(result)?.[1];
     assert.equal(Number(eats), shrimp + bread, 'starter food consumed');
-    const withoutAmulet = { ...after, inventories: { ...after.inventories, [WORN]: worn(after).filter(item => item.id !== AMULET) } };
-    assert.ok(sameAssets(before, withoutAmulet, { [SHRIMP]: -shrimp, [BREAD]: -bread }), 'inherited assets');
+    assert.deepEqual(nonFoodPack(after), nonFoodPack(before), 'inherited pack');
+    assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before), 'inherited equipment');
 }
