@@ -333,7 +333,8 @@ export async function runBenchCase(
         const conf = partner ? partner.presetConfig ?? opts.presets[partner.preset] : c.presetConfig ?? opts.presets[preset!];
         if (!conf) throw new Error(`unknown preset ${preset}`);
         const account = await createBot(name);
-        if (start && !partner) writeFileSync(playerSavePath(name), start);
+        // A clean checkout has no players directory until a preset save makes one.
+        if (start && !partner) { mkdirSync(dirname(playerSavePath(name)), { recursive: true }); writeFileSync(playerSavePath(name), start); }
         else await applyPreset(name, conf);
         pinLoopbackToIpv4(account.envPath, enginePort);
       }),
