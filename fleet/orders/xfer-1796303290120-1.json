@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796303290120-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "Nockitoff",
+  "to": "yewfirst",
+  "item": "Knife",
+  "count": 1,
+  "itemId": 946,
+  "extra": [
+    {
+      "item": "Magic logs",
+      "count": 1,
+      "itemId": 1513
+    }
+  ],
+  "start": 1796303290120,
+  "end": 1796304190120,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796303690358-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "Pocketpython",
+  "to": "wellhung",
+  "item": "Copper ore",
+  "count": 34,
+  "itemId": 436,
+  "extra": [
+    {
+      "item": "Tin ore",
+      "count": 34,
+      "itemId": 438
+    }
+  ],
+  "start": 1796303690358,
+  "end": 1796304590358,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
