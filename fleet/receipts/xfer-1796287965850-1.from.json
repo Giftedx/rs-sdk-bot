@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796287965850-1",
+ "account": "abracadickra",
+ "partner": "fingerblastr",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "3229d584-8300-429f-b49d-90290ad4eec0",
+ "count": 10,
+ "ok": true,
+ "at": 1796288117947,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796288068006
+ },
+ "logout": {
+  "attemptId": "1796288043484-0000030832-0000000001",
+  "at": 1796288117929,
+  "sha256": "249bbc0d25f3cbe7f47300702abf5225d0a2c7fe98d7eed1627431e6525f61ef"
+ },
+ "screen": true
+}
