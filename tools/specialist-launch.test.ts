@@ -29,6 +29,8 @@ const MELEE_KIT_LINES = [
     { item: 'Rune 2h sword', count: 1, itemId: 1319 },
     { item: 'Amulet of strength', count: 1, itemId: 1725 },
     { item: 'Prayer potion(4)', count: 2, itemId: 2434 },
+    { item: 'Super attack(4)', count: 1, itemId: 2436 },
+    { item: 'Super strength(4)', count: 1, itemId: 2440 },
     { item: 'Ring of dueling(8)', count: 1, itemId: 2552 },
 ];
 
@@ -632,7 +634,7 @@ describe('specialist launch companions', () => {
     test('the supplier kit is the kit whose lines equal the rehearsed supplies, the board name first', () => {
         expect(supplierKitFor('Strength', MELEE_KIT_LINES)).toBe('strength');
         expect(supplierKitFor('Defence', MELEE_KIT_LINES)).toBe('defence');
-        expect(() => supplierKitFor('Strength', MELEE_KIT_LINES.slice(1))).toThrow(/no supplier kit matches the 9 rehearsed supply lines of Strength/);
+        expect(() => supplierKitFor('Strength', MELEE_KIT_LINES.slice(1))).toThrow(/no supplier kit matches the 11 rehearsed supply lines of Strength/);
     });
 
     test('the holder hands over the kit and each tank holds one Keep post for the specialist cap', () => {
