@@ -7,6 +7,8 @@ import { openQuest } from './quest-lib';
 
 const FRED = { x: 3189, z: 3273 };
 const WOOL = 1759;
+// fred_the_farmer.rs2:82-85 shows two final continue pages before queue(sheep_complete, 0, 0).
+export const FRED_COMPLETE_PLAN = ['R', 'R'] as const;
 
 export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) {
     let questDone = false;
@@ -22,7 +24,7 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     // until the completion message (a new talk inside the loop could break the chain).
     await q.talk('fred 2', fred, [], () => q.cnt(WOOL) < startWool || questDone, FRED, 30, true);
     q.milestone('giving');
-    await q.converse([], () => questDone, 60);
+    await q.converse([], () => questDone, 60, true, FRED_COMPLETE_PLAN);
     q.milestone(21);
     off();
     // sheep_complete takes the last ball in the same script as the completion (quest_sheep.rs2), so the pack is

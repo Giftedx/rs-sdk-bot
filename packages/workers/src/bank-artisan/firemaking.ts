@@ -14,7 +14,7 @@ import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { planShopPurchases, buyWithBudget, maximumUnitCost } from '../market/shop-buy';
-import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import { depositItemsBatchFast, ensureBankNoteMode, ensureFreshBankOpen, hasDirectChannel, reserveUserEvents, USER_EVENT_CAP, withdrawItemsBatchFast } from './burst';
 import { xpForLevel, levelForXp, REPO_ROOT } from './catalog';
 import { productionStopRequested } from './runtime';
 
@@ -152,6 +152,97 @@ export function packWant(heldLogs: number, usedSlots: number, remaining: number)
 
 export function rowStart(row: number, rows: readonly BurnRow[] = BURN_ROWS) {
     return rows.slice(0, row % rows.length).reduce((n, r) => n + r.sx - r.ex + 1, 0);
+}
+
+// Productexp in tenths from vendor/rs-sdk/server/content/scripts/skill_firemaking/configs/firemaking.obj.
+const LOG_EXP_TENTHS: Readonly<Record<number, number>> = {
+    [LOGS.normal.id]: 400,
+    [LOGS.oak.id]: 600,
+    [LOGS.willow.id]: 900,
+    [LOGS.maple.id]: 1350,
+    [LOGS.yew.id]: 2025,
+    [LOGS.magic.id]: 3038,
+};
+
+// Conservative log count required to reach `target` using the observed server XP rate (0 before first burn).
+export function targetLogLimit(target: number, currentXp: number, logId: number, observedXpRate: number): number {
+    const tenths = LOG_EXP_TENTHS[logId];
+    if (!tenths || !(observedXpRate > 0)) return Infinity;
+    const deficit = xpForLevel(target) - currentXp;
+    if (deficit <= 0) return 0;
+    const xpPerLog = Math.floor((tenths * observedXpRate) / 10);
+    return xpPerLog > 0 ? Math.ceil(deficit / xpPerLog) : Infinity;
+}
+
+export interface BankWithdrawPlan {
+    slot: number;
+    amount: number;
+}
+
+// Decomposes an exact withdrawal into instant rev-289 bank preset packets (bank.rs2: 1/5/10/-1 All)
+// within `maxPackets`, avoiding multi-tick Withdraw-X p_countdialog waits.
+export function planInstantWithdraw(
+    slot: number,
+    n: number,
+    bankedCount: number,
+    freeSlots: number,
+    maxPackets: number,
+    stackable = false,
+): BankWithdrawPlan[] | null {
+    if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(n) || n < 1 || n > bankedCount || maxPackets < 1) return null;
+    if (!stackable && n > freeSlots) return null;
+    if (n === 1 || n === 5 || n === 10) return [{ slot, amount: n }];
+    if (n === bankedCount || (!stackable && n === freeSlots)) return [{ slot, amount: -1 }];
+    const packets: BankWithdrawPlan[] = [];
+    let rem = n;
+    for (const preset of [10, 5, 1] as const) {
+        while (rem >= preset) {
+            packets.push({ slot, amount: preset });
+            rem -= preset;
+            if (packets.length > maxPackets) return null;
+        }
+    }
+    return rem === 0 ? packets : null;
+}
+
+const manh = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+
+// Selects the contiguous free run of `count` tiles on any burn row minimizing Manhattan travel from the bank.
+export function bestLineStart(
+    tiles: readonly { x: number; z: number; row: number }[],
+    from: { x: number; z: number },
+    bank: { x: number; z: number },
+    count: number,
+    returning: boolean,
+    blocked: (t: { x: number; z: number }) => boolean,
+): number {
+    const k = Math.max(1, count);
+    const anchor = Math.max(Math.abs(from.x - bank.x), Math.abs(from.z - bank.z)) <= 4 ? bank : from;
+    let best = -1;
+    let bestScore = Infinity;
+    let bestPeak = Infinity;
+    let bestOut = Infinity;
+    for (let i = 0; i <= tiles.length - k; i++) {
+        const start = tiles[i]!;
+        const last = tiles[i + k - 1]!;
+        if (last.row !== start.row) continue;
+        let free = true;
+        for (let j = 0; j < k; j++) {
+            if (blocked(tiles[i + j]!)) { free = false; break; }
+        }
+        if (!free) continue;
+        const out = manh(anchor, start);
+        const back = returning ? manh({ x: last.x - 1, z: start.z }, bank) : 0;
+        const score = out + back;
+        const peak = Math.max(out, back);
+        if (score < bestScore || (score === bestScore && (peak < bestPeak || (peak === bestPeak && out < bestOut)))) {
+            best = i;
+            bestScore = score;
+            bestPeak = peak;
+            bestOut = out;
+        }
+    }
+    return best;
 }
 
 export function tinderboxPlan(
@@ -339,6 +430,39 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         if (!b) throw Error('bank contents unobserved');
         bankItems = b.items.map(i => ({ ...i }));
     };
+    const findNearestBankBooth = () => {
+        const p = pos();
+        let best: { loc: { id: number; name: string; x: number; z: number }; opIndex: number; d: number } | null = null;
+        for (const l of st()?.nearbyLocs ?? []) {
+            if (!/bank booth|bank chest/i.test(l.name) || /^closed/i.test(l.name)) continue;
+            if (Math.max(Math.abs(l.x - bank.x), Math.abs(l.z - bank.z)) > 8) continue;
+            const opt = l.optionsWithIndex?.find(o => /^bank$/i.test(o.text))
+                ?? l.optionsWithIndex?.find(o => /use.quickly/i.test(o.text));
+            if (!opt) continue;
+            const d = Math.abs(l.x - p.worldX) + Math.abs(l.z - p.worldZ);
+            if (!best || d < best.d) best = { loc: l, opIndex: opt.opIndex, d };
+        }
+        return best;
+    };
+    const finishBankOpen = () => {
+        r.bankTrips++;
+        refresh();
+        console.log('FIREMAKING_BANK ' + JSON.stringify({ tick: s.tick(), trip: r.bankTrips, logs: banked(L.id), tinderbox: banked(TINDERBOX), coins: banked(COINS), pack: project(st()?.inventory) }));
+    };
+    const tryDirectOpenBank = async (timeoutTicks: number): Promise<boolean> => {
+        if (!hasDirectChannel(s)) return false;
+        const booth = findNearestBankBooth();
+        if (!booth) return false;
+        const g = s.bankObservation?.()?.generation ?? 0;
+        await reserveUserEvents(s, 1);
+        await s.direct({ type: 'interactLoc', x: booth.loc.x, z: booth.loc.z, locId: booth.loc.id, optionIndex: booth.opIndex, reason: 'SDK' });
+        live();
+        if (await waitUntil(s, () => !!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > g, { timeoutTicks })) {
+            finishBankOpen();
+            return true;
+        }
+        return false;
+    };
     const openBank = async () => {
         if (st()?.bank?.isOpen && s.bankObservation?.()) {
             refresh();
@@ -346,6 +470,9 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         }
         const p = pos();
         const distance = Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z));
+        if (distance <= 12 && (r.bankTrips > 0 || distance <= 3)) {
+            if (await tryDirectOpenBank(Math.min(20, Math.max(6, distance * 2 + 4)))) return;
+        }
         if (site.localEntry && distance > 3) {
             const budget = entryBudget(o, s.tick() - start);
             if (budget <= 0) throw new Refusal(`no entry budget: CAP ${o.cap}, used ${s.tick() - start}`);
@@ -385,47 +512,86 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         } else if (distance > 3) {
             await walk([{ ...bank, tol: 2 }], `walk to ${site.name} bank`);
         }
+        if (await tryDirectOpenBank(8)) return;
         const g = s.bankObservation?.()?.generation ?? 0;
         const b = await s.bot.openBank();
         live();
         if (!b.success || !await waitUntil(s, () => !!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > g, { timeoutTicks: 20 })) {
             throw Error(`bank open unobserved: ${b.message}`);
         }
-        r.bankTrips++;
-        refresh();
-        console.log('FIREMAKING_BANK ' + JSON.stringify({ tick: s.tick(), trip: r.bankTrips, logs: banked(L.id), tinderbox: banked(TINDERBOX), coins: banked(COINS), pack: project(st()?.inventory) }));
+        finishBankOpen();
     };
-    const withdraw = async (id: number, n: number) => {
+    const withdrawSingle = async (id: number, n: number, stackable = false) => {
         const item = st()?.bank?.items.find(i => i.id === id);
         const h0 = held(id);
         const b0 = banked(id);
         const g = s.bankObservation?.()?.generation ?? 0;
         if (!item || n < 1) throw Error(`bank item ${id} unavailable`);
+        const done = () => {
+            const b = s.bankObservation?.();
+            return !!b && b.generation > g && held(id) === h0 + n && b.items.filter(i => i.id === id).reduce((k, i) => k + i.count, 0) === b0 - n;
+        };
         if (hasDirectChannel(s)) {
             const free = Math.max(0, 28 - inv().length);
             const res = await withdrawItemsBatchFast(
                 s,
-                [{ id, amount: n, name: item.name, fillAllIfFreeSlotsMatch: n >= free }],
+                [{ id, amount: n, name: item.name, fillAllIfFreeSlotsMatch: !stackable && (n >= free || n >= b0) }],
                 { timeoutTicks: 10 },
             );
             live();
-            const done = () => {
-                const b = s.bankObservation?.();
-                return !!b && b.generation > g && held(id) === h0 + n && b.items.filter(i => i.id === id).reduce((k, i) => k + i.count, 0) === b0 - n;
-            };
             if (!res.ok || !await waitUntil(s, done, { timeoutTicks: 10 })) throw Error(`withdraw ${id} x${n} unobserved`);
             refresh();
             return;
         }
         const w = await s.bot.withdrawItem(item, n, { asNote: false });
         live();
-        const done = () => {
-            const b = s.bankObservation?.();
-            return !!b && b.generation > g && held(id) === h0 + n && b.items.filter(i => i.id === id).reduce((k, i) => k + i.count, 0) === b0 - n;
-        };
         if (!await waitUntil(s, done, { timeoutTicks: 10 })) throw Error(`withdraw ${id} x${n} unobserved: ${w.message}`);
         refresh();
     };
+    const withdrawBatch = async (reqs: readonly { id: number; n: number; stackable?: boolean }[]) => {
+        if (!reqs.length) return;
+        const resolved = reqs.map(req => {
+            const item = st()?.bank?.items.find(i => i.id === req.id);
+            if (!item || req.n < 1) throw Error(`bank item ${req.id} unavailable`);
+            return { ...req, item, h0: held(req.id), b0: banked(req.id) };
+        });
+        if (hasDirectChannel(s)) {
+            let free = Math.max(0, 28 - inv().length);
+            const packets: BankWithdrawPlan[] = [];
+            let fits = true;
+            for (const req of resolved) {
+                const plan = planInstantWithdraw(req.item.slot, req.n, req.b0, free, USER_EVENT_CAP - packets.length, req.stackable === true);
+                if (!plan) { fits = false; break; }
+                packets.push(...plan);
+                if (!req.stackable) free = Math.max(0, free - req.n);
+            }
+            if (fits && packets.length > 0 && packets.length <= USER_EVENT_CAP) {
+                if (st()?.bank?.noteMode === true) {
+                    await ensureBankNoteMode(s, false);
+                    live();
+                }
+                const g = s.bankObservation?.()?.generation ?? 0;
+                const allDone = () => {
+                    const b = s.bankObservation?.();
+                    if (!b || b.generation <= g) return false;
+                    return resolved.every(req =>
+                        held(req.id) === req.h0 + req.n
+                        && b.items.filter(i => i.id === req.id).reduce((k, i) => k + i.count, 0) === req.b0 - req.n,
+                    );
+                };
+                await reserveUserEvents(s, packets.length);
+                await Promise.all(packets.map(p => s.direct({ type: 'bankWithdraw', slot: p.slot, amount: p.amount, reason: 'SDK' })));
+                live();
+                if (!await waitUntil(s, allDone, { timeoutTicks: 10 })) {
+                    throw Error(`withdraw ${resolved.map(req => `${req.id} x${req.n}`).join(', ')} unobserved`);
+                }
+                refresh();
+                return;
+            }
+        }
+        for (const req of resolved) await withdrawSingle(req.id, req.n, req.stackable === true);
+    };
+    const withdraw = (id: number, n: number, stackable = false) => withdrawBatch([{ id, n, stackable }]);
     const deposit = async (id: number) => {
         const item = inv().find(i => i.id === id);
         if (!item) return;
@@ -452,7 +618,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             throw new Refusal(`tinderbox unaffordable: budget ${o.toolBudget}, coins ${total}, reserve ${o.cashReserve}, unit max ${unit}`);
         }
         if (site.localEntry) throw new Refusal(`${site.name} site requires an owned tinderbox`);
-        if (coins() < unit) await withdraw(COINS, Math.min(banked(COINS), o.toolBudget));
+        if (coins() < unit) await withdraw(COINS, Math.min(banked(COINS), o.toolBudget), true);
         const reserve = Math.max(0, o.cashReserve - banked(COINS));
         const coins0 = coins();
         await closeBank();
@@ -480,8 +646,9 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         await walk([...TINDER_SHOP.route].reverse().slice(1).concat([{ ...bank, tol: 2 }]), `walk back to ${site.name} bank`, 600);
         await openBank();
     };
-    // ~push_player calls p_delay(0) when a log lights on L1, clearing in processPlayers() at L1+1;
-    // wait until L1+1 before sending the next OPHELDU so it lands in L1+2 decodeIn() without dropping.
+    // firemaking.rs2 sets %action_delay = map_clock + 4 (4.00t/log floor) and runs ~push_player's p_delay(0)
+    // before ~firemaking_success's stat_advance; waiting until s.tick() + 1 still lands before %action_delay
+    // (preserving 4.00t/log cadence) while avoiding same-tick delay drops in burst harness simulations.
     let nextLightReadyTick = -1;
     const light = async (): Promise<number | 'blocked'> => {
         while (hasDirectChannel(s) && s.tick() < nextLightReadyTick) {
@@ -568,11 +735,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             r.shortfall = 1;
             throw new Refusal(`short log stock: need 1 ${L.name}, own 0, shortfall 1`);
         }
+        let needBankTinderbox = false;
         const tinderOwned = held(TINDERBOX) + banked(TINDERBOX) + worn(TINDERBOX);
         if (held(TINDERBOX) + worn(TINDERBOX) > 0) r.tinderbox.source = 'pack';
         else if (banked(TINDERBOX) > 0) {
-            await withdraw(TINDERBOX, 1);
-            r.tinderbox.source = 'bank';
+            needBankTinderbox = true;
         } else if (tinderOwned === 0) {
             await buyTinderbox();
         }
@@ -585,6 +752,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             }
         }
         let row = 0;
+        let observedXpRate = 0;
         const resolveNextStop = () => {
             const done = stopReason();
             if (done && done !== 'logs-exhausted') {
@@ -603,11 +771,30 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         for (;;) {
             resolveNextStop();
             if (r.stop) break;
-            const want = packWant(held(L.id), inv().length, Math.min(o.maxLogs - r.logsBurnt, o.progressive ? o.batch! : Infinity));
-            if (want > 0 && banked(L.id) > 0) await withdraw(L.id, Math.min(want, banked(L.id)));
+            const targetLogs = o.burnOnly ? Infinity : targetLogLimit(o.target, xp(), L.id, observedXpRate);
+            const usedSlots = inv().length + (needBankTinderbox ? 1 : 0);
+            const want = packWant(held(L.id), usedSlots, Math.min(o.maxLogs - r.logsBurnt, o.progressive ? o.batch! : Infinity, targetLogs));
+            const take = want > 0 && banked(L.id) > 0 ? Math.min(want, banked(L.id)) : 0;
+            const batchReqs: { id: number; n: number }[] = [];
+            if (needBankTinderbox) batchReqs.push({ id: TINDERBOX, n: 1 });
+            if (take > 0) batchReqs.push({ id: L.id, n: take });
+            if (batchReqs.length > 0) {
+                await withdrawBatch(batchReqs);
+                if (needBankTinderbox) {
+                    needBankTinderbox = false;
+                    r.tinderbox.source = 'bank';
+                }
+            }
             if (held(L.id) < 1) throw Error('pack has no logs after withdrawal');
-            await closeBank();
-            cursor = rowStart(row, site.rows);
+            const batchGoal = Math.min(held(L.id), o.progressive ? o.batch! : Infinity, o.maxLogs - r.logsBurnt);
+            const returning = Boolean(o.returnToBank) || (
+                r.logsBurnt + batchGoal < o.maxLogs
+                && (o.burnOnly
+                    ? banked(L.id) > 0
+                    : targetLogs > batchGoal && (banked(L.id) > 0 || (Boolean(o.progressive) && Object.values(LOGS).some(t => t.id !== L.id && banked(t.id) > 0))))
+            );
+            const best = bestLineStart(tiles, { x: pos().worldX, z: pos().worldZ }, bank, Math.max(1, batchGoal), returning, blocked);
+            cursor = best >= 0 ? best : rowStart(row, site.rows);
             row++;
             const batchStart = r.logsBurnt;
             while (held(L.id) > 0 && (!o.progressive || r.logsBurnt - batchStart < o.batch!)) {
@@ -622,7 +809,9 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                 if (i < 0) throw Error('no free line tile within the wait bound');
                 const t = tiles[i]!;
                 const p = pos();
+                // MoveClickHandler clears the bank modal on tick 1 of walking; close explicitly only if still open on arrival.
                 if (p.worldX !== t.x || p.worldZ !== t.z) await walk([{ x: t.x, z: t.z, tol: 0 }], `walk to line tile ${key(t)}`, 60);
+                if (st()?.bank?.isOpen) await closeBank();
                 const gain = await light();
                 if (gain === 'blocked') {
                     refused.set(key(t), s.tick() + 200);
@@ -631,6 +820,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                 }
                 r.logsBurnt++;
                 r.xpPerLog ||= gain;
+                const tenths = LOG_EXP_TENTHS[L.id];
+                if (tenths && gain > 0) {
+                    const rate = Math.round((gain * 10) / tenths);
+                    if (rate >= 1) observedXpRate = rate;
+                }
                 if (gain !== r.xpPerLog) console.log('FIREMAKING_WARN ' + JSON.stringify({ event: 'xp-per-log-changed', gain, xpPerLog: r.xpPerLog }));
                 cursor = i + 1;
                 console.log('FIREMAKING_PROGRESS ' + JSON.stringify({ burns: r.logsBurnt, xp: xp(), level: base(), tick: s.tick(), x: t.x, z: t.z, ...(o.progressive ? { logId: L.id } : {}) }));
