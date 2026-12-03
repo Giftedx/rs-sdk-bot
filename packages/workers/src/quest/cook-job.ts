@@ -1,11 +1,12 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
-import { openBot, settle } from '../../../core/src/bot';
+import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
+import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
-import { sessionWalker, walkPath, type PathPoint } from '../../../core/src/walk';
+import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
@@ -15,7 +16,37 @@ export const cookJobRuntime = {
     leaveRuneStarter: resolveLeaveRuneStarter,
     completeCook: resolveCompleteCook,
     completeHetty: resolveCompleteHetty,
+    planTrip: planTripOffThread,
+    walkRoute,
 };
+
+// One planned walk to a fixed tile, as gatherQuestItems walks its far legs: the world planner prices danger against
+// the account's Hitpoints, and a route with a fare or a bank stop is refused. A short walk stays one walkPath.
+export async function walkPlanned(s: Session, to: PathPoint, opts: { deadline: number; stop: () => boolean }) {
+    const tol = to.tol ?? 2;
+    const p = s.sdk.getState()?.player;
+    if (!p) return { ok: false, detail: 'no player state' };
+    if (Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) > FAR_WALK_TILES) {
+        const from = { x: p.worldX, z: p.worldZ, level: p.level };
+        const plan = await cookJobRuntime.planTrip(from, { x: to.x, z: to.z, level: p.level }, { ...accountOf(s), coins: 0 });
+        if (opts.stop()) return { ok: false, detail: 'stopped' };
+        if (!plan) return { ok: false, detail: `no HP-safe route ${from.x},${from.z} -> ${to.x},${to.z}` };
+        if (plan.bank || plan.legs.some((l) => l.kind === 'travel')) return { ok: false, detail: `unsupported route ${from.x},${from.z} -> ${to.x},${to.z}` };
+        const abort = new AbortController();
+        const off = s.onTick(() => {
+            if (opts.stop()) abort.abort();
+        });
+        try {
+            const result = await cookJobRuntime.walkRoute(s, plan.legs, { legTimeoutTicks: Math.max(1, Math.min(100, opts.deadline - s.tick())), signal: abort.signal });
+            if (!result.ok) return { ok: false, detail: 'route: ' + result.detail };
+        } finally {
+            off();
+        }
+    }
+    const at = s.sdk.getState()?.player;
+    if (at && at.level === p.level && Math.max(Math.abs(at.worldX - to.x), Math.abs(at.worldZ - to.z)) <= tol) return { ok: true, detail: 'arrived' };
+    return walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.max(1, opts.deadline - s.tick()), stop: opts.stop });
+}
 
 type Item = { id: number; count: number };
 
@@ -271,12 +302,10 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
                 throw Error(`${label}: effect unobserved`);
             },
         });
-        await walk('Cook retained stock', [
-            { x: 3207, z: 3216, tol: 0 },
-            { x: 3207, z: 3218, tol: 0 },
-            { x: 3217, z: 3220, tol: 1 },
-            ...questSpec('cook').bank,
-        ]);
+        guard();
+        const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: () => ended || dead || s.tick() >= deadline });
+        guard();
+        if (!retained.ok) throw Error('Cook retained stock: ' + retained.detail);
         if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
@@ -436,30 +465,12 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         });
         guard();
         if (!gather.ok || !before) throw Error('Hetty gather incomplete');
-        const walk = await walkPath(
-            await sessionWalker(s),
-            [
-                { x: 2965, z: 3210, tol: 1 },
-                { x: 2968, z: 3206, tol: 1 },
-            ],
-            { maxTicks: workDeadline - s.tick(), stop: stopped },
-        );
+        const walk = await walkPlanned(s, { x: 2968, z: 3206, tol: 1 }, { deadline: workDeadline, stop: stopped });
         guard();
         if (!walk.ok) throw Error('Hetty approach: ' + walk.detail);
         quest = await completeHetty(s, workDeadline - s.tick(), stopped);
         guard();
-        const back = await walkPath(
-            await sessionWalker(s),
-            [
-                { x: 2965, z: 3210, tol: 1 },
-                { x: 3000, z: 3266, tol: 2 },
-                { x: 3050, z: 3266, tol: 2 },
-                { x: 3089, z: 3266, tol: 1 },
-                { x: 3092, z: 3250, tol: 1 },
-                { x: 3092, z: 3243, tol: 1 },
-            ],
-            { maxTicks: workDeadline - s.tick(), stop: stopped },
-        );
+        const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
         guard();
         if (!back.ok) throw Error('Hetty retained stock: ' + back.detail);
         const generation = s.bankObservation?.()?.generation ?? 0;
