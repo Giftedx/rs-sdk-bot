@@ -161,6 +161,8 @@ if (import.meta.main) {
       for (const r of seedData.rows) {
         table.set(r.case, [...(table.get(r.case) ?? []), r.ok ? String(r.ledgerTicks.at(-1) ?? '?') : 'FAIL']);
         allRows.push({ ...r, seed: one });
+        // The table shows only FAIL; the reason goes to stdout so a hosted job log names it without the artifact.
+        if (!r.ok) console.log(`AIO_BENCH_FAIL ${JSON.stringify({ seed: one, case: r.case, result: r.result })}`);
       }
       if (env.BENCH_PROFILE === '1') {
         const logFile = resolve(root, seedArtifacts(one, 0, seedJobs, seedEnv).stdout);
