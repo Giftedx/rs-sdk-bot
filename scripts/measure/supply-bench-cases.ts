@@ -266,7 +266,7 @@ export const SUPPLY_BENCH_CASES: readonly BenchCase[] = [
             bank: [{ id: 2505, count: 26 }, { id: 1733, count: 1 }, { id: 1734, count: 10 }],
         },
         pass: s => loggedOut(s)
-            && /^RESULT ok sets=8 banked=8 bodies=8 tanned=0 spent=0 hidesLeft=0 leatherLeft=2\b/m.test(s)
+            && /^RESULT ok tier=blue sets=8 banked=8 bodies=8 tanned=0 spent=0 hidesLeft=0 leatherLeft=2\b/m.test(s)
             && /^LEDGER .*?\bxpGain=42000\b/m.test(s),
     },
     {
