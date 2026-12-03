@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796286856579-1",
+ "account": "deeppockets",
+ "partner": "pocketpython",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 25,
+ "claim": "e3b479a2-ccf2-49a6-bb8a-678935b3a192",
+ "count": 0,
+ "ok": false,
+ "at": 1796287547932,
+ "detail": "trade claimed"
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796286739663-1",
+ "account": "ballspinner",
+ "partner": "mightyrod",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 12,
+ "claim": "88575f49-6dbf-4eb2-8230-82d87924f2d4",
+ "count": 0,
+ "ok": false,
+ "at": 1796287538301,
+ "detail": "trade claimed"
+}
