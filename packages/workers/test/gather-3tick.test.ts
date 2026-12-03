@@ -606,7 +606,7 @@ test('runMiningSession drop mode auto-enables knife rotation when knife+logs are
     expect(directs.some(a => a.type === 'clickComponent')).toBe(true);
 });
 
-test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), bury (>=2t), and 0-delay fletch (>=1t)', async () => {
+test('runStunMultiplexAction dispatches eat, high-alch (>=5t), enchant (>=3t), bury (>=2t), and 0-delay fletch (>=1t)', async () => {
     let tick = 0;
     let hp = 15;
     let eaten = 0;
@@ -682,9 +682,9 @@ test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), b
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('eat');
         expect(eaten).toBe(1);
 
-        // remaining >= 4 -> high alch
+        // remaining >= 5 -> high alch
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('alch');
-        // remaining >= 2 -> enchant sapphire ring
+        // remaining >= 3 -> enchant sapphire ring
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('enchant');
         // remaining >= 2 -> bury dragon bones
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('bury');
@@ -692,6 +692,22 @@ test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), b
         tick = 19;
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('fletch');
         expect(dispatched.map(d => d.type)).toEqual(['spellOnItem', 'spellOnItem', 'useInventoryItem', 'useItemOnItem']);
+
+        // Boundary check: p_delay(3) alch needs >=5t and p_delay(1) enchant needs >=3t.
+        inv.push(
+            item(1163, 5, 'Rune full helm', 1),
+            item(1637, 6, 'Sapphire ring', 1),
+            item(536, 7, 'Dragon bones', 1, [{ text: 'Bury', opIndex: 1 }]),
+            item(53, 8, 'Headless arrow', 15),
+            item(41, 9, 'Steel arrowtips', 15),
+        );
+        tick = 18; // remaining === 2: skips alch (5t) and enchant (3t), buries (2t)
+        expect(await runStunMultiplexAction(s as Session, opts)).toBe('bury');
+        // Remove bury option check by stripping bones & enchant ring, then test remaining === 4 skips alch (5t) and fletches.
+        const ringIdx = inv.findIndex(i => i.id === 1637);
+        if (ringIdx >= 0) inv.splice(ringIdx, 1);
+        tick = 16; // remaining === 4 < 5
+        expect(await runStunMultiplexAction(s as Session, opts)).toBe('fletch');
     } finally {
         clearInterval(timer);
     }

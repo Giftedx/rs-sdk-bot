@@ -47,9 +47,12 @@ import {
     bloodRefusal,
     bloodZone,
     calcEatAt,
+    canFreeEatBeforePick,
     chestOptions,
+    classifyPickpocketTick,
     courierCheckDue,
     courierFoodReady,
+    createPickpocketTickTracker,
     failureResult,
     farmEatReceipt,
     farmErrorCheckpoint,
@@ -67,6 +70,7 @@ import {
     healOf,
     incomingCookedFood,
     isFoodItem,
+    isSafePickpocketLowHp,
     natureChestEffect,
     noKnightReason,
     ownerSeesTile,
@@ -2287,4 +2291,163 @@ test('a stable knights farm started outside the market walks the world route to 
     expect(await goldfarmEntryTravel(at(3185, 3436, 40), cfg, () => false)).toMatchObject({ ok: true });
     expect(asked).toHaveLength(1);
     expect(await goldfarmEntryTravel(at(3185, 3436), cfg, () => true)).toMatchObject({ ok: false, stopped: true });
+});
+
+test('isSafePickpocketLowHp defers HP floor only during non-combat target stuns and re-arms on any real combat threat', () => {
+    const knightRe = /^knight of ardougne$/i;
+    const baseState = {
+        player: { isDead: false, combat: { targetType: 'none' } },
+        nearbyNpcs: [{ name: 'Knight of Ardougne', targetIndex: 32768 + 7 }],
+        nearbyPlayers: [],
+    } as any;
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false })).toBe(true);
+    expect(isSafePickpocketLowHp(baseState, { hp: 3, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false })).toBe(false);
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: false, recentCombatHit: false })).toBe(false);
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: true })).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, nearbyNpcs: [{ name: 'Guard', targetIndex: 32768 + 7 }] } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, player: { isDead: false, combat: { targetType: 'npc' } } } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, nearbyPlayers: [{ index: 99, combatTargetType: 'player', combatTargetIndex: 7 }] } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+});
+
+test('classifyPickpocketTick and canFreeEatBeforePick model rev-289 fail/stun timing and zero-delay eats', () => {
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 0,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [
+                { observationId: 10, text: "You've been stunned!" },
+                { observationId: 11, text: "You fail to pick the knight's pocket." },
+            ],
+        }),
+    ).toBe('failed');
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 0,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [
+                { observationId: 11, text: "You fail to pick the knight's pocket." },
+                { observationId: 12, text: "You've been stunned!" },
+            ],
+        }),
+    ).toBe('stunned');
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 50,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [],
+        }),
+    ).toBe('success');
+
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 21, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 22, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(true);
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 22, actionDelayEnd: 20, lastEatTick: 20 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 46, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 43, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(true);
+});
+
+test('createPickpocketTickTracker tracks stuns, multi-bite cake eats without double-counting, and combat threats', () => {
+    let tick = 10;
+    let hp = 10;
+    let foodCount = 2; // Cake + 2/3 cake keep foodCount constant across bites 1 and 2
+    let active = true;
+    const gameMessages: { observationId: number; tick: number; text: string }[] = [];
+    const state: any = {
+        player: { isDead: false, combat: { targetType: 'none' } },
+        nearbyNpcs: [{ name: 'Knight of Ardougne', targetIndex: 32768 + 1 }],
+        nearbyPlayers: [],
+        gameMessages,
+    };
+    const tracker = createPickpocketTickTracker(
+        { tick: () => tick, sdk: { getState: () => state } as any },
+        { dmg: 3, hp: () => hp, foodCount: () => foodCount, maxMsgCursor: () => -1, active: () => active, targetNpcRe: /^knight of ardougne$/i },
+    );
+
+    // Stun at tick 14 sets stunUntil=22, actionDelay=22, readyTick=21.
+    tick = 14;
+    hp = 7;
+    gameMessages.push({ observationId: 1, tick: 14, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.stunUntil()).toBe(22);
+    expect(tracker.actionDelay()).toBe(22);
+    expect(tracker.readyTick()).toBe(21);
+    expect(tracker.isPlannedLowHp()).toBe(true);
+
+    // Eating bite 1 of a Cake (foodCount stays 2 as Cake becomes 2/3 cake): consume message updates actionDelay +3 without noteDirectEatConsumed double-count.
+    tick = 24;
+    hp = 10;
+    const genBefore = tracker.eatGeneration();
+    gameMessages.push({ observationId: 2, tick: 24, text: 'You eat the cake.' });
+    tracker.stepTick();
+    expect(tracker.actionDelay()).toBe(25);
+    expect(tracker.lastEatTick()).toBe(24);
+    expect(tracker.eatGeneration()).toBe(genBefore + 1);
+    tracker.noteDirectEatConsumed(26, genBefore);
+    expect(tracker.actionDelay()).toBe(25);
+
+    // Non-stun hit breaks deferred HP floor for 16 ticks, and active=false drops deferral immediately.
+    tick = 27;
+    hp = 6;
+    tracker.stepTick();
+    expect(tracker.isPlannedLowHp()).toBe(false);
+    active = false;
+    tick = 50;
+    expect(tracker.isPlannedLowHp()).toBe(false);
+
+    // Same-tick eat + stun overwrites actionDelay to tick+8 (not tick+11) and noteDirectEatConsumed does not inflate after stun.
+    active = true;
+    tick = 55;
+    hp = 10;
+    const preSameTickGen = tracker.eatGeneration();
+    gameMessages.push({ observationId: 3, tick: 55, text: 'You eat the cake.' });
+    gameMessages.push({ observationId: 4, tick: 55, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.actionDelay()).toBe(63);
+    tracker.noteDirectEatConsumed(55, preSameTickGen);
+    expect(tracker.actionDelay()).toBe(63);
+
+    // Unseen eat fallback followed by a stun at >= sentTick must not add +3 onto the stun delay.
+    tick = 65;
+    const preUnseenGen = tracker.eatGeneration();
+    tick = 68;
+    gameMessages.push({ observationId: 5, tick: 68, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.eatGeneration()).toBe(preUnseenGen);
+    expect(tracker.actionDelay()).toBe(76);
+    tracker.noteDirectEatConsumed(65, preUnseenGen);
+    expect(tracker.eatGeneration()).toBe(preUnseenGen + 1);
+    expect(tracker.actionDelay()).toBe(76);
 });
