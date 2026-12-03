@@ -271,17 +271,17 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
                 throw Error(`${label}: effect unobserved`);
             },
         });
+        await walk('Cook retained stock', [
+            { x: 3207, z: 3216, tol: 0 },
+            { x: 3207, z: 3218, tol: 0 },
+            { x: 3217, z: 3220, tol: 1 },
+            ...questSpec('cook').bank,
+        ]);
         if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
             checks = cookJobChecks(before, after, false);
         } else {
-            await walk('Cook retained stock', [
-                { x: 3207, z: 3216, tol: 0 },
-                { x: 3207, z: 3218, tol: 0 },
-                { x: 3217, z: 3220, tol: 1 },
-                ...questSpec('cook').bank,
-            ]);
             const generation = s.bankObservation?.()?.generation ?? 0;
             if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12))) {
                 throw Error('Cook final bank unobserved');

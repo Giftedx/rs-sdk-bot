@@ -141,7 +141,7 @@ test('actual owner retains both children, checks observed effects and settles on
    const result=await runQuestCookJob('helper1',2400,undefined,checkpoint);
    expect(result.ok).toBe(failure==='');expect(settlements).toBe(1);
    if(!failure)expect(result).toMatchObject({gather:{ok:true},quest:{ok:true},logout:true});
-   if(checkpoint)expect(walk).not.toHaveBeenCalled();
+   if(checkpoint)expect(walk).toHaveBeenCalledTimes(1);
    if(['gather','missing','complete'].includes(failure))expect(completeCalled).toBe(0);
   }finally{for(const spy of [open,starter,gather,complete,walker,walk,settle])spy.mockRestore();}
  }
