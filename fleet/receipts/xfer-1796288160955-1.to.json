@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796288160955-1",
+ "account": "pocketpython",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 145,
+ "claim": "56934296-5a12-481d-999c-c22bfbdcc8fe",
+ "count": 0,
+ "ok": false,
+ "at": 1796288349629,
+ "detail": "trade claimed"
+}
