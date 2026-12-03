@@ -1,20 +1,34 @@
-// Unit tests for Restless Ghost early-stop talk plans and coffin mesbox progression.
+// Unit tests for Restless Ghost talk/converse plans, coffin mesbox progression, and trimmed approaches.
 import { expect, test } from 'bun:test';
-import { AERECK_PLAN, URHNEY_PLAN, executePriest } from './quest-priest';
+import { AERECK_PLAN, COFFIN_COMPLETE_PLAN, GHOST_PLAN, URHNEY_PLAN, executePriest } from './quest-priest';
 
-test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skull-in-coffin step immediately on mesbox', async () => {
-    let colour = 0xf80000;
+function makePriestMock(opts: {
+    startStage?: 'not started' | 'started';
+    wornAmulet?: boolean;
+    groundSkullVisible?: boolean;
+    nearShedAfterTeleport?: boolean;
+    domain?: string;
+} = {}) {
+    let colour = opts.startStage === 'started' ? 0xf8f800 : 0xf80000;
     let questComplete = false;
     let dialogOpen = false;
     let tick = 0;
     let coffinOpen = false;
     let inv = new Map<number, number>();
-    let eq: { id: number; slot: number }[] = [];
-    let groundSkull = true;
+    let eq: { id: number; slot: number }[] = opts.wornAmulet ? [{ id: 552, slot: 2 }] : [];
+    let groundSkull = opts.groundSkullVisible ?? true;
+    let pos = { worldX: 3244, worldZ: 3206, level: 0 };
     const talkCalls: { label: string; stopOpen: unknown; plan: unknown }[] = [];
+    const converseCalls: { maxTicks: number; allowBurst: unknown; plan: unknown }[] = [];
+    const walkCalls: { label: string; pts: unknown[] }[] = [];
+    const dashCalls: { label: string; x: number; z: number; tol: number }[] = [];
+    const doorCalls: { label: string; x: number; z: number }[] = [];
+    const directCalls: { type: string; [k: string]: unknown }[] = [];
     let skullStepWaitCount = 0;
     let skullDone = false;
     let sawSkullMesbox = false;
+    let sawGhostLine139 = false;
+    let sawGhostLine136 = false;
 
     const client: any = {
         ingame: true,
@@ -24,9 +38,9 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
     const q: any = {
         s: {
             client,
+            lifecycle: { domain: opts.domain ?? 'practice' },
             tick: () => tick,
             onTick: (fn: () => void) => {
-                // Trigger tick check on demand when skull completion triggers.
                 q._onTick = fn;
                 return () => {};
             },
@@ -36,6 +50,10 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
                 getEquipment: () => eq,
             },
             direct: async (act: any) => {
+                directCalls.push(act);
+                if (act.type === 'closeModal') {
+                    dialogOpen = false;
+                }
                 if (act.type === 'useInventoryItem' && inv.get(552)) {
                     inv.delete(552);
                     eq = [{ id: 552, slot: 2 }];
@@ -48,13 +66,15 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
         },
         inv: () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, count, slot })),
         st: () => ({ groundItems: groundSkull ? [{ id: 553, x: 3120, z: 9567 }] : [] }),
-        pos: () => ({ worldX: 3244, worldZ: 3206, level: 0 }),
+        pos: () => pos,
+        near: (x: number, z: number, r: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= r,
         has: (id: number) => (inv.get(id) ?? 0) > 0,
         slot: (id: number) => (inv.get(id) ? 0 : undefined),
         msgCount: (re: RegExp) => (questComplete && re.test('quest complete') ? 1 : 0),
         sawText: (re: RegExp) => {
-            if (sawSkullMesbox && re.test('you put the skull in the coffin.')) return true;
-            if (re.test('try and get the skull back')) return true;
+            if (sawSkullMesbox && re.test('You put the skull in the coffin.')) return true;
+            if (sawGhostLine139 && re.test('It is so dull being a ghost...')) return true;
+            if (sawGhostLine136 && re.test('Ok. I will try and get the skull back for you, so you can rest in peace.')) return true;
             return false;
         },
         dialogOpen: () => dialogOpen,
@@ -76,24 +96,51 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
             dialogOpen = true;
         },
         canCast: () => true,
-        walk: async () => {},
-        dash: async () => {},
-        openDoor: async () => { coffinOpen = false; },
-        climb: async () => {},
-        teleport: async () => {},
+        walk: async (label: string, pts: { x: number; z: number; tol?: number }[]) => {
+            walkCalls.push({ label, pts });
+            const last = pts[pts.length - 1];
+            if (last) pos = { worldX: last.x, worldZ: last.z, level: 0 };
+            if (label === 'to skull') groundSkull = true;
+        },
+        dash: async (label: string, x: number, z: number, tol = 1) => {
+            dashCalls.push({ label, x, z, tol });
+            pos = { worldX: x, worldZ: z, level: 0 };
+        },
+        openDoor: async (label: string, x: number, z: number) => {
+            doorCalls.push({ label, x, z });
+            if (label.includes('shed door')) coffinOpen = false;
+        },
+        climb: async () => { pos = { worldX: 3104, worldZ: 9576, level: 0 }; },
+        teleport: async () => {
+            pos = opts.nearShedAfterTeleport
+                ? { worldX: 3244, worldZ: 3193, level: 0 }
+                : { worldX: 3221, worldZ: 3218, level: 0 };
+        },
         waitTicks: async () => { tick++; },
         waitUntil: async (pred: () => boolean) => pred(),
         milestone: () => {},
         talk: async (label: string, _npc: RegExp, _opts: RegExp[], ok: () => boolean, _spot: unknown, _cap: number, stopOpen: unknown, plan: unknown) => {
             talkCalls.push({ label, stopOpen, plan });
-            if (label === 'aereck') colour = 0xf8f800;
-            if (label === 'urhney') inv.set(552, 1);
+            if (label === 'aereck') {
+                colour = 0xf8f800;
+                dialogOpen = true;
+            }
+            if (label === 'urhney') {
+                inv.set(552, 1);
+                dialogOpen = true;
+            }
+            if (label === 'ghost') {
+                // Token 15 text arrives BEFORE %prieststart = 3 at line 138; ok() must stay false until line 139.
+                sawGhostLine136 = true;
+                expect(ok()).toBe(false);
+                sawGhostLine139 = true;
+                dialogOpen = false;
+            }
             expect(ok()).toBe(true);
         },
         step: async (label: string, action: () => Promise<unknown>, ok: () => boolean) => {
             await action();
             if (label === 'skull in coffin') {
-                // Must pass on first check via sawText BEFORE inv.delete(553) or questDone.
                 skullStepWaitCount++;
                 expect(ok()).toBe(true);
                 skullDone = true;
@@ -101,7 +148,8 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
             }
             expect(ok()).toBe(true);
         },
-        converse: async (_opts: unknown[], ok: () => boolean) => {
+        converse: async (_opts: unknown[], ok: () => boolean, maxTicks: number, allowBurst?: unknown, plan?: unknown) => {
+            converseCalls.push({ maxTicks, allowBurst, plan });
             inv.delete(553);
             questComplete = true;
             colour = 0x00f800;
@@ -112,14 +160,64 @@ test('executePriest dispatches exact Aereck/Urhney stopOpen plans and exits skul
         },
     };
 
-    const done = await executePriest(q);
+    return {
+        q,
+        talkCalls,
+        converseCalls,
+        walkCalls,
+        dashCalls,
+        doorCalls,
+        directCalls,
+        get skullDone() { return skullDone; },
+        get skullStepWaitCount() { return skullStepWaitCount; },
+    };
+}
+
+test('executePriest dispatches exact Aereck/Urhney/Ghost plans, bursts coffin completion, and trims tower/basement stops', async () => {
+    const m = makePriestMock({ nearShedAfterTeleport: true });
+
+    const done = await executePriest(m.q);
     expect(done).toBe(true);
-    expect(skullDone).toBe(true);
-    expect(skullStepWaitCount).toBe(1);
-    expect(talkCalls.slice(0, 2)).toEqual([
+    expect(m.skullDone).toBe(true);
+    expect(m.skullStepWaitCount).toBe(1);
+    expect(m.talkCalls).toEqual([
         { label: 'aereck', stopOpen: true, plan: AERECK_PLAN },
         { label: 'urhney', stopOpen: true, plan: URHNEY_PLAN },
+        { label: 'ghost', stopOpen: false, plan: GHOST_PLAN },
+    ]);
+    expect(m.converseCalls).toEqual([
+        { maxTicks: 20, allowBurst: true, plan: COFFIN_COMPLETE_PLAN },
     ]);
     expect(AERECK_PLAN).toEqual(['R', 2473, 'R', 'R']);
     expect(URHNEY_PLAN).toEqual(['R', 2472, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R']);
+    expect(GHOST_PLAN).toEqual(['R', 'R', 'R', 'R', 2471, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R']);
+    expect(COFFIN_COMPLETE_PLAN).toEqual(['R', 'R', 'R']);
+
+    // Tower hall dash is removed; corridor dash exits early for door click; visible skull skips to-skull walk;
+    // return walk already within 6 tiles of the shed skips the skull shed walk.
+    expect(m.dashCalls).toEqual([{ label: 'corridor', x: 3109, z: 9560, tol: 7 }]);
+    expect(m.walkCalls.map(w => w.label)).toEqual(['to urhney', 'ghost shed', 'tower']);
+    expect(m.walkCalls[0]!.pts).toEqual([{ x: 3234, z: 3157, tol: 6 }]);
+    expect(m.walkCalls[1]!.pts).toEqual([{ x: 3246, z: 3193, tol: 6 }]);
+    expect(m.walkCalls[2]!.pts).toEqual([{ x: 3109, z: 3167, tol: 5 }]);
+});
+
+test('executePriest falls back to walking to skull when skull is absent on ground and skips Urhney when amulet is worn', async () => {
+    const m = makePriestMock({ startStage: 'started', wornAmulet: true, groundSkullVisible: false, nearShedAfterTeleport: false });
+
+    const done = await executePriest(m.q);
+    expect(done).toBe(true);
+    expect(m.talkCalls.map(t => t.label)).toEqual(['aereck', 'ghost']);
+    expect(m.walkCalls.map(w => w.label)).toEqual(['ghost shed', 'tower', 'to skull', 'skull shed']);
+    expect(m.converseCalls).toEqual([{ maxTicks: 20, allowBurst: true, plan: COFFIN_COMPLETE_PLAN }]);
+});
+
+test('executePriest aereckOnly closes the post-stage-1 modal immediately without falling back to converse', async () => {
+    const m = makePriestMock({ startStage: 'not started' });
+
+    const done = await executePriest(m.q, { aereckOnly: true });
+    expect(done).toBe(true);
+    expect(m.talkCalls).toEqual([{ label: 'aereck', stopOpen: true, plan: AERECK_PLAN }]);
+    expect(m.directCalls).toContainEqual({ type: 'closeModal', reason: 'SDK' });
+    expect(m.converseCalls).toEqual([]);
 });
