@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796278765203-1",
+ "role": "from",
+ "account": "abracadickra",
+ "partner": "bowbeforeme",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796278934865,
+ "detail": "Error: account plan writer waits for its existing owner"
+}
