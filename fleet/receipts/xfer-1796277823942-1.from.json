@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796277823942-1",
+ "account": "hocuspokeus",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 471,
+ "claim": "b17a56fe-ea9e-4dd8-b588-945aab03854a",
+ "count": 0,
+ "ok": false,
+ "at": 1796278553915,
+ "detail": "trade claimed"
+}

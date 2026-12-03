@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796278296198-1",
+ "account": "dropmyload",
+ "partner": "bonetopick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "80291f27-59a5-4714-842e-88a3cb54d096",
+ "count": 0,
+ "ok": false,
+ "at": 1796278567490,
+ "detail": "trade claimed"
+}
