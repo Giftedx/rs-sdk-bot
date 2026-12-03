@@ -549,6 +549,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...([6, 10, 15, 20, 22, 24, 25] as const).map(n => teamCase(`extra:team-${n}v49-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', `SPAR_CAP=${n < 20 ? 900 : 1200}`, 'STALL_TICKS=0'], 49)),
     // The 20 rung with focus fire on the lowest health bar in place of pairs (SPAR_A_PICK=low, team focus coordination).
     teamCase('extra:team-20v49-gang-stack-rune-low-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=low', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung against a gang that piles on our lowest health bar (SPAR_B_PICK=low): the gang's rule for one of several players is not known.
+    teamCase('extra:team-20v49-gang-stack-rune-pile-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=low', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     ...([24, 25] as const).map(n => teamBait3Plus1Case(`extra:team-${n}v49-gang-bait-3plus1-x1`, n, 49, GANG_STACK)),
     teamCase('extra:team-4v3-gang-skull-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
     ...([1, 2, 4] as const).flatMap(n => [

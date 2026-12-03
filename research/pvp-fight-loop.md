@@ -357,7 +357,12 @@ any other case.
   all 24 escapes come at the escape point with no food left (`escapeAt` acts only with no food in the pack,
   `fight.ts` escapeNow) and none from the outnumbered rule. The kit carries 20 sharks. Eating later does not stretch
   the food: at an eat point of 30 (the profile's is 40, `--set SPAR_A_OPTS={"eatAt":30}`) the 20 rung wins 2 and loses
-  2 of seeds 1 to 4 with 19 to 27 escapes a run (`.practice/pk-spar/stack20-eat.log`). Evidence: `.practice/pk-spar/timing3.log`,
+  2 of seeds 1 to 4 with 19 to 27 escapes a run (`.practice/pk-spar/stack20-eat.log`). Pairs hold against a gang
+  that piles on our lowest health bar (`extra:team-20v49-gang-stack-rune-pile-x1`, `SPAR_B_PICK=low`; the gang's rule
+  for one of several players is an unknown, `research/gang-clones.md`): seeds 1 to 4 win 3 and lose 1 with 20 to 42
+  gang deaths a run and 5 of ours dead, against 3 wins and a draw with 2 dead when the gang pairs. Two of the wins
+  stand 5-15 and 3-11: the team scorer gives a meeting to the side with members still active, and no gang account
+  was (`.practice/pk-spar/stack20-pile.log`; 198 to 219 s a run). Evidence: `.practice/pk-spar/timing3.log`,
   `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log` and `rungs-24-25.log` (the 15, 22, 24 and 25 seeds; 161 to 271 s a run),
   `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
   The seed-7 loss: all 9 of ours left alive teleported out at 42 to 58 Hitpoints (the gang-hunter escape point is 60),
