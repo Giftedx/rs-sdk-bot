@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796277630775-1",
+ "account": "wellhung",
+ "partner": "tacklebox",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 10,
+ "claim": "20113f3c-0097-4592-9a24-b25d1258f8f1",
+ "count": 0,
+ "ok": false,
+ "at": 1796277747023,
+ "detail": "trade claimed"
+}

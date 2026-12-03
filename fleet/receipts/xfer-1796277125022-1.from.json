@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796277125022-1",
  "account": "dropmyload",
  "partner": "woodpecker",
@@ -10,8 +10,22 @@
  "item": "Harpoon",
  "requested": 1,
  "claim": "13f6592d-9805-45a3-a976-81e4cb472ab0",
- "count": 0,
- "ok": false,
- "at": 1796277626043,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796277686396,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796277636156
+ },
+ "logout": {
+  "attemptId": "1796277626081-0000028568-0000000001",
+  "at": 1796277686382,
+  "sha256": "5058a9744f448be838efd40c5cc52e29bb9d0fd3d51fea3ebf12cbf9de11a568"
+ },
+ "screen": true
 }

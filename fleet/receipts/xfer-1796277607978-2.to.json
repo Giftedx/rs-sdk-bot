@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796277607978-2",
+ "account": "nockitoff",
+ "partner": "swordswallow",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 334,
+ "claim": "32f63505-07d6-473b-823f-4150c00c5aec",
+ "count": 0,
+ "ok": false,
+ "at": 1796277782226,
+ "detail": "trade claimed"
+}
