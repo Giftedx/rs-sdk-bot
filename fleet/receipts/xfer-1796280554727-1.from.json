@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796280554727-1",
+ "account": "shaftsinker",
+ "partner": "abracadickra",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "82452913-8d25-4697-87d3-2da5b393aaac",
+ "count": 10,
+ "ok": true,
+ "at": 1796280718727,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796280702711
+ },
+ "logout": {
+  "attemptId": "1796280696212-0000015672-0000000001",
+  "at": 1796280718714,
+  "sha256": "622a7f36530a5dda6479a723b48c6938b8262586591453654f0716064ea67ff6"
+ },
+ "screen": true
+}

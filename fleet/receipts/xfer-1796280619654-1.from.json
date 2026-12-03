@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796280619654-1",
+ "account": "fingerblastr",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 1,
+ "claim": "e190314e-d329-4d36-8011-dc834a62e99c",
+ "count": 0,
+ "ok": false,
+ "at": 1796280718884,
+ "detail": "trade claimed"
+}
