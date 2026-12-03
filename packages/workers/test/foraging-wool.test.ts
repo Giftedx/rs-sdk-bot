@@ -55,7 +55,7 @@ function spinningWheel({ loseOutput = false, interrupt = false } = {}) {
             getDialog: () => levelUp ? {
                 isOpen: true, pageId: 'crafting-level', options: [{ index: 9, text: 'Click here to continue' }],
             } : menu ? {
-                isOpen: true, options: [makeX, { componentId: 8874, index: 1, text: 'Wool' }, { componentId: 8875, index: 8, text: 'Make X' }],
+                isOpen: true, options: [makeX, { componentId: 8874, index: 1, text: '\\n\\n\\n\\nWool' }, { componentId: 8875, index: 8, text: 'Make X' }],
             } : null,
             async sendClickDialog(index: number) {
                 if (levelUp) {

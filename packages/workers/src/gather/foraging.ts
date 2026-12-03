@@ -266,7 +266,7 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
     };
     const makeX = () => {
         const dialog = s.sdk.getDialog();
-        if (!dialog?.isOpen || !dialog.options.some(o => o.componentId === 8874 && /\bwool\b/i.test(o.text))) return;
+        if (!dialog?.isOpen || !dialog.options.some(o => o.componentId === 8874 && /wool$/i.test(o.text))) return;
         return dialog.options.find(o => o.componentId === 8871);
     };
 
@@ -275,7 +275,10 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
         if (stopped()) break;
         if (s.sdk.getDialog()?.isOpen) throw Error('unexpected dialogue before wool spinning');
         const opened = await s.bot.interactLoc(wheel, 'Spin');
-        if (!opened.success || !await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) throw Error('wool Make X menu unobserved');
+        if (!opened.success) throw Error(`wool wheel refused: ${opened.message}`);
+        if (!await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) {
+            throw Error(`wool Make X menu unobserved: ${JSON.stringify(s.sdk.getDialog()?.options ?? [])}`);
+        }
         if (stopped()) break;
         const option = makeX();
         if (!option) throw Error('wool Make X menu disappeared');
