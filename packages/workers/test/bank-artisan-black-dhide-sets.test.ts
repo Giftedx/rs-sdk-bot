@@ -1,5 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
+import * as ticks from '../../core/src/ticks';
+import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
 import { BLACK_HIDE, BLACK_LEATHER, SET_LEATHER, SET_LEVEL, SET_PIECES, SHOP_COINS, TAN_COST, TAN_TRIP, piecePlan, setPlan, inventoryRecipes } from '../src/bank-artisan';
+import { runBlackDhideSetsCli } from '../src/bank-artisan/crafting-production';
 
 test('a set is a body, chaps and vambraces of six black dragon leather, and the recipes agree', () => {
     expect(SET_LEATHER).toBe(6);
@@ -41,4 +44,188 @@ test('a missing needle keeps the shop coins out of the tanning budget', () => {
     expect(setPlan(0, 6, 0, 10, 120)).toEqual({ sets: 1, tan: 6, thread: 0, coins: 6 * TAN_COST });
     expect(setPlan(0, 6, 0, 10, 120, true).sets).toBe(0);
     expect(setPlan(0, 6, 0, 10, 6 * TAN_COST + SHOP_COINS, true)).toEqual({ sets: 1, tan: 6, thread: 0, coins: 6 * TAN_COST + SHOP_COINS });
+});
+
+test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed close waits, and keeps bank open into crafting', async () => {
+    let tick = 0;
+    let generation = 1;
+    let open = false;
+    let shopOpen = false;
+    let tanInterfaceOpen = false;
+    let craftInterfaceOpen = false;
+    let pendingCraft = false;
+    let ended: { ok: boolean; detail: string } | undefined;
+    const bank = new Map<number, number>([
+        [1747, 2], // Black dragonhide
+        [995, 200], // Coins
+    ]);
+    const inv = new Map<number, number>([
+        [1351, 1], // Bronze axe (unrelated leftover)
+        [590, 1],  // Tinderbox (unrelated leftover)
+    ]);
+    let craftingXp = 2_000_000;
+    const ops: string[] = [];
+    const directActs: any[][] = [];
+    const itemName = (id: number) =>
+        id === 1747 ? 'Black dragonhide'
+            : id === 2509 ? 'Black dragon leather'
+                : id === 995 ? 'Coins'
+                    : id === 1733 ? 'Needle'
+                        : id === 1734 ? 'Thread'
+                            : id === 2491 ? "Black d'hide vamb"
+                                : `Item ${id}`;
+    const mkRows = (m: Map<number, number>) =>
+        [...m.entries()].map(([id, count], slot) => ({ id, count, slot, name: itemName(id) })).filter(r => r.count > 0);
+    const moveToBank = (id: number, n: number) => {
+        const have = inv.get(id) ?? 0;
+        const take = n < 0 ? have : Math.min(have, n);
+        if (take <= 0) return;
+        inv.set(id, have - take);
+        bank.set(id, (bank.get(id) ?? 0) + take);
+        generation++;
+    };
+    const moveFromBank = (id: number, n: number) => {
+        const stored = bank.get(id) ?? 0;
+        const take = Math.min(stored, n);
+        if (take <= 0) return;
+        bank.set(id, stored - take);
+        inv.set(id, (inv.get(id) ?? 0) + take);
+        generation++;
+    };
+    const state = () => ({
+        player: { worldX: 3269, worldZ: 3167, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        bank: { isOpen: open, noteMode: false, items: open ? mkRows(bank) : [] },
+        shop: { isOpen: shopOpen, items: shopOpen ? [{ id: 1733, name: 'Needle', count: 10 }, { id: 1734, name: 'Thread', count: 100 }] : [] },
+        inventory: mkRows(inv),
+        equipment: [],
+        skills: [{ name: 'Crafting', level: 79, baseLevel: 79, experience: craftingXp }],
+        nearbyNpcs: shopOpen ? [] : [{ id: 2824, name: 'Tanner', index: 7, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+        interface: { isOpen: tanInterfaceOpen || craftInterfaceOpen, interfaceId: tanInterfaceOpen ? 14670 : craftInterfaceOpen ? 8880 : -1 },
+        dialog: { isOpen: false, options: [] },
+        gameMessages: [],
+    });
+    const s: any = {
+        name: 'dhide-fixture',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        bankObservation: () => (open ? { generation, at: tick, items: mkRows(bank) } : null),
+        client: { executeBotAction: async () => {}, collectBotState: () => ({}) },
+        direct: async (act: any) => {
+            directActs.push([act]);
+            if (act.type === 'bankDeposit') {
+                const row = mkRows(inv).find(r => r.slot === act.slot);
+                if (row) moveToBank(row.id, act.amount ?? -1);
+                tick++;
+            } else if (act.type === 'bankWithdraw') {
+                const row = mkRows(bank).find(r => r.slot === act.slot);
+                if (row) moveFromBank(row.id, act.amount ?? 1);
+                tick++;
+            } else if (act.type === 'useItemOnItem') {
+                craftInterfaceOpen = true;
+                tick++;
+            } else if (act.type === 'clickComponent') {
+                if (craftInterfaceOpen) {
+                    craftInterfaceOpen = false;
+                    pendingCraft = true;
+                }
+                tick++;
+            } else if (act.type === 'depositAll' || act.type === 'depositItem') {
+                moveToBank(act.itemId ?? act.id ?? 0, -1);
+            } else if (act.type === 'withdrawItem') {
+                moveFromBank(act.itemId ?? act.id ?? 0, act.amount ?? 1);
+            }
+        },
+        sdk: {
+            getState: state,
+            getInventory: () => mkRows(inv),
+            getEquipment: () => [],
+            getSkill: (n: string) => (n === 'Crafting' ? { level: 79, baseLevel: 79, experience: craftingXp } : { level: 99, baseLevel: 99, experience: 0 }),
+            getSkillXp: (n: string) => (n === 'Crafting' ? craftingXp : 0),
+            getDialog: () => ({ isOpen: false, options: [] }),
+            getInterface: () => ({ isOpen: false, interfaceId: -1 }),
+            sendTalkToNpc: async () => ({ success: true }),
+            sendInteractNpc: async () => {
+                tanInterfaceOpen = true;
+                return { success: true };
+            },
+            sendInteractLoc: async () => ({ success: true }),
+            sendUseItemOnItem: async () => {
+                craftInterfaceOpen = true;
+                return { success: true };
+            },
+            sendDropItem: async () => ({ success: true }),
+            sendClickComponent: async () => {
+                if (tanInterfaceOpen) {
+                    const hides = inv.get(1747) ?? 0;
+                    if (hides > 0) {
+                        inv.delete(1747);
+                        inv.set(2509, (inv.get(2509) ?? 0) + hides);
+                        inv.set(995, Math.max(0, (inv.get(995) ?? 0) - hides * 20));
+                    }
+                    tanInterfaceOpen = false;
+                } else if (craftInterfaceOpen) {
+                    inv.set(2509, Math.max(0, (inv.get(2509) ?? 0) - 1));
+                    inv.set(2491, (inv.get(2491) ?? 0) + 1);
+                    craftingXp += 2150;
+                    craftInterfaceOpen = false;
+                }
+                return { success: true };
+            },
+            sendClickDialog: async () => ({ success: true }),
+        },
+        bot: {
+            openBank: async () => { ops.push('openBank'); open = true; generation++; return { success: true }; },
+            closeBank: async () => { ops.push('closeBank'); open = false; tick++; return { success: true }; },
+            depositItem: async (row: any, n: number) => { ops.push(`depositItem:${row.id}`); moveToBank(row.id, n); return { success: true }; },
+            withdrawItem: async (row: any, n: number) => { ops.push(`withdrawItem:${row.id}:${n}`); moveFromBank(row.id, n); return { success: true }; },
+            openShop: async () => { ops.push('openShop'); shopOpen = true; return { success: true }; },
+            closeShop: async () => { ops.push('closeShop'); shopOpen = false; tick++; return { success: true }; },
+            buyFromShop: async (re: RegExp, n: number) => {
+                const id = re.test('needle') ? 1733 : 1734;
+                inv.set(id, (inv.get(id) ?? 0) + n);
+                inv.set(995, Math.max(0, (inv.get(995) ?? 0) - n));
+                return { success: true };
+            },
+        },
+    };
+    const waitTicksSpy = spyOn(ticks, 'waitTicks').mockImplementation(async (_s, n) => {
+        ops.push(`waitTicks:${n}`);
+        if (pendingCraft) {
+            inv.set(2509, Math.max(0, (inv.get(2509) ?? 0) - 1));
+            inv.set(2491, (inv.get(2491) ?? 0) + 1);
+            craftingXp += 2150;
+            pendingCraft = false;
+        }
+        tick += n;
+    });
+    const waitUntilSpy = spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => pred(undefined as any));
+    const shopOpenSpy = spyOn(BotActions.prototype, 'openShop').mockImplementation(s.bot.openShop);
+    try {
+        const q: any = {
+            s,
+            st: state,
+            waitUntil: async (pred: () => boolean) => pred(),
+            waitTicks: async (n: number) => { ops.push(`qWaitTicks:${n}`); tick += n; },
+            milestone: (m: string) => ops.push(`milestone:${m}`),
+            end: async (ok: boolean, detail: string) => { ended = { ok, detail }; },
+            fail: async (msg: string) => { throw Error(msg); },
+        };
+        await runBlackDhideSetsCli('dhide-fixture', ['PIECE=vambraces', 'SETS=1'], {}, {
+            openQuest: async () => q,
+            walkTargetPersist: async () => ({ ok: true }),
+        });
+        expect(ended?.ok).toBe(true);
+        expect(ops.filter(o => o === 'waitTicks:2' || o.startsWith('qWaitTicks:'))).toEqual([]);
+        expect(directActs.flat().some(a => a.type === 'bankWithdraw')).toBe(true);
+        expect(directActs.flat().some(a => a.type === 'bankDeposit')).toBe(true);
+        // After buying thread/needle and banking pack ('shop'), openBank is not closed & reopened before crafting starts.
+        const bankTransitions = ops.filter(o => o === 'openBank' || o === 'closeBank');
+        expect(bankTransitions.at(-1)).toBe('closeBank');
+        expect(bankTransitions.filter(o => o === 'openBank').length).toBeGreaterThanOrEqual(3);
+    } finally {
+        waitTicksSpy.mockRestore();
+        waitUntilSpy.mockRestore();
+        shopOpenSpy.mockRestore();
+    }
 });

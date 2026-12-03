@@ -2060,11 +2060,20 @@ export async function runBlackDhideSetsCli(
             }
         };
         const closeBank = async () => {
-            await s.bot.closeBank();
+            if (q.st()?.bank?.isOpen) await s.bot.closeBank();
             await q.waitUntil(() => !q.st()?.bank?.isOpen, 10);
-            await q.waitTicks(2);
         };
         const bankPack = async (label: string) => {
+            const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+            if (!ids.length) return;
+            if (ids.length >= 2 && hasDirectChannel(s)) {
+                const res = await depositItemsBatchFast(
+                    s,
+                    ids.map(id => ({ id, amount: -1 })),
+                    { timeoutTicks: 10 },
+                );
+                if (!res.ok) await q.fail(`${label}: batched deposit`);
+            }
             for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
                 const row = s.sdk.getInventory().find(i => i.id === id);
                 if (row && (!(await s.bot.depositItem(row, held(id))).success || !await q.waitUntil(() => held(id) === 0, 10))) {
@@ -2079,6 +2088,25 @@ export async function runBlackDhideSetsCli(
             if (!row || banked(id) < n) await q.fail(`withdraw: ${n} of item ${id} short in the bank (${banked(id)} banked)`);
             if (!(await s.bot.withdrawItem(row!, n, { asNote: false })).success || !await q.waitUntil(() => held(id) >= before + n, 10)) {
                 await q.fail(`withdraw ${n} of item ${id}`);
+            }
+        };
+        const takePair = async (reqs: readonly { id: number; amount: number }[]) => {
+            const active = reqs.filter(r => r.amount > 0);
+            if (!active.length) return;
+            const beforeMap = new Map(active.map(r => [r.id, held(r.id)]));
+            if (active.length >= 2 && hasDirectChannel(s)) {
+                const bankItems = q.st()?.bank?.items ?? [];
+                const resolved = active.map(r => {
+                    const row = bankItems.find((i: { id: number; name?: string }) => i.id === r.id);
+                    if (!row || banked(r.id) < r.amount) throw Error(`withdraw: ${r.amount} of item ${r.id} short in the bank (${banked(r.id)} banked)`);
+                    return { id: r.id, amount: r.amount, name: row.name ?? String(r.id) };
+                });
+                const res = await withdrawItemsBatchFast(s, resolved, { timeoutTicks: 10 });
+                if (res.ok && await q.waitUntil(() => active.every(r => held(r.id) >= beforeMap.get(r.id)! + r.amount), 10)) return;
+            }
+            for (const r of active) {
+                const rem = Math.max(0, beforeMap.get(r.id)! + r.amount - held(r.id));
+                if (rem > 0) await take(r.id, rem);
             }
         };
         const go = async (to: { x: number; z: number; level: number }, label: string) => {
@@ -2102,8 +2130,7 @@ export async function runBlackDhideSetsCli(
         let spent = 0;
         while (tanned < plan.tan) {
             const n = Math.min(TAN_TRIP, plan.tan - tanned);
-            await take(activeTier.hide, n);
-            await take(COINS, n * activeTier.tanCost);
+            await takePair([{ id: activeTier.hide, amount: n }, { id: COINS, amount: n * activeTier.tanCost }]);
             await closeBank();
             await go(TANNER, 'the tanner');
             const r = await tanInventory(s, activeTier.tier, n, 60 + n * 12);
@@ -2131,7 +2158,7 @@ export async function runBlackDhideSetsCli(
                 await q.waitUntil(() => held(THREAD) >= plan.thread, 6);
             }
             await s.bot.closeShop();
-            await q.waitTicks(2);
+            await q.waitUntil(() => !q.st()?.shop?.isOpen, 10);
             spent += coins - held(COINS);
             if ((needle && held(NEEDLE) < 1) || held(THREAD) < plan.thread) {
                 await q.fail(`dommik: needle=${held(NEEDLE)} thread=${held(THREAD)} of ${plan.thread}`);
@@ -2141,7 +2168,7 @@ export async function runBlackDhideSetsCli(
             await openBank('shop');
             await bankPack('shop');
         }
-        await closeBank();
+        // runInventoryBank handles an already-open bank directly, avoiding a redundant close+reopen.
         const made: number[] = [];
         for (const piece of selected!) {
             const recipe = inventoryRecipes().find(r => r.name === piece.recipe);
