@@ -102,12 +102,36 @@ type ReachGrid = FloorGrid & {
 };
 const LOC_COLLISION_FLAG = 0x100;
 
+type RockTest = (cx: number, cz: number) => boolean;
+// A tile is rock when its zone is unallocated or it holds a CollisionFlag.LOC.
+function directRockTest(grid: ReachGrid, level: number): RockTest {
+    const hasAlloc = typeof grid.isZoneAllocated === 'function';
+    return (cx, cz) => (hasAlloc && !grid.isZoneAllocated!(cx, cz, level)) || grid.isFlagged(cx, cz, level, LOC_COLLISION_FLAG);
+}
+// The rock test memoized over one flood window (side x side tiles from minX, minZ): the line-of-sight pass of a flood
+// asks the same tiles for many source and target pairs, and each direct test is two WASM calls (57% of the flood time
+// over every threat of the world). A tile outside the window takes the direct test. The grid does not change during
+// the pass, so the memo gives the direct answer.
+let rockMemo = new Uint8Array(0);
+function windowRockTest(grid: ReachGrid, level: number, minX: number, minZ: number, side: number): RockTest {
+    const direct = directRockTest(grid, level), area = side * side;
+    if (rockMemo.length < area) rockMemo = new Uint8Array(Math.max(area, 16_384));
+    const memo = rockMemo;
+    memo.fill(0, 0, area);
+    return (cx, cz) => {
+        const rx = cx - minX, rz = cz - minZ;
+        if (rx < 0 || rx >= side || rz < 0 || rz >= side) return direct(cx, cz);
+        const i = rx * side + rz, seen = memo[i]!;
+        if (seen !== 0) return seen === 2;
+        const rock = direct(cx, cz);
+        memo[i] = rock ? 2 : 1;
+        return rock;
+    };
+}
+
 // True when the straight Bresenham line between two distinct tiles crosses solid cave rock
 // (>= 2 consecutive CollisionFlag.LOC or unallocated tiles), preserving 1-tile fences/rivers.
-function crossesSolidRock(grid: ReachGrid, level: number, x0: number, z0: number, x1: number, z1: number): boolean {
-    const hasAlloc = typeof grid.isZoneAllocated === 'function';
-    const isRock = (cx: number, cz: number) =>
-        (hasAlloc && !grid.isZoneAllocated!(cx, cz, level)) || grid.isFlagged(cx, cz, level, LOC_COLLISION_FLAG);
+function crossesSolidRock(grid: ReachGrid, level: number, x0: number, z0: number, x1: number, z1: number, isRock: RockTest = directRockTest(grid, level)): boolean {
     let x = x0, z = z0;
     const dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0);
     const sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1;
@@ -239,6 +263,7 @@ export function npcReachMask(
         const size = Math.max(1, t.size ?? 1);
         const checkVis = hit > 1 || !!t.distant;
         const hasLos = checkVis && typeof grid.hasLineOfSight === 'function';
+        const isRock = checkVis ? windowRockTest(grid, t.level, t.x - r, t.z - r, side) : undefined;
         if (checkVis) {
             for (let x = -r; x <= r; x++) {
                 const rowBase = (x + r) * side;
@@ -268,8 +293,10 @@ export function npcReachMask(
                         if (checkVis) {
                             if ((out[bitIdx >>> 3]! & bitMask) !== 0) continue;
                             const dstZ = t.z + az;
+                            // Both tests are reads of a grid that does not change here; the memoized rock test is the
+                            // cheaper one, so it runs first.
+                            if (crossesSolidRock(grid, t.level, srcX, srcZ, dstX, dstZ, isRock)) continue;
                             if (hasLos && !grid.hasLineOfSight!(t.level, srcX, srcZ, dstX, dstZ, size, size, 1, 1, 0)) continue;
-                            if (crossesSolidRock(grid, t.level, srcX, srcZ, dstX, dstZ)) continue;
                         }
                         out[bitIdx >>> 3] = out[bitIdx >>> 3]! | bitMask;
                     }
