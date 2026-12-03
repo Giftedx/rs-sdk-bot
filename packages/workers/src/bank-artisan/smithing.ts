@@ -1278,6 +1278,9 @@ export async function runSmeltBatch(
                 typeof s.sdk.sendInteractLoc === 'function' &&
                 typeof s.sdk.sendClickComponent === 'function';
             while (r.ingredients.every(i => held(i.id) >= i.units) && made < o.maximum && !over()) {
+                const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
+                const mustUseMenu = !smeltSingleOreMatchesBar(o.bar, held(453), s.sdk.getSkill('Smithing')?.level ?? 0);
+                const canMakeX = hasMakeXApi && (forceMakeX || mustUseMenu);
                 const dialog = s.sdk.getDialog();
                 if (dialog?.isOpen) {
                     if (dialog.isWaiting) {
@@ -1286,7 +1289,7 @@ export async function runSmeltBatch(
                     }
                     const option = dialog.options.find(v => /continue/i.test(v.text));
                     if (!option) throw Error('smelt unexpected dialog');
-                    if (hasDirectChannel(s) && !state()?.modalOpen && !state()?.interface?.isOpen) {
+                    if (hasDirectChannel(s) && !state()?.modalOpen && !state()?.interface?.isOpen && dialog.options.length === 1 && !canMakeX) {
                         // OpLocUHandler clears level-up continue dialogs via player.clearPendingAction().
                     } else {
                         const reply = await s.sdk.sendClickDialog(option.index);
@@ -1304,9 +1307,6 @@ export async function runSmeltBatch(
                 if (!furnace || !ore || (route && !near(furnaceStand.x, furnaceStand.z, 0))) {
                     throw Error('smelt furnace/ore/declared stand missing');
                 }
-                const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
-                const mustUseMenu = !smeltSingleOreMatchesBar(o.bar, held(453), s.sdk.getSkill('Smithing')?.level ?? 0);
-                const canMakeX = hasMakeXApi && (forceMakeX || mustUseMenu);
                 if (
                     canMakeX &&
                     canMakeBatch >= (mustUseMenu ? 1 : 2) &&
@@ -2171,6 +2171,9 @@ export async function runSmithBatch(
     };
     const reachAndOpenVarrockWestBank = async (cleanup = false) => {
         if (hasDirectChannel(s)) await waitSmithDelay(cleanup);
+        if (closingBankTick === s.tick()) {
+            await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+        }
         if (!io && hasDirectChannel(s)) {
             if (state()?.bank.isOpen && s.bankObservation?.()) return;
             const target = { ...SMITH_BANK, level: 0 };
@@ -2290,7 +2293,8 @@ export async function runSmithBatch(
             throw Error('smith refused: ' + (error as Error).message);
         }
         entry = route.name;
-        await openBank(false, { x: p0.worldX, z: p0.worldZ, level: p0.level });
+        const bankPos = state()?.player ?? p0;
+        await openBank(false, { x: bankPos.worldX, z: bankPos.worldZ, level: bankPos.level });
         initial = totals();
         await depositMaterial();
         const bars = count(bankRows(), r.bar);
@@ -2414,9 +2418,10 @@ export async function runSmithBatch(
                     const targetAnvil = anvilLoc ? { id: anvilLoc.id, x: anvilLoc.x, z: anvilLoc.z } : { id: 2783, x: VARROCK_WEST_NORTH_ANVIL.x, z: VARROCK_WEST_NORTH_ANVIL.z };
                     const bar = inv().find(i => i.id === r.bar);
                     if (bar) {
+                        const hadDialogBeforeUse = Boolean(s.sdk.getDialog()?.isOpen);
                         const sent = await s.sdk.sendUseItemOnLoc(bar.slot, targetAnvil.x, targetAnvil.z, targetAnvil.id);
                         if (sent?.success && directLocRouted(sent)) {
-                            await waitUntil(s, () => ended || died || ifaceOpen() || !!s.sdk.getDialog()?.isOpen || over(), { timeoutTicks: 20 });
+                            await waitUntil(s, () => ended || died || ifaceOpen() || (!hadDialogBeforeUse && !!s.sdk.getDialog()?.isOpen) || over(), { timeoutTicks: 20 });
                         }
                     }
                 }
@@ -2433,7 +2438,7 @@ export async function runSmithBatch(
                     }
                     const option = dialog.options.find(v => /continue/i.test(v.text));
                     if (!option) throw Error('smith unexpected dialog: ' + (dialog.text ?? ''));
-                    if (hasDirectChannel(s) && !state()?.modalOpen && !ifaceOpen()) {
+                    if (hasDirectChannel(s) && !state()?.modalOpen && !ifaceOpen() && dialog.options.length === 1) {
                         // OpLocUHandler clears level-up continue dialogs via player.clearPendingAction().
                     } else {
                         if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('smith dialog click refused');
@@ -2447,8 +2452,9 @@ export async function runSmithBatch(
                     const anvil = pickNearestAnvilLoc(state()?.nearbyLocs, state()?.player) ?? s.sdk.findNearbyLoc(/^anvil$/i);
                     const bar = inv().find(i => i.id === r.bar);
                     if (!anvil || !bar) throw Error('smith anvil/bar missing');
+                    const hadDialogBeforeUse = Boolean(s.sdk.getDialog()?.isOpen);
                     const sent = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
-                    await waitUntil(s, () => ended || died || ifaceOpen() || !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 12 });
+                    await waitUntil(s, () => ended || died || ifaceOpen() || (!hadDialogBeforeUse && !!s.sdk.getDialog()?.isOpen), { timeoutTicks: 12 });
                     if (!ifaceOpen()) {
                         if (!sent.success || ++misses >= 3) throw Error('no smith progress: anvil interface unopened after bounded attempts');
                         continue;

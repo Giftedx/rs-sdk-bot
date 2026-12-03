@@ -8,13 +8,14 @@ import {
     spellCastsHeld,
     spellInputStackable,
     stagedSpellCasts,
+    stageSpellInputs,
     stageTeleportRunes,
 } from '../src/bank-artisan/magic';
 
 const RING = 1637;
 const COSMIC = 564;
 const WATER = 555;
-const NAMES: Record<number, string> = { 1637: 'Sapphire ring', 2550: 'Ring of recoil', 564: 'Cosmic rune', 555: 'Water rune', 563: 'Law rune', 556: 'Air rune', 554: 'Fire rune' };
+const NAMES: Record<number, string> = { 995: 'Coins', 1637: 'Sapphire ring', 2550: 'Ring of recoil', 564: 'Cosmic rune', 555: 'Water rune', 563: 'Law rune', 556: 'Air rune', 554: 'Fire rune' };
 const STAFF_OF_WATER = 1383;
 const stacks = (id: number) => id !== 1637 && id !== 2550 && id !== STAFF_OF_WATER;
 
@@ -248,8 +249,60 @@ test('direct banked enchant bundles turnaround packets in one tick and withdraws
         expect(directBankClicks).toBeGreaterThanOrEqual(2);
         const withdraws = actions.filter(a => a.type === 'bankWithdraw');
         expect(withdraws.some(w => w.amount === -1)).toBe(true);
-        expect(actions.some(a => a.type === 'bankDeposit')).toBe(true);
+        const deposits = actions.filter(a => a.type === 'bankDeposit');
+        expect(deposits.length).toBe(1);
+        const s2Tick = deposits[0]!.tick;
+        expect(actions.filter(a => a.tick === s2Tick).map(a => a.type)).toEqual(['bankDeposit', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'closeModal']);
         expect(actions.filter(a => a.type === 'closeModal').length).toBeGreaterThanOrEqual(2);
+    } finally {
+        f.stop();
+    }
+});
+
+test('stageSpellInputs deposits 995 coins via deposit path rather than skipping coins in single-tick turnaround', async () => {
+    const f = bankSession({ [COSMIC]: 10, [WATER]: 10, [RING]: 5 }, [{ id: 995, count: 500 }]);
+    let coinDeposits = 0;
+    f.s.client.collectBotState = () => {};
+    const baseState = f.s.sdk.getState;
+    f.s.sdk.getState = () => ({
+        ...baseState(),
+        nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 3186, z: 3436, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] }],
+    });
+    f.s.sdk.sendInteractLoc = async () => {
+        await f.s.bot.openBank();
+        return { success: true, data: { routed: true } };
+    };
+    const origDeposit = f.s.bot.depositItem;
+    f.s.bot.depositItem = async (row: { id: number }) => {
+        if (row.id === 995) coinDeposits++;
+        return origDeposit(row);
+    };
+    const origDirect = f.s.direct;
+    f.s.direct = async (a: any) => {
+        if (a.type === 'bankDeposit') {
+            const item = f.pack().find(x => x.slot === a.slot);
+            if (item) await f.s.bot.depositItem(item);
+            return { success: true };
+        }
+        if (a.type === 'bankWithdraw') {
+            const row = baseState().bank.items.find((b: any) => b.slot === a.slot)!;
+            const free = Math.max(0, 28 - f.pack().length);
+            const n = a.amount === -1 ? Math.min(row.count, free) : a.amount;
+            await f.s.bot.withdrawItem(row, n);
+            return { success: true };
+        }
+        if (a.type === 'closeModal') {
+            await f.s.bot.closeBank();
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const res = await stageSpellInputs(f.s, { [RING]: 1, [COSMIC]: 1, [WATER]: 1 }, 5, { deposit: [995] });
+        expect(res).toEqual({ casts: 5, banked: true });
+        expect(coinDeposits).toBe(1);
+        expect(f.pack().some(i => i.id === 995)).toBe(false);
+        expect(f.bank[995]).toBe(500);
     } finally {
         f.stop();
     }

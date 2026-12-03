@@ -908,14 +908,16 @@ export async function stageSpellInputs(
                     reqs.push({ id: entry.id, amount: want, fillAllIfFreeSlotsMatch: fillAll });
                 }
             }
-            const turnaround = await trySingleTickBankTurnaround(s, {
-                depositIds,
-                withdraws: reqs,
-                closeBank: true,
-                isStackable: id => spellInputStackable(s.client, id),
-                stop: o.stop,
-                timeoutTicks: 10,
-            });
+            const turnaround = depositIds.includes(995)
+                ? 'fallback'
+                : await trySingleTickBankTurnaround(s, {
+                    depositIds,
+                    withdraws: reqs,
+                    closeBank: true,
+                    isStackable: id => spellInputStackable(s.client, id),
+                    stop: o.stop,
+                    timeoutTicks: 10,
+                });
             if (turnaround === 'ok') {
                 const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0));
                 if (bad) throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
@@ -961,7 +963,8 @@ export async function stageSpellInputs(
     } finally {
         if (!closedInBurst && s.sdk.getState()?.bank?.isOpen) {
             if (hasDirectChannel(s)) {
-                await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
+                const closed = await s.direct({ type: 'closeModal', reason: 'SDK' }) as { success?: boolean } | undefined;
+                if (!closed?.success) await s.bot.closeBank();
             } else {
                 await s.bot.closeBank();
             }

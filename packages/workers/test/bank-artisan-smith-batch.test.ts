@@ -270,37 +270,93 @@ test('trySingleTickBankTurnaround bundles deposit+withdraw+close into one tick a
  }finally{g.stop();}
 });
 
-test('runSmithBatch without io targets VARROCK_WEST_NORTH_ANVIL directly and skips redundant continue-dialog clicks',async()=>{
+test('trySingleTickBankTurnaround keeps non-stackable overlap <= want and deposits+re-withdraws cleanly when held > want',async()=>{
+ // Overlap <= want: 28 held vs 28 wanted skips deposit+withdraw and only sends closeModal.
+ const same=fake({at:[3185,3436],bank:[{id:440,count:200}],pack:Array.from({length:28},()=>({id:440,count:1}))});
+ same.s.client.collectBotState=()=>{};
+ same.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const samePackets:string[]=[];
+ const sameOrig=same.s.direct;
+ same.s.direct=async(act:any)=>{
+  samePackets.push(act.type);
+  if(act.type==='bankDeposit'){const item=same.held().find((i:any)=>i.slot===act.slot);if(item)await same.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){const row=same.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-same.held().length):act.amount;await same.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){await same.s.bot.closeBank();return{success:true};}
+  return sameOrig(act);
+ };
+ try{
+  await same.s.bot.openBank();
+  expect(await trySingleTickBankTurnaround(same.s,{depositIds:[440,2351],withdraws:[{id:440,amount:28,fillAllIfFreeSlotsMatch:true}],closeBank:true})).toBe('ok');
+  expect(samePackets).toEqual(['closeModal']);
+  expect(same.held().filter((i:any)=>i.id===440).length).toBe(28);
+ }finally{same.stop();}
+
+ // Overlap > want: 28 held vs 5 wanted deposits all 28 and withdraws 5 in one tick.
+ const over=fake({at:[3185,3436],bank:[{id:440,count:200}],pack:Array.from({length:28},()=>({id:440,count:1}))});
+ over.s.client.collectBotState=()=>{};
+ over.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const overPackets:{type:string;tick:number}[]=[];
+ const overOrig=over.s.direct;
+ over.s.direct=async(act:any)=>{
+  overPackets.push({type:act.type,tick:over.s.tick()});
+  if(act.type==='bankDeposit'){const item=over.held().find((i:any)=>i.slot===act.slot);if(item)await over.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){const row=over.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-over.held().length):act.amount;await over.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){await over.s.bot.closeBank();return{success:true};}
+  return overOrig(act);
+ };
+ try{
+  await over.s.bot.openBank();
+  expect(await trySingleTickBankTurnaround(over.s,{depositIds:[440],withdraws:[{id:440,amount:5}],closeBank:true})).toBe('ok');
+  expect(overPackets.map(p=>p.type)).toEqual(['bankDeposit','bankWithdraw','closeModal']);
+  expect(new Set(overPackets.map(p=>p.tick)).size).toBe(1);
+  expect(over.held().filter((i:any)=>i.id===440).length).toBe(5);
+ }finally{over.stop();}
+});
+
+test('runSmithBatch without io targets VARROCK_WEST_NORTH_ANVIL directly and waits through deferred continue-dialog clear',async()=>{
  const g=fake({at:[3185,3436],bank:[{id:2351,count:10},{id:HAMMER,count:1},{id:995,count:100}],pack:[]});
  g.s.client.collectBotState=()=>{};
  g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
  const baseState=g.s.sdk.getState;
  const anvilUses:{x:number;z:number}[]=[];
- let botDialogClicks=0,directBankClicks=0;
+ let botDialogClicks=0,directBankClicks=0,levelUpOpen=false;
  g.s.sdk.getState=()=>({...baseState(),
   nearbyLocs:[
    {id:2213,name:'Bank booth',x:3186,z:3436,level:0,distance:1,reachable:true,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]},
    {id:2783,name:'Anvil',x:3188,z:3421,level:0,distance:12,reachable:true},
    {id:2783,name:'Anvil',x:3188,z:3426,level:0,distance:10,reachable:true},
   ]});
+ g.s.sdk.getDialog=()=>levelUpOpen?{isOpen:true,isWaiting:false,options:[{text:'Click here to continue',index:0}]}:null;
  g.s.sdk.sendInteractLoc=async()=>{directBankClicks++;await g.s.bot.openBank();return{success:true,data:{routed:true}};};
  g.s.sdk.sendWalk=async(x:number,z:number)=>{g.walks.push([x,z]);baseState().player.worldX=x;baseState().player.worldZ=z;return{success:true};};
  const origUse=g.s.sdk.sendUseItemOnLoc;
  g.s.sdk.sendUseItemOnLoc=async(slot:number,x:number,z:number,id:number)=>{
   anvilUses.push({x,z});
+  if(levelUpOpen){
+   // Defer dialog clear + iface open by one tick so a 0-tick stale-dialog waitUntil misfire would fail.
+   const off=g.s.onTick(()=>{off();levelUpOpen=false;void origUse(slot,x,z,id);});
+   return{success:true,data:{routed:true}};
+  }
   return origUse(slot,x,z,id);
  };
- g.s.sdk.sendClickDialog=async()=>{botDialogClicks++;return{success:true};};
+ const origClick=g.s.sdk.sendClickComponentWithOption;
+ let clicks=0;
+ g.s.sdk.sendClickComponentWithOption=async(c:number,o:number,s:number)=>{
+  const res=await origClick(c,o,s);
+  if(++clicks===1)levelUpOpen=true;
+  return res;
+ };
+ g.s.sdk.sendClickDialog=async()=>{botDialogClicks++;levelUpOpen=false;return{success:true};};
  const origDirect=g.s.direct;
  g.s.direct=async(act:any)=>{
   if(act.type==='bankDeposit'){const item=g.held().find((i:any)=>i.slot===act.slot);if(item)await g.s.bot.depositItem(item);return{success:true};}
   if(act.type==='bankWithdraw'){const row=g.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;await g.s.bot.withdrawItem(row,n);return{success:true};}
-  if(act.type==='closeModal'){await g.s.bot.closeBank();return{success:true};}
+  if(act.type==='closeModal'){levelUpOpen=false;await g.s.bot.closeBank();return{success:true};}
   return origDirect(act);
  };
  try{
-  const r=await runSmithBatch(g.s,{product:1115,cap:500,maximum:1,reserve:0});
-  expect(r).toMatchObject({ok:true,made:1,banked:1,conserved:true,hammerRetained:true});
+  const r=await runSmithBatch(g.s,{product:1115,cap:500,maximum:2,reserve:0});
+  expect(r).toMatchObject({ok:true,made:2,banked:2,conserved:true,hammerRetained:true});
   expect(directBankClicks).toBeGreaterThanOrEqual(1);
   expect(anvilUses[0]).toEqual({x:VARROCK_WEST_NORTH_ANVIL.x,z:VARROCK_WEST_NORTH_ANVIL.z});
   expect(botDialogClicks).toBe(0);
