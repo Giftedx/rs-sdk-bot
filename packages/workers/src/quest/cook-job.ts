@@ -1,6 +1,7 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
+import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -18,6 +19,7 @@ export const cookJobRuntime = {
     completeHetty: resolveCompleteHetty,
     planTrip: planTripOffThread,
     walkRoute,
+    depositPack,
 };
 
 // One planned walk to a fixed tile, as gatherQuestItems walks its far legs: the world planner prices danger against
@@ -161,8 +163,13 @@ export function observeCookJobSnapshot(s: Session, requireBank = true, key = 'co
 // The onion tiles of Fred's farm field (the quest sweep's Lumbridge onion field). routeOnion picks one there on the walk
 // to Draynor for a route whose next quest is Witch's Potion.
 const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
+// routeBankFirst serves a route whose next quest is Sheep Shearer: from the mill the job picks the m49_51 ground
+// shears, walks to Draynor bank (rev 289 has no Lumbridge castle bank) and banks the starter kit, then completes the
+// quest and ends in the kitchen. The pack then holds the shears, the food and the axe, and room for 24 wool.
+const SHEARS_SPAWN = { x: 3152, z: 3306, id: 1735 };
+const BANK_FIRST_KEEP = new Set([1944, 1927, 1933, 1735, 2309, 315, 1351]);
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false) {
+export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -258,8 +265,11 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         const held = (id: number) => sum(entry.pack, id) > 0;
         const fromPack = entry.position.x > 3150 && (held(1927) || held(1925)) && (held(1933) || held(1931)) && entry.pack.length <= 26;
         if (routeCheckpoint && (s.lifecycle?.domain !== 'practice' || !fromPack)) throw Error('Cook route checkpoint needs a practice session with both containers in the pack');
+        const bankFirst = routeCheckpoint && routeBankFirst;
+        if (routeBankFirst && (!routeCheckpoint || routeOnion)) throw Error('Cook bank-first route needs the route checkpoint and no onion');
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
             fromPack,
+            stayAtFarm: bankFirst,
             stop: () => ended || dead,
             onBank: (bank) => {
                 before = { ...entry, bank: bank.items.map((i) => ({ id: i.id, count: i.count })), bankGeneration: bank.generation };
@@ -273,6 +283,37 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             },
         });
         if (!gather.ok || (!fromPack && !before)) throw Error('Cook gather did not complete');
+        let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
+        if (bankFirst) {
+            const halt = () => ended || dead || s.tick() >= deadline;
+            const pack = () => s.sdk.getState()?.inventory ?? [];
+            const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 0 }, { deadline, stop: halt });
+            guard();
+            if (!toShears.ok) throw Error('Cook shears walk: ' + toShears.detail);
+            const held = sum(pack(), SHEARS_SPAWN.id);
+            const visible = () => !!s.sdk.getState()?.groundItems.some((i) => i.id === SHEARS_SPAWN.id && i.x === SHEARS_SPAWN.x && i.z === SHEARS_SPAWN.z);
+            if (!(await wait(visible, 60))) throw Error('Cook ground shears unavailable');
+            await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
+            if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
+            const toBank = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
+            guard();
+            if (!toBank.ok) throw Error('Cook kit bank walk: ' + toBank.detail);
+            const opened = s.bankObservation?.()?.generation ?? 0;
+            if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > opened, 12))) throw Error('Cook kit bank unobserved');
+            const first = s.bankObservation!()!;
+            const kitBefore = first.items.map((i) => ({ id: i.id, count: i.count }));
+            await cookJobRuntime.depositPack(s, (item) => BANK_FIRST_KEEP.has(item.id));
+            if (!(await wait(() => pack().every((i) => BANK_FIRST_KEEP.has(i.id)) && (s.bankObservation?.()?.generation ?? 0) > first.generation, 12))) {
+                throw Error('Cook kit deposit unobserved');
+            }
+            const last = s.bankObservation!()!;
+            kitBank = { before: kitBefore, after: last.items.map((i) => ({ id: i.id, count: i.count })), generationBefore: first.generation, generationAfter: last.generation };
+            if (!(await s.bot.closeBank()).success) throw Error('Cook kit bank close refused');
+            // completeCook walks the last tiles and opens the kitchen door from this approach tile.
+            const toCastle = await walkPlanned(s, { x: 3207, z: 3218, tol: 1 }, { deadline, stop: halt });
+            guard();
+            if (!toCastle.ok) throw Error('Cook castle walk: ' + toCastle.detail);
+        }
         const pos = () => s.sdk.getState()!.player!;
         quest = await completeCook({
             pos,
@@ -321,10 +362,16 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             await s.bot.interactLoc(loc, 2);
             if (!(await wait(() => sum(s.sdk.getState()?.inventory ?? [], 1957) === held + 1, 12))) throw Error('Cook onion pick unobserved');
         }
-        const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop });
-        guard();
-        if (!retained.ok) throw Error('Cook retained stock: ' + retained.detail);
-        if (routeCheckpoint) {
+        if (!kitBank) {
+            const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop });
+            guard();
+            if (!retained.ok) throw Error('Cook retained stock: ' + retained.detail);
+        }
+        if (kitBank) {
+            before = { ...entry, bank: kitBank.before, bankGeneration: kitBank.generationBefore };
+            after = { ...observeCookJobSnapshot(s, false), bank: kitBank.after, bankGeneration: kitBank.generationAfter };
+            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id]);
+        } else if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
             checks = cookJobChecks(before, after, false, onion ? [1957] : []);

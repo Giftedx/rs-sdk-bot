@@ -56,11 +56,13 @@ try {
     await q.openDoor('urhney door', 3234, 3156);
     await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY);
     q.milestone(2);
-    await q.step('wear amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.amulet)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.amulet), 3, 3);
+    const amuletSlot = q.slot(ITEM.amulet);
+    if (amuletSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: amuletSlot, optionIndex: 2, reason: 'SDK' });
 
     // 3. The graveyard shed (door loc_1530 at 3247,3193): open the coffin, which spawns the ghost; talk with the amulet
     // worn: "Yep, now tell me what the problem is." sets 3 (restless_ghost.rs2:16-29, 130-139).
     await openCoffin('ghost');
+    if (q.has(ITEM.amulet)) await q.step('wear amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.amulet)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.amulet), 3, 3);
     await q.talk('ghost', /^restless ghost$/i, [/yep, now tell me what the problem is/i], ghostState, GHOST, 60);
     q.milestone(3);
 
@@ -87,7 +89,7 @@ try {
         waitForLadder:()=>waitUntil(q.s,()=>!!q.locAt(LADDER_UP.x,LADDER_UP.z),{timeoutTicks:15}),
         climbLadder:()=>q.climb('skull ladder up',()=>q.locAt(LADDER_UP.x,LADDER_UP.z),/climb-up|climb/i,()=>!inBasement()),
         waitForLanding:()=>waitUntil(q.s,()=>!!q.locAt(LADDER_TOP.x,LADDER_TOP.z),{timeoutTicks:15})});
-    await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+    await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { walkTo: { x: 3246, z: 3193 } });
     await openCoffin('skull');
     const altar = () => q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
     await q.step('skull in coffin', () => { const a = altar(); return a ? q.useOnLoc(ITEM.skull, a) : q.waitTicks(1); }, () => !q.has(ITEM.skull), 10, 4);

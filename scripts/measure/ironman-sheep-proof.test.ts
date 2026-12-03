@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { sheepQuestWitness } from './ironman-sheep-proof';
+import { requireKitchenEntry, sheepQuestWitness } from './ironman-sheep-proof';
 
 function save(wool: number, coins: number, quest: number, qp: number, crafting: number, shears = 1): PracticeSave {
     const pack = [{ slot: 0, id: 995, count: coins }, { slot: 1, id: 1933, count: 1 }];
@@ -80,4 +80,30 @@ test('the generated worker claims the session offered by the sweep import', asyn
     const output = await new Response(child.stdout).text();
     expect(await child.exited).toBe(0);
     expect(output).toContain('sweep session claimed');
+});
+
+test('kit-banked entry needs the kitchen checkpoint, held shears, room for the wool and a banked kit', () => {
+    const entry = (): PracticeSave => ({
+        version: 10,
+        position: { x: 3208, z: 3214, level: 0 },
+        skills: [],
+        vars: { 29: 2 },
+        inventories: { 93: [{ slot: 0, id: 1351, count: 1 }, { slot: 1, id: 315, count: 1 }, { slot: 2, id: 2309, count: 1 }, { slot: 3, id: 1735, count: 1 }], 94: [], 95: [{ slot: 0, id: 590, count: 1 }] },
+    });
+    expect(() => requireKitchenEntry(entry())).not.toThrow();
+    const draynor = entry();
+    draynor.position = { x: 3092, z: 3243, level: 0 };
+    expect(() => requireKitchenEntry(draynor)).toThrow('Lumbridge kitchen');
+    const noShears = entry();
+    noShears.inventories[93] = noShears.inventories[93]!.filter(i => i.id !== 1735);
+    expect(() => requireKitchenEntry(noShears)).toThrow('shears held');
+    const kitHeld = entry();
+    kitHeld.inventories[93]!.push({ slot: 4, id: 590, count: 1 });
+    expect(() => requireKitchenEntry(kitHeld)).toThrow('only shears');
+    const emptyBank = entry();
+    emptyBank.inventories[95] = [];
+    expect(() => requireKitchenEntry(emptyBank)).toThrow('starter kit banked');
+    const noCook = entry();
+    noCook.vars[29] = 1;
+    expect(() => requireKitchenEntry(noCook)).toThrow('Cook quest completion');
 });

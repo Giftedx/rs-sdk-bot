@@ -67,11 +67,13 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
-    COOK_SEGMENT,
+    // Sheep Shearer follows, so Cook picks the ground shears at the mill and banks the starter kit at Draynor before
+    // the hand-in, and ends in the kitchen (rev 289 has no Lumbridge castle bank).
+    { ...COOK_SEGMENT, args: [...COOK_SEGMENT.args, 'COOK_ROUTE_BANK_FIRST=1'], goal: "Cook's Assistant complete, ingredients gathered solo; shears picked and starter kit banked for Sheep Shearer" },
     {
-      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--bank-starter-kit'],
+      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--kit-banked'],
       pass: s => /^RESULT ok ironman-sheep /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2,
-      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked or held',
+      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked',
     },
   ],
 };
