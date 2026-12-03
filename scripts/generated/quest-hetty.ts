@@ -50,7 +50,6 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     // click cannot route (opRejected, 96 idle ticks in a trial).
     if(!q.has(TAIL)){
     await q.openDoor('hetty door', 2965, 3206);
-    await q.dash('rat house', 2956, 3206, 0);
     await q.openDoor('rat door', 2956, 3205);
     const tailOnGround = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === TAIL);
     let selectedIndex:number|null=null,idleSince=0,lastPickup=-3;
@@ -79,7 +78,7 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
             const rat:any = selectedIndex===null?q.npc(/^rat$/i):null;
             if (engaged&&t % 5 === 0) await q.attackNpc(engaged);
             else if (selectedIndex===null&&!rat) { if (t % 10 === 0) await q.dash('to rats', RATS.x, RATS.z, 3); }
-            else if (selectedIndex===null&&rat&&t % 4 === 0) {
+            else if (selectedIndex===null&&rat) {
                 selectedIndex=rat.index;idleSince=t;
                 observeHettyRat(q,'attack',rat.index);
                 const reply=await q.attackNpc(rat);
