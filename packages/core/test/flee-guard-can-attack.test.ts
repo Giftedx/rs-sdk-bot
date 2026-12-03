@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { canAttack } from '../src/randomevents/combat';
+import { canAttack } from '../src/randomevents';
 
 test('the flee guard counts only NPCs that can attack: a ferry captain who talks is not an attacker', () => {
     expect(canAttack({ options: ['Talk-to'] })).toBe(false);

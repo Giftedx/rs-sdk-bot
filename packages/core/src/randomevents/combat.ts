@@ -3,7 +3,7 @@ import { npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
-    FLEE_RANGE, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
+    FLEE_RANGE, canAttack, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
 } from './model';
 
@@ -232,14 +232,6 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
             return false;
         },
     };
-}
-
-// An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain
-// Barnaby (npc 381, op1 Talk-to only) made the flee guard run a 10-Hitpoints account away from the Brimhaven ferry
-// (HalfInch, "fled at low hitpoints: flee_guard id=381"). An NPC whose options are unknown still counts.
-export function canAttack(npc: { options?: readonly string[] }): boolean {
-    const ops = npc.options;
-    return !Array.isArray(ops) || ops.length === 0 || ops.some(o => /^attack$/i.test(String(o).trim()));
 }
 
 /** Create the low-HP flee guard scanner and last-seen tracker for non-event attackers. */

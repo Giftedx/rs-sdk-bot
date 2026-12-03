@@ -201,6 +201,13 @@ export const optIndex = (opts: any[] | undefined, re: RegExp, dflt: number) => o
 export const otherNear = (st: any, t: Tile, r: number) => (st?.nearbyPlayers ?? []).some((p: any) => cheb(p, t) <= r);
 export const targetsMe = (st: any, n: any) =>
     n.targetIndex >= 32768 && !(st?.nearbyPlayers ?? []).some((p: any) => p.index === n.targetIndex - 32768);
+// An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain
+// Barnaby (npc 381, op1 Talk-to only) made the flee guard run a 10-Hitpoints account away from the Brimhaven ferry
+// (HalfInch, "fled at low hitpoints: flee_guard id=381"). An NPC whose options are unknown still counts.
+export function canAttack(npc: { options?: readonly string[] }): boolean {
+    const ops = npc.options;
+    return !Array.isArray(ops) || ops.length === 0 || ops.some(o => /^attack$/i.test(String(o).trim()));
+}
 
 /** Click through single-option "Click here to continue" dialogs without touching multi-option choices. */
 export function continueDialog(st: any, canSend: () => boolean, send: (a: Act) => void): void {
