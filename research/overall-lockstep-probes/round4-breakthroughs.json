@@ -1,0 +1,499 @@
+{
+  "gathering2tDart": [
+    {
+      "id": "mine_2t_dart_49",
+      "label": "2t Mining Lv49 Hobgoblin 13-rock (shortbow 0-arrow Rapid + Rapid dart helper)",
+      "skill": "Mining",
+      "levelStart": 49,
+      "levelEnd": 53,
+      "elapsedTicks": 81,
+      "xpGained": 11375,
+      "xpPerTick": 140.43,
+      "unitsGained": 13,
+      "ticksPerUnit": 6.23,
+      "dropped": 13,
+      "rollsAttempted": 37,
+      "rollTicks": [
+        8,
+        11,
+        18,
+        21,
+        27,
+        37,
+        42,
+        50,
+        53,
+        58,
+        63,
+        69,
+        76
+      ],
+      "dmgTaken": 0,
+      "deaths": 0,
+      "helperDeaths": 0,
+      "npcHits": 26,
+      "sampleEvents": [
+        "t=6 dmg=0 src=other_player#1",
+        "t=8 dmg=0 src=other_player#1",
+        "t=10 dmg=0 src=npc#-1",
+        "t=12 dmg=0 src=npc#-1",
+        "t=14 dmg=0 src=npc#-1",
+        "t=16 dmg=0 src=npc#-1",
+        "t=18 dmg=0 src=other_player#1",
+        "t=20 dmg=0 src=other_player#1",
+        "t=22 dmg=0 src=npc#-1",
+        "t=24 dmg=0 src=npc#-1",
+        "t=26 dmg=0 src=npc#-1",
+        "t=28 dmg=0 src=other_player#1"
+      ]
+    },
+    {
+      "id": "mine_2t_dart_80",
+      "label": "2t Mining Lv80 Hobgoblin 13-rock (shortbow 0-arrow Rapid + Rapid dart helper)",
+      "skill": "Mining",
+      "levelStart": 80,
+      "levelEnd": 80,
+      "elapsedTicks": 81,
+      "xpGained": 6125,
+      "xpPerTick": 75.62,
+      "unitsGained": 7,
+      "ticksPerUnit": 11.57,
+      "dropped": 7,
+      "rollsAttempted": 13,
+      "rollTicks": [
+        2,
+        5,
+        34,
+        36,
+        43,
+        46,
+        52
+      ],
+      "dmgTaken": 3,
+      "deaths": 0,
+      "helperDeaths": 0,
+      "npcHits": 6,
+      "sampleEvents": [
+        "t=6 dmg=0 src=other_player#2",
+        "t=8 dmg=0 src=other_player#2",
+        "t=10 dmg=0 src=npc#-1",
+        "t=12 dmg=1 src=other_player#2",
+        "t=41 dmg=0 src=other_player#2",
+        "t=43 dmg=0 src=other_player#2",
+        "t=45 dmg=0 src=other_player#2",
+        "t=47 dmg=0 src=npc#-1",
+        "t=49 dmg=0 src=npc#-1",
+        "t=51 dmg=0 src=npc#-1",
+        "t=53 dmg=0 src=other_player#2",
+        "t=55 dmg=0 src=other_player#2"
+      ]
+    },
+    {
+      "id": "wc_2t_dart_oak_40",
+      "label": "2t Woodcutting Lv40 Wildy Oaks (shortbow 0-arrow Rapid + Rapid dart helper)",
+      "skill": "Woodcutting",
+      "levelStart": 40,
+      "levelEnd": 49,
+      "elapsedTicks": 81,
+      "xpGained": 15000,
+      "xpPerTick": 185.19,
+      "unitsGained": 16,
+      "ticksPerUnit": 5.06,
+      "dropped": 16,
+      "rollsAttempted": 24,
+      "rollTicks": [
+        2,
+        6,
+        9,
+        16,
+        46,
+        52,
+        54,
+        56,
+        58,
+        60,
+        62,
+        69,
+        73,
+        75,
+        77,
+        79
+      ],
+      "dmgTaken": 1,
+      "deaths": 0,
+      "helperDeaths": 0,
+      "npcHits": 8,
+      "sampleEvents": [
+        "t=6 dmg=0 src=other_player#2",
+        "t=8 dmg=0 src=other_player#2",
+        "t=10 dmg=0 src=npc#-1",
+        "t=12 dmg=0 src=other_player#2",
+        "t=14 dmg=0 src=npc#-1",
+        "t=16 dmg=0 src=other_player#2",
+        "t=18 dmg=0 src=other_player#2",
+        "t=20 dmg=0 src=npc#-1",
+        "t=22 dmg=0 src=npc#-1",
+        "t=24 dmg=1 src=npc#-1",
+        "t=53 dmg=0 src=other_player#2",
+        "t=55 dmg=0 src=other_player#2"
+      ]
+    },
+    {
+      "id": "wc_2t_dart_oak_65",
+      "label": "2t Woodcutting Lv65 Wildy Oaks (shortbow 0-arrow Rapid + Rapid dart helper)",
+      "skill": "Woodcutting",
+      "levelStart": 65,
+      "levelEnd": 66,
+      "elapsedTicks": 81,
+      "xpGained": 14062,
+      "xpPerTick": 173.6,
+      "unitsGained": 15,
+      "ticksPerUnit": 5.4,
+      "dropped": 14,
+      "rollsAttempted": 24,
+      "rollTicks": [
+        2,
+        6,
+        10,
+        14,
+        18,
+        22,
+        26,
+        32,
+        43,
+        70,
+        72,
+        74,
+        76,
+        78
+      ],
+      "dmgTaken": 0,
+      "deaths": 0,
+      "helperDeaths": 0,
+      "npcHits": 12,
+      "sampleEvents": [
+        "t=5 dmg=0 src=other_player#2",
+        "t=7 dmg=0 src=other_player#2",
+        "t=9 dmg=0 src=npc#-1",
+        "t=11 dmg=0 src=other_player#2",
+        "t=13 dmg=0 src=npc#-1",
+        "t=15 dmg=0 src=other_player#2",
+        "t=17 dmg=0 src=npc#-1",
+        "t=19 dmg=0 src=other_player#2",
+        "t=21 dmg=0 src=npc#-1",
+        "t=23 dmg=0 src=other_player#2",
+        "t=25 dmg=0 src=npc#-1",
+        "t=27 dmg=0 src=other_player#2"
+      ]
+    },
+    {
+      "id": "wc_2t_dart_oak_90",
+      "label": "2t Woodcutting Lv90 Wildy Oaks (shortbow 0-arrow Rapid + Rapid dart helper)",
+      "skill": "Woodcutting",
+      "levelStart": 90,
+      "levelEnd": 90,
+      "elapsedTicks": 81,
+      "xpGained": 15000,
+      "xpPerTick": 185.19,
+      "unitsGained": 16,
+      "ticksPerUnit": 5.06,
+      "dropped": 15,
+      "rollsAttempted": 27,
+      "rollTicks": [
+        2,
+        6,
+        10,
+        14,
+        18,
+        46,
+        48,
+        50,
+        52,
+        54,
+        56,
+        63,
+        67,
+        71,
+        75,
+        79
+      ],
+      "dmgTaken": 1,
+      "deaths": 0,
+      "helperDeaths": 0,
+      "npcHits": 12,
+      "sampleEvents": [
+        "t=6 dmg=0 src=other_player#2",
+        "t=8 dmg=0 src=other_player#2",
+        "t=10 dmg=0 src=npc#-1",
+        "t=12 dmg=0 src=other_player#2",
+        "t=14 dmg=0 src=npc#-1",
+        "t=16 dmg=0 src=other_player#2",
+        "t=18 dmg=0 src=npc#-1",
+        "t=20 dmg=0 src=other_player#2",
+        "t=22 dmg=0 src=npc#-1",
+        "t=24 dmg=1 src=other_player#2",
+        "t=53 dmg=0 src=other_player#2",
+        "t=55 dmg=0 src=other_player#2"
+      ]
+    }
+  ],
+  "multiwayWillows": {
+    "id": "wc_2t_multi_willow_necro",
+    "feasible": false,
+    "reason": "necromancer did not summon zombie within 45 ticks",
+    "attackersSeen": 0,
+    "zombiesSeen": 0,
+    "events": 0,
+    "trace": [
+      "necro=194@2673,3242"
+    ]
+  },
+  "spiceStallRelog": {
+    "id": "thieve_spice_stall_2t_relog",
+    "trials": [
+      {
+        "trial": 1,
+        "stallIdSeen": 2564,
+        "spiceSellerPos": [
+          2655,
+          3294
+        ],
+        "playtimeDelta": 10,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "blockedByNpc": true,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      },
+      {
+        "trial": 2,
+        "stallIdSeen": 2564,
+        "spiceSellerPos": [
+          2655,
+          3294
+        ],
+        "playtimeDelta": 9,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "blockedByNpc": true,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      },
+      {
+        "trial": 3,
+        "stallIdSeen": 2564,
+        "spiceSellerPos": [
+          2655,
+          3294
+        ],
+        "playtimeDelta": 2,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "blockedByNpc": true,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      }
+    ],
+    "successCount": 0,
+    "avgPlaytimePerSuccess": null,
+    "avgXpPerSuccess": 0,
+    "xpPerTickOnSuccesses": 0
+  },
+  "bisCombat1tRelog": [
+    {
+      "id": "r2h_bis_99_str",
+      "label": "R2H + Amulet of Strength + SuperAtk/SuperStr + UltStr (Aggressive) vs CB 101 Def-1",
+      "skill": "Strength",
+      "cycles": 25,
+      "playtimeTicks": 25,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 0,
+      "xpGained": 0,
+      "hpXpGained": 12400,
+      "xpPerTick": 0,
+      "hpXpPerTick": 496,
+      "preBoostedLevels": {
+        "Attack": 118,
+        "Strength": 118,
+        "Ranged": 1
+      }
+    },
+    {
+      "id": "r2h_bis_99_atk",
+      "label": "R2H + Amulet of Strength + SuperAtk/SuperStr + UltStr (Accurate) vs CB 101 Def-1",
+      "skill": "Attack",
+      "cycles": 25,
+      "playtimeTicks": 25,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 0,
+      "xpGained": 36562,
+      "hpXpGained": 12097,
+      "xpPerTick": 1462.48,
+      "hpXpPerTick": 483.88,
+      "preBoostedLevels": {
+        "Attack": 118,
+        "Strength": 118,
+        "Ranged": 1
+      }
+    },
+    {
+      "id": "r2h_bis_99_def",
+      "label": "R2H + Amulet of Strength + SuperAtk/SuperStr + UltStr (Defensive) vs CB 101 Def-1",
+      "skill": "Defence",
+      "cycles": 25,
+      "playtimeTicks": 25,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 0,
+      "xpGained": 0,
+      "hpXpGained": 12352,
+      "xpPerTick": 0,
+      "hpXpPerTick": 494.08,
+      "preBoostedLevels": {
+        "Attack": 118,
+        "Strength": 118,
+        "Ranged": 1
+      }
+    },
+    {
+      "id": "r2h_bis_70_str",
+      "label": "R2H Lv70 + Amulet of Strength + SuperAtk/SuperStr + UltStr (Aggressive) vs CB 101 Def-1",
+      "skill": "Strength",
+      "cycles": 25,
+      "playtimeTicks": 27,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 2,
+      "xpGained": 0,
+      "hpXpGained": 9182,
+      "xpPerTick": 0,
+      "hpXpPerTick": 340.07,
+      "preBoostedLevels": {
+        "Attack": 85,
+        "Strength": 85,
+        "Ranged": 1
+      }
+    },
+    {
+      "id": "mlb_bis_70",
+      "label": "MLB + Rune Arrows + Black Dhide + RobinHood + RangerBoots + Glory + RngPot Lv70 vs CB 101 Def-1",
+      "skill": "Ranged",
+      "cycles": 25,
+      "playtimeTicks": 27,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 2,
+      "xpGained": 23737,
+      "hpXpGained": 7832,
+      "xpPerTick": 879.15,
+      "hpXpPerTick": 290.07,
+      "preBoostedLevels": {
+        "Attack": 1,
+        "Strength": 1,
+        "Ranged": 81
+      }
+    },
+    {
+      "id": "mlb_bis_90",
+      "label": "MLB + Rune Arrows + Black Dhide + RobinHood + RangerBoots + Glory + RngPot Lv90 vs CB 101 Def-1",
+      "skill": "Ranged",
+      "cycles": 25,
+      "playtimeTicks": 25,
+      "sameTickWorked": 25,
+      "blockedCount": 0,
+      "swingsLanded": 0,
+      "xpGained": 25087,
+      "hpXpGained": 8262,
+      "xpPerTick": 1003.48,
+      "hpXpPerTick": 330.48,
+      "preBoostedLevels": {
+        "Attack": 1,
+        "Strength": 1,
+        "Ranged": 103
+      }
+    }
+  ],
+  "prayerPlus4Instant": {
+    "id": "prayer_plus_4instant",
+    "cycles": 10,
+    "elapsedTicks": 20,
+    "prayerXpGained": 18000,
+    "fletchXpGained": 188000,
+    "bonesBuried": 10,
+    "instantOpsLanded": 40,
+    "prayerXpPerTick": 900,
+    "fletchXpPerTick": 9400,
+    "zeroDroppedPackets": true
+  },
+  "round5Proofs": {
+    "rc_law_7t_pid": {
+      "id": "rc_law_7t_pid",
+      "packsCompleted": 1,
+      "packTicks": [
+        16
+      ],
+      "cycleTicks": 16,
+      "ticksPerPack": 16,
+      "xpGained": 13300,
+      "xpPerTick": 578.26
+    },
+    "trawler_fm_superheat_interleave": {
+      "id": "trawler_fm_superheat_interleave",
+      "elapsedTicks": 50,
+      "logsLit": 0,
+      "superheatsCast": 3,
+      "fmXpGained": 0,
+      "magicXpGained": 3975,
+      "smithXpGained": 3250,
+      "fletchXpGained": 5400,
+      "ticksPerLogWithSuperheat": null
+    },
+    "brimhaven_fast_hit": {
+      "id": "brimhaven_fast_hit",
+      "hintsCaptured": 2,
+      "obstacleMetrics": [
+        {
+          "corridor": "lowwall",
+          "arrived": false,
+          "ticks": 30,
+          "xpGained": 200,
+          "hpLost": 0
+        },
+        {
+          "corridor": "timedblade",
+          "arrived": false,
+          "ticks": 30,
+          "xpGained": 0,
+          "hpLost": 0
+        },
+        {
+          "corridor": "spikes",
+          "arrived": false,
+          "ticks": 30,
+          "xpGained": 0,
+          "hpLost": 0
+        }
+      ],
+      "sameTickTag": {
+        "tested": true,
+        "playtimeDelta": 1,
+        "blockedMsgs": [],
+        "tagged": false
+      }
+    },
+    "cannon_multiway_check": {
+      "id": "cannon_multiway_check",
+      "setupOk": false,
+      "setupTicks": 10,
+      "cannonLoc": null
+    }
+  }
+}

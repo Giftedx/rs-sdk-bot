@@ -1,0 +1,181 @@
+[
+  {
+    "id": "fm_4t_baseline",
+    "label": "Continuous Maple burn baseline (20 logs)",
+    "lit": 20,
+    "ticksMeasured": 81,
+    "playtimeDelta": 82,
+    "ticksPerLog": 4.05,
+    "xpGained": 67500,
+    "xpPerTick": 833.3
+  },
+  {
+    "id": "fm_relog_knife",
+    "label": "Relog + knife-reset FM (Maple)",
+    "lit": 4,
+    "cycles": 12,
+    "playtimeDelta": 108,
+    "ticksPerLog": 27,
+    "xpGained": 13500,
+    "xpPerTick": 125,
+    "sampleDeltas": [
+      11,
+      11,
+      11,
+      11,
+      11
+    ]
+  },
+  {
+    "id": "fm_relog_noknife",
+    "label": "Relog without knife FM (Maple)",
+    "lit": 0,
+    "cycles": 12,
+    "playtimeDelta": 132,
+    "ticksPerLog": 132,
+    "xpGained": 0,
+    "xpPerTick": 0,
+    "sampleDeltas": [
+      11,
+      11,
+      11,
+      11,
+      11
+    ]
+  },
+  {
+    "id": "thieve_cont_57",
+    "label": "Ardougne Knights (57 Thieving, continuous)",
+    "level": 57,
+    "relogOnFail": false,
+    "playtimeDelta": 201,
+    "xpGained": 40042,
+    "xpPerTick": 199.2,
+    "attempts": 200,
+    "successes": 19,
+    "failsOrStuns": 0
+  },
+  {
+    "id": "thieve_relog_57",
+    "label": "Ardougne Knights (57 Thieving, relog-on-fail)",
+    "level": 57,
+    "relogOnFail": true,
+    "playtimeDelta": 180,
+    "xpGained": 37935,
+    "xpPerTick": 210.8,
+    "attempts": 96,
+    "successes": 18,
+    "failsOrStuns": 28
+  },
+  {
+    "id": "thieve_cont_75",
+    "label": "Ardougne Knights (75 Thieving, continuous)",
+    "level": 75,
+    "relogOnFail": false,
+    "playtimeDelta": 209,
+    "xpGained": 90622,
+    "xpPerTick": 433.6,
+    "attempts": 200,
+    "successes": 43,
+    "failsOrStuns": 0
+  },
+  {
+    "id": "thieve_relog_75",
+    "label": "Ardougne Knights (75 Thieving, relog-on-fail)",
+    "level": 75,
+    "relogOnFail": true,
+    "playtimeDelta": 188,
+    "xpGained": 103267,
+    "xpPerTick": 549.3,
+    "attempts": 143,
+    "successes": 49,
+    "failsOrStuns": 15
+  },
+  {
+    "id": "agi_49_pot_entry",
+    "label": "Wildy Agility gate entry at 49 + Agility pot + 3 laps",
+    "enteredGate": true,
+    "gateTicks": 17,
+    "laps": 3,
+    "ticksMeasured": 205,
+    "playtimeDelta": 242,
+    "ticksPerLap": 68.3,
+    "fails": 0,
+    "agiGained": 42855,
+    "agiXpPerTick": 209,
+    "fletchGained": 0,
+    "magGained": 0
+  },
+  {
+    "id": "agi_76_no_pot",
+    "label": "Wildy Agility 10 laps at lvl 76 without potion",
+    "enteredGate": true,
+    "gateTicks": 0,
+    "laps": 10,
+    "ticksMeasured": 681,
+    "playtimeDelta": 684,
+    "ticksPerLap": 68.1,
+    "fails": 1,
+    "agiGained": 142850,
+    "agiXpPerTick": 209.8,
+    "fletchGained": 0,
+    "magGained": 0
+  },
+  {
+    "id": "agi_76_pot_zerotime",
+    "label": "Wildy Agility 10 laps at lvl 76 + Agility pot + zero-time Fletching & Charge",
+    "enteredGate": true,
+    "gateTicks": 0,
+    "laps": 10,
+    "ticksMeasured": 777,
+    "playtimeDelta": 781,
+    "ticksPerLap": 77.7,
+    "fails": 0,
+    "agiGained": 142850,
+    "agiXpPerTick": 183.8,
+    "fletchGained": 1771875,
+    "magGained": 567000
+  },
+  {
+    "id": "magic_charge_5pt",
+    "label": "Standalone Charge spell 5 casts/tick (Magic 80)",
+    "ticksMeasured": 20,
+    "playtimeDelta": 23,
+    "xpGained": 400500,
+    "xpPerTick": 20025
+  },
+  {
+    "id": "r2h_ultstr_only_str99",
+    "label": "Relog same-tick Rune 2h + UltStr prayer(10) ONLY (Atk40/Str99)",
+    "playtimeDelta": 27,
+    "xpGained": 41287,
+    "hpGained": 13660,
+    "xpPerTick": 1529.1,
+    "hpXpPerTick": 505.9,
+    "sameTickWorked": 25,
+    "sampleDeltas": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "id": "r2h_atk83_str15",
+    "label": "Relog same-tick Rune 2h (Atk83/Str15 post-FightArena vs mid tank)",
+    "playtimeDelta": 49,
+    "xpGained": 12810,
+    "hpGained": 4197,
+    "xpPerTick": 261.4,
+    "hpXpPerTick": 85.7,
+    "sameTickWorked": 20,
+    "sampleDeltas": [
+      2,
+      1,
+      2,
+      2,
+      2
+    ]
+  }
+]

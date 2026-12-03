@@ -1,0 +1,344 @@
+{
+  "wc_2t_4oak_multi_65": {
+    "id": "wc_2t_4oak_multi_65",
+    "levelStart": 65,
+    "levelEnd": 68,
+    "elapsedTicks": 81,
+    "xpGained": 24375,
+    "xpPerTick": 300.93,
+    "unitsGained": 26,
+    "ticksPerUnit": 3.12,
+    "dropped": 26,
+    "rollsAttempted": 38,
+    "rollTicks": [
+      5,
+      7,
+      9,
+      11,
+      13,
+      15,
+      17,
+      19,
+      21,
+      31,
+      33,
+      35,
+      37,
+      39,
+      50,
+      52,
+      54,
+      58,
+      60,
+      62,
+      64,
+      66,
+      68,
+      70,
+      72,
+      74
+    ],
+    "dmgTaken": 0,
+    "npcHits": 4,
+    "sampleEvents": [
+      "t=6 dmg=0 src=other_player#1",
+      "t=8 dmg=0 src=other_player#1",
+      "t=10 dmg=0 src=other_player#1",
+      "t=12 dmg=0 src=other_player#1",
+      "t=14 dmg=0 src=other_player#1",
+      "t=16 dmg=0 src=other_player#1",
+      "t=18 dmg=0 src=other_player#1",
+      "t=20 dmg=0 src=other_player#1",
+      "t=22 dmg=0 src=other_player#1",
+      "t=24 dmg=0 src=other_player#1",
+      "t=26 dmg=0 src=other_player#1",
+      "t=28 dmg=0 src=other_player#1",
+      "t=30 dmg=0 src=other_player#1",
+      "t=32 dmg=0 src=npc#-1",
+      "t=34 dmg=0 src=other_player#1"
+    ]
+  },
+  "wc_2t_4oak_multi_90": {
+    "id": "wc_2t_4oak_multi_90",
+    "levelStart": 90,
+    "levelEnd": 90,
+    "elapsedTicks": 81,
+    "xpGained": 30937,
+    "xpPerTick": 381.94,
+    "unitsGained": 33,
+    "ticksPerUnit": 2.45,
+    "dropped": 33,
+    "rollsAttempted": 39,
+    "rollTicks": [
+      5,
+      7,
+      9,
+      11,
+      13,
+      15,
+      17,
+      19,
+      21,
+      23,
+      27,
+      29,
+      31,
+      33,
+      35,
+      37,
+      39,
+      41,
+      43,
+      45,
+      47,
+      49,
+      51,
+      53,
+      55,
+      57,
+      67,
+      69,
+      71,
+      73
+    ],
+    "dmgTaken": 1,
+    "npcHits": 1,
+    "sampleEvents": [
+      "t=5 dmg=0 src=other_player#1",
+      "t=7 dmg=0 src=other_player#1",
+      "t=9 dmg=0 src=other_player#1",
+      "t=11 dmg=0 src=other_player#1",
+      "t=13 dmg=0 src=other_player#1",
+      "t=15 dmg=0 src=other_player#1",
+      "t=17 dmg=0 src=other_player#1",
+      "t=19 dmg=0 src=other_player#1",
+      "t=21 dmg=0 src=other_player#1",
+      "t=23 dmg=0 src=other_player#1",
+      "t=25 dmg=0 src=other_player#1",
+      "t=27 dmg=0 src=other_player#1",
+      "t=29 dmg=1 src=other_player#1",
+      "t=33 dmg=0 src=other_player#1",
+      "t=35 dmg=0 src=other_player#1"
+    ]
+  },
+  "mine_2t_hobgoblin_80_distracted": {
+    "id": "mine_2t_hobgoblin_80_distracted",
+    "elapsedTicks": 82,
+    "xpGained": 9625,
+    "xpPerTick": 117.38,
+    "unitsGained": 11,
+    "ticksPerUnit": 7.45,
+    "dropped": 11,
+    "rollsAttempted": 26,
+    "rollTicks": [
+      2,
+      5,
+      12,
+      15,
+      21,
+      28,
+      31,
+      37,
+      42,
+      45,
+      51
+    ],
+    "dmgTaken": 0,
+    "npcHits": 15,
+    "sampleEvents": [
+      "t=11 dmg=0 src=other_player#3",
+      "t=13 dmg=0 src=other_player#3",
+      "t=15 dmg=0 src=npc#-1",
+      "t=17 dmg=0 src=other_player#3",
+      "t=19 dmg=0 src=other_player#3",
+      "t=21 dmg=0 src=npc#-1",
+      "t=23 dmg=0 src=npc#-1",
+      "t=25 dmg=0 src=npc#-1",
+      "t=27 dmg=0 src=other_player#3",
+      "t=29 dmg=0 src=other_player#3",
+      "t=31 dmg=0 src=npc#-1",
+      "t=33 dmg=0 src=npc#-1",
+      "t=35 dmg=0 src=other_player#3",
+      "t=37 dmg=0 src=npc#-1",
+      "t=39 dmg=0 src=npc#-1"
+    ]
+  },
+  "r2h_bis_99_str": {
+    "id": "r2h_bis_99_str",
+    "label": "R2H + Amulet of Strength + SuperAtk/SuperStr + UltStr (Aggressive heavy1)",
+    "skill": "Strength",
+    "cycles": 25,
+    "playtimeTicks": 25,
+    "sameTickWorked": 25,
+    "swingsHit": 0,
+    "xpGained": 44212,
+    "hpXpGained": 14632,
+    "xpPerTick": 1768.48,
+    "hpXpPerTick": 585.28,
+    "preBoostedLevels": {
+      "Attack": 118,
+      "Strength": 118
+    }
+  },
+  "r2h_bis_99_def": {
+    "id": "r2h_bis_99_def",
+    "label": "R2H + Amulet of Strength + SuperAtk/SuperStr + UltStr (Defensive heavy3)",
+    "skill": "Defence",
+    "cycles": 25,
+    "playtimeTicks": 25,
+    "sameTickWorked": 25,
+    "swingsHit": 0,
+    "xpGained": 37237,
+    "hpXpGained": 12322,
+    "xpPerTick": 1489.48,
+    "hpXpPerTick": 492.88,
+    "preBoostedLevels": {
+      "Attack": 118,
+      "Strength": 118
+    }
+  },
+  "r2h_bis_70_str": {
+    "id": "r2h_bis_70_str",
+    "label": "R2H Lv70 + Amulet of Strength + SuperAtk/SuperStr + UltStr (Aggressive heavy1)",
+    "skill": "Strength",
+    "cycles": 25,
+    "playtimeTicks": 27,
+    "sameTickWorked": 25,
+    "swingsHit": 2,
+    "xpGained": 28462,
+    "hpXpGained": 9412,
+    "xpPerTick": 1054.15,
+    "hpXpPerTick": 348.59,
+    "preBoostedLevels": {
+      "Attack": 85,
+      "Strength": 85
+    }
+  },
+  "thieve_spice_stall_2t_relog": {
+    "id": "thieve_spice_stall_2t_relog",
+    "trials": [
+      {
+        "trial": 1,
+        "spiceSellerPos": [
+          2654,
+          3293
+        ],
+        "playtimeDelta": 8,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      },
+      {
+        "trial": 2,
+        "spiceSellerPos": [
+          2654,
+          3293
+        ],
+        "playtimeDelta": 8,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      },
+      {
+        "trial": 3,
+        "spiceSellerPos": [
+          2654,
+          3293
+        ],
+        "playtimeDelta": 8,
+        "xpGained": 0,
+        "xpPerTick": 0,
+        "messages": [
+          "Welcome to RuneScape.",
+          "You attempt to steal some spice from the spice stall."
+        ]
+      }
+    ],
+    "successCount": 0,
+    "avgPlaytimePerSuccess": null,
+    "avgXpPerSuccess": 0,
+    "xpPerTickOnSuccesses": 0
+  },
+  "rc_law_7t_pid": {
+    "id": "rc_law_7t_pid",
+    "packsCompleted": 0,
+    "packTicks": [],
+    "cycleTicks": 0,
+    "ticksPerPack": null,
+    "xpGained": 6650,
+    "xpPerTick": 0
+  },
+  "trawler_fm_superheat_interleave": {
+    "id": "trawler_fm_superheat_interleave",
+    "elapsedTicks": 27,
+    "logsLit": 3,
+    "superheatsCast": 2,
+    "cycleTicks": [
+      9,
+      9,
+      9
+    ],
+    "fmXpGained": 22785,
+    "magicXpGained": 2650,
+    "smithXpGained": 2500,
+    "fletchXpGained": 5400,
+    "ticksPerLogWithSuperheat": 9
+  },
+  "brimhaven_and_cannon": {
+    "brimhaven_fast_hit": {
+      "id": "brimhaven_fast_hit",
+      "hintsCaptured": 2,
+      "obstacleMetrics": [
+        {
+          "corridor": "lowwall",
+          "arrived": false,
+          "ticks": 25,
+          "xpGained": 200,
+          "hpLost": 0
+        },
+        {
+          "corridor": "timedblade",
+          "arrived": false,
+          "ticks": 25,
+          "xpGained": 0,
+          "hpLost": 0
+        },
+        {
+          "corridor": "spikes",
+          "arrived": false,
+          "ticks": 25,
+          "xpGained": 0,
+          "hpLost": 0
+        }
+      ],
+      "sameTickTag": {
+        "tested": true,
+        "playtimeDelta": 2,
+        "blockedMsgs": [],
+        "tagged": false,
+        "msgs": [
+          "Welcome to RuneScape."
+        ]
+      }
+    },
+    "cannon_multiway_check": {
+      "id": "cannon_multiway_check",
+      "setupOk": true,
+      "setupTicks": 6,
+      "elapsedTicks": 40,
+      "ballsLoaded": 30,
+      "hitsObserved": 25,
+      "rangedXpGained": 13850,
+      "hpXpGained": 365,
+      "xpPerBallLoaded": 461.7,
+      "xpPerTick": 346.25,
+      "rangedLevelEnd": 38
+    }
+  }
+}

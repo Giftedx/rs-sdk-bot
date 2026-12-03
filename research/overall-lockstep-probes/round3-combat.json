@@ -1,0 +1,300 @@
+[
+  {
+    "id": "r2h_1t_superpot_ultstr_40",
+    "label": "R2H + Str Ammy + SuperAtk/Str + UltStr + IncredRef 1t-relog (40)",
+    "cycles": 25,
+    "playtimeTicks": 36,
+    "sameTickWorked": 25,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 11,
+    "xpGained": 0,
+    "hpXpGained": 6757,
+    "xpPerPlaytimeTick": 0,
+    "hpXpPerPlaytimeTick": 187.69,
+    "xpPerSwingOrCast": 0,
+    "preBoostedLevels": {
+      "Attack": 40,
+      "Strength": 51,
+      "Ranged": 1
+    },
+    "endBoostedLevels": {
+      "Attack": 51,
+      "Strength": 40,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": false,
+    "sampleMsgs": []
+  },
+  {
+    "id": "r2h_1t_superpot_ultstr_70",
+    "label": "R2H + Str Ammy + SuperAtk/Str + UltStr + IncredRef 1t-relog (70)",
+    "cycles": 25,
+    "playtimeTicks": 27,
+    "sameTickWorked": 25,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 2,
+    "xpGained": 0,
+    "hpXpGained": 8027,
+    "xpPerPlaytimeTick": 0,
+    "hpXpPerPlaytimeTick": 297.3,
+    "xpPerSwingOrCast": 0,
+    "preBoostedLevels": {
+      "Attack": 70,
+      "Strength": 85,
+      "Ranged": 1
+    },
+    "endBoostedLevels": {
+      "Attack": 72,
+      "Strength": 70,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": false,
+    "sampleMsgs": []
+  },
+  {
+    "id": "r2h_1t_superpot_ultstr_99",
+    "label": "R2H + Str Ammy + SuperAtk/Str + UltStr + IncredRef 1t-relog (99)",
+    "cycles": 25,
+    "playtimeTicks": 25,
+    "sameTickWorked": 25,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 0,
+    "xpGained": 0,
+    "hpXpGained": 14532,
+    "xpPerPlaytimeTick": 0,
+    "hpXpPerPlaytimeTick": 581.28,
+    "xpPerSwingOrCast": 0,
+    "preBoostedLevels": {
+      "Attack": 99,
+      "Strength": 118,
+      "Ranged": 1
+    },
+    "endBoostedLevels": {
+      "Attack": 99,
+      "Strength": 99,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": false,
+    "sampleMsgs": []
+  },
+  {
+    "id": "xbow_barbed_1t_rngpot_1",
+    "label": "Crossbow + Barbed bolts (+46) + Ranging pot 1t-relog (Ranged 1)",
+    "cycles": 20,
+    "playtimeTicks": 32,
+    "sameTickWorked": 20,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 12,
+    "xpGained": 3895,
+    "hpXpGained": 1260,
+    "xpPerPlaytimeTick": 121.72,
+    "hpXpPerPlaytimeTick": 39.38,
+    "xpPerSwingOrCast": 194.75,
+    "preBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 5
+    },
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 21
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "xbow_barbed_1t_rngpot_30",
+    "label": "Crossbow + Barbed bolts (+46) + Ranging pot 1t-relog (Ranged 30)",
+    "cycles": 20,
+    "playtimeTicks": 28,
+    "sameTickWorked": 20,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 8,
+    "xpGained": 6457,
+    "hpXpGained": 2102,
+    "xpPerPlaytimeTick": 230.61,
+    "hpXpPerPlaytimeTick": 75.07,
+    "xpPerSwingOrCast": 322.85,
+    "preBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 37
+    },
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 38
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "mlb_1t_rngpot_60",
+    "label": "Magic Longbow + Rune Arrows (+49) + Ranging pot 1t-relog (Ranged 60)",
+    "cycles": 20,
+    "playtimeTicks": 22,
+    "sameTickWorked": 20,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 2,
+    "xpGained": 14737,
+    "hpXpGained": 4850,
+    "xpPerPlaytimeTick": 669.86,
+    "hpXpPerPlaytimeTick": 220.45,
+    "xpPerSwingOrCast": 736.85,
+    "preBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 70
+    },
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 62
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "mlb_1t_rngpot_90",
+    "label": "Magic Longbow + Rune Arrows (+49) + Ranging pot 1t-relog (Ranged 90)",
+    "cycles": 20,
+    "playtimeTicks": 20,
+    "sameTickWorked": 20,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 0,
+    "xpGained": 20925,
+    "hpXpGained": 6902,
+    "xpPerPlaytimeTick": 1046.25,
+    "hpXpPerPlaytimeTick": 345.1,
+    "xpPerSwingOrCast": 1046.25,
+    "preBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 103
+    },
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 90
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "curse_1t_snare_50",
+    "label": "Snare (-65 magic atk vs black d'hide tank) 1t-relog (Magic 50)",
+    "cycles": 15,
+    "playtimeTicks": 22,
+    "sameTickWorked": 15,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 7,
+    "xpGained": 21000,
+    "hpXpGained": 0,
+    "xpPerPlaytimeTick": 954.55,
+    "hpXpPerPlaytimeTick": 0,
+    "xpPerSwingOrCast": 1400,
+    "preBoostedLevels": {},
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "curse_1t_vuln_66",
+    "label": "Vulnerability (-65 magic atk vs black d'hide tank) 1t-relog (Magic 66)",
+    "cycles": 15,
+    "playtimeTicks": 18,
+    "sameTickWorked": 15,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 3,
+    "xpGained": 26600,
+    "hpXpGained": 0,
+    "xpPerPlaytimeTick": 1477.78,
+    "hpXpPerPlaytimeTick": 0,
+    "xpPerSwingOrCast": 1773.33,
+    "preBoostedLevels": {},
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "curse_1t_enfeeble_73",
+    "label": "Enfeeble (-65 magic atk vs black d'hide tank) 1t-relog (Magic 73)",
+    "cycles": 15,
+    "playtimeTicks": 17,
+    "sameTickWorked": 15,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 2,
+    "xpGained": 29050,
+    "hpXpGained": 0,
+    "xpPerPlaytimeTick": 1708.82,
+    "hpXpPerPlaytimeTick": 0,
+    "xpPerSwingOrCast": 1936.67,
+    "preBoostedLevels": {},
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "curse_1t_stun_80",
+    "label": "Stun (-65 magic atk vs black d'hide tank) 1t-relog (Magic 80)",
+    "cycles": 15,
+    "playtimeTicks": 16,
+    "sameTickWorked": 15,
+    "blockedCount": 0,
+    "castsOrSwingsLanded": 1,
+    "xpGained": 31500,
+    "hpXpGained": 0,
+    "xpPerPlaytimeTick": 1968.75,
+    "hpXpPerPlaytimeTick": 0,
+    "xpPerSwingOrCast": 2100,
+    "preBoostedLevels": {},
+    "endBoostedLevels": {
+      "Attack": 1,
+      "Strength": 1,
+      "Ranged": 1
+    },
+    "prayersPersistedOnFirstRelog": null,
+    "sampleMsgs": []
+  },
+  {
+    "id": "batch5_instant_skills",
+    "charge5Xp": 22500,
+    "winesStartedIn1Tick": 5,
+    "wine5CookingXp": 13750,
+    "craftStaff5Xp": 17187,
+    "darts5Xp": 23500,
+    "herb5Xp": 21875,
+    "combo4Darts1Melee": {
+      "comboDartsXp": 18800,
+      "comboMeleeXp": 1350
+    }
+  },
+  {
+    "id": "mage_arena_relog",
+    "relogTested": true,
+    "relogEjected": true,
+    "kolodionDefeated": false,
+    "formsKilled": [],
+    "totalPlaytimeTicks": 671,
+    "magicXp": 0
+  },
+  {
+    "id": "wildy_death_tele",
+    "reachedLumbridge": false,
+    "ticksFromAttackToLumbridge": -1,
+    "playtimeDelta": 43
+  }
+]
