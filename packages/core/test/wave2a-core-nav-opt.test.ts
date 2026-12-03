@@ -6,7 +6,7 @@ import { checkoutRevAsync, clearCheckoutRevMemo } from '../src/route-service-cli
 import { loadTravel, travelAllowed, type Travel } from '../src/travel';
 import { itemsFor, planTripOutcome, takeItems } from '../src/trip';
 import { clearRouteHarmCache, fareFloatNeed, goTo, travelLeg, walkPath, type PathDeps, type PathLoc } from '../src/walk';
-import { createWorld, loadNavigationGraph, loadTransports, type Tile } from '../src/world';
+import { createWorld, loadNavigationGraph, loadTransports, type Account, type Tile } from '../src/world';
 
 class FakeWorker {
     static made: FakeWorker[] = [];
@@ -222,7 +222,7 @@ test('OPT-003: tryShortSinglePlaneBypass enforces avoidHarm, tight detour bounds
     let baseZ = 3170;
     let hp = 50;
     let maxHp = 50;
-    const worldCalls: Array<{ from: Tile; to: Tile; avoidHarm?: boolean }> = [];
+    const worldCalls: Array<{ from: Tile; to: Tile; avoidHarm?: Account['avoidHarm'] }> = [];
     const mockWorld = createWorld({
         transports: [],
         doors: [],
