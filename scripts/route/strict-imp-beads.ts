@@ -7,7 +7,7 @@
 // clusters are on Karamja (the boat fare) and west of Ardougne (the walk crosses White Wolf Mountain, which the route
 // danger check refuses at combat 3), so the account walks a loop of the single imp spawns nearest to it on the
 // mainland, outside the Wilderness and Al Kharid's toll gate, and kills every free imp it sees.
-// Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 16000 ticks: hosted run 47181172245 made 31-39 kills in 6,000).
+// Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 24000 ticks: hosted run 47182186000 took 9,368 and 13,156 ticks at seeds 9 and 8, and seed 7 held 2 beads at 16,042).
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { killSpawns, nearest, outsideWilderness } from '../../packages/core/src/gather/sources';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -26,7 +26,7 @@ const SEE = 20;
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
-    const cap = Number(process.env.CAP ?? 16000);
+    const cap = Number(process.env.CAP ?? 24000);
     const s = await openBot(account);
     try {
         const t0 = s.tick();
