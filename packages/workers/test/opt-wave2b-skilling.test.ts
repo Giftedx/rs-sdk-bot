@@ -308,6 +308,8 @@ test('OPT-016 smithing/smelt opens smelting menu (oploc2) and clicks Smelt-10 wh
         }
         for (const cb of [...listeners]) cb();
     }, 1);
+    const prevMakeX = process.env.SMELT_MAKEX;
+    process.env.SMELT_MAKEX = '1';
     try {
         const res = await runSmeltBatch(
             s,
@@ -317,6 +319,8 @@ test('OPT-016 smithing/smelt opens smelting menu (oploc2) and clicks Smelt-10 wh
         expect(res).toMatchObject({ ok: true, made: 10 });
     } finally {
         clearInterval(timer);
+        if (prevMakeX === undefined) delete process.env.SMELT_MAKEX;
+        else process.env.SMELT_MAKEX = prevMakeX;
     }
     expect(op2Calls).toBe(1);
     expect(clicked).toEqual([componentId('smelting:com_13')]);
