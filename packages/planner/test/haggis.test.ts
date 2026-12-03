@@ -8,6 +8,10 @@ import { xpForLevel } from '../src/curve';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { supplyBill } from '../src/supply-bill';
 
+// Scheduler assertions run against a frozen hiscore snapshot so refreshing research/hiscores-live.json to the live
+// records never changes what these tests prove.
+const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
+
 test.each([
     ['magic', 'sapphire ring', 1637, 1649],
     ['magic', 'emerald ring', 1639, 1650],
@@ -197,7 +201,7 @@ test('Overall stages the started route rows and skips later goals and unchosen v
 });
 
 test('the real table loads, schedules without blocks, and covers all 24 boards', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     expect(boards).toHaveLength(24);
     const r = schedule(boards, haggisActivities(), { mode: 'realistic', tricks: new Set() });
     expect(r.blocked).toEqual([]);
@@ -213,7 +217,7 @@ test('content level gates: gold superheat after Smithing 40, herb rows after Dru
         expect(byId.get(id)!.minLevel?.herblore).toBe(3);
         expect(byId.get(id)!.requires).toContain('druid');
     }
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     for (const mode of ['floor', 'realistic'] as const) {
         const r = schedule(boards, acts, { mode, tricks: new Set(), force: { 'magic-smithing': 'superheat', 'herblore-method':'herb-drops' } });
         const at = (id: string) => r.order.find(p => p.id === id)!;
@@ -300,7 +304,7 @@ test('quest points: all points before the leader playtime is a secure win; more 
 });
 
 test('rival levers (research/rival-gap-list.md): ESTIMATE rows, no blocks on or off, no extra quest points', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const ids = new Set<string>();
     for (const a of acts) {
@@ -420,7 +424,7 @@ test('travel: a place on an island is reached through its port by boat', () => {
 });
 
 test('no gameplay or supply policy can exclude a route', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const out = acts.filter(a => a.out).map(a => a.id).sort();
     expect(out).toEqual([]);
@@ -459,14 +463,14 @@ test('every row of the real table has a known place, and the travel schedule has
         expect(a.at).toBeDefined();
         for (const p of [a.at!, a.endAt, ...(a.via ?? [])]) if (p && p !== 'anywhere' && p !== 'bank') expect(() => place(m, p)).not.toThrow();
     }
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const r = schedule(boards, haggisActivities(), { mode: 'floor', tricks: new Set(), travel: m });
     expect(r.blocked).toEqual([]);
     expect(r.travel).toBeGreaterThan(0);
 });
 
 test('waterfall-late and def-at-ranged-spot (research/combat-measure.md section 7): each saves Overall ticks as the last lever', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     for (const mode of ['floor', 'realistic'] as const) {
@@ -488,7 +492,7 @@ test('waterfall-late and def-at-ranged-spot (research/combat-measure.md section 
 });
 
 test('anvil route finishes Magic and Smithing and beats Family Crest plus superheat', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const run = (option: string) => schedule(boards, haggisActivities(), { mode: 'realistic', tricks: new Set(TRICKS), travel: haggisTravel(), force: { 'magic-smithing': option } });
     const anvil = run('anvil'), superheat = run('superheat');
     const at = (r: typeof anvil, id: string) => r.boards.find(b => b.id === id)!.finish;
@@ -501,7 +505,7 @@ test('anvil route finishes Magic and Smithing and beats Family Crest plus superh
 });
 
 test('specialist ranged and agility routes beat live targets without double-counting', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const only = (id: string) => new Set(boards.filter(b => b.id !== id).map(b => b.id));
@@ -516,7 +520,7 @@ test('specialist ranged and agility routes beat live targets without double-coun
 });
 
 test('overall route uses teleports, spirit trees, stun-guest chaining, and keeps 145 QP', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const floor = scheduleOverall(boards, acts, { mode: 'floor', tricks: new Set(TRICKS), travel });
@@ -529,6 +533,13 @@ test('overall route uses teleports, spirit trees, stun-guest chaining, and keeps
     expect(floor.overallFinish!).toBeLessThanOrEqual(27500);
     expect(real.overallFinish!).toBeLessThanOrEqual(29372);
     expect(real.route['agility-route']).toBe('tourist-trap');
+    // The frozen fixture ceilings above trail the live board; the route must also beat the current #1 in
+    // research/hiscores-live.json by the 2% launch margin, so a snapshot refresh where a rival passes the model fails here.
+    const liveBoards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const liveReal = scheduleOverall(liveBoards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel });
+    const liveOverall = finish(liveReal, 'overall');
+    expect(liveOverall.status).toBe('WIN');
+    expect(liveReal.overallFinish!).toBeLessThanOrEqual(Math.floor(liveOverall.deadline! * 0.98));
     // PvP relog combat keeps Waterfall/Dragon/Cannon/MM/Fight Arena/Witch after Overall and trains at Deserted Keep.
     const overall = finish(real, 'overall').finish!;
     for (const id of ['waterfall', 'dragon', 'cannon', 'rival-mm', 'rival-fight-arena', 'witch']) {
@@ -549,7 +560,7 @@ test('overall route uses teleports, spirit trees, stun-guest chaining, and keeps
 }, 15_000);
 
 test('legacy stun-guest route absorbs superheat-stun and charge inside thieve when pvp-relog-combat is disabled', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const legacyReal = scheduleOverall(boards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel, disable: new Set(['pvp-relog-combat']) });
@@ -558,7 +569,7 @@ test('legacy stun-guest route absorbs superheat-stun and charge inside thieve wh
 }, 15_000);
 
 test('superheat-stun and q-burst levers reduce smithing and burst quests cleanly', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const force = {
@@ -576,7 +587,7 @@ test('superheat-stun and q-burst levers reduce smithing and burst quests cleanly
 });
 
 test('a Haggis travel model built with a leg cache path prices the same route as the default model', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const finish = (travel: TravelModel) => scheduleOverall(boards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel }).overallFinish;
     const model = haggisTravel(undefined, TRAVEL_FILE);
@@ -585,7 +596,7 @@ test('a Haggis travel model built with a leg cache path prices the same route as
 }, 15_000);
 
 test('jewellery teleports (Amulet of glory, Ring of dueling) unlock after trade-start and quests-rest uses 3-seed measurements', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const real = scheduleOverall(boards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel });
@@ -608,7 +619,7 @@ test('jewellery teleports (Amulet of glory, Ring of dueling) unlock after trade-
 }, 15_000);
 
 test('dedicated Quest Points specialist omits non-quest 99s and beats #1 stunquestv3 within <= 72,388t margin', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const floor = scheduleQpSpecialist(boards, acts, { mode: 'floor', tricks: new Set(TRICKS), travel });
@@ -660,7 +671,7 @@ test('schedule walks after an initial bank-at activity without start and tracks 
 });
 
 test('Overall route supplies map cleanly to rev-289 items and omit 0-tick train rows', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel() };
     const plan = scheduleOverall(boards, acts, options);
@@ -697,7 +708,7 @@ test('insideIdx propagates guest deadlines to hosts and solo Prayer runs standal
     const edfRes = schedule(edfBoards, edfActs, opts);
     expect(edfRes.order.findIndex(p => p.id === 'wc')).toBeLessThan(edfRes.order.findIndex(p => p.id === 'mine'));
 
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const soloBoards = new Set(boards.filter(b => b.id !== 'prayer').map(b => b.id));
     const soloPlan = schedule(boards, haggisActivities(), {
         mode: 'realistic',
@@ -713,7 +724,7 @@ test('insideIdx propagates guest deadlines to hosts and solo Prayer runs standal
 });
 
 test('craft schedules after trade-start at Castle Wars, realistic travel exceeds floor, and wilderness pockets are cached', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const floor = scheduleOverall(boards, acts, { mode: 'floor', tricks: new Set(TRICKS), travel });
@@ -728,7 +739,7 @@ test('craft schedules after trade-start at Castle Wars, realistic travel exceeds
 });
 
 test('OPT-011: scheduleSpecialist isolates solo specialist routes from Overall pvp-relog-combat', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const acts = haggisActivities();
     const travel = haggisTravel();
     const soloRanged = scheduleSpecialist(boards, acts, 'ranged', { mode: 'realistic', tricks: new Set(TRICKS), travel });
@@ -748,7 +759,7 @@ test('every trick scenario has its own trick set', () => {
 });
 
 test('a retired lever row turns the lever on and shows its Overall finish delta', () => {
-    const boards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const boards = loadSnapshot(FROZEN_HISCORES);
     const table = leverTable(boards, haggisActivities(), haggisTravel());
     const safe = LEVERS.filter(l => !l.retired).map(l => l.id);
     for (const id of LEVERS.filter(l => l.retired).map(l => l.id)) {

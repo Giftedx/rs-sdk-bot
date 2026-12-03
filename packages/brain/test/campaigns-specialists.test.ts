@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
@@ -463,7 +463,12 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
     });
 
     test('uses active Haggis route (25,849 ticks, no boards-sum inflation) and computes specialist margins from repo hiscores', () => {
-        const snapshotNow = Date.parse('2026-11-21T19:44:18.486Z');
+        // The repo snapshot tracks the live boards, so derive every rival and verdict from it rather than pinning records.
+        const snapshot = JSON.parse(readFileSync(join(REPO_ROOT, 'research', 'hiscores-live.json'), 'utf8')) as {
+            takenAt: string; boards: { board: string; rows: { ticks: number; level?: number }[] }[];
+        };
+        const snapshotNow = Date.parse(snapshot.takenAt);
+        const leaderOf = (board: string) => snapshot.boards.find((b) => b.board === board)?.rows[0];
         const manifests = loadCampaignManifests({ root: REPO_ROOT, now: snapshotNow });
         const haggis = manifests.find((c) => c.account === 'haggis')!;
         expect(haggis.hiscoreMargin?.ourTicks).toBe(25849);
@@ -476,16 +481,21 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
 
         const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
         expect(hilts.state).toBe('staging');
-        expect(hilts.hiscoreMargin?.rivalTicks).toBe(2607);
 
-        for (const positive of ['polevaulter', 'stickyfinger', 'castmyload', 'steelrod']) {
-            const c = manifests.find((m) => m.account === positive)!;
-            expect(c.hiscoreMargin?.meetsMargin).toBe(true);
+        let checked = 0;
+        for (const c of manifests) {
+            const m = c.hiscoreMargin;
+            if (!m) continue;
+            const leader = leaderOf(m.board);
+            expect(leader).toBeDefined();
+            expect(m.rivalTicks).toBe(leader!.ticks);
+            expect(m.checkedAt).toBe(snapshotNow);
+            const needsMargin = m.board === 'Overall' || (leader!.level ?? 0) >= 99;
+            const required = needsMargin ? Math.ceil(leader!.ticks * 0.02) : 1;
+            expect(m.meetsMargin).toBe(m.rivalTicks - m.ourTicks >= required);
+            checked++;
         }
-        for (const behind of ['bigboner', 'pouchstuffed']) {
-            const c = manifests.find((m) => m.account === behind)!;
-            expect(c.hiscoreMargin?.meetsMargin).toBe(false);
-        }
+        expect(checked).toBeGreaterThanOrEqual(Object.keys(SPECIALIST_BOARDS).length);
     });
 
     test('uses verified rehearsal ticks over optimistic planTicks, ignores dead/paused stagingHolders, and enforces ready/running state in isCampaignLaunchReady', async () => {

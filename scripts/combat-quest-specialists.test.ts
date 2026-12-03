@@ -79,23 +79,29 @@ function rev289XpForLevel(level: number): number {
 
 describe('Combat-quest specialists: targets, kits, and saves', () => {
     test('board targets enforce >=2% margin under live #1 records', () => {
+        expect(SPECIALIST_TARGETS.attack).toEqual({
+            board: 'attack',
+            liveChampion: 'nickhaymaker',
+            liveTicks: 2056,
+            targetTicks: 2014,
+        });
         expect(SPECIALIST_TARGETS.hitpoints).toEqual({
             board: 'hitpoints',
-            liveChampion: 'nickvitalsq',
-            liveTicks: 11343,
-            targetTicks: 11116,
+            liveChampion: 'nicktough',
+            liveTicks: 4205,
+            targetTicks: 4120,
         });
         expect(SPECIALIST_TARGETS.strength).toEqual({
             board: 'strength',
-            liveChampion: 'nicksinew',
-            liveTicks: 3288,
-            targetTicks: 3222,
+            liveChampion: 'nicktough',
+            liveTicks: 1928,
+            targetTicks: 1889,
         });
         expect(SPECIALIST_TARGETS.defence).toEqual({
             board: 'defence',
-            liveChampion: 'bennetttank',
-            liveTicks: 4018,
-            targetTicks: 3937,
+            liveChampion: 'nickbastion',
+            liveTicks: 2179,
+            targetTicks: 2135,
         });
         for (const t of Object.values(SPECIALIST_TARGETS)) {
             expect(t.targetTicks).toBeLessThanOrEqual(Math.floor(t.liveTicks * 0.98));

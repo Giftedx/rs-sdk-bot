@@ -11,7 +11,7 @@ Proof level: lockstep practice and engine/RuneScript code reads. Live server adm
 
 | Reference | Baseline / Record | Half Target | `Route R6-Max` Real | Delta vs Half |
 |---|---:|---:|---:|---:|
-| Live #1 (`okay_den`, `research/hiscores-2026-11-20.json`) | `29,972t` | `14,986t` | `21,310t` | `+6,324t` (`+8,662t` faster than live #1) |
+| Live #1 (`bennettmax`, `research/hiscores-live.json`) | `26,889t` | `13,444t` | `21,310t` | `+7,866t` (`+5,579t` faster than live #1) |
 | Planner baseline (`packages/planner/src/haggis-boards.json`) | `28,416t` real / `26,734t` floor | `14,208t` / `13,367t` | `21,310t` / `21,003t` | `+7,102t` real / `+7,636t` floor |
 | Round 2 lockstep baseline | `26,623t` real / `25,441t` floor | `13,312t` / `12,721t` | `21,310t` / `21,003t` | `+7,998t` (`-5,313t` cut) |
 
@@ -57,12 +57,12 @@ Proof level: lockstep practice and engine/RuneScript code reads. Live server adm
 
 Each `+1t` added to relog latency shifts total route cost across all `4,712` (`R6-Max`) / `4,192` (`R6-Practical`) relogs (`research/overall-lockstep-summary.json`):
 
-| Extra / Relog | `R6-Max` Real | `R6-Practical` Real | `R6-Max` + Knights | Margin vs Live `29,972t` (`R6-Max`) |
+| Extra / Relog | `R6-Max` Real | `R6-Practical` Real | `R6-Max` + Knights | Margin vs Live `26,889t` (`R6-Max`) |
 |---|---:|---:|---:|---:|
-| `+0.0t` | `21,310` (`4,712` relogs) | `23,020` (`4,192` relogs) | `22,063` (`4,340` relogs) | `+8,662t` |
-| `+0.5t` | `23,666` (`4,712` relogs) | `25,116` (`4,192` relogs) | `24,233` (`4,340` relogs) | `+6,306t` |
-| `+1.0t` | `26,022` (`4,712` relogs) | `27,212` (`4,192` relogs) | `26,403` (`4,340` relogs) | `+3,950t` |
-| `+2.0t` | `30,734` (`4,712` relogs) | `31,404` (`4,192` relogs) | `30,743` (`4,340` relogs) | `-762t` |
+| `+0.0t` | `21,310` (`4,712` relogs) | `23,020` (`4,192` relogs) | `22,063` (`4,340` relogs) | `+5,579t` |
+| `+0.5t` | `23,666` (`4,712` relogs) | `25,116` (`4,192` relogs) | `24,233` (`4,340` relogs) | `+3,223t` |
+| `+1.0t` | `26,022` (`4,712` relogs) | `27,212` (`4,192` relogs) | `26,403` (`4,340` relogs) | `+867t` |
+| `+2.0t` | `30,734` (`4,712` relogs) | `31,404` (`4,192` relogs) | `30,743` (`4,340` relogs) | `-3,845t` |
 
 ## 5. Per-skill rev-289 engine lower bounds
 
