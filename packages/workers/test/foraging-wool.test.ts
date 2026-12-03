@@ -358,6 +358,16 @@ test('pickWoollySheep filters unreachable sheep and falls back when none report 
     expect(pickWoollySheep(allBlocked, escapedAt, 50)?.index).toBe(2);
 });
 
+test('pickWoollySheep prefers woolly sheep inside Fred pen over wanderers outside the gate', () => {
+    const escapedAt = new Map<number, number>();
+    const mixed = [
+        { id: 43, index: 1, distance: 2, x: 3214, z: 3259, reachable: true },
+        { id: 43, index: 2, distance: 5, x: 3209, z: 3262, reachable: true },
+    ];
+    expect(pickWoollySheep(mixed, escapedAt, 150)?.index).toBe(2);
+    expect(pickWoollySheep([mixed[0]!], escapedAt, 150)?.index).toBe(1);
+});
+
 test('spinQuestWool uses OPLOCU on a single wool and waits through p_delay(2) so level-up closes cleanly', async () => {
     const f = timedSpinningWheel({ startWool: 1, xpPerBall: 62.5, startXp: xpForLevel(2) - 50 });
     expect(await spinQuestWool(f.session, () => false)).toBe(1);

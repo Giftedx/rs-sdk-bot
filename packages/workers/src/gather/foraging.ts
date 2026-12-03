@@ -374,9 +374,9 @@ export const inSheepPen = (p: { worldX: number; worldZ: number; level: number } 
 // Tile immediately inside Fred's south-east pen gate (gate at 3213,3261-3262) so non-stile approaches start on the SE cluster.
 export const SHEEP_PEN_GATE_ENTRY = { x: 3211, z: 3262 } as const;
 
-export type SheepCandidate = { id: number; index: number; distance: number; reachable?: boolean };
+export type SheepCandidate = { id: number; index: number; distance: number; x?: number; z?: number; reachable?: boolean };
 
-// Prefer reachable woolly sheep and penalize recently escaped sheep (playerescape runs ~5 ticks) by +4 distance without idling.
+// Prefer reachable woolly sheep inside Fred's pen and penalize recently escaped sheep (playerescape runs ~5 ticks) by +4 distance without idling.
 export function pickWoollySheep<T extends SheepCandidate>(
     npcs: readonly T[] | undefined,
     escapedAt: ReadonlyMap<number, number>,
@@ -388,7 +388,8 @@ export function pickWoollySheep<T extends SheepCandidate>(
     const pool = reachable.length > 0 ? reachable : woolly;
     const score = (n: T) => {
         const escaped = escapedAt.get(n.index);
-        return n.distance + (escaped !== undefined && tick - escaped <= 5 ? 4 : 0);
+        const outside = n.x !== undefined && n.z !== undefined && !inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }) ? 6 : 0;
+        return n.distance + outside + (escaped !== undefined && tick - escaped <= 5 ? 4 : 0);
     };
     return pool.sort((a, b) => score(a) - score(b) || a.distance - b.distance)[0];
 }
@@ -474,14 +475,20 @@ export async function runWool(
                     await s.direct({ type: 'closeModal', reason: 'SDK' });
                 }
                 // A shorn sheep (42) grows its wool back 100 ticks after the shear (npc_changetype_keepall in
-                // shear_sheep.rs2) and wanders meanwhile. Wait beside the one shorn first, so its shear starts the
-                // tick it turns woolly (seed 8: 7 ticks of walk after the first regrowth).
-                const woolly = () => !!s.sdk.getState()?.nearbyNpcs.some(n => n.id === 43);
+                // shear_sheep.rs2) and wanders meanwhile. Stay inside the pen beside the earliest regrowing in-pen
+                // sheep so an open-gate wanderer does not pull the bot outside the fence when multiple wool remain.
+                const woolly = () => {
+                    const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
+                    const stayInside = target - gathered > 1
+                        && npcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+                    return npcs.some(n => n.id === 43 && (!stayInside || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })));
+                };
                 const deadline = s.tick() + 120;
                 let clickedAt = -Infinity;
                 while (!woolly() && !over() && s.tick() < deadline) {
-                    const next = s.sdk.getState()?.nearbyNpcs
-                        .filter(n => n.id === 42 && shornAt.has(n.index))
+                    const shorn = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => n.id === 42 && shornAt.has(n.index));
+                    const inside = shorn.filter(n => inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+                    const next = (inside.length > 0 ? inside : shorn)
                         .sort((a, b) => shornAt.get(a.index)! - shornAt.get(b.index)!)[0];
                     if (next && next.distance > 1 && s.tick() - clickedAt >= 1) {
                         await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
@@ -498,15 +505,40 @@ export async function runWool(
             }
             const messageTick = s.sdk.getState()?.gameMessages.at(-1)?.tick ?? -1;
             await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
+            const startPos = s.sdk.getState()?.player;
+            let lastX = startPos?.worldX, lastZ = startPos?.worldZ, lastTick = s.tick(), still = 0;
             await waitUntil(
                 s,
-                st =>
-                    over()
-                    || cnt(/^wool$/i) > before
-                    || st.gameMessages.some(
+                st => {
+                    if (over() || cnt(/^wool$/i) > before) return true;
+                    if (st.gameMessages.some(
                         (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text),
-                    )
-                    || (Array.isArray(st.nearbyNpcs) && !st.nearbyNpcs.some((n: { id: number; index: number }) => n.index === sheep.index && n.id === 43)),
+                    )) return true;
+                    const cur = Array.isArray(st.nearbyNpcs)
+                        ? st.nearbyNpcs.find((n: { id: number; index: number; distance: number }) => n.index === sheep.index && n.id === 43)
+                        : undefined;
+                    if (Array.isArray(st.nearbyNpcs) && !cur) return true;
+                    const nowTick = s.tick();
+                    if (nowTick !== lastTick) {
+                        lastTick = nowTick;
+                        const p = st.player;
+                        // Break out when server straight-line chasing snags on a pen tree or bush while not adjacent.
+                        if (p && cur && cur.distance > 1) {
+                            if (p.worldX === lastX && p.worldZ === lastZ) {
+                                if (++still >= 2) return true;
+                            } else {
+                                lastX = p.worldX;
+                                lastZ = p.worldZ;
+                                still = 0;
+                            }
+                        } else if (p) {
+                            lastX = p.worldX;
+                            lastZ = p.worldZ;
+                            still = 0;
+                        }
+                    }
+                    return false;
+                },
                 { timeoutTicks: Math.max(12, sheep.distance * 2 + 4) },
             );
             const got = cnt(/^wool$/i) > before;
@@ -559,6 +591,39 @@ export async function runWool(
         if (!stile || op === undefined || over()) return;
         if (!(await s.sdk.sendInteractLoc(stile.x, stile.z, stile.id, op)).success) return;
         await waitUntil(s, () => over() || inSheepPen(s.sdk.getState()?.player), { timeoutTicks: 10 });
+    };
+    // Cross the north pen stile (loc 993), Fred's yard gate (1551/1553 at 3188-3189,3279), and Fred's front door
+    // (1530 at 3189,3275) directly without goTo's post-stile and post-gate idle ticks.
+    const returnToFred = async () => {
+        await walk(3197, 3275, 0);
+        const stile = s.sdk.getState()?.nearbyLocs.find(l => l.id === 993 && l.x === 3197 && l.z === 3276);
+        const stileOp = (stile as { optionsWithIndex?: { text: string; opIndex: number }[] } | undefined)?.optionsWithIndex?.find(o => /^climb-over$/i.test(o.text))?.opIndex;
+        if (stile && stileOp !== undefined && !over() && (await s.sdk.sendInteractLoc(stile.x, stile.z, stile.id, stileOp)).success) {
+            await waitUntil(s, () => over() || (s.sdk.getState()?.player?.worldZ ?? 0) >= 3278, { timeoutTicks: 10 });
+        }
+        const p = s.sdk.getState()?.player;
+        if (!p || p.level !== 0 || p.worldZ < 3278) {
+            await walk(3190, 3272, 0, true);
+            return;
+        }
+        const findClosedGate = () => (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => (l.id === 1551 || l.id === 1553) && l.x >= 3188 && l.x <= 3189 && l.z === 3279
+                && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)))
+            .sort((a, b) => b.x - a.x)[0];
+        const gate = findClosedGate();
+        const gateOp = gate?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (gate && gateOp !== undefined && !over() && (await s.sdk.sendInteractLoc(gate.x, gate.z, gate.id, gateOp)).success) {
+            await waitUntil(s, () => over() || !findClosedGate(), { timeoutTicks: 12 });
+        }
+        const findClosedDoor = () => (s.sdk.getState()?.nearbyLocs ?? []).find(
+            l => l.id === 1530 && l.x === 3189 && l.z === 3275 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)),
+        );
+        const door = findClosedDoor();
+        const doorOp = door?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (door && doorOp !== undefined && !over() && (await s.sdk.sendInteractLoc(door.x, door.z, door.id, doorOp)).success) {
+            await waitUntil(s, () => over() || !findClosedDoor(), { timeoutTicks: 10 });
+        }
+        await walk(3190, 3272, 0);
     };
     const climbLumbridgeSouthStairs = async (targetLevel: 0 | 1) => {
         const fromLevel = targetLevel === 1 ? 0 : 1;
@@ -615,7 +680,7 @@ export async function runWool(
             await spin();
             if (spun !== questBalls) throw Error(`finite wool spun ${spun}/${questBalls}`);
             await climbLumbridgeSouthStairs(0);
-            await walk(3190, 3272, 0, true);
+            await returnToFred();
             return { ok: !over(), ...stock() };
         }
         if (!inv().some(i => /^shears$/i.test(i.name))) {
