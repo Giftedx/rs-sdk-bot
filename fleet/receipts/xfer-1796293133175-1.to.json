@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796293133175-1",
+ "account": "bonetopick",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 415,
+ "claim": "699a683a-4e4b-4574-b19e-0e77bde4dab3",
+ "count": 0,
+ "ok": false,
+ "at": 1796293821492,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 415,
+   "count": 0
+  }
+ ]
+}
