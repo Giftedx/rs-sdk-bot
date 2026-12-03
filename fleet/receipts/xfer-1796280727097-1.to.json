@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796280727097-1",
+ "account": "fingersmith",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "940132e2-b694-4141-b58e-ba2a0dcfcd4f",
+ "count": 10,
+ "ok": true,
+ "at": 1796280845522,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 10
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796280843910
+ },
+ "logout": {
+  "attemptId": "1796280832307-0000005900-0000000001",
+  "at": 1796280845436,
+  "sha256": "250b5669dc102c2eaaf2e37f278c4c6a7e4535b5860ca44574d48306ba723d5d"
+ },
+ "screen": true
+}

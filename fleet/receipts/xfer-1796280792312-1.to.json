@@ -1,0 +1,22 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796280792312-1",
+ "account": "woodpecker",
+ "partner": "nockitoff",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Arrow shaft",
+ "requested": 112,
+ "claim": "a0db9403-e8b5-403c-ae16-92d0c728e40f",
+ "count": 112,
+ "ok": true,
+ "at": 1796280854310,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Feather",
+   "requested": 330,
+   "count": 330,
+  
