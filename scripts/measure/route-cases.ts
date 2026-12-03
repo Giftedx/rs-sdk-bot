@@ -45,7 +45,15 @@ export const IRONMAN_STRICT: Route = {
     // Witch's Potion follows, so Cook picks its onion at Fred's farm on the walk to Draynor (the Rimmington field is
     // off the Port Sarim tour).
     { ...COOK_SEGMENT, args: [...COOK_SEGMENT.args, 'COOK_ROUTE_ONION=1'], goal: "Cook's Assistant complete, ingredients gathered solo; one onion picked for Witch's Potion" },
-    { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000', 'HETTY_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo" },
+    // Rimmington mining follows, so Hetty's bank visit keeps the starter bronze pickaxe in the pack (a banked pickaxe
+    // cost the mining segment a Draynor bank trip: 396 / 388 / 435 ticks against 248 / 239 carried, runs 47039468045
+    // and 47039468142).
+    { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000', 'HETTY_ROUTE_CHECKPOINT=carry-pickaxe'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo; the bronze pickaxe carried on" },
+    {
+      id: 'rimmington', script: 'scripts/measure/ironman-rimmington-proof.ts', args: ['{save}', 'carried'],
+      pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
+      timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the carried bronze pickaxe',
+    },
   ],
 };
 
