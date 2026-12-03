@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796273215970-1",
+ "account": "shaftsinker",
+ "partner": "pocketrocket",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 19,
+ "claim": "f02aec6b-d409-461f-8537-846dece553f2",
+ "count": 19,
+ "ok": true,
+ "at": 1796273311776,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 19,
+  "after": 0
+ },
+ "bank": {
+  "count": 19,
+  "at": 1796273287082
+ },
+ "logout": {
+  "attemptId": "1796273235981-0000021136-0000000001",
+  "at": 1796273311762,
+  "sha256": "a248818bfffc7844cf9b68bbadd8724fd35ee539ea443dfcb83981a43db71d1e"
+ },
+ "screen": true
+}
