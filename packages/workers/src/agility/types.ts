@@ -13,12 +13,21 @@ export interface TileRect {
     readonly level: number;
 }
 
+export interface StepAlt {
+    readonly id: number;
+    readonly x: number;
+    readonly z: number;
+}
+
 export interface Step {
     readonly name: string;
     readonly id: number;
     readonly x: number;
     readonly z: number;
     readonly zero?: boolean;
+    readonly alt?: readonly StepAlt[];
+    readonly startPos?: { readonly x: number; readonly z: number };
+    readonly approach?: { readonly x: number; readonly z: number };
 }
 
 export interface CourseDefinition {

@@ -1,5 +1,5 @@
 // Agility course definitions, progressive tier selection, resume positions, and obstacle settlement rules.
-import { canonicalCourseName, type AgilityCourseId, type AgilityOptions, type Course, type CourseDefinition } from './types';
+import { canonicalCourseName, type AgilityCourseId, type AgilityOptions, type Course, type CourseDefinition, type Step } from './types';
 
 export type Pos = { worldX: number; worldZ: number; level: number };
 
@@ -12,7 +12,7 @@ export const COURSES: Record<Course, CourseDefinition> = {
             { name: 'branch', id: 2313, x: 2473, z: 3422 },
             { name: 'rope', id: 2312, x: 2478, z: 3420 },
             { name: 'treedown', id: 2314, x: 2486, z: 3419 },
-            { name: 'net2', id: 2286, x: 2485, z: 3426 },
+            { name: 'net2', id: 2286, x: 2483, z: 3426 },
             { name: 'pipe', id: 154, x: 2484, z: 3431 },
         ],
     },
@@ -20,12 +20,12 @@ export const COURSES: Record<Course, CourseDefinition> = {
         start: { x: 2552, z: 3561 },
         pit: { name: 'pit', id: 1755, x: 2547, z: 9951 },
         steps: [
-            { name: 'ropeswing', id: 2282, x: 2551, z: 3550 },
+            { name: 'ropeswing', id: 2282, x: 2551, z: 3550, startPos: { x: 2551, z: 3554 } },
             { name: 'log', id: 2294, x: 2550, z: 3546 },
             { name: 'net', id: 2284, x: 2538, z: 3545 },
             { name: 'ledge', id: 2302, x: 2535, z: 3547 },
             { name: 'ladder', id: 3205, x: 2532, z: 3545, zero: true },
-            { name: 'wall1', id: 1948, x: 2536, z: 3553 },
+            { name: 'wall1', id: 1948, x: 2536, z: 3553, approach: { x: 2535, z: 3553 } },
             { name: 'wall2', id: 1948, x: 2539, z: 3553 },
             { name: 'wall3', id: 1948, x: 2542, z: 3553 },
         ],
@@ -34,11 +34,21 @@ export const COURSES: Record<Course, CourseDefinition> = {
         start: { x: 2998, z: 3916 },
         pit: { name: 'pit', id: 1755, x: 3005, z: 10363 },
         steps: [
-            { name: 'pipe', id: 2288, x: 3004, z: 3938 },
-            { name: 'ropeswing', id: 2283, x: 3005, z: 3952 },
+            { name: 'pipe', id: 2288, x: 3004, z: 3938, approach: { x: 3004, z: 3937 } },
+            { name: 'ropeswing', id: 2283, x: 3005, z: 3952, startPos: { x: 3005, z: 3953 } },
             { name: 'stones', id: 2311, x: 3001, z: 3960 },
             { name: 'log', id: 2297, x: 3001, z: 3945 },
-            { name: 'rocks', id: 2328, x: 2994, z: 3936, zero: true },
+            {
+                name: 'rocks',
+                id: 2328,
+                x: 2994,
+                z: 3936,
+                zero: true,
+                alt: [
+                    { id: 2328, x: 2993, z: 3936 },
+                    { id: 2328, x: 2995, z: 3936 },
+                ],
+            },
         ],
     },
 };
@@ -178,7 +188,72 @@ export function eatReady(lastEffectTick: number, nowTick: number): boolean {
     return nowTick > lastEffectTick + EAT_DELAY_TICKS;
 }
 
-export const OBSTACLE_SETTLE = { quietTicks: 6, maxTicks: 40 };
+export const OBSTACLE_SETTLE = { quietTicks: 1, maxTicks: 40 };
+
+// Server %wilderness_course_progress progression (wilderness_course.rs2:170-178).
+export const WILDERNESS_PROGRESS_ORDER: Readonly<Record<string, number>> = {
+    pipe: 1,
+    ropeswing: 2,
+    stones: 3,
+    log: 4,
+    rocks: 5,
+};
+
+export function nextWildernessProgress(progress: number, stepName: string): number {
+    const n = WILDERNESS_PROGRESS_ORDER[stepName] ?? 0;
+    if (n <= 0) return progress;
+    const v = progress + 1 >= n ? n : progress;
+    return v === 5 ? 0 : v;
+}
+
+// Pick the nearest loc instance when alt coordinates exist; orthogonal adjacency scores 0, breaking Chebyshev ties by Manhattan distance.
+export function resolveStepTarget(step: Step, p: Pos): { id: number; x: number; z: number } {
+    if (!step.alt?.length) return { id: step.id, x: step.x, z: step.z };
+    const candidates = [{ id: step.id, x: step.x, z: step.z }, ...step.alt];
+    const score = (c: { x: number; z: number }) => {
+        const dx = Math.abs(c.x - p.worldX);
+        const dz = Math.abs(c.z - p.worldZ);
+        return { primary: dx + dz === 1 ? 0 : Math.max(dx, dz), manhattan: dx + dz };
+    };
+    let best = candidates[0]!;
+    let bestScore = score(best);
+    for (let k = 1; k < candidates.length; k++) {
+        const cand = candidates[k]!;
+        const s = score(cand);
+        if (s.primary < bestScore.primary || (s.primary === bestScore.primary && s.manhattan < bestScore.manhattan)) {
+            best = cand;
+            bestScore = s;
+        }
+    }
+    return best;
+}
+
+// Pre-step alignment tile before interactLoc:
+// - Ropeswings: step onto $start_pos so distance(coord, $start_pos) === 0 skips p_delay($delay).
+// - Wilderness pipe / Barbarian wall1: walk toward aligned entry tile until within 1 run tick of direct aligned routing.
+export function stepApproachTile(course: Course, step: Step, p: Pos): { x: number; z: number } | null {
+    if (p.level !== 0) return null;
+    if (step.startPos) {
+        return p.worldX === step.startPos.x && p.worldZ === step.startPos.z ? null : step.startPos;
+    }
+    if (!step.approach) return null;
+    if (course === 'wilderness' && step.name === 'pipe') {
+        if (p.worldZ <= 3937 && p.worldX <= 3004 && Math.max(Math.abs(p.worldX - 3004), Math.abs(p.worldZ - 3937)) <= 2) {
+            return null;
+        }
+        return step.approach;
+    }
+    if (course === 'barbarian' && step.name === 'wall1') {
+        if (
+            (p.worldX === 2535 && p.worldZ === 3553)
+            || (p.worldX >= 2533 && p.worldX <= 2534 && p.worldZ >= 3552 && p.worldZ <= 3554)
+        ) {
+            return null;
+        }
+        return step.approach;
+    }
+    return p.worldX === step.approach.x && p.worldZ === step.approach.z ? null : step.approach;
+}
 
 export function wildernessStarted(name: string, p: Pos): boolean {
     if (p.level !== 0) return false;
@@ -186,12 +261,64 @@ export function wildernessStarted(name: string, p: Pos): boolean {
         case 'pipe':
             return p.worldX === 3004 && p.worldZ >= 3940 && p.worldZ <= 3950;
         case 'ropeswing':
-            return p.worldX === 3005 && p.worldZ >= 3953 && p.worldZ <= 3958;
+            // Strictly north of $start_pos (3005, 3953) so pre-stepping onto $start_pos does not trigger early pre-clicks.
+            return p.worldX === 3005 && p.worldZ >= 3954 && p.worldZ <= 3958;
         case 'stones':
             return p.worldZ === 3960 && p.worldX >= 2996 && p.worldX <= 3001;
         case 'log':
             return p.worldZ === 3945 && p.worldX >= 2994 && p.worldX <= 3002;
+        case 'rocks':
+            return p.worldX >= 2993 && p.worldX <= 2995 && p.worldZ >= 3933 && p.worldZ <= 3936;
         default:
             return false;
     }
+}
+
+// Same-plane Gnome obstacle progress predicates; plane-changing obstacles (net, branch, treedown) always return false.
+export function gnomeStarted(name: string, p: Pos): boolean {
+    switch (name) {
+        case 'log':
+            return p.level === 0 && p.worldX === 2474 && p.worldZ >= 3429 && p.worldZ <= 3435;
+        case 'rope':
+            return p.level === 2 && p.worldZ === 3420 && p.worldX >= 2478 && p.worldX <= 2483;
+        case 'net2':
+            return p.level === 0 && p.worldX >= 2483 && p.worldX <= 2488 && p.worldZ >= 3426 && p.worldZ <= 3427;
+        case 'pipe':
+            return p.level === 0 && (p.worldX === 2484 || p.worldX === 2487) && p.worldZ >= 3431 && p.worldZ <= 3437;
+        default:
+            return false;
+    }
+}
+
+// Same-plane Barbarian obstacle progress predicates; plane-changing obstacles (net, ladder) always return false.
+export function barbarianStarted(name: string, p: Pos): boolean {
+    switch (name) {
+        case 'ropeswing':
+            // Strictly south of $start_pos (2551, 3554) so pre-stepping onto $start_pos does not trigger early pre-clicks.
+            return p.level === 0 && p.worldX === 2551 && p.worldZ >= 3549 && p.worldZ <= 3553;
+        case 'log':
+            return p.level === 0 && p.worldZ === 3546 && p.worldX >= 2541 && p.worldX <= 2550;
+        case 'ledge':
+            return p.level === 1 && ((p.worldZ === 3547 && p.worldX >= 2532 && p.worldX <= 2535) || (p.worldX === 2532 && p.worldZ === 3546));
+        case 'wall1':
+            return p.level === 0 && p.worldZ === 3553 && p.worldX >= 2536 && p.worldX <= 2537;
+        case 'wall2':
+            return p.level === 0 && p.worldZ === 3553 && p.worldX >= 2539 && p.worldX <= 2540;
+        case 'wall3':
+            return p.level === 0 && p.worldZ === 3553 && p.worldX >= 2542 && p.worldX <= 2543;
+        default:
+            return false;
+    }
+}
+
+export function courseStarted(course: Course, name: string, p: Pos): boolean {
+    if (course === 'wilderness') return wildernessStarted(name, p);
+    if (course === 'gnome') return gnomeStarted(name, p);
+    return barbarianStarted(name, p);
+}
+
+export function brimhavenPlatformZone(p: Pos): string {
+    const ix = Math.round((p.worldX - BRIMHAVEN_ARENA.platformX[0]!) / 11);
+    const iz = Math.round((p.worldZ - BRIMHAVEN_ARENA.platformZ[0]!) / 11);
+    return `${ix},${iz}`;
 }

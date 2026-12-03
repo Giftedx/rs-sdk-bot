@@ -402,6 +402,32 @@ export interface EntryFoodDeps {
     deadline: number;
 }
 
+export function entryFoodBatch(
+    remaining: number,
+    stock: number,
+    buyPrice: number,
+    coins: number,
+    reserve: number,
+): { want: number; directAmount: number; directPackets: number } {
+    if (remaining <= 0 || stock <= 0 || !Number.isFinite(buyPrice) || buyPrice < 0) {
+        return { want: 0, directAmount: 0, directPackets: 0 };
+    }
+    const spare = coins - reserve;
+    if (spare < buyPrice) return { want: 0, directAmount: 0, directPackets: 0 };
+    const maxBatch = Math.min(5, remaining, stock);
+    // Cheap Wydin foods (banana 2gp, cheese 4gp) have 0 integer price delta across stock 3..1;
+    // pad higher-priced items by 5% when batching >1 so shop_delta cannot dip below the fare reserve.
+    const unitCap = buyPrice >= 10 && maxBatch > 1 ? Math.ceil(buyPrice * 1.05) : buyPrice;
+    const affordable = buyPrice === 0 ? maxBatch : Math.floor(spare / unitCap);
+    const want = Math.min(maxBatch, affordable);
+    if (want <= 0) return { want: 0, directAmount: 0, directPackets: 0 };
+    // Rev 289 shop_request supports 1 / 5 / 10 (shop.rs2:168-170). Buy-5 is safe when stock <= want or want === 5.
+    if (want >= 5 || (want >= 2 && stock <= want)) {
+        return { want, directAmount: 5, directPackets: 1 };
+    }
+    return { want, directAmount: 1, directPackets: want };
+}
+
 export async function buyEntryFood(s: Session, d: EntryFoodDeps): Promise<{ bought: number; spent: number }> {
     const { waitUntil } = loadTicksMod();
     const E = DRAYNOR_ENTRY;
@@ -432,28 +458,47 @@ export async function buyEntryFood(s: Session, d: EntryFoodDeps): Promise<{ boug
 
     let bought = 0;
     let spent = 0;
+    const useDirect = typeof s.direct === 'function';
     try {
         const shop = await s.bot.openShop(npc);
         d.live();
         if (!shop.success || !s.sdk.getState()?.shop?.isOpen) fail(`open: ${shop.message}`);
         for (const item of E.foods) {
-            for (let i = 0; i < 3 && bought < E.foodMax; i++) {
-                d.left('food purchase');
-                const line = s.sdk.getState()?.shop?.shopItems?.find(x => item.test(x.name));
-                if (!line || line.count <= 0 || !Number.isFinite(line.buyPrice) || line.buyPrice < 0 || d.coins() - line.buyPrice < reserve) {
-                    break;
+            if (bought >= E.foodMax) break;
+            d.left('food purchase');
+            const line = s.sdk.getState()?.shop?.shopItems?.find(x => item.test(x.name));
+            if (!line) continue;
+            const plan = entryFoodBatch(E.foodMax - bought, line.count, line.buyPrice, d.coins(), reserve);
+            if (plan.want <= 0) continue;
+            const c0 = d.coins();
+            const f0 = d.owned();
+            let sdkSuccess = false;
+            if (useDirect) {
+                let ok = true;
+                for (let k = 0; k < plan.directPackets; k++) {
+                    const reply = (await s.direct({ type: 'shopBuy', slot: line.slot, amount: plan.directAmount, reason: 'SDK' })) as { success?: boolean } | undefined;
+                    if (reply?.success === false) {
+                        ok = false;
+                        break;
+                    }
                 }
-                const c0 = d.coins();
-                const f0 = d.owned();
-                const r = await s.bot.buyFromShop(line, 1);
-                d.live();
-                const cost = c0 - d.coins();
-                const got = d.owned() - f0;
-                console.log(`AGILITY_ENTRY_PURCHASE ${JSON.stringify({ item: line.name, sdkSuccess: r.success, bought: got, spent: cost, coins: d.coins(), tick: s.tick() })}`);
-                if (got !== 1 || cost <= 0) break;
-                bought++;
-                spent += cost;
+                sdkSuccess = ok;
+                if (ok) {
+                    await waitUntil(s, () => d.owned() >= f0 + plan.want, {
+                        timeoutTicks: Math.max(1, Math.min(5, d.deadline - s.tick())),
+                    });
+                }
+            } else {
+                const r = await s.bot.buyFromShop(line, plan.want);
+                sdkSuccess = r.success;
             }
+            d.live();
+            const cost = c0 - d.coins();
+            const got = d.owned() - f0;
+            console.log(`AGILITY_ENTRY_PURCHASE ${JSON.stringify({ item: line.name, requested: plan.want, sdkSuccess, bought: got, spent: cost, coins: d.coins(), tick: s.tick() })}`);
+            if (got <= 0 || (line.buyPrice > 0 && cost <= 0)) break;
+            bought += got;
+            spent += cost;
         }
     } finally {
         await s.bot.closeShop();
