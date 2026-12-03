@@ -43,11 +43,24 @@
 //   3099,3242 and 3099,3247, and the trees at 3104-3110,3228-3244.
 import { openBot, finish, countItems, releasePrayerGuard, sessionDied } from '../../packages/core/src/bot';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
-import { waitTicks } from '../../packages/core/src/ticks';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import {
+    depositBatchFast,
+    fastBankWaitUntil,
+    hasFastBankDirect,
+    isInstantBankAmount,
+    withdrawBatchFast,
+} from '../../packages/core/src/bank-trip';
 import { approach } from '../../packages/workers/src/logistics/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
+import {
+    decomposeInstantBankAmounts,
+    isBesideTreeLoc,
+    openBankBoothDirect,
+    treeEdgeDistance,
+} from '../../packages/workers/src/gather/woodcutting';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -106,7 +119,13 @@ try {
         const g: Giver = newGiver(await openBot(name, { onStop: async (_gs, why) => { if (!/^no progress/.test(why)) g.failure ??= why; } }));
         givers.push(g);
     }
-    await waitTicks(s, 5);
+    await waitUntil(
+        s,
+        () => !!s.sdk.getState()?.player
+            && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 0
+            && (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) > 0,
+        { timeoutTicks: 5 },
+    );
     if(process.env.SUPPLY_LOGS!==undefined){const [{runWoodSupply},{runShafts,runHeadless}]=await Promise.all([import('../../packages/workers/src/gather/woodcutting'),import('../../packages/workers/src/bank-artisan/fletching')]);const r=await runWoodSupply(s,Number(process.env.SUPPLY_LOGS),Number(process.env.SUPPLY_HEADLESS??0),CAP,{runShafts:(sess,opts)=>runShafts(sess,{...opts,reserve:opts.reserve??0}),runHeadless:(sess,opts)=>runHeadless(sess,{...opts,shaftReserve:opts.shaftReserve??0,featherReserve:opts.featherReserve??0})});await finish([s],r.ok,'wood-supply '+JSON.stringify(r));}
     if (!SITE) await finish([s], false, `unknown WC_SITE ${siteName}: ${Object.keys(SITES).join(', ')}`);
     const site = SITE!;
@@ -231,42 +250,61 @@ try {
         await check('on the walk from a far start');
     }
 
-    // ---- Step 0: at a site with a bank, a knife and a better axe that the bank holds come into the pack first. A fleet
-    // trade banks what it brings (scripts/fleet-trade.ts), so a staged account holds its tools in the bank: live,
-    // the worker saw no axe in the pack, pickpocketed and walked to the Lumbridge knife spawn for 313 ticks.
+    // ---- Step 0: at a site with a bank, withdraw a missing knife and best owned axe in one fast bank trip.
     if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
-        const o = await s.bot.openBank();
-        if (o.success) {
+        const opened = await openBankBoothDirect(s, {
+            bankTile: site.bank,
+            maxDist: 14,
+            timeoutTicks: 18,
+            stop: () => died || left() <= 0,
+        });
+        if (opened) {
             const items = () => (st()?.bank?.items ?? []) as any[];
+            const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
-            if (knife) { const w = await s.bot.withdrawItem(knife, 1, { asNote: false }); if (!w.success) lastFail = `withdraw knife: ${w.message}`; }
+            if (knife) reqs.push({ id: knife.id, amount: 1, item: knife });
             for (let k = AXES.length - 1; k >= 0 && tier(AXES[k]!) > tier(axeHeld()); k--) {
                 const a = items().find(i => new RegExp(`^${AXES[k]} axe$`, 'i').test(i.name) && i.count > 0);
                 if (!a) continue;
-                const w = await s.bot.withdrawItem(a, 1, { asNote: false });
-                if (!w.success) lastFail = `withdraw ${a.name}: ${w.message}`;
+                reqs.push({ id: a.id, amount: 1, item: a });
                 break;
             }
-            await waitTicks(s, 1);
-            await s.bot.closeBank();
-        } else lastFail = `openBank: ${o.message}`;
+            if (reqs.length > 0) {
+                const fastOk = hasFastBankDirect(s)
+                    && (await withdrawBatchFast(s, reqs.map(r => ({ id: r.id, amount: r.amount })), fastBankWaitUntil(s), {
+                        timeoutTicks: 8,
+                        asNote: false,
+                    })).ok;
+                if (!fastOk) {
+                    for (const r of reqs) {
+                        if (has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
+                        const w = await s.bot.withdrawItem(r.item, 1, { asNote: false });
+                        if (!w.success) lastFail = `withdraw ${r.item.name}: ${w.message}`;
+                    }
+                }
+            }
+            // Walk-closed bank: the next walk or OPLOC clears the bank modal on tick 1 without a separate closeBank tick.
+        } else lastFail = 'openBank failed';
         axe = axeHeld();
         console.log(`WC_TOOLS_FROM_BANK ${JSON.stringify({ axe, knife: slotOf(/^knife$/i) !== undefined })}`);
     }
 
-    // ---- Step 1: coins from Lumbridge men, one direct click every 2 ticks (thieving60.ts), only while the axe the
-    // coins buy is better than the axe held. A fail costs 1 HP, so the bot only tries at HP 3 or more. Goal: 200
-    // (steel) while the HP left can pay for it, else 56 (iron). About 3 coins per HP at 75% success: steel is in
-    // reach when coins + 9 x (HP - 2) >= 200.
+    // ---- Step 1: coins from Lumbridge men, one direct click every 2 ticks, only while the axe the coins buy is
+    // better than the axe held. A fail costs 1 HP, so the bot only tries at HP 3 or more. Goal: 200 (steel) while
+    // the HP left can pay for it, else 56 (iron). Steel is in reach when coins + 9 x (HP - 2) >= 200.
     const SHOP: { name: Axe; re: RegExp; cost: number }[] = [{ name: 'iron', re: /^iron axe$/i, cost: 56 }, { name: 'steel', re: /^steel axe$/i, cost: 200 }];
     const goal = () => (coins() + 9 * Math.max(0, hp() - 2) >= 200 ? 200 : 56);
     const buys = (c: number) => [...SHOP].reverse().find(a => c >= a.cost) ?? null;
     const better = (c: number) => tier(SHOP.find(a => a.cost === c)!.name) > tier(axeHeld());
     const th0 = now();
     for (let i = 0; i < 400 && better(goal()) && coins() < goal() && hp() >= 3 && !died && now() - th0 < 500 && left() > 0; i++) {
-        if (await closeDialog()) continue;
+        if (st()?.modalOpen) {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitTicks(s, 1);
+            continue;
+        }
         const p = pos();
         const man = (st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^(man|woman)$/i.test(n.name) && n.reachable !== false && n.optionsWithIndex?.some((o: any) => /pickpocket/i.test(o.text))
@@ -280,14 +318,36 @@ try {
         tries++;
         const op = man.optionsWithIndex.find((o: any) => /pickpocket/i.test(o.text)).opIndex;
         const hp0 = hp();
+        const coins0 = coins();
+        const clickTick = s.tick();
+        const msgCursor = Math.max(0, ...(st()?.gameMessages ?? []).map((m: any) => m.observationId ?? 0));
         await s.direct({ type: 'interactNpc', npcIndex: man.index, optionIndex: op, reason: 'SDK' });
-        await waitTicks(s, 2);
-        // An HP drop is a fail: the server drops clicks for the rest of the 8-tick stun.
-        if (hp() < hp0) { stuns++; await waitTicks(s, 6); }
+        const freshMsgs = () => (st()?.gameMessages ?? []).filter((m: any) => (m.observationId ?? 0) > msgCursor);
+        const sawFail = () => freshMsgs().some((m: any) => /You fail to pick/i.test(m.text));
+        const sawStun = () => freshMsgs().some((m: any) => /You've been stunned!/i.test(m.text));
+        // Detect pickpocket outcome reactively: coins arrive on T+2 on success, while "You fail to pick" arrives on
+        // T+2 (2 ticks before damage_self + %stunned = clock + 8 at T+4, thieving.rs2:32-50).
+        await waitUntil(
+            s,
+            () => died || left() <= 0 || coins() > coins0 || sawFail() || sawStun() || hp() < hp0,
+            { timeoutTicks: 4 },
+        );
+        if (sawFail() || sawStun() || hp() < hp0) {
+            stuns++;
+            if (hp() >= hp0 && !sawStun()) {
+                await waitUntil(s, () => died || left() <= 0 || hp() < hp0 || sawStun(), { timeoutTicks: 4 });
+            }
+            const stunDamageTick = s.tick();
+            // %stunned = stunDamageTick + 8; sending at stunDamageTick + 7 executes on server tick stunDamageTick + 8.
+            const rem = stunDamageTick + 7 - s.tick();
+            if (rem > 0) await waitUntil(s, () => died || left() <= 0 || s.tick() >= stunDamageTick + 7, { timeoutTicks: rem });
+        } else if (coins() > coins0) {
+            const rem = clickTick + 2 - s.tick();
+            if (rem > 0) await waitTicks(s, rem);
+        }
     }
     thiefTicks += now() - th0;
     await check('pickpocketing');
-    await closeDialog();
 
     // ---- Step 2: the knife (ground spawn south of the castle), unless the account holds one.
     if (slotOf(/^knife$/i) === undefined) {
@@ -304,6 +364,7 @@ try {
     }
 
     // ---- Step 3: the best axe the coins buy at Bob's, when it is better than the axe held.
+    // woodcut.rs2:220-240 uses an inventory axe identically to a worn axe, so skip optional equipping and walk-close the shop.
     const q0 = now();
     const want = buys(coins());
     if (want && tier(want.name) > tier(axeHeld())) {
@@ -313,14 +374,8 @@ try {
         else {
             const b = await s.bot.buyFromShop(want.re, 1);
             if (!b.success) lastFail = `buy ${want.name} axe: ${b.message}`;
-            await s.bot.closeShop();
         }
-        if (has(want.re)) {
-            // Wielding is optional: the pack axe works the same (woodcutting_axe_checker).
-            const e = await s.bot.equipItem(want.re);
-            if (!e.success) lastFail = `equip ${want.name} axe: ${e.message}`;
-            mark(`${want.name}axe`);
-        }
+        if (has(want.re)) mark(`${want.name}axe`);
         shopTicks += now() - q0;
         await check('at Bob');
     } else if (tier(axeHeld()) < tier('iron')) console.log(`WARN only ${coins()} coins: keeping the ${axeHeld() ?? 'no'} axe`);
@@ -337,8 +392,14 @@ try {
     // server reads 5 user inputs a player a tick (ClientGameProtCategory USER_EVENT), so the rest of the cycle spills
     // into the next tick, and a Chop before the knife lets the fletch use a log. No site here needs a prayer.
     await releasePrayerGuard(s);
-    if (!(await walk(site.anchor.x, site.anchor.z, 2))) lastFail = `walk to trees: ${lastFail}`;
+    const needsInitialRestock = !givers.length && BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BANK_BONES && !!site.bank && boneCount() === 0;
+    if (!needsInitialRestock && !(await walk(site.anchor.x, site.anchor.z, 2))) lastFail = `walk to trees: ${lastFail}`;
     const make1 = componentId('skill_multi3:make1_a');
+    const locClient = s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined;
+    const edgeDist = (l: { x: number; z: number; id?: number; name?: string }, p: { worldX: number; worldZ: number }) =>
+        treeEdgeDistance(p.worldX, p.worldZ, l, locClient);
+    const besideTree = (l: { x: number; z: number; id?: number; name?: string }, p: { worldX: number; worldZ: number }) =>
+        isBesideTreeLoc(p.worldX, p.worldZ, l, locClient);
     // stat_random(level, low, high): chance about (low x (99 - L) + high x (L - 1)) / 98 / 256.
     const chance = (t: (typeof TREES)[number]) => {
         const [lo, hi] = t.chance[axe!];
@@ -351,20 +412,21 @@ try {
     const standing = (c: any) => (st()?.nearbyLocs ?? []).some((l: any) => l.x === c.x && l.z === c.z && l.id === c.id);
     const inSite = (l: Pt) => l.x >= site.box.x0 && l.x <= site.box.x1 && l.z >= site.box.z0 && l.z <= site.box.z1
         && site.avoid.every(a => Math.max(Math.abs(l.x - a.x), Math.abs(l.z - a.z)) > a.r);
-    // XP per tick for the expected stay at the tree, with the walk counted (run: 2 tiles a tick).
+    // At the site bank: keep knife and 1 normal log so each trip carries maximum bones (+1 bone/trip).
+    const KEEP_LOGS = 1;
+    // XP per tick for the expected stay at the tree, with the walk counted against the true 2x2/3x3 footprint perimeter.
     const choose = (): any => {
         const p = pos();
         if (!p) return null;
-        // Spare normal logs first, up to the count the cycles keep: one with givers, KEEP_LOGS in a bank run (the bank
-        // takes the rest), three in a plain run. A higher mark makes the bot choose normal trees over willows.
-        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length ? 1 : BANK_BONES ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
+        // Spare normal logs first, up to the count the cycles keep: one with givers or bank-bones, three in a plain run.
+        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
         let best: any = null, bestScore = 0;
         for (const l of (st()?.nearbyLocs ?? []) as any[]) {
             const t = typeOf(l);
             if (!t || lvl() < t.level || !inSite(l)) continue;
             if ((banned.get(key(l)) ?? 0) > now()) continue;
             const pc = chance(t);
-            const walkT = Math.max(0, cheb(l, p) - 1) / 2;
+            const walkT = edgeDist(l, p) / 2;
             let score = (t.xp * t.logs) / (walkT + 2 + (3 * t.logs) / pc);
             // Spare normal logs first: a missed 3-tick click can fletch one.
             if (fewLogs && t.kind === 'tree') score *= 3;
@@ -372,27 +434,27 @@ try {
         }
         return best;
     };
-    // Normal logs above 4, and every better log, go on the ground.
+    // Normal logs above the kept count, and every better log, go on the ground.
     const dropLogs = async () => {
         const d0 = now();
-        await closeDialog();
+        const keepNorm = givers.length || BANK_BONES ? KEEP_LOGS : 4;
         for (let r = 0; r < 6 && !died; r++) {
             const inv = (s.sdk.getInventory() ?? []) as any[];
-            const normal = inv.filter(i => NORMAL_LOGS.test(i.name)).slice(4);
+            const normal = inv.filter(i => NORMAL_LOGS.test(i.name)).slice(keepNorm);
             const slots = [...inv.filter(i => DROP_LOGS.test(i.name)), ...normal].map(i => i.slot);
             if (slots.length === 0) break;
-            await dropSlotsBurst(a => s.direct(a), slots);
+            const sent = await dropSlotsBurst(a => s.direct(a), slots);
+            // Skip trailing waitTicks(1) only when pack is already < 27 and this 1-slot drop leaves room inside USER_EVENT_CAP=5.
+            if (slots.length <= 5) {
+                if (sent === 1 && invLen() < 27) break;
+                await waitTicks(s, 1);
+                break;
+            }
             await waitTicks(s, 1);
         }
         drops++;
         dropTicks += now() - d0;
     };
-    // At the site bank: the better logs and the normal logs above 2 go in, and the best bones come out. With a knife
-    // and a normal log they fill the pack: the bury of the first cycle frees a slot before its Chop rolls (a chop needs
-    // one, woodcut.rs2:41-47), and each cycle then drops a spare log, so the pack only gets smaller. With no knife or
-    // normal log the plain chain adds logs with no bury, so the bones come out to 25 items. The bot takes no more bones
-    // than PRAYER_TARGET needs, at the Prayer XP a bone gave in this run.
-    const KEEP_LOGS = 2;
     let boneXp = 0;
     const canBank = () => BANK_BONES && !!site.bank && bankBones !== 0;
     const spareLogs = () => (s.sdk.getInventory() ?? []).filter((i: any) => DROP_LOGS.test(i.name)).length + Math.max(0, countItems(s, NORMAL_LOGS) - KEEP_LOGS);
@@ -400,50 +462,164 @@ try {
         const b0 = now();
         banking = true;
         try {
-            await closeDialog();
-            // openBank walks to the nearest booth in view; from farther away the walker goes first.
+            // Direct nearest booth Use-quickly (op2) skips closeDialog() and intermediate walkTo() stops.
             const p = pos();
-            if (!p || cheb(site.bank!, p) > 14) {
-                if (!(await walk(site.bank!.x, site.bank!.z, 3))) { lastFail = `walk to bank: ${lastFail}`; return; }
+            let opened = false;
+            if (p && cheb(site.bank!, p) <= 14) {
+                opened = await openBankBoothDirect(s, {
+                    bankTile: site.bank!,
+                    maxDist: 14,
+                    timeoutTicks: 22,
+                    stop: () => died || left() <= 0,
+                    fallback: false,
+                });
             }
-            const o = await s.bot.openBank();
-            if (!o.success) { lastFail = `openBank: ${o.message}`; bankBones = 0; return; }
+            if (!opened) {
+                if (!pos() || cheb(site.bank!, pos()!) > 14) {
+                    if (!(await walk(site.bank!.x, site.bank!.z, 3))) { lastFail = `walk to bank: ${lastFail}`; return; }
+                }
+                opened = await openBankBoothDirect(s, {
+                    bankTile: site.bank!,
+                    maxDist: 14,
+                    timeoutTicks: 18,
+                    stop: () => died || left() <= 0,
+                    fallback: true,
+                });
+            }
+            if (!opened) { lastFail = 'openBank failed'; bankBones = 0; return; }
+
             const inv = (s.sdk.getInventory() ?? []) as any[];
-            for (const id of [...new Set(inv.filter(i => DROP_LOGS.test(i.name)).map(i => i.id))]) {
-                const item = (s.sdk.getInventory() ?? []).find((i: any) => i.id === id);
-                if (item) { const d = await s.bot.depositItem(item, -1); if (!d.success) lastFail = `deposit ${item.name}: ${d.message}`; }
-            }
-            const extra = countItems(s, NORMAL_LOGS) - KEEP_LOGS;
-            const normal = (s.sdk.getInventory() ?? []).find((i: any) => NORMAL_LOGS.test(i.name));
-            if (extra > 0 && normal) await s.bot.depositItem(normal, extra);
             const items = () => (st()?.bank?.items ?? []) as any[];
-            // Past PRAYER_TARGET the bones left in the pack go back in, so the pack has room for logs.
+            const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
+            const seenDep = new Set<number>();
+            for (const item of inv) {
+                if (!DROP_LOGS.test(item.name) || seenDep.has(item.id)) continue;
+                seenDep.add(item.id);
+                depReqs.push({ id: item.id, slot: item.slot, amount: -1, count: inv.filter(x => x.id === item.id).length });
+            }
             if (!buryOn()) {
                 for (const id of BONE_IDS) {
-                    const item = (s.sdk.getInventory() ?? []).find((i: any) => i.id === id);
-                    if (item) await s.bot.depositItem(item, -1);
+                    if (seenDep.has(id)) continue;
+                    const item = inv.find(i => i.id === id);
+                    if (item) {
+                        seenDep.add(id);
+                        depReqs.push({ id, slot: item.slot, amount: -1, count: inv.filter(x => x.id === id).length });
+                    }
                 }
             }
-            if (buried > 0) boneXp = (pxp() - pxp0) / buried;
-            const fill = slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined;
-            const free = 28 - invLen();
-            const need = PRAYER_TARGET > 0 && boneXp > 0 ? Math.ceil((xpForLevel(PRAYER_TARGET) - pxp()) / boneXp) - boneCount() : Infinity;
-            const room = !buryOn() ? 0 : Math.min(need, (fill ? 28 : 25) - invLen());
-            const best = BONE_IDS.map(id => items().find(i => i.id === id && i.count > 0)).find(i => i);
-            const before = boneCount();
-            if (best && room > 0) {
-                // Withdraw-All (-1) fills the free slots with no amount dialog; the SDK reports it as a partial withdrawal.
-                const all = room >= free && best.count >= free;
-                const w = await s.bot.withdrawItem(best, all ? -1 : Math.min(room, best.count), { asNote: false });
-                if (!w.success && !all) lastFail = `withdraw ${best.name}: ${w.message}`;
+            const normalTotal = countItems(s, NORMAL_LOGS);
+            const extraNormal = normalTotal - KEEP_LOGS;
+            const normalItem = inv.find(i => NORMAL_LOGS.test(i.name));
+            let needNormalLogBack = false;
+            if (extraNormal > 0 && normalItem) {
+                if (isInstantBankAmount(extraNormal)) {
+                    depReqs.push({ id: normalItem.id, slot: normalItem.slot, amount: extraNormal, count: extraNormal });
+                } else {
+                    depReqs.push({ id: normalItem.id, slot: normalItem.slot, amount: -1, count: normalTotal });
+                    needNormalLogBack = true;
+                }
             }
+
+            if (buried > 0) boneXp = (pxp() - pxp0) / buried;
+            const depRemovedSlots = depReqs.reduce((sum, d) => sum + d.count, 0);
+            const projectedInvLen = inv.length - depRemovedSlots + (needNormalLogBack ? 1 : 0);
+            const willHaveLog = normalTotal > 0;
+            const fill = slotOf(/^knife$/i) !== undefined && willHaveLog;
+            const freeAfter = 28 - projectedInvLen;
+            const before = boneCount();
+            const need = PRAYER_TARGET > 0 && boneXp > 0 ? Math.ceil((xpForLevel(PRAYER_TARGET) - pxp()) / boneXp) - before : Infinity;
+            const room = !buryOn() ? 0 : Math.min(need, (fill ? 28 : 25) - projectedInvLen);
+            const best = BONE_IDS.map(id => items().find(i => i.id === id && i.count > 0)).find(i => i);
+            const wantBones = best && room > 0 ? Math.min(room, best.count) : 0;
+            const useAllBones = wantBones > 0 && room >= freeAfter && best!.count >= freeAfter;
+            const boneAmounts = wantBones <= 0 ? [] : useAllBones ? [-1] : decomposeInstantBankAmounts(wantBones);
+            const noteMode = st()?.bank?.noteMode;
+
+            // Single-tick combined deposit + bone withdraw burst within USER_EVENT_CAP=5 (bank slots never shift while open).
+            if (
+                hasFastBankDirect(s)
+                && !needNormalLogBack
+                && noteMode !== true
+                && depReqs.length + boneAmounts.length > 0
+                && depReqs.length + boneAmounts.length <= 5
+            ) {
+                for (const d of depReqs) {
+                    await s.direct({ type: 'bankDeposit', slot: d.slot, amount: d.amount, reason: 'SDK' });
+                }
+                for (const amt of boneAmounts) {
+                    await s.direct({ type: 'bankWithdraw', slot: best!.slot, amount: amt, reason: 'SDK' });
+                }
+                const depsSettled = () => {
+                    const curInv = (s.sdk.getInventory() ?? []) as any[];
+                    if (curInv.some(i => DROP_LOGS.test(i.name))) return false;
+                    if (!buryOn() && curInv.some(i => BONE_IDS.includes(i.id))) return false;
+                    if (extraNormal > 0 && countItems(s, NORMAL_LOGS) > KEEP_LOGS) return false;
+                    return true;
+                };
+                const bonesSettled = () => {
+                    if (wantBones <= 0) return true;
+                    if (useAllBones) {
+                        const remBank = items().find(i => i.id === best!.id)?.count ?? 0;
+                        return boneCount() >= before + freeAfter || invLen() >= 28 || (remBank === 0 && boneCount() > before);
+                    }
+                    return boneCount() >= before + wantBones;
+                };
+                await waitUntil(s, () => died || left() <= 0 || (depsSettled() && bonesSettled()), { timeoutTicks: 8 });
+            } else {
+                // Multi-tick fallback when >5 packets, non-instant normal-log excess, or noteMode reset is needed.
+                if (depReqs.length > 0) {
+                    if (hasFastBankDirect(s)) {
+                        await depositBatchFast(s, depReqs.map(d => ({ id: d.id, amount: d.amount })), fastBankWaitUntil(s), { timeoutTicks: 8 });
+                    } else {
+                        for (const d of depReqs) {
+                            const item = (s.sdk.getInventory() ?? []).find((i: any) => i.id === d.id);
+                            if (item) { const r = await s.bot.depositItem(item, d.amount); if (!r.success) lastFail = `deposit ${item.name}: ${r.message}`; }
+                        }
+                    }
+                }
+                if (needNormalLogBack && slotOf(NORMAL_LOGS) === undefined) {
+                    const logBank = items().find(i => NORMAL_LOGS.test(i.name) && i.count > 0);
+                    if (logBank) {
+                        if (hasFastBankDirect(s)) {
+                            await withdrawBatchFast(s, [{ id: logBank.id, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+                        } else {
+                            await s.bot.withdrawItem(logBank, 1, { asNote: false });
+                        }
+                    }
+                }
+                const freshBest = BONE_IDS.map(id => items().find(i => i.id === id && i.count > 0)).find(i => i);
+                const freeNow = 28 - invLen();
+                const roomNow = !buryOn() ? 0 : Math.min(need, (slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined ? 28 : 25) - invLen());
+                if (freshBest && roomNow > 0) {
+                    const allNow = roomNow >= freeNow && freshBest.count >= freeNow;
+                    const takeNow = Math.min(roomNow, freshBest.count);
+                    if (hasFastBankDirect(s) && allNow) {
+                        await withdrawBatchFast(s, [{ id: freshBest.id, amount: -1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+                    } else if (hasFastBankDirect(s)) {
+                        const steps = decomposeInstantBankAmounts(takeNow);
+                        for (let offset = 0; offset < steps.length && !died; offset += 5) {
+                            const chunk = steps.slice(offset, offset + 5);
+                            const prevB = boneCount();
+                            const chunkSum = chunk.reduce((a, b) => a + b, 0);
+                            for (const amt of chunk) {
+                                await s.direct({ type: 'bankWithdraw', slot: freshBest.slot, amount: amt, reason: 'SDK' });
+                            }
+                            await waitUntil(s, () => died || left() <= 0 || boneCount() >= prevB + chunkSum, { timeoutTicks: 6 });
+                        }
+                    } else {
+                        const w = await s.bot.withdrawItem(freshBest, allNow ? -1 : takeNow, { asNote: false });
+                        if (!w.success && !allNow) lastFail = `withdraw ${freshBest.name}: ${w.message}`;
+                    }
+                }
+            }
+
             bankBones = items().filter(i => BONE_IDS.includes(i.id)).reduce((n, i) => n + i.count, 0);
             // A withdrawal that gives no bone ends the restocks, so the bot does not walk the bank loop for nothing.
             if (room > 0 && boneCount() <= before) {
                 console.log(`WARN restock gave no bones: bank ${JSON.stringify(items().slice(0, 8).map(i => [i.id, i.count]))} room=${room} ${lastFail}`);
                 bankBones = 0;
             }
-            await s.bot.closeBank();
+            // Walk-closed bank: the next approach OPLOC1 / walk clears the bank modal synchronously without a closeBank tick.
             banks++;
         } finally {
             bones = boneCount();
@@ -473,16 +649,24 @@ try {
     const giverLeft = () => givers.some(g => !g.empty && (g.ready || g.flight)) || givers.some(g => !g.empty) && bonesLeft() > 0;
     const takeBones = async (g: Giver) => {
         const t0 = now();
-        // Room for the whole pack: the logs go but one normal log (5 inputs a tick at most), and an open dialog closes.
-        for (let r = 0; r < 4 && 28 - invLen() < g.n; r++) {
+        // Room for the whole pack: keep 1 normal log. When the final drop burst is <= 3 slots and satisfies the room
+        // target, skip trailing waitTicks(1) so dropItem(<=3) + handOver's interactPlayer(2) fit within USER_EVENT_CAP=5.
+        let pendingDropped = 0;
+        for (let r = 0; r < 4 && 28 - invLen() + pendingDropped < g.n; r++) {
             const inv = (s.sdk.getInventory() ?? []) as any[];
             const keep = inv.find(i => NORMAL_LOGS.test(i.name));
             const slots = inv.filter(i => isLog(i) && i !== keep).map(i => i.slot);
             if (!slots.length) break;
-            await dropSlotsBurst(a => s.direct(a), slots);
+            const deficit = g.n - (28 - invLen());
+            const batch = deficit <= 5 ? slots.slice(0, Math.min(slots.length, Math.max(1, deficit))) : slots.slice(0, 5);
+            await dropSlotsBurst(a => s.direct(a), batch);
+            if (28 - invLen() + batch.length >= g.n && batch.length <= 3) {
+                pendingDropped = batch.length;
+                break;
+            }
             await waitTicks(s, 1);
         }
-        if (28 - invLen() < g.n) await end(false, `no room for a giver pack of ${g.n}`);
+        if (28 - invLen() + pendingDropped < g.n) await end(false, `no room for a giver pack of ${g.n}`);
         // A dialog makes the bot busy, and the server holds its trade request until the dialog closes (engine trace:
         // `act target=NetworkPlayer ... access=false modal=2` for 10 ticks, then a trade that did not reconcile). A
         // Woodcutting level from the last roll can still have its dialog queued, and two levels queue two dialogs.
@@ -555,11 +739,10 @@ try {
                 else { await waitTicks(s, 1); noTreeTicks++; }
                 continue;
             }
-            // A tree 4 tiles or less away: the next knife cycle clicks it. Knife and Make 1 set %action_delay to 2
-            // ticks ahead; the run (2 tiles a tick) reaches the tree in that time, and the Chop rolls on time. That
-            // cycle has no bury, which would drop the walk.
+            // A tree 4 footprint-perimeter tiles or less away (while not inside an open bank modal): the next knife
+            // cycle clicks it directly so the 2-tile/tick run arrives before the T+2 roll.
             const p = pos();
-            if (p && process.env.WC_QUICK !== '0' && cheb(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
+            if (p && !st()?.bank?.isOpen && process.env.WC_QUICK !== '0' && edgeDist(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
                 cur = t;
                 moved = true;
                 quick++;
@@ -567,15 +750,17 @@ try {
                 lastGain = now();
                 continue;
             }
-            // The server walks to the tree on a direct click; wait until the bot stands still beside it.
+            // Direct OPLOC1 clears any open chatbox dialog or bank modal synchronously (OpLocHandler.clearPendingAction);
+            // break immediately when beside the true 2x2/3x3 footprint instead of waiting 1-2 stationary ticks.
             const a0 = now();
-            await closeDialog();
             await s.direct({ type: 'interactLoc', x: t.x, z: t.z, locId: t.id, optionIndex: t.op, reason: 'SDK' });
             approaches++;
             let prev = pos();
             for (let k = 0; k < 25 && !died; k++) {
                 await waitTicks(s, 1);
                 const p = pos();
+                if (p && besideTree(t, p)) break;
+                if (!standing(t)) break;
                 if (k >= 1 && p && prev && p.worldX === prev.worldX && p.worldZ === prev.worldZ) break;
                 prev = p;
             }
@@ -595,11 +780,10 @@ try {
         lastLvl = lvl();
         const b = buryOn() && !moved && !levelled ? bone() : undefined;
         moved = false;
-        // One spare log goes on the ground at the start of each cycle (drop.rs2 has no delay; the OpHeld drops only the
-        // interaction, which the cycle sets again), so the pack never fills. The server reads 5 user inputs a tick
-        // (ClientGameProtCategory USER_EVENT); a cycle sends 4 at most.
+        // One spare log goes on the ground at the start of each cycle (drop.rs2 has no delay; OpHeld drops only the
+        // interaction, which the cycle sets again), staying within USER_EVENT_CAP=5 (drop 1 + knife 1 + make1 1 + oploc 2).
         const inv = (s.sdk.getInventory() ?? []) as any[];
-        const spare = (inv.find(i => DROP_LOGS.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[givers.length ? 1 : 4])?.slot as number | undefined;
+        const spare = (inv.find(i => DROP_LOGS.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[givers.length || BANK_BONES ? KEEP_LOGS : 4])?.slot as number | undefined;
         const k0 = now();
         if (spare !== undefined && knife !== undefined && log !== undefined) { await s.direct({ type: 'dropItem', slot: spare, reason: 'SDK' }); cycleDrops++; }
         if (knife === undefined || log === undefined) {
@@ -615,10 +799,29 @@ try {
             await s.direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' });
             await s.direct({ type: 'useInventoryItem', slot: b.slot, optionIndex: b.op, reason: 'SDK' });
             await waitTicks(s, 2);
-            await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
-            cycles++;
-            buryCycles++;
-            await waitTicks(s, 1);
+            if (!standing(cur)) {
+                const pNow = pos();
+                const next = choose();
+                if (next && pNow && besideTree(next, pNow)) {
+                    cur = next;
+                    kinds[cur.kind] = (kinds[cur.kind] ?? 0) + 1;
+                    if (s.sdk.getDialog()?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
+                    await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
+                    cycles++;
+                    buryCycles++;
+                    await waitTicks(s, 1);
+                } else {
+                    cur = null;
+                    cycles++;
+                    buryCycles++;
+                }
+            } else {
+                if (s.sdk.getDialog()?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
+                await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
+                cycles++;
+                buryCycles++;
+                await waitTicks(s, 1);
+            }
         } else {
             // The knife-on-log also closes a level-up dialog.
             await s.direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' });

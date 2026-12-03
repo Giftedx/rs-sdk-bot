@@ -23,3 +23,30 @@ test('a far start moves with the danger-aware walker, and the combat floor is ch
 test('the Lumbridge pickpocket step takes only reachable men', () => {
     expect(source).toContain("/^(man|woman)$/i.test(n.name) && n.reachable !== false");
 });
+
+test('startup waits reactively for player and skills without a blind 5-tick sleep', () => {
+    expect(source).not.toContain('await waitTicks(s, 5);');
+    expect(source).toContain('waitUntil');
+});
+
+test('tree scoring, quick switches, and approach use footprint edge distance and cardinal adjacency', () => {
+    expect(source).toContain('treeEdgeDistance(');
+    expect(source).toContain('isBesideTreeLoc(');
+});
+
+test('Step 0 and restock use direct bank booth open, fast batch transfers, 1 kept normal log, and walk-closed bank', () => {
+    expect(source).toContain('openBankBoothDirect(');
+    expect(source).toContain('withdrawBatchFast(');
+    expect(source).toContain('const KEEP_LOGS = 1;');
+    expect(source).toContain('decomposeInstantBankAmounts(');
+});
+
+test('pickpocket detects fail message immediately and Step 3 skips optional axe equip', () => {
+    expect(source).toContain('You fail to pick');
+    expect(source).not.toContain('s.bot.equipItem(want.re)');
+});
+
+test('bury cycle verifies the tree is still standing at T+2 before clicking', () => {
+    const buryBlock = source.slice(source.indexOf('} else if (b) {'));
+    expect(buryBlock).toContain('standing(cur)');
+});
