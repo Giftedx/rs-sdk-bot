@@ -88,7 +88,13 @@ test('a segment only the head route has is shown as new, not as a base failure',
   const out = formatCompare(compareSeeds(seed([5, 400]), seed([5, 400, 239])));
   expect(out.text).toContain('new 239');
   expect(out.text).not.toContain('FAIL');
-  expect(out.failed).toBe(false);
+  expect([out.failed, out.outcome]).toEqual([false, true]);
+});
+
+test('a segment the change removes is an outcome change, not a head failure', () => {
+  const out = formatCompare(compareSeeds(seed([5, 400, 239]), seed([5, 400])));
+  expect(out.text).toContain('239->removed');
+  expect([out.failed, out.outcome]).toEqual([false, true]);
 });
 
 test('a seed with no artifact on either side, or no rows at all, is missing evidence and fails', () => {

@@ -298,8 +298,9 @@ export function formatCompare(rows: SegmentCompare[], missing: readonly string[]
     const total = (seed: number, side: 'baseTicks' | 'headTicks') => rs.filter(r => r.seed === seed).reduce((n, r) => n + (r[side] ?? 0), 0);
     out.push(['total'.padEnd(14), ...seeds.map(seed => { const b = total(seed, 'baseTicks'), h = total(seed, 'headTicks'); return `${b}->${h} ${h - b > 0 ? '+' : ''}${h - b}`.padStart(18); })].join(''));
     for (const r of rs) {
-      if (!r.headOk) failed = true;
-      if (r.diff && outcomeChanged(r.diff)) outcome = true;
+      // A segment the change removes or adds is a route change: an outcome change, not a head failure.
+      if (!r.headOk && !r.headAbsent) failed = true;
+      if ((r.diff && outcomeChanged(r.diff)) || r.headAbsent || r.baseAbsent) outcome = true;
       const d = r.diff ? formatDiff(r.diff) : [];
       if (d.length) out.push(`  seed ${r.seed} ${r.segment}: ${d.join('; ')}`);
     }
