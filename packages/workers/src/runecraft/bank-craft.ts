@@ -303,7 +303,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const destination = choice === 1 ? /^Al Kharid Duel Arena\.?$/i : /^Castle Wars Arena\.?$/i;
         const menuReady = () => {
             const dialog = state()?.dialog;
-            return dialog?.isOpen && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
+            return dialog?.isOpen === true && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
         };
         await action(`dueling-tele-${choice}`, async () => {
             await s.bot.dismissBlockingUI();
