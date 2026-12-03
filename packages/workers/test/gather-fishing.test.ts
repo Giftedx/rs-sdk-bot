@@ -2378,6 +2378,66 @@ test('runCatherbyGatherFish deposits non-target leftovers when starting with a f
     }
 });
 
+test('runCatherbyGatherFish keeps the 6-tick fishing chain active across 5 idle anim=-1 ticks', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const player = { worldX: 2839, worldZ: 3432, level: 0, lifeId: 1, animId: -1 };
+    const inv: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 301, name: 'Lobster pot', count: 1, slot: 0 },
+    ];
+    let clicks = 0;
+    const s: any = {
+        name: 'Catherby6t',
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        sdk: {
+            getState: () => ({
+                inGame: true,
+                player,
+                inventory: inv,
+                bank: { isOpen: false, items: [] },
+                dialog: { isOpen: false },
+                nearbyNpcs: [{ index: 12, id: 100, name: 'Fishing spot', x: 2839, z: 3431, distance: 1, reachable: true, options: ['Cage'], optionsWithIndex: [{ text: 'Cage', opIndex: 1 }] }],
+            }),
+            getInventory: () => inv,
+            sendInteractNpc: async () => {
+                clicks++;
+                const clickTick = tick;
+                let caught = 0;
+                const stopCatch = s.onTick(() => {
+                    if (caught === 0 && tick >= clickTick + 5) {
+                        caught = 1;
+                        inv.push({ id: 377, name: 'Raw lobster', count: 1, slot: inv.length });
+                    } else if (caught === 1 && tick >= clickTick + 11) {
+                        stopCatch();
+                        inv.push({ id: 377, name: 'Raw lobster', count: 1, slot: inv.length });
+                    }
+                });
+                return { success: true };
+            },
+        },
+        bot: { openBank: async () => ({ success: true }), closeInterface: async () => ({ success: true }) },
+    };
+    try {
+        const out = await runCatherbyGatherFish(
+            s,
+            normalizeGatherConfig({ skill: 'fishing', method: 'cage', args: ['cage', '15', '27', 'FISH_KNIFE=0'] }),
+            () => tick >= 12,
+        );
+        expect(out.ok).toBe(true);
+        expect(clicks).toBe(1);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('karambwanji allows +1 HP regen and dual-script double catch tick without failing reconciliation', async () => {
     let tick = 0;
     let hp = 98;

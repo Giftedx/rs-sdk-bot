@@ -23,7 +23,7 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { type PathDeps, type PathPoint, type PathTile, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { type BotWorldState, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import {
@@ -85,7 +85,78 @@ export const FISH_KNIFE_RESET: Readonly<Record<FishMethod, FishReset | null>> = 
 export type FishAction =
     | KnifeAction
     | { type: 'interactNpc'; npcIndex: number; optionIndex: number }
-    | { type: 'dropItem'; slot: number };
+    | { type: 'dropItem'; slot: number }
+    | { type: 'walkTo'; x: number; z: number; running?: boolean };
+
+export function canCutApproachSpot(steps: number, runOn: boolean, freeSlots: number, freeRequired: number): boolean {
+    return steps >= 1 && steps <= (runOn ? 4 : 2) && freeSlots >= freeRequired;
+}
+
+export function fishingApproachSteps(
+    from: { x: number; z: number },
+    target: { x: number; z: number },
+    waypoints?: readonly { x: number; z: number }[],
+): number {
+    if (waypoints && waypoints.length > 0) {
+        return expandPath(from, waypoints as PathTile[]).length;
+    }
+    return Math.max(Math.abs(target.x - from.x), Math.abs(target.z - from.z));
+}
+
+export function pickFishingApproachTile(
+    s: Pick<Session, 'sdk' | 'client'>,
+    spot: { x: number; z: number },
+): { x: number; z: number; steps: number; runOn: boolean } | null {
+    const p = s.sdk.getState()?.player;
+    if (!p || typeof s.sdk.findPath !== 'function') return null;
+    const from = { x: p.worldX, z: p.worldZ };
+    const runOn = (p.runEnergy ?? 0) >= 10 && (((s.client as { var?: ArrayLike<number> } | undefined)?.var?.[173] ?? 1) === 1);
+    const tiles = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+    ]
+        .map(([dx, dz]) => {
+            const x = spot.x + dx!;
+            const z = spot.z + dz!;
+            return { x, z, cheb: Math.max(Math.abs(x - from.x), Math.abs(z - from.z)) };
+        })
+        .sort((a, b) => a.cheb - b.cheb);
+    let best: { x: number; z: number; steps: number } | null = null;
+    for (const t of tiles) {
+        if (best && t.cheb >= best.steps) break;
+        const path = s.sdk.findPath(t.x, t.z);
+        if (!path.success || path.reachedDestination !== true) continue;
+        const steps = fishingApproachSteps(from, t, path.waypoints);
+        if (!best || steps < best.steps) {
+            best = { x: t.x, z: t.z, steps };
+            if (steps <= t.cheb) break;
+        }
+    }
+    return best ? { ...best, runOn } : null;
+}
+
+export function buildDelayedKnifeTickActions(
+    cut: readonly FishAction[],
+    opts: { approach?: { x: number; z: number }; dialogOpen?: boolean } = {},
+): FishAction[] {
+    return [
+        ...(opts.dialogOpen && !opts.approach ? [{ type: 'closeModal' as const }] : []),
+        ...(opts.approach ? [{ type: 'walkTo' as const, x: opts.approach.x, z: opts.approach.z, running: true }] : []),
+        ...cut,
+    ];
+}
+
+export function buildSameKnifeTickActions(
+    cut: readonly FishAction[],
+    click: FishAction,
+    drop: FishAction | undefined,
+    adjacent: boolean,
+): FishAction[] {
+    // Non-adjacent interactNpc emits MOVE_OPCLICK + OPNPC (2 wire packets), so omit drop to stay <= USER_EVENT_CAP (5).
+    return [...(adjacent && drop ? [drop] : []), ...cut, click, { type: 'closeModal' }];
+}
 
 type NativeFishProfile = { category: string | null; names?: readonly string[]; products: readonly number[]; byproducts?: readonly number[] };
 
@@ -298,6 +369,7 @@ export interface FishDriver {
     search?: (pass: number, stop: () => boolean) => Promise<boolean>;
     send?: (actions: FishAction[]) => Promise<void>;
     stand?: (spot: NearbyNpc) => Promise<boolean>;
+    approachTile?: (spot: NearbyNpc) => { x: number; z: number; steps: number; runOn: boolean } | null;
     closeDialog?: () => Promise<unknown>;
 }
 
@@ -390,19 +462,27 @@ async function knifeFishing(
         }
         searches = 0;
         missingSince = d.tick();
-        if (Math.abs(s.player!.worldX - spot.x) + Math.abs(s.player!.worldZ - spot.z) !== 1) {
-            if (++stands > o.maxAttempts) throw Error('fishing dispatch limit');
-            const t0 = d.tick();
-            const dist = Math.max(Math.abs(s.player!.worldX - spot.x), Math.abs(s.player!.worldZ - spot.z));
-            if (!(await stand(spot))) await d.step();
-            observe(0);
-            console.log(`FISH_STAND tick=${t0 - start} dist=${dist} ticks=${d.tick() - t0} sinceCatch=${t0 - progress}`);
-            continue;
+        const adjacent = Math.abs(s.player!.worldX - spot.x) + Math.abs(s.player!.worldZ - spot.z) === 1;
+        let approach: { x: number; z: number } | undefined;
+        if (!adjacent) {
+            const freeSlots = 28 - s.inventory.length;
+            const candidate = d.approachTile?.(spot) ?? null;
+            if (candidate && canCutApproachSpot(candidate.steps, candidate.runOn, freeSlots, freeRequired)) {
+                if (reset === 'delayed') approach = { x: candidate.x, z: candidate.z };
+            } else {
+                if (++stands > o.maxAttempts) throw Error('fishing dispatch limit');
+                const t0 = d.tick();
+                const dist = Math.max(Math.abs(s.player!.worldX - spot.x), Math.abs(s.player!.worldZ - spot.z));
+                if (!(await stand(spot))) await d.step();
+                observe(0);
+                console.log(`FISH_STAND tick=${t0 - start} dist=${dist} ticks=${d.tick() - t0} sinceCatch=${t0 - progress}`);
+                continue;
+            }
         }
         const cut = knifeCut(s.inventory, k.make1);
         if (!cut) throw Error('knife fishing needs a knife and logs');
         const drops: FishAction[] = dropItems.map(i => ({ type: 'dropItem', slot: i.slot }));
-        const n = dropItems.filter(i => products.includes(i.id)).length;
+        const n = !adjacent && reset === 'same' ? 0 : dropItems.filter(i => products.includes(i.id)).length;
         const click: FishAction = { type: 'interactNpc', npcIndex: spot.index, optionIndex: profile.op };
         cycles++;
         const lv = s.skills.find(sk => sk.name === 'Fishing')?.baseLevel ?? 0;
@@ -411,7 +491,7 @@ async function knifeFishing(
         lastLevel = lv;
         const close: FishAction = { type: 'closeModal' };
         if (reset === 'same') {
-            await send([...drops, ...cut, click, close]);
+            await send(buildSameKnifeTickActions(cut, click, drops[0], adjacent));
             await d.step();
             observe(n);
             await send([close]);
@@ -419,14 +499,14 @@ async function knifeFishing(
             observe(0);
             await d.step();
         } else {
-            // If a modal is already open before T (e.g., from stand() or a delayed engine queue), close it in T with cut (3 <= 5 inputs).
-            await send(s.dialog?.isOpen ? [close, ...cut] : cut);
+            await send(buildDelayedKnifeTickActions(cut, { approach: adjacent ? undefined : approach, dialogOpen: !!s.dialog?.isOpen }));
             await d.step();
             observe(0);
             await send([...drops, close]);
             await d.step();
             s = observe(n);
-            if (s.nearbyNpcs.some(m => m.index === spot.index && m.x === spot.x && m.z === spot.z)) {
+            const nowAdjacent = !!s.player && Math.abs(s.player.worldX - spot.x) + Math.abs(s.player.worldZ - spot.z) === 1;
+            if (nowAdjacent && s.nearbyNpcs.some(m => m.index === spot.index && m.x === spot.x && m.z === spot.z)) {
                 await send(s.dialog?.isOpen ? [close, click] : [click]);
             }
             await d.step();
@@ -461,6 +541,7 @@ export interface FishBatchResult {
 }
 
 export function createFishingDriver(s: Session, stopped: () => boolean): FishDriver {
+    let cachedWalker: Awaited<ReturnType<typeof sessionWalker>> | undefined;
     return {
         state: () => s.sdk.getState(),
         tick: () => s.tick(),
@@ -473,28 +554,32 @@ export function createFishingDriver(s: Session, stopped: () => boolean): FishDri
         send: async acts => {
             await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
         },
+        approachTile: spot => pickFishingApproachTile(s, spot),
         stand: async (spot: NearbyNpc) => {
             const p = s.sdk.getState()?.player;
             if (!p) return false;
-            const tiles = [
-                [1, 0],
-                [-1, 0],
-                [0, 1],
-                [0, -1],
-            ]
-                .map(([dx, dz]) => ({ x: spot.x + dx!, z: spot.z + dz! }))
-                .sort(
-                    (a, b) =>
-                        Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) -
-                        Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)),
+            if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
+            const adj = pickFishingApproachTile(s, spot);
+            if (!adj) return false;
+            if (adj.steps <= 15 && typeof s.direct === 'function') {
+                await s.direct({ type: 'walkTo', x: adj.x, z: adj.z, running: true, reason: 'SDK' });
+                const arriveTicks = adj.runOn ? Math.ceil(adj.steps / 2) : adj.steps;
+                const arrived = await waitUntil(
+                    s,
+                    () => {
+                        if (stopped()) return true;
+                        const me = s.sdk.getState()?.player;
+                        if (!me) return true;
+                        if (Math.abs(me.worldX - spot.x) + Math.abs(me.worldZ - spot.z) === 1) return true;
+                        return !s.sdk.getState()?.nearbyNpcs.some(n => n.index === spot.index && n.x === spot.x && n.z === spot.z);
+                    },
+                    { timeoutTicks: Math.max(4, Math.min(20, arriveTicks + 4)) },
                 );
-            for (const t of tiles) {
-                const path = s.sdk.findPath(t.x, t.z);
-                if (path.success && path.reachedDestination === true) {
-                    return (await walkPath(await sessionWalker(s), [{ ...t, tol: 0 }], { maxTicks: 20, stop: stopped })).ok;
-                }
+                const after = s.sdk.getState()?.player;
+                if (arrived && after && Math.abs(after.worldX - spot.x) + Math.abs(after.worldZ - spot.z) === 1) return true;
             }
-            return false;
+            cachedWalker ??= await sessionWalker(s);
+            return (await walkPath(cachedWalker, [{ x: adj.x, z: adj.z, tol: 0 }], { maxTicks: 20, stop: stopped })).ok;
         },
     };
 }
@@ -645,7 +730,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                     const adjacent = !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= 1;
                     if (!hasAnimField || !idleAnim || moved) {
                         bigNetIdleTicks = 0;
-                    } else if (++bigNetIdleTicks >= (adjacent ? 5 : 6)) {
+                    } else if (++bigNetIdleTicks >= (adjacent ? 7 : 9)) {
                         bigNetIdleBroken = true;
                         return true;
                     }
@@ -725,9 +810,11 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                     const hasAnimField = typeof p?.animId === 'number';
                     const idleAnim = hasAnimField && p!.animId === -1;
                     const adjacent = !!p && Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) <= 1;
+                    const slowSpot = o.method === 'cage' || o.method === 'harpoon' || o.method === 'seaBait';
+                    const idleLimit = slowSpot ? (adjacent ? 7 : 9) : adjacent ? 5 : 6;
                     if (!hasAnimField || !idleAnim || moved) {
                         fishIdleTicks = 0;
-                    } else if (++fishIdleTicks >= (adjacent ? 5 : 6)) {
+                    } else if (++fishIdleTicks >= idleLimit) {
                         return true;
                     }
                 }
@@ -1218,12 +1305,33 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             if (++consecutiveBankFails >= 2) throw Error(`gather-fish bank unreachable from ${pos()?.worldX},${pos()?.worldZ}`);
             return;
         }
-        const b = await s.bot.openBank();
-        if (!b.success) {
-            console.log(`WARN openBank failed: ${b.message}`);
-            if (++consecutiveBankFails >= 3) throw Error(`gather-fish openBank failed: ${b.message}`);
-            await waitTicks(s, 1);
-            return;
+        if (!s.sdk.getState()?.bank?.isOpen && typeof s.sdk.sendInteractLoc === 'function') {
+            const cur = pos();
+            const nearBank = !!cur && cur.level === 0 && Math.max(Math.abs(cur.worldX - CATHERBY_BANK.x), Math.abs(cur.worldZ - CATHERBY_BANK.z)) <= 6;
+            if (nearBank) {
+                const booth = (s.sdk.getState()?.nearbyLocs ?? [])
+                    .map(l => ({
+                        loc: l,
+                        op: l.optionsWithIndex?.find(o => /^bank$/i.test(o.text) || /use.quickly/i.test(o.text)),
+                    }))
+                    .filter(x => x.op !== undefined && x.loc.level === 0 && x.loc.reachable !== false && x.loc.distance <= 6)
+                    .sort((a, b) => a.loc.distance - b.loc.distance)[0];
+                if (booth?.op) {
+                    const reply = await s.sdk.sendInteractLoc(booth.loc.x, booth.loc.z, booth.loc.id, booth.op.opIndex);
+                    if (reply.success) {
+                        await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen || !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 6 });
+                    }
+                }
+            }
+        }
+        if (!s.sdk.getState()?.bank?.isOpen) {
+            const b = await s.bot.openBank();
+            if (!b.success) {
+                console.log(`WARN openBank failed: ${b.message}`);
+                if (++consecutiveBankFails >= 3) throw Error(`gather-fish openBank failed: ${b.message}`);
+                await waitTicks(s, 1);
+                return;
+            }
         }
         consecutiveBankFails = 0;
         const currentFish = countFish();
@@ -1313,7 +1421,11 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         }
         // Count only the fish that left the pack; a refused deposit keeps them in countFish().
         caughtTotal += Math.max(0, currentFish - countFish());
-        await s.bot.closeInterface();
+        if (typeof s.direct === 'function') {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 });
+        }
+        if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeInterface();
         bankTrips++;
         console.log(`MILESTONE bank t=${used()} caughtTotal=${caughtTotal} bankTrips=${bankTrips}`);
     };
@@ -1363,37 +1475,44 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         const cut = knifeEnabled && typeof s.direct === 'function' ? knifeCut(curInv, componentId('skill_multi3:make1_a')) : undefined;
         if (cut) {
             const adjacent = Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1;
+            let approach: { x: number; z: number } | undefined;
             if (!adjacent) {
-                activeSpot = undefined;
-                await s.sdk.sendInteractNpc(spot.index, opt.opIndex);
-                await waitUntil(
-                    s,
-                    st => {
-                        if (over()) return true;
-                        const cur = st?.player;
-                        if (cur && Math.abs(cur.worldX - spot.x) + Math.abs(cur.worldZ - spot.z) === 1) return true;
-                        return !(st?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z);
-                    },
-                    { timeoutTicks: 10 },
-                );
-                continue;
+                const candidate = pickFishingApproachTile(s, spot);
+                if (candidate && canCutApproachSpot(candidate.steps, candidate.runOn, freeSpace(), 1)) {
+                    approach = { x: candidate.x, z: candidate.z };
+                } else {
+                    activeSpot = undefined;
+                    await s.sdk.sendInteractNpc(spot.index, opt.opIndex);
+                    await waitUntil(
+                        s,
+                        st => {
+                            if (over()) return true;
+                            const cur = st?.player;
+                            if (cur && Math.abs(cur.worldX - spot.x) + Math.abs(cur.worldZ - spot.z) === 1) return true;
+                            return !(st?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z);
+                        },
+                        { timeoutTicks: 10 },
+                    );
+                    continue;
+                }
             }
-            const closeAct = { type: 'closeModal', reason: 'SDK' } as const;
-            const clickAct = { type: 'interactNpc', npcIndex: spot.index, optionIndex: opt.opIndex, reason: 'SDK' } as const;
-            const firstActs = stNow?.dialog?.isOpen
-                ? [closeAct, ...cut.map(a => ({ ...a, reason: 'SDK' }))]
-                : cut.map(a => ({ ...a, reason: 'SDK' }));
-            await Promise.all(firstActs.map(a => s.direct(a)));
+            const closeAct: FishAction = { type: 'closeModal' };
+            const clickAct: FishAction = { type: 'interactNpc', npcIndex: spot.index, optionIndex: opt.opIndex };
+            await Promise.all(
+                buildDelayedKnifeTickActions(cut, { approach, dialogOpen: !!stNow?.dialog?.isOpen }).map(a => s.direct({ ...a, reason: 'SDK' })),
+            );
             await waitTicks(s, 1);
             if (!over()) {
-                await s.direct(closeAct);
+                await s.direct({ ...closeAct, reason: 'SDK' });
                 await waitTicks(s, 1);
             }
             if (!over()) {
                 const stLater = s.sdk.getState();
-                if ((stLater?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z)) {
+                const curP = stLater?.player;
+                const nowAdj = !!curP && Math.abs(curP.worldX - spot.x) + Math.abs(curP.worldZ - spot.z) === 1;
+                if (nowAdj && (stLater?.nearbyNpcs ?? []).some((n: NearbyNpc) => n.index === spot.index && n.x === spot.x && n.z === spot.z)) {
                     const finalActs = stLater?.dialog?.isOpen ? [closeAct, clickAct] : [clickAct];
-                    await Promise.all(finalActs.map(a => s.direct(a)));
+                    await Promise.all(finalActs.map(a => s.direct({ ...a, reason: 'SDK' })));
                     activeSpot = { index: spot.index, x: spot.x, z: spot.z };
                 } else {
                     activeSpot = undefined;
@@ -1417,7 +1536,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 }
                 const anim = st.player?.animId ?? -1;
                 if (anim !== -1) idleStreak = 0;
-                else if (++idleStreak >= (spot.distance <= 1 ? 2 : 4)) {
+                else if (++idleStreak >= (spot.distance <= 1 ? 7 : 9)) {
                     activeSpot = undefined;
                     return true;
                 }

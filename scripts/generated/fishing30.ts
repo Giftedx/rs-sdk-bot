@@ -12,10 +12,11 @@
 // its item or level is missing, the bot eats when HP is low, sells spare pack items at the Lumbridge general store,
 // and pickpockets only at HP 5 or more and only when coins are still short.
 import { accountOf, openBot, finish, countItems, getWorld, sessionDied } from '../../packages/core/src/bot';
-import { goTo } from '../../packages/core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
+import { canCutApproachSpot, pickFishingApproachTile } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, droppableSlotsWithProtectedLog } from '../../packages/workers/src/gather/knife-reset';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 
@@ -138,22 +139,38 @@ try {
         if (left() <= 0) await end(false, `tick cap ${where}`);
     };
 
+    let cachedWalker: Awaited<ReturnType<typeof sessionWalker>> | undefined;
+    const walkSegment = async (segment: Pt[]): Promise<boolean> => {
+        if (segment.length === 0) return true;
+        const [gx, gz, gtol] = segment[segment.length - 1]!;
+        const walker = (cachedWalker ??= await sessionWalker(s));
+        let leftPts = segment.map(([x, z, tol]) => ({ x, z, tol }));
+        const r = await walkPath(walker, leftPts, { maxTicks: 180, stop: () => died || left() <= 0 });
+        if (!r.ok && !died && left() > 0) {
+            leftPts = leftPts.slice(Math.min(r.next, leftPts.length - 1));
+            for (const p0 of leftPts) {
+                for (let i = 0; i < 3 && !died && left() > 0; i++) {
+                    const p = pos();
+                    if (p && p.level === 0 && cheb(p0, p) <= p0.tol + 1) break;
+                    const res = await s.bot.walkTo(p0.x, p0.z, p0.tol);
+                    if (!res.success) lastFail = `walk ${p0.x},${p0.z}: ${res.message}`;
+                }
+            }
+        }
+        const p = pos();
+        return !died && !!p && p.level === 0 && cheb({ x: gx, z: gz }, p) <= gtol + 1;
+    };
     const walk = async (points: Pt[]): Promise<boolean> => {
         const w0 = now();
         try {
-            for (const [x, z, tol] of points) {
-                for (let i = 0; i < 3 && !died; i++) {
-                    const p = pos();
-                    if (p && p.level === 0 && cheb({ x, z }, p) <= tol + 1) break;
-                    const r = await s.bot.walkTo(x, z, tol);
-                    if (!r.success) lastFail = `walk ${x},${z}: ${r.message}`;
-                }
-                const p = pos();
-                if (died || !p || cheb({ x, z }, p) > tol + 1) return false;
+            const logIdx = points.findIndex(([x, z]) => x === LOGS_AT.x && z === LOGS_AT.z);
+            if (logIdx >= 0) {
+                if (!(await walkSegment(points.slice(0, logIdx + 1)))) return false;
                 // The log spawns stand on the route: take them on the way (spare logs for the 3-tick fletch).
-                if (x === LOGS_AT.x && z === LOGS_AT.z) await takeAll(/^logs$/i, 4);
+                await takeAll(/^logs$/i, 4);
+                return walkSegment(points.slice(logIdx + 1));
             }
-            return true;
+            return walkSegment(points);
         } finally { walkTicks += now() - w0; }
     };
     const go = async (points: Pt[], where: string) => { if (!(await walk(points))) await end(false, `walk ${where}`); };
@@ -486,19 +503,19 @@ try {
         if (wiz) { chain = null; lastFail = 'dark wizard near the net spot'; await walk([[3093, 3224, 1]]); await waitTicks(s, 2); continue; }
         const netKnife = process.env.FISH_KNIFE !== '0' ? slotOf(/^knife$/i) : undefined;
         const netLog = process.env.FISH_KNIFE !== '0' ? slotOf(/^logs$/i) : undefined;
-        const netSpot = spot(/^net$/i);
-        if (netKnife !== undefined && netLog !== undefined && netSpot && netSpot.distance <= 1 && Math.abs((here?.worldX ?? 0) - netSpot.x) + Math.abs((here?.worldZ ?? 0) - netSpot.z) === 1 && (!NET_MAX_Z || netSpot.z >= NET_MAX_Z)) {
+        const netSpot = spot(/^net$/i, NET_MAX_Z);
+        if (netKnife !== undefined && netLog !== undefined && netSpot && netSpot.distance <= 1 && Math.abs((here?.worldX ?? 0) - netSpot.x) + Math.abs((here?.worldZ ?? 0) - netSpot.z) === 1) {
             const make1Net = componentId('skill_multi3:make1_a');
             const netOp = opOf(netSpot, /^net$/i);
             await Promise.all([
-                ...(s.sdk.getDialog()?.isOpen ? [s.direct({ type: 'closeModal', reason: 'SDK' })] : []),
                 s.direct({ type: 'useItemOnItem', sourceSlot: netKnife, targetSlot: netLog, reason: 'SDK' }),
                 s.direct({ type: 'clickComponent', componentId: make1Net, reason: 'SDK' }),
+                s.direct({ type: 'closeModal', reason: 'SDK' }),
             ]);
             await waitTicks(s, 1);
             await s.direct({ type: 'closeModal', reason: 'SDK' });
             await waitTicks(s, 1);
-            const curNet = spot(/^net$/i);
+            const curNet = spot(/^net$/i, NET_MAX_Z);
             if (curNet) {
                 await Promise.all([
                     ...(s.sdk.getDialog()?.isOpen ? [s.direct({ type: 'closeModal', reason: 'SDK' })] : []),
@@ -613,15 +630,38 @@ try {
         const sp = spot(LURE);
         if (!sp) { await walk([[FLY_SPOT.x, FLY_SPOT.z, 1]]); await waitTicks(s, 1); continue; }
         const lure = opOf(sp, LURE);
-        if (sp.distance > 1) {
-            // The server walks to the spot on a direct click; bot.walkTo onto water can freeze the process.
-            await s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' });
-            clicks++;
-            await waitUntil(s, () => (spot(LURE)?.distance ?? 99) <= 1, { timeoutTicks: 10 });
-            continue;
+        const me = pos();
+        const adjacent = !!me && Math.abs(me.worldX - sp.x) + Math.abs(me.worldZ - sp.z) === 1;
+        if (!adjacent) {
+            const approach = pickFishingApproachTile(s, sp);
+            if (!approach || !canCutApproachSpot(approach.steps, approach.runOn, 28 - invLen(), 1)) {
+                // The server walks to the spot on a direct click; bot.walkTo onto water can freeze the process.
+                await s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' });
+                clicks++;
+                await waitUntil(
+                    s,
+                    () => {
+                        if (died || left() <= 0) return true;
+                        const cur = spot(LURE);
+                        if (!cur) return true;
+                        const pNow = pos();
+                        if (pNow && Math.abs(pNow.worldX - cur.x) + Math.abs(pNow.worldZ - cur.z) === 1) return true;
+                        const cand = pickFishingApproachTile(s, cur);
+                        return !!cand && canCutApproachSpot(cand.steps, cand.runOn, 28 - invLen(), 1);
+                    },
+                    { timeoutTicks: 10 },
+                );
+                continue;
+            }
         }
+        const minXpPerFeather = Math.min(XP_PER_FEATHER_DEFAULT, xpPerFeather());
+        const feathersGuaranteedEnough = feathers * minXpPerFeather >= need;
+        const dropFishSlot = adjacent && !refill && feathersGuaranteedEnough && fish > 0
+            ? droppableSlotsWithProtectedLog(s.sdk.getInventory(), it => /^raw (trout|salmon)$/i.test(it.name ?? ''), true)[0]
+            : undefined;
         const c0 = now();
         await Promise.all([
+            ...(dropFishSlot !== undefined ? [s.direct({ type: 'dropItem', slot: dropFishSlot, reason: 'SDK' })] : []),
             s.direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' }),
             s.direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' }),
             s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' }),

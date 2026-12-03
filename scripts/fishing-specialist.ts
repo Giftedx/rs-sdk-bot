@@ -1,13 +1,11 @@
 import { existsSync } from 'node:fs';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
-import { walkPath, sessionWalker } from '../packages/core/src/walk';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
-import type { NearbyNpc } from '../vendor/rs-sdk/sdk/types';
-import { runStagedFishing, type FishDriver } from '../packages/workers/src/gather/fishing';
+import { createFishingDriver, runStagedFishing } from '../packages/workers/src/gather/fishing';
 import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
-import { LUMBRIDGE_FM_PATH, FM_LIGHT_OPOBJ, OBJ_TINDERBOX, OBJ_OAK_LOGS } from './firemaking-specialist';
+import { FM_LIGHT_OPOBJ, OBJ_TINDERBOX, OBJ_OAK_LOGS } from './firemaking-specialist';
 import {
     openHelperAndMain,
     skipTutorialFast,
@@ -60,20 +58,45 @@ async function dropNonTinderboxTutorialItems(main: Session, stop: () => boolean)
     }
 }
 
+const FISHING_FM_TILES: readonly [number, number][] = [
+    [3222, 3222],
+    [3221, 3222],
+    [3220, 3222],
+    [3219, 3222],
+    [3222, 3221],
+    [3221, 3221],
+];
+
 async function trainFiremakingTo30(main: Session, stop: () => boolean): Promise<void> {
     const plan = [
         OBJ_LOGS, OBJ_LOGS,
         OBJ_OAK_LOGS, OBJ_OAK_LOGS, OBJ_OAK_LOGS, OBJ_OAK_LOGS,
     ];
+    const runOn = () => ((main.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
+    if (!runOn() && (main.sdk.getState()?.player?.runEnergy ?? 0) >= 10) {
+        await main.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+    }
     for (let i = 0; i < plan.length && !stop(); i++) {
         if ((main.sdk.getSkill('Firemaking')?.baseLevel ?? 1) >= 30) return;
         const itemId = plan[i]!;
-        const [tx, tz] = LUMBRIDGE_FM_PATH[i]!;
+        const [tx, tz] = FISHING_FM_TILES[i]!;
         while (!stop()) {
             const p = main.sdk.getState()?.player;
             if (p && p.worldX === tx && p.worldZ === tz) break;
             if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) {
                 await main.direct({ type: 'closeModal', reason: 'SDK' });
+            }
+            if (p && Math.max(Math.abs(p.worldX - tx), Math.abs(p.worldZ - tz)) <= 8) {
+                await main.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+                const moved = await waitUntil(
+                    main,
+                    () => {
+                        const me = main.sdk.getState()?.player;
+                        return stop() || (!!me && me.worldX === tx && me.worldZ === tz);
+                    },
+                    { timeoutTicks: 6 },
+                );
+                if (moved) break;
             }
             await main.bot.walkTo(tx, tz, 0);
         }
@@ -197,53 +220,7 @@ if (import.meta.main) {
             isStopped,
         );
 
-        let cachedWalker: Awaited<ReturnType<typeof sessionWalker>> | undefined;
-        const stand = async (spot: NearbyNpc) => {
-            const p = main.sdk.getState()?.player;
-            if (!p) return false;
-            const tiles = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-                .map(([dx, dz]) => ({ x: spot.x + dx!, z: spot.z + dz! }))
-                .sort((a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)));
-            for (const t of tiles) {
-                const dist = Math.max(Math.abs(t.x - p.worldX), Math.abs(t.z - p.worldZ));
-                if (dist === 0) return true;
-                if (dist <= 4) {
-                    const path = main.sdk.findPath(t.x, t.z);
-                    if (path.success && path.reachedDestination === true && path.waypoints.length <= 4) {
-                        await main.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
-                        const arrived = await waitUntil(
-                            main,
-                            () => {
-                                const me = main.sdk.getState()?.player;
-                                return !!me && me.worldX === t.x && me.worldZ === t.z;
-                            },
-                            { timeoutTicks: 6 },
-                        );
-                        if (arrived) return true;
-                    }
-                }
-                const path = main.sdk.findPath(t.x, t.z);
-                if (path.success && path.reachedDestination === true) {
-                    cachedWalker ??= await sessionWalker(main);
-                    return (await walkPath(cachedWalker, [{ ...t, tol: 0 }], { maxTicks: 20, stop: isStopped })).ok;
-                }
-            }
-            return false;
-        };
-
-        const driver: FishDriver = {
-            state: () => main.sdk.getState(),
-            tick: () => main.tick(),
-            stopped: isStopped,
-            interact: (i: number, op: number) => main.sdk.sendInteractNpc(i, op),
-            combine: (a: number, b: number) => main.sdk.sendUseItemOnItem(a, b),
-            wait: (test: () => boolean, ticks: number) => waitUntil(main, test, { timeoutTicks: ticks }),
-            step: () => waitTicks(main, 1),
-            send: async acts => {
-                await Promise.all(acts.map(a => main.direct({ ...a, reason: 'SDK' })));
-            },
-            stand,
-        };
+        const driver = createFishingDriver(main, isStopped);
         const knife = process.env.FISH_KNIFE === '0' ? undefined : { make1: SKILL_MULTI3_MAKE1_A, drop: true };
 
         const flyStart = main.tick() - t0;
