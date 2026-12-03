@@ -5,8 +5,8 @@
 // (aio-quester sweep imp).
 // Imps (_unpack/225/all.npc [imp]): 8 hitpoints, attack bonus -42, wander range 25, respawn 100 ticks. The dense imp
 // clusters are on Karamja (the boat fare) and west of Ardougne (the walk crosses White Wolf Mountain, which the route
-// danger check refuses at combat 3), so the account walks a loop of the single imp spawns nearest to it on the
-// mainland, outside the Wilderness and Al Kharid's toll gate, and kills every free imp it sees.
+// danger check refuses at combat 3), so the account stays on the mainland, outside the Wilderness and Al Kharid's toll
+// gate, and kills every free imp it sees (STRICT_IMP_MODE below picks where).
 // Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 24000 ticks: hosted run 47182186000 took 9,368 and 13,156 ticks at seeds 9 and 8, and seed 7 held 2 beads at 16,042).
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
@@ -19,6 +19,13 @@ const IMP = 708;
 const WIELD = [1277, 1171];
 const FOOD = [315, 2309];
 const LOOP_SIZE = 4;
+// STRICT_IMP_MODE=loop (default) walks the 4 spawns nearest the account (hosted run 47184380896: 9,522-21,658 ticks at
+// Strength 1). camp waits at the densest mainland spawns within CAMP_REACH: three within 6 tiles south-west of Falador
+// (3009-3015,3307-3314), the spot of the live Master Guide run (.practice/ironman-live-run sweep3-live.ts IMP_SPOTS).
+const MODE = process.env.STRICT_IMP_MODE === 'camp' ? 'camp' : 'loop';
+const CAMP_RADIUS = 15;
+// The camp lies within this many tiles of the start: the imps west of Ardougne are 623 tiles away, past White Wolf Mountain.
+const CAMP_REACH = 320;
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
 const SEE = 20;
@@ -45,9 +52,13 @@ if (import.meta.main) {
         }
         const world = await getWorld();
         const at = here(), dist = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z));
-        const loop = outsideWilderness(killSpawns(BEADS[0]!)).filter(t => t.x < AL_KHARID_X && t.level === at.level)
-            .sort((a, b) => dist(a) - dist(b)).slice(0, LOOP_SIZE);
-        console.log(`STRICT_IMP_LOOP ${JSON.stringify(loop.map(t => [t.x, t.z]))}`);
+        const mainland = outsideWilderness(killSpawns(BEADS[0]!)).filter(t => t.x < AL_KHARID_X && t.level === at.level);
+        // The camp: the spawn with the most other spawns within CAMP_RADIUS, nearest first on a tie.
+        const near = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) <= CAMP_RADIUS;
+        const camp = mainland.filter(t => dist(t) <= CAMP_REACH).sort((a, b) => mainland.filter(t => near(t, b)).length - mainland.filter(t => near(t, a)).length || dist(a) - dist(b))[0]!;
+        const campSpawns = mainland.filter(t => near(t, camp));
+        const loop = MODE === 'camp' ? [camp] : [...mainland].sort((a, b) => dist(a) - dist(b)).slice(0, LOOP_SIZE);
+        console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
         let kills = 0, fights = 0, walks = 0, stop = 0;
         const lyingBead = () => (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -67,7 +78,11 @@ if (import.meta.main) {
             }
             const imp = freeImp();
             if (!imp) {
-                // No free imp in sight: on to the next spawn of the loop.
+                // No free imp in sight. At the camp, wait for a respawn near its centre; on a loop, go to the next spawn.
+                if (MODE === 'camp' && Math.max(Math.abs(here().x - camp.x), Math.abs(here().z - camp.z)) <= CAMP_RADIUS / 2) {
+                    await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: 15 });
+                    continue;
+                }
                 const to = loop[stop++ % loop.length]!;
                 const r = await goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 });
                 walks++;
