@@ -72,9 +72,15 @@ export function verdict(nets: readonly number[], runs: number, maxRuns: number):
     return runs >= maxRuns ? 'reject' : 'more';
 }
 // A number list of a batch RESULT line, one value for each pair from side A: `nets` (net damage rate) or `scores`.
+// A batch marked fail whose fights are all valid and that did not halt counts too: the fail then comes from the end
+// of the run (a logout that the server refused within 10 seconds of combat, after a fight that reached the cap), not
+// from a fight.
 export function readNets(result: string | null, key = 'nets'): number[] | null {
-    const m = new RegExp(`^RESULT ok spar-batch .* ${key}=([-\\d.,]+)`).exec(result ?? '');
-    return m ? m[1]!.split(',').map(Number).filter(Number.isFinite) : null;
+    const r = result ?? '', m = new RegExp(`^RESULT (ok|fail) spar-batch .* ${key}=([-\\d.,]+)`).exec(r);
+    if (!m) return null;
+    const fights = Number(/ fights=(\d+)/.exec(r)?.[1]), valid = Number(/ valid=(\d+)/.exec(r)?.[1]);
+    if (m[1] === 'fail' && (/ halted=/.test(r) || !(fights > 0) || valid !== fights)) return null;
+    return m[2]!.split(',').map(Number).filter(Number.isFinite);
 }
 // The candidate's value less the champion's in each pair of one seed.
 export const pairedGain = (candidate: readonly number[], champion: readonly number[]) => candidate.slice(0, champion.length).map((v, i) => Number((v - champion[i]!).toFixed(1)));
@@ -106,7 +112,7 @@ if (import.meta.main) {
         const code = await Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--parallel', '1', '--no-keep', '--seed', String(seed), ...Object.entries(set).flatMap(([k, v]) => ['--set', `${k}=${v}`])],
             { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out, BENCH_SLOT_BASE: String(slot * 8), BENCH_OUTPUT_DIR: `.practice/pk-spar/output-${slot}` }, stdout: 'ignore', stderr: 'inherit', windowsHide: true }).exited;
         if (code !== 0 && code !== 1) return null;
-        try { const row = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows[0]; return row?.ok ? readNets(row.result, measure) : null; } catch { return null; }
+        try { const row = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows[0]; return row ? readNets(row.result, measure) : null; } catch { return null; }
     };
     // The champion's own values for each seed, kept until the champion changes.
     let baseline = new Map<number, number[]>();
