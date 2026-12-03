@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796279060963-1",
+ "role": "to",
+ "account": "nockitoff",
+ "partner": "woodpecker",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796279094861,
+ "detail": "Error: live admission paused by stop file"
+}
