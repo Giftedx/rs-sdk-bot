@@ -51,8 +51,10 @@ export function parseLedgers(log: string): Ledger | null {
 }
 
 // The --set values are part of the key: the bench case hash sees them only when the bench itself parses --set.
+// A key set twice takes its last value, as the environment does.
 export function cacheKey(caseHash: string, startFingerprint: string, sets: readonly string[] = []): string {
-  return createHash('sha256').update(`${caseHash}\0${startFingerprint}\0${[...sets].sort().join('\0')}`).digest('hex').slice(0, 32);
+  const effective = new Map(sets.map(kv => [kv.split('=')[0]!, kv] as const));
+  return createHash('sha256').update(`${caseHash}\0${startFingerprint}\0${[...effective.values()].sort().join('\0')}`).digest('hex').slice(0, 32);
 }
 
 const fingerprintOf = (path: string) => {
