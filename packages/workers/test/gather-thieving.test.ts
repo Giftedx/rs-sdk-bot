@@ -47,7 +47,9 @@ import {
     bloodRefusal,
     bloodZone,
     calcEatAt,
+    canFreeEatBeforePick,
     chestOptions,
+    classifyPickpocketTick,
     courierCheckDue,
     courierFoodReady,
     failureResult,
@@ -67,6 +69,7 @@ import {
     healOf,
     incomingCookedFood,
     isFoodItem,
+    isSafePickpocketLowHp,
     natureChestEffect,
     noKnightReason,
     ownerSeesTile,
@@ -2287,4 +2290,90 @@ test('a stable knights farm started outside the market walks the world route to 
     expect(await goldfarmEntryTravel(at(3185, 3436, 40), cfg, () => false)).toMatchObject({ ok: true });
     expect(asked).toHaveLength(1);
     expect(await goldfarmEntryTravel(at(3185, 3436), cfg, () => true)).toMatchObject({ ok: false, stopped: true });
+});
+
+test('isSafePickpocketLowHp defers HP floor only during non-combat target stuns and re-arms on any real combat threat', () => {
+    const knightRe = /^knight of ardougne$/i;
+    const baseState = {
+        player: { isDead: false, combat: { targetType: 'none' } },
+        nearbyNpcs: [{ name: 'Knight of Ardougne', targetIndex: 32768 + 7 }],
+        nearbyPlayers: [],
+    } as any;
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false })).toBe(true);
+    expect(isSafePickpocketLowHp(baseState, { hp: 3, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false })).toBe(false);
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: false, recentCombatHit: false })).toBe(false);
+    expect(isSafePickpocketLowHp(baseState, { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: true })).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, nearbyNpcs: [{ name: 'Guard', targetIndex: 32768 + 7 }] } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, player: { isDead: false, combat: { targetType: 'npc' } } } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+    expect(
+        isSafePickpocketLowHp(
+            { ...baseState, nearbyPlayers: [{ index: 99, combatTargetType: 'player', combatTargetIndex: 7 }] } as any,
+            { hp: 7, maxStunDamage: 3, targetNpcRe: knightRe, active: true, recentCombatHit: false },
+        ),
+    ).toBe(false);
+});
+
+test('classifyPickpocketTick and canFreeEatBeforePick model rev-289 fail/stun timing and zero-delay eats', () => {
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 0,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [
+                { observationId: 10, text: "You've been stunned!" },
+                { observationId: 11, text: "You fail to pick the knight's pocket." },
+            ],
+        }),
+    ).toBe('failed');
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 0,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [
+                { observationId: 11, text: "You fail to pick the knight's pocket." },
+                { observationId: 12, text: "You've been stunned!" },
+            ],
+        }),
+    ).toBe('stunned');
+    expect(
+        classifyPickpocketTick({
+            coinsBefore: 0,
+            coinsAfter: 50,
+            hpBefore: 10,
+            hpAfter: 10,
+            afterCursor: 10,
+            messages: [],
+        }),
+    ).toBe('success');
+
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 21, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 22, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(true);
+    expect(
+        canFreeEatBeforePick({ hp: 7, maxHp: 10, healAmount: 7, minSafetyHp: 4, tick: 22, actionDelayEnd: 20, lastEatTick: 20 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 46, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 43, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(true);
 });
