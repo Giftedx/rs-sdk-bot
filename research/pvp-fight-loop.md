@@ -2928,5 +2928,23 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
 
     A freeze with the armour kept on loses half as much as one with the champion's strip (-15.66 against -31.80).
     Conditions: `SPAR_CAP=900`, seeds from 1. Evidence: `.practice/pk-spar/climb.jsonl`,
-    `.practice/pk-spar/meleetrace/run.ts`. Gap: whether the kite keeps the frozen ganker out of its reach is not traced
-    (the bow-only kite still loses to the champion's dagger turns).
+    `.practice/pk-spar/meleetrace/run.ts`.
+
+    The kite holds the ganker out of reach, and the casts pay for it. One traced batch with
+    `{"freeze":true,"freezeArmour":"keep","kiteFrozen":3}` (seed 41, `PK_TRACE=1`, side A of pairs 0 to 7):
+
+    - From the third tick of a hold, 25 to 36 of the 41 holds stand at 3 tiles.
+    - At 3 tiles side A deals 44.1 and loses 10.3 per 100 ticks; in melee reach it deals 61.8 and loses 46.8.
+    - The champion with no freeze on the same seed deals 66.9 and loses 52.5 in melee reach.
+    - 41 of 208 casts hold, and the rest splash in the kept dragon armour or read as no outcome. Each of those spends
+      a turn in the ganker's reach.
+
+    The loop reads a splash only when the target's graphic id changes. A second splash in a row keeps graphic 85, so
+    86 of the 208 casts read as no outcome, and the loop took them as holds. A read of the graphic's start cycle
+    (`spotanimLastCycle` on the client player) resolves 190 of 211 casts: 40 hold, 150 splash (79%). On the snare kit
+    against the runner (`extra:spar-escape-tribrid-snare-x12`, `SPAR_A=champion`, seeds 1 to 6) that read catches
+    10 runners of 72 against 15 without it (per seed −1, −1, 0, −3, −1, +1; t −1.5), so the loop keeps the id read.
+    Evidence: `.practice/pk-spar/kitetrace/` (`dist.py`, `rate.py`), `.practice/pk-spar/spotcycle/ab.log` and
+    `ab2.log`. A wait after a read splash before the next freeze (an option tried and removed: 3 ticks, −3.59 at
+    n 22, t −0.95; 6 ticks, −11.51 at n 11, t −1.5; same case, `--against base`) does not win either. Gap: why the
+    read that misses repeat splashes catches more.
