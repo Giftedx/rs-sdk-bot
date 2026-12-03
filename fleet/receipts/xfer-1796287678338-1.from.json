@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796287678338-1",
+ "account": "ballspinner",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Cosmic rune",
+ "requested": 2,
+ "claim": "403c8c4c-8815-46fc-95f9-c9d1ce5c2ceb",
+ "count": 2,
+ "ok": true,
+ "at": 1796287994469,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796287980397
+ },
+ "logout": {
+  "attemptId": "1796287975117-0000001440-0000000001",
+  "at": 1796287994335,
+  "sha256": "4fd56faaf3800e6d5c006a98984cb82e46f577cd672a928b64d1720e6a50da21"
+ },
+ "screen": true
+}
