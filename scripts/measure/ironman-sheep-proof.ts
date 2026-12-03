@@ -53,10 +53,13 @@ function preserveSaveAssets(before: PracticeSave, after: PracticeSave, bankStart
 export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, after: PracticeSave, production: Production, bankStarterKit = false) {
     requireFreshWoolEntry(before);
     assert.equal(production.shears, amount(before, SHEARS, PACK) ? 'held' : 'ground', 'shears source');
+    const expectedShears = owned(before, SHEARS) + Number(production.shears === 'ground');
     assert.equal(production.gathered, BALLS, 'own wool gathered');
     assert.equal(production.spun, BALLS, 'own wool spun');
     assert.equal(amount(spun, SHEARS, PACK), 1, 'shears retained after production');
+    assert.equal(owned(spun, SHEARS), expectedShears, 'owned shears after production');
     assert.equal(amount(spun, BALL, PACK), BALLS, 'saved ball output');
+    assert.equal(owned(spun, BALL), BALLS, 'owned balls after production');
     assert.equal(owned(spun, WOOL), 0, 'unspun wool');
     assert.equal(rawCraftXp(spun) - rawCraftXp(before), SPIN_XP * 10, 'spin Crafting XP');
     if (!bankStarterKit) assert.equal(amount(spun, COINS, PACK), amount(before, COINS, PACK), 'production coin debit');
@@ -73,6 +76,8 @@ export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, afte
     assert.equal(coins, REWARD_COINS, 'quest coin reward');
     assert.equal(rawCraftXp(after) - rawCraftXp(spun), QUEST_XP * 10, 'quest Crafting XP');
     assert.equal(amount(after, SHEARS, PACK), 1, 'shears retained after Fred');
+    assert.equal(owned(after, SHEARS), expectedShears, 'owned shears after Fred');
+    assert.equal(owned(after, BALL), BALLS - DEBIT, 'owned balls after Fred');
     assert.equal(owned(after, WOOL), 0, 'raw wool after Fred');
     preserveSaveAssets(spun, after);
     return { ...production, debited, retained: BALLS - DEBIT, qp, spinXp: SPIN_XP, questXp: QUEST_XP, coins, varp: after.vars[SHEEP] };
