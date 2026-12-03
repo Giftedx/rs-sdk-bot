@@ -1,3 +1,4 @@
+// Checks the worker log and logout saves for a full solo Restless Ghost run from 10 Hitpoints.
 import assert from 'node:assert/strict';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 
