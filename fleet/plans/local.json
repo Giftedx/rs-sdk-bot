@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796298565590,
+ "at": 1796299908554,
  "jobs": [
   {
    "account": "Balls",
@@ -52,163 +52,187 @@
    "role": "pvp"
   },
   {
-   "account": "yewgotwood",
+   "account": "Coinpurse",
    "script": "scripts/aio-logistics.ts",
    "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
+    "bank-all"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "role": "auto"
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
-   "account": "BraveHardon",
+   "account": "FullLoad",
    "script": "scripts/aio-logistics.ts",
    "args": [
-    "walk-to",
-    "2619",
-    "3332",
-    "0",
-    "--or=3185,3436,0",
-    "--or-bank"
+    "bank-all"
    ],
    "env": {
-    "RECOVERY_TARGET_HUB": "ardougne"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "role": "auto"
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
    "account": "mightyrod",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "poison:dragon-dagger"
+    "bank-all"
    ],
    "env": {
-    "MAX_MAKE": "1",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:1231",
-    "BATCH_UNITS": "1",
-    "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "150"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1231",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
    "account": "oreelse",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "magic",
-    "items",
-    "enchant:strung_ruby_amulet",
-    "-",
-    "2",
-    "1200"
+    "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1725",
-    "BATCH_UNITS": "2",
-    "STALL_TICKS": "224"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1725",
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "ballspinner",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "bigpackage",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "fatstack",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
    "account": "woodpecker",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=500 -- fire-giant"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
-  },
-  {
-   "account": "pocketpool",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=54 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
    "account": "sporrandip",
-   "script": "scripts/aio-quester.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "sweep",
-    "barcrawl"
+    "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
-   "account": "mmtha0205",
-   "script": "scripts/aio-quester.ts",
+   "account": "pocketpool",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "sweep",
-    "druid"
+    "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:mmtha0205:druid",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
-  },
-  {
-   "account": "woodenstaff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=67 TARGET_COUNT=36 CAP=1000 STALL_TICKS=200 -- herblore potions",
-    "scripts/aio-skiller.ts MAX_MAKE=2 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:2481 BATCH_UNITS=2 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:lantadyme"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:2481",
-   "role": "auto"
   },
   {
    "account": "hocuspokeus",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "deeppockets",
    "script": "scripts/aio-skiller.ts",
    "args": [
     "crafting",
@@ -216,11 +240,11 @@
     "decant:super_attack"
    ],
    "env": {
-    "MAX_MAKE": "1",
+    "MAX_MAKE": "2",
     "CAP": "1000",
     "MEMBERS": "1",
     "DEMAND_ID": "mission:mission:pk-squad:item:2436",
-    "BATCH_UNITS": "1",
+    "BATCH_UNITS": "2",
     "ORDER_MODE": "best-effort",
     "STALL_TICKS": "150"
    },
@@ -230,132 +254,168 @@
    "role": "army"
   },
   {
-   "account": "sporranbulge",
-   "script": "scripts/aio-skiller.ts",
+   "account": "mmtha0205",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "bank-all"
    ],
    "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:lightmylog:item:1513",
-    "BATCH_UNITS": "54"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:lightmylog:item:1513",
-   "role": "helper",
-   "resources": [
-    "seers-magic-trees"
-   ]
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "tossthecaber",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "ballbag",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
+  },
+  {
+   "account": "sporranbulge",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
    "account": "pocketpython",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=54 -- thieving knights",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:1436 BATCH_UNITS=2000 -- mining essence"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:1436",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
-   "account": "quickhandjob",
-   "script": "scripts/chain.ts",
+   "account": "shaftsinker",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=4360 TARGET_COUNT=436 -- thieving knights",
-    "scripts/aio-quester.ts DEMAND_ID=goal:pvp_unlock:quickhandjob:zanaris BATCH_UNITS=1 -- sweep zanaris"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:quickhandjob:zanaris",
-   "role": "army"
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "auto"
   },
   {
-   "account": "shaftmaker",
-   "script": "scripts/aio-fighter.ts",
+   "account": "bonetopick",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "chicken"
+    "bank-all"
    ],
    "env": {
-    "TRAIN_BANK": "draynor",
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "TRAIN_COMBAT": "13",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:pk_army:shaftmaker",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:shaftmaker",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "auto"
   },
   {
-   "account": "swordswallow",
-   "script": "scripts/chain.ts",
+   "account": "tacklebox",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/aio-logistics.ts \"RECOVERY_REASON=stage combat:ranged-gather at 3253,3421,0\" -- walk-to 3253 3421 0",
-    "scripts/aio-fighter.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:swordswallow BATCH_UNITS=250 -- ranged-gather"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:swordswallow",
-   "role": "army"
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
-   "account": "chaosinpants",
-   "script": "scripts/aio-fighter.ts",
+   "account": "dropmyload",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "chicken"
+    "bank-all"
    ],
    "env": {
-    "TRAIN_BANK": "draynor",
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "TRAIN_COMBAT": "13",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:pk_army:chaosinpants",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:chaosinpants",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
+   "account": "spitroaster",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/aio-logistics.ts \"RECOVERY_REASON=stage combat:ranged-gather at 3253,3421,0\" -- walk-to 3253 3421 0",
-    "scripts/aio-fighter.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:nockitoff BATCH_UNITS=250 -- ranged-gather"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:nockitoff",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "auto"
   }
  ],
@@ -370,12 +430,8 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
-  "ballspinner",
-  "bigpackage",
   "billionaire",
   "bowbeforeme",
-  "dipstick",
-  "fatstack",
   "fingerblastr",
   "fingersmith",
   "irnbru",
@@ -386,6 +442,7 @@
   "moneyshot",
   "pickpockdick",
   "pocketrocket",
+  "quickhandjob",
   "sausagefest",
   "yewfirst"
  ],
