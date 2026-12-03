@@ -46,11 +46,16 @@ test('the climber reads the net rates of a batch and decides from the paired sam
     expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 halted=1 nets=1,-2 scores=1,-2')).toBeNull();
     expect(stats([2, 4, 6, 8])).toEqual({ n: 4, mean: 5, sd: 2.58, t: 3.87 });
     const good = Array.from({ length: 16 }, (_, i) => 5 + (i % 2 ? 3 : -3)), flat = Array.from({ length: 16 }, (_, i) => (i % 2 ? 9 : -9));
-    expect(verdict(good, 2, 3)).toBe('accept');
+    expect(verdict(good, 2, 6)).toBe('more'); // 16 samples never accept: the sd of a heavy-tailed net reads low there
+    expect(verdict([...good, ...good], 4, 6)).toBe('accept');
+    // A 16-sample set as strong as the no-op candidate that reached t 4.1 (it read t 0.38 over 64 samples).
+    expect(verdict([30, 12, -4, 22, 41, 9, 28, 3, 19, -6, 35, 14, 2, 25, 18, 11], 2, 6)).toBe('more');
     expect(verdict(flat, 2, 3)).toBe('reject');
     expect(verdict(good.slice(0, 8), 1, 3)).toBe('more');
     expect(verdict(good.slice(0, 8).map(n => -n), 1, 3)).toBe('reject'); // clearly worse after one batch
-    expect(verdict([1, 9, -2, 8, 3, 7, -1, 6, 2, 9, -3, 8, 1, 7, 0, 5], 3, 3)).toBe('accept');
+    const mixed = [1, 9, -2, 8, 3, 7, -1, 6, 2, 9, -3, 8, 1, 7, 0, 5];
+    expect(verdict(mixed, 3, 3)).toBe('reject'); // the last run with fewer than 32 samples
+    expect(verdict([...mixed, ...mixed], 4, 6)).toBe('accept');
     expect(KNOBS.every(k => k.candidates.length > 0)).toBe(true);
 });
 
