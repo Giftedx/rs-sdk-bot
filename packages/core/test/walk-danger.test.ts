@@ -275,6 +275,29 @@ test('Ardougne north bank to market: routeHarm prices the planAroundHarm detour 
     }
 }, 120_000);
 
+test('Lumbridge to Draynor bank: routeHarm prices the walk round the deadly jail guards, not the bare path through them', async () => {
+    pf.initPathfinding();
+    const reach = npcReach(grid, pf.getDoorAt);
+    const from = { x: 3222, z: 3218, level: 0 }, to = { x: 3092, z: 3243, level: 0 };
+    const acct = { skills: { attack: 1, strength: 1, defence: 1, hitpoints: 10 }, varps: {}, items: [], counts: {}, coins: 0 };
+    const p = walkProfile(acct, { energy: 100 });
+    // The bare path crosses the jail guards north of the jail (multi-combat, burst 6, floor line 12 over 10 HP).
+    const bareExp = walkExposure(p, 0, cornerTiles(from, pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)), { reach });
+    expect(bareExp.zones[0]!.name).toBe('Jail guard');
+    expect(walkVerdict(p, bareExp)).toMatchObject({ verdict: 'refuse', needHeal: 0 });
+    const prevService = process.env.ROUTE_SERVICE;
+    process.env.ROUTE_SERVICE = '0';
+    try {
+        const plan = { cost: 169, legs: [{ kind: 'walk' as const, to }] };
+        const fakeWalker: any = { sdk: { getState: () => ({ player: { runEnergy: 100, runWeight: 0, maxHp: 10 } }) } };
+        const res = await routeHarm(fakeWalker, from, to, acct, plan, async () => null);
+        expect(res.action).toBe('clear');
+    } finally {
+        if (prevService === undefined) delete process.env.ROUTE_SERVICE;
+        else process.env.ROUTE_SERVICE = prevService;
+    }
+}, 120_000);
+
 test('food staging takes the highest heal first within the free slots and 20 pieces', () => {
     const heal = (n: string) => ({ lobster: 12, trout: 7, shrimps: 3 } as Record<string, number>)[n];
     expect(foodToTake({ coins: 0, items: { trout: 50, lobster: 3, logs: 9 } }, 40, 28, heal)).toEqual({ lobster: 3, trout: 1 });
