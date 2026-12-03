@@ -465,3 +465,70 @@ export async function depositBatchFast(
  }
  return { ok: true, deposited, ticks: s.tick() - start };
 }
+
+export interface DirectBankLocCandidate {
+ name: string;
+ x: number;
+ z: number;
+ level: number;
+ distance: number;
+ reachable?: boolean;
+ optionsWithIndex?: readonly { text: string; opIndex: number }[];
+}
+
+/** Whether a direct client interaction reply indicates client path routing succeeded (default true when omitted). */
+export function directLocRouted(reply: unknown): boolean {
+ return (reply as { data?: { routed?: boolean } } | null | undefined)?.data?.routed !== false;
+}
+
+/** Pick direct-open bank option, preferring Bank / Use-quickly over booth Use (Use starts Banker chat). */
+export function pickDirectBankOption(
+ loc: { name: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+): { text: string; opIndex: number } | undefined {
+ const opts = loc.optionsWithIndex ?? [];
+ return opts.find(o => /^bank$/i.test(o.text))
+  ?? opts.find(o => /use.quickly/i.test(o.text))
+  ?? (/^bank chest$/i.test(loc.name) ? opts.find(o => /^use$/i.test(o.text)) : undefined);
+}
+
+/** Pick the closest reachable bank booth/chest near targetBank, breaking Chebyshev ties by Manhattan distance or custom sort. */
+export function pickNearestDirectBankLoc<T extends DirectBankLocCandidate>(
+ nearbyLocs: readonly T[] | undefined,
+ targetBank: Tile,
+ from?: { worldX: number; worldZ: number; level?: number } | null,
+ opts: {
+  nameRe?: RegExp;
+  boundsRadius?: number;
+  rangeRadius?: number;
+  compare?: (a: { loc: T; op: { text: string; opIndex: number } }, b: { loc: T; op: { text: string; opIndex: number } }) => number;
+ } = {},
+): { loc: T; op: { text: string; opIndex: number } } | undefined {
+ const rangeRadius = opts.rangeRadius ?? 14;
+ const boundsRadius = opts.boundsRadius ?? 2;
+ const nameRe = opts.nameRe ?? /^bank (chest|booth)$/i;
+ if (
+  from
+  && ((from.level ?? targetBank.level) !== targetBank.level
+   || Math.max(Math.abs(from.worldX - targetBank.x), Math.abs(from.worldZ - targetBank.z)) > rangeRadius)
+ ) {
+  return undefined;
+ }
+ const fx = from?.worldX ?? targetBank.x;
+ const fz = from?.worldZ ?? targetBank.z;
+ const candidates: { loc: T; op: { text: string; opIndex: number } }[] = [];
+ for (const loc of nearbyLocs ?? []) {
+  if (!nameRe.test(loc.name) || loc.level !== targetBank.level) continue;
+  if (Math.max(Math.abs(loc.x - targetBank.x), Math.abs(loc.z - targetBank.z)) > boundsRadius) continue;
+  if (loc.reachable === false || loc.distance > rangeRadius) continue;
+  const op = pickDirectBankOption(loc);
+  if (op) candidates.push({ loc, op });
+ }
+ if (!candidates.length) return undefined;
+ candidates.sort(opts.compare ?? ((a, b) => {
+  if (a.loc.distance !== b.loc.distance) return a.loc.distance - b.loc.distance;
+  const manhA = Math.abs(a.loc.x - fx) + Math.abs(a.loc.z - fz);
+  const manhB = Math.abs(b.loc.x - fx) + Math.abs(b.loc.z - fz);
+  return manhA - manhB;
+ }));
+ return candidates[0];
+}
