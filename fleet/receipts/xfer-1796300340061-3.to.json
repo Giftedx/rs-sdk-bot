@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796300340061-3",
+ "account": "quickhandjob",
+ "partner": "Familyjewel",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Small fishing net",
+ "requested": 1,
+ "claim": "6dcad608-b6f1-4417-b15d-e542c817b557",
+ "count": 0,
+ "ok": false,
+ "at": 1796300515915,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 30,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 25,
+   "count": 0
+  },
+  {
+   "item": "Mind rune",
+   "requested": 15,
+   "count": 0
+  }
+ ]
+}

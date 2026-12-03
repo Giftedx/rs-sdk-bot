@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796300340061-1",
+ "account": "pocketpython",
+ "partner": "shaftmaker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Knife",
+ "requested": 1,
+ "claim": "26ccb4c6-160b-4ef5-872a-bccf5a2bb7d5",
+ "count": 0,
+ "ok": false,
+ "at": 1796300463384,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Magic logs",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}

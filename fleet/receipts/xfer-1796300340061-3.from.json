@@ -1,0 +1,60 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796300340061-3",
+ "account": "Familyjewel",
+ "partner": "quickhandjob",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Small fishing net",
+ "requested": 1,
+ "claim": "7880fa0a-4188-4a7e-aef4-b1e8826de45f",
+ "count": 1,
+ "ok": true,
+ "at": 1796300548234,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 30,
+   "count": 30,
+   "inventory": {
+    "before": 30,
+    "after": 0
+   },
+   "bank": {
+    "count": 30,
+    "at": 1796300509880
+   }
+  },
+  {
+   "item": "Air rune",
+   "requested": 25,
+   "count": 25,
+   "inventory": {
+    "before": 25,
+    "after": 0
+   }
+  },
+  {
+   "item": "Mind rune",
+   "requested": 15,
+   "count": 15,
+   "inventory": {
+    "before": 15,
+    "after": 0
+   }
+  }
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796300479129-0000031620-0000000001",
+  "at": 1796300548225,
+  "sha256": "7b0f519d08a7bad909fa4f3ba1a8cf17c0a5153c864e29b8429ef415717ad11f"
+ },
+ "screen": true
+}
