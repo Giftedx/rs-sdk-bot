@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { runesToSell } from '../src/walk/karamja-fare';
+import { runesToSell } from '../src/walk';
 
 test('the Karamja fare sells the most valuable rune stack first, and nothing when the pack has no rune', () => {
     // TheFullMonty's pack: 80 chaos runes, 91 air runes, 1 fire rune, food and quest items.
