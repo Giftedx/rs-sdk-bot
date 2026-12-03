@@ -120,23 +120,42 @@ const IRONMAN_DUKE_START: Route = {
   segments: [IRONMAN_STRICT.segments[0]!, DUKE_SEGMENT],
 };
 
-// The strict solo route in Master Guide order, as far as self-supplied workers exist: Sweep 1 (Duke Horacio's talisman,
-// Father Aereck, Cook's Assistant with Urhney's amulet, Sheep Shearer, The Restless Ghost), then Sweep 3's Witch's Potion
-// and Rimmington mining. Witch's Potion takes the pickaxe Cook's bank-first stop banked back out at Draynor. The Ghost
-// picks Witch's Potion's onion in Fred's field first (the Sheep pack has no room for it during Cook).
+// The strict solo route in Master Guide order, as far as self-supplied workers exist: Sweep 1 (Father Aereck, Cook's
+// Assistant with Urhney's amulet and worn bronze pickaxe, Sheep Shearer folding Duke Horacio's Air talisman on
+// Lumbridge Castle L1 with North stairs descent, The Restless Ghost picking Witch's Potion's onion in Fred's field),
+// then Sweep 3's zero-bank Witch's Potion straight from the coffin and Rimmington mining with the worn pickaxe.
 const IRONMAN_GUIDE: Route = {
   name: 'ironman-guide',
   start: IRONMAN_STRICT.start,
   rules: IRONMAN_STRICT.rules,
   segments: [
-    IRONMAN_STRICT.segments[0]!, DUKE_SEGMENT,
-    ...IRONMAN_THREE_QUEST_OPENING.segments.slice(1, -1),
+    IRONMAN_STRICT.segments[0]!,
+    AERECK_SEGMENT,
+    {
+      ...IRONMAN_THREE_QUEST_OPENING.segments[2]!,
+      args: [...IRONMAN_THREE_QUEST_OPENING.segments[2]!.args, 'COOK_ROUTE_WEAR_PICKAXE=1'],
+      goal: "Cook's Assistant complete; Urhney's amulet and bronze pickaxe worn, starter kit and bronze axe banked, shears picked and eight wool shorn for Sheep Shearer",
+    },
+    {
+      ...IRONMAN_SWEEP1_PREFIX.segments[2]!,
+      args: ['{save}', '--kit-banked', '--duke-talisman'],
+      goal: 'Sheep Shearer complete, four balls retained, Air talisman earned from Duke Horacio on castle L1, starter kit banked',
+    },
     {
       ...IRONMAN_THREE_QUEST_OPENING.segments.at(-1)!, args: ['--onion-first'],
       checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 2, true),
       goal: "The Restless Ghost complete; one onion picked in Fred's field for Witch's Potion",
     },
-    IRONMAN_STRICT.segments[2]!, IRONMAN_STRICT.segments[3]!,
+    {
+      ...IRONMAN_STRICT.segments[2]!,
+      args: [...IRONMAN_STRICT.segments[2]!.args, 'HETTY_ROUTE_SKIP_BANK=1'],
+      goal: "Witch's Potion complete straight from pack without Draynor bank; worn bronze pickaxe retained",
+    },
+    {
+      ...IRONMAN_STRICT.segments[3]!,
+      args: ['{save}', 'carried', '--guide'],
+      goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the worn bronze pickaxe and inherited pack',
+    },
   ],
 };
 

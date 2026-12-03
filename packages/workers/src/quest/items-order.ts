@@ -265,18 +265,48 @@ export async function cookHettyMeat(s: Session, observe: Observe) {
 export const refusedBeforeWalking = (error: unknown) =>
     /^Error: (route: no funded HP-safe route|route: unsupported route|Hetty route unfunded)/.test(String(error));
 
+// Hetty skips Draynor bank when fromPack is set and the tool (worn or pack), onion, shop coins and free slots fit.
+export function canGatherHettyFromPack(
+    pack: readonly Item[],
+    equipment: readonly Item[],
+    retainPackId?: number,
+): boolean {
+    const hasTool = retainPackId === undefined
+        || total(pack, retainPackId) > 0
+        || total(equipment, retainPackId) > 0;
+    const hasOnion = total(pack, 1957) >= 1;
+    const hasEye = total(pack, 221) >= 1;
+    const hasMeat = total(pack, 2146) >= 1 || total(pack, 2142) >= 1 || total(pack, 2132) >= 1;
+    const hasTail = total(pack, 300) >= 1;
+    const needCoins = (hasEye ? 0 : 3) + (hasMeat ? 0 : 1);
+    const hasCoins = total(pack, 995) >= needCoins;
+    const needSlots = (hasEye ? 0 : 1) + (hasMeat ? 0 : 1) + (hasTail ? 0 : 1);
+    return hasTool && hasOnion && hasCoins && 28 - pack.length >= needSlots;
+}
+
+export type GatherQuestItemsResult = {
+    ok: boolean;
+    ticks: number;
+    pack: { id: number; count: number }[];
+    purchases?: { id: number; coins: number }[];
+    transitions?: { from: number; to: number }[];
+    travel?: HettyTravelDebit[];
+    fromPack?: true;
+};
+
 export async function gatherQuestItems(
     s: Session,
     key: string,
     start: Save | null,
     cap: number,
+    // fromPack: skips the Draynor bank trip for Cook (containers held) or Hetty (canGatherHettyFromPack satisfied).
     // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst/routeOnion).
-    // retainPackId: the Hetty bank visit keeps this one tool in the pack (the strict route carries its pickaxe to Rimmington).
+    // retainPackId: keeps this one tool in pack or equipment (worn bronze pickaxe on guide route, pack on strict route).
     // freshBinEmpty: skips the floor-0 flour bin probe when the caller knows %flour === 0 (fresh practice account).
     // westFirst: a pack gather from the west (cook-job routeWestFirst) takes the flour first, runs afterFlour, then
     // the egg and the milk from the east cows.
     options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
-) {
+): Promise<GatherQuestItemsResult> {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
     const spec = questSpec(key);
@@ -426,7 +456,9 @@ export async function gatherQuestItems(
         }, 'entry state', 20);
         if (questFlags(s.client)?.find((q) => q.name === spec.label)?.state === 'complete') throw Error('quest already complete');
         if (start && r.items.every((id) => cnt(id) === 1)) throw Error('items already in pack');
-        const fromPack = options.fromPack === true && key === 'cook';
+        const equip = () => s.sdk.getState()?.equipment ?? [];
+        const hettyFromPack = options.fromPack === true && key === 'hetty' && canGatherHettyFromPack(inv(), equip(), options.retainPackId);
+        const fromPack = (options.fromPack === true && key === 'cook') || hettyFromPack;
         const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
         const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
             if (!reqs.length) return;
@@ -503,11 +535,13 @@ export async function gatherQuestItems(
             }, `withdraw batch ${reqs.map((r) => `${r.id}:${r.amount}`).join(',')}`);
         };
         if (fromPack) {
-            for (const [product, container] of [
-                [1927, 1925],
-                [1933, 1931],
-            ]) {
-                if (!cnt(product!) && !cnt(container!)) throw Error(`missing container ${container}`);
+            if (key === 'cook') {
+                for (const [product, container] of [
+                    [1927, 1925],
+                    [1933, 1931],
+                ]) {
+                    if (!cnt(product!) && !cnt(container!)) throw Error(`missing container ${container}`);
+                }
             }
         } else {
             await bank();
@@ -547,10 +581,9 @@ export async function gatherQuestItems(
                         }
                     }
                 }
-                // A retained tool an earlier segment banked (the Cook bank-first stop banks the starter kit on the
-                // guide-order route) comes back out in the same batch.
+                // A retained tool an earlier segment banked comes back out unless already held or worn.
                 const retained = options.retainPackId;
-                if (retained !== undefined && cnt(retained) === 0 && total(s.bankObservation?.()?.items, retained) > 0) reqs.push({ id: retained, amount: 1 });
+                if (retained !== undefined && cnt(retained) === 0 && total(equip(), retained) === 0 && total(s.bankObservation?.()?.items, retained) > 0) reqs.push({ id: retained, amount: 1 });
                 const hasMeat = cnt(2146) > 0 || cnt(2142) > 0 || cnt(2132) > 0 || reqs.some((x) => x.id === 2146 || x.id === 2142 || x.id === 2132);
                 const hasEye = cnt(221) > 0 || reqs.some((x) => x.id === 221);
                 const budget = (!hasMeat ? 1 : 0) + (!hasEye ? 3 : 0);
@@ -569,8 +602,10 @@ export async function gatherQuestItems(
         if (key === 'hetty') {
             const meat = !cnt(2146) && !cnt(2142) && !cnt(2132);
             const eye = !cnt(221);
-            if (eye || meat || !cnt(1957) || !cnt(2146)) await closeBankForWalk();
-            else await closeBank();
+            if (!fromPack) {
+                if (eye || meat || !cnt(1957) || !cnt(2146)) await closeBankForWalk();
+                else await closeBank();
+            }
             const purchases: { id: number; coins: number }[] = [];
             const transitions: { from: number; to: number }[] = [];
             const buy = async (id: number, seller: RegExp, x: number, z: number, limit: number) => {
@@ -631,7 +666,7 @@ export async function gatherQuestItems(
                     }
                 }
             };
-            // Each shop walk is one planned HP-safe leg from the bank; fixed waypoints cost more tiles.
+            // Each shop walk is one planned HP-safe leg from the current tile; fixed waypoints cost more tiles.
             if (eye) await buy(221, /^betty$/i, 3013, 3258, 3);
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
@@ -644,7 +679,7 @@ export async function gatherQuestItems(
                 transitions.push(...(await cookHettyMeat(s, observe)));
             }
             check();
-            return { ok: true, ticks: cap - (deadline - s.tick()), pack: inv().map((i) => ({ id: i.id, count: i.count })), purchases, transitions, travel };
+            return { ok: true, ticks: cap - (deadline - s.tick()), pack: inv().map((i) => ({ id: i.id, count: i.count })), purchases, transitions, travel, ...(fromPack ? { fromPack: true as const } : {}) };
         }
         const gather = !r.items.every((id) => cnt(id) === 1);
         if (!fromPack) {

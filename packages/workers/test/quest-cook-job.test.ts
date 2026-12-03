@@ -682,3 +682,195 @@ test('routeWestFirst uses x=3098 east-wall bank approach with fallback, climbs s
   }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
  }
 });
+
+test('cookJobChecks tracks items moved from pack to equipment via equipped list',()=>{
+ const b=snapshot({pack:[{id:1925,count:1},{id:1931,count:1},{id:1265,count:1},{id:1351,count:1}],bank:[{id:995,count:123}]});
+ const a=snapshot({quest:'complete',qp:1,cookingXp:300,pack:[],bank:[{id:995,count:123},{id:1351,count:1}],equipment:[{id:1265,count:1,slot:3}],bankGeneration:2});
+ expect(Object.values(cookJobChecks(b,a,true,[],[],[],[1265])).every(Boolean)).toBe(true);
+ // Without equipped list, moving 1265 from pack to equipment fails both assets and equipment.
+ expect(cookJobChecks(b,a).assets).toBe(false);
+ expect(cookJobChecks(b,a).equipment).toBe(false);
+ // Keeping a duplicate in pack or lacking it at entry fails equipment check.
+ expect(cookJobChecks(b,snapshot({...a,pack:[{id:1265,count:1}]}),true,[],[],[],[1265]).equipment).toBe(false);
+ expect(cookJobChecks(snapshot({...b,pack:[{id:1925,count:1},{id:1931,count:1},{id:1351,count:1}]}),a,true,[],[],[],[1265]).equipment).toBe(false);
+});
+
+test('routeWearPickaxe equips bronze pickaxe during walk and banks bronze axe for 27-slot Sheep packing',async()=>{
+ const {questDefinitions}=await import('../../core/src/quest-status');
+ const cookId=questDefinitions().find(q=>q.name==="Cook's Assistant")!.id;
+ const ghostId=questDefinitions().find(q=>q.name==='The Restless Ghost')!.id;
+ let cookColour=0xf80000,ghostColour=0xf8f800,generation=1,xp=0,tick=0;
+ const listeners=new Set<()=>void>();
+ const wornCalls:number[]=[];
+ const client:any={ingame:true,varServ:{101:0},chatModalId:-1,
+  ifType:(id:number)=>id===cookId?{colour:cookColour}:id===ghostId?{colour:ghostColour}:{colour:0xf80000}};
+ setEquipmentObserved(client,true);
+ const state:any={
+  player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3222,combat:{inCombat:false}},
+  inventory:[
+   {id:1925,count:1,slot:0},{id:1931,count:1,slot:1},{id:315,count:1,slot:2},{id:2309,count:1,slot:3},
+   {id:1265,count:1,slot:4},{id:1351,count:1,slot:5},{id:590,count:1,slot:6},
+  ],
+  equipment:[],
+  groundItems:[{id:1735,x:3152,z:3306}],
+  nearbyLocs:[{id:993,x:3197,z:3276,name:'Stile',optionsWithIndex:[{text:'Climb-over',opIndex:1}]}],
+  nearbyNpcs:[
+   {id:458,index:11,name:'Father Urhney',x:3234,z:3154,reachable:true},
+   ...Array.from({length:8},(_,i)=>({id:43,index:30+i,name:'Sheep',x:3200+i,z:3270-i,distance:2+i,reachable:true})),
+  ],
+  gameMessages:[],
+ };
+ let bank:any[]=[];
+ const stepTick=()=>{tick++;for(const cb of [...listeners])cb();};
+ const s:any={
+  name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+  ended:new Promise(()=>{}),
+  sdk:{
+   getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false,isWaiting:false,options:[]}),
+   sendCloseModal:async()=>({success:true}),
+   sendTalkToNpc:async()=>{state.inventory.push({id:552,count:1,slot:9});return {success:true};},
+   sendInteractLoc:async()=>{Object.assign(state.player,{worldX:3197,worldZ:3275});return {success:true};},
+   sendUseItemOnNpc:async(_slot:number,idx:number)=>{
+    stepTick();
+    state.inventory.push({id:1737,count:1,slot:10+state.inventory.length});
+    state.nearbyNpcs=state.nearbyNpcs.filter((n:any)=>n.index!==idx);
+    return {success:true};
+   },
+  },
+  bankObservation:()=>({generation,items:bank,at:1}),
+  direct:async(m:any)=>{
+   if(m.type==='walkTo'){state.player.worldX=m.x;state.player.worldZ=m.z;stepTick();}
+   else if(m.type==='pickupItem'){state.inventory.push({id:1735,count:1,slot:7});state.groundItems=[];}
+   else if(m.type==='useInventoryItem'){
+    const item=state.inventory.find((i:any)=>i.slot===m.slot);
+    if(item){
+     wornCalls.push(item.id);
+     state.inventory=state.inventory.filter((i:any)=>i.slot!==m.slot);
+     state.equipment.push({id:item.id,count:1,slot:item.id===552?2:3});
+    }
+   }
+   return {success:true};
+  },
+  bot:{openBank:async()=>{generation++;return {success:true};},closeBank:async()=>({success:true}),talkTo:async()=>({success:true})},
+ };
+ const open=spyOn(owner,'openBot').mockResolvedValue(s);
+ const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+ const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+  state.player.worldX=3165;state.player.worldZ=3307;
+  await options!.westFirst!.afterFlour();
+  state.inventory=[...state.inventory.filter((i:any)=>![1925,1931].includes(i.id)),{id:1944,count:1},{id:1927,count:1},{id:1933,count:1}];
+  return {ok:true,ticks:1,pack:state.inventory};
+ });
+ const deposit=spyOn(cookJobRuntime,'depositPack').mockImplementation(async(_s,keep)=>{
+  const out=state.inventory.filter((i:any)=>!keep!(i));state.inventory=state.inventory.filter((i:any)=>keep!(i));bank=[...bank,...out];generation++;return out.length;
+ });
+ const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
+  cookColour=0x00f800;client.varServ[101]=1;xp=7500;
+  state.inventory=state.inventory.filter((i:any)=>![1944,1927,1933].includes(i.id));
+  Object.assign(state.player,{worldX:3208,worldZ:3214});
+  return {ok:true as const,detail:'observed'};
+ });
+ const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+ const walk=spyOn(walking,'walkPath').mockImplementation(async(_w,points:any)=>{
+  Object.assign(state.player,{worldX:points.at(-1).x,worldZ:points.at(-1).z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
+ const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{
+  Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+ try{
+  const res=await runQuestCookJob('helper1',2400,undefined,true,false,true,true,true,true);
+  expect(res.ok).toBe(true);
+  expect(wornCalls).toEqual([1265,552]);
+  // Bronze pickaxe (1265) and amulet (552) are worn; bronze axe (1351) is banked; pack has shears + food + 8 wool = 11 slots.
+  expect(res.after?.equipment.map(e=>e.id).sort((a,b)=>a-b)).toEqual([552,1265]);
+  expect(bank.map(i=>i.id).sort((a,b)=>a-b)).toEqual([590,1351]);
+  expect(state.inventory.some((i:any)=>i.id===1351||i.id===1265)).toBe(false);
+  expect(state.inventory).toHaveLength(11);
+  expect(res.checks).toMatchObject({quest:true,assets:true,equipment:true,bank:true});
+  // Refuses wear-pickaxe flag without bank-first.
+  cookColour=0xf80000;
+  state.inventory=[{id:1925,count:1,slot:0},{id:1931,count:1,slot:1},{id:1265,count:1,slot:2}];
+  state.equipment=[];
+  const bad=await runQuestCookJob('helper1',2400,undefined,true,false,false,false,false,true);
+  expect(bad.ok).toBe(false);
+  expect(bad.detail).toMatch(/wear-pickaxe route needs bank-first/);
+ }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+});
+
+test('Hetty skipBankIfReady skips bank observation with worn pickaxe and inherited pack, and supports bank fallback',async()=>{
+ for(const mode of ['skip-bank','fallback-bank','missing-pickaxe'] as const){
+  let colour=0xf80000,generation=1,magic=0;
+  const client={ingame:true,varServ:{101:3},ifType:()=>({colour})};setEquipmentObserved(client,true);
+  const state:any={
+   player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3248,worldZ:3193},
+   inventory:[
+    {id:1735,count:1},{id:1759,count:1},{id:1759,count:1},{id:1759,count:1},{id:1759,count:1},
+    {id:995,count:60},{id:1438,count:1},{id:2309,count:1},{id:315,count:1},{id:1957,count:1},
+   ],
+   equipment:mode==='missing-pickaxe'?[{id:552,count:1,slot:2}]:[{id:552,count:1,slot:2},{id:1265,count:1,slot:3}],
+  };
+  let bank:any[]=[{id:995,count:25},{id:1351,count:1}];
+  let bankOpen=false;
+  const ticks:(()=>void)[]=[];
+  const s:any={
+   name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>0,
+   onTick:(f:()=>void)=>{ticks.push(f);return()=>{};},
+   ended:new Promise(()=>{}),
+   sdk:{getState:()=>state,getSkillXp:(skill:string)=>skill==='Magic'?magic:0,getDialog:()=>({isOpen:false})},
+   bankObservation:()=>bankOpen?{generation,items:bank,at:1}:null,
+   bot:{openBank:async()=>{throw Error('bank must not open in skip-bank');},closeBank:async()=>({success:true})},
+  };
+  const open=spyOn(owner,'openBot').mockResolvedValue(s);
+  const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+  const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+   expect(options?.fromPack).toBe(true);
+   expect(options?.retainPackId).toBe(1265);
+   if(mode==='fallback-bank'){
+    bankOpen=true;
+    options?.onBank?.(s.bankObservation());
+    generation++;
+    bank=[{id:995,count:21},{id:1351,count:1}];
+    for(const f of ticks)f();
+    bankOpen=false;
+   }else{
+    state.inventory=state.inventory.map((i:any)=>i.id===995?{id:995,count:56}:i);
+   }
+   state.inventory=[...state.inventory,{id:221,count:1},{id:2146,count:1}];
+   return {ok:true,ticks:1,pack:state.inventory,purchases:[{id:221,coins:3},{id:2132,coins:1}],...(mode==='skip-bank'?{fromPack:true as const}:{})};
+  });
+  const complete=spyOn(cookJobRuntime,'completeHetty').mockResolvedValue(async()=>{
+   colour=0x00f800;client.varServ[101]=4;magic=8125;
+   state.inventory=state.inventory.filter((i:any)=>![1957,221,2146].includes(i.id));
+   return {ok:true as const,detail:'observed'};
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const walk=spyOn(walking,'walkPath').mockResolvedValue({ok:true,ticks:1,detail:'arrived'} as any);
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{
+   Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});
+   return {ok:true,ticks:1,detail:'arrived'} as any;
+  });
+  const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+  try{
+   const res=await runQuestHettyJob('helper1',6000,undefined,'carry-pickaxe',true);
+   if(mode==='missing-pickaxe'){
+    expect(res.ok).toBe(false);
+    expect(res.detail).toMatch(/gather did not retain the bronze pickaxe/);
+   }else{
+    expect(res.ok).toBe(true);
+    expect(Object.values(res.checks!).every(Boolean)).toBe(true);
+    expect(res.after?.equipment).toEqual([{id:552,count:1,slot:2},{id:1265,count:1,slot:3}]);
+    if(mode==='skip-bank'){
+     expect(res.after?.pack.find(i=>i.id===995)?.count).toBe(56);
+     expect(res.after?.pack.find(i=>i.id===1438)?.count).toBe(1);
+    }
+   }
+  }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+ }
+});
+
