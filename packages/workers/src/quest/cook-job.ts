@@ -9,6 +9,7 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
+import { inSheepPen } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
@@ -81,7 +82,7 @@ const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
 
-// gained: items the job picks for a later quest; each must rise by exactly one. worn: items the job gains and wears
+// gained: items the job picks for a later quest; each must rise by the number of times it is listed. worn: items the job gains and wears
 // for a later quest; each must be worn once after and absent before.
 export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
@@ -102,7 +103,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         ].every(([product, container]) => assets(after, container!) === assets(before, container!) - (assets(before, product!) > 0 ? 0 : 1)),
         grain: assets(after, 1947) >= Math.max(0, assets(before, 1947) - 1) && assets(after, 1947) <= Math.max(1, assets(before, 1947)),
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
-        gained: gained.every((id) => assets(after, id) === assets(before, id) + 1),
+        gained: gained.every((id) => assets(after, id) === assets(before, id) + gained.filter((g) => g === id).length),
         equipment: equipment(before) === equipment(after) && wornOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
@@ -179,8 +180,16 @@ const BANK_FIRST_KEEP = new Set([1944, 1927, 1933, 1735, 2309, 315, 1351]);
 const URHNEY_DOOR = { x: 3234, z: 3156 };
 const URHNEY_APPROACH = { x: 3234, z: 3157, tol: 0 };
 const GHOST_AMULET = 552;
+// routeWestFirst (on top of routeUrhney) reorders the job for the same route: Urhney straight from the church, Draynor
+// bank (the containers stay in the pack), the shears, the flour, PEN_WOOL wool in Fred's pen, the egg, the east cows,
+// the kitchen. The Sheep segment then finds no regrowing sheep. The tour is 806 planner tiles against 797.
+const WEST_FIRST_KEEP = new Set([...BANK_FIRST_KEEP, 1925, 1931]);
+const PEN_STILE = { id: 993, x: 3197, z: 3276 };
+const PEN_STILE_NORTH = { x: 3197, z: 3278, tol: 0 };
+const PEN_WOOL = 8;
+const WOOL = 1737;
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false) {
+export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false, routeWestFirst = false) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -282,9 +291,97 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (routeUrhney && (!bankFirst || ghostStage() !== 'started' || sum(entry.pack, GHOST_AMULET) || entry.equipment.some((i) => i.id === GHOST_AMULET))) {
             throw Error('Cook Urhney route needs bank-first, a started Ghost and no amulet');
         }
+        const westFirst = routeWestFirst && routeUrhney;
+        if (routeWestFirst && !routeUrhney) throw Error('Cook west-first route needs the Urhney route');
+        const halt = () => ended || dead || s.tick() >= deadline;
+        const pack = () => s.sdk.getState()?.inventory ?? [];
+        let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
+        const pickShears = async () => {
+            const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 0 }, { deadline, stop: halt });
+            guard();
+            if (!toShears.ok) throw Error('Cook shears walk: ' + toShears.detail);
+            const held = sum(pack(), SHEARS_SPAWN.id);
+            const visible = () => !!s.sdk.getState()?.groundItems.some((i) => i.id === SHEARS_SPAWN.id && i.x === SHEARS_SPAWN.x && i.z === SHEARS_SPAWN.z);
+            if (!(await wait(visible, 60))) throw Error('Cook ground shears unavailable');
+            await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
+            if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
+        };
+        const bankKit = async (keep: ReadonlySet<number>) => {
+            const toBank = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
+            guard();
+            if (!toBank.ok) throw Error('Cook kit bank walk: ' + toBank.detail);
+            const opened = s.bankObservation?.()?.generation ?? 0;
+            if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > opened, 12))) throw Error('Cook kit bank unobserved');
+            const first = s.bankObservation!()!;
+            const kitBefore = first.items.map((i) => ({ id: i.id, count: i.count }));
+            await cookJobRuntime.depositPack(s, (item) => keep.has(item.id));
+            if (!(await wait(() => pack().every((i) => keep.has(i.id)) && (s.bankObservation?.()?.generation ?? 0) > first.generation, 12))) {
+                throw Error('Cook kit deposit unobserved');
+            }
+            const last = s.bankObservation!()!;
+            kitBank = { before: kitBefore, after: last.items.map((i) => ({ id: i.id, count: i.count })), generationBefore: first.generation, generationAfter: last.generation };
+            if (!(await s.bot.closeBank()).success) throw Error('Cook kit bank close refused');
+        };
+        const visitUrhney = async () => {
+            const toUrhney = await walkPlanned(s, URHNEY_APPROACH, { deadline, stop: halt });
+            guard();
+            if (!toUrhney.ok) throw Error('Cook Urhney walk: ' + toUrhney.detail);
+            const door = s.sdk.getState()?.nearbyLocs.find((l) => l.x === URHNEY_DOOR.x && l.z === URHNEY_DOOR.z && l.optionsWithIndex?.some((o) => /^open$/i.test(o.text)));
+            if (door && !(await s.bot.openDoor(door)).success) throw Error('Cook Urhney door refused');
+            const amulet = () => sum(pack(), GHOST_AMULET);
+            for (let attempt = 0; attempt < 2 && !amulet(); attempt++) {
+                guard();
+                if (!s.sdk.getDialog()?.isOpen && !(await s.bot.talkTo(/^father urhney$/i)).success) throw Error('Cook Urhney dialogue refused');
+                await converse([/father aereck sent me/i, /got a ghost haunting/i], () => amulet() > 0, 60);
+            }
+            if (!amulet()) throw Error('Cook Urhney amulet unobserved');
+            const worn = () => !!s.sdk.getState()?.equipment?.some((i) => i.id === GHOST_AMULET);
+            for (let attempt = 0; attempt < 3 && !worn(); attempt++) {
+                const slot = pack().find((i) => i.id === GHOST_AMULET)?.slot;
+                if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+                await wait(worn, 3);
+            }
+            if (!worn() || amulet()) throw Error('Cook Urhney amulet not worn');
+            console.log(`MILESTONE cook-urhney ${s.tick()}`);
+        };
+        // Shear PEN_WOOL woolly sheep in Fred's pen. They regrow 100 ticks after the shear (shear_sheep.rs2), long before
+        // the Sheep segment, so that segment finds every pen sheep woolly and shears only the rest.
+        const shearAtPen = async () => {
+            const toStile = await walkPlanned(s, PEN_STILE_NORTH, { deadline, stop: halt });
+            guard();
+            if (!toStile.ok) throw Error('Cook pen walk: ' + toStile.detail);
+            const stile = s.sdk.getState()?.nearbyLocs.find((l) => l.id === PEN_STILE.id && l.x === PEN_STILE.x && l.z === PEN_STILE.z);
+            const op = stile?.optionsWithIndex?.find((o) => /^climb-over$/i.test(o.text))?.opIndex;
+            if (!stile || op === undefined || !(await s.sdk.sendInteractLoc(stile.x, stile.z, stile.id, op)).success) throw Error('Cook pen stile refused');
+            if (!(await wait(() => inSheepPen(s.sdk.getState()?.player), 10))) throw Error('Cook pen entry unobserved');
+            const wool = () => sum(pack(), WOOL);
+            const start = wool();
+            let misses = 0;
+            while (wool() - start < PEN_WOOL) {
+                guard();
+                const shears = pack().find((i) => i.id === SHEARS_SPAWN.id);
+                if (!shears) throw Error('Cook pen shears missing');
+                const sheep = (s.sdk.getState()?.nearbyNpcs ?? [])
+                    .filter((n) => n.id === 43 && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }))
+                    .sort((a, b) => a.distance - b.distance)[0];
+                if (!sheep) throw Error('Cook pen: no woolly sheep');
+                const before = wool();
+                await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
+                const done = () => wool() > before || !(s.sdk.getState()?.nearbyNpcs ?? []).some((n) => n.index === sheep.index && n.id === 43);
+                await wait(done, Math.max(12, sheep.distance * 2 + 4));
+                if (wool() === before && ++misses > 20) throw Error('Cook pen shearing made no progress');
+            }
+            console.log(`MILESTONE cook-pen ${s.tick()} wool=${wool() - start}`);
+        };
+        if (westFirst) {
+            await visitUrhney();
+            await bankKit(WEST_FIRST_KEEP);
+            await pickShears();
+        }
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
             fromPack,
-            stayAtFarm: bankFirst,
+            stayAtFarm: bankFirst && !westFirst,
+            ...(westFirst ? { westFirst: { afterFlour: shearAtPen } } : {}),
             stop: () => ended || dead,
             onBank: (bank) => {
                 before = { ...entry, bank: bank.items.map((i) => ({ id: i.id, count: i.count })), bankGeneration: bank.generation };
@@ -298,53 +395,11 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             },
         });
         if (!gather.ok || (!fromPack && !before)) throw Error('Cook gather did not complete');
-        let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
         if (bankFirst) {
-            const halt = () => ended || dead || s.tick() >= deadline;
-            const pack = () => s.sdk.getState()?.inventory ?? [];
-            const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 0 }, { deadline, stop: halt });
-            guard();
-            if (!toShears.ok) throw Error('Cook shears walk: ' + toShears.detail);
-            const held = sum(pack(), SHEARS_SPAWN.id);
-            const visible = () => !!s.sdk.getState()?.groundItems.some((i) => i.id === SHEARS_SPAWN.id && i.x === SHEARS_SPAWN.x && i.z === SHEARS_SPAWN.z);
-            if (!(await wait(visible, 60))) throw Error('Cook ground shears unavailable');
-            await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
-            if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
-            const toBank = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
-            guard();
-            if (!toBank.ok) throw Error('Cook kit bank walk: ' + toBank.detail);
-            const opened = s.bankObservation?.()?.generation ?? 0;
-            if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > opened, 12))) throw Error('Cook kit bank unobserved');
-            const first = s.bankObservation!()!;
-            const kitBefore = first.items.map((i) => ({ id: i.id, count: i.count }));
-            await cookJobRuntime.depositPack(s, (item) => BANK_FIRST_KEEP.has(item.id));
-            if (!(await wait(() => pack().every((i) => BANK_FIRST_KEEP.has(i.id)) && (s.bankObservation?.()?.generation ?? 0) > first.generation, 12))) {
-                throw Error('Cook kit deposit unobserved');
-            }
-            const last = s.bankObservation!()!;
-            kitBank = { before: kitBefore, after: last.items.map((i) => ({ id: i.id, count: i.count })), generationBefore: first.generation, generationAfter: last.generation };
-            if (!(await s.bot.closeBank()).success) throw Error('Cook kit bank close refused');
-            if (routeUrhney) {
-                const toUrhney = await walkPlanned(s, URHNEY_APPROACH, { deadline, stop: halt });
-                guard();
-                if (!toUrhney.ok) throw Error('Cook Urhney walk: ' + toUrhney.detail);
-                const door = s.sdk.getState()?.nearbyLocs.find((l) => l.x === URHNEY_DOOR.x && l.z === URHNEY_DOOR.z && l.optionsWithIndex?.some((o) => /^open$/i.test(o.text)));
-                if (door && !(await s.bot.openDoor(door)).success) throw Error('Cook Urhney door refused');
-                const amulet = () => sum(pack(), GHOST_AMULET);
-                for (let attempt = 0; attempt < 2 && !amulet(); attempt++) {
-                    guard();
-                    if (!s.sdk.getDialog()?.isOpen && !(await s.bot.talkTo(/^father urhney$/i)).success) throw Error('Cook Urhney dialogue refused');
-                    await converse([/father aereck sent me/i, /got a ghost haunting/i], () => amulet() > 0, 60);
-                }
-                if (!amulet()) throw Error('Cook Urhney amulet unobserved');
-                const worn = () => !!s.sdk.getState()?.equipment?.some((i) => i.id === GHOST_AMULET);
-                for (let attempt = 0; attempt < 3 && !worn(); attempt++) {
-                    const slot = pack().find((i) => i.id === GHOST_AMULET)?.slot;
-                    if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
-                    await wait(worn, 3);
-                }
-                if (!worn() || amulet()) throw Error('Cook Urhney amulet not worn');
-                console.log(`MILESTONE cook-urhney ${s.tick()}`);
+            if (!westFirst) {
+                await pickShears();
+                await bankKit(BANK_FIRST_KEEP);
+                if (routeUrhney) await visitUrhney();
             }
             // completeCook walks the last tiles and opens the kitchen door from this approach tile.
             const toCastle = await walkPlanned(s, { x: 3207, z: 3218, tol: 1 }, { deadline, stop: halt });
@@ -407,7 +462,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (kitBank) {
             before = { ...entry, bank: kitBank.before, bankGeneration: kitBank.generationBefore };
             after = { ...observeCookJobSnapshot(s, false), bank: kitBank.after, bankGeneration: kitBank.generationAfter };
-            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id], routeUrhney ? [GHOST_AMULET] : []);
+            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])], routeUrhney ? [GHOST_AMULET] : []);
         } else if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };

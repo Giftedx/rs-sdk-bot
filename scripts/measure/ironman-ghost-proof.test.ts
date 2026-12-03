@@ -47,7 +47,7 @@ describe('fresh Ghost route', () => {
         const prefix = ROUTES['ironman-sweep1-prefix']!;
         expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
         expect([opening.segments[0], opening.segments[3]]).toEqual([prefix.segments[0], prefix.segments[2]]);
-        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1']);
+        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1', 'COOK_ROUTE_WEST_FIRST=1']);
         const check = opening.segments[4]!.checkSaves!;
 
         const inherited = structuredClone(entry);

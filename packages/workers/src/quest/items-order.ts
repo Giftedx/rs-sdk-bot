@@ -263,7 +263,9 @@ export async function gatherQuestItems(
     cap: number,
     // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst).
     // retainPackId: the Hetty bank visit keeps this one tool in the pack (the strict route carries its pickaxe to Rimmington).
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number } = {},
+    // westFirst: a pack gather from the west (cook-job routeWestFirst) takes the flour first, runs afterFlour, then
+    // the egg and the milk from the east cows.
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; westFirst?: { afterFlour: () => Promise<void> } } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -598,7 +600,14 @@ export async function gatherQuestItems(
                 await observe(() => cnt(1944) === before + 1, 'egg pickup');
             }
         };
-        if (fromPack) {
+        if (fromPack && options.westFirst) {
+            await flour();
+            check();
+            await options.westFirst.afterFlour();
+            if (!cnt(1944)) await walk(3226, 3301);
+            await egg();
+            await milk(3255, 3263);
+        } else if (fromPack) {
             // walk() plans each far leg as one HP-safe route; the fixed waypoint chains cost more tiles.
             const at = () => s.sdk.getState()?.player;
             if (!cnt(1927) && ((at()?.worldZ ?? 0) < 3264 || (at()?.worldX ?? 0) > 3215)) await milk(3255, 3263);
@@ -628,7 +637,7 @@ export async function gatherQuestItems(
                 }
             }
             await closeBank();
-        } else if (!(fromPack && options.stayAtFarm) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
+        } else if (!(fromPack && (options.stayAtFarm || options.westFirst)) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
             // A planned leg from the farm to the castle crosses the stile at 3197,3276, a travel leg that walk() refuses.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
             const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;

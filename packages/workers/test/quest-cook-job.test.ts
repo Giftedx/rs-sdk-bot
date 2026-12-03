@@ -104,6 +104,12 @@ test('a route onion is one gained item; without the gain list it breaks retained
  expect(cookJobChecks(before,after,true,[1957]).gained).toBe(false);
  expect(cookJobChecks(before,snapshot({...after,pack:[...after.pack,{id:1957,count:2}]}),true,[1957]).gained).toBe(false);
 });
+test('a gained item listed n times must rise by n',()=>{
+ const withWool=snapshot({...after,pack:[...after.pack,...Array.from({length:8},()=>({id:1737,count:1}))]});
+ expect(Object.values(cookJobChecks(before,withWool,true,Array(8).fill(1737))).every(Boolean)).toBe(true);
+ expect(cookJobChecks(before,withWool,true,Array(7).fill(1737)).gained).toBe(false);
+ expect(cookJobChecks(before,withWool,true,[1737]).gained).toBe(false);
+});
 test('a route amulet is one worn gain; without the worn list it breaks equipment',()=>{
  const worn=snapshot({...after,equipment:[...after.equipment,{id:552,count:1,slot:2}]});
  expect(Object.values(cookJobChecks(before,worn,true,[],[552])).every(Boolean)).toBe(true);
