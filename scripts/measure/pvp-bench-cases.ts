@@ -503,6 +503,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // "Pure builds"), one pair each: side B on `snap` attacks with its own styles. Pair 0 is a filler. Wilderness level
     // 51: the live kit is combat 126 and `pure-dds-msb` 75, the lowest build here.
     sparMatrix('extra:spar-vs-builds-x8', [['tribrid', 'tribrid'], ...(['pure-pray', 'pure-dds-msb', 'pure-hally', 'dragon', 'zerker', 'range-tank', 'rune-pure'] as const).map(b => ['tribrid-dragon-sara-sharks', b] as const)], [], { x: 3154, z: 3924 }),
+    // The live kit against the two combat 96 builds, its closest matchups (research/pvp-fight-loop.md "Pure builds"):
+    // 4 pairs against `dragon`, 3 against `zerker`, pair 0 a filler.
+    sparMatrix('extra:spar-vs-tanks-x8', [['tribrid', 'tribrid'], ...(['dragon', 'zerker', 'dragon', 'zerker', 'dragon', 'zerker', 'dragon'] as const).map(b => ['tribrid-dragon-sara-sharks', b] as const)], [], { x: 3154, z: 3924 }),
     sparMatrix('extra:spar-kits-melee-x8', [['melee', 'melee'], ['tribrid', 'melee'], ['tribrid-pots', 'melee'], ['tribrid-food', 'melee'], ['ranger', 'melee'],
       ['mage', 'melee'], ['tribrid-bowbind', 'melee'], ['tribrid-dragon', 'melee']]),
     ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),

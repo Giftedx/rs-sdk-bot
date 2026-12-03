@@ -621,6 +621,14 @@ for each 100 ticks.
   to 4): `pure-dds-msb` +246.6, `pure-hally` +237.8, `pure-pray` +184.7, `range-tank` +112.2, `rune-pure` +110.6,
   `zerker` +63.9, `dragon` +49.1. The two combat 96 builds gain most from the profile (`dragon` +97.5 on `snap`).
   Evidence: `.practice/pk-spar/vsbuilds/champion.log`.
+  Against them on `champion` no fight option beats the champion either (`--against champion`, 21 candidates, 2 to 5
+  batches): `eatAt` 35 to 66 −18.1 to +2.3, `specBelow` 0.3 to 1 −4.2 to +7.2 (t 1.26 at 1), `bowBurst` 0.45 to 0.8
+  −27.2 to +6.1, the four attack styles −16.7 to +2.4, and the rotations within ±6.5 but magic and melee with no bow
+  −43.6 (t −4.38); a rotation that starts with magic plays as the champion's, since the kit carries no damage spell.
+  The pairs against `dragon` and `zerker` alone read `specBelow` 1 at +23.4 and +12.5 there (5 samples each); on
+  `extra:spar-vs-tanks-x8` (4 pairs against `dragon`, 3 against `zerker`, both on `champion`) it reads +1.27 (n 21,
+  t 0.17), `bowBurst` 0.8 −11.04 (t −1.23) and dagger defensive +2.50 (n 42, t 0.55). Evidence:
+  `.practice/pk-spar/climb-builds-champ.log`, `.practice/pk-spar/climb-tanks.log`.
   No fight option beats the champion here (`pk-spar-climb.ts --case extra:spar-vs-builds-x8 --against snap`, each
   sample the candidate less the champion in the same pair, pairs 1 to 7, 2 or 3 batches): `specBelow` 0.3 to 1
   -5.0 to -16.7 (t -0.52 to -1.51), `bowBurst` 0.45 to 0.8 -6.7 to -9.6, `standOff` 2 +1.6 (t 0.21) and 5 -4.2,
