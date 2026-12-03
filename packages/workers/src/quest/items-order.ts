@@ -603,10 +603,8 @@ export async function gatherQuestItems(
                 }
             }
             await closeBank();
-        } else if (fromPack && gather) {
-            // One planned leg to completeCook's kitchen door approach (3207,3218).
-            await walk(3207, 3218);
         } else if ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275)) {
+            // A planned leg from the farm to the castle crosses the stile at 3197,3276, a travel leg that walk() refuses.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
             const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;
             await via(
