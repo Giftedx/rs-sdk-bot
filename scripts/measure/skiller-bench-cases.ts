@@ -224,6 +224,37 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && r.ledger.runes[554].after === essence * 2 && r.held.runes === 0 && observedReturn;
       },
     })),
+    {
+      key: 'extra:ironman-self-mined-fire',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 1200 26',
+        'scripts/aio-skiller.ts RUNE_ALTAR=fire ESSENCE_TARGET=52 CAP=2000 -- runecraft bank-craft 99',
+      ],
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 61, Runecraft: 50, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+        bank: [{ id: 1442, count: 1 }, { id: 2560, count: 1 }],
+      },
+      pass: s => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        const craft = s.match(/^ {2}\| RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        const start = s.match(/^ {2}\| ESSENCE_START level=61 xp=(\d+)/m)?.[1];
+        const deposit = s.match(/^ {2}\| ESSENCE_BANK trip=2 bankedDelta=26 totalBanked=52 miningXp=(\d+)/m)?.[1];
+        if (!gather || !craft || !start || !deposit || !/^RESULT ok chain rounds=1 ok=2 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        const runes = JSON.parse(craft);
+        return mined.ok === true && mined.totalMined === 52 && mined.totalBanked === 52 && mined.held === 0
+          && mined.trips === 2 && mined.died === false && Number(deposit) - Number(start) === 6500
+          && runes.ok === true && runes.altar === 'fire' && runes.consumed === 52 && runes.crafted === 104
+          && runes.ledger.essence0 === 52 && runes.bankEssence === 0 && runes.held.runes === 0
+          && runes.ledger.runes[554].before === 0 && runes.ledger.runes[554].after === 104
+          && runes.xp === 9100 && runes.xpBalanced === true && (s.match(/^ {2}\| LOGOUT logged-out\r?$/gm)?.length ?? 0) === 2;
+      },
+    },
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=1500'], { presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 31 }, inventory: [{ id: 333, count: 1 }, { id: 333, count: 1 }, { id: 333, count: 1 }, { id: 1351, count: 1 }], bank: [{ id: 556, count: 25 }, { id: 557, count: 4 }, { id: 563, count: 5 }, { id: 995, count: 14911 }, { id: 1511, count: 5 }] } }),
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=2500'], {
       key: 'extra:magic-order-from-falador-east', timeoutMs: 600_000,

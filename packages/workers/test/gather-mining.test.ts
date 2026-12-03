@@ -7,6 +7,7 @@ import { isNoProgressFailure } from '../../practice/src/supervise';
 import { filterFixtureRoster, hasEscortLogouts } from '../../practice/src/lava-maze-escorted-ore-proof';
 import { assessGodSpellReadiness, resolveMageArenaWorkflow, wildernessAgilityEscapeGuard } from '../../../scripts/aio-pvp';
 import type { BotWorldState, NearbyLoc } from '../../../vendor/rs-sdk/sdk/types';
+import { runGather } from '../src/gather/dispatch';
 import {
     KNIFE,
     MINING_SITES,
@@ -243,6 +244,20 @@ test('one trip includes an initial retained load and returns without another tel
     expect(r.totalBanked).toBe(28);
     expect(r.totalMined).toBe(0);
     expect(r.held).toBe(0);
+});
+
+test('an essence CLI trip limit stops after the matching bank receipt', async () => {
+    const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+        throw Error('unexpected second trip');
+    });
+    try {
+        const result = await runGather(essenceBankModel('observed'), {
+            skill: 'mining', method: 'essence', env: { CAP: '100', MAX_TRIPS: '1' },
+        });
+        expect(result).toMatchObject({ ok: true, summary: { totalBanked: 28, totalMined: 0, held: 0, trips: 1 } });
+    } finally {
+        walker.mockRestore();
+    }
 });
 
 test('cancellation while waiting for a bank receipt does not dispatch a deposit', async () => {
