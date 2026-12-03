@@ -91,6 +91,16 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     const name = `${String(i).padStart(2, '0')}-${seg.id}`;
     const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`);
     const t0 = Date.now();
+    const checkSaves = (ok: boolean, stdout: string) => {
+      if (!ok || !seg.checkSaves) return ok;
+      try {
+        seg.checkSaves(parsePracticeSave(readFileSync(start)), parsePracticeSave(readFileSync(endSave)), stdout);
+        return true;
+      } catch (err) {
+        console.log(`ROUTE_CHAIN_SAVE_CHECK_FAIL ${name} ${String(err)}`);
+        return false;
+      }
+    };
     let row: SegmentRow;
     const stored = existsSync(join(entry, 'row.json')) && existsSync(join(entry, 'end.sav'));
     if (i < first && !stored) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
@@ -100,8 +110,14 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
       // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
       writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
-      if (existsSync(join(entry, 'worker.log'))) copyFileSync(join(entry, 'worker.log'), log);
-      row = { ...cached, i, cached: true, startPlaytime: from.playtime, endPlaytime: from.playtime + (cached.ticks ?? 0), wallMs: Date.now() - t0 };
+      const text = existsSync(join(entry, 'worker.log')) ? readFileSync(join(entry, 'worker.log'), 'utf8') : '';
+      writeFileSync(log, text);
+      const ok = checkSaves(cached.ok, text);
+      row = {
+        ...cached, i, ok, cached: true, startPlaytime: from.playtime, ticks: ok ? cached.ticks : null,
+        endPlaytime: ok ? from.playtime + (cached.ticks ?? 0) : null,
+        endFingerprint: ok ? cached.endFingerprint : null, wallMs: Date.now() - t0,
+      };
     } else {
       const outDir = join(dir, 'output');
       const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(seed), '--parallel', '1', ...(opts.trace ? ['--profile'] : []), ...opts.sets.flatMap(s => ['--set', s])], {
@@ -115,7 +131,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       const workerLog = join(outDir, `${key.replace(/[^a-z0-9-]/gi, '_')}.log`);
       const text = existsSync(workerLog) ? readFileSync(workerLog, 'utf8') : out + err;
       writeFileSync(log, text);
-      const ok = !!r?.ok && r.endSettled === true && existsSync(endSave);
+      const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
       row = {
         i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
         endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
