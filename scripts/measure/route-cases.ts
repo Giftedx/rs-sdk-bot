@@ -50,7 +50,7 @@ export const IRONMAN_STRICT: Route = {
     // and 47039468142).
     { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000', 'HETTY_ROUTE_CHECKPOINT=carry-pickaxe'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo; the bronze pickaxe carried on" },
     {
-      id: 'rimmington', script: 'scripts/measure/ironman-rimmington-proof.ts', args: ['{save}', 'carried'],
+      id: 'rimmington', script: 'scripts/measure/ironman-rimmington-proof.ts', args: ['{save}', 'carried', 'tick-tree'],
       pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
       timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the carried bronze pickaxe',
     },

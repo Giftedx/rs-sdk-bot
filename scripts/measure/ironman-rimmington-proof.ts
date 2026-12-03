@@ -42,7 +42,15 @@ export function splitGems(counts: Record<number, number>) {
     return { pack, gems };
 }
 
-async function prove(name: string, path: string, tool: 'banked' | 'carried') {
+// Iron by tick manipulation. A chop at a level-0 tree sets %action_delay to map_clock + 3 before the axe check
+// (skill_woodcutting/scripts/woodcut.rs2), and a mining swing started while that delay is pending rolls when it ends
+// (skill_mining/scripts/mining.rs2 mining_firstswing) instead of after the bronze pickaxe's mining_rate of 7. The tree2
+// at 2967,3244 and the iron rock at 2969,3242 are one diagonal step apart; a loc is reached from its side tiles only
+// (engine RectangleBoundary.reachRectangle1).
+export const TICK_TREE = { x: 2967, z: 3244, id: 1278 };
+export const TICK_IRON = { x: 2969, z: 3242, ids: [2092, 2093] };
+
+async function prove(name: string, path: string, tool: 'banked' | 'carried', tickTree = false) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture required');
     assert.equal(basename(path).toLowerCase(), `${name.toLowerCase()}.sav`, 'same fixture save required');
@@ -71,6 +79,10 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
             return session.tick() >= deadline || !player || player.isDead || player.hp !== 10
                 || player.lifeId !== initial.lifeId || player.respawnCount !== initial.respawnCount;
         };
+        const waitUntilTicks = async (pred: () => boolean, ticks: number) => {
+            for (let i = 0; i < ticks && !pred() && !stop(); i++) await waitTicks(session, 1);
+            return pred();
+        };
         const walk = async (destination: { x: number; z: number }) => {
             const result = await walkPlanned(session, { x: destination.x, z: destination.z, tol: 0 }, { deadline, stop });
             assert.ok(result.ok, `walk ${destination.x},${destination.z}: ${result.detail}`);
@@ -91,6 +103,24 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
             let lastProgress = session.tick();
             let reason = 'rock not in sight';
             while (held() < ore.count && !stop() && session.tick() - lastProgress < 150) {
+                if (tickTree && ore.id === 440) {
+                    const locs = session.sdk.getState()?.nearbyLocs ?? [];
+                    const tree = locs.find(l => l.level === 0 && l.x === TICK_TREE.x && l.z === TICK_TREE.z && l.id === TICK_TREE.id);
+                    const iron = locs.find(l => l.level === 0 && l.x === TICK_IRON.x && l.z === TICK_IRON.z && TICK_IRON.ids.includes(l.id)
+                        && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
+                    const chop = tree?.optionsWithIndex.find(o => /^chop/i.test(o.text));
+                    const mine = iron?.optionsWithIndex.find(o => /^mine$/i.test(o.text));
+                    if (tree && iron && chop && mine) {
+                        const t0 = session.tick();
+                        await session.sdk.sendInteractLoc(tree.x, tree.z, tree.id, chop.opIndex);
+                        await waitTicks(session, 1);
+                        await session.sdk.sendInteractLoc(iron.x, iron.z, iron.id, mine.opIndex);
+                        const got = await waitUntilTicks(() => held() > previous, 5);
+                        console.log(`TICK_IRON ${JSON.stringify({ t0, ticks: session.tick() - t0, got })}`);
+                        if (held() > previous) { previous = held(); lastProgress = session.tick(); }
+                        continue;
+                    }
+                }
                 const rock = session.sdk.getState()?.nearbyLocs
                     .filter(loc => loc.level === 0 && Math.max(Math.abs(loc.x - MINE.x), Math.abs(loc.z - MINE.z)) <= 12
                         && ore.rocks.includes(loc.id) && loc.optionsWithIndex.some(option => /^mine$/i.test(option.text)))
@@ -128,10 +158,11 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
 }
 
 if (import.meta.main) {
-    const [name, path, tool] = process.argv.slice(2);
+    const [name, path, tool, mode] = process.argv.slice(2);
     try {
-        assert.ok(name && path && (tool === 'banked' || tool === 'carried'), 'usage: ironman-rimmington-proof <bench-account> <save> <banked|carried>');
-        await prove(name, path, tool);
+        assert.ok(name && path && (tool === 'banked' || tool === 'carried') && (mode === undefined || mode === 'tick-tree'),
+            'usage: ironman-rimmington-proof <bench-account> <save> <banked|carried> [tick-tree]');
+        await prove(name, path, tool, mode === 'tick-tree');
     } catch (error) {
         console.error(`RESULT fail ironman-rimmington ${String(error)}`);
         process.exitCode = 1;
