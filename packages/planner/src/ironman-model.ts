@@ -46,8 +46,10 @@ export interface IronmanActivity {
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
-     *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack). */
-    coins?: { cost?: number; gain?: number; perTick?: number; source: string };
+     *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
+     *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
+     *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp). */
+    coins?: { cost?: number; gain?: number; perTick?: number; source: string; farm?: boolean };
 }
 
 export interface StrictProof {
@@ -107,6 +109,8 @@ export interface PlacedIronmanStep {
     strict: boolean;
     /** Coins held after the step. */
     coinsAfter: number;
+    /** Ticks spent farming coins for this step's cost (with a travel leg to the farm when needed). */
+    coinFarmTicks: number;
     downstreamBoards: number;
 }
 
@@ -359,11 +363,12 @@ function canExecuteStep(
     xp: Readonly<Record<Skill, number>>,
     qp: number,
     coins: number,
+    farmRate = 0,
 ): { ok: true } | { ok: false; reason: string } {
     for (const req of a.requires ?? []) {
         if (!done.has(req)) return { ok: false, reason: `${a.id} requires ${req} first` };
     }
-    if ((a.coins?.cost ?? 0) > coins) {
+    if ((a.coins?.cost ?? 0) > coins && farmRate <= 0) {
         return { ok: false, reason: `${a.id} requires ${a.coins!.cost} coins (have ${Math.floor(coins)})` };
     }
     if ((a.minQp ?? 0) > qp) {
@@ -487,6 +492,7 @@ function trySimulate(
 
     let qp = 0;
     let coins = 0;
+    const farm: { rate: number; place?: string } = { rate: 0 };
     let qpFinish: number | null = null;
     let t = 0;
     let currentPlace: string | undefined;
@@ -503,8 +509,18 @@ function trySimulate(
         if (!a) return { ok: false, reason: `Unknown activity id ${id}` };
         if (done.has(id)) return { ok: false, reason: `Duplicate activity id ${id}` };
 
-        const gate = canExecuteStep(a, done, xp, qp, coins);
+        const gate = canExecuteStep(a, done, xp, qp, coins, farm.rate);
         if (!gate.ok) return gate;
+        let coinFarmTicks = 0;
+        const shortfall = (a.coins?.cost ?? 0) - coins;
+        if (shortfall > 0) {
+            const farmed = Math.ceil(shortfall / farm.rate);
+            // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
+            coinFarmTicks = farmed + (farm.place && currentPlace !== farm.place ? REGION_TRAVEL_TICKS[mode] : 0);
+            if (farm.place) currentPlace = farm.place;
+            t += coinFarmTicks;
+            coins += farmed * farm.rate;
+        }
         coins -= a.coins?.cost ?? 0;
 
         const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
@@ -579,6 +595,7 @@ function trySimulate(
             : [];
 
         coins += (a.coins?.gain ?? 0) + (a.coins?.perTick ?? 0) * workTicks;
+        if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,
@@ -600,6 +617,7 @@ function trySimulate(
             evidence: stepEvidence(a),
             strict: a.strict !== undefined,
             coinsAfter: Math.floor(coins),
+            coinFarmTicks,
         };
         rawOrder.push(placed);
         prevStep = placed;
@@ -705,11 +723,12 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     const xp = createStartingXp();
     let qp = 0;
     let coins = 0;
+    let farmRate = 0;
     let prevId: string | undefined;
     const out: string[] = [];
 
     while (done.size < activities.length) {
-        const eligible = activities.filter(a => !done.has(a.id) && canExecuteStep(a, done, xp, qp, coins).ok);
+        const eligible = activities.filter(a => !done.has(a.id) && canExecuteStep(a, done, xp, qp, coins, farmRate).ok);
         if (eligible.length === 0) {
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
@@ -723,7 +742,8 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
         out.push(chosen.id);
         prevId = chosen.id;
         qp += chosen.qp ?? 0;
-        coins += -(chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        coins = Math.max(coins, chosen.coins?.cost ?? 0) - (chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
     return out;

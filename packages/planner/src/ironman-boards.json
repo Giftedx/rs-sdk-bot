@@ -766,7 +766,7 @@
       "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 5/t Fletching & 2t Prayer" },
       "evidence": "MEASURED",
       "source": "PR #1757 cold bench",
-      "coins": { "perTick": 11.95, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there)" }
+      "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" }
     },
     {
       "id": "fletch-arrows",
@@ -784,7 +784,8 @@
       },
       "evidence": "MEASURED",
       "source": "Master Guide L616",
-      "setupTicks": { "floor": 90, "realistic": 160, "evidence": "ESTIMATE", "source": "Master Guide L616 fletching sweep (Trees -> Hickton -> Ranging Guild -> Port Sarim Gerrant): 4 region legs at 18/32t plus 4 shop buys; not measured" }
+      "setupTicks": { "floor": 90, "realistic": 160, "evidence": "ESTIMATE", "source": "Master Guide L616 fletching sweep (Trees -> Hickton -> Ranging Guild -> Port Sarim Gerrant): 4 region legs at 18/32t plus 4 shop buys; not measured" },
+      "coins": { "cost": 45600, "source": "the 4,687.5 XP/t floor is 75 arrows a tick at 62.5 XP, the iron arrow (arrows.dbrow experience 25 x 25), plus 25 XP for each headless arrow: Fletching 99 is about 11,400 arrows, 2-coin feathers and 2-coin iron arrowheads (.obj costs) = 45,600 coins; shafts are cut from the account's own logs. An estimate, not measured" }
     },
     {
       "id": "ranged-dragons",
