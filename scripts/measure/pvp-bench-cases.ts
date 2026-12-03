@@ -494,6 +494,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // Three boost potions against three more sharks, head to head, on the bow and bind base and on the live kit.
     sparMatrix('extra:spar-kits-boost-x8', [['tribrid', 'tribrid'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'],
       ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks']]),
+    // The live kit against the melee build in 7 pairs (pair 0 a filler), for a climb of the fight options against the
+    // gang's melee ganker: pk-spar-climb.ts --case extra:spar-vs-melee-x8 --against ganker.
+    sparMatrix('extra:spar-vs-melee-x8', [['tribrid', 'tribrid'], ...Array.from({ length: 7 }, () => ['tribrid-dragon-sara-sharks', 'melee'] as const)]),
     sparMatrix('extra:spar-kits-melee-x8', [['melee', 'melee'], ['tribrid', 'melee'], ['tribrid-pots', 'melee'], ['tribrid-food', 'melee'], ['ranger', 'melee'],
       ['mage', 'melee'], ['tribrid-bowbind', 'melee'], ['tribrid-dragon', 'melee']]),
     ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),

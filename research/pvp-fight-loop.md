@@ -2884,3 +2884,33 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
     `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
     prayer points, which a 500-tick spar with four prayer potions does not value.
+88. **Against the melee ganker the champion kills 6 of 7, and no fight option beats it; a freeze on every chance
+    stalls the fight.** Claim: in `extra:spar-vs-melee-x8` (side A `tribrid-dragon-sara-sharks` on `champion`, side B
+    `melee` on `ganker`, pairs 1 to 7) one batch on seed 41 reads 6 kills and 1 draw for the champion; with
+    `{"freeze":true,"freezeArmour":"keep"}` it reads 2 kills and 5 draws. That side casts 25 freezes a fight, a new one
+    each time the last runs out, and still swings the dagger about 100 times, so it stands in the ganker's reach while
+    the target is frozen and spends an attack turn on each cast. The climb (`--against ganker`, each sample the
+    candidate's net less the champion's on the same seed and pair):
+
+    | Patch | n | Mean | t |
+    |---|---|---|---|
+    | `eatAt` 35 / 42 / 58 / 66 | 14 / 21 / 21 / 21 | -12.75 / -2.25 / -0.54 / -1.41 | -2.15 / -0.59 / -0.14 / -0.30 |
+    | style orders with magic (5) | 14 to 21 | -31.01 to -1.88 | -5.17 to -0.48 |
+    | `rotation` ranged only | 14 | -18.72 | -4.80 |
+    | `specBelow` 0.3 / 0.5 / 0.8 / 1 | 21 each | -1.50 / +1.00 / +2.93 / +0.47 | -0.41 to 0.84 |
+    | `freeze` flee / true | 21 / 14 | +3.23 / -31.80 | 0.91 / -6.88 |
+    | `freeze: true`, `freezeArmour: "keep"` | 14 | -15.66 | -3.28 |
+    | the same with `kiteFrozen` 3 | 14 | -13.51 | -3.39 |
+    | the same with `kiteFrozen` 4 and the bow only | 14 | -20.56 | -2.83 |
+    | `freeze: true` with `kiteFrozen` 3 / 6 | 14 / 14 | -23.25 / -26.05 | -4.62 / -3.20 |
+    | `freeze: "low"` with `kiteFrozen` 3 | 28 | +0.56 | 0.18 |
+    | `freeze: true` with the diagonal step / the step-under | 14 / 14 | -80.41 / -48.44 | -16.58 / -6.87 |
+    | `freeze: "low"` with the diagonal step / the step-under | 21 / 21 | +0.74 / -10.38 | 0.35 / -2.14 |
+    | `standOff` 2 / 5 | 14 / 21 | -10.85 / +1.47 | -1.70 / 0.35 |
+    | `cutOff` 3 with `chase` / `chaseBelow` 0.4 | 21 / 21 | +1.54 / -0.91 | 0.73 / -0.44 |
+    | `adapt` / with `freezeArmour: "keep"` | 14 / 21 | -5.87 / -0.05 | -1.45 / -0.02 |
+
+    A freeze with the armour kept on loses half as much as one with the champion's strip (-15.66 against -31.80).
+    Conditions: `SPAR_CAP=900`, seeds from 1. Evidence: `.practice/pk-spar/climb.jsonl`,
+    `.practice/pk-spar/meleetrace/run.ts`. Gap: whether the kite keeps the frozen ganker out of its reach is not traced
+    (the bow-only kite still loses to the champion's dagger turns).

@@ -53,6 +53,9 @@ export const KNOBS: readonly Knob[] = [
     { name: 'fakieSwitch', candidates: [{ fakieSwitch: true }] },
     { name: 'stepUnderFrozen', candidates: [{ freeze: true, stepUnderFrozen: true }, { freeze: 'low', stepUnderFrozen: true }] },
     { name: 'comboFood', candidates: [{ comboFood: true }] },
+    // Against a melee build: a freeze with the armour kept on (the champion strips it for a freeze), with and without a
+    // kite of 3 tiles, and `adapt`, which turns the freeze and the kite on once 6 hits read as melee only.
+    { name: 'meleeFreeze', candidates: [{ freeze: true, freezeArmour: 'keep', kiteFrozen: 3 }, { freeze: true, freezeArmour: 'keep' }, { adapt: true }, { adapt: true, freezeArmour: 'keep' }] },
 ];
 
 // Mean, standard deviation and t statistic of the paired samples: positive means that the candidate is better.
