@@ -175,6 +175,7 @@ test('randomevents submodules only import allowed layers (core, vendor, or node:
 test('randomevents facade preserves all public runtime exports and content resolution', async () => {
     const mod = await import('../src/randomevents');
     expect(Object.keys(mod).sort()).toEqual([
+        'canAttack',
         'loadDanger',
         'mazeDoorId',
         'mazeWalls',

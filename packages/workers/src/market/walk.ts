@@ -185,7 +185,12 @@ export async function walkWithFerryFallback(
     if (need && coins() < need && stageFare) {
         const staged = await stageFare(need);
         ticks += staged.ticks;
-        if (!staged.ok) return { ...staged, ticks };
+        // No fare for the ferry: search the land route with the full budget, as in logistics/walk.ts.
+        if (!staged.ok) {
+            const land = await walk(to);
+            ticks += land.ticks;
+            return land.ok ? { ...land, ticks } : { ...staged, ticks };
+        }
     }
     const direct = await walk(to, need && first?.from && second?.from ? FERRY_LEG_PLAN_MS : undefined);
     if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route to ') || !need || !first?.from || !second?.from) {

@@ -3,7 +3,7 @@ import { npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
-    FLEE_RANGE, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
+    FLEE_RANGE, canAttack, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
 } from './model';
 
@@ -255,7 +255,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         if (!p || fleeing) return;
         const max = p.maxHp ?? 0, hp = p.hp ?? 0;
         if (max <= 0 || hp <= 0) return;
-        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x));
+        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x) && canAttack(x));
         if (attackers.length === 0) return;
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const strongest = Math.max(...attackers.map((x: any) => (typeof x.combatLevel === 'number' ? x.combatLevel : -1)));
