@@ -710,10 +710,10 @@ function main() {
     const pracCleanupFlyTicks = Math.ceil(pracRemainingFishXp / flyRate74);
 
     // Compare Trawler Boat Loadouts (1,076t total foreground: 24t lobby + 1,047t boat + 5t net, ~1,015t usable deck time):
-    // Remember 3t Draynor WC + Bone Givers ALREADY does BOTH Woodcutting 1->99 AND Prayer 1->99 in 3,223t floor / 3,329t realistic!
+    // Remember 3t Draynor WC + Bone Givers ALREADY does BOTH Woodcutting 1->99 AND Prayer 1->99 in 3,096t floor / 3,186t realistic (tick-driven giver trade)!
     // What does 2t East Wildy 4-Oak WC take? Let's compute exact 2t East Wildy 4-Oak 1->99:
     const wc2t_real = Math.ceil(1860 / 100) + Math.ceil((xpForLevel(65) - 1860) / 210) + Math.ceil((xpForLevel(90) - xpForLevel(65)) / r5.wc_2t_4oak_multi_65.xpPerTick) + Math.ceil((xpForLevel(99) - xpForLevel(90)) / r5.wc_2t_4oak_multi_90.xpPerTick);
-    // And standalone Prayer 1->99 = 555 bones: either 1,260t bank OR 1,110t (2t/bone on boat/anywhere via 4instant)! Notice 3,200 + 1,110 >> 3,329!
+    // And standalone Prayer 1->99 = 555 bones: either 1,260t bank OR 1,110t (2t/bone on boat/anywhere via 4instant)! Notice 3,200 + 1,110 >> 3,186!
     // Wait: What if Boat does ALL of FM (642/667t) + Fletch (49t) + Craft (145t via carrier trade/5pt on deck) + Herb (155t via carrier trade/5pt on deck) + Cook (login-wine)?
     // Sum = 667 + 49 + 145 + 155 = 1,016t (exact fit on deck)! OR if Fletch=0t during walk (`walk0t`), then 667 + 145 + 155 + 27*2 Superheats = 1,015t!
     // Check Craft/Herb exact deck time via carrier trade + 5/t mixing:
@@ -802,7 +802,7 @@ function main() {
             { id: 'trade-start', label: 'Trade 1: Glory, Dueling, talismans, noted supplies, combat & Trawler kits', fg: p(5, 12), at: 'anywhere', evidence: 'MEASURED', source: 'haggis-boards.json:trade-start' },
             { id: 'fletch', label: 'Fletching 1->99 (5/t arrows during 159t glory-karamja->nature-ruins run = 0 fg)', fg: walk0t.fletchZeroCost ? 0 : 49, at: 'anywhere', evidence: 'MEASURED', source: 'round2-final:walk_0t_open_road', xp: { fletching: 'to99' } },
             ...rcSteps,
-            { id: 'woodcut-prayer', label: 'Woodcutting 1->99 + Prayer 1->99 (Draynor 3t knife Oaks->Willows + bone givers)', fg: p(3223, 3329), at: 'draynor-willows', evidence: 'MEASURED', source: 'haggis-boards.json:woodcut (woodcut-givers)', xp: { woodcutting: 'to99', prayer: 'to99' } },
+            { id: 'woodcut-prayer', label: 'Woodcutting 1->99 + Prayer 1->99 (Draynor 3t knife Oaks->Willows + bone givers)', fg: p(3096, 3186), at: 'draynor-willows', evidence: 'MEASURED', source: 'haggis-boards.json:woodcut (woodcut-givers, tickTransfer)', xp: { woodcutting: 'to99', prayer: 'to99' } },
             { id: 'druid', label: 'Druidic Ritual (Herblore 1->3, q-burst)', fg: 177, at: 'kaqemeex', evidence: 'MEASURED', source: 'haggis-boards.json:druid (q-burst 177t)', xp: { herblore: 6250 } },
             { id: 'doric', label: "Doric's Quest (Mining 1->49)", fg: 18, at: 'doric', evidence: 'MEASURED', source: 'haggis-boards.json:doric', xp: { mining: 32500 } },
             { id: 'smith-anvil', label: 'Smithing 1->99 (Varrock west anvil, courier burst trade)', fg: p(991, 992), at: 'varrock-west-anvil', evidence: 'MEASURED', source: 'haggis-boards.json:smith-anvil + round6 smith_anvil_ticktransfer', xp: { smithing: 'to99' } },
@@ -906,7 +906,7 @@ function main() {
         { skill: 'Hitpoints', floorTicks: 0, source: '0fg passive side-XP (1.33x/4 damage during Atk/Str/Def/Rng >= 1,288,000 HP XP > 998,458)' },
         { skill: 'Ranged', floorTicks: 1096, source: 'pvp_ranged.rs2 + World.ts:1008 1t relog BiS MLB (879 -> 1,046 XP/t)' },
         { skill: 'Magic', floorTicks: 540, source: '1t Stun (1,968.75 XP/t = 31,500 XP/t raw) or Charge 5/t (NetworkPlayer.ts:70 limit=5 -> 37t) gated by Mage Arena' },
-        { skill: 'Prayer', floorTicks: 0, source: '100% absorbed in Draynor 3t WC+bone-givers (woodcut-givers: 3,223/3,329t covering WC+Prayer; bury_bone.rs2 p_delay(0))' },
+        { skill: 'Prayer', floorTicks: 0, source: '100% absorbed in Draynor 3t WC+bone-givers (woodcut-givers: 3,096/3,186t covering WC+Prayer; bury_bone.rs2 p_delay(0))' },
         { skill: 'Firemaking', floorTicks: 0, source: '100% absorbed inside 1,047t Trawler Boat (fmAllowedLv1=true; 642t/667t @ firemaking.rs2:62 4t/log cap)' },
         { skill: 'Crafting', floorTicks: 0, source: '100% absorbed inside 1,047t Trawler Boat (gems/battlestaves @ 5/t USER_EVENT cap, NetworkPlayer.ts:70)' },
         { skill: 'Herblore', floorTicks: 71, source: 'Druid (177t) + 175t/153t absorbed inside Trawler Boat + 71/93t post-boat tail (5/t cap)' },
@@ -915,7 +915,7 @@ function main() {
         { skill: 'Smithing', floorTicks: 991, source: 'smithing.rs2:272,286 p_delay(1)+p_delay(2) = 25t/5 plates + 7-8t burst trade (~32-33t/25 bars)' },
         { skill: 'Runecraft', floorTicks: 1292, source: 'runecraft.rs2:99 p_delay(3) + World.ts:888 (4t lock) + 4t tickTransfer = 8.00t/pack exact floor (proved in R2+R6)' },
         { skill: 'Mining', floorTicks: 3500, source: 'mining.rs2:77,202 %action_delay + Zoo 3t 276.0 XP/t ceiling (20t iron respawn; Wildy 8-iron refuted at 140-173 XP/t)' },
-        { skill: 'Woodcutting', floorTicks: 3223, source: 'woodcut.rs2:59,175 %action_delay+3; Draynor 3t+bones covers WC+Prayer (Multiway Willows unreachable)' },
+        { skill: 'Woodcutting', floorTicks: 3096, source: 'woodcut.rs2 %action_delay+3 knife reset (3.00t/roll measured); Draynor 3t+bones+4t tickTransfer giver trades covers WC+Prayer (Multiway Willows unreachable)' },
         { skill: 'Thieving', floorTicks: 894, source: 'stealing.rs2:70 p_delay(0) + World.ts:1008 relog = 2t/steal (Spice Stall 1,012.5 XP/t proved)' },
         { skill: 'Agility', floorTicks: brimMaxSim.totalTicks, source: 'agilityarena_clerk.rs2:85 98t global switch + 2t abort (round6 [2,2,2]) + m43_149.jm2 shortest-path MDP' },
         { skill: 'Fishing', floorTicks: 1563, source: 'trawler_control.rs2:13 exact 200x5t boat (1,076t) + Sea Slug (344t) + 74->78 3t fly (~143t)' },
@@ -983,7 +983,7 @@ function main() {
             mageArenaComparison: { skipMATotal: cmpNat_real.totalTicks, mageArenaTotal: cmpMA_real.totalTicks, netDelta: cmpNat_real.totalTicks - cmpMA_real.totalTicks },
             brimhavenModels: { max2tAbort: brimMaxSim, practical3tAbort: brimPractical_opt },
             trawlerEvCheck: { evLv74: Number(evLv74.toFixed(2)), evLv81: Number(evLv81.toFixed(2)), boatFishXpPrac: pracBoatFishXp, pracCleanupFlyTicks },
-            wcComparison: { draynor3tPlusBones: 3329, wildy4Oak2tStandalone: wc2t_real, note: '3t Draynor absorbs 1,260t of Dragon Bone burial inside 3,223/3,329t' },
+            wcComparison: { draynor3tPlusBones: 3186, wildy4Oak2tStandalone: wc2t_real, note: '3t Draynor absorbs 1,260t of Dragon Bone burial inside 3,096/3,186t' },
             combatPooledStr99Rate_real: Number(pooledStr99Rate_real.toFixed(2)),
         },
         sensitivity,

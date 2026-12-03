@@ -462,7 +462,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(big.state).toBe('staging');
     });
 
-    test('uses active Haggis route (25,849 ticks, no boards-sum inflation) and computes specialist margins from repo hiscores', () => {
+    test('uses active Haggis route (25,706 ticks, no boards-sum inflation) and computes specialist margins from repo hiscores', () => {
         // The repo snapshot tracks the live boards, so derive every rival and verdict from it rather than pinning records.
         const snapshot = JSON.parse(readFileSync(join(REPO_ROOT, 'research', 'hiscores-live.json'), 'utf8')) as {
             takenAt: string; boards: { board: string; rows: { ticks: number; level?: number }[] }[];
@@ -471,7 +471,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const leaderOf = (board: string) => snapshot.boards.find((b) => b.board === board)?.rows[0];
         const manifests = loadCampaignManifests({ root: REPO_ROOT, now: snapshotNow });
         const haggis = manifests.find((c) => c.account === 'haggis')!;
-        expect(haggis.hiscoreMargin?.ourTicks).toBe(25849);
+        expect(haggis.hiscoreMargin?.ourTicks).toBe(25706);
         expect(haggis.hiscoreMargin?.meetsMargin).toBe(true);
         // Cannonballs from unchosen branches must not pollute Haggis's active route supplies,
         // and iron ore / blood runes match supply-bill.ts exact active-route quantities (2 and 2140).
