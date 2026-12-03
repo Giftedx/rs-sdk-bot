@@ -513,6 +513,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     sparMatrix('extra:spar-kit-tribrid-spread-x8', Array.from({ length: 8 }, () => ['tribrid', 'tribrid'] as const), [], { x: 3094, z: 3555 }, 20),
     sparMatrix('extra:spar-league-x8', LEAGUE.map(o => ['tribrid-pots', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
     sparMatrix('extra:spar-duel-hybrid-tank-range-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tank-range', 'hybrid'] : ['hybrid', 'tank-range']) as [string, string]), [], { x: 3125, z: 3790 }),
+    // The bow-and-bind tribrid (no staff, no wave runes, 21 sharks) against the hybrid, which beats the potion kit 7 of 12.
+    sparMatrix('extra:spar-duel-bowbind-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-bowbind'] : ['tribrid-bowbind', 'hybrid']) as [string, string])),
     sparMatrix('extra:spar-duel-snare-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-snare'] : ['tribrid-snare', 'hybrid']) as [string, string])),
     sparMatrix('extra:spar-mirror-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'tribrid-snare'] as const)),
     sparMatrix('extra:spar-league-snare-x8', LEAGUE.map(o => ['tribrid-snare', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),

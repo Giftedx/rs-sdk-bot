@@ -2260,7 +2260,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     against the hybrid, 12 to 0 against the ranger. With all three styles the champion had 2 kills and 10 deaths
     there, and none in 16 spars against the hybrid over four profiles. A spell takes 5 ticks; the bow takes 3 and
     the dagger 4. The champion profile and the hunter use the two-style rotation; the hunter keeps magic for the
-    freeze. Gap: the hybrid still wins 7 of 12; no kit yet that trades the wave runes and the staff for food.
+    freeze. The bow-and-bind tribrid (`tribrid-bowbind`: no staff, no wave runes, 21 sharks) ties the hybrid on the current loop: pairs 1 to 11 of `extra:spar-duel-bowbind-hybrid-x12`, both sides `champion`, seeds 1 to 4, 12 wins, 12 losses and 20 draws at the 900-tick cap, with a net of +8.3, +10.2, -11.4 and -13.0 for each 100 ticks (evidence: `.practice/pk-spar/bowbind-hybrid.log`, `duelside.py`; 50 to 58 s a run). Gap: the potion kit's 5 of 12 is from an older loop and is not rerun beside it; seeds 1 and 2 go to the kit and seeds 3 and 4 to the hybrid.
 24. **Changes that did not win.** The special attack from 50% health: 4 kills and 12 deaths in 16 spars against the
     champion. Three restore potions and 17 sharks: 11 kills and 11 deaths in 22 decided spars against the tribrid
     kit. Against the three rival builds, 12 spars each: body armour kept on for a shot or a cast 4 to 6, freeze and
