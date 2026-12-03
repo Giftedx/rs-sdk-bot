@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796277197403-1",
  "account": "bonetopick",
  "partner": "quickhandjob",
@@ -12,8 +12,8 @@
  "claim": "45d8c42f-a70c-451d-83cf-f9b48f87cffe",
  "count": 0,
  "ok": false,
- "at": 1796277632151,
- "detail": "trade claimed",
+ "at": 1796277656393,
+ "detail": "Error: route to 2618, 3333: precondition no route (search over 15000 ms) to 2618,3333,0",
  "lines": [
   {
    "item": "Tin ore",
@@ -30,5 +30,11 @@
    "requested": 15,
    "count": 0
   }
- ]
+ ],
+ "logout": {
+  "attemptId": "1796277632167-0000010308-0000000001",
+  "at": 1796277656361,
+  "sha256": "82630dc7016f92efce2a85ef9b6e656443a1f8eb7fcb581b3baea9634aac096a"
+ },
+ "screen": false
 }
