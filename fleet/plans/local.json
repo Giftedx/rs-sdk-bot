@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796305559604,
+ "at": 1796306227641,
  "jobs": [
   {
    "account": "Balls",
@@ -34,16 +34,45 @@
    "account": "Pocketpython",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
+    "scripts/aio-skiller.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 -- fishing fishcook",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=36 -- fishing cage cage"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
+   "goal": "goal:supply_chain:377",
+   "role": "army"
+  },
+  {
+   "account": "nabtheknob",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1079",
+   "role": "army"
+  },
+  {
+   "account": "swordinhand",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1079",
    "role": "army"
   }
  ],
@@ -81,7 +110,6 @@
   "quickhandjob",
   "sausagefest",
   "sporrandip",
-  "swordinhand",
   "thefullmonty",
   "woodpecker",
   "yewfirst"
