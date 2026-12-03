@@ -5,7 +5,7 @@
 // 100 the prince out, 110 Hassan (queued completion). Varp %prince_keystatus: 1 key made (Osman), 2 claimed (Leela).
 // Server truth: areas/area_alkharid/scripts/hassan.rs2, osman.rs2, border_gate.rs2; areas/area_draynor/scripts/
 // ned.rs2, aggie.rs2, lady_keli.rs2, leela.rs2, joe_guard.rs2, prince_ali.rs2; quests/quest_prince/scripts/quest_prince.rs2.
-import { openQuest } from './quest-lib';
+import { openQuest, type PlanToken } from './quest-lib';
 
 const HASSAN = { x: 3302, z: 3163 };
 const OSMAN = { x: 3286, z: 3180 };
@@ -26,22 +26,23 @@ try {
     const z = (): number => q.pos()?.worldZ ?? 0;
     const lumbridge = (label: string) => q.teleport(label, 'magic:lumbridge_teleport', 3221, 3218);
     // The toll gate from the Lumbridge side: the guard's talk; "Yes, ok." pays 10 coins, free once the prince is out.
-    const tollGate = async (): Promise<void> => {
+    const tollGate = async (free = false): Promise<void> => {
         if (x() >= GATE.x) return;
+        const plan: readonly PlanToken[] = free ? ['R', 'R'] : ['R', 'R', 2473, 'R'];
         await q.walk('to toll gate', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
         for (let i = 0; i < 4 && x() < GATE.x; i++) {
             await q.guard('toll gate');
             const g = q.findLoc(l => /gate/i.test(l.name) && l.x === GATE.x && Math.abs(l.z - GATE.z) <= 1);
             if (!g) { console.log('WARN no toll gate loc'); await q.waitTicks(1); continue; }
             await q.opLoc(g, q.opIndex(g, /open|pay/i));
-            await q.converse([/^yes, ok/i], () => x() >= GATE.x && !q.dialogOpen(), 30);
+            await q.waitUntil(() => q.dialogOpen() || x() >= GATE.x, 10);
+            if (x() >= GATE.x) break;
+            await q.converse([/^yes, ok/i], () => x() >= GATE.x && !q.dialogOpen(), 30, true, i === 0 ? plan : undefined);
         }
         if (x() < GATE.x) await q.fail('toll gate');
     };
     // Jail guards (vislevel 26) are huntmode=aggressive_melee (area_draynor configs); a guard's hit closes the talk.
-    // One trial lost 4 Keli talks so (hpMin 94). The bot kills a guard that is in combat within 3 tiles first.
-    // A guard's hit closes the Keli talk, and a low-Attack bow account (UnderMyKilt: Attack 6, Ranged 97) cannot cut a
-    // level-26 guard down by hand, so the sweep brings its bow and QUEST_ARROWS and the fight wields them first.
+    // The bot kills any guard in combat within 3 tiles first; low-Attack bow accounts wield their bow and QUEST_ARROWS.
     const clearGuards = async (): Promise<void> => {
         for (let t = 0; t < 40; t++) {
             const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3);
@@ -50,9 +51,8 @@ try {
             await q.waitTicks(1);
         }
     };
-    // A talk that waits for the dialog to open (up to 12 ticks) before it counts shut ticks. quest-lib's talk() gives
-    // up on a stationary bot after 3 ticks and clicks again; with Keli walking in the jail one trial lost 3 talks so.
-    const talkWait = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80): Promise<void> => {
+    // A talk that waits for the dialog to open (up to 15 ticks) beside the NPC before counting shut ticks.
+    const talkWait = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, useItem?: number, plan?: readonly PlanToken[]): Promise<void> => {
         for (let i = 0; i < 4 && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
@@ -60,16 +60,18 @@ try {
             let n = q.npc(re);
             if (!n) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) continue;
-            const tr: any = await q.talkTo(n);
+            const usingItem = i === 0 && useItem !== undefined && q.has(useItem);
+            const tr: any = usingItem ? await q.useOnNpc(useItem!, n) : await q.talkTo(n);
             if (tr && tr.success === false) console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
-            // Wait for the NPC's own dialog: open, and the bot beside the NPC. A dialog seen open while the bot was
-            // still 2+ tiles away was clicked through and the approach never ended (3 of 3 untraced trials).
+            // Wait for the NPC's own dialog: open, and the bot beside the NPC.
             const close = () => { const m: any = q.npc(re); return !!m && q.cheb(m.x, m.z) <= 1; };
-            await q.waitUntil(() => q.dialogOpen() && close(), 15);
+            await q.waitUntil(() => (q.dialogOpen() && close()) || ok(), 15);
+            if (ok()) return;
             if (q.dialogOpen() && !close()) { const d: any = q.s.sdk.getDialog(); console.log(`WARN ${label} far dialog: ${(d?.text ?? '').slice(0, 60)} opts=${(d?.options ?? []).map((o: any) => o.text).join('|').slice(0, 80)}`); }
             if (!q.dialogOpen()) { const m: any = q.npc(re); console.log(`WARN ${label} no dialog: npc ${m?.x},${m?.z} me ${x()},${z()} t=${q.T()} op=${JSON.stringify(q.st()?.opFeedback ?? {})}`); continue; }
+            const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             let shut = 0;
-            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 3; }, maxTicks);
+            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 3; }, maxTicks, true, planned);
             if (!ok()) console.log(`WARN ${label} talk ended t=${q.T()} last pages: ${q.st()?.recentDialogs?.slice(-2).map((d: any) => (d.text ?? []).join(' ').slice(0, 60)).join(' | ')}`);
         }
         if (!ok()) await q.fail(`talk ${label}`);
@@ -106,7 +108,7 @@ try {
 
     // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
     await lumbridge('lumbridge teleport 2');
-    await tollGate();
+    await tollGate(false);
     await q.walk('to osman 2', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
     await q.talk('osman 2', /^osman$/i, [/try to find the other items/i], () => !q.has(ITEM.print), OSMAN, 60);
     q.milestone('keymade');
@@ -116,11 +118,12 @@ try {
     await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
     await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
     q.milestone(30);
-    // 8. Joe takes the 3 beers (40, joe_guard.rs2:128-155); the rope on Keli (50, quest_prince.rs2:14-32); the key on
-    // the cell door from the north (:34-44); the prince takes the disguise and the key (100, prince_ali.rs2:312-335).
+    // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,
+    // quest_prince.rs2:14-32); the key on the cell door from the north (:34-44); the prince takes the disguise and key.
     await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
     await jailDoor();
-    await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) === 0 && q.sawText(/no longer a problem/i), JOE, 60);
+    const beers0 = q.cnt(ITEM.beer);
+    await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
     q.milestone(40);
     for (let i = 0; i < 6 && q.has(ITEM.rope); i++) {
         await clearGuards();
@@ -131,30 +134,32 @@ try {
         await q.useOnNpc(ITEM.rope, k);
         // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
         await q.waitUntil(() => q.dialogOpen() || !q.has(ITEM.rope), 12);
-        await q.converse([], () => !q.has(ITEM.rope), 6);
+        await q.converse([], () => !q.has(ITEM.rope), 6, true, ['R']);
         if (q.has(ITEM.rope)) console.log(`WARN rope ${i}: keli ${k.x},${k.z} d=${k.distance} me ${x()},${z()} rejected+${(q.st()?.opFeedback?.opRejectedCount ?? 0) - r0} msgs=${(q.st()?.gameMessages ?? []).slice(-2).map((m: any) => m.text).join(' / ')}`);
     }
     if (q.has(ITEM.rope)) await q.fail('rope keli');
-    await q.converse([], () => !q.dialogOpen(), 10);
+    if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(50);
     // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
     await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
     await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);
     q.milestone(100);
 
-    // Out of the cell first: the world router has no route from within it (its door is locked from the corridor side),
-    // while Open works from inside (quest_prince.rs2:46-51); a Magic 1 account walks to Lumbridge, so it starts outside.
-    await q.openDoor('cell door out', ALIDOOR.x, ALIDOOR.z);
-    await q.walk('out of cell', [{ x: 3128, z: 3245, tol: 1 }]);
-    await jailDoor();
-    await q.walk('out of jail', [{ x: 3128, z: 3248, tol: 1 }]);
+    // Teleport directly from inside the cell when Lumbridge Teleport is castable (spells/teleport.rs2:54-120); accounts
+    // that walk to Lumbridge exit the cell and jail first because the world router cannot path out through the cell door.
+    if (!q.canCast('magic:lumbridge_teleport')) {
+        await q.openDoor('cell door out', ALIDOOR.x, ALIDOOR.z);
+        await q.walk('out of cell', [{ x: 3128, z: 3245, tol: 1 }]);
+        await jailDoor();
+        await q.walk('out of jail', [{ x: 3128, z: 3248, tol: 1 }]);
+    }
 
-    // 9. Al Kharid: Hassan queues the completion (hassan.rs2:24-26). The toll gate is free now.
+    // 9. Al Kharid: Hassan queues the completion (hassan.rs2:24-26). The toll gate is free after saving the prince.
     await lumbridge('lumbridge teleport 4');
-    await tollGate();
+    await tollGate(true);
     await q.walk('to hassan', [{ x: HASSAN.x - 1, z: HASSAN.z, tol: 1 }]);
     await q.talk('hassan 2', /^hassan$/i, [], () => questDone, HASSAN, 40, true);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(110);
     off();
     await q.end(questDone, 'qp=3');

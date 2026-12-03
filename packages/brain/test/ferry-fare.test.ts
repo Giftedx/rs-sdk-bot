@@ -23,10 +23,31 @@ test('ferryFallbackFare is the fare that both ferry fallbacks stage before they 
     for (const [name, from, to, fare] of cases) {
         expect([name, ferryFallbackFare(from, to)]).toEqual([name, fare]);
         for (const walk of [logisticsWalk, marketWalk]) {
-            let staged = 0;
-            await walk(from, to, ok, ok, () => 0, async need => { staged = need; return { ok: true, ticks: 1 }; });
+            let staged = 0, first = true;
+            // A Kandarin start searches east first; the ferry fare is staged only after that search finds no route.
+            const leg = async (t: Tile): Promise<Outcome> => {
+                if (first && name.startsWith('Kandarin to Varrock') && t.x === to.x && t.z === to.z) {
+                    first = false;
+                    return { ok: false, reason: 'precondition', detail: `no route to ${t.x},${t.z},${t.level}`, ticks: 0 };
+                }
+                return { ok: true, ticks: 1 };
+            };
+            await walk(from, to, leg, ok, () => 0, async need => { staged = need; return { ok: true, ticks: 1 }; });
             expect([name, staged]).toEqual([name, fare]);
         }
+    }
+});
+
+test('a Kandarin start that finds its own route east walks no Ardougne detour and stages no fare', async () => {
+    const from: Tile = { x: 2809, z: 3441, level: 0 };
+    for (const walk of [logisticsWalk, marketWalk]) {
+        const calls: string[] = [];
+        let staged = 0;
+        const leg = async (t: Tile): Promise<Outcome> => { calls.push(`${t.x},${t.z}`); return { ok: true, ticks: 1 }; };
+        const r = await walk(from, VARROCK_WEST, leg, async () => ({ ok: true, ticks: 1 }), () => 0, async need => { staged = need; return { ok: true, ticks: 1 }; });
+        expect(r.ok).toBe(true);
+        expect(calls).toEqual(['3185,3436']);
+        expect(staged).toBe(0);
     }
 });
 

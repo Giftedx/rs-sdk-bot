@@ -293,8 +293,9 @@ describe('tick-combat efficiency', () => {
     });
 
     describe('Karambwan combo-eating and cooldown sustain', () => {
-        test('combo-eats shark + karambwan + re-attack in a single tick on heavy damage', async () => {
-            const { s, directActions } = makeDirectHarness({
+        test('combo-eats shark + karambwan on tick T and fires re-attack on exact unlock tick T+4 (p_delay(2))', async () => {
+            const { s, directActions, advanceTick } = makeDirectHarness({
+                tick: 100,
                 hp: 30,
                 maxHp: 70,
                 inventory: [
@@ -321,13 +322,19 @@ describe('tick-combat efficiency', () => {
             expect(res.combo).toBe(true);
             expect(res.items).toEqual([385, COOKED_KARAMBWAN_ID]);
             expect(res.totalHeal).toBe(38);
-            expect(directActions.length).toBe(3);
+            // Karambwan runs p_delay(2): only the 2 food packets fire on tick 100; interactNpc fires on unlock tick 104.
+            expect(directActions.length).toBe(2);
             expect(new Set(directActions.map(a => a.tick)).size).toBe(1);
-            expect(directActions[2].type).toBe('interactNpc');
+            advanceTick(3);
+            expect(directActions.length).toBe(2);
+            advanceTick(1); // tick 104 = T + 4
+            expect(directActions.length).toBe(3);
+            expect(directActions[2]).toMatchObject({ type: 'interactNpc', tick: 104 });
         });
 
-        test('eats karambwan solo on moderate damage for 0 attack delay', async () => {
-            const { s, directActions } = makeDirectHarness({
+        test('eats karambwan solo on moderate damage and schedules re-attack on unlock tick T+4', async () => {
+            const { s, directActions, advanceTick } = makeDirectHarness({
+                tick: 110,
                 hp: 52,
                 maxHp: 70,
                 inventory: [
@@ -353,7 +360,10 @@ describe('tick-combat efficiency', () => {
             expect(res.ate).toBe(true);
             expect(res.combo).toBe(false);
             expect(res.items).toEqual([COOKED_KARAMBWAN_ID]);
+            expect(directActions.map(a => a.type)).toEqual(['useInventoryItem']);
+            advanceTick(4);
             expect(directActions.map(a => a.type)).toEqual(['useInventoryItem', 'interactNpc']);
+            expect(directActions[1].tick).toBe(114);
         });
 
         test('defers normal food by 1 tick when a swing is imminent and HP is above urgentAt, then eats on cooldown', async () => {
@@ -415,7 +425,7 @@ describe('tick-combat efficiency', () => {
             const budget = new TickInputBudget(() => s.tick());
             const flicker = createPvmPrayerFlicker(s, { protectIndex: 14, style: 'melee', mode: '1t', allowWhenGuardDisabled: true });
 
-            // Fire sustainCombatTick concurrently without awaiting first: budget (3 inputs) must be reserved synchronously!
+            // Combo-eat reserves 2 inputs synchronously (reAttack deferred to T+4 due to karambwan p_delay(2)).
             const pEat = sustainCombatTick(s, {
                 foodIds: [385],
                 eatAt: 40,
@@ -423,10 +433,13 @@ describe('tick-combat efficiency', () => {
                 reAttack: { npcIndex: 12, optionIndex: 1 },
                 budget,
             });
-            expect(budget.remaining()).toBe(2);
-            await flicker.tick(true, undefined, budget); // turns on both prayers = 2 inputs -> remaining = 0
-            expect(budget.remaining()).toBe(0);
-            await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, budget, allowLoot: true, lootFilter: g => g.id === 592 });
+            expect(budget.remaining()).toBe(3);
+            // Prayer buttons (overlay, protect=false) remain active during p_delay: activates 2 prayers -> remaining = 1.
+            await flicker.tick(true, undefined, budget);
+            expect(budget.remaining()).toBe(1);
+            // weaveCooldownTick skips OpObj/OpHeld while karambwan p_delay is active.
+            const w = await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, budget, allowLoot: true, lootFilter: g => g.id === 592 });
+            expect(w.acted).toBe(false);
             await pEat;
             expect(directActions.filter(a => a.tick === 150).length).toBeLessThanOrEqual(USER_EVENT_CAP);
 
@@ -445,8 +458,9 @@ describe('tick-combat efficiency', () => {
             expect(potBudget.remaining()).toBe(2);
         });
 
-        test('eatBetweenCasts in survivability.ts uses comboEat when karambwan is carried', async () => {
+        test('eatBetweenCasts in survivability.ts uses comboEat when karambwan is carried and fires attack on T+4', async () => {
             const { s, directActions, advanceTick } = makeDirectHarness({
+                tick: 160,
                 hp: 30,
                 maxHp: 70,
                 inventory: [
@@ -475,7 +489,9 @@ describe('tick-combat efficiency', () => {
             expect(res).not.toBeNull();
             expect(res!.hpAfter - res!.hpBefore).toBe(38);
             expect(directActions.filter(a => a.type === 'useInventoryItem').length).toBe(2);
-            expect(directActions[directActions.length - 1].type).toBe('interactNpc');
+            // Advance remaining 3 ticks to T+4 (tick 164) for karambwan p_delay(2) unlock re-attack.
+            advanceTick(3);
+            expect(directActions[directActions.length - 1]).toMatchObject({ type: 'interactNpc', tick: 164 });
         });
     });
 
@@ -560,7 +576,7 @@ describe('tick-combat efficiency', () => {
             expect(inferWeaponSpeedTicks(undefined, 'Rune 2h sword', 0)).toBe(7);
         });
 
-        test('weaves boost sip, bone bury, and adjacent pickup only during cooldown and preserves 5/tick cap', async () => {
+        test('weaves boost sip (T+3), bone bury (T+2), and non-overwriting loot (T+1) during cooldown within 5/tick cap', async () => {
             const { s, state, directActions, advanceTick } = makeDirectHarness({
                 tick: 200,
                 inventory: [
@@ -582,10 +598,10 @@ describe('tick-combat efficiency', () => {
                 groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
             });
             const tracker = createCombatSwingTracker(s);
-            tracker.markSwing(200); // 4t scimitar: cooldownRemaining = 4 at tick 200, 1 at tick 203
+            tracker.markSwing(200); // 4t scimitar: cooldownRemaining = 4 at tick 200
             const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
 
-            // Tick 200 (cooldown=4): sips boost potion + re-attacks
+            // Tick 200 (cooldown=4): sips boost potion (p_delay(1) -> no same-tick OpNpc; schedules re-attack at T+3 = 203).
             const r1 = await weaveCooldownTick(s, {
                 target: { index: 12, optionIndex: 1 },
                 tracker,
@@ -595,10 +611,16 @@ describe('tick-combat efficiency', () => {
                 lootFilter: g => g.id === 592,
                 cooldownState,
             });
-            expect(r1).toEqual({ acted: true, kind: 'boost', reattacked: true });
+            expect(r1).toEqual({ acted: true, kind: 'boost', reattacked: false });
+            expect(directActions.filter(a => a.tick === 200).map(a => a.type)).toEqual(['useInventoryItem']);
+            advanceTick(2); // ticks 201..202 still under potion p_delay(1)
+            expect(directActions.filter(a => a.tick === 201 || a.tick === 202)).toEqual([]);
+            advanceTick(1); // tick 203 = T+3 unlock fires re-attack automatically
+            expect(directActions.filter(a => a.tick === 203).map(a => a.type)).toEqual(['interactNpc']);
 
-            // Tick 201 (cooldown=3): buries bones WITHOUT same-tick reAttack (bury_bone.rs2 p_stopaction; p_delay(0))
+            // Tick 204 (fresh swing, cooldown=4): buries bones (p_delay(0) -> schedules re-attack at T+2 = 206).
             advanceTick(1);
+            tracker.markSwing(204);
             const r2 = await weaveCooldownTick(s, {
                 target: { npcIndex: 12, optionIndex: 1 },
                 tracker,
@@ -609,10 +631,15 @@ describe('tick-combat efficiency', () => {
                 cooldownState,
             });
             expect(r2).toEqual({ acted: true, kind: 'bury', reattacked: false });
-            expect(directActions.filter(a => a.tick === 201).map(a => a.type)).toEqual(['useInventoryItem']);
+            expect(directActions.filter(a => a.tick === 204).map(a => a.type)).toEqual(['useInventoryItem']);
+            advanceTick(1); // tick 205 still under bone bury p_delay(0)
+            expect(directActions.filter(a => a.tick === 205)).toEqual([]);
+            advanceTick(1); // tick 206 = T+2 unlock fires re-attack automatically
+            expect(directActions.filter(a => a.tick === 206).map(a => a.type)).toEqual(['interactNpc']);
 
-            // Tick 202 (cooldown=2): loots adjacent tile item + re-attacks
-            advanceTick(1);
+            // Tick 208 (fresh swing, cooldown=4): loots tile item ONLY on tick 208 (no same-tick OpNpc target overwrite), re-attacks on tick 209 (T+1).
+            advanceTick(2);
+            tracker.markSwing(208);
             const budget = new TickInputBudget(() => s.tick());
             const r3 = await weaveCooldownTick(s, {
                 target: { npcIndex: 12, optionIndex: 1 },
@@ -622,11 +649,14 @@ describe('tick-combat efficiency', () => {
                 lootFilter: g => g.id === 592,
                 cooldownState,
             });
-            expect(r3).toEqual({ acted: true, kind: 'loot', reattacked: true });
-            expect(budget.remaining()).toBe(3);
+            expect(r3).toEqual({ acted: true, kind: 'loot', reattacked: false });
+            expect(budget.remaining()).toBe(4);
+            expect(directActions.filter(a => a.tick === 208).map(a => a.type)).toEqual(['pickupItem']);
+            advanceTick(1); // tick 209 = T+1 fires re-attack before next swing at 212
+            expect(directActions.filter(a => a.tick === 209).map(a => a.type)).toEqual(['interactNpc']);
 
-            // Tick 203 (cooldown=1): outside cooldown window -> skips
-            advanceTick(1);
+            // Tick 211 (cooldown=1): outside cooldown window -> skips
+            advanceTick(2);
             state.groundItems.push({ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 });
             const r4 = await weaveCooldownTick(s, {
                 target: { npcIndex: 12, optionIndex: 1 },
@@ -635,7 +665,7 @@ describe('tick-combat efficiency', () => {
                 lootFilter: g => g.id === 592,
             });
             expect(r4).toEqual({ acted: false, reattacked: false });
-            expect(directActions.filter(a => a.tick === 203).length).toBe(0);
+            expect(directActions.filter(a => a.tick === 211).length).toBe(0);
             tracker.dispose();
         });
     });
@@ -768,7 +798,7 @@ describe('tick-combat efficiency', () => {
     });
 
     describe('Wave 2B OPT-020 holdExternalGuard, Defence/swing-sync prayers, NPC targeting & global loot', () => {
-        test('createPvmPrayerFlicker with holdExternalGuard holds openBot guard, includes Defence, and releases cleanly', async () => {
+        test('createPvmPrayerFlicker with holdExternalGuard holds openBot guard, caps flicked prayers at <=2 within 5/t budget, and releases cleanly', async () => {
             const { s, state, directActions, advanceTick } = makeDirectHarness({
                 prayerLevel: 45,
                 prayerPoints: 40,
@@ -790,8 +820,9 @@ describe('tick-combat efficiency', () => {
             const wanted = selectEligiblePvmPrayers(state.prayers as any, { protectIndex: 14, style: 'melee', includeDefence: true, maxPrayers: 4 });
             expect(wanted).toEqual([14, 10, 11, 9]);
 
+            // 4t flick with reAttack fits at most 2 prayers (2*2 + 1 = 5 <= USER_EVENT_CAP): selects [14, 10], never overflows with 3rd/4th prayer.
             await flicker.tick(true, { npcIndex: 5, optionIndex: 2 }, new TickInputBudget(() => s.tick()));
-            expect(directActions.some(a => a.type === 'togglePrayer' && a.prayerIndex === 9)).toBe(true);
+            expect(directActions.filter(a => a.type === 'togglePrayer').map(a => a.prayerIndex)).toEqual([14, 10]);
             advanceTick(1);
             await flicker.stop();
             guard.stop();

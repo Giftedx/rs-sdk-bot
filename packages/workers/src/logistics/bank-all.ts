@@ -49,11 +49,18 @@ export function searchTimedOut(r: { ok: boolean; reason?: string; detail?: strin
     return !r.ok && (r.reason === 'timeout' || /^no route \(search over \d+ ms\)/.test(r.detail ?? ''));
 }
 
+// The Kandarin and eastern boxes of the walker's ferry rule (logistics/walk.ts walkWithFerryFallback).
+const inKandarinBox = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
+const inEastBox = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >= 3150 && t.z <= 3510;
+
 // The next leg: the hub nearest to `here` among hubs at least 40 tiles nearer the target than `here` and nearer to
-// `here` than the target is. Null when no hub cuts the walk.
+// `here` than the target is. Null when no hub cuts the walk. For an eastern target no Kandarin hub counts: a walk
+// east from Kandarin may go back to Ardougne North for the ferry, so a Seers or Catherby leg looped RearEntry
+// between Ardougne North and Seers.
 export function nextHub(here: Tile, target: Tile, hubs: readonly Tile[] = BANK_ALL_HUBS): Tile | null {
-    const left = far(here, target);
-    const cuts = hubs.filter(h => h.level === here.level && far(h, target) <= left - 40 && far(here, h) < left && far(here, h) > BANK_ALL_REACH);
+    const left = far(here, target), east = inEastBox(target);
+    const cuts = hubs.filter(h => h.level === here.level && far(h, target) <= left - 40 && far(here, h) < left && far(here, h) > BANK_ALL_REACH
+        && !(east && inKandarinBox(h)));
     return cuts.sort((a, b) => far(here, a) - far(here, b))[0] ?? null;
 }
 
@@ -80,10 +87,14 @@ export async function runBankAll(
     if (!nearTile(player(), target)) {
         const tile = (): Tile | null => { const p = player(); return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
         let walk: { ok: boolean; reason?: string; detail?: string } = await walkTarget(s, target, false);
-        // A search that ran out of time walks a nearer hub leg first, then searches again from there.
+        // A search that ran out of time walks a nearer hub leg first, then searches again from there. Each hub is
+        // walked once a run; with no new hub the search runs again in place (each try fills the shared leg store).
+        const visited = new Set<string>();
         for (let leg = 1; !walk.ok && searchTimedOut(walk) && leg <= BANK_ALL_LEGS; leg++) {
             if (options.stop?.()) return fail('stop requested');
-            const here = tile(), hub = here ? nextHub(here, target) : null;
+            const here = tile(), next = here ? nextHub(here, target) : null;
+            const hub = next && !visited.has(`${next.x},${next.z}`) ? next : null;
+            if (hub) visited.add(`${hub.x},${hub.z}`);
             log(`BANK_ALL_LEG ${JSON.stringify({ leg, from: here, hub, after: walk.detail ?? walk.reason })}`);
             if (hub) {
                 const step = await walkTarget(s, hub, false);

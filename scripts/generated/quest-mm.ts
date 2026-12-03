@@ -7,24 +7,18 @@
 //   50 the reinitialisation puzzle (raw OPHELD5, mm-puzzle.ts)     60 Daero, Waydar's glider to Crash Island
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
-import { openQuest, fireSpell as resolveFireSpell } from './quest-lib';
+import { openQuest, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { solve, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../quest-sustain';
 import {
-    MM_CONTINUE_BURST,
-    MM_DAERO_LEAVE_TICK2,
-    MM_DAERO_TOPICS_TICK1,
     bridgeStagingWaypoints,
     canPickJailDoor,
-    gliderPilotBurst,
     planTempleEscape,
-    sendMmTalkTokens,
-    spiritTreeBurst,
-    type MmTalkToken,
-    type SpiritTreeKind,
 } from '../../packages/workers/src/quest/mm-helpers';
+
+const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
 
 const ITEM = {
     seal: 4004, orders: 4005, dentures: 4006, encBar: 4007, mould: 4020, amulet: 4021, amuletUnstrung: 4022,
@@ -77,7 +71,7 @@ const q = await openQuest({
     cap: opts.cap ?? Number(process.env.MM_CAP ?? 9000),
     eatAt: opts.eatAt ?? 0,
     food: opts.food ?? [ITEM.food],
-    burst: opts.burst,
+    burst: opts.burst ?? true,
     keepAlive: opts.keepAlive,
 });
 const tickOffs: (() => void)[] = [];
@@ -117,64 +111,8 @@ try {
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
     const level = (): number => q.lvl();
     const z = (): number => q.pos()?.worldZ ?? 0;
+    const shutDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const client: any = (q.s as any).client;
-    const clickOrBurst = (opt: any, real: boolean): void => {
-        if (!real) {
-            if (sendMmTalkTokens(client, MM_CONTINUE_BURST) > 0) return;
-            void q.s.sdk.sendClickDialog(0);
-            return;
-        }
-        if (opt) {
-            if (typeof opt.componentId === 'number' && sendMmTalkTokens(client, [opt.componentId, 'R', 'R', 'R', 'R']) > 0) return;
-            void q.s.sdk.sendClickDialog(opt.index ?? 0);
-            return;
-        }
-        void q.s.sdk.sendClickDialog(0);
-    };
-    // converse without the double click on choice pages: continue-only pages burst up to 5 tokens/tick;
-    // a choice page that still reads the same one tick after a click is not clicked again for 3 ticks.
-    const converse1 = async (pats: RegExp[], ok: () => boolean, maxTicks: number): Promise<boolean> => {
-        let sig0 = '', at0 = -9;
-        for (let i = 0; i < maxTicks && !q.stats.died; i++) {
-            if (ok()) return true;
-            const d: any = q.s.sdk.getDialog();
-            if (!d?.isOpen && sig0.includes('|') && !ok()) {
-                const p: any = q.pos();
-                console.log(`CLOSE t=${q.T()} tick=${q.s.tick()} dmg=${p?.combat?.lastDamageTick} last=${sig0.split('#')[0]} npcs=${(q.st()?.nearbyNpcs ?? []).filter((k: any) => k.distance <= 10).map((k: any) => `${k.name}@${k.x},${k.z}`).join(' ')}`);
-                sig0 = '';
-            }
-            if (d?.isOpen && !d.isWaiting) {
-                const opts: any[] = d.options ?? [];
-                const real = opts.some(o => !/click here to continue/i.test(o.text));
-                const sig = opts.map(o => o.text).join('|') + '#' + (d.text ?? '') + (d.allComponents ?? []).map((c: any) => c.text ?? '').join('');
-                if (!real || !(sig === sig0 && i - at0 < 3)) {
-                    sig0 = sig; at0 = i;
-                    const opt = real ? opts.find(o => pats.some(re => re.test(o.text))) : undefined;
-                    if (real && !opt) console.log(`WARN no option match: ${opts.map(o => o.text).join(' | ')}`);
-                    clickOrBurst(opt, real);
-                }
-            }
-            await q.waitTicks(1);
-        }
-        return ok();
-    };
-    const shutDialog = async (): Promise<void> => {
-        if (q.dialogOpen()) await converse1([], () => !q.dialogOpen(), 10);
-    };
-    // A cutscene (quest_mm.rs2:279-360, 382-482, 510-637) advances up to 5 continue pages per tick; a page
-    // closed by anything else (an eat, a potion) leaves it waiting for the walktrigger, so a step restarts it.
-    const cutscene = async (inCut: () => boolean): Promise<void> => {
-        let shut = 0;
-        for (let t = 0; t < 600 && inCut(); t++) {
-            await q.guard('cutscene');
-            const d: any = q.s.sdk.getDialog();
-            shut = d?.isOpen ? 0 : shut + 1;
-            if (d?.isOpen && !d.isWaiting) clickOrBurst(undefined, false);
-            if (shut >= 4) { const p = q.pos()!; shut = 0; void q.s.direct({ type: 'walkTo', x: p.worldX + 1, z: p.worldZ, running: false, reason: 'SDK' }); }
-            await q.waitTicks(1);
-        }
-        await shutDialog();
-    };
 
     // A page that opens during a walk (a level-up, a stray NPC line) is clicked through, so the walk goes on.
     let walking = false;
@@ -219,12 +157,22 @@ try {
     };
     const treeTo = async (to: number): Promise<void> => {
         if (level() === 0 && to > 0) await enterTree();
-        if (level() === 0 && to > 0 && !q.near(TREE_LADDER.x, TREE_LADDER.z, 2)) await walk('to tree ladder', [{ x: TREE_LADDER.x + 1, z: TREE_LADDER.z, tol: 1 }]);
+        if (level() === 0 && to > 0) await walk('to tree ladder', [{ x: TREE_LADDER.x + 1, z: TREE_LADDER.z, tol: 1 }]);
         while (level() < to) await ladder(`tree up ${level()}`, TREE_LADDER, 'up', level() + 1);
         while (level() > to) await ladder(`tree down ${level()}`, TREE_LADDER, 'down', level() - 1);
     };
-    // Talk; answer with `choose` (the option index for this page, or -1 for continue); stop when ok().
-    const talkChoose = async (label: string, re: RegExp, choose: (opts: string[], rawOpts: any[]) => number, ok: () => boolean, max: number, home?: { x: number; z: number }, must = true, onRetry?: () => Promise<void>, shutMax = 6, rawBurst?: (opts: string[]) => readonly MmTalkToken[] | undefined): Promise<void> => {
+    // Talk; burst verified single- or multi-phase plan on try 0 (with postWait for p_delay/fade exits), then fall back to choose().
+    const talkChoose = async (
+        label: string,
+        re: RegExp,
+        choose: (opts: string[]) => number,
+        ok: () => boolean,
+        max: number,
+        home?: { x: number; z: number },
+        must = true,
+        onRetry?: () => Promise<void>,
+        planOpts?: { plan?: readonly PlanToken[] | null; phases?: readonly (readonly PlanToken[])[]; postWait?: number },
+    ): Promise<void> => {
         for (let i = 0; i < 3 && !ok(); i++) {
             await q.guard(label);
             if (i > 0) {
@@ -235,33 +183,39 @@ try {
             if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) { await q.waitTicks(2); continue; }
             await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen(), 20);
-            let lastSig = '', lastAt = -9, shut = 0;
+            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            if (ok()) return;
+            if (i === 0 && q.dialogOpen()) {
+                const phases = planOpts?.phases
+                    ?? (planOpts?.plan === null ? undefined : (planOpts?.plan ? [planOpts.plan] : (q.planFor(label) ? [q.planFor(label)!] : undefined)));
+                if (phases?.length) {
+                    for (let p = 0; p < phases.length && !ok(); p++) {
+                        if (p > 0) {
+                            await q.waitUntil(() => !q.dialogOpen() || ok(), 6);
+                            if (ok()) break;
+                            await q.waitUntil(() => q.dialogOpen() || ok(), 15);
+                            if (ok() || !q.dialogOpen()) break;
+                        }
+                        await q.converse([], ok, 0, true, phases[p]);
+                    }
+                    if (ok()) return;
+                    const pw = planOpts?.postWait ?? 8;
+                    if (!q.dialogOpen() && pw > 0) {
+                        await q.waitUntil(() => ok() || q.dialogOpen(), pw);
+                        if (ok()) return;
+                    }
+                }
+            }
             for (let t = 0; t < max && !ok() && !q.stats.died; t++) {
                 const d: any = q.s.sdk.getDialog();
-                if (d?.isOpen) {
-                    shut = 0;
-                    if (!d.isWaiting) {
-                        const rawOpts: any[] = d.options ?? [];
-                        const opts: string[] = rawOpts.map((o: any) => String(o.text ?? ''));
-                        const real = opts.some(o => !/click here to continue/i.test(o));
-                        const sig = opts.join('|');
-                        // The page can read the same for a tick after a click: the same menu is not clicked twice in 3 ticks.
-                        if (!real || !(sig === lastSig && t - lastAt < 3 && opts.length > 1)) {
-                            lastSig = sig; lastAt = t;
-                            const burst = real && rawBurst ? rawBurst(opts) : undefined;
-                            if (burst && sendMmTalkTokens(client, burst) > 0) {
-                                await q.waitTicks(1);
-                                continue;
-                            }
-                            const k = real ? choose(opts, rawOpts) : -1;
-                            if (real && k < 0) console.log(`WARN ${label} no choice: ${opts.join(' | ')}`);
-                            clickOrBurst(k >= 0 ? rawOpts[k] : undefined, real);
-                        }
-                    }
-                } else {
-                    shut++;
-                    if (shut >= shutMax) break;
+                const opts: string[] = (d?.options ?? []).map((o: any) => String(o.text ?? ''));
+                if (d?.isOpen && !d.isWaiting) {
+                    const real = opts.some(o => !/click here to continue/i.test(o));
+                    const k = real ? choose(opts) : -1;
+                    if (real && k < 0) console.log(`WARN ${label} no choice: ${opts.join(' | ')}`);
+                    void q.s.sdk.sendClickDialog(k >= 0 ? (d.options[k].index ?? k + 1) : 0);
+                } else if (!d?.isOpen && t > 3) {
+                    break;
                 }
                 await q.waitTicks(1);
             }
@@ -272,28 +226,55 @@ try {
         for (const re of res) { const k = opts.findIndex(o => re.test(o)); if (k >= 0) return k; }
         return -1;
     };
-    const glide = async (label: string, pilotAt: { x: number; z: number }, comp: string, land: { x: number; z: number }, landLevel: number): Promise<void> => {
-        const destCom = componentId(comp);
-        if (!q.npc(/^gnome pilot$/i)) await walk(`${label} pilot approach`, [{ x: pilotAt.x, z: pilotAt.z, tol: 4 }]);
-        const pilot = q.npc(/^gnome pilot$/i);
-        if (pilot) {
-            await q.talkTo(pilot);
-            await q.waitUntil(() => q.dialogOpen(), 20);
-            const rawOpts: any[] = q.s.sdk.getDialog()?.options ?? [];
-            const opt = rawOpts.find((o: any) => /take me on the glider/i.test(String(o.text ?? '')));
-            if (typeof opt?.componentId === 'number' && sendMmTalkTokens(client, gliderPilotBurst(opt.componentId, destCom)) > 0) {
-                await q.waitUntil(() => q.near(land.x, land.z, 8) && level() === landLevel, 10);
-                if (q.near(land.x, land.z, 8) && level() === landLevel) { await shutDialog(); return; }
-            }
-        }
-        let picked = false;
-        const choose = pick(/take me on the glider/i);
-        await talkChoose(`${label} pilot`, /^gnome pilot/i, o => { const k = choose(o); if (k >= 0) picked = true; return k; }, () => picked && !q.dialogOpen(), 20, pilotAt);
-        await q.step(`${label} fly`, () => q.s.direct({ type: 'clickComponent', componentId: destCom, reason: 'SDK' }), () => q.near(land.x, land.z, 8) && level() === landLevel, 12, 3);
-        await shutDialog();
+    // The open main modal (the glider map, the puzzle, chapter title inter_199): state.modalInterface / state.interface.
+    const isMain = (name: string): boolean => {
+        const id = componentId(name);
+        const s = q.st();
+        return s?.modalInterface === id || (s?.interface?.isOpen === true && s?.interface?.interfaceId === id);
     };
-    // The open main modal (the glider map, the puzzle): state.modalInterface (LiteClient.ts:949-950).
-    const isMain = (name: string): boolean => q.st()?.modalInterface === componentId(name);
+    const glide = async (label: string, pilotAt: { x: number; z: number }, comp: string, land: { x: number; z: number }, landLevel: number): Promise<void> => {
+        // gnome_glider.rs2:117,123-125: 3-token burst [2471, 'R', 'R'] opens glidermap (802) in 1 tick.
+        await talkChoose(
+            `${label} pilot`,
+            /^gnome pilot/i,
+            pick(/take me on the glider/i),
+            () => isMain('glidermap'),
+            20,
+            pilotAt,
+            true,
+            undefined,
+            { plan: [2471, 'R', 'R'], postWait: 2 },
+        );
+        await q.step(`${label} fly`, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => q.near(land.x, land.z, 8) && level() === landLevel, 12, 3);
+    };
+    // Chapter 2/3/4 cutscenes (quest_mm.rs2:290-646): burst verified phases across any p_delay, never call closeModal
+    // during fade_out, fall back with walktrigger nudge after 12 shut ticks, and wait for inter_199 after fade_in p_delay(4).
+    const cutscene = async (inCut: () => boolean, phases: readonly number[], done?: () => boolean): Promise<void> => {
+        const finished = (): boolean => !inCut() && (!done || done());
+        await q.waitUntil(() => q.dialogOpen() || finished(), 15);
+        for (let p = 0; p < phases.length && !finished(); p++) {
+            if (p > 0) {
+                await q.waitUntil(() => !q.dialogOpen() || finished(), 5);
+                if (finished()) break;
+                await q.waitUntil(() => q.dialogOpen() || finished(), 10);
+                if (finished() || !q.dialogOpen()) break;
+            }
+            if (q.dialogOpen()) await q.converse([], finished, 0, true, R(phases[p]!));
+        }
+        let shut = 0;
+        for (let t = 0; t < 600 && !finished(); t++) {
+            await q.guard('cutscene');
+            const d: any = q.s.sdk.getDialog();
+            shut = d?.isOpen ? 0 : shut + 1;
+            if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+            if (shut >= 12 && inCut()) { const p = q.pos()!; shut = 0; void q.s.direct({ type: 'walkTo', x: p.worldX + 1, z: p.worldZ, running: false, reason: 'SDK' }); }
+            await q.waitTicks(1);
+        }
+        // Wait for fade_in's p_delay(4) to complete (inter_199 opens after if_openoverlay(null), and Ch4 sets %mm_garkor first),
+        // then close inter_199 so immediate IfButton actions (such as prayer toggles) are not blocked by modalMain.
+        await q.waitUntil(() => isMain('inter_199'), 8);
+        if (isMain('inter_199')) await (q.s.sdk as any).sendCloseModal?.();
+    };
 
     // Poison (Karamja jungle spiders): an antipoison on the first "You have been poisoned!" after the last dose.
     const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];   // super antipoison first
@@ -360,9 +341,9 @@ try {
         if (!q.has(ITEM.bones)) await q.fail('monkey bones');
     };
 
-    // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:124-137): the royal seal.
+    // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
     if (FROM < 10) {
-        await talkChoose('narnode start', /^king narnode/i, pick(/^yes$/i), () => q.has(ITEM.seal) && !q.dialogOpen(), 80, NARNODE);
+        await talkChoose('narnode start', /^king narnode/i, pick(/^yes$/i), () => q.has(ITEM.seal), 80, NARNODE);
         await ms(10);
     }
 
@@ -382,7 +363,8 @@ try {
             if (!g) { await q.waitTicks(1); continue; }
             await q.opLoc(g, q.opIndex(g, /open/i));
             await q.waitUntil(() => q.dialogOpen(), 10);
-            await converse1([], () => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x, 40);
+            const planned = i === 0 ? q.planFor('shipyard gate') : undefined;
+            await q.converse([], () => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x, 40, true, planned);
         }
         if ((q.pos()?.worldX ?? 0) < SHIP_GATE.x) await q.fail('shipyard gate');
         await setPfm(false);
@@ -390,7 +372,7 @@ try {
         await ms(20);
     }
 
-    // 30. Back by the Gandius glider; Narnode writes the orders (mm_narnode.rs2:143-202).
+    // 30. Back by the Gandius glider; Narnode writes the orders (mm_narnode.rs2:143-202, stop on inv_add(orders)).
     if (FROM < 30) {
         await setPfm(true);
         // The yard fence has one way out: the gate op moves the player to 2944,3041 (open_shipyard_gate, quest_grandtree.rs2:130-135).
@@ -401,7 +383,7 @@ try {
         await setPfm(false);
         await glide('tree', GANDIUS_PILOT, GLIDER_TREE, PILOT, 3);
         await treeTo(0);
-        await talkChoose('narnode orders', /^king narnode/i, () => -1, () => q.has(ITEM.orders) && !q.dialogOpen(), 80, NARNODE);
+        await talkChoose('narnode orders', /^king narnode/i, () => -1, () => q.has(ITEM.orders), 80, NARNODE);
         await ms(30);
     }
 
@@ -427,20 +409,13 @@ try {
             }
             return opts.findIndex(o => /^talk about/i.test(o));
         };
-        let topicsSent = false, leaveSent = false;
-        await talkChoose('daero orders', /^daero$/i, daeroMenu, () => q.near(HANGAR.x, HANGAR.z, 12) && z() > 6400, 160, DAERO, true, undefined, 12, opts => {
-            if (!topicsSent && opts.some(o => /talk about (the )?journey/i.test(o)) && opts.some(o => /caranock/i.test(o)) && !opts.some(o => /^leave/i.test(o))) {
-                topicsSent = true;
-                seen.add('journey'); seen.add('10th squad'); seen.add('caranock');
-                return MM_DAERO_TOPICS_TICK1;
-            }
-            if (topicsSent && !leaveSent && opts.some(o => /return to previous menu/i.test(o))) {
-                leaveSent = true;
-                return MM_DAERO_LEAVE_TICK2;
-            }
-            return undefined;
-        });
-        await shutDialog();
+        const daeroPhases: readonly (readonly PlanToken[])[] = [
+            R(8),
+            [...R(8), 2471, 2485, 2472, 2485, 2473, 2485, 2485, 'R', 'R', 2461, 'R', 'R', 'R', 'R'],
+        ];
+        await talkChoose('daero orders', /^daero$/i, daeroMenu, () => q.near(HANGAR.x, HANGAR.z, 12) && z() > 6400, 160, DAERO, true, undefined, { phases: daeroPhases, postWait: 10 });
+        // Wait out ~fade_in; p_delay(4) at mm_daero.rs2:236-238 so the hangar talk is not dropped.
+        await q.waitTicks(5);
         q.milestone('hangar');
         await talkChoose('daero hangar', /^daero$/i, () => -1, () => q.sawText(/wait till reinitialisation is complete/i) && !q.dialogOpen(), 80);
         await ms(40);
@@ -482,12 +457,13 @@ try {
             if (!path) await q.fail('puzzle: no solution');
             console.log(`PUZZLE round ${round} solution ${path!.length} moves`);
             const sim = b.slice();
+            // mm_puzzle.rs2:116-150 has zero p_delay; send full USER_EVENT limit of 5 OPHELD5 clicks per tick.
             for (let i = 0; i < path!.length; i += 5) {
                 for (const s of path!.slice(i, i + 5)) { click(sim, s); applyClick(sim, s); moves++; }
                 client.flush?.();
                 await q.waitTicks(1);
             }
-            if (!slid()) await q.waitUntil(slid, 2);
+            await q.waitUntil(slid, 3);
             if (slid()) break;
             const now = board();
             if (now && now.join() !== sim.join()) console.log(`WARN puzzle drift after round ${round}: ${now.join(',')}`);
@@ -507,7 +483,6 @@ try {
         await talkChoose('waydar fly', /^waydar$/i, pick(/^yes$/i), () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40);
         // Jungle scorpions (38, melee) roam Crash Island: one took the bot 35 -> 11 HP and broke the Lumdo talk.
         await setPfm(true);
-        await shutDialog();
         await ms(60);
     }
 
@@ -568,10 +543,10 @@ try {
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
     if (FROM < 70) {
         await crashClear();
-        await talkChoose('waydar island', /^waydar$/i, () => -1, () => q.sawText(/did our glider survive|of course/i) && !q.dialogOpen(), 30, undefined, true, crashClear);
+        await talkChoose('waydar island', /^waydar$/i, () => -1, () => q.sawText(/did our glider survive/i) && !q.dialogOpen(), 30, undefined, true, crashClear);
         await crashClear();
-        await talkChoose('lumdo', /^lumdo$/i, () => -1, () => q.sawText(/will not take orders from you/i) && !q.dialogOpen(), 60, undefined, true, crashClear);
-        // The cutscene runs in region 0_40_71 (2560-2623, 4544-4607); its pages are continued like any dialog.
+        await talkChoose('lumdo', /^lumdo$/i, () => -1, () => q.sawText(/will not take orders from you/i) && !q.dialogOpen(), 60, undefined, true, crashClear, { plan: q.has(ITEM.seal) ? R(25) : R(24) });
+        // The cutscene runs in region 0_40_71 (2560-2623, 4544-4607); its 14 pages burst in 3 ticks.
         const inCut = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2560 && p.worldX < 2624 && p.worldZ >= 4544 && p.worldZ < 4608; };
         // Waydar orders Lumdo only when Lumdo is within 10 tiles of the player (mm_waydar.rs2:83, .npc_find(coord, ...)),
         // else the talk ends with no cutscene, so the bot stands on Waydar's Lumdo-facing side within 9 tiles.
@@ -593,11 +568,10 @@ try {
                     await walk('to lumdo side', [{ x: sx, z: sz, tol: 1 }]);
                 }
             }
-            await talkChoose('waydar lumdo', /^waydar$/i, pick(/cannot convince lumdo/i), cut2, 60, undefined, i === 5, crashClear);
+            await talkChoose('waydar lumdo', /^waydar$/i, pick(/cannot convince lumdo/i), cut2, 60, undefined, i === 5, crashClear, { plan: i === 0 ? undefined : null, postWait: 10 });
         }
-        await cutscene(() => !q.near(ATOLL.x, ATOLL.z, 6));
+        await cutscene(inCut, [14], () => q.near(ATOLL.x, ATOLL.z, 6));
         if (!q.near(ATOLL.x, ATOLL.z, 6)) await q.fail('chapter 2 cutscene');
-        await shutDialog();
         await setPfm(false);
         await ms(70);
     }
@@ -724,7 +698,7 @@ try {
                 void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
             }
             const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) clickOrBurst(undefined, false);
+            if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
             const rawGuards: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name));
             const guardStates = rawGuards.map((n: any) => {
                 const prev = prevGuardPos.get(n.index);
@@ -740,7 +714,7 @@ try {
         }
         if (inCell()) await q.fail(`${label}: lock`);
         const dExit: any = q.s.sdk.getDialog();
-        if (dExit?.isOpen && !dExit.isWaiting) clickOrBurst(undefined, false);
+        if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
         console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0}`);
     };
 
@@ -766,9 +740,41 @@ try {
         want = 'auto';
         await ms(80);
     }
-    // Talk with converse1: answers `pats`, tolerates a closed tick between pages (a p_delay, a fade), stops at ok() or
-    // after 6 shut ticks, then talks again (up to `tries`).
-    const talk1 = async (label: string, re: RegExp | (() => any), pats: RegExp[], ok: () => boolean, maxTicks: number, home?: { x: number; z: number }, tries = 4, must = true, shutMax = 6): Promise<void> => {
+    // converse without the double click: a page that still reads the same one tick after a click is not clicked again
+    // for 3 ticks (a second click on a choice page closed it with no effect in the crate tests).
+    const converse1 = async (pats: RegExp[], ok: () => boolean, maxTicks: number): Promise<boolean> => {
+        let sig0 = '', at0 = -9;
+        for (let i = 0; i < maxTicks && !q.stats.died; i++) {
+            if (ok()) return true;
+            const d: any = q.s.sdk.getDialog();
+            if (!d?.isOpen && sig0.includes("|") && !ok()) { const p: any = q.pos(); console.log(`CLOSE t=${q.T()} tick=${q.s.tick()} dmg=${p?.combat?.lastDamageTick} last=${sig0.split("#")[0]} npcs=${(q.st()?.nearbyNpcs ?? []).filter((k: any) => k.distance <= 10).map((k: any) => `${k.name}@${k.x},${k.z}`).join(" ")}`); sig0 = ""; }
+            if (d?.isOpen && !d.isWaiting) {
+                const opts: any[] = d.options ?? [];
+                const sig = opts.map(o => o.text).join('|') + '#' + (d.text ?? '') + (d.allComponents ?? []).map((c: any) => c.text ?? '').join('');
+                if (!(sig === sig0 && i - at0 < 3)) {
+                    sig0 = sig; at0 = i;
+                    const opt = opts.find(o => pats.some(re => re.test(o.text)));
+                    if (opts.some(o => !/click here to continue/i.test(o.text)) && !opt) console.log(`WARN no option match: ${opts.map(o => o.text).join(' | ')}`);
+                    void q.s.sdk.sendClickDialog(opt ? opt.index : 0);
+                }
+            }
+            await q.waitTicks(1);
+        }
+        return ok();
+    };
+    // Talk with optional verified burst plan on try 0 (with postWait for p_delay/fade exits), falling back to converse1.
+    const talk1 = async (
+        label: string,
+        re: RegExp | (() => any),
+        pats: RegExp[],
+        ok: () => boolean,
+        maxTicks: number,
+        home?: { x: number; z: number },
+        tries = 4,
+        must = true,
+        shutMax = 6,
+        planOpts?: { plan?: readonly PlanToken[] | null; postWait?: number },
+    ): Promise<void> => {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (i > 0) { q.stats.retries++; console.log(`NOTE ${label} talk try ${i}`); }
@@ -780,14 +786,39 @@ try {
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen() || ok(), 20);
             }
+            if (ok()) return;
+            if (i === 0 && q.dialogOpen()) {
+                const planned = planOpts?.plan === null ? undefined : (planOpts?.plan ?? q.planFor(label));
+                if (planned?.length) {
+                    await q.converse([], ok, 0, true, planned);
+                    if (ok()) return;
+                    const pw = planOpts?.postWait ?? 0;
+                    if (!q.dialogOpen() && pw > 0) {
+                        await q.waitUntil(() => ok() || q.dialogOpen(), pw);
+                        if (ok()) return;
+                    }
+                }
+            }
             let shut = 0;
             await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= shutMax; }, maxTicks);
         }
         if (must && !ok()) await q.fail(`talk ${label}`);
     };
-    // A loc on a named tile: op it, click through pages (answers `pats`), until ok().
+    // A loc on a named tile: op it, burst verified plan on try 0 (else converse1), until ok().
     class Jailed extends Error {}
-    const locOp = async (label: string, at: { x: number; z: number }, re: RegExp, op: RegExp, pats: RegExp[], ok: () => boolean, ticks = 30, tries = 8, pests = true): Promise<void> => {
+    const locOp = async (
+        label: string,
+        at: { x: number; z: number },
+        re: RegExp,
+        op: RegExp,
+        pats: RegExp[],
+        ok: () => boolean,
+        ticks = 30,
+        tries = 8,
+        pests = true,
+        stopOpen = false,
+        plan?: readonly PlanToken[] | null,
+    ): Promise<void> => {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
@@ -798,11 +829,23 @@ try {
             if (!l) { console.log(`WARN ${label}: no loc at ${at.x},${at.z} near=${q.locs().filter((k: any) => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 4).map((k: any) => `${k.name}@${k.x},${k.z}[${(k.optionsWithIndex ?? []).map((o: any) => o.text).join("/")}]`).join(" ")}`); await walkStop(`${label} approach`, [{ x: at.x, z: at.z, tol: 3 }], inCell); if (inCell()) throw new Jailed(label); continue; }
             await q.opLoc(l, q.opIndex(l, op));
             await q.waitUntil(() => q.dialogOpen() || ok(), 15);
+            if (ok()) break;
+            if (i === 0 && q.dialogOpen()) {
+                const planned = plan === null ? undefined : (plan ?? q.planFor(label));
+                if (planned?.length) {
+                    await q.converse([], ok, 0, true, planned);
+                    if (ok()) break;
+                    if (!q.dialogOpen()) {
+                        await q.waitUntil(() => ok() || q.dialogOpen(), 8);
+                        if (ok()) break;
+                    }
+                }
+            }
             let shut = 0;
             await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 4; }, ticks);
         }
         if (!ok()) await q.fail(`loc ${label}`);
-        await shutDialog();
+        if (!stopOpen) await shutDialog();
     };
     const inCellar = (): boolean => z() > 9152 && z() < 9216 && level() === 0;
 
@@ -817,12 +860,12 @@ try {
         const garkorDone = () => q.sawText(/just go and find my squad mage|working somewhere beneath the Ape Atoll/i);
         await walkAtoll('to garkor', [{ x: 2804, z: 2770, tol: 1 }, { x: 2806, z: 2764, tol: 1 }]);
         // A hit (an archer, a scorpion) closes his pages and his varp keeps the place (mm_garkor.rs2:95-126), so the talk
-        // goes on from the north tile until the last line.
+        // goes on from the north tile until the last line. Burst full 25 'R' on try 0 only so interrupted resumes never over-send.
         for (let i = 0; i < 10 && !garkorDone(); i++) {
             if (inCell()) { rejails++; await knockout('garkor jail'); }
             await walkAtoll('to garkor', [{ x: 2804, z: 2770, tol: 1 }, { x: 2806, z: 2764, tol: 1 }]);
             await clearPests('garkor', 2);
-            await talk1('garkor', /^garkor$/i, [], () => garkorDone(), 80, { x: 2805, z: 2762 }, 1, false);
+            await talk1('garkor', /^garkor$/i, [], () => garkorDone(), 80, { x: 2805, z: 2762 }, 1, false, 6, { plan: i === 0 ? undefined : null });
         }
         if (!garkorDone()) await q.fail('talk garkor');
         await shutDialog();
@@ -839,9 +882,9 @@ try {
         if (inCell()) throw new Jailed('to denture crate');
         await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
         // The hole crate from its south tile: the warehouse spider (2 HP, respawnrate 4, huntrange 1) spawns at 2770,2766,
-        // beside the north and east tiles, and each of its hits closes the crate's choice.
+        // beside the north and east tiles, and each of its hits closes the crate's choice. Skip landing mesbox (stopOpen=true).
         await walk('to hole south', [{ x: 2770, z: 2765, tol: 0 }, { x: 2769, z: 2764, tol: 0 }]);
-        await locOp('hole', { x: 2769, z: 2765 }, /crate/i, /search/i, [/^yes, i'm sure/i], () => inCellar(), 40, 10);
+        await locOp('hole', { x: 2769, z: 2765 }, /crate/i, /search/i, [/^yes, i'm sure/i], () => inCellar(), 40, 10, true, true);
             break;
           } catch (e) {
             if (!(e instanceof Jailed) || wh >= 2) throw e;
@@ -869,6 +912,7 @@ try {
             await q.opLoc(d, 1);
             await q.waitUntil(() => z() <= 2763 || inCell(), 6);
         }
+        if (z() >= 2764 && !inCell()) await q.fail('warehouse exit');
         await ms(90);
     }
     // The village to the landing: the bridge ladder (2803,2734) up to level 2, the end of the bridge (2803,2727) drops
@@ -892,7 +936,7 @@ try {
                 lastX = cx;
                 lastZ = cz;
                 const dOpen = q.dialogOpen();
-                if (dOpen) clickOrBurst(undefined, false);
+                if (dOpen) void q.s.sdk.sendClickDialog(0);
                 if (t === 0 || dOpen || idleTicks >= 2) {
                     const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
                     await q.opLoc(loc, 1);
@@ -939,19 +983,42 @@ try {
         want = w0;
     };
     const ZOOKNOCK = { x: 2804, z: 9145 };
-    const giveZooknock = async (label: string, id: number, ok: () => boolean): Promise<void> => {
+    // mm_zooknock.rs2:55-136: inv_del runs before ~objbox on every hand-in, and OpNpcU clears any open modal.
+    // Hand-ins without a spell (dentures, gold bar, bones) return immediately when !q.has(id); mould and talisman burst
+    // their verified spell phases across p_delay(4).
+    const giveZooknock = async (
+        label: string,
+        id: number,
+        ok: () => boolean,
+        phases?: readonly (readonly PlanToken[])[],
+        postWait = 0,
+    ): Promise<void> => {
         for (let i = 0; i < 4 && q.has(id); i++) {
             await q.guard(label);
             await clearPests(label, 1);
-            if (q.dialogOpen()) { await (q.s.sdk as any).sendCloseModal?.(); await q.waitTicks(1); }
             const n = q.npc(/^zooknock$/i);
             if (!n) { await walk(`${label} approach`, [{ x: ZOOKNOCK.x, z: ZOOKNOCK.z - 2, tol: 2 }]); continue; }
             await q.useOnNpc(id, n);
-            await q.waitUntil(() => !q.has(id) || q.dialogOpen(), 15);
+            await q.waitUntil(() => !q.has(id), 15);
         }
         if (q.has(id)) await q.fail(`${label}: not taken`);
+        if (ok()) return;
+        if (phases?.length) {
+            await q.waitUntil(() => q.dialogOpen() || ok(), 6);
+            for (let p = 0; p < phases.length && !ok(); p++) {
+                if (p > 0) {
+                    await q.waitUntil(() => !q.dialogOpen() || ok(), 6);
+                    if (ok()) break;
+                    await q.waitUntil(() => q.dialogOpen() || ok(), 12);
+                    if (ok() || !q.dialogOpen()) break;
+                }
+                if (q.dialogOpen()) await q.converse([], ok, 0, true, phases[p]);
+            }
+            if (!ok() && postWait > 0) await q.waitUntil(() => ok() || q.dialogOpen(), postWait);
+            if (ok()) return;
+        }
         let shut = 0;
-        await converse1([], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 5; }, 40);
+        await converse1([], () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 6; }, 40);
     };
 
     // 100. To Zooknock (2804,9145) through the dungeon (about 535 tiles): his story, and Garkor's request gives the
@@ -964,23 +1031,27 @@ try {
         q.milestone('dungeon1');
         const optSeen = (re: RegExp): boolean => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => re.test(o.text));
         // A hit closes his pages; his varps keep the story's place, so each new talk goes on from there.
+        // Burst the full 55 'R' story on try 0 only so interrupted resumes never over-send.
         for (let i = 0; i < 12 && !optSeen(/need for the monkey amulet/i); i++) {
             await clearPests('zooknock', 2);
-            await talk1('zooknock', /^zooknock$/i, [], () => optSeen(/need for the monkey amulet/i), 200, ZOOKNOCK, 1, false);
+            await talk1('zooknock', /^zooknock$/i, [], () => optSeen(/need for the monkey amulet/i), 200, ZOOKNOCK, 1, false, 6, { plan: i === 0 ? undefined : null });
         }
         if (!optSeen(/need for the monkey amulet/i)) await q.fail('talk zooknock');
         await giveZooknock('dentures', ITEM.dentures, () => true);
         await giveZooknock('gold bar', ITEM.goldBar, () => true);
-        await giveZooknock('mould', ITEM.mould, () => q.has(ITEM.encBar));
+        // mm_zooknock.rs2:93-96,186-197: 6 'R' before if_close + p_delay(4) -> inv_add(encBar, mould); skip L197 doubleobjbox.
+        await giveZooknock('mould', ITEM.mould, () => q.has(ITEM.encBar), [R(6)], 10);
         await giveZooknock('bones', ITEM.bones, () => true);
         // A hit on the mould page ends the use-on-Zooknock script after he keeps the mould but before
         // mm_zooknock_amulet_check. Asking about the amulet runs that check again (:259-261, all three parts are his);
         // his pages then end in a choice menu.
+        let ranBarFallback = false;
         for (let i = 0; i < 6 && !q.has(ITEM.encBar); i++) {
+            ranBarFallback = true;
             await clearPests('zooknock bar', 2);
             await talk1('zooknock bar', /^zooknock$/i, [/need for the monkey amulet/i], () => q.has(ITEM.encBar), 60, ZOOKNOCK, 1, false);
         }
-        if (q.has(ITEM.encBar)) { let shutBar = 0; await converse1([/be back later/i], () => { shutBar = q.dialogOpen() ? 0 : shutBar + 1; return shutBar >= 3; }, 20); }
+        if (ranBarFallback && q.has(ITEM.encBar)) { let shutBar = 0; await converse1([/be back later/i], () => { shutBar = q.dialogOpen() ? 0 : shutBar + 1; return shutBar >= 3; }, 20); }
         if (!q.has(ITEM.encBar) || !q.has(ITEM.mould)) await q.fail('zooknock: no enchanted bar');
         await ms(100);
     }
@@ -1028,7 +1099,8 @@ try {
         for (let t = 0; t < max && auntNear(); t++) await q.waitTicks(1);
     };
     const CHILD = { x: 2743, z: 2795 };
-    const spiritTree = async (label: string, at: { x: number; z: number }, kind: SpiritTreeKind, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
+
+    const spirit = async (label: string, at: { x: number; z: number }, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
         await walk(`to ${label}`, [{ x: at.x, z: at.z - 2, tol: 2 }]);
         for (let i = 0; i < 3 && !q.near(land.x, land.z, 8); i++) {
             await q.guard(label);
@@ -1036,56 +1108,43 @@ try {
             if (!t) { await q.waitTicks(1); continue; }
             await q.opLoc(t, 1);
             await q.waitUntil(() => q.dialogOpen(), 15);
-            if (sendMmTalkTokens(client, spiritTreeBurst(kind, 1)) > 0) {
-                if (kind === 'varrock') {
-                    await q.waitUntil(() => q.near(land.x, land.z, 8), 4);
-                } else {
-                    await q.waitTicks(1);
-                    if (!q.near(land.x, land.z, 8)) {
-                        sendMmTalkTokens(client, spiritTreeBurst(kind, 2));
-                        await q.waitUntil(() => q.near(land.x, land.z, 8), 4);
-                    }
-                }
-            }
-            if (!q.near(land.x, land.z, 8)) await converse1(pats, () => q.near(land.x, land.z, 8), 40);
+            const planned = i === 0 ? q.planFor(label) : undefined;
+            await q.converse(pats, () => q.near(land.x, land.z, 8), 40, true, planned);
         }
         if (!q.near(land.x, land.z, 8)) await q.fail(label);
-        await shutDialog();
     };
-    const hangarToAtoll = async (label: string): Promise<void> => {
+    const hangarToAtoll = async (): Promise<void> => {
         await enterTree();
         await treeTo(1);
-        await talk1(`${label} daero`, /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 12);
-        await shutDialog();
-        await talk1(`${label} waydar`, /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 8);
-        await shutDialog();
+        await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
+        await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
+        await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
         await crashClear();
-        await talk1(`${label} lumdo`, /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 8);
-        await shutDialog();
+        await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
+        await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
     };
     const returnToAtollViaVarrock = async (label: string): Promise<void> => {
+        want = PFM;
+        await q.teleport(`${label} tele`, 'magic:varrock_teleport', 3213, 3424);
         want = null;
         await setPfm(false);
-        await q.teleport(`${label} tele`, 'magic:varrock_teleport', 3213, 3424);
-        await spiritTree(`${label} varrock tree`, { x: 3177, z: 3506 }, 'varrock', [/^yes please/i], { x: 2542, z: 3169 });
-        await spiritTree(`${label} village tree`, { x: 2543, z: 3168 }, 'village', [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
-        await hangarToAtoll(label);
+        await spirit('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
+        await spirit('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        await hangarToAtoll();
     };
 
-    // 110. Back to the landing (dungeon exit ladder 2763,9103 or Varrock Teleport when >=2 laws remain), the second
-    // knockout and lock; the temple: south ladder (2794,2773) up, east ladder top drops on trapdoor access; fire room;
-    // rope (2808,9201) up; local BFS escape out to temple floor or ladder; monkey child; dungeon to Zooknock.
+    // 110. Back to the landing (Varrock Teleport + Daero/Waydar/Lumdo when >=2 law runes remain, else dungeon exit),
+    // second knockout and lock; temple roof -> trapdoor -> fire room -> amulet -> temple escape BFS -> monkey child ->
+    // Zooknock greegree.
     if (FROM < 105) {
         want = 'auto';
-        if (z() > 6400) {
-            if (q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
-                await returnToAtollViaVarrock('zooknock1');
-            } else {
-                want = PFM;
-                await walk('to dungeon exit', DUNGEON_OUT);
-                want = 'auto';
-                await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
-            }
+        if (z() > 6400 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+            await returnToAtollViaVarrock('zooknock1');
+        } else if (z() > 6400) {
+            want = PFM;
+            await walk('to dungeon exit', DUNGEON_OUT);
+            want = 'auto';
+            await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
         await knockout('jail2');
         want = 'auto';
@@ -1115,6 +1174,11 @@ try {
     if (FROM < 107) {
         want = PFM;
         await walk('to temple rope', [{ x: 2807, z: 9201, tol: 1 }]);
+        // The rope is a bridged level-1 loc (map m43_143) and is not in nearbyLocs, so the op goes by id
+        // (mm_climbing_rope_bottom_temple 4881). It lands on a random tile within 2 of the trapdoor (mm_temple.rs2:28),
+        // inside the box of the 2x2 trapdoor guards (blockwalk=all, wanderrange 1). The way out is the ladder beside it
+        // (2805,2785) to level 1, then the south ladder top (2794,2773) down; a landing with no way to the ladder goes
+        // back down the trapdoor and up the rope again for a new tile.
         const ropeUp = async (): Promise<void> => {
             for (let i = 0; i < 5 && z() > 6400; i++) {
                 await q.guard('temple rope');
@@ -1125,38 +1189,35 @@ try {
             if (z() > 6400) await q.fail('temple rope');
         };
         await ropeUp();
+        // Local BFS (planTempleEscape) routes out to x=2801..2802 (ground floor walk) or (2806,2785) (ladder 4772)
+        // around 2x2 trapdoor guards; if boxed within 1 tile of trapdoor (2807,2785), climbs back down and retries rope.
         const roofWay = async (): Promise<void> => {
             await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
-        const nearbyTempleGuards = () => (q.st()?.nearbyNpcs ?? [])
+        const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /guard/i.test(n.name ?? ''))
             .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2 }));
-        // Use exact BFS around the 2x2 guard footprints, ladder (2805,2785), and open trapdoor (2807,2785).
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
             const p0 = q.pos()!;
             console.log(`NOTE temple landing ${p0.worldX},${p0.worldZ}`);
             let still = 0;
-            for (let t = 0; t < 45 && level() === 0 && !floorOut(); t += 3) {
+            for (let t = 0; t < 45 && level() === 0 && !floorOut(); t++) {
                 await q.guard('temple out');
                 const p = q.pos()!;
-                const plan = planTempleEscape({ x: p.worldX, z: p.worldZ }, nearbyTempleGuards());
+                const plan = planTempleEscape({ x: p.worldX, z: p.worldZ }, templeGuards());
                 if (plan.kind === 'floor') {
                     await q.s.direct({ type: 'walkTo', x: plan.target.x, z: plan.target.z, running: true, reason: 'SDK' });
-                    await q.waitUntil(() => floorOut(), 4);
                 } else if (plan.kind === 'ladder') {
                     const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
                     await q.opLoc(lad, 1);
-                    await q.waitUntil(() => level() === 1 || floorOut(), 4);
-                } else if (plan.kind === 'trapdoor' && k < 5) {
-                    break;
-                } else {
-                    await q.waitTicks(2);
+                } else if (plan.kind === 'trapdoor') {
+                    if (k < 5) break;
                 }
-                if (level() !== 0 || floorOut()) break;
+                await q.waitTicks(1);
                 const p1 = q.pos()!;
-                still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 3 : 0;
+                still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 1 : 0;
                 const nearTrapdoor = Math.max(Math.abs(p1.worldX - 2807), Math.abs(p1.worldZ - 2785)) <= 1;
                 if (still >= (nearTrapdoor ? 6 : 12) && k < 5) break;
             }
@@ -1176,7 +1237,8 @@ try {
             await ropeUp();
         }
         if (level() === 1) await roofWay();
-        if (!floorOut() && level() === 0 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        // Boxed with no way out: Varrock Teleport fallback and return via Grand Tree hangar.
+        if (!floorOut() && level() === 0) {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
             await returnToAtollViaVarrock('box');
             await knockout('jail3');
@@ -1193,25 +1255,60 @@ try {
             if (inCell()) await knockout('jail child');
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
         };
+        // mm_monkey_child.rs2:12-58,111-180: burst each sub-stage on its first attempt, falling back to converse1 if the aunt interrupts.
+        const childPlanUsed = new Set<number>();
         const childTalk = async (label: string, pats: RegExp[], ok: () => boolean, tries: number): Promise<void> => {
             for (let i = 0; i < tries && !ok(); i++) {
                 await q.guard(label);
                 await toOutside();
                 await auntClear(150);
-                // Each talk ends at a state step (mm_monkey_child.rs2), so 2 shut ticks end it (the default 6 cost 6
-                // ticks a step); once the child wants bananas, the bananas go on him (opnpcu: no greeting pages).
                 const child = q.npc(/^monkey child$/i);
-                // Line 160 sets %mm_monkey_child before "Ok Uncle!", whereas page 159 ("only if you promise...") can be cut by the aunt.
-                if (!eatBananas && q.cnt(ITEM.banana) >= 5 && i % 2 === 0 && q.sawText(/ok uncle!|did you get any bananas/i) && child && !q.dialogOpen()) {
+                // Line 160 sets %mm_monkey_child before "Ok Uncle!"; opnpcu skips greeting pages (3 'R' -> inv_del + 100t timer).
+                if (label === 'child' && !eatBananas && q.cnt(ITEM.banana) >= 5 && (!childPlanUsed.has(3) || i % 2 === 0) && q.sawText(/ok uncle!|did you get any bananas/i) && child && !q.dialogOpen()) {
                     await q.useOnNpc(ITEM.banana, child);
                     await q.waitUntil(() => q.dialogOpen() || ok(), 10);
+                    if (ok()) break;
+                    if (!childPlanUsed.has(3) && q.dialogOpen()) {
+                        childPlanUsed.add(3);
+                        await q.converse([], ok, 0, true, R(3));
+                        if (ok()) break;
+                    }
                     let shut = 0;
-                    await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 1; }, 40);
+                    await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, 40);
                     if (ok()) break;
                     await toOutside();
                     await auntClear(150);
                 }
-                await talk1(label, /^monkey child$/i, pats, ok, 60, CHILD, 1, false, 1);
+                let stagePlan: readonly PlanToken[] | null = null;
+                let stepOk: () => boolean = ok;
+                if (label === 'child toy') {
+                    // mm_monkey_child.rs2:45-55: 6 'R' -> inv_add(talisman); skip L55 objbox.
+                    if (!childPlanUsed.has(4)) { childPlanUsed.add(4); stagePlan = R(6); }
+                } else if (label === 'child') {
+                    if (!q.sawText(/you look strange to me|i'm not a stranger/i)) {
+                        if (!childPlanUsed.has(0)) {
+                            childPlanUsed.add(0);
+                            stagePlan = R(4);
+                            stepOk = () => ok() || (q.sawText(/you look strange to me/i) && !q.dialogOpen());
+                        }
+                    } else if (!q.sawText(/then what are you|you do look like my uncle/i)) {
+                        if (!childPlanUsed.has(1)) {
+                            childPlanUsed.add(1);
+                            stagePlan = ['R', 'R', 'R', 'R', 2485, 'R', 'R'];
+                            stepOk = () => ok() || (q.sawText(/you do look like my uncle/i) && !q.dialogOpen());
+                        }
+                    } else if (!q.sawText(/told me to pick loads|ok uncle!/i)) {
+                        if (!childPlanUsed.has(2)) {
+                            childPlanUsed.add(2);
+                            stagePlan = ['R', 'R', 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R', 'R'];
+                            stepOk = () => ok() || (q.sawText(/ok uncle!/i) && !q.dialogOpen());
+                        }
+                    } else if (!childPlanUsed.has(3) && q.cnt(ITEM.banana) >= 5) {
+                        childPlanUsed.add(3);
+                        stagePlan = R(4);
+                    }
+                }
+                await talk1(label, /^monkey child$/i, pats, stepOk, 60, CHILD, 1, false, 2, { plan: stagePlan });
             }
             if (!ok()) await q.fail(`${label}: not done`);
         };
@@ -1219,44 +1316,46 @@ try {
         // Five bananas from the garden's banana trees (2x2, one banana per pick, banana_tree.rs2:1-12), picked while the
         // aunt is away; the child takes them when the pack holds more than 4 (mm_monkey_child.rs2:186).
         const bad = new Set<string>();
-        const pickGardenBananaTree = () => (q.locs() as any[])
-            .filter((l: any) => /banana tree/i.test(l.name) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0)
-            .sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+        const pickableBananaTree = () => {
+            const cur = q.pos() ?? OUTSIDE;
+            return q.locs()
+                .filter(l => (l.id >= 4749 && l.id <= 4753 || /banana tree/i.test(l.name)) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0)
+                .sort((a: any, b: any) => Math.max(Math.abs(a.x - cur.worldX), Math.abs(a.z - cur.worldZ)) - Math.max(Math.abs(b.x - cur.worldX), Math.abs(b.z - cur.worldZ)))[0];
+        };
         for (let i = 0; i < 20 && q.cnt(ITEM.banana) < 5; i++) {
             await q.guard('bananas');
             await toOutside();
             await auntClear(150);
-            const t = pickGardenBananaTree();
+            const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
             await q.opLoc(t, 1);
-            await q.waitUntil(() => q.cnt(ITEM.banana) > n0, 3);
+            await q.waitUntil(() => q.cnt(ITEM.banana) > n0, 5);
             if (q.cnt(ITEM.banana) === n0) bad.add(`${t.x},${t.z}`);
         }
         if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
         await childTalk('child', [/monkey's uncle/i, /how many bananas/i], () => !q.has(ITEM.banana), 10);
         const gaveAt = q.T();
         eatBananas = true;
-        await shutDialog();
         console.log(`NOTE bananas given at ${gaveAt}`);
-        // The toy's 100-tick timer: the bot picks extra bananas while the aunt is away, stopping by tick 95 to claim promptly.
+        // The toy's 100-tick timer: the bot picks the garden's other bananas while the aunt is away (each tree holds 5,
+        // banana_tree.rs2; 2 HP each, eaten on the walks below).
         await toOutside();
         let picked = 0;
         for (let i = 0; i < 200 && q.T() - gaveAt < 95; i++) {
             await q.guard('extra bananas');
             const free = 28 - (q.inv()?.length ?? 0);
             if (free <= 3 || auntNear()) { if (!meInA() && !q.near(OUTSIDE.x, OUTSIDE.z, 1)) await toOutside(); await q.waitTicks(1); continue; }
-            const t = pickGardenBananaTree();
+            const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
             await q.opLoc(t, 1);
-            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntNear(), 3);
+            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntNear(), 5);
             if (q.cnt(ITEM.banana) > n0) picked++; else if (!auntNear()) bad.add(`${t.x},${t.z}`);
         }
         console.log(`NOTE extra bananas ${picked}`);
         await q.waitUntil(() => q.T() - gaveAt >= 100, 110);
         await childTalk('child toy', [], () => q.has(ITEM.talisman), 6);
-        await shutDialog();
         auntWatch = false;
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
@@ -1272,7 +1371,9 @@ try {
         let sawCut3 = false;
         const offCut3 = addTick(() => { if (inCut3()) sawCut3 = true; });
         try {
-            await giveZooknock('talisman', ITEM.talisman, () => (q.has(ITEM.greegree) && !q.dialogOpen()) || inCut3() || sawCut3);
+            // mm_zooknock.rs2:131-136,216-228: 3 'R' -> if_close + p_delay(4) -> inv_add(greegree) + queue(mm_ch3_cutscene),
+            // then 4 'R' to close L225-228 so the queued Ch3 cutscene starts immediately.
+            await giveZooknock('talisman', ITEM.talisman, () => inCut3() || sawCut3, [R(3), R(4)], 10);
             // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
             // (mm_zooknock.rs2:282-284, both parts are already his). stopOpen=true prevents burst past :285's choice.
             for (let i = 0; i < 4 && !q.has(ITEM.greegree) && !inCut3() && !sawCut3; i++) {
@@ -1290,7 +1391,7 @@ try {
                 await converse1([/be back later/i], () => { shut3 = q.dialogOpen() ? 0 : shut3 + 1; return inCut3() || sawCut3 || shut3 >= 6; }, 60);
                 await q.waitUntil(() => inCut3() || sawCut3, 30);
             }
-            if (inCut3()) await cutscene(inCut3);
+            if (inCut3()) await cutscene(inCut3, [19]);
             if (!q.has(ITEM.greegree) || inCut3()) await q.fail('chapter 3');
         } finally {
             offCut3();
@@ -1318,7 +1419,7 @@ try {
     // 3 tiles north.
     const throughGate = async (label: string): Promise<void> => {
         await walk(`${label} to gate`, [{ x: 2720, z: 2763, tol: 1 }]);
-        await locOp(`${label} gate`, { x: 2719, z: 2766 }, /bamboo gate/i, /open/i, [], () => z() >= 2768 && !q.dialogOpen(), 20, 6, false);
+        await locOp(`${label} gate`, { x: 2719, z: 2766 }, /bamboo gate/i, /open/i, [], () => z() >= 2768 && !q.dialogOpen(), 20, 6, false, false, ['R']);
     };
     // The village to the landing by the one-way bridge (quest_mm.rs2:1022-1043).
     const toLanding = async (label: string): Promise<void> => {
@@ -1336,13 +1437,13 @@ try {
         .sort((a: any, b: any) => (Math.abs(a.x - ELDER.x) + Math.abs(a.z - ELDER.z)) - (Math.abs(b.x - ELDER.x) + Math.abs(b.z - ELDER.z)))[0];
     // Awowogei's hall: 2800-2804,2759-2765; its door (2802,2759) opens south onto the elder guards.
     const inThrone = (): boolean => q.near(2802, 2762, 3) && z() >= 2759;
-    const throne = async (label: string, ok: () => boolean): Promise<void> => {
-        await locOp(label, { x: 2802, z: 2765 }, /awowogei/i, /talk/i, [], ok, 80, 4, false);
+    const throne = async (label: string, ok: () => boolean, stopOpen = false): Promise<void> => {
+        await locOp(label, { x: 2802, z: 2765 }, /awowogei/i, /talk/i, [], ok, 80, 4, false, stopOpen);
     };
     const leaveThrone = async (): Promise<void> => {
         if (!inThrone()) return;
         await q.dash('to hall door', 2802, 2759, 0, 10);
-        await talk1('elder leave', elder2, [/leave now/i], () => !inThrone() && !q.dialogOpen(), 20, undefined, 3);
+        await talk1('elder leave', elder2, [/leave now/i], () => !inThrone() && !q.dialogOpen(), 20, undefined, 3, true, 6, { postWait: 8 });
     };
     // The minder's cage zones (mm_monkey_minder.rs2:7). He drops the bot on any walkable tile within 5 of him, and 2606,3275 is outside them.
     const inCage = (): boolean => { const p = q.pos(); if (!p) return false; const cx = p.worldX, cz = p.worldZ; return (cx >= 2598 && cx <= 2600 && cz >= 3274 && cz <= 3278) || (cx >= 2600 && cx <= 2604 && cz >= 3276 && cz <= 3282) || (cx >= 2605 && cx <= 2606 && cz >= 3276 && cz <= 3281); };
@@ -1377,7 +1478,9 @@ try {
         // down the east tower (2729,2766, quest_mm.rs2:824-829).
         await walk('tower bridge', [{ x: 2728, z: 2766, tol: 0 }]);
         await locOp('east tower down', { x: 2729, z: 2766 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
-        await talk1('kruk', /^kruk$/i, [], () => inThrone() && !q.dialogOpen(), 40, { x: 2728, z: 2765 });
+        const krukMsg0 = q.msgCount(/kruk escorts you/i);
+        await talk1('kruk', /^kruk$/i, [], () => inThrone() && q.msgCount(/kruk escorts you/i) > krukMsg0, 40, { x: 2728, z: 2765 }, 4, true, 6, { postWait: 12 });
+        await q.waitTicks(5);   // mm_kruk.rs2:33-34: fade_in p_delay(4) before if_openoverlay(null)
         q.milestone('awowogei');
         await throne('awowogei mission', () => q.sawText(/with one of the captives/i) && !q.dialogOpen());
         await ms(115);
@@ -1395,25 +1498,25 @@ try {
         want = 'auto';
         await leaveThrone();
         await toLanding('zoo');
-        await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 });
-        await shutDialog();
+        await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
+        await q.waitTicks(1);   // mm_lumdo.rs2:13: p_delay(0) after p_teleport
         // A prayer click closes the open talk (auto toggled at a scorpion 4 tiles off, the menu shut 3 tries running), so
         // the prayer stays fixed on for it, and nearby scorpions are cleared first to avoid 0-damage if_close interrupts.
         want = PFM;
         for (let i = 0; i < 4 && !q.near(2393, 3466, 10); i++) {
             await crashClear();
-            await talk1('waydar home', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 40, { x: 2897, z: 2727 }, 1, i === 3);
+            await talk1('waydar home', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 40, { x: 2897, z: 2727 }, 1, i === 3, 6, { postWait: 8 });
         }
         want = 'auto';
-        await shutDialog();
-        await spiritTree('stronghold tree', { x: 2461, z: 3444 }, 'stronghold', [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
+        await spirit('stronghold tree', { x: 2461, z: 3444 }, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
         // Round the locked door of the Khazard building (2567-2569,3237-3239) that the SDK plans through.
         await walk('to zoo', [{ x: 2561, z: 3241, tol: 2 }, { x: 2566, z: 3232, tol: 2 }, { x: 2576, z: 3230, tol: 2 }, { x: 2581, z: 3248, tol: 2 }, { x: 2598, z: 3268, tol: 2 }, { x: 2603, z: 3272, tol: 2 }]);
         await wearGreegree('zoo greegree');
         const minder = (): any => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^monkey minder$/i.test(n.name))
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-        await talk1('minder cage', minder, [], () => inCage() && !q.dialogOpen(), 40, { x: 2602, z: 3274 });
+        await talk1('minder cage', minder, [], () => inCage() && !q.dialogOpen(), 40, { x: 2602, z: 3274 }, 4, true, 6, { postWait: 10 });
+        await q.waitTicks(5);   // mm_monkey_minder.rs2:48-49: fade_in p_delay(4) before if_openoverlay(null)
         const zooMonkey = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /talk/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance)[0];
         await talk1('zoo monkey', zooMonkey, [], () => q.has(ITEM.backpackMonkey) && !q.dialogOpen(), 60);
@@ -1422,7 +1525,10 @@ try {
         if (inCage() && !q.near(2602, 3276, 1)) {
             await walk('to minder gate', [{ x: 2602, z: 3276, tol: 1 }]);
         }
-        await talk1('minder out', minder, [], () => !inCage() && !q.dialogOpen(), 40, undefined, 20);
+        // mm_monkey_minder.rs2:13-25: 3 'R' -> fade_out p_delay(3) -> p_telejump -> fade_in p_delay(4) -> L23 chatplayer;
+        // wait for L23 to open (confirming p_delay(4) finished) then walk out immediately to skip L23-24.
+        await talk1('minder out', minder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
+        await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
         // The stronghold's south gate (gnome_areagate 190 at 2459,3383, gnome_gate.rs2) is not a door in the SDK
         // collision, so the walk goes to it, through it by op, then north to the Grand Tree.
@@ -1436,22 +1542,26 @@ try {
         }
         if (z() < 3385) await q.fail('stronghold gate');
         await walk('gate to tree', [{ x: 2460, z: 3410, tol: 2 }, { x: 2460, z: 3443, tol: 2 }, { x: 2458, z: 3463, tol: 2 }, { x: 2465, z: 3489, tol: 2 }]);
-        await hangarToAtoll('zoo return');
+        await hangarToAtoll();
         await wearGreegree('atoll greegree');
         await throughGate('gate2');
         await walk('to elder 2', [{ x: 2802, z: 2755, tol: 1 }]);
-        await talk1('elder in', elder2, [/speak with awowogei again/i], () => inThrone() && !q.dialogOpen(), 30, ELDER);
-        await throne('awowogei captive', () => q.sawText(/we will contact you when we are ready/i) && !q.dialogOpen());
+        await talk1('elder in', elder2, [/speak with awowogei again/i], () => inThrone() && !q.dialogOpen(), 30, ELDER, 4, true, 6, { postWait: 8 });
+        // mm_awowogei.rs2:42-50,108: 2 'R' -> inv_del(backpackMonkey) + %mm_awowogei = ^awowogei_complete_mission; skip L109-115.
+        await throne('awowogei captive', () => !q.has(ITEM.backpackMonkey) || q.sawText(/we will contact you when we are ready|still pondering/i), true);
         q.milestone('awowogei done');
         await leaveThrone();
         await walk('to garkor 3', [{ x: 2804, z: 2770, tol: 1 }, { x: 2806, z: 2764, tol: 1 }]);
         // The chapter 4 cutscene runs in 1_41_71 (2624-2687, 4544-4607, level 1) and returns to the saved coord.
         const inCut4 = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2624 && p.worldX < 2688 && p.worldZ >= 4544 && p.worldZ < 4608; };
-        await talk1('garkor ch4', /^garkor$/i, [], () => inCut4(), 60, { x: 2805, z: 2762 });
-        await cutscene(inCut4);
-        await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil) && !q.dialogOpen(), 60, { x: 2805, z: 2762 });
-        // The fight gear back: the staff of fire (the greegree comes off with it).
+        await talk1('garkor ch4', /^garkor$/i, [], () => inCut4(), 60, { x: 2805, z: 2762 }, 4, true, 6, { postWait: 10 });
+        // quest_mm.rs2:523-640: 18 'R' -> if_close + p_delay(1) -> 7 'R' -> fade_out/in + %mm_garkor = ^garkor_learned_plan.
+        await cutscene(inCut4, [18, 7]);
+        // mm_garkor.rs2:25-47: 13 'R' -> %mm_garkor = ^garkor_joined_10th_squad + inv_add(sigil); skip L41-47 objbox/chatter.
+        await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
+        // The fight gear back: the staff of fire (the greegree comes off with it) and the amulet of magic (OpHeld2 clears modal).
         await wear('staff', 1387);
+        if (q.has(1727)) await wear('amulet of magic', 1727);
         await ms(120);
     }
 
@@ -1459,7 +1569,10 @@ try {
     want = null; offWant(); offPot();
     console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails}`);
     // 140. Wear the sigil (OPHELD2, mm_demon.rs2:1-5; timer 10, then the battle zone 1_42_143, a corner by player count,
-    // :35-92). Re-equip amulet of magic during the 10-tick timer for +10 magic accuracy (mm_sigil stays in inv).
+    // :35-92). The jungle demon spawns 5-10 tiles away (:160). Its waves (max 31) are 0 under Protect from Magic
+    // (:349-354); it melees only within 2 tiles (:332-336), so the bot keeps 4+ tiles away. Fire Wave (Magic 75, max 20)
+    // with the staff of fire; the squad's hits (0-1) can never kill it (:403-417), and the kill counts only for the
+    // top damage dealer (npc_findhero, :379).
     const PFMAGIC = 12;
     const pmOn = (): boolean => !!q.st()?.prayers?.activePrayers?.[PFMAGIC];
     const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
@@ -1475,16 +1588,21 @@ try {
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0;
     if (FROM < 140) {
-        await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.sigil) || inBattle(), 6, 3);
-        if (q.has(1727) && !inBattle()) await wear('amulet of magic', 1727);
-        await q.waitUntil(() => inBattle(), 45);
-        if (!inBattle()) await q.step('wear sigil retry', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
+        // Equipping mm_sigil (4035, wearpos=front) starts a 10-tick teleport timer ([opheld2,mm_sigil] in mm_demon.rs2:1-5)
+        // without checking the neck slot at teleport time (mm_demon.rs2:16-30), so re-equipping amulet of magic (1727, +10
+        // magic attack) immediately restores magic accuracy for the Jungle Demon fight with zero extra ticks.
+        await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.sigil) || inBattle(), 10, 2);
+        if (q.has(1727) && !inBattle()) {
+            await q.step('re-equip amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(1727) || inBattle(), 4, 2);
+        }
+        await q.waitUntil(() => inBattle(), 20);
+        if (!inBattle()) await q.fail('sigil: no battle zone');
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
         // The prayer goes on as soon as the arrival delay lets it (a hit for 5 landed before the demon showed in a
         // test run; a toggle inside the p_delay of :90-100 is dropped).
-        await converse1([], () => {
+        await q.converse([], () => {
             if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
             return !!demon() && pmOn();
         }, 80);
@@ -1497,7 +1615,7 @@ try {
         for (let t = 0; t < 1500; t++) {
             await q.guard('demon');
             const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) clickOrBurst(undefined, false);
+            if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
             await keepPrayer();
             if (!pmOn() && points() > 0) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
             const n = demon();
@@ -1515,7 +1633,7 @@ try {
                 await q.waitTicks(1);
                 continue;
             }
-            if (q.T() - lastCast >= 5 && dist >= 4) {
+            if (q.T() - lastCast >= 5 && (dist >= 4 || q.T() - lastStep >= 2)) {
                 casts++; lastCast = q.T();
                 const comp = componentId(resolveFireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id)));
                 await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: comp, reason: 'SDK' });
@@ -1533,10 +1651,10 @@ try {
     // 150. Varrock Teleport out of the battle zone (the squad deletes itself when the player leaves, :212-220; %mm_main
     // is already 6), the Varrock young tree, the village tree to the stronghold, Narnode (mm_narnode.rs2:14-31).
     if (FROM < 150) {
-        await shutDialog();
+        await q.converse([], () => !q.dialogOpen(), 10);
         await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        await spiritTree('varrock tree', { x: 3177, z: 3506 }, 'varrock', [/^yes please/i], { x: 2542, z: 3169 });
-        await spiritTree('village tree', { x: 2543, z: 3168 }, 'village', [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        await spirit('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
+        await spirit('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
         await enterTree();
         await ms(150);
     }
@@ -1549,13 +1667,36 @@ try {
     const offDone = addTick(() => { if (q.msgCount(/quest complete|completed the\s+'?monkey madness/i) > questMsg0) questDone = true; });
     if (FROM < 160) {
         await treeTo(0);
-        await talkChoose('narnode report', /^king narnode/i, () => -1, () => (questDone || q.sawText(/sign up for training|you had better sign up/i)) && !q.dialogOpen(), 120, NARNODE);
+        // mm_narnode.rs2:15-31,90-100: 13 'R' (12 without sigil) -> if_close + p_delay(0) -> 2 'R' -> queue(mm_quest_complete);
+        // stop as soon as questDone fires so mm_complete_dialogue's 7 chatter pages are skipped.
+        const hasSigil = q.has(ITEM.sigil) || (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.sigil);
+        await talkChoose(
+            'narnode report',
+            /^king narnode/i,
+            () => -1,
+            () => questDone || (q.sawText(/sign up for training|you had better sign up/i) && !q.dialogOpen()),
+            120,
+            NARNODE,
+            true,
+            undefined,
+            { phases: [R(hasSigil ? 13 : 12), R(2)], postWait: 6 },
+        );
         await ms(160);
     }
     const str0 = q.xp('Strength');
     await treeTo(1);
     const daeroRe = opts.daeroOption === 2 ? /attack and defence/i : /strength and stamina/i;
-    await talkChoose('daero training', /^daero$/i, pick(daeroRe), () => q.xp('Strength') > str0, 80, DAERO, true, undefined, 30);
+    await talkChoose(
+        'daero training',
+        /^daero$/i,
+        pick(daeroRe),
+        () => q.xp('Strength') > str0,
+        80,
+        DAERO,
+        true,
+        undefined,
+        { plan: [...R(10), opts.daeroOption === 2 ? 2462 : 2461], postWait: 35 },
+    );
     q.milestone('training');
     await q.end(q.xp('Strength') > str0, `qp=3 questMsg=${questDone} fightTicks=${fightTicks} casts=${casts} potions=${potions} prayerLeft=${points()}`);
 } catch (e) {

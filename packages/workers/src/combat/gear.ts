@@ -5,6 +5,8 @@ import { SHOP_GATES } from '../../../knowledge/src/shops';
 import type { SessionCore as Session } from '../contracts';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
+import { canUseFastBankDirect, depositFastOrBot, equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
+import type { CombatSession } from './types';
 import { countPackItems } from './xp';
 
 export type CombatFocus = 'melee' | 'ranged' | 'magic';
@@ -1140,25 +1142,28 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
     const worn: number[] = [];
     const deposited: number[] = [];
 
-    const equip = async (t: GearTarget) => {
-        const item = inv().find(i => i.id === t.id);
-        if (!item) return wornCount(t) > 0 || fail(`${label} equip failed ${t.id}: no held item and not equipped`);
-        const before = wornCount(t);
-        const result = await s.bot.equipItem(item);
-        const seen = await waitUntil(s, () => wornCount(t) > before || stop(), { timeoutTicks: 10 });
-        if (!seen || wornCount(t) <= before) {
-            return fail(`${label} equip failed ${t.id}: ${result.message ?? 'no SDK message'}; equipped item not observed`);
-        }
-        worn.push(t.id);
-        return true;
-    };
-
     const wear = async (targets: readonly GearTarget[], later = false) => {
+        const toEquip: GearTarget[] = [];
         for (const t of targets) {
             if (stop()) return;
             if (later && wornCount(t) < 1 && held(t.id) < 1) continue;
             if (t.stack ? held(t.id) < 1 : wornCount(t) > 0) continue;
-            await equip(t);
+            if (!inv().some(i => i.id === t.id)) {
+                if (wornCount(t) < 1) fail(`${label} equip failed ${t.id}: no held item and not equipped`);
+                continue;
+            }
+            toEquip.push(t);
+        }
+        if (!toEquip.length) return;
+        const stackIds = new Set(toEquip.filter(t => t.stack).map(t => t.id));
+        const res = await equipBatchFastOrBot(
+            s as unknown as CombatSession,
+            toEquip.map(t => t.id),
+            { timeoutTicks: 10, stop, stackIds },
+        );
+        for (const id of res.equipped) worn.push(id);
+        for (const id of res.missing) {
+            fail(`${label} equip failed ${id}: equipped item not observed`);
         }
     };
 
@@ -1194,19 +1199,37 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
             if (!state()?.bank?.isOpen) await openBank();
             chosen = choose([...(bankNow() ?? []), ...kit()]);
             let more = false;
+            let freeSlots = 28 - inv().length;
+            const batchReqs: { id: number; amount: number }[] = [];
             for (const t of chosen.targets) {
                 if (stop()) break;
                 if (t.stack) {
                     const take = Math.min((o.ammo ?? 0) - wornCount(t) - held(t.id), bankCount(t.id));
-                    if (take > 0 && (inv().length < 28 || held(t.id) > 0)) await withdraw(t.id, take);
+                    const needSlot = held(t.id) > 0 ? 0 : 1;
+                    if (take > 0 && freeSlots >= needSlot) {
+                        batchReqs.push({ id: t.id, amount: take });
+                        freeSlots -= needSlot;
+                    }
                     continue;
                 }
                 if (owns(t)) continue;
-                if (inv().length >= 28) {
+                if (freeSlots <= 0) {
                     more = true;
                     continue;
                 }
-                await withdraw(t.id, 1);
+                batchReqs.push({ id: t.id, amount: 1 });
+                freeSlots--;
+            }
+            if (batchReqs.length) {
+                if (canUseFastBankDirect(s as unknown as CombatSession)) {
+                    const wRes = await withdrawFastOrBot(s as unknown as CombatSession, batchReqs, { timeoutTicks: 10 });
+                    if (!wRes.ok) fail(`${label} withdraw failed ${wRes.missing ?? batchReqs[0]!.id}`);
+                } else {
+                    for (const req of batchReqs) {
+                        if (stop()) break;
+                        await withdraw(req.id, req.amount);
+                    }
+                }
             }
             const before = eq().map(i => i.id);
             const needWear = chosen.targets.some(t => (t.stack ? held(t.id) > 0 : wornCount(t) < 1 && held(t.id) > 0));
@@ -1217,17 +1240,38 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
             const replaced = [...new Set(before)].filter(id => !eq().some(i => i.id === id) && held(id) > 0);
             if (!replaced.length && !more) break;
             await openBank();
-            for (const id of replaced) {
-                const item = inv().find(i => i.id === id);
-                if (!item) continue;
-                const stored = bankCount(id);
-                const stack = wornBefore.some(i => i.id === id && (i.slot === 13 || i.count > 1));
-                const amount = stack ? held(id) : 1;
-                if (!(await s.bot.depositItem(item, stack ? -1 : 1)).success || !(await waitUntil(s, () => bankCount(id) >= stored + amount || stop(), { timeoutTicks: 10 }))) {
-                    fail(`${label}: replaced gear deposit failed (${id})`);
-                    continue;
+            if (replaced.length) {
+                if (canUseFastBankDirect(s as unknown as CombatSession)) {
+                    const depReqs = replaced
+                        .filter(id => inv().some(i => i.id === id))
+                        .map(id => {
+                            const stack = wornBefore.some(i => i.id === id && (i.slot === 13 || i.count > 1));
+                            return { id, amount: stack ? -1 : 1 };
+                        });
+                    if (depReqs.length) {
+                        const dRes = await depositFastOrBot(s as unknown as CombatSession, depReqs, { timeoutTicks: 10 });
+                        for (const req of depReqs) {
+                            if ((dRes.deposited[req.id] ?? 0) > 0 || !inv().some(i => i.id === req.id)) {
+                                deposited.push(req.id);
+                            } else {
+                                fail(`${label}: replaced gear deposit failed (${req.id})`);
+                            }
+                        }
+                    }
+                } else {
+                    for (const id of replaced) {
+                        const item = inv().find(i => i.id === id);
+                        if (!item) continue;
+                        const stored = bankCount(id);
+                        const stack = wornBefore.some(i => i.id === id && (i.slot === 13 || i.count > 1));
+                        const amount = stack ? held(id) : 1;
+                        if (!(await s.bot.depositItem(item, stack ? -1 : 1)).success || !(await waitUntil(s, () => bankCount(id) >= stored + amount || stop(), { timeoutTicks: 10 }))) {
+                            fail(`${label}: replaced gear deposit failed (${id})`);
+                            continue;
+                        }
+                        deposited.push(id);
+                    }
                 }
-                deposited.push(id);
             }
             if (!more) break;
         }

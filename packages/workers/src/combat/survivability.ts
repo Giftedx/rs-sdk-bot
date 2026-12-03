@@ -45,8 +45,11 @@ import {
     cowFoodIds,
     defaultEatAt,
     foodStages,
+    getDelayedUntilInputTick,
     holdSessionEater,
+    isInputDelayed,
     questFoodDefinitions,
+    recordOpHeldInputDelay,
     selectComboFood,
     selectQuestFood,
     totalAvailableHeal,
@@ -1137,14 +1140,16 @@ function itemSpellEffect(
     return xpAfter > xpBefore ? 'cast' : 'invalid';
 }
 
-function combatAlchSpellDelay(): number {
+function combatAlchSpellDelay(spell?: string): number {
+    const isLow = !!spell && /low/i.test(spell);
+    const label = isLow ? '[label,magic_spell_low_alch]' : '[label,magic_spell_high_alch]';
     const lines = readContentText(resolve(CONTENT_SCRIPTS, 'skill_magic/scripts/spells/alchemy.rs2')).split(/\r?\n/);
-    const from = lines.findIndex(l => l.startsWith('[label,magic_spell_high_alch]'));
+    const from = lines.findIndex(l => l.startsWith(label));
     for (let i = from + 1; from >= 0 && i < lines.length && !lines[i]!.startsWith('['); i++) {
         const m = lines[i]!.match(/^p_delay\((\d+)\);/);
         if (m) return Number(m[1]);
     }
-    return 3;
+    return isLow ? 1 : 3;
 }
 
 export async function runHighAlch(s: CombatSession, recipe: MagicRecipe, o: { count: number; cap: number; members?: boolean; stop?: () => boolean }) {
@@ -1192,6 +1197,7 @@ export async function runHighAlch(s: CombatSession, recipe: MagicRecipe, o: { co
             }
         }
     }
+    const spellDelay = combatAlchSpellDelay(recipe.spell);
     while (casts < o.count) {
         if (over()) {
             stop = ended ? 'session ended' : life.stopped() ? 'stopped' : 'cap';
@@ -1210,6 +1216,16 @@ export async function runHighAlch(s: CombatSession, recipe: MagicRecipe, o: { co
             stop = ended ? 'session ended' : life.stopped() ? 'stopped' : 'cap';
             break;
         }
+        if (typeof s.tick === 'function' && typeof s.onTick === 'function' && isInputDelayed(s)) {
+            const unlock = getDelayedUntilInputTick(s);
+            await waitUntil(s, () => over() || s.tick() >= unlock, {
+                timeoutTicks: Math.min(Math.max(1, unlock - s.tick()), Math.max(1, o.cap - (s.tick() - start))),
+            });
+            if (over()) {
+                stop = ended ? 'session ended' : life.stopped() ? 'stopped' : 'cap';
+                break;
+            }
+        }
         const before = counts();
         const x0 = xp();
         const costs = combatSpellCosts(recipe, state()?.equipment ?? [], o.members ?? false);
@@ -1223,14 +1239,16 @@ export async function runHighAlch(s: CombatSession, recipe: MagicRecipe, o: { co
             success?: boolean;
         };
         if (result?.success === false) throw Error('item spell dispatch refused');
-        await waitUntil(s, () => over() || xp() !== x0 || Object.keys(counts()).some(id => counts()[Number(id)] !== before[Number(id)]), {
+        // alchemy.rs2 deletes runes/item, adds coins, and grants Magic XP atomically on cast tick before p_delay(d).
+        await waitUntil(s, () => over() || itemSpellEffect(recipe, costs, before, counts(), x0, xp()) !== 'none', {
             timeoutTicks: Math.min(12, Math.max(1, o.cap - (s.tick() - start))),
         });
-        await waitTicks(s, 1);
         const eff = itemSpellEffect(recipe, costs, before, counts(), x0, xp());
         if (eff !== 'cast') throw Error('item spell effect ' + eff);
         casts++;
-        const gap = Number(process.env.ITEM_MAGIC_GAP ?? combatAlchSpellDelay());
+        // p_delay(d) clears after processPlayers on execTick + d + 1: Low Alch (d=1) -> gap=2 (3t/cast), High Alch (d=3) -> gap=4 (5t/cast).
+        const gap = process.env.ITEM_MAGIC_GAP !== undefined ? Number(process.env.ITEM_MAGIC_GAP) : spellDelay + 1;
+        if (gap > 0) recordOpHeldInputDelay(s, s.tick(), gap);
         if (gap > 0 && casts < o.count && !over()) await waitTicks(s, Math.min(gap, Math.max(1, o.cap - (s.tick() - start))));
     }
     return { ok: casts === o.count, stop, casts, ticks: s.tick() - start, magicXp: xp() - xp0, product: recipe.product, produced: casts * recipe.output };
@@ -1494,18 +1512,23 @@ export function createCombatAlch(s: CombatSession, p: PreparedCombatAlch) {
                     tick: s.tick(),
                     quoteObservedAt: p.quotes.observedAt,
                 });
-                const settledPack = JSON.stringify(combatAlchCounts(s.sdk.getInventory()));
-                for (let k = 0; k < 4; k++) {
-                    if (
-                        unsafe()
-                        || s.tick() - start >= p.cap
-                        || gear !== JSON.stringify(s.sdk.getEquipment())
-                        || s.sdk.getSkill('Hitpoints')?.level !== hp
-                        || JSON.stringify(combatAlchCounts(s.sdk.getInventory())) !== settledPack
-                    ) {
-                        throw Error('combat alchemy cooldown stopped');
+                const cooldownTicks = combatAlchSpellDelay(recipe.spell) + 1;
+                recordOpHeldInputDelay(s, s.tick(), cooldownTicks);
+                // Only wait the remaining p_delay cooldown when another alch cast follows immediately; skip stacked trailing wait on last cast.
+                if (n + 1 < item.count && casts < p.maximum) {
+                    const settledPack = JSON.stringify(combatAlchCounts(s.sdk.getInventory()));
+                    for (let k = 0; k < cooldownTicks; k++) {
+                        if (
+                            unsafe()
+                            || s.tick() - start >= p.cap
+                            || gear !== JSON.stringify(s.sdk.getEquipment())
+                            || s.sdk.getSkill('Hitpoints')?.level !== hp
+                            || JSON.stringify(combatAlchCounts(s.sdk.getInventory())) !== settledPack
+                        ) {
+                            throw Error('combat alchemy cooldown stopped');
+                        }
+                        await waitTicks(s, 1);
                     }
-                    await waitTicks(s, 1);
                 }
                 blocked = false;
             } finally {
@@ -1612,7 +1635,19 @@ export function createCombatLoot(s: CombatSession, policy?: TelegrabPolicy, alch
             || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 1
         );
     };
+    const alch = alchPolicy ? createCombatAlch(s, alchPolicy) : undefined;
+    const waitInputReady = async () => {
+        if (typeof s.tick !== 'function' || typeof s.onTick !== 'function') return;
+        const unlock = getDelayedUntilInputTick(s);
+        if (s.tick() < unlock) {
+            await waitUntil(s, () => fatal() || !!policy?.stop?.() || !!alch?.stopped() || s.tick() >= unlock, {
+                timeoutTicks: Math.max(1, unlock - s.tick()),
+            });
+        }
+    };
     const basePickup = async (item: GroundItem): Promise<{ success: boolean; telegrab: boolean; skipped?: boolean }> => {
+        await waitInputReady();
+        if (alch?.stopped()) return { success: false, telegrab: false, skipped: true };
         if (!policy || item.reachable !== false) return { success: (await s.bot.pickupItem(item)).success, telegrab: false };
         if (busy || blocked) throw Error('Telegrab prior attempted outcome unresolved');
         const state = s.sdk.getState();
@@ -1675,12 +1710,13 @@ export function createCombatLoot(s: CombatSession, policy?: TelegrabPolicy, alch
             busy = false;
         }
     };
-    const alch = alchPolicy ? createCombatAlch(s, alchPolicy) : undefined;
     let alchPickupBlocked = false;
     const pickup = async (item: GroundItem): Promise<{ success: boolean; telegrab: boolean; skipped?: boolean; acquired?: number; alched?: number }> => {
         if (!alch) return basePickup(item);
         if (alchPickupBlocked || alch.stopped()) throw Error('owned loot alchemy stopped before pickup');
         alchPickupBlocked = true;
+        await waitInputReady();
+        if (alch.stopped()) throw Error('owned loot alchemy stopped before pickup');
         const before = combatAlchCounts(s.sdk.getInventory());
         const used = { ...runesUsed };
         const reply = await basePickup(item);
@@ -2103,7 +2139,17 @@ export async function runVisibleGroundLoot(d: LootDriver, p: LootPolicy) {
         staticValue += selected.value;
         acquired[target.id] = (acquired[target.id] ?? 0) + target.count;
         progress = d.tick();
-        if (units < p.maximumUnits) await d.step();
+        if (units < p.maximumUnits) {
+            const cur = state();
+            const me = cur.player;
+            const moreOnTile = !!me && cur.groundItems.some(
+                i =>
+                    i.x === me.worldX
+                    && i.z === me.worldZ
+                    && Math.max(Math.abs(i.x - initial.player!.worldX), Math.abs(i.z - initial.player!.worldZ)) <= p.radius,
+            );
+            if (!moreOnTile) await d.step();
+        }
     }
     const b = stockOf(initial);
     const a = stockOf(state());

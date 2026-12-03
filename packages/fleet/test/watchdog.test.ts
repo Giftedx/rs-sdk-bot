@@ -85,6 +85,7 @@ describe('fleet watchdog', () => {
             prune: () => ({ moved: [], kept: 0, failed: 0 }),
             restartController: c => restarted.push(c.name),
             recover: async () => { recoverCalled = true; },
+            health: () => '',
             log: line => logs.push(line),
         });
 
@@ -116,6 +117,7 @@ describe('fleet watchdog', () => {
                 prune: () => ({ moved: [], kept: 0, failed: 0 }),
                 restartController: c => restarted.push(c.name),
                 recover: async () => {},
+                health: () => '',
                 log: () => {},
                 reused: (pid, savedAt) => { asked.push([pid, savedAt]); return reused; },
             });
@@ -145,6 +147,7 @@ describe('fleet watchdog', () => {
             prune: () => ({ moved: ['sim.json'], kept: 1, failed: 0 }),
             restartController: (c, start) => restarted.push({ name: c.name, start }),
             recover: async () => { recoverCount++; },
+            health: () => '',
             log: () => {},
         });
 
@@ -192,6 +195,7 @@ describe('fleet watchdog', () => {
             prune: () => ({ moved: [], kept: 0, failed: 0 }),
             restartController: (_c, start) => restarted.push(start),
             recover: async () => { throw new Error('transient recovery boom'); },
+            health: () => '',
             log: line => logs.push(line),
         });
 
@@ -211,6 +215,7 @@ describe('fleet watchdog', () => {
             prune: () => ({ moved: [], kept: 0, failed: 0 }),
             restartController: () => {},
             recover: async () => ({ skipped: [{ account: 'magicwanda', reason }] }),
+            health: () => '',
             log: () => {},
             qualify: { source: () => 'c'.repeat(64), exec: cmd => { calls.push(cmd.join(' ')); return { ok: true, out: cmd[0] === 'git' ? 'x\n' : 'https://github.com/o/r/actions/runs/9\n' }; } },
         });
@@ -231,4 +236,28 @@ describe('fleet watchdog', () => {
         expect(watchdogArgs(['--once'])).toBe('refuse');
         expect(watchdogArgs(['--help', '--dry'])).toBe('refuse');
     });
+});
+
+test('the watchdog pass logs the fleet-health actions and walk loops, and a stop-fleet-health file skips it', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { runWatchdogPass, healthLogLines } = await import('../src/watchdog');
+    const out = [
+        'FLEET_HEALTH side=local total=3 healthy=2 flagged=1',
+        '  RearEntry     at=2619,3332,0 action=pause_looping     walk_loop:walk loop: 4 returns over 3 places with no XP or item change (x)',
+        '  FIX RearEntry paused: walk loop: 4 returns over 3 places with no XP or item change (x)',
+    ].join('\n');
+    expect(healthLogLines(out)).toEqual([out.split('\n')[1]!.trim(), out.split('\n')[2]!.trim()]);
+    const root = mkdtempSync(join(tmpdir(), 'wd-health-'));
+    try {
+        const lines: string[] = [];
+        let calls = 0;
+        const base = { prune: () => ({ moved: [], kept: 0, failed: 0 }), recover: async () => {}, restartController: () => {}, log: (l: string) => lines.push(l), health: () => { calls++; return out; } };
+        await runWatchdogPass(root, { ...base, hasStop: () => false });
+        expect(calls).toBe(1);
+        expect(lines.filter(l => l.startsWith('fleet health: ')).length).toBe(2);
+        await runWatchdogPass(root, { ...base, hasStop: flag => flag === 'fleet-health' });
+        expect(calls).toBe(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
