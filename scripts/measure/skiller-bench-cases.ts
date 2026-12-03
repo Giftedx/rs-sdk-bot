@@ -611,6 +611,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
     { key: 'extra:walk-out-of-karamja-east-jungle', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2809', '3086', '0'], pass: ok, timeoutMs: 300_000,
       presetConfig: { position: { x: 2889, z: 3090, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Agility: 1 } } },
+    // A live account stood broke at the south Karamja shipyard: the fare job must walk the 423 tiles to Luthas, earn
+    // 30 coins and take the ship before the walk to Varrock West can plan.
+    { key: 'extra:walk-off-karamja-shipyard-broke', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3185', '3436', '0'], timeoutMs: 600_000,
+      presetConfig: { position: { x: 2912, z: 3118, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Agility: 1 }, inventory: [{ id: 379, count: 1 }, { id: 379, count: 1 }] },
+      pass: s => ok(s) && /WALK_KARAMJA_FARE .* earned/.test(s) },
     { key: 'extra:owned-bank-observation', script: 'scripts/measure/catalog-integration-proof.ts', preset: 'fresh_lumbridge', scriptArgs: ['observer', '{save}'], timeoutMs: 120_000,
       presetConfig: { position: { x: 3085, z: 3250, level: 0 }, skills: { Crafting: 51, Hitpoints: 64 }, inventory: [], equipment: [], bank: [{ id: 995, count: 100470 }, { id: 1623, count: 4 }] },
       pass: s => ok(s) && s.includes('"mode":"observer"') && s.includes('bankObserved=1') && s.includes('"assets":true') && s.includes('"logout":true') },

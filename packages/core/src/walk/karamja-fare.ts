@@ -22,6 +22,8 @@ export const KARAMJA_BANANA_ID = 1963;
 export const KARAMJA_CRATE = { id: 2072, x: 2943, z: 3151, level: 0 } as const;
 export const KARAMJA_LUTHAS_TILE: Tile = { x: 2939, z: 3154, level: 0 };
 export const KARAMJA_GROVE_TILE: Tile = { x: 2925, z: 3156, level: 0 };
+// The longest walk of the fare job: anywhere on Karamja to Luthas, the grove or the crate (walk.ts ground walks use 600).
+export const KARAMJA_FARE_WALK_TICKS = 600;
 export const KARAMJA_JIMINUA_TILE: Tile = { x: 2767, z: 3122, level: 0 };
 export const KARAMJA_MAX_DISPENSABLE_COST = 50;
 export const KARAMJA_MAX_DISPENSABLE_VALUE = 250;
@@ -119,7 +121,9 @@ export async function earnKaramjaFare(
         if (sess.client) {
             try {
                 const deps = await sessionWalker(sess as unknown as Parameters<typeof sessionWalker>[0], { noFareFloat: true });
-                const r = await walkPath(deps, [{ x: goal.x, z: goal.z, tol }], { maxTicks: 240, stop });
+                // From the south Karamja shipyard (2912,3118) the walk to Luthas costs 423 tiles: 240 ticks ran out
+                // and the fallback walkTo stopped short, so the fare job never started.
+                const r = await walkPath(deps, [{ x: goal.x, z: goal.z, tol }], { maxTicks: KARAMJA_FARE_WALK_TICKS, stop });
                 if (r.ok) return true;
             } catch {
                 // Fall back to direct walkTo when route-worker/pathfinder adapter is unavailable.
