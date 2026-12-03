@@ -1,5 +1,5 @@
 import { MAIN_ACCOUNT } from '../haggisgate';
-import { SPECIALIST_BOARDS } from '../specialist-launch';
+import { isActiveSpecialist } from '../specialist-launch';
 
 export type Ground = { id: number; name?: string; count: number; x: number; z: number; distance: number; reachable?: boolean };
 export type Held = { slot: number; id: number; name?: string; count: number };
@@ -36,7 +36,7 @@ export const sellsItems = (script: string) => /sell|alch|merchant|market|trade|b
 
 // A record run: the main account, a specialist board account, or any run with HAGGIS_RUN=1.
 export const recordRun = (name: string, env: Record<string, string | undefined> = process.env): boolean =>
-    name.toLowerCase() === MAIN_ACCOUNT || Object.hasOwn(SPECIALIST_BOARDS, name.toLowerCase()) || env.HAGGIS_RUN === '1';
+    name.toLowerCase() === MAIN_ACCOUNT || isActiveSpecialist(name) || env.HAGGIS_RUN === '1';
 
 // The value of one item. Coins are worth 1. Others take the GE bid or the alchemy floor, whichever is higher.
 // An item that cannot be traded is worth 0: the bill (`wanted`) is its only reason to be taken.

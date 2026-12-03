@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SPECIALIST_BOARDS, isActiveSpecialist } from '../../core/src/specialist-boards';
 import {
     ALL_SPECIALIST_CAMPAIGN_SPECS,
     RETIRED_SPECIALIST_CAMPAIGN_SPECS,
@@ -85,6 +85,11 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                 expect(getSpecialistCampaignSpec(name)).toBeDefined();
             }
         }
+        // A recycled specialist (it has logged in) and a retired clock are normal fleet accounts, not reserved.
+        for (const name of [...RECYCLED_SPECIALISTS, 'justthetip', 'dipyourwick', 'nockandload', 'halfinch']) {
+            expect(isReservedSpecialistAccount(name)).toBe(false);
+        }
+        expect(isReservedSpecialistAccount('rocksolid')).toBe(true);
 
         for (const spec of ALL_SPECIALIST_CAMPAIGN_SPECS) {
             expect(spec.protectedClock).toBe(true);
@@ -217,17 +222,20 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
 
     test('loads all campaigns with declarative supplies even on a clean checkout without .practice files', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        expect(manifests).toHaveLength(20);
+        // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
+        expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
+        expect(manifests).toHaveLength(16);
+        for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
-        const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
-        expect(hilts.protectedClock).toBe(true);
-        expect(hilts.stagingHolder).toBe('Quickhandjob');
-        expect(hilts.requiredSupplies.length).toBeGreaterThanOrEqual(10);
-        expect(hilts.rehearsalProof).toBeNull();
-        expect(hilts.state).toBe('staging');
+        const blood = manifests.find((c) => c.account === 'fullblooded')!;
+        expect(blood.protectedClock).toBe(true);
+        expect(blood.stagingHolder).toBe('Woodenstaff');
+        expect(blood.requiredSupplies.length).toBeGreaterThanOrEqual(10);
+        expect(blood.rehearsalProof).toBeNull();
+        expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(24);
+        expect(withRetired).toHaveLength(20);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });
@@ -238,52 +246,52 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
             takenAt: new Date(NOW - 60_000).toISOString(),
             boards: [
                 {
-                    board: 'Attack',
-                    category: 1,
+                    board: 'Hitpoints',
+                    category: 4,
                     rows: [{ rank: 1, name: 'RivalAtk', level: 99, ticks: 4000 }],
                 },
                 {
-                    board: 'Fishing',
-                    category: 11,
+                    board: 'Woodcutting',
+                    category: 9,
                     rows: [{ rank: 1, name: 'RivalFish', level: 99, ticks: 2950 }],
                 },
                 {
-                    board: 'Mining',
-                    category: 15,
-                    rows: [{ rank: 1, name: 'mineshafted', level: 99, ticks: 3800 }],
+                    board: 'Smithing',
+                    category: 14,
+                    rows: [{ rank: 1, name: 'steelrod', level: 99, ticks: 3800 }],
                 },
             ],
         });
 
-        writeJson(join(launchDir, 'rehearsal-live-3', 'hiltsdeep-attack-99.receipt.json'), {
+        writeJson(join(launchDir, 'rehearsal-live-3', 'fullblooded-hitpoints-99.receipt.json'), {
             ok: true,
             died: false,
             logout: 'logged-out',
             at: NOW - 30_000,
             context: 'abc123',
-            boardTicks: { Attack: 3815 },
+            boardTicks: { Hitpoints: 3815 },
         });
         writeJson(join(launchDir, 'staging.json'), {
-            allocations: [{ recipient: 'hiltsdeep', holder: 'StageAlt', itemId: 536, count: 11 }],
+            allocations: [{ recipient: 'fullblooded', holder: 'StageAlt', itemId: 536, count: 11 }],
         });
-        writeJson(join(launchDir, 'hiltsdeep.json'), {
+        writeJson(join(launchDir, 'fullblooded.json'), {
             version: 1,
-            account: 'hiltsdeep',
-            board: 'Attack',
+            account: 'fullblooded',
+            board: 'Hitpoints',
             planTicks: 3815,
             requirements: [{ itemId: 536, item: 'Dragon bones', count: 11 }],
-            rehearsal: { path: '.practice/specialist-launch/rehearsal-live-3/hiltsdeep-attack-99.receipt.json' },
+            rehearsal: { path: '.practice/specialist-launch/rehearsal-live-3/fullblooded-hitpoints-99.receipt.json' },
             staging: { path: '.practice/specialist-launch/staging.json' },
         });
-        writeJson(join(launchDir, 'hiltsdeep.go.json'), { version: 2, account: 'hiltsdeep' });
+        writeJson(join(launchDir, 'fullblooded.go.json'), { version: 2, account: 'fullblooded' });
 
-        // lochnessrod planTicks=2915 vs rival=2950 fails 2% margin (ceil(2950*0.02)=59, diff=35 < 59)
-        writeJson(join(launchDir, 'rehearsal-fishing', 'lochnessrod-fishing-99.receipt.json'), {
+        // morningwood planTicks=2915 vs rival=2950 fails 2% margin (ceil(2950*0.02)=59, diff=35 < 59)
+        writeJson(join(launchDir, 'rehearsal-woodcutting', 'morningwood-woodcutting-99.receipt.json'), {
             ok: true,
             died: false,
             logout: 'logged-out',
             at: NOW - 20_000,
-            boardTicks: { Fishing: 2915 },
+            boardTicks: { Woodcutting: 2915 },
         });
 
         // rocksolid paused via owner stop file
@@ -291,82 +299,82 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         writeFileSync(join(tempRoot, '.practice', 'stop-rocksolid'), 'manual owner hold', 'utf8');
 
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
-        expect(hilts.state).toBe('running');
-        expect(hilts.stagingHolder).toBe('StageAlt');
-        expect(hilts.rehearsalProof).toMatchObject({ verified: true, ticks: 3815 });
-        expect(hilts.hiscoreMargin).toMatchObject({
-            board: 'Attack',
+        const blood = manifests.find((c) => c.account === 'fullblooded')!;
+        expect(blood.state).toBe('running');
+        expect(blood.stagingHolder).toBe('StageAlt');
+        expect(blood.rehearsalProof).toMatchObject({ verified: true, ticks: 3815 });
+        expect(blood.hiscoreMargin).toMatchObject({
+            board: 'Hitpoints',
             rivalTicks: 4000,
             ourTicks: 3815,
             marginTicks: 185,
             meetsMargin: true,
         });
 
-        const evalHilts = campaignShortfalls(hilts, makeWorld({ StageAlt: makeAccount('StageAlt', { 536: 7 }) }, { StageAlt: { 536: 2 } }));
-        expect(evalHilts.launchReady).toBe(false);
-        expect(evalHilts.missingGates).toContain('supplies');
-        expect(evalHilts.shortfalls).toHaveLength(1);
-        expect(evalHilts.shortfalls[0]).toMatchObject({
-            id: 'campaign:hiltsdeep:item:536',
+        const evalBlood = campaignShortfalls(blood, makeWorld({ StageAlt: makeAccount('StageAlt', { 536: 7 }) }, { StageAlt: { 536: 2 } }));
+        expect(evalBlood.launchReady).toBe(false);
+        expect(evalBlood.missingGates).toContain('supplies');
+        expect(evalBlood.shortfalls).toHaveLength(1);
+        expect(evalBlood.shortfalls[0]).toMatchObject({
+            id: 'campaign:fullblooded:item:536',
             remaining: 6,
             fulfilled: 5,
             target: { kind: 'item', itemId: 536, holder: 'StageAlt' },
         });
-        expect(evalHilts.shortfalls[0]?.assignedAccount).toBeUndefined();
+        expect(evalBlood.shortfalls[0]?.assignedAccount).toBeUndefined();
 
-        const evalHiltsReady = campaignShortfalls(hilts, makeWorld({ StageAlt: makeAccount('StageAlt', { 536: 13 }) }, { StageAlt: { 536: 2 } }));
-        expect(evalHiltsReady.launchReady).toBe(true);
-        expect(evalHiltsReady.shortfalls).toHaveLength(0);
+        const evalBloodReady = campaignShortfalls(blood, makeWorld({ StageAlt: makeAccount('StageAlt', { 536: 13 }) }, { StageAlt: { 536: 2 } }));
+        expect(evalBloodReady.launchReady).toBe(true);
+        expect(evalBloodReady.shortfalls).toHaveLength(0);
 
-        const loch = manifests.find((c) => c.account === 'lochnessrod')!;
-        expect(loch.hiscoreMargin?.meetsMargin).toBe(false);
-        expect(loch.state).toBe('staging');
+        const wood = manifests.find((c) => c.account === 'morningwood')!;
+        expect(wood.hiscoreMargin?.meetsMargin).toBe(false);
+        expect(wood.state).toBe('staging');
 
         const rock = manifests.find((c) => c.account === 'rocksolid')!;
         expect(rock.state).toBe('paused');
 
-        const mine = manifests.find((c) => c.account === 'mineshafted')!;
-        expect(mine.state).toBe('completed');
+        const smith = manifests.find((c) => c.account === 'steelrod')!;
+        expect(smith.state).toBe('completed');
     });
 
     test('expired specialist .go.json tokens fall back to ready instead of running', () => {
         const launchDir = join(tempRoot, '.practice', 'specialist-launch');
         writeJson(join(launchDir, 'hiscores.json'), {
             takenAt: new Date(NOW).toISOString(),
-            boards: [{ board: 'Fishing', category: 11, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
+            boards: [{ board: 'Woodcutting', category: 9, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
         });
-        writeJson(join(launchDir, 'rehearsal-fishing', 'lochnessrod-fishing-99.receipt.json'), {
+        writeJson(join(launchDir, 'rehearsal-woodcutting', 'morningwood-woodcutting-99.receipt.json'), {
             ok: true,
             died: false,
             logout: 'logged-out',
             at: NOW - 30_000,
-            boardTicks: { Fishing: 2778 },
+            boardTicks: { Woodcutting: 2778 },
         });
-        writeJson(join(launchDir, 'lochnessrod.json'), {
+        writeJson(join(launchDir, 'morningwood.json'), {
             version: 1,
-            account: 'lochnessrod',
-            board: 'Fishing',
+            account: 'morningwood',
+            board: 'Woodcutting',
             planTicks: 2778,
             requirements: [],
-            rehearsal: { path: '.practice/specialist-launch/rehearsal-fishing/lochnessrod-fishing-99.receipt.json' },
+            rehearsal: { path: '.practice/specialist-launch/rehearsal-woodcutting/morningwood-woodcutting-99.receipt.json' },
         });
-        writeJson(join(launchDir, 'lochnessrod.go.json'), {
+        writeJson(join(launchDir, 'morningwood.go.json'), {
             version: 2,
-            account: 'lochnessrod',
+            account: 'morningwood',
             runUntil: NOW - 10_000,
         });
 
         const expiredManifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        expect(expiredManifests.find((c) => c.account === 'lochnessrod')?.state).toBe('ready');
+        expect(expiredManifests.find((c) => c.account === 'morningwood')?.state).toBe('ready');
 
-        writeJson(join(launchDir, 'lochnessrod.go.json'), {
+        writeJson(join(launchDir, 'morningwood.go.json'), {
             version: 2,
-            account: 'lochnessrod',
+            account: 'morningwood',
             runUntil: NOW + 60_000,
         });
         const activeManifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        expect(activeManifests.find((c) => c.account === 'lochnessrod')?.state).toBe('running');
+        expect(activeManifests.find((c) => c.account === 'morningwood')?.state).toBe('running');
     });
 
     test('prefers newest hiscore snapshot by takenAt over older specialist-launch snapshot', () => {
@@ -375,9 +383,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
             takenAt: new Date(NOW - 3_600_000).toISOString(),
             boards: [
                 {
-                    board: 'Attack',
-                    category: 1,
-                    rows: [{ rank: 1, name: 'hiltsdeep', level: 99, ticks: 3815 }],
+                    board: 'Hitpoints',
+                    category: 4,
+                    rows: [{ rank: 1, name: 'fullblooded', level: 99, ticks: 3815 }],
                 },
             ],
         });
@@ -385,18 +393,18 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
             takenAt: new Date(NOW - 60_000).toISOString(),
             boards: [
                 {
-                    board: 'Attack',
-                    category: 1,
-                    rows: [{ rank: 1, name: 'nickatkquest', level: 99, ticks: 2607 }],
+                    board: 'Hitpoints',
+                    category: 4,
+                    rows: [{ rank: 1, name: 'nickatkquest', level: 99, ticks: 4000 }],
                 },
             ],
         });
 
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
-        expect(hilts.state).toBe('staging');
-        expect(hilts.hiscoreMargin?.rivalTicks).toBe(2607);
-        expect(hilts.hiscoreMargin?.meetsMargin).toBe(true);
+        const blood = manifests.find((c) => c.account === 'fullblooded')!;
+        expect(blood.state).toBe('staging');
+        expect(blood.hiscoreMargin?.rivalTicks).toBe(4000);
+        expect(blood.hiscoreMargin?.meetsMargin).toBe(true);
     });
 
     test('auto-discovers fresh .practice/hosted-rehearse/<account>/*.receipt.json when no manifest exists', () => {
@@ -479,8 +487,8 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(haggis.requiredSupplies.find((s) => s.itemId === 440)?.count).toBe(2);
         expect(haggis.requiredSupplies.find((s) => s.itemId === 565)?.count).toBe(2140);
 
-        const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
-        expect(hilts.state).toBe('staging');
+        const blood = manifests.find((c) => c.account === 'fullblooded')!;
+        expect(blood.state).toBe('staging');
 
         let checked = 0;
         for (const c of manifests) {
@@ -495,7 +503,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
             expect(m.meetsMargin).toBe(m.rivalTicks - m.ourTicks >= required);
             checked++;
         }
-        expect(checked).toBeGreaterThanOrEqual(Object.keys(SPECIALIST_BOARDS).length);
+        expect(checked).toBeGreaterThanOrEqual(Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist).length);
     });
 
     test('uses verified rehearsal ticks over optimistic planTicks, ignores dead/paused stagingHolders, and enforces ready/running state in isCampaignLaunchReady', async () => {
@@ -504,40 +512,40 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const tempRoot = mkdtempSync(join(tmpdir(), 'spec-launch-gates-'));
         try {
             writeJson(join(tempRoot, 'knowledge', 'items.json'), [{ id: 385, name: 'Shark', tradeable: true, cost: 600 }]);
-            writeJson(join(tempRoot, '.practice', 'live', 'specialist-launch', 'hiltsdeep.json'), {
+            writeJson(join(tempRoot, '.practice', 'live', 'specialist-launch', 'fullblooded.json'), {
                 planTicks: 2400,
                 requirements: [{ itemId: 385, item: 'Shark', count: 50 }],
-                rehearsal: { path: '.practice/specialist-hiltsdeep-rehearsal.json' },
-                staging: { path: '.practice/specialist-hiltsdeep-staging.json' },
+                rehearsal: { path: '.practice/specialist-fullblooded-rehearsal.json' },
+                staging: { path: '.practice/specialist-fullblooded-staging.json' },
             });
-            writeJson(join(tempRoot, '.practice', 'specialist-hiltsdeep-staging.json'), {
-                allocations: [{ recipient: 'hiltsdeep', holder: 'PausedMule' }],
+            writeJson(join(tempRoot, '.practice', 'specialist-fullblooded-staging.json'), {
+                allocations: [{ recipient: 'fullblooded', holder: 'PausedMule' }],
             });
             // Practice rehearsal came in slower (3100 ticks) than rival (2607 ticks) despite optimistic 2400 planTicks.
-            writeJson(join(tempRoot, '.practice', 'specialist-hiltsdeep-rehearsal.json'), {
+            writeJson(join(tempRoot, '.practice', 'specialist-fullblooded-rehearsal.json'), {
                 ok: true,
                 died: false,
                 logout: 'logged-out',
-                boardTicks: { Attack: 3100 },
+                boardTicks: { Hitpoints: 3100 },
                 at: NOW - 10_000,
             });
             writeJson(join(tempRoot, 'research', 'hiscores-live.json'), {
                 takenAt: new Date(NOW - 10_000).toISOString(),
-                boards: [{ board: 'Attack', category: 1, rows: [{ rank: 1, name: 'rival', level: 99, ticks: 2607 }] }],
+                boards: [{ board: 'Hitpoints', category: 4, rows: [{ rank: 1, name: 'rival', level: 99, ticks: 2607 }] }],
             });
 
             const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-            const hilts = manifests.find((c) => c.account === 'hiltsdeep')!;
-            expect(hilts.hiscoreMargin?.ourTicks).toBe(3100);
-            expect(hilts.hiscoreMargin?.meetsMargin).toBe(false);
-            expect(hilts.state).toBe('staging');
-            expect(isCampaignLaunchReady(hilts, { now: NOW })).toBe(false);
+            const blood = manifests.find((c) => c.account === 'fullblooded')!;
+            expect(blood.hiscoreMargin?.ourTicks).toBe(3100);
+            expect(blood.hiscoreMargin?.meetsMargin).toBe(false);
+            expect(blood.state).toBe('staging');
+            expect(isCampaignLaunchReady(blood, { now: NOW })).toBe(false);
 
             // Even with verified rehearsal and positive margin, protectedClock campaigns in 'staging' must NOT launch.
             const stagingButMarginOk = {
-                ...hilts,
+                ...blood,
                 state: 'staging' as const,
-                hiscoreMargin: { ...hilts.hiscoreMargin!, ourTicks: 2200, meetsMargin: true },
+                hiscoreMargin: { ...blood.hiscoreMargin!, ourTicks: 2200, meetsMargin: true },
             };
             expect(isCampaignLaunchReady(stagingButMarginOk, { now: NOW })).toBe(false);
             expect(isCampaignLaunchReady({ ...stagingButMarginOk, state: 'ready' }, { now: NOW })).toBe(true);
@@ -565,7 +573,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                     },
                 },
             };
-            const evalRes = campaignShortfalls(hilts, snapPaused);
+            const evalRes = campaignShortfalls(blood, snapPaused);
             expect(evalRes.totalFulfilledUnits).toBe(0);
             expect(evalRes.shortfalls[0]?.remaining).toBe(50);
         } finally {
@@ -613,39 +621,39 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
     test('undated hiscore snapshots fail freshness and controller auto-stop markers do not pause specialist campaigns', () => {
         const launchDir = join(tempRoot, '.practice', 'specialist-launch');
         writeJson(join(launchDir, 'hiscores.json'), {
-            boards: [{ board: 'Fishing', category: 11, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
+            boards: [{ board: 'Woodcutting', category: 9, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
         });
-        writeJson(join(launchDir, 'rehearsal-fishing', 'lochnessrod-fishing-99.receipt.json'), {
+        writeJson(join(launchDir, 'rehearsal-woodcutting', 'morningwood-woodcutting-99.receipt.json'), {
             ok: true,
             died: false,
             logout: 'logged-out',
             at: NOW - 30_000,
-            boardTicks: { Fishing: 2778 },
+            boardTicks: { Woodcutting: 2778 },
         });
-        writeJson(join(launchDir, 'lochnessrod.json'), {
+        writeJson(join(launchDir, 'morningwood.json'), {
             version: 1,
-            account: 'lochnessrod',
-            board: 'Fishing',
+            account: 'morningwood',
+            board: 'Woodcutting',
             planTicks: 2778,
             requirements: [],
-            rehearsal: { path: '.practice/specialist-launch/rehearsal-fishing/lochnessrod-fishing-99.receipt.json' },
+            rehearsal: { path: '.practice/specialist-launch/rehearsal-woodcutting/morningwood-woodcutting-99.receipt.json' },
         });
-        writeFileSync(join(tempRoot, '.practice', 'stop-lochnessrod'), 'swarm plan removed or stopped\n', 'utf8');
+        writeFileSync(join(tempRoot, '.practice', 'stop-morningwood'), 'swarm plan removed or stopped\n', 'utf8');
 
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW, includeHaggis: false });
-        const loch = manifests.find((c) => c.account === 'lochnessrod')!;
-        expect(loch.state).toBe('staging');
-        expect(isHiscoreMarginFresh(loch.hiscoreMargin, NOW)).toBe(false);
-        expect(isCampaignLaunchReady(loch, { now: NOW })).toBe(false);
+        const wood = manifests.find((c) => c.account === 'morningwood')!;
+        expect(wood.state).toBe('staging');
+        expect(isHiscoreMarginFresh(wood.hiscoreMargin, NOW)).toBe(false);
+        expect(isCampaignLaunchReady(wood, { now: NOW })).toBe(false);
 
         writeJson(join(launchDir, 'hiscores.json'), {
             takenAt: new Date(NOW - 30_000).toISOString(),
-            boards: [{ board: 'Fishing', category: 11, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
+            boards: [{ board: 'Woodcutting', category: 9, rows: [{ rank: 1, name: 'Rival', level: 99, ticks: 3200 }] }],
         });
         const refreshed = loadCampaignManifests({ root: tempRoot, now: NOW, includeHaggis: false });
-        const lochRefreshed = refreshed.find((c) => c.account === 'lochnessrod')!;
-        expect(lochRefreshed.state).toBe('ready');
-        expect(isHiscoreMarginFresh(lochRefreshed.hiscoreMargin, NOW)).toBe(true);
-        expect(isCampaignLaunchReady(lochRefreshed, { now: NOW })).toBe(true);
+        const woodRefreshed = refreshed.find((c) => c.account === 'morningwood')!;
+        expect(woodRefreshed.state).toBe('ready');
+        expect(isHiscoreMarginFresh(woodRefreshed.hiscoreMargin, NOW)).toBe(true);
+        expect(isCampaignLaunchReady(woodRefreshed, { now: NOW })).toBe(true);
     });
 });

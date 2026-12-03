@@ -81,7 +81,7 @@ describe('Phase 0 fleet hygiene', () => {
             join(prac, 'stop-runite-radar'),
             join(prac, 'stop-BraveHardon'),
             join(prac, 'stop-UnloadMe'),
-            join(prac, 'stop-hiltsdeep'),
+            join(prac, 'stop-rocksolid'),
             join(prac, 'stop-flowner01'),
             join(live, 'stop-specialist-holder'),
         ];
@@ -103,7 +103,7 @@ describe('Phase 0 fleet hygiene', () => {
             { account: 'worker2', script: 'scripts/stale.ts', at: now - 48 * 3600_000, heldAt: now - 48 * 3600_000, reason: 'controller-hold' },
             { account: 'worker2', script: 'scripts/died.ts', at: now - 10_000, heldAt: now - 10_000, reason: 'died on step 2' },
             { account: 'specialist-holder', script: 'scripts/wc.ts', at: now - 10_000, heldAt: now - 10_000, expiresAt: now + 60_000, reason: 'active specialist hold' },
-            { account: 'hiltsdeep', script: 'scripts/att.ts', at: now - 90 * 3600_000, heldAt: now - 90 * 3600_000, reason: 'reserved board' },
+            { account: 'rocksolid', script: 'scripts/def.ts', at: now - 90 * 3600_000, heldAt: now - 90 * 3600_000, reason: 'reserved board' },
         ], null, 2));
 
         const expiredHoldJson = join(holdsDir, 'expired-ctrl.json');
@@ -190,7 +190,7 @@ describe('Phase 0 fleet hygiene', () => {
         }
 
         const remainingHolds = JSON.parse(readFileSync(holdsFile, 'utf8')) as any[];
-        expect(remainingHolds.map(h => h.account)).toEqual(['worker2', 'specialist-holder', 'hiltsdeep']);
+        expect(remainingHolds.map(h => h.account)).toEqual(['worker2', 'specialist-holder', 'rocksolid']);
     });
 
     test('tools/practice-hygiene.ts re-export and --phase0 CLI flag operate safely in dry-run and apply on scratch root', () => {
@@ -203,7 +203,10 @@ describe('Phase 0 fleet hygiene', () => {
         expect(isProtectedStopEntry('BraveHardon', '').protected).toBe(true);
         expect(isProtectedStopEntry('pk-squad', 'fleet-health auto-paused: test').protected).toBe(true);
         expect(isProtectedStopEntry('Abracadickra', 'fleet-health auto-paused: fail Error: combat travel original owner/life/stop endTicks=24').protected).toBe(false);
-        expect(isProtectedStopEntry('DipYourWick', 'swarm stopped').protected).toBe(true);
+        expect(isProtectedStopEntry('RockSolid', 'swarm stopped').protected).toBe(true);
+        // A recycled specialist (it has logged in) and a retired specialist clock are normal fleet accounts.
+        expect(isProtectedStopEntry('DipYourWick', 'swarm stopped').protected).toBe(false);
+        expect(isProtectedStopEntry('hiltsdeep', 'swarm stopped').protected).toBe(false);
         expect(isProtectedStopEntry('MeatNTwoVeg', 'swarm stopped').protected).toBe(false);
         expect(isProtectedStopEntry('UnloadMe', 'owner pause').protected).toBe(true);
         expect(isProtectedStopEntry('Worker9', 'owner pause 2026-11-22').protected).toBe(true);

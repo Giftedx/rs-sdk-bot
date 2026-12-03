@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { RECYCLED_SPECIALISTS, SPECIALIST_BOARDS, isActiveSpecialist } from '../../core/src/specialist-boards';
 import type { ActivityCatalog } from '../src/catalog';
 import {
     campaignShortfalls,
@@ -83,18 +83,21 @@ afterEach(() => {
 });
 
 describe('Campaigns, Missions & DemandEngine', () => {
-    test('loads Haggis and all 19 reserved Specialist campaigns cleanly', () => {
+    test('loads Haggis and all active (never-logged-in) Specialist campaigns cleanly', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        const specialistCount = Object.keys(SPECIALIST_BOARDS).length;
-        expect(specialistCount).toBe(19);
-        expect(manifests).toHaveLength(1 + specialistCount);
+        expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(19);
+        const active = Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist);
+        expect(active).toHaveLength(19 - RECYCLED_SPECIALISTS.length);
+        expect(manifests).toHaveLength(1 + active.length);
+        // A recycled specialist (it has logged in) gets no specialist campaign.
+        for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         for (const c of manifests) {
             expect(validateCampaign(c)).toEqual([]);
             expect(c.protectedClock).toBe(true);
         }
         expect(manifests.some((c) => c.account === 'haggis' && c.board === 'Overall')).toBe(true);
-        for (const name of Object.keys(SPECIALIST_BOARDS)) {
+        for (const name of active) {
             expect(manifests.some((c) => c.account === name && c.board === SPECIALIST_BOARDS[name]!.name)).toBe(true);
         }
     });

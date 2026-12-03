@@ -252,8 +252,10 @@ test('Section 3.1 lifecycles, protected clocks, offline bank trust, and TTL hold
 
     // Protected clock invariants.
     expect(isProtectedAccountName('Haggis')).toBe(true);
-    expect(isProtectedAccountName('hiltsdeep')).toBe(true);
-    expect(isProtectedAccountName('justthetip')).toBe(true);
+    expect(isProtectedAccountName('rocksolid')).toBe(true);
+    // A recycled specialist (it has logged in) and a retired specialist clock are normal fleet accounts.
+    expect(isProtectedAccountName('hiltsdeep')).toBe(false);
+    expect(isProtectedAccountName('justthetip')).toBe(false);
     expect(isProtectedAccountName('Packhorse')).toBe(false);
 
     expect(

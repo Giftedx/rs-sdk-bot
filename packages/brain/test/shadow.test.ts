@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { SPECIALIST_BOARDS, isActiveSpecialist } from '../../core/src/specialist-boards';
 import { isFleetPlan, isFleetState } from '../src/contracts';
 import { formatShadowSummary, runShadowVerification } from '../src/shadow-cli';
 
@@ -130,7 +130,8 @@ test('shadow CLI runs offline read-only across full fleet fixture, verifying pro
         expect(report.liveLoginsPerformed).toBe(0);
         expect(isFleetPlan(report.fleetPlan)).toBe(true);
         expect(isFleetState(report.fleetState)).toBe(true);
-        expect(report.summary.protectedAccountsCount).toBeGreaterThanOrEqual(20);
+        // Haggis and the active specialists; a recycled specialist (it has logged in) is a normal fleet account.
+        expect(report.summary.protectedAccountsCount).toBeGreaterThanOrEqual(1 + Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist).length);
         expect(report.summary.protectedAccountsIdle).toBe(report.summary.protectedAccountsCount);
         expect(report.summary.checksPassed).toBe(report.summary.checksTotal);
         expect(report.checks.some((c) => c.name === 'worker_engine_coverage' && c.ok)).toBe(true);
@@ -138,9 +139,9 @@ test('shadow CLI runs offline read-only across full fleet fixture, verifying pro
             expect(chk.ok).toBe(true);
         }
 
-        // Haggis and every specialist remain completely offline with zero steps.
+        // Haggis and every active specialist remain completely offline with zero steps.
         expect(report.fleetPlan.accountPlans.Haggis?.steps).toEqual([]);
-        for (const spec of Object.keys(SPECIALIST_BOARDS)) {
+        for (const spec of Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist)) {
             expect(report.fleetPlan.accountPlans[spec]?.steps).toEqual([]);
         }
         expect(report.fleetPlan.accountPlans.PausedHelper?.idleReason).toBe('paused_owner');

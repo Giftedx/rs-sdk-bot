@@ -3,6 +3,7 @@ import { LIVE_MS, STRANDED_MS, exempt, planTransfers, type ClaimRow, type OwnerR
 import { ORPHAN_CLAIM_MS } from './fleet-trade-claim';
 import { MAIN_ACCOUNT } from './haggisgate';
 import { SPECIALIST_BOARDS } from './specialist-launch';
+import { RECYCLED_SPECIALISTS } from './specialist-boards';
 
 const NOW = 1_800_000_000_000, S = 'rs-sdk-demo.fly.dev';
 const row = (side: string, home?: string): OwnerRow => ({ side, server: S, ...(home ? { home } : {}) });
@@ -75,7 +76,11 @@ describe('fleet adoption', () => {
         const owners: Record<string, OwnerRow> = { [MAIN_ACCOUNT]: row('local') };
         for (const n of Object.keys(SPECIALIST_BOARDS)) owners[n] = row('local');
         for (let i = 0; i < 10; i++) owners[`Plain${i}`] = row('local');
-        expect(Object.keys(owners).filter(n => !exempt(n)).length).toBe(10);
+        // A recycled specialist (it has logged in) is a normal fleet account and takes a live slot.
+        expect(RECYCLED_SPECIALISTS.length).toBeGreaterThan(0);
+        for (const n of RECYCLED_SPECIALISTS) expect(exempt(n)).toBe(false);
+        expect(exempt('rocksolid')).toBe(true);
+        expect(Object.keys(owners).filter(n => !exempt(n)).length).toBe(10 + RECYCLED_SPECIALISTS.length);
         expect(Object.keys(owners).length).toBeGreaterThan(25);
         owners.Adopted = row('claude-cloud', 'local');
         const sides: Record<string, SideView> = { local: { seen: NOW - 60_000, capacity: 25 } };

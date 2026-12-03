@@ -15,6 +15,7 @@ export { resolveSpecialistHiscoresRel };
 import { missionSignature } from '../packages/core/src/session-admission';
 import {
     evaluateSpecialist,
+    isActiveSpecialist,
     MAX_SPECIALIST_RUN_MS,
     SPECIALIST_BOARDS,
     specialistContext,
@@ -119,6 +120,9 @@ export function parseSpecialistLaunchArgs(argv: readonly string[]): SpecialistLa
     const lower = account.toLowerCase();
     if (!Object.hasOwn(SPECIALIST_BOARDS, lower) || !getSpecialistCampaignSpec(lower)) {
         throw Error(`specialist-launch: unknown specialist account "${account}"`);
+    }
+    if (!isActiveSpecialist(lower)) {
+        throw Error(`specialist-launch: ${account} has logged in and is recycled (RECYCLED_SPECIALISTS); its board needs a new account`);
     }
     if (holder !== undefined) {
         if (!ACCOUNT_NAME_RE.test(holder)) throw Error(`specialist-launch: invalid --holder "${holder}"`);
