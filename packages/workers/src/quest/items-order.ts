@@ -480,7 +480,8 @@ export async function gatherQuestItems(
                     if (!(await s.bot.closeShop()).success) throw Error('Hetty shop close refused');
                 }
             };
-            // Each shop walk is one planned HP-safe leg from the bank; fixed waypoints cost more tiles.
+            await walk(3089, 3266);
+            await walk(3050, 3266);
             if (eye) await buy(221, /^betty$/i, 3013, 3258, 3);
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
