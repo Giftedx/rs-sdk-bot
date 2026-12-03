@@ -1,22 +1,23 @@
 {
   "benchmarks": {
-    "baselineRealistic": 28416,
-    "baselineFloor": 26734,
-    "baselineHalfRealistic": 14208,
-    "baselineHalfFloor": 13367,
-    "liveRecordOkayDen": 29972,
-    "liveRecordHalf": 14986,
+    "baselineRealistic": 25849,
+    "baselineFloor": 25262,
+    "baselineHalfRealistic": 12925,
+    "baselineHalfFloor": 12631,
+    "liveRecordHolder": "bennettmax",
+    "liveRecord": 26889,
+    "liveRecordHalf": 13445,
     "round2Realistic": 26623,
     "round2Floor": 25441,
     "round2HalfRealistic": 13312,
     "round2HalfFloor": 12721
   },
   "halvingChecks": {
-    "maxRealBeatsBaselineHalf17146": false,
-    "maxFloorBeatsBaselineHalf16408": false,
-    "maxFloorBeatsLiveHalf14986": false,
-    "maxRealBeatsLiveHalf14986": false,
-    "maxRealVsRound2Half13311": 7998
+    "maxRealBeatsBaselineHalf": false,
+    "maxFloorBeatsBaselineHalf": false,
+    "maxFloorBeatsLiveHalf": false,
+    "maxRealBeatsLiveHalf": false,
+    "maxRealVsRound2Half": 7998
   },
   "routeR6_Max": {
     "realistic": 21310,
@@ -1718,8 +1719,8 @@
     "skipMageArenaSelected": true,
     "mageArenaComparison": {
       "skipMATotal": 21310,
-      "mageArenaTotal": 21911,
-      "netDelta": -601
+      "mageArenaTotal": 21928,
+      "netDelta": -618
     },
     "brimhavenModels": {
       "max2tAbort": {
@@ -1755,11 +1756,11 @@
       "extraPerRelog": 0,
       "r6Max_real": 21310,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 8662,
-      "r6Max_vsHalfLive": 6324,
+      "r6Max_marginVsLive": 5579,
+      "r6Max_vsHalfLive": 7865,
       "r6Prac_real": 23020,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": 6952,
+      "r6Prac_marginVsLive": 3869,
       "r6MaxKnights_real": 22063,
       "r6MaxKnights_relogs": 4340
     },
@@ -1767,11 +1768,11 @@
       "extraPerRelog": 0.5,
       "r6Max_real": 23666,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 6306,
-      "r6Max_vsHalfLive": 8680,
+      "r6Max_marginVsLive": 3223,
+      "r6Max_vsHalfLive": 10221,
       "r6Prac_real": 25116,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": 4856,
+      "r6Prac_marginVsLive": 1773,
       "r6MaxKnights_real": 24233,
       "r6MaxKnights_relogs": 4340
     },
@@ -1779,11 +1780,11 @@
       "extraPerRelog": 1,
       "r6Max_real": 26022,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 3950,
-      "r6Max_vsHalfLive": 11036,
+      "r6Max_marginVsLive": 867,
+      "r6Max_vsHalfLive": 12577,
       "r6Prac_real": 27212,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": 2760,
+      "r6Prac_marginVsLive": -323,
       "r6MaxKnights_real": 26403,
       "r6MaxKnights_relogs": 4340
     },
@@ -1791,11 +1792,11 @@
       "extraPerRelog": 2,
       "r6Max_real": 30734,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": -762,
-      "r6Max_vsHalfLive": 15748,
+      "r6Max_marginVsLive": -3845,
+      "r6Max_vsHalfLive": 17289,
       "r6Prac_real": 31404,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": -1432,
+      "r6Prac_marginVsLive": -4515,
       "r6MaxKnights_real": 30743,
       "r6MaxKnights_relogs": 4340
     }

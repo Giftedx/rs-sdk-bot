@@ -945,24 +945,31 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         await waitUntil(s, () => !shutAt(d.x, d.z) || dialogOpen() || stats.died, { timeoutTicks: 3 });
     };
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
+        const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
             await guard(label);
+            if (done()) return;
             if (i > 0) stats.retries++;
-            if (!npc(re)) await waitUntil(s, () => !!npc(re), { timeoutTicks: 3 });
-            if (!npc(re)) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
+            if (!npc(re)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
+            if (done()) return;
+            if (!npc(re)) {
+                await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
+                if (done()) return;
+            }
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
-            for (let k = 0; k < 8 && !dialogOpen() && !stats.died; k++) {
+            for (let k = 0; k < 8 && !dialogOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const tr: any = await talkTo(npc(re) ?? n);
+                if (done()) { activePlanTail = undefined; recording = null; return; }
                 if (tr && tr.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
                     continue;
                 }
                 let at0 = '', still = 0;
-                for (let w = 0; w < 25 && !dialogOpen() && !stats.died; w++) {
+                for (let w = 0; w < 25 && !dialogOpen() && !done() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
                     if (msgCount(/can't reach that/i) > blocked0) break;
@@ -971,6 +978,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                     at0 = at;
                     if (still >= 2) break;
                 }
+                if (done()) { activePlanTail = undefined; recording = null; return; }
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
                 if (!dialogOpen() && (msgCount(/can't reach that/i) > blocked0 || npc(re)?.reachable === false)) await openDoorNear(npc(re) ?? n, label);
@@ -986,17 +994,17 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 activePlanTail = undefined;
                 const drain = sendPlan(planned);
                 if (drain > 0) {
-                    await waitUntil(s, () => (ok() && (stopOpen || !dialogOpen())) || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
+                    await waitUntil(s, () => done() || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
                 }
             } else {
                 activePlanTail = talkPlan ? [...talkPlan] : undefined;
             }
-            if (ok() && (stopOpen || !dialogOpen())) { activePlanTail = undefined; recording = null; return; }
+            if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
             if (dialogOpen() || planned) {
                 let shut = 0;
                 try {
-                    await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && (stopOpen || !dialogOpen())) || shut >= 3; }, maxTicks, !stopOpen);
+                    await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, maxTicks, !stopOpen);
                 } finally {
                     activePlanTail = undefined;
                 }

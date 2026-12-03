@@ -1,0 +1,277 @@
+{
+  "runecraft": [
+    {
+      "id": "rc_nature_relog_single",
+      "label": "Nature Altar 28 ess same-tick craft + logout (check p_delay(3) skip)",
+      "playtimeDelta": 5,
+      "xpGained": 6300,
+      "endReason": "logged-out",
+      "blockedMsgs": []
+    },
+    {
+      "id": "rc_nature_relog_cycle",
+      "label": "Nature Altar 27 ess: carrier trade + same-tick craft+logout (6 cycles)",
+      "cycles": 6,
+      "playtimeDelta": 65,
+      "ticksPerPack": 10.83,
+      "xpGained": 36450,
+      "xpPerTick": 560.8,
+      "relogs": 6,
+      "cycleDeltas": [
+        11,
+        10,
+        11,
+        11,
+        11,
+        11
+      ]
+    },
+    {
+      "id": "rc_nature_norelog_cycle",
+      "label": "Nature Altar 27 ess: uninterrupted carrier trade + craft, NO relog (4 packs)",
+      "packs": 4,
+      "ticksMeasured": 49,
+      "playtimeDelta": 51,
+      "ticksPerPack": 12.25,
+      "xpGained": 24300,
+      "xpPerTick": 495.9,
+      "packTicks": [
+        6,
+        13,
+        13,
+        13
+      ]
+    }
+  ],
+  "combatBoosts": [
+    {
+      "id": "r2h_keg_ultstr_99",
+      "label": "Relog 1t Rune 2h + Keg of Beer(3801) + UltStr(10) (Atk99/Str99)",
+      "cycles": 25,
+      "hits": 2,
+      "hitRate": 0.08,
+      "xpGained": 31387,
+      "hpGained": 10390,
+      "playtimeDelta": 27,
+      "ticksPerSwing": 1.08,
+      "xpPerTick": 1162.5,
+      "sameTickWorked": 25,
+      "boostObservedOnTick": 99,
+      "sampleDeltas": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "r2h_blurberry_ultstr_99",
+      "label": "Relog 1t Rune 2h + Premade Blurberry(2028) + UltStr(10) (Atk99/Str99)",
+      "cycles": 25,
+      "hits": 2,
+      "hitRate": 0.08,
+      "xpGained": 34537,
+      "hpGained": 11422,
+      "playtimeDelta": 27,
+      "ticksPerSwing": 1.08,
+      "xpPerTick": 1279.1,
+      "sameTickWorked": 25,
+      "boostObservedOnTick": 99,
+      "sampleDeltas": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "r2h_blurberry_prayers_50",
+      "label": "Relog 1t Rune 2h + Premade Blurberry(2028) + UltStr(10) + IncredRef(11) (Atk50/Str50)",
+      "cycles": 25,
+      "hits": 20,
+      "hitRate": 0.8,
+      "xpGained": 20685,
+      "hpGained": 6812,
+      "playtimeDelta": 50,
+      "ticksPerSwing": 2,
+      "xpPerTick": 413.7,
+      "sameTickWorked": 25,
+      "boostObservedOnTick": 54,
+      "sampleDeltas": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    }
+  ],
+  "thieving": [
+    {
+      "id": "thief_paladin_relog_70",
+      "label": "Paladin fail-relog (Thieving 70)",
+      "level": 70,
+      "attempts": 35,
+      "successes": 18,
+      "fails": 17,
+      "relogs": 17,
+      "hpLost": 0,
+      "playtimeDelta": 393,
+      "ticksPerAttempt": 11.23,
+      "xpGained": 68310,
+      "xpPerTick": 173.8
+    },
+    {
+      "id": "thief_hero_relog_80",
+      "label": "Hero fail-relog (Thieving 80)",
+      "level": 80,
+      "attempts": 35,
+      "successes": 9,
+      "fails": 26,
+      "relogs": 26,
+      "hpLost": 0,
+      "playtimeDelta": 576,
+      "ticksPerAttempt": 16.46,
+      "xpGained": 34162,
+      "xpPerTick": 59.3
+    },
+    {
+      "id": "thief_hero_relog_90",
+      "label": "Hero fail-relog (Thieving 90)",
+      "level": 90,
+      "attempts": 35,
+      "successes": 13,
+      "fails": 22,
+      "relogs": 22,
+      "hpLost": 0,
+      "playtimeDelta": 455,
+      "ticksPerAttempt": 13,
+      "xpGained": 27330,
+      "xpPerTick": 60.1
+    }
+  ],
+  "craftHerb5pt": [
+    {
+      "id": "craft_5pt_diamond",
+      "label": "Cut Uncut Diamonds 5/t + Draynor bank (3 packs x 27 = 81)",
+      "packs": 3,
+      "totalTicks": 729,
+      "playtimeDelta": 732,
+      "pureProcessTicks": 21,
+      "bankTicks": 708,
+      "totalTicksPerPack": 243,
+      "processTicksPerPack": 7,
+      "xpGained": 217687,
+      "xpPerTickTotal": 298.6,
+      "xpPerTickProcessOnly": 10366
+    },
+    {
+      "id": "craft_5pt_dragonstone",
+      "label": "Cut Uncut Dragonstones 5/t + Draynor bank (3 packs x 27 = 81)",
+      "packs": 3,
+      "totalTicks": 729,
+      "playtimeDelta": 732,
+      "pureProcessTicks": 21,
+      "bankTicks": 708,
+      "totalTicksPerPack": 243,
+      "processTicksPerPack": 7,
+      "xpGained": 278437,
+      "xpPerTickTotal": 381.9,
+      "xpPerTickProcessOnly": 13258.9
+    },
+    {
+      "id": "craft_5pt_airstaff",
+      "label": "Air Battlestaves 5/t + Draynor bank (3 packs x 14 = 42)",
+      "packs": 3,
+      "totalTicks": 375,
+      "playtimeDelta": 378,
+      "pureProcessTicks": 12,
+      "bankTicks": 363,
+      "totalTicksPerPack": 125,
+      "processTicksPerPack": 4,
+      "xpGained": 144375,
+      "xpPerTickTotal": 385,
+      "xpPerTickProcessOnly": 12031.3
+    },
+    {
+      "id": "herb_5pt_zammy",
+      "label": "Zamorak Brews 5/t + Draynor bank (3 packs x 14 = 42)",
+      "packs": 3,
+      "totalTicks": 371,
+      "playtimeDelta": 374,
+      "pureProcessTicks": 11,
+      "bankTicks": 360,
+      "totalTicksPerPack": 123.67,
+      "processTicksPerPack": 3.67,
+      "xpGained": 183750,
+      "xpPerTickTotal": 495.3,
+      "xpPerTickProcessOnly": 16704.5
+    }
+  ],
+  "walkZeroTime": {
+    "id": "walk_0t_fletch_and_charge",
+    "label": "30-tile straight run (3252,3255 -> 3252,3285) with 5/t Fletch & Charge",
+    "baselineWalkTicks": 60,
+    "baselineArrived": false,
+    "withFletchTicks": 60,
+    "withFletchArrived": false,
+    "fletchZeroCost": false,
+    "fletchXpGained": 1406250,
+    "withChargeTicks": 60,
+    "withChargeArrived": false,
+    "chargeZeroCost": false,
+    "chargeXpGained": 747000
+  },
+  "smithRelog": {
+    "id": "smith_relog_test",
+    "label": "Adamant Platebody Make-1 + immediate logout spam (check p_delay(2) cancel)",
+    "totalPlaytimeDelta": 8,
+    "smithLogoutTicksFromClick": 8,
+    "xpAwardedTickOffset": 3,
+    "xpGained": 7812,
+    "pDelay2Canceled": false,
+    "blocked": 0
+  },
+  "agilityOpt": [
+    {
+      "id": "agil_wildy_opt_lap_80",
+      "label": "Wilderness Agility 80->83 pot + step-on (3005,3953) (8 laps)",
+      "laps": 8,
+      "fails": 8,
+      "ticksMeasured": 595,
+      "xpGained": 115592,
+      "xpPerTick": 194.3,
+      "lapTicks": [
+        61,
+        66,
+        66,
+        66,
+        66,
+        66,
+        138,
+        66
+      ],
+      "minLap": 61,
+      "meanLap": 74.38
+    },
+    {
+      "id": "agil_wildy_opt_lap_90",
+      "label": "Wilderness Agility 90->93 pot + step-on (3005,3953) (4 laps)",
+      "laps": 4,
+      "fails": 6,
+      "ticksMeasured": 800,
+      "xpGained": 58452,
+      "xpPerTick": 73.1,
+      "lapTicks": [
+        61,
+        66,
+        66,
+        66
+      ],
+      "minLap": 61,
+      "meanLap": 64.75
+    }
+  ]
+}

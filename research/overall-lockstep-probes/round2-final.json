@@ -1,0 +1,184 @@
+{
+  "wc4oak": [
+    {
+      "id": "wc_2t_4oak_65",
+      "label": "2t Wildy 4-Oak Cluster Dynamic-Phase (WC 65)",
+      "ticksElapsed": 200,
+      "skill": "Woodcutting",
+      "levelStart": 65,
+      "levelEnd": 69,
+      "unitsGained": 36,
+      "droppedLogs": 36,
+      "xpGained": 33750,
+      "xpPerTick": 168.8,
+      "ticksPerUnit": 5.56,
+      "rollsAttempted": 49,
+      "targetSwitches": 5,
+      "hitTicksObserved": 49,
+      "hpLost": 100,
+      "sampleEvents": [
+        "t=6 ev=dmg(0) src=other_player#1",
+        "t=8 ev=dmg(5) src=other_player#1",
+        "t=10 ev=dmg(9) src=other_player#1",
+        "t=12 ev=dmg(8) src=other_player#1",
+        "t=14 ev=dmg(1) src=other_player#1",
+        "t=16 ev=dmg(4) src=other_player#1",
+        "t=18 ev=dmg(0) src=other_player#1",
+        "t=20 ev=dmg(0) src=npc#-1",
+        "t=49 ev=dmg(0) src=other_player#1",
+        "t=51 ev=dmg(0) src=other_player#1",
+        "t=53 ev=dmg(8) src=other_player#1",
+        "t=55 ev=dmg(0) src=other_player#1"
+      ],
+      "mainMsgs": [
+        "t=4 Welcome to RuneScape.",
+        "t=20 Nothing interesting happens.",
+        "t=22 Nothing interesting happens.",
+        "t=23 Nothing interesting happens.",
+        "t=24 Nothing interesting happens.",
+        "t=25 Nothing interesting happens.",
+        "t=26 Nothing interesting happens.",
+        "t=27 Nothing interesting happens.",
+        "t=28 Nothing interesting happens.",
+        "t=29 Nothing interesting happens.",
+        "t=30 Nothing interesting happens.",
+        "t=31 Nothing interesting happens."
+      ]
+    },
+    {
+      "id": "wc_2t_4oak_90",
+      "label": "2t Wildy 4-Oak Cluster Dynamic-Phase (WC 90)",
+      "ticksElapsed": 200,
+      "skill": "Woodcutting",
+      "levelStart": 90,
+      "levelEnd": 90,
+      "unitsGained": 26,
+      "droppedLogs": 26,
+      "xpGained": 24375,
+      "xpPerTick": 121.9,
+      "ticksPerUnit": 7.69,
+      "rollsAttempted": 41,
+      "targetSwitches": 5,
+      "hitTicksObserved": 41,
+      "hpLost": 100,
+      "sampleEvents": [
+        "t=5 ev=dmg(0) src=other_player#1",
+        "t=7 ev=dmg(0) src=other_player#1",
+        "t=9 ev=dmg(0) src=npc#-1",
+        "t=40 ev=dmg(7) src=other_player#1",
+        "t=42 ev=dmg(0) src=other_player#1",
+        "t=44 ev=dmg(10) src=other_player#1",
+        "t=46 ev=dmg(10) src=other_player#1",
+        "t=48 ev=dmg(0) src=other_player#1",
+        "t=50 ev=dmg(0) src=other_player#1",
+        "t=52 ev=dmg(0) src=other_player#1",
+        "t=54 ev=dmg(0) src=npc#-1",
+        "t=83 ev=dmg(0) src=other_player#1"
+      ],
+      "mainMsgs": [
+        "t=4 Welcome to RuneScape.",
+        "t=9 Nothing interesting happens.",
+        "t=11 Nothing interesting happens.",
+        "t=12 Nothing interesting happens.",
+        "t=13 Nothing interesting happens.",
+        "t=14 Nothing interesting happens.",
+        "t=15 Nothing interesting happens.",
+        "t=16 Nothing interesting happens.",
+        "t=17 Nothing interesting happens.",
+        "t=18 Nothing interesting happens.",
+        "t=19 Nothing interesting happens.",
+        "t=20 Nothing interesting happens."
+      ]
+    }
+  ],
+  "zoo3tPrayer": {
+    "id": "mine_3t_zoo_prayer",
+    "label": "Ardougne Zoo 3t knife Iron Mining + 0-tick Dragon Bone bury (40 cycles = 120t)",
+    "cycles": 40,
+    "ticksElapsed": 120,
+    "oresMined": 10,
+    "ticksPerOre": 12,
+    "miningXpGained": 8750,
+    "miningXpPerTick": 72.9,
+    "bonesBuried": 20,
+    "prayerXpGained": 36000,
+    "prayerXpPerTick": 300,
+    "logsConsumed": 0
+  },
+  "rcTickTransfer": [
+    {
+      "id": "rc_nature_ticktransfer_norelog",
+      "label": "Nature Altar 27 ess via tickTransfer (4 packs, no relog)",
+      "packs": 4,
+      "ticksMeasured": 32,
+      "playtimeDelta": 34,
+      "ticksPerPack": 8,
+      "xpGained": 24300,
+      "xpPerTick": 759.4,
+      "packTicks": [
+        8,
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "rc_nature_ticktransfer_relog",
+      "label": "Nature Altar 27 ess via tickTransfer + same-tick craft+logout (6 cycles)",
+      "cycles": 6,
+      "playtimeDelta": 56,
+      "ticksPerPack": 9.33,
+      "xpGained": 36450,
+      "xpPerTick": 650.9,
+      "relogs": 6,
+      "cycleDeltas": [
+        9,
+        9,
+        10,
+        9,
+        9,
+        9
+      ]
+    }
+  ],
+  "blurberryVsUltStr": [
+    {
+      "id": "r2h_blurberry_100",
+      "label": "100 paired swings: Rune 2h + Premade Blurberry Special(2028) + UltStr(10)",
+      "cycles": 100,
+      "hits": 8,
+      "hitRate": 0.08,
+      "xpGained": 156149,
+      "hpGained": 51678,
+      "playtimeDelta": 108,
+      "ticksPerSwing": 1.08,
+      "xpPerTick": 1445.8
+    },
+    {
+      "id": "r2h_ultstr_100",
+      "label": "100 paired swings: Rune 2h + UltStr(10) only",
+      "cycles": 100,
+      "hits": 8,
+      "hitRate": 0.08,
+      "xpGained": 153675,
+      "hpGained": 50861,
+      "playtimeDelta": 108,
+      "ticksPerSwing": 1.08,
+      "xpPerTick": 1422.9
+    }
+  ],
+  "walk0tOpenRoad": {
+    "id": "walk_0t_open_road",
+    "label": "30-tile clear run (3274,3529 -> 3304,3529) with 5/t Fletch & Charge",
+    "baselineWalkTicks": 15,
+    "baselineArrived": true,
+    "withFletchTicks": 15,
+    "withFletchArrived": true,
+    "fletchZeroCost": true,
+    "fletchXpGained": 346875,
+    "withChargeTicks": 17,
+    "withChargeArrived": true,
+    "chargeZeroCost": false,
+    "chargeXpGained": 378000
+  }
+}

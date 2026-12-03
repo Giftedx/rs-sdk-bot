@@ -456,6 +456,39 @@ export async function enterPen(
 
 export const featherRunOk = (gained: number, held: number, target: number): boolean => gained > 0 || held >= target;
 
+const CHICKEN_NAME_RE = /^chicken$/i;
+
+export interface FeatherChickenNpc {
+    readonly index?: number;
+    readonly name: string;
+    readonly x: number;
+    readonly z: number;
+    readonly distance: number;
+    readonly reachable?: boolean;
+    readonly inCombat?: boolean;
+    readonly hp?: number;
+    readonly optionsWithIndex?: readonly { readonly text: string; readonly opIndex: number }[];
+}
+
+export function selectFeatherChicken<T extends FeatherChickenNpc>(npcs: readonly T[], pen: { x: number; z: number }): T | undefined {
+    let best: T | undefined;
+    for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i]!;
+        if (
+            CHICKEN_NAME_RE.test(n.name)
+            && n.reachable !== false
+            && !n.inCombat
+            && (n.hp ?? 1) > 0
+            && Math.abs(n.x - pen.x) <= 10
+            && Math.abs(n.z - pen.z) <= 10
+            && (!best || n.distance < best.distance)
+        ) {
+            best = n;
+        }
+    }
+    return best;
+}
+
 let cachedChickenSpawns: { x: number; z: number; level: number }[] | undefined;
 function chickenSpawns(): { x: number; z: number; level: number }[] {
     if (cachedChickenSpawns) return cachedChickenSpawns;
@@ -479,7 +512,6 @@ export async function runFeathers(
     const TICKS = opts.ticks ?? 3000;
     const TARGET = opts.target ?? 2000;
     const FEATHER = /^feather$/i;
-    const CHICKEN = /^chicken$/i;
     const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 };
     const st = () => s.sdk.getState() as any;
     const start = s.tick();
@@ -575,33 +607,20 @@ export async function runFeathers(
             await waitUntil(s, () => countItems(s, FEATHER) > n0, { timeoutTicks: Math.min(12, loot.distance + 3) });
             continue;
         }
-        const npcs: any[] = st()?.nearbyNpcs ?? [];
-        let c: any;
-        for (let i = 0; i < npcs.length; i++) {
-            const n = npcs[i]!;
-            if (
-                CHICKEN.test(n.name)
-                && n.reachable !== false
-                && (n.hp ?? 1) > 0
-                && Math.abs(n.x - PEN.x) <= 10
-                && Math.abs(n.z - PEN.z) <= 10
-                && (!c || n.distance < c.distance)
-            ) {
-                c = n;
-            }
-        }
-        const op = c?.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex;
-        if (!c || op === undefined) {
+        const npcs: FeatherChickenNpc[] = st()?.nearbyNpcs ?? [];
+        const c = selectFeatherChicken(npcs, PEN);
+        const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
+        if (!c || c.index === undefined || op === undefined) {
             idle++;
             await waitTicks(s, 1);
             continue;
         }
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
-        if (
-            (await waitUntil(s, x => !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0), { timeoutTicks: 20 }))
-            && ++kills % 25 === 0
-        ) {
-            console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} t=${s.tick() - start}`);
+        if (await waitUntil(s, x => !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0), { timeoutTicks: 20 })) {
+            await waitUntil(s, x => (x?.groundItems ?? []).some((g: any) => g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name)), { timeoutTicks: 2 });
+            if (++kills % 25 === 0) {
+                console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} t=${s.tick() - start}`);
+            }
         }
     }
     await waitUntil(s, x => x?.player?.combat?.inCombat === false, { timeoutTicks: 30 });
