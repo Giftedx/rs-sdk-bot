@@ -1559,9 +1559,8 @@ try {
         await cutscene(inCut4, [18, 7]);
         // mm_garkor.rs2:25-47: 13 'R' -> %mm_garkor = ^garkor_joined_10th_squad + inv_add(sigil); skip L41-47 objbox/chatter.
         await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
-        // The fight gear back: the staff of fire (the greegree comes off with it) and the amulet of magic (OpHeld2 clears modal).
+        // Re-equip staff of fire (OpHeld2 clears Garkor's objbox; amulet 1727 waits until battle arrival so mm_sigil stays worn).
         await wear('staff', 1387);
-        if (q.has(1727)) await wear('amulet of magic', 1727);
         await ms(120);
     }
 
@@ -1588,25 +1587,20 @@ try {
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0;
     if (FROM < 140) {
-        // Equipping mm_sigil (4035, wearpos=front) starts a 10-tick teleport timer ([opheld2,mm_sigil] in mm_demon.rs2:1-5)
-        // without checking the neck slot at teleport time (mm_demon.rs2:16-30), so re-equipping amulet of magic (1727, +10
-        // magic attack) immediately restores magic accuracy for the Jungle Demon fight with zero extra ticks.
-        await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.sigil) || inBattle(), 10, 2);
-        if (q.has(1727) && !inBattle()) {
-            await q.step('re-equip amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(1727) || inBattle(), 4, 2);
-        }
-        await q.waitUntil(() => inBattle(), 45);
-        if (!inBattle()) await q.fail('sigil: no battle zone');
+        // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
+        // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
+        await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
-        // The prayer goes on as soon as the arrival delay lets it (a hit for 5 landed before the demon showed in a
-        // test run; a toggle inside the p_delay of :90-100 is dropped).
+        // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
         await q.converse([], () => {
             if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            return !!demon() && pmOn();
+            if (q.has(1727)) void q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' });
+            return !!demon() && pmOn() && !q.has(1727);
         }, 80);
         if (!demon()) await q.fail('no jungle demon');
+        if (q.has(1727)) await wear('amulet of magic', 1727);
         await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
         const runes0 = lastMsg(/do not have enough/i);
