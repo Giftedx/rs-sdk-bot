@@ -346,10 +346,12 @@ any other case.
 - The 49-account stack ladder (`extra:team-<n>v49-gang-stack-rune-x1`). Under 24 of ours, the gang accounts with no
   pair stood idle and the 900-tick idle stop halted the run at about 877 ticks after 305 to 402 s. With
   `STALL_TICKS=0` and a 900-tick cap under 20 of ours (1200 from 20), each rung runs in 159 to 249 s (seed 7, alone).
-  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths; 20 of ours
-  split, a win 9-0 at 1018 ticks and a loss 9-17 at 995 when all of ours left the fight; 22 of ours win 14-0 at 1045
-  ticks; 24 and 25 win 11-0 and 13-0. Evidence: `.practice/pk-spar/timing3.log`, `.practice/pk-spar/timing4.log`. Gap:
-  one run for each rung; the 20 rung needs seeds to price its odds.
+  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths; 20 of ours win
+  4 of 6 runs (seeds 1 to 3 at 864 to 1048 ticks, and one run on the 3000-tick cap at 1018), draw one at the cap
+  (seed 4, 7-11, 2 of ours dead) and lose one 9-17 at 995 ticks when all of ours left the fight (seed 7); 22 of ours
+  win 14-0 at 1045 ticks; 24 and 25 win 11-0 and 13-0. Evidence: `.practice/pk-spar/timing3.log`,
+  `.practice/pk-spar/timing4.log`, `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
+  Gap: one run for each rung but 20; the cause of the seed-7 walk-off.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
