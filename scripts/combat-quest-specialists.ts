@@ -276,6 +276,7 @@ export async function walkWaypoints(
         const basePlan = walker.plan;
         const baseHunters = walker.hunters;
         walker.hunters = () => (opts.ignoreLiveHunters || protectedFromMelee(s.sdk.getState()) ? [] : (baseHunters?.() ?? []));
+        if (opts.skipGuardWalk) walker.danger = undefined;
         walker.plan = (level, from, to, avoid) => {
             const pfm = opts.skipGuardWalk || protectedFromMelee(s.sdk.getState());
             if (!pfm) return basePlan(level, from, to, avoid);

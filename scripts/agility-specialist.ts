@@ -929,8 +929,11 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
     await dropAllMatching(s, new Set([ITEMS.shantayDisclaimer]), 6);
 
     const q = await openQuest({ session: s, burst: true, cap, eatAt: 11, food: [ITEMS.pineapplePizza, ITEMS.shark, ITEMS.chocolateCake], lumbridgeOk: true });
+    const questMsg0 = q.msgCount(/quest complete/i);
     let questDone = false;
-    const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    const off = q.s.onTick(() => {
+        if (q.msgCount(/quest complete/i) > questMsg0 && skillLvl(s, 'Agility') >= 77) questDone = true;
+    });
     try {
         const IRENA = { x: 3303, z: 3113 };
         const CAPTAIN = { x: 3270, z: 3029 };

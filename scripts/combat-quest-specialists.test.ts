@@ -570,6 +570,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(stopSlice.indexOf('status.stop()')).toBeLessThan(stopSlice.indexOf('led = undefined'));
         expect(src).toContain('const curLed = startLedger(');
         expect(src).toContain('const finalSess = await openBot(opts.botName);');
+        expect(src).toContain('if (opts.skipGuardWalk) walker.danger = undefined;');
     });
 
     test('selectMeleeRelogBoostPotion picks lowest dose first and planMeleeRelogTickActions stays <= 5 actions', async () => {
