@@ -79,11 +79,14 @@ export type WalkDangerResult = {
     summary: ReturnType<typeof dangerSummary>;
 };
 
+// `acct`: the walking account; each leg is priced on the path its walk takes round the account's deadly ground
+// (guardWalk, as walk-plan). Absent: the bare path.
 export type RouteExposureQuery = {
     kind: 'route-exposure';
     from: Tile;
     legs: RouteLegLike[];
     profile: WalkProfile;
+    acct?: Account;
 };
 
 export type ApproachQuery = {
@@ -183,8 +186,11 @@ function runQuery(env: PfEnv, req: RouteQuery): unknown {
             return out;
         }
         case 'route-exposure': {
+            const bare = (level: number, a: { x: number; z: number }, b: { x: number; z: number }) => () => pf.findLongPath(level, a.x, a.z, b.x, b.z, 500);
+            const find = (level: number, a: { x: number; z: number }, b: { x: number; z: number }) =>
+                req.acct ? () => guardWalk(grid, req.acct!, { ...a, level }, { ...b, level }, 32, bare(level, a, b)) : bare(level, a, b);
             const path = (level: number, a: { x: number; z: number }, b: { x: number; z: number }) =>
-                planAroundHarm(grid, req.profile, level, a, b, 32, () => pf.findLongPath(level, a.x, a.z, b.x, b.z, 500), { reach });
+                planAroundHarm(grid, req.profile, level, a, b, 32, find(level, a, b), { reach });
             const exposure: WalkExposure = routeExposure(req.profile, req.from, req.legs, path, { reach });
             return exposure;
         }
