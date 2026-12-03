@@ -2796,3 +2796,38 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     death keeps 3 items`), after its escape teleport (`SQUAD died on a bank trip`, near 2758,3476), so no arm shows
     the item that Protect Item keeps at a skulled death. Gap: a case in which a skulled account of ours dies in the
     Wilderness; a repeat arm of the attack case.
+87. **In the tribrid mirror no fight option beats the champion at 32 or more paired spars; a t of 2 over 16 spars
+    passes a candidate that changes nothing.** Claim: `comboFood: true` acts only on a karambwan (`shouldComboEat`
+    and the strip checks in `fight.ts` read a karambwan slot), and the `extra:spar-x8` fixture carries 18 sharks and
+    no karambwan, yet the climb accepted it at mean +16.16, sd 15.76, t 4.10 over 16 spars. On seeds 11 and 12 the
+    reverse of the three adopted changes (`eatAt` 35, `diagonalFrozen` with the low freeze, `comboFood`) was accepted
+    too (+12.25, t 2.97), and the same patch on the same seeds read +3.36 (t 0.55): a seed does not repeat a batch.
+    Eight batches of the no-op (`{"comboFood":false}`, seeds 21 to 28) read mean +0.96, sd 20.48, t 0.38 over 64;
+    the batch means (5.4, -0.4, -4.8, 3.7, 7.2, 2.7, -8.5, 2.4) have sd 5.3, under the 7.2 of 8 independent pairs,
+    so the pairs of a batch are independent. A net has heavy tails (a kill moves a pair by about 45), so the sd of 16
+    samples reads low (15.8 against 20.5), and about 25 candidates with up to 3 looks each make a pass at t 2 likely.
+    `verdict()` accepts at 32 or more samples and t 2.5 or more, with up to 6 runs. On that bar, from the champion of
+    `scripts/pk-champion.json`, seeds from 1:
+
+    | Patch | n | Mean | sd | t |
+    |---|---|---|---|---|
+    | `eatAt` 35 | 16 | +3.83 | 17.01 | 0.90 |
+    | `eatAt` 42 | 8 | -6.38 | 13.38 | -1.35 |
+    | `eatAt` 58 | 32 | +2.79 | 22.68 | 0.70 |
+    | `eatAt` 66 | 8 | -7.60 | 16.94 | -1.27 |
+    | `freeze: true`, `diagonalFrozen` | 8 | -31.40 | 34.27 | -2.59 |
+    | `freeze: "low"`, `diagonalFrozen` | 16 | +4.92 | 21.76 | 0.91 |
+    | `zeroDrainFlick` | 16 | +0.18 | 17.09 | 0.04 |
+    | `fakieSwitch` | 48 | +6.69 | 18.81 | 2.46 |
+    | `freeze: true`, `stepUnderFrozen` | 8 | -34.85 | 13.50 | -7.30 |
+    | `freeze: "low"`, `stepUnderFrozen` | 8 | -4.30 | 9.80 | -1.24 |
+
+    In the first climb on the old bar (seeds from 1, the champion changing as it went) all six other style orders
+    lost (t -1.1 to -5.3; magic and ranged with no melee -42.7), no special threshold from 0.3 to 1 moved the net
+    (t -0.95 to 0.91), and `offensiveFlick` read +2.47 (t 0.63). A freeze on every chance loses in each form: with the
+    diagonal step, the step-under or alone. `fakieSwitch` read +5.60 (sd 20.17, t 1.92) over 48 more spars on seeds 31
+    to 36 (`--patch`, `--fixed`): over the two sets of 48, mean about +6.1, t about 3.1. The champion takes it
+    (`scripts/pk-champion.json`). Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
+    `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
+    `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
+    prayer points, which a 500-tick spar with four prayer potions does not value.
