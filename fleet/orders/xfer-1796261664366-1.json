@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796261664366-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sausagefest",
+  "to": "wandwaver",
+  "item": "Iron ore",
+  "count": 40,
+  "itemId": 440,
+  "start": 1796261664366,
+  "end": 1796262564366,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

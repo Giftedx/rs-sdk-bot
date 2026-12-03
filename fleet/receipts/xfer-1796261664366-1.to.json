@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796261664366-1",
+ "account": "wandwaver",
+ "partner": "sausagefest",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 40,
+ "claim": "26733a9e-f5da-4e9d-a54d-f54e3f4ca2f0",
+ "count": 0,
+ "ok": false,
+ "at": 1796261736948,
+ "detail": "trade claimed"
+}
