@@ -11,9 +11,11 @@ import { existsSync } from 'node:fs';
 import { openBot, finish, countItems, sessionDied } from '../../packages/core/src/bot';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 import { depositObserved } from '../../packages/core/src/deposit';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { walkPath, sessionWalker } from '../../packages/core/src/walk';
 import { approach } from '../../packages/workers/src/logistics';
+import { isSafePickpocketLowHp } from '../../packages/workers/src/gather/thieving';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const MARKET = { x: 2654, z: 3304 };
@@ -53,7 +55,7 @@ const s = await openBot(process.argv[2]!).catch(e => finish([], false, `login: $
 const now = () => s.tick();
 try {
     // A new live account starts on Tutorial Island (seen: START 3094 3106 0 on the demo server). Skip it first.
-    await waitTicks(s, 5);
+    await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
     const p0 = s.sdk.getState()?.player;
     if (onStarterIsland(p0)) {
         await leaveRuneStarter(s,()=>false);
@@ -106,7 +108,12 @@ try {
     let tries = 0, stuns = 0, eaten = 0, bought = 0, waits = 0, walkTicks = 0, chases = 0, relogs = 0, relogTicks = 0, logoutTicks = 0, idleTicks = 0, pickTicks = 0, shopTicks = 0, eatTicks = 0, stunWait = 0;
 
     let lastFail = '';
+    let activeTarget: Target = MEN;
+    let pickpocketActive = false;
+    let lastCombatHitTick = -100;
     const end = async (ok: boolean, why: string): Promise<never> => {
+        pickpocketActive = false;
+        hpFloorOf(s)?.configure({ plannedLowHp: undefined });
         if (ok && !died) {
             // Reuse the paired pack-debit / fresh bank-credit validator. Purchased
             // bakery food and training coins must not pollute the next supply lot.
@@ -165,13 +172,32 @@ try {
     // ticks; once the value is 3 ticks old the eat costs nothing, so the bot eats on the spare tick between clicks.
     // EAT_IN_STUN=1 keeps the old timing for comparison.
     const EAT_IN_STUN = process.env.EAT_IN_STUN === '1';
-    let delayEnd = -100, stunMsgs = 0, lastStunTick = -1;
+    let delayEnd = -100, stunMsgs = 0, failMsgs = 0, lastStunTick = -1, lastEatTick = -100, prevHp = hp();
     // The game message counts every stun; an eat on the same tick can hide the HP drop.
     s.onTick(() => {
-        const m = (s.sdk.getState()?.gameMessages ?? []).some((x: any) => x.tick === s.tick() && /been stunned/i.test(x.text));
-        if (m && lastStunTick !== s.tick()) { lastStunTick = s.tick(); stunMsgs++; delayEnd = s.tick() + 8; }
+        const msgs = s.sdk.getState()?.gameMessages ?? [];
+        const tickNow = s.tick();
+        const m = msgs.some((x: any) => x.tick === tickNow && /been stunned/i.test(x.text));
+        if (msgs.some((x: any) => x.tick === tickNow && /^you fail to pick /i.test(x.text))) {
+            failMsgs++;
+        }
+        if (m && lastStunTick !== tickNow) { lastStunTick = tickNow; stunMsgs++; delayEnd = tickNow + 8; }
+        const curHp = hp();
+        if (curHp < prevHp && (prevHp - curHp > activeTarget.dmg || (!m && tickNow - lastStunTick > 1))) {
+            lastCombatHitTick = tickNow;
+        }
+        prevHp = curHp;
     });
-    let eatFree = async (): Promise<void> => {};
+    hpFloorOf(s)?.configure({
+        plannedLowHp: () => isSafePickpocketLowHp(s.sdk.getState(), {
+            hp: hp(),
+            maxStunDamage: activeTarget.dmg,
+            targetNpcRe: activeTarget.re,
+            active: pickpocketActive,
+            recentCombatHit: now() - lastCombatHitTick <= 16,
+        }),
+    });
+    let eatFree = async (): Promise<{ id: number; beforeCount: number; sentTick: number } | null> => null;
     const waitStunClear = async () => {
         while (now() < delayEnd - 1 && !died && left() > 0) {
             stunWait++;
@@ -179,6 +205,8 @@ try {
         }
     };
     const steal = async (t: Target): Promise<boolean> => {
+        activeTarget = t;
+        pickpocketActive = true;
         if (process.env.SLOW_PICK !== '1') await waitStunClear();
         const p = pos();
         const near = (s.sdk.getState()?.nearbyNpcs ?? [])
@@ -205,12 +233,23 @@ try {
         // SLOW_PICK=1 keeps the old SDK path.
         if (process.env.SLOW_PICK !== '1') {
             const op = (npc as any).optionsWithIndex.find((o: any) => /pickpocket/i.test(o.text))!.opIndex;
+            const freeEat = await eatFree();
             const hp0 = hp();
             const stunnedBefore = stunMsgs;
+            const failsBefore = failMsgs;
             await s.direct({ type: 'interactNpc', npcIndex: (npc as any).index, optionIndex: op, reason: 'SDK' });
-            await waitTicks(s, 1);
-            await eatFree();
-            await waitTicks(s, 1);
+            await waitTicks(s, 2);
+            if (failMsgs > failsBefore && hp() >= hp0 && stunMsgs === stunnedBefore) {
+                await waitUntil(s, () => died || hp() < hp0 || stunMsgs > stunnedBefore, { timeoutTicks: 2 });
+            }
+            if (freeEat) {
+                const afterCount = s.sdk.getInventory().filter(i => i.id === freeEat.id).reduce((sum, i) => sum + i.count, 0);
+                if (afterCount < freeEat.beforeCount) {
+                    eaten++;
+                    lastEatTick = freeEat.sentTick;
+                    if (lastStunTick < freeEat.sentTick) delayEnd += 3;
+                }
+            }
             pickTicks += now() - k0;
             if (hp() < hp0 || stunMsgs > stunnedBefore) { stuns++; if (onStun) await onStun(); }
             return true;
@@ -354,6 +393,7 @@ try {
     const food = () => countItems(s, FOOD);
     let shopRetryAt = 0;
     const stockUp = async (): Promise<void> => {
+        pickpocketActive = false;
         const q0 = now();
         try { await stockUpInner(); } finally { shopTicks += now() - q0; }
     };
@@ -393,18 +433,20 @@ try {
     // shopping inside it cannot work.
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     onStun = async () => {
-        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) eaten++; eatTicks += now() - e0; }
+        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) { eaten++; lastEatTick = now(); } eatTicks += now() - e0; }
         await waitStunClear();
     };
     if (!EAT_IN_STUN) eatFree = async () => {
-        if (hp() > maxHp() - 4 || delayEnd + 3 > now()) return;
+        if (hp() > maxHp() - 4 || delayEnd + 2 > now() || now() < lastEatTick + 3) return null;
         const item = s.sdk.getInventory().find(i => FOOD.test(i.name));
-        if (!item) return;
+        if (!item) return null;
+        const beforeCount = s.sdk.getInventory().filter(i => i.id === item.id).reduce((sum, i) => sum + i.count, 0);
+        const sentTick = now();
         const op = item.optionsWithIndex.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
-        const r: any = await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
-        if (r?.success !== false) { eaten++; delayEnd = Math.max(delayEnd, now()) + 3; }
+        await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
+        return { id: item.id, beforeCount, sentTick };
     };
-    if (food() === 0) await stockUp();
+    if (food() === 0 && coins() >= 12) await stockUp();
     // A file .practice/stop-<bot> asks for a clean in-game logout, so a run can be swapped without the 500-tick linger.
     const stopFile = `.practice/stop-${process.argv[2]}`;
     for (let i = 0; i < 100_000 && lvl() < TARGET && !died && left() > 0; i++) {
@@ -415,7 +457,7 @@ try {
             const e0 = now();
             const e = await s.bot.eatFood(FOOD);
             eatTicks += now() - e0;
-            if (e.success) { eaten++; delayEnd = Math.max(delayEnd, now()) + 3; }
+            if (e.success) { eaten++; lastEatTick = now(); delayEnd = Math.max(delayEnd, now()) + 3; }
             else await waitTicks(s, 1);
             continue;
         }
@@ -434,4 +476,4 @@ try {
 
     const ok = lvl() >= TARGET && !died;
     await end(ok, died ? 'died' : `thieving ${lvl()} < ${TARGET}`);
-} catch (e) { await finish([s], false, String(e)); }
+} catch (e) { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await finish([s], false, String(e)); }
