@@ -245,3 +245,24 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
 });
+
+test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
+    const activities = loadIronmanActivities();
+    const strict = activities.filter(a => a.strict).map(a => a.id).sort();
+    expect(strict).toEqual(['cooks-assistant', 'imp-catcher', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    for (const a of activities.filter(x => x.strict)) {
+        // The realistic row is never faster than the slowest strict seed.
+        expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
+    }
+    const audit = auditBoardRules(optimizedFrozen('realistic'));
+    for (const id of strict) expect(audit.notStrict).not.toContain(id);
+    // A bench from a kit preset is MEASURED but not strict.
+    expect(activities.find(a => a.id === 'fight-arena')).toMatchObject({ evidence: 'MEASURED' });
+    expect(audit.notStrict).toContain('fight-arena');
+
+    const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, source: 'test' };
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'ESTIMATE', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1, 1] } }]))
+        .toThrow(/strict proof but evidence ESTIMATE/);
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1] as unknown as [number, number, number] } }]))
+        .toThrow(/invalid strict proof/);
+}, OPTIMIZER_TIMEOUT_MS);
