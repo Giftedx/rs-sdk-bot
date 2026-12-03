@@ -208,6 +208,7 @@ export {
     classifyPickpocketTick,
     courierCheckDue,
     courierFoodReady,
+    createPickpocketTickTracker,
     failureResult,
     farmEatReceipt,
     farmErrorCheckpoint,

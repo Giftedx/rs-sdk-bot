@@ -52,6 +52,7 @@ import {
     classifyPickpocketTick,
     courierCheckDue,
     courierFoodReady,
+    createPickpocketTickTracker,
     failureResult,
     farmEatReceipt,
     farmErrorCheckpoint,
@@ -2376,4 +2377,76 @@ test('classifyPickpocketTick and canFreeEatBeforePick model rev-289 fail/stun ti
     expect(
         canFreeEatBeforePick({ hp: 43, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
     ).toBe(true);
+});
+
+test('createPickpocketTickTracker tracks stuns, multi-bite cake eats without double-counting, and combat threats', () => {
+    let tick = 10;
+    let hp = 10;
+    let foodCount = 2; // Cake + 2/3 cake keep foodCount constant across bites 1 and 2
+    let active = true;
+    const gameMessages: { observationId: number; tick: number; text: string }[] = [];
+    const state: any = {
+        player: { isDead: false, combat: { targetType: 'none' } },
+        nearbyNpcs: [{ name: 'Knight of Ardougne', targetIndex: 32768 + 1 }],
+        nearbyPlayers: [],
+        gameMessages,
+    };
+    const tracker = createPickpocketTickTracker(
+        { tick: () => tick, sdk: { getState: () => state } as any },
+        { dmg: 3, hp: () => hp, foodCount: () => foodCount, maxMsgCursor: () => -1, active: () => active, targetNpcRe: /^knight of ardougne$/i },
+    );
+
+    // Stun at tick 14 sets stunUntil=22, actionDelay=22, readyTick=21.
+    tick = 14;
+    hp = 7;
+    gameMessages.push({ observationId: 1, tick: 14, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.stunUntil()).toBe(22);
+    expect(tracker.actionDelay()).toBe(22);
+    expect(tracker.readyTick()).toBe(21);
+    expect(tracker.isPlannedLowHp()).toBe(true);
+
+    // Eating bite 1 of a Cake (foodCount stays 2 as Cake becomes 2/3 cake): consume message updates actionDelay +3 without noteDirectEatConsumed double-count.
+    tick = 24;
+    hp = 10;
+    const genBefore = tracker.eatGeneration();
+    gameMessages.push({ observationId: 2, tick: 24, text: 'You eat the cake.' });
+    tracker.stepTick();
+    expect(tracker.actionDelay()).toBe(25);
+    expect(tracker.lastEatTick()).toBe(24);
+    expect(tracker.eatGeneration()).toBe(genBefore + 1);
+    tracker.noteDirectEatConsumed(26, genBefore);
+    expect(tracker.actionDelay()).toBe(25);
+
+    // Non-stun hit breaks deferred HP floor for 16 ticks, and active=false drops deferral immediately.
+    tick = 27;
+    hp = 6;
+    tracker.stepTick();
+    expect(tracker.isPlannedLowHp()).toBe(false);
+    active = false;
+    tick = 50;
+    expect(tracker.isPlannedLowHp()).toBe(false);
+
+    // Same-tick eat + stun overwrites actionDelay to tick+8 (not tick+11) and noteDirectEatConsumed does not inflate after stun.
+    active = true;
+    tick = 55;
+    hp = 10;
+    const preSameTickGen = tracker.eatGeneration();
+    gameMessages.push({ observationId: 3, tick: 55, text: 'You eat the cake.' });
+    gameMessages.push({ observationId: 4, tick: 55, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.actionDelay()).toBe(63);
+    tracker.noteDirectEatConsumed(55, preSameTickGen);
+    expect(tracker.actionDelay()).toBe(63);
+
+    // Unseen eat fallback followed by a stun at >= sentTick must not add +3 onto the stun delay.
+    tick = 65;
+    const preUnseenGen = tracker.eatGeneration();
+    foodCount = 1;
+    tick = 68;
+    gameMessages.push({ observationId: 5, tick: 68, text: "You've been stunned!" });
+    tracker.stepTick();
+    expect(tracker.actionDelay()).toBe(76);
+    tracker.noteDirectEatConsumed(65, preUnseenGen);
+    expect(tracker.actionDelay()).toBe(76);
 });

@@ -172,7 +172,7 @@ try {
     // ticks; once the value is 3 ticks old the eat costs nothing, so the bot eats on the spare tick between clicks.
     // EAT_IN_STUN=1 keeps the old timing for comparison.
     const EAT_IN_STUN = process.env.EAT_IN_STUN === '1';
-    let delayEnd = -100, stunMsgs = 0, failMsgs = 0, lastStunTick = -1, lastFailMsgTick = -100, lastEatTick = -100, prevHp = hp();
+    let delayEnd = -100, stunMsgs = 0, failMsgs = 0, lastStunTick = -1, lastEatTick = -100, prevHp = hp();
     // The game message counts every stun; an eat on the same tick can hide the HP drop.
     s.onTick(() => {
         const msgs = s.sdk.getState()?.gameMessages ?? [];
@@ -180,11 +180,10 @@ try {
         const m = msgs.some((x: any) => x.tick === tickNow && /been stunned/i.test(x.text));
         if (msgs.some((x: any) => x.tick === tickNow && /^you fail to pick /i.test(x.text))) {
             failMsgs++;
-            lastFailMsgTick = tickNow;
         }
         if (m && lastStunTick !== tickNow) { lastStunTick = tickNow; stunMsgs++; delayEnd = tickNow + 8; }
         const curHp = hp();
-        if (curHp < prevHp && (prevHp - curHp > activeTarget.dmg || (!m && tickNow - lastStunTick > 1 && tickNow - lastFailMsgTick > 4))) {
+        if (curHp < prevHp && (prevHp - curHp > activeTarget.dmg || (!m && tickNow - lastStunTick > 1))) {
             lastCombatHitTick = tickNow;
         }
         prevHp = curHp;
@@ -198,7 +197,7 @@ try {
             recentCombatHit: now() - lastCombatHitTick <= 16,
         }),
     });
-    let eatFree = async (): Promise<void> => {};
+    let eatFree = async (): Promise<{ id: number; beforeCount: number; sentTick: number } | null> => null;
     const waitStunClear = async () => {
         while (now() < delayEnd - 1 && !died && left() > 0) {
             stunWait++;
@@ -234,7 +233,7 @@ try {
         // SLOW_PICK=1 keeps the old SDK path.
         if (process.env.SLOW_PICK !== '1') {
             const op = (npc as any).optionsWithIndex.find((o: any) => /pickpocket/i.test(o.text))!.opIndex;
-            await eatFree();
+            const freeEat = await eatFree();
             const hp0 = hp();
             const stunnedBefore = stunMsgs;
             const failsBefore = failMsgs;
@@ -242,6 +241,14 @@ try {
             await waitTicks(s, 2);
             if (failMsgs > failsBefore && hp() >= hp0 && stunMsgs === stunnedBefore) {
                 await waitUntil(s, () => died || hp() < hp0 || stunMsgs > stunnedBefore, { timeoutTicks: 2 });
+            }
+            if (freeEat) {
+                const afterCount = s.sdk.getInventory().filter(i => i.id === freeEat.id).reduce((sum, i) => sum + i.count, 0);
+                if (afterCount < freeEat.beforeCount) {
+                    eaten++;
+                    lastEatTick = freeEat.sentTick;
+                    if (lastStunTick < freeEat.sentTick) delayEnd += 3;
+                }
             }
             pickTicks += now() - k0;
             if (hp() < hp0 || stunMsgs > stunnedBefore) { stuns++; if (onStun) await onStun(); }
@@ -426,16 +433,18 @@ try {
     // shopping inside it cannot work.
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     onStun = async () => {
-        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) eaten++; eatTicks += now() - e0; }
+        if (EAT_IN_STUN && food() > 0 && hp() <= maxHp() - 4) { const e0 = now(); if ((await s.bot.eatFood(FOOD)).success) { eaten++; lastEatTick = now(); } eatTicks += now() - e0; }
         await waitStunClear();
     };
     if (!EAT_IN_STUN) eatFree = async () => {
-        if (hp() > maxHp() - 4 || delayEnd + 2 > now() || now() < lastEatTick + 3) return;
+        if (hp() > maxHp() - 4 || delayEnd + 2 > now() || now() < lastEatTick + 3) return null;
         const item = s.sdk.getInventory().find(i => FOOD.test(i.name));
-        if (!item) return;
+        if (!item) return null;
+        const beforeCount = s.sdk.getInventory().filter(i => i.id === item.id).reduce((sum, i) => sum + i.count, 0);
+        const sentTick = now();
         const op = item.optionsWithIndex.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
-        const r: any = await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
-        if (r?.success !== false) { eaten++; lastEatTick = now(); delayEnd += 3; }
+        await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
+        return { id: item.id, beforeCount, sentTick };
     };
     if (food() === 0 && coins() >= 12) await stockUp();
     // A file .practice/stop-<bot> asks for a clean in-game logout, so a run can be swapped without the 500-tick linger.
@@ -448,7 +457,7 @@ try {
             const e0 = now();
             const e = await s.bot.eatFood(FOOD);
             eatTicks += now() - e0;
-            if (e.success) { eaten++; delayEnd = Math.max(delayEnd, now()) + 3; }
+            if (e.success) { eaten++; lastEatTick = now(); delayEnd = Math.max(delayEnd, now()) + 3; }
             else await waitTicks(s, 1);
             continue;
         }
