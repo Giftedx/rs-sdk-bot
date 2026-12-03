@@ -121,6 +121,7 @@ test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed cl
                 if (row) moveFromBank(row.id, act.amount ?? 1);
                 tick++;
             } else if (act.type === 'useItemOnItem') {
+                open = false;
                 craftInterfaceOpen = true;
                 tick++;
             } else if (act.type === 'clickComponent') {
@@ -211,18 +212,18 @@ test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed cl
         };
         await runBlackDhideSetsCli('dhide-fixture', ['PIECE=vambraces', 'SETS=1'], {}, {
             openQuest: async () => q,
-            walkTargetPersist: async () => ({ ok: true }),
+            walkTargetPersist: async () => { open = false; return { ok: true }; },
         });
         expect(ended?.ok).toBe(true);
         expect(ops.filter(o => o === 'waitTicks:2' || o.startsWith('qWaitTicks:'))).toEqual([]);
         expect(directActs.flat().some(a => a.type === 'bankWithdraw')).toBe(true);
         expect(directActs.flat().some(a => a.type === 'bankDeposit')).toBe(true);
-        // After buying thread/needle and banking pack ('shop'), openBank is not closed & reopened before crafting starts (5 total open+close pairs, not 6).
+        // Walk-close avoids blocking closeBank before walking to Tanner/Dommik and OpHeldU closes bank when crafting starts.
         const bankTransitions = ops.filter(o => o === 'openBank' || o === 'closeBank');
         expect(bankTransitions).toEqual([
-            'openBank', 'closeBank',
-            'openBank', 'closeBank',
-            'openBank', 'closeBank',
+            'openBank',
+            'openBank',
+            'openBank',
             'openBank', 'closeBank',
             'openBank', 'closeBank',
         ]);

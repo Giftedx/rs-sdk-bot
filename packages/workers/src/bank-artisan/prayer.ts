@@ -6,7 +6,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, goTo, type PathPoint } from '../../../core/src/walk';
 import { boneXp, objId } from '../../../core/src/content-facts';
 import { ferryWalk } from '../logistics/walk';
-import { depositItemsBatchFast, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
 
 const BONE = 526;
@@ -161,7 +161,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         }
         const gen = s.bankObservation?.()?.generation ?? 0;
         for (let attempt = 0; attempt < 2; attempt++) {
-            await s.bot.dismissBlockingUI();
+            if (blockingUi()) await s.bot.dismissBlockingUI();
             if (ended || died) throw new Error('no prayer progress: session ended before bank cleanup');
             if (!(await s.bot.openBank()).success) throw new Error('no prayer progress: bank open failed');
             await waitUntil(s, () => (!!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) || blockingUi() || ended || died, { timeoutTicks: 15 });
@@ -239,18 +239,34 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                     throw new Error('no prayer progress: bone withdrawal mismatch');
                 }
             }
-            await close();
+            if (!hasDirectChannel(s)) await close();
             while (held() > 0 && buried < planned && !goalReached() && !over()) {
-                if (state()?.interface?.isOpen) await s.bot.dismissBlockingUI();
+                if (state()?.interface?.isOpen && !state()?.bank?.isOpen) await s.bot.dismissBlockingUI();
                 if (goalReached() || over()) break;
                 const bone = inv().find(i => i.id === boneId);
                 const option = bone?.optionsWithIndex.find(op => /^bury$/i.test(op.text));
                 if (!bone || option?.opIndex !== 1) throw new Error('no prayer progress: observed Bury1 option missing');
                 const before = held();
                 const beforeXp = xp();
-                const sent = hasDirectChannel(s)
-                    ? await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' }).then(() => ({ success: true }))
-                    : await s.sdk.sendUseItem(bone.slot, option.opIndex);
+                let sent: { success: boolean };
+                if (hasDirectChannel(s)) {
+                    const bankOpenNow = Boolean(state()?.bank?.isOpen);
+                    const pClose = bankOpenNow ? state()?.player : undefined;
+                    if (bankOpenNow && pClose) {
+                        // MoveClickHandler.ts:30-32 and OpHeldHandler.ts:53-55 close bank_main synchronously with burying bone 0.
+                        await reserveUserEvents(s, 2);
+                        await Promise.all([
+                            s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }),
+                            s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' }),
+                        ]);
+                    } else {
+                        await reserveUserEvents(s, 1);
+                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    }
+                    sent = { success: true };
+                } else {
+                    sent = await s.sdk.sendUseItem(bone.slot, option.opIndex);
+                }
                 attempts++;
                 await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
                 const debit = before - held();

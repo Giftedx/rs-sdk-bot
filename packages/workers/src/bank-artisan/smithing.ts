@@ -1010,13 +1010,17 @@ export async function runSmeltBatch(
             const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, o.maximum - made, reserved).planned;
             if (batchFast > 0) {
                 const closeAfter = !(superheatMode && canSuperheat());
+                let remFreeFast = freeAfterDeposit;
+                const fastWithdraws = r.ingredients.map((ingredient, idx) => {
+                    const amount = batchFast * ingredient.units;
+                    const isLast = idx === r.ingredients.length - 1;
+                    const fillAll = isLast && amount === remFreeFast && remFreeFast > 0;
+                    remFreeFast = Math.max(0, remFreeFast - amount);
+                    return { id: ingredient.id, amount, fillAllIfFreeSlotsMatch: fillAll };
+                });
                 const turn = await trySingleTickBankTurnaround(s, {
                     depositIds: [...toDeposit],
-                    withdraws: r.ingredients.map(ingredient => ({
-                        id: ingredient.id,
-                        amount: batchFast * ingredient.units,
-                        fillAllIfFreeSlotsMatch: r.ingredients.length === 1,
-                    })),
+                    withdraws: fastWithdraws,
                     closeBank: closeAfter,
                     stop: over,
                     timeoutTicks: 8,
@@ -1051,9 +1055,16 @@ export async function runSmeltBatch(
                 const stock = count(bankRows(), id);
                 if (!row || stock < 1) throw Error('smelt owned reusable tool missing ' + id);
                 uncertainBonus = true;
-                await s.bot.withdrawItem(row, 1, { asNote: false });
-                if (!await waitUntil(s, () => held(id) === 1 && count(bankRows(), id) === stock - 1, { timeoutTicks: 8 })) {
-                    throw Error('smelt reusable tool withdrawal unknown');
+                if (hasDirectChannel(s)) {
+                    const wRes = await withdrawItemsBatchFast(s, [{ id, amount: 1, name: row.name }], { stop: over, timeoutTicks: 8 });
+                    if (!wRes.ok || held(id) !== 1 || count(bankRows(), id) !== stock - 1) {
+                        throw Error('smelt reusable tool withdrawal unknown');
+                    }
+                } else {
+                    await s.bot.withdrawItem(row, 1, { asNote: false });
+                    if (!await waitUntil(s, () => held(id) === 1 && count(bankRows(), id) === stock - 1, { timeoutTicks: 8 })) {
+                        throw Error('smelt reusable tool withdrawal unknown');
+                    }
                 }
                 uncertainBonus = false;
             }
@@ -1097,9 +1108,16 @@ export async function runSmeltBatch(
                 const stock = count(bankRows(), 995);
                 if (!row) throw Error('Shilo fare unavailable');
                 uncertainBonus = true;
-                await s.bot.withdrawItem(row, amount, { asNote: false });
-                if (!await waitUntil(s, () => held(995) === before + amount && count(bankRows(), 995) === stock - amount, { timeoutTicks: 8 })) {
-                    throw Error('Shilo fare withdrawal unknown');
+                if (hasDirectChannel(s)) {
+                    const wRes = await withdrawItemsBatchFast(s, [{ id: 995, amount, name: row.name }], { stop: over, timeoutTicks: 8 });
+                    if (!wRes.ok || held(995) !== before + amount || count(bankRows(), 995) !== stock - amount) {
+                        throw Error('Shilo fare withdrawal unknown');
+                    }
+                } else {
+                    await s.bot.withdrawItem(row, amount, { asNote: false });
+                    if (!await waitUntil(s, () => held(995) === before + amount && count(bankRows(), 995) === stock - amount, { timeoutTicks: 8 })) {
+                        throw Error('Shilo fare withdrawal unknown');
+                    }
                 }
                 uncertainBonus = false;
             }
@@ -1111,10 +1129,15 @@ export async function runSmeltBatch(
         const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, o.maximum - made, reserved).planned;
         if (!batch) return 0;
         if (hasDirectChannel(s)) {
-            const reqs = r.ingredients.map(ingredient => {
+            let remFree = 28 - inv().length;
+            const reqs = r.ingredients.map((ingredient, idx) => {
                 const item = state()?.bank.items.find(i => i.id === ingredient.id);
                 if (!item) throw Error('smelt withdrawal unobserved ' + ingredient.id);
-                return { id: ingredient.id, amount: batch * ingredient.units, name: item.name, fillAllIfFreeSlotsMatch: r.ingredients.length === 1 };
+                const amount = batch * ingredient.units;
+                const isLast = idx === r.ingredients.length - 1;
+                const fillAll = isLast && amount === remFree && remFree > 0;
+                remFree = Math.max(0, remFree - amount);
+                return { id: ingredient.id, amount, name: item.name, fillAllIfFreeSlotsMatch: fillAll };
             });
             const res = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 8 });
             if (!res.ok || r.ingredients.some(ingredient => held(ingredient.id) !== batch * ingredient.units)) {
@@ -1795,12 +1818,13 @@ export async function runBronze(
         if (bronzeMode === 'best-effort' ? planned < 1 : planned < options.maximum) {
             throw new Error(`bronze input insufficient planned=${planned} target=${options.maximum}`);
         }
+        const freeSlots = 28 - inv().length;
         if (hasDirectChannel(s)) {
             const wRes = await withdrawItemsBatchFast(
                 s,
                 [
                     { id: 436, amount: planned, name: /^Copper ore$/i },
-                    { id: 438, amount: planned, name: /^Tin ore$/i },
+                    { id: 438, amount: planned, name: /^Tin ore$/i, fillAllIfFreeSlotsMatch: planned === freeSlots - planned && planned > 0 },
                 ],
                 { stop: over, timeoutTicks: 6 },
             );
@@ -1813,9 +1837,7 @@ export async function runBronze(
                 if (cnt(inv(), id) !== planned) throw new Error(`bronze partial withdrawal id=${id}`);
             }
         }
-        if (hasDirectChannel(s)) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-        } else {
+        if (!hasDirectChannel(s)) {
             await s.bot.closeBank();
         }
         await walk(FURNACE_SPOT.x, FURNACE_SPOT.z);

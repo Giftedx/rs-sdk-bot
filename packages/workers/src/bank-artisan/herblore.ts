@@ -10,11 +10,11 @@ import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import {
-    burstUseInventoryItem,
     burstUseItemOnItem,
     depositItemsBatchFast,
     dismissDialogs,
     hasDirectChannel,
+    reserveUserEvents,
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
@@ -414,37 +414,17 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         if (hasDirectChannel(s)) {
             const before = new Map(active.map(req => [req.id, held(req.id)]));
             let remFree = Math.max(0, 28 - inv().length);
-            const expanded: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+            const batchReqs: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
             for (let idx = 0; idx < active.length; idx++) {
                 const req = active[idx]!;
                 const isLast = idx === active.length - 1;
-                if (req.n === 1 || req.n === 5 || req.n === 10 || req.n === -1) {
-                    expanded.push({ id: req.id, amount: req.n });
-                    remFree = Math.max(0, remFree - (req.n === -1 ? remFree : req.n));
-                    continue;
-                }
-                if (isLast && !isItemStackable(req.id) && req.n === remFree && remFree > 0) {
-                    expanded.push({ id: req.id, amount: req.n, fillAllIfFreeSlotsMatch: true });
-                    remFree = 0;
-                    continue;
-                }
-                const chunks: number[] = [];
-                let left = req.n;
-                for (const c of [10, 5, 1]) {
-                    while (left >= c) {
-                        chunks.push(c);
-                        left -= c;
-                    }
-                }
-                const remItems = active.length - 1 - idx;
-                if (chunks.length <= 2 && expanded.length + chunks.length + remItems <= USER_EVENT_CAP) {
-                    for (const c of chunks) expanded.push({ id: req.id, amount: c });
-                } else {
-                    expanded.push({ id: req.id, amount: req.n });
-                }
-                remFree = Math.max(0, remFree - req.n);
+                const stackable = isItemStackable(req.id);
+                const fillAll = isLast && !stackable && req.n === remFree && remFree > 0;
+                batchReqs.push({ id: req.id, amount: req.n, fillAllIfFreeSlotsMatch: fillAll });
+                const slotsUsed = stackable ? (held(req.id) > 0 ? 0 : 1) : req.n === -1 ? remFree : req.n;
+                remFree = Math.max(0, remFree - slotsUsed);
             }
-            const res = await withdrawItemsBatchFast(s, expanded, { timeoutTicks: 8 });
+            const res = await withdrawItemsBatchFast(s, batchReqs, { timeoutTicks: 8 });
             if (!res.ok) throw Error(`withdraw ${active.map(r => r.id).join(',')}`);
             await observed(() => active.every(req => held(req.id) === (before.get(req.id) ?? 0) + req.n), `withdraw ${active.map(r => r.id).join(',')}`);
             return;
@@ -669,100 +649,143 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
                 ...(plan.needsVial ? [{ id: 227, n }] : []),
                 ...(plan.needsSec ? [{ id: r.sec, n }] : []),
             ]);
-            const pClose = s.sdk.getState()?.player;
-            if (hasDirectChannel(s) && pClose && s.sdk.isBankOpen()) {
-                const closeActs: Promise<unknown>[] = [
-                    s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }),
-                ];
-                if (input === r.dirty) {
+            if (hasDirectChannel(s)) {
+                while (level() < o.target) {
+                    check();
+                    const curInv = inv();
+                    const dirtyRows = input === r.dirty ? curInv.filter(i => i.id === r.dirty) : [];
+                    const cleanRows = plan.needsVial ? curInv.filter(i => i.id === r.clean) : [];
+                    const vialRows = plan.needsVial ? curInv.filter(i => i.id === 227) : [];
+                    const unfRows = plan.needsSec ? curInv.filter(i => i.id === r.unf) : [];
+                    const secRows = plan.needsSec ? curInv.filter(i => i.id === r.sec) : [];
+                    const secStackable = plan.needsSec && isItemStackable(r.sec);
+                    const availClean = dirtyRows.length;
+                    const availUnf = Math.min(cleanRows.length, vialRows.length);
+                    const availPot = secStackable
+                        ? Math.min(unfRows.length, held(r.sec))
+                        : Math.min(unfRows.length, secRows.length);
+                    if (availClean + availUnf + availPot === 0) break;
+
+                    const bankOpenNow = s.sdk.isBankOpen();
+                    const pClose = bankOpenNow ? s.sdk.getState()?.player : undefined;
+                    const useWalkClose = Boolean(bankOpenNow && pClose);
+                    let budget = useWalkClose ? USER_EVENT_CAP - 1 : USER_EVENT_CAP;
+
+                    // Pack remaining tick slots across clean -> unf -> pot using disjoint slots present at tick start.
+                    const takeClean = Math.min(budget, availClean);
+                    budget -= takeClean;
+                    const takeUnf = Math.min(budget, availUnf);
+                    budget -= takeUnf;
+                    const takePot = Math.min(budget, availPot);
+
                     const d0 = held(r.dirty);
                     const c0 = held(r.clean);
-                    const dirtySlots = inv().filter(i => i.id === r.dirty).slice(0, 4).map(i => i.slot);
-                    for (const slot of dirtySlots) {
-                        closeActs.push(s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' }));
+                    const v0 = held(227);
+                    const u0 = held(r.unf);
+                    const s0 = held(r.sec);
+                    const p0 = held(r.pot);
+
+                    const totalPackets = (useWalkClose ? 1 : 0) + takeClean + takeUnf + takePot;
+                    await reserveUserEvents(s, totalPackets);
+                    const sentTick = s.tick();
+                    const actions: Promise<unknown>[] = [];
+                    if (useWalkClose) {
+                        actions.push(
+                            s.direct({ type: 'walkTo', x: pClose!.worldX, z: pClose!.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
+                        );
                     }
-                    await Promise.all(closeActs);
-                    await waitTicks(s, 1);
-                    const cleaned = Math.min(d0 - held(r.dirty), held(r.clean) - c0);
+                    for (let k = 0; k < takeClean; k++) {
+                        actions.push(
+                            s.direct({ type: 'useInventoryItem', slot: dirtyRows[k]!.slot, optionIndex: 1, reason: 'SDK' }).catch(() => undefined),
+                        );
+                    }
+                    for (let k = 0; k < takeUnf; k++) {
+                        actions.push(
+                            s.direct({ type: 'useItemOnItem', sourceSlot: cleanRows[k]!.slot, targetSlot: vialRows[k]!.slot, reason: 'SDK' }).catch(() => undefined),
+                        );
+                    }
+                    for (let k = 0; k < takePot; k++) {
+                        actions.push(
+                            s.direct({
+                                type: 'useItemOnItem',
+                                sourceSlot: unfRows[k]!.slot,
+                                targetSlot: secStackable ? secRows[0]!.slot : secRows[k]!.slot,
+                                reason: 'SDK',
+                            }).catch(() => undefined),
+                        );
+                    }
+                    await Promise.all(actions);
+                    await waitUntil(s, () => s.tick() > sentTick, { timeoutTicks: 2 });
+
+                    const d1 = held(r.dirty);
+                    const c1 = held(r.clean);
+                    const v1 = held(227);
+                    const u1 = held(r.unf);
+                    const s1 = held(r.sec);
+                    const p1 = held(r.pot);
+                    const cleaned = d0 - d1;
+                    const unfed = plan.needsVial ? v0 - v1 : 0;
+                    const potted = plan.needsSec ? p1 - p0 : 0;
+                    if (useWalkClose && cleaned + unfed + potted === 0 && s.sdk.isBankOpen()) {
+                        await s.bot.closeBank();
+                        continue;
+                    }
+                    if (useWalkClose && s.sdk.isBankOpen()) await s.bot.closeBank();
+                    const valid =
+                        cleaned >= 0 &&
+                        cleaned <= takeClean &&
+                        unfed >= 0 &&
+                        unfed <= takeUnf &&
+                        potted >= 0 &&
+                        potted <= takePot &&
+                        c1 - c0 === cleaned - unfed &&
+                        u1 - u0 === unfed - potted &&
+                        (!plan.needsSec || s0 - s1 === potted) &&
+                        cleaned + unfed + potted > 0;
+                    if (!valid) {
+                        throw Error(`brew tick conservation mismatch (clean=${cleaned}/${takeClean} unf=${unfed}/${takeUnf} pot=${potted}/${takePot})`);
+                    }
                     if (cleaned > 0) {
                         add(r.dirty, -cleaned);
                         add(r.clean, cleaned);
                     }
-                } else if (plan.needsVial) {
-                    const a0 = held(r.clean);
-                    const b0 = held(227);
-                    const c0 = held(r.unf);
-                    const rowsA = inv().filter(i => i.id === r.clean);
-                    const rowsB = inv().filter(i => i.id === 227);
-                    const kMax = Math.min(4, rowsA.length, rowsB.length);
-                    for (let k = 0; k < kMax; k++) {
-                        closeActs.push(s.direct({ type: 'useItemOnItem', sourceSlot: rowsA[k]!.slot, targetSlot: rowsB[k]!.slot, reason: 'SDK' }));
+                    if (unfed > 0) {
+                        add(r.clean, -unfed);
+                        add(227, -unfed);
+                        add(r.unf, unfed);
                     }
-                    await Promise.all(closeActs);
-                    await waitTicks(s, 1);
-                    const mixed = Math.min(a0 - held(r.clean), b0 - held(227), held(r.unf) - c0);
-                    if (mixed > 0) {
-                        add(r.clean, -mixed);
-                        add(227, -mixed);
-                        add(r.unf, mixed);
-                    }
-                } else if (plan.needsSec) {
-                    const a0 = held(r.unf);
-                    const b0 = held(r.sec);
-                    const c0 = held(r.pot);
-                    const rowsA = inv().filter(i => i.id === r.unf);
-                    const rowsB = inv().filter(i => i.id === r.sec);
-                    const stackable = isItemStackable(r.sec);
-                    const kMax = stackable ? Math.min(4, rowsA.length, b0) : Math.min(4, rowsA.length, rowsB.length);
-                    for (let k = 0; k < kMax; k++) {
-                        closeActs.push(s.direct({ type: 'useItemOnItem', sourceSlot: rowsA[k]!.slot, targetSlot: stackable ? rowsB[0]!.slot : rowsB[k]!.slot, reason: 'SDK' }));
-                    }
-                    await Promise.all(closeActs);
-                    await waitTicks(s, 1);
-                    const mixed = Math.min(a0 - held(r.unf), b0 - held(r.sec), held(r.pot) - c0);
-                    if (mixed > 0) {
-                        add(r.unf, -mixed);
-                        add(r.sec, -mixed);
-                        add(r.pot, mixed);
-                        brewed += mixed;
+                    if (potted > 0) {
+                        add(r.unf, -potted);
+                        add(r.sec, -potted);
+                        add(r.pot, potted);
+                        brewed += potted;
                     }
                 }
-                if (s.sdk.isBankOpen()) await s.bot.closeBank();
             } else {
                 await s.bot.closeBank();
-            }
-            if (input === r.dirty) {
-                while (held(r.dirty) > 0 && level() < o.target) {
-                    check();
-                    const d0 = held(r.dirty);
-                    const c0 = held(r.clean);
-                    if (hasDirectChannel(s)) {
-                        const dirtySlots = inv().filter(i => i.id === r.dirty).slice(0, USER_EVENT_CAP).map(i => i.slot);
-                        if (!dirtySlots.length) break;
-                        await burstUseInventoryItem(s, dirtySlots, 1, dirtySlots.length);
-                        const actual = d0 - held(r.dirty);
-                        if (actual <= 0 || held(r.clean) - c0 !== actual) throw Error(`clean ${r.dirty} mismatch`);
-                        add(r.dirty, -actual);
-                        add(r.clean, actual);
-                    } else {
+                if (input === r.dirty) {
+                    while (held(r.dirty) > 0 && level() < o.target) {
+                        check();
+                        const d0 = held(r.dirty);
+                        const c0 = held(r.clean);
                         await s.sdk.sendUseItem(inv().find(i => i.id === r.dirty)!.slot, 1);
                         await observed(() => held(r.dirty) === d0 - 1 && held(r.clean) === c0 + 1, `clean ${r.dirty}`);
                         add(r.dirty, -1);
                         add(r.clean, 1);
                     }
                 }
-            }
-            if (plan.needsVial) {
-                while (held(r.clean) > 0 && held(227) > 0 && level() < o.target) {
-                    const mixed = await combineBurst(r.clean, 227, r.unf);
-                    if (mixed <= 0) break;
+                if (plan.needsVial) {
+                    while (held(r.clean) > 0 && held(227) > 0 && level() < o.target) {
+                        const mixed = await combineBurst(r.clean, 227, r.unf);
+                        if (mixed <= 0) break;
+                    }
                 }
-            }
-            if (plan.needsSec) {
-                while (held(r.unf) > 0 && held(r.sec) > 0 && level() < o.target) {
-                    const mixed = await combineBurst(r.unf, r.sec, r.pot);
-                    if (mixed <= 0) break;
-                    brewed += mixed;
+                if (plan.needsSec) {
+                    while (held(r.unf) > 0 && held(r.sec) > 0 && level() < o.target) {
+                        const mixed = await combineBurst(r.unf, r.sec, r.pot);
+                        if (mixed <= 0) break;
+                        brewed += mixed;
+                    }
                 }
             }
             await openBank();

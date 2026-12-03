@@ -403,7 +403,9 @@ export async function runSpinBowstrings(
                     await waitUntil(s, () => flaxCount() >= have0 + take || over(), { timeoutTicks: 4 });
                 }
             }
-            await s.bot.closeInterface();
+            if (!hasDirectChannel(s) || !withdraw || take <= 0) {
+                await s.bot.closeInterface();
+            }
             bankTrips++;
             console.log(`MILESTONE bank t=${used()} spunTotal=${spunTotal} bankTrips=${bankTrips} flax=${flaxCount()}`);
         };
@@ -546,13 +548,43 @@ const objIdByName = (name: string) => {
 
 export { jewelleryRecipes, type JewelleryRecipe };
 
-export function jewelleryMenu(r: JewelleryRecipe, items: Record<number, number>, members: boolean) {
+export type JewelleryMenuChoice = {
+    component: string;
+    slot: number | undefined;
+    option: number | undefined;
+    count?: number;
+};
+
+export function jewelleryMenu(r: JewelleryRecipe, items: Record<number, number>, members: boolean, quantity = 1): JewelleryMenuChoice {
+    const perfectGoldBar = objIdByName('perfect_gold_bar');
     if (r.shape !== 'silver') {
-        return { component: `crafting_jewelry:${r.shape === 'ring' ? 'rings' : r.shape === 'necklace' ? 'necklaces' : 'amulets'}_inv`, slot: r.slot, option: 1 };
+        const component = `crafting_jewelry:${r.shape === 'ring' ? 'rings' : r.shape === 'necklace' ? 'necklaces' : 'amulets'}_inv`;
+        if (r.bar === perfectGoldBar || quantity <= 1) {
+            return { component, slot: r.slot, option: 1 };
+        }
+        const held = Math.min(...r.inputs.map(input => Math.floor((items[input.id] ?? 0) / input.units)));
+        // jewellery.rs2:1-9,260-267: Make-10 (opt 3) / Make-5 (opt 2) stop cleanly when gold bars or gems run out.
+        const option =
+            quantity >= 10 || (quantity > 5 && held > 0 && quantity === held)
+                ? 3
+                : quantity >= 5 || (quantity >= 2 && held > 0 && quantity === held)
+                  ? 2
+                  : 1;
+        return { component, slot: r.slot, option };
     }
     const count = members && (items[objIdByName('sickle_mould')] ?? 0) > 0 ? 3 : 2;
     if (r.silverLetter === 'c' && count !== 3) throw Error('silver sickle needs members and sickle mould');
-    return { component: `skill_multi${count}:make1_${r.silverLetter}`, slot: undefined, option: undefined };
+    if (quantity <= 1) {
+        return { component: `skill_multi${count}:make1_${r.silverLetter}`, slot: undefined, option: undefined };
+    }
+    const held = items[r.bar] ?? 0;
+    if (quantity === 10 || (quantity > 5 && quantity < 10 && held > 0 && quantity === held)) {
+        return { component: `skill_multi${count}:make10_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
+    }
+    if (quantity === 5 || (quantity >= 2 && quantity < 5 && held > 0 && quantity === held)) {
+        return { component: `skill_multi${count}:make5_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
+    }
+    return { component: `skill_multi${count}:makex_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
 }
 
 export const jewellerySnapshot = (s: BotWorldState): ProductionSnapshot => ({
@@ -565,7 +597,7 @@ export interface JewelleryDriver {
     tick: () => number;
     stop: () => boolean;
     open: (barSlot: number) => Promise<boolean>;
-    choose: (menu: ReturnType<typeof jewelleryMenu>) => Promise<boolean>;
+    choose: (menu: JewelleryMenuChoice) => Promise<boolean>;
     close: () => Promise<void>;
     wait: (test: () => boolean, ticks: number) => Promise<boolean>;
     step: () => Promise<void>;
@@ -608,23 +640,41 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
                 throw Error('jewellery staged inputs or mould exhausted');
             }
             const bar = before.inventory.find(i => i.id === r.bar)!;
+            const heldCraftable = Math.min(...r.inputs.map(input => Math.floor((snapshot.items[input.id] ?? 0) / input.units)));
+            const want = Math.min(o.maximum - made, heldCraftable);
             await d.close();
             if (!(await d.open(bar.slot)) || (r.shape !== 'silver' && !await d.wait(() => !!state().interface?.isOpen, Math.min(8, o.cap - (d.tick() - start))))) {
                 throw Error('jewellery furnace interface unobserved');
             }
-            const menu = jewelleryMenu(r, snapshot.items, o.members);
+            const menu = jewelleryMenu(r, snapshot.items, o.members, want);
+            const batchTarget = menu.count ?? (menu.option === 3 ? Math.min(want, 10) : menu.option === 2 ? Math.min(want, 5) : 1);
             if (!(await d.choose(menu))) throw Error('jewellery menu refused');
-            if (
-                !await d.wait(() => {
-                    const effect = productionEffect(r, snapshot, jewellerySnapshot(state()));
-                    if (effect === 'invalid' || effect === 'loss') throw Error('jewellery assets do not reconcile');
-                    return effect === 'made';
-                }, Math.min(12, o.cap - (d.tick() - start)))
-            ) {
-                throw Error('jewellery product unobserved');
+            let batchMade = 0;
+            let snapPrev = snapshot;
+            while (batchMade < batchTarget && made < o.maximum) {
+                const obs: { effect: ReturnType<typeof productionEffect>; snap: typeof snapPrev } = { effect: 'none', snap: snapPrev };
+                const ok = await d.wait(() => {
+                    const stNow = state();
+                    obs.snap = jewellerySnapshot(stNow);
+                    obs.effect = productionEffect(r, snapPrev, obs.snap);
+                    if (obs.effect === 'invalid' || obs.effect === 'loss') throw Error('jewellery assets do not reconcile');
+                    if (obs.effect === 'made') return true;
+                    // Level-up mesbox or out-of-materials dialog interrupts batch; break to dismiss and resume remainder.
+                    if (batchMade > 0 && stNow.dialog?.isOpen && !stNow.interface?.isOpen) return true;
+                    return false;
+                }, Math.min(batchMade === 0 ? 12 : 8, o.cap - (d.tick() - start)));
+                if (obs.effect === 'made') {
+                    batchMade++;
+                    made++;
+                    snapPrev = obs.snap;
+                    continue;
+                }
+                if (batchMade > 0) {
+                    if (state().dialog?.isOpen) await d.close();
+                    break;
+                }
+                if (!ok) throw Error('jewellery product unobserved');
             }
-            made++;
-            if (made < o.maximum) await d.step();
         }
         const final = jewellerySnapshot(state());
         if ((final.items[r.product] ?? 0) - (first.items[r.product] ?? 0) !== made) throw Error('jewellery total output mismatch');
@@ -655,7 +705,12 @@ export async function runJewelleryCli(
                 state: () => s.sdk.getState(),
                 tick: () => s.tick(),
                 stop,
-                close: async () => { await s.sdk.sendCloseModal(); },
+                close: async () => {
+                    const st = s.sdk.getState();
+                    if (st?.dialog?.isOpen || st?.interface?.isOpen || st?.modalOpen) {
+                        await s.sdk.sendCloseModal();
+                    }
+                },
                 open: async slot => {
                     if (stop() || s.tick() - start >= cap) return false;
                     const furnace = s.sdk.getState()?.nearbyLocs.find(l => /^furnace$/i.test(l.name) && l.distance <= 2 && l.reachable !== false);
@@ -665,14 +720,22 @@ export async function runJewelleryCli(
                 },
                 choose: async menu => {
                     if (stop()) return false;
-                    return (
-                        menu.option === undefined
-                            ? await s.sdk.sendClickComponent(componentId(menu.component))
-                            : await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option, menu.slot)
-                    ).success;
+                    if (menu.option !== undefined) {
+                        return (await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option, menu.slot)).success;
+                    }
+                    if (!(await s.sdk.sendClickComponent(componentId(menu.component))).success) return false;
+                    if (/:makex_[abc]$/.test(menu.component) && menu.count !== undefined) {
+                        const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                        if (typeof c?.isChatBackInputOpen === 'function') {
+                            await waitUntil(s, () => stop() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                        }
+                        if (stop()) return false;
+                        return (await s.sdk.sendCountDialog(menu.count)).success;
+                    }
+                    return true;
                 },
                 wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                step: () => waitTicks(s, 1),
+                step: () => Promise.resolve(),
             },
             r,
             { maximum, cap, members: env.MEMBERS === '1' },
@@ -1127,9 +1190,10 @@ export async function runJewelleryOrder(
         expected = { ...initial.assets };
         const jobRunner = deps.job ?? (extDeps?.runBankJob as JewelleryDeps['job']) ?? (defaultBankJobRunner as JewelleryDeps['job']);
         if (!jobRunner) throw Error('jewellery trip requires runBankJob dependency');
-        for (const stage of plan.stages) {
+        for (let stageIdx = 0; stageIdx < plan.stages.length; stageIdx++) {
+            const stage = plan.stages[stageIdx]!;
             if (stop()) throw Error('jewellery stopped before next stage');
-            const before = await audit();
+            const before = stageIdx === 0 ? initial : final!;
             if (!equalRec(before.assets, expected) || JSON.stringify(before.gear) !== JSON.stringify(initial.gear)) {
                 throw Error('jewellery stock/gear drift before stage');
             }
@@ -1552,7 +1616,7 @@ export async function runLegacyCraftJewelryCli(
                     }
                     if (reqs.length) await withdrawItemsBatchFast(s, reqs, { stop: over });
                 } else if (ACTION === 'smelt') {
-                    const smeltIds = [...new Set(inv().filter(i => /ring|amulet|necklace/i.test(i.name)).map(i => i.id))];
+                    const smeltIds = [...new Set(inv().filter(i => /ring|amulet|necklace/i.test(i.name) && !/mould/i.test(i.name)).map(i => i.id))];
                     if (smeltIds.length) {
                         await depositItemsBatchFast(s, smeltIds.map(id => ({ id, amount: -1 })), { stop: over });
                     }
@@ -1564,12 +1628,21 @@ export async function runLegacyCraftJewelryCli(
                     }
                     const goldRow = bankItems().find(i => /gold bar/i.test(i.name));
                     const cutRow = bankItems().find(i => cutRe.test(i.name));
-                    if (goldRow) reqs.push({ id: goldRow.id, amount: 13, name: /gold bar/i });
-                    if (cutRow) reqs.push({ id: cutRow.id, amount: 13, name: cutRe });
-                    if (reqs.length) await withdrawItemsBatchFast(s, reqs, { stop: over });
+                    const smeltReqs: { id: number; amount: number; name?: RegExp; fillAllIfFreeSlotsMatch?: boolean }[] = [...reqs];
+                    if (goldRow) smeltReqs.push({ id: goldRow.id, amount: 13, name: /gold bar/i });
+                    if (cutRow) smeltReqs.push({ id: cutRow.id, amount: 13, name: cutRe, fillAllIfFreeSlotsMatch: true });
+                    if (smeltReqs.length) await withdrawItemsBatchFast(s, smeltReqs, { stop: over });
                 }
                 bankTrips++;
-                await s.bot.closeInterface();
+                const readyAfterBank =
+                    ACTION === 'cut'
+                        ? Boolean(findItem(/^chisel$/i) && inv().some(i => uncutRe.test(i.name)))
+                        : ACTION === 'smelt'
+                          ? Boolean(findItem(SHAPE === 'amulet' ? /amulet mould/i : /ring mould/i) && findItem(/gold bar/i) && findItem(cutRe))
+                          : false;
+                if (!readyAfterBank) {
+                    await s.bot.closeInterface();
+                }
                 return;
             }
             const b = await s.bot.openBank();
@@ -1608,6 +1681,8 @@ export async function runLegacyCraftJewelryCli(
             if (!externalSession) await finishFn([s], r.ok, summary);
             return { ok: r.ok, crafted, ticks: used(), summary, failure: r.ok ? undefined : `legacy-jewelry enchant ${r.stop}` };
         }
+        const smeltSlot = ['gold', 'sapphire', 'emerald', 'ruby', 'diamond', 'dragonstone'].indexOf(TIER.toLowerCase());
+        const smeltComponent = SHAPE === 'amulet' ? 'crafting_jewelry:amulets_inv' : 'crafting_jewelry:rings_inv';
         let walkFails = 0;
         let outOfMaterials = false;
         while (!over()) {
@@ -1624,16 +1699,30 @@ export async function runLegacyCraftJewelryCli(
                 const uncutCount = () => inv().filter(i => uncutRe.test(i.name)).reduce((n, i) => n + i.count, 0);
                 if (hasDirectChannel(s)) {
                     let idleTicks = 0;
+                    let didWalkClose = false;
                     while (!over()) {
                         const chNow = findItem(/^chisel$/i);
-                        const batchGems = inv().filter(i => uncutRe.test(i.name)).slice(0, USER_EVENT_CAP);
+                        const bankOpenNow = !didWalkClose && Boolean(s.sdk.getState()?.bank?.isOpen);
+                        const pClose = pos();
+                        const capPerTick = bankOpenNow && pClose ? USER_EVENT_CAP - 1 : USER_EVENT_CAP;
+                        const batchGems = inv().filter(i => uncutRe.test(i.name)).slice(0, capPerTick);
                         if (!chNow || !batchGems.length) break;
                         const before = uncutCount();
-                        await burstUseItemOnItem(
-                            s,
-                            batchGems.map(g => ({ sourceSlot: chNow.slot, targetSlot: g.slot })),
-                            USER_EVENT_CAP,
-                        );
+                        if (bankOpenNow && pClose) {
+                            didWalkClose = true;
+                            const sentTick = s.tick();
+                            await Promise.all([
+                                s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
+                                ...batchGems.map(g => s.direct({ type: 'useItemOnItem', sourceSlot: chNow.slot, targetSlot: g.slot, reason: 'SDK' }).catch(() => undefined)),
+                            ]);
+                            await waitUntilFn(s, () => over() || s.tick() > sentTick, { timeoutTicks: 2 });
+                        } else {
+                            await burstUseItemOnItem(
+                                s,
+                                batchGems.map(g => ({ sourceSlot: chNow.slot, targetSlot: g.slot })),
+                                USER_EVENT_CAP,
+                            );
+                        }
                         const after = uncutCount();
                         const diff = before - after;
                         if (diff > 0) {
@@ -1677,11 +1766,70 @@ export async function runLegacyCraftJewelryCli(
                     continue;
                 }
                 walkFails = 0;
-                const before = countRe(/ring|amulet/i);
-                await s.bot.craftJewelry({ product: SHAPE, gem: TIER });
-                const made = countRe(/ring|amulet/i) - before;
-                if (made > 0) crafted += made;
-                else await waitTicksFn(s, 1);
+                const furnace = s.sdk.getState()?.nearbyLocs?.find(l => /^furnace$/i.test(l.name) && l.distance <= 3 && l.reachable !== false);
+                const goldNow = findItem(/gold bar/i);
+                const canDirectMake =
+                    smeltSlot >= 0
+                    && Boolean(furnace)
+                    && Boolean(goldNow)
+                    && typeof s.sdk.sendUseItemOnLoc === 'function'
+                    && typeof s.sdk.sendClickComponentWithOption === 'function';
+                if (canDirectMake && furnace && goldNow) {
+                    const pairCount = () => Math.min(countRe(/gold bar/i), countRe(cutRe));
+                    const want = pairCount();
+                    if (want < 1) continue;
+                    const option = want >= 10 || want > 5 ? 3 : want >= 2 ? 2 : 1;
+                    const batchTarget = option === 3 ? Math.min(want, 10) : option === 2 ? Math.min(want, 5) : 1;
+                    const st0 = s.sdk.getState();
+                    if (st0?.dialog?.isOpen && !st0?.interface?.isOpen) await dismissDialogs(s, over);
+                    const openSent = await s.sdk.sendUseItemOnLoc(goldNow.slot, furnace.x, furnace.z, furnace.id);
+                    const ifaceOpened =
+                        openSent.success
+                        && await waitUntilFn(s, () => over() || Boolean(s.sdk.getState()?.interface?.isOpen), { timeoutTicks: 8 });
+                    if (!ifaceOpened || over()) {
+                        await waitTicksFn(s, 1);
+                        continue;
+                    }
+                    const countProduct = () => inv().filter(i => /ring|amulet/i.test(i.name) && !/mould/i.test(i.name)).reduce((n, i) => n + i.count, 0);
+                    let lastCount = countProduct();
+                    const chosen = await s.sdk.sendClickComponentWithOption(componentId(smeltComponent), option, smeltSlot);
+                    if (!chosen.success) {
+                        await waitTicksFn(s, 1);
+                        continue;
+                    }
+                    let batchMade = 0;
+                    while (batchMade < batchTarget && !over()) {
+                        const progressed = await waitUntilFn(
+                            s,
+                            () => {
+                                if (over()) return true;
+                                if (countProduct() > lastCount) return true;
+                                const stLoop = s.sdk.getState();
+                                return batchMade > 0 && Boolean(stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen);
+                            },
+                            { timeoutTicks: batchMade === 0 ? 12 : 8 },
+                        );
+                        const nowCount = countProduct();
+                        const diff = nowCount - lastCount;
+                        if (diff > 0) {
+                            crafted += diff;
+                            batchMade += diff;
+                            lastCount = nowCount;
+                            continue;
+                        }
+                        if (batchMade > 0 && s.sdk.getState()?.dialog?.isOpen) {
+                            await dismissDialogs(s, over);
+                        }
+                        if (!progressed || batchMade > 0) break;
+                    }
+                    if (batchMade === 0 && !over()) await waitTicksFn(s, 1);
+                } else {
+                    const before = countRe(/ring|amulet/i);
+                    await s.bot.craftJewelry({ product: SHAPE, gem: TIER });
+                    const made = countRe(/ring|amulet/i) - before;
+                    if (made > 0) crafted += made;
+                    else await waitTicksFn(s, 1);
+                }
             }
         }
         const perK = ((crafted * 1000) / Math.max(1, used())).toFixed(2);
@@ -1740,7 +1888,6 @@ export async function runFurnaceGlass(s: Session, maximum: number, cap: number, 
             });
             if (productionEffect(furnaceGlassRecipe, before, read()) !== 'made') throw Error('glass ingredient/product/container/XP receipt failed');
             made++;
-            if (made < maximum && !over()) await waitTicks(s, 1);
         }
         if (made !== maximum || over()) throw Error('glass target incomplete');
     } catch (e) {

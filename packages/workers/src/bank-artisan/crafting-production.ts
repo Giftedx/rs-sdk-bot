@@ -17,6 +17,7 @@ import {
     dismissDialogs,
     ensureFreshBankOpen,
     hasDirectChannel,
+    reserveUserEvents,
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
@@ -176,6 +177,45 @@ export function productionInputReserves(r: InventoryRecipe, reserve = 0, overrid
     return Object.fromEntries(r.inputs.map(i => [i.id, overrides[i.id] ?? reserve]));
 }
 
+export type MenuBatchOption = { component: string; count: number; makeX?: boolean };
+
+export function menuBatchOption(
+    menu: string,
+    want: number,
+    heldCraftable?: number,
+    allowMakeX = true,
+): MenuBatchOption {
+    const exactHeld = heldCraftable !== undefined && want === heldCraftable;
+    const leatherMatch = /^leather_crafting:com_(\d+)$/.exec(menu);
+    if (leatherMatch) {
+        // leather.rs2:1-27 only defines Make-1/5/10 buttons; Make-10/5 stops cleanly with mes() when leather ends.
+        const base = Number(leatherMatch[1]);
+        if (want >= 10 || (exactHeld && want > 5)) {
+            return { component: `leather_crafting:com_${base - 2}`, count: Math.min(10, want) };
+        }
+        if (want >= 5 || (exactHeld && want >= 2)) {
+            return { component: `leather_crafting:com_${base - 1}`, count: Math.min(5, want) };
+        }
+        return { component: menu, count: 1 };
+    }
+    const multiMatch = /^(skill_multi[2345]):make1_([a-e])$/.exec(menu);
+    if (multiMatch) {
+        const [, iface, slot] = multiMatch;
+        if (want === 10 || (exactHeld && want > 5 && want < 10)) {
+            return { component: `${iface}:make10_${slot}`, count: want };
+        }
+        if (want === 5 || (exactHeld && want >= 2 && want < 5)) {
+            return { component: `${iface}:make5_${slot}`, count: want };
+        }
+        if (want <= 1) return { component: menu, count: 1 };
+        if (allowMakeX) return { component: `${iface}:makex_${slot}`, count: want, makeX: true };
+        if (want >= 10) return { component: `${iface}:make10_${slot}`, count: 10 };
+        if (want >= 5) return { component: `${iface}:make5_${slot}`, count: 5 };
+        return { component: menu, count: 1 };
+    }
+    return { component: menu, count: 1 };
+}
+
 export async function runInventoryBank(
     s: Session,
     r: InventoryRecipe,
@@ -313,23 +353,6 @@ export async function runInventoryBank(
     }
     const maxAttempts = o.maxAttempts ?? maximum;
     if (r.inputs.length <= 2 && hasDirectChannel(s)) {
-        const menuBatchOption = (menu: string, want: number): { component: string; count: number } => {
-            const leatherMatch = /^leather_crafting:com_(\d+)$/.exec(menu);
-            if (leatherMatch) {
-                const base = Number(leatherMatch[1]);
-                if (want >= 10) return { component: `leather_crafting:com_${base - 2}`, count: 10 };
-                if (want >= 5) return { component: `leather_crafting:com_${base - 1}`, count: 5 };
-                return { component: menu, count: 1 };
-            }
-            const multiMatch = /^(skill_multi[23]):make1_([abc])$/.exec(menu);
-            if (multiMatch) {
-                const [, iface, slot] = multiMatch;
-                if (want >= 10) return { component: `${iface}:make10_${slot}`, count: 10 };
-                if (want >= 5) return { component: `${iface}:make5_${slot}`, count: 5 };
-                return { component: menu, count: 1 };
-            }
-            return { component: menu, count: 1 };
-        };
         const units = r.productUnits ?? 1;
         if (
             ![maximum, o.cap, maxAttempts].every(n => Number.isSafeInteger(n) && n > 0) ||
@@ -494,13 +517,6 @@ export async function runInventoryBank(
                     if (r.extraSlot && inv().length >= 28) {
                         throw Error(`production inputs unavailable: extra slot overflow (inv=${inv().length})`);
                     }
-                    await s.bot.closeBank();
-                    let closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 });
-                    if (!closed && !stopped()) {
-                        await s.direct({ type: 'closeModal', reason: 'production bank close' });
-                        closed = await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
-                    }
-                    if (!closed) throw Error('production inputs unavailable: bank close failed');
                     if (over() || reached()) break;
                 }
 
@@ -511,12 +527,12 @@ export async function runInventoryBank(
                     const remActionsNow = Math.min(Math.ceil((maximum - made) / units), maxAttempts - attempts);
                     const curInv = inv();
                     if (r.menu) {
-                        const invCanMake = Math.min(
-                            remActionsNow,
-                            ...r.inputs.map(inp => Math.floor(count(inp.id) / inp.units)),
-                        );
+                        const heldCraftable = Math.min(...r.inputs.map(inp => Math.floor(count(inp.id) / inp.units)));
+                        const invCanMake = Math.min(remActionsNow, heldCraftable);
                         if (invCanMake < 1 || [...retainedIds].some(id => count(id) < 1)) break;
-                        await dismissDialogs(s, over);
+                        if (!s.sdk.getState()?.bank?.isOpen) {
+                            await dismissDialogs(s, over);
+                        }
                         if (over() || reached()) break;
                         const freshInv = inv();
                         const source = freshInv.find(i => i.id === (r.tools[0] ?? r.inputs[0]!.id));
@@ -526,6 +542,7 @@ export async function runInventoryBank(
                               ? freshInv.find(i => i.id === r.inputs[1]!.id)
                               : freshInv.find(i => i.id === r.inputs[0]!.id && i.slot !== source?.slot);
                         if (!source || !target) break;
+                        // OpHeldUHandler.ts:75 closes the bank synchronously on the same tick it opens the menu.
                         await s.direct({
                             type: 'useItemOnItem',
                             sourceSlot: source.slot,
@@ -534,12 +551,27 @@ export async function runInventoryBank(
                         });
                         const openedMenu = await waitUntil(
                             s,
-                            () => over() || Boolean(s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen),
+                            () => over() || Boolean(!s.sdk.getState()?.bank?.isOpen && (s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen)),
                             { timeoutTicks: 6 },
                         );
                         if (!openedMenu || over()) break;
-                        const opt = menuBatchOption(r.menu, invCanMake);
+                        const canCountDialog =
+                            typeof s.sdk.sendCountDialog === 'function' ||
+                            typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
+                        const opt = menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
                         await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                        if (opt.makeX) {
+                            const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                            if (typeof c?.isChatBackInputOpen === 'function') {
+                                await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                            }
+                            if (over()) break;
+                            if (typeof s.sdk.sendCountDialog === 'function') {
+                                await s.sdk.sendCountDialog(opt.count);
+                            } else {
+                                await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
+                            }
+                        }
                         let batchActions = 0;
                         let menuIdle = 0;
                         let snapPrev = read();
@@ -569,7 +601,7 @@ export async function runInventoryBank(
                             }
                             snapPrev = snapNow;
                             const stLoop = s.sdk.getState();
-                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
+                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen && (mt > 0 || batchActions > 0)) {
                                 await dismissDialogs(s, over);
                                 break;
                             }
@@ -583,13 +615,38 @@ export async function runInventoryBank(
                         if (r.extraSlot && inv().length >= 28) break;
                         continue;
                     }
-                    const remCap = Math.min(USER_EVENT_CAP, targetCap, remActionsNow);
+                    const bankOpenNow = Boolean(s.sdk.getState()?.bank?.isOpen);
+                    const pClose = bankOpenNow ? s.sdk.getState()?.player : undefined;
+                    const useWalkClose = Boolean(bankOpenNow && pClose);
+                    const remCap = Math.min(useWalkClose ? USER_EVENT_CAP - 1 : USER_EVENT_CAP, targetCap, remActionsNow);
                     const snapBefore = read();
                     let dispatched = 0;
+                    const dispatchWalkCloseWith = async (ops: readonly (() => Promise<unknown>)[]) => {
+                        if (!ops.length) return 0;
+                        await reserveUserEvents(s, 1 + ops.length);
+                        const sentTick = s.tick();
+                        await Promise.all([
+                            s.direct({ type: 'walkTo', x: pClose!.worldX, z: pClose!.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
+                            ...ops.map(op => op().catch(() => undefined)),
+                        ]);
+                        await waitUntil(s, () => s.tick() > sentTick, { timeoutTicks: 2 });
+                        if (s.sdk.getState()?.bank?.isOpen && !stopped()) {
+                            await s.bot.closeBank();
+                            await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen || stopped(), { timeoutTicks: 4 });
+                        }
+                        return ops.length;
+                    };
                     if (r.itemOption !== undefined) {
                         const slots = curInv.filter(i => i.id === r.inputs[0]!.id).map(i => i.slot);
                         if (!slots.length) break;
-                        dispatched = await burstUseInventoryItem(s, slots, r.itemOption, remCap);
+                        if (useWalkClose) {
+                            const batch = slots.slice(0, remCap);
+                            dispatched = await dispatchWalkCloseWith(
+                                batch.map(slot => () => s.direct({ type: 'useInventoryItem', slot, optionIndex: r.itemOption!, reason: 'SDK' })),
+                            );
+                        } else {
+                            dispatched = await burstUseInventoryItem(s, slots, r.itemOption, remCap);
+                        }
                     } else if (r.tools.length) {
                         const toolRow = curInv.find(i => i.id === r.tools[0]);
                         const inputRows = curInv.filter(i => i.id === r.inputs[0]!.id);
@@ -602,7 +659,13 @@ export async function runInventoryBank(
                               }))
                             : inputRows.slice(0, remCap).map(row => ({ sourceSlot: toolRow.slot, targetSlot: row.slot }));
                         if (!pairs.length) break;
-                        dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                        if (useWalkClose) {
+                            dispatched = await dispatchWalkCloseWith(
+                                pairs.map(p => () => s.direct({ type: 'useItemOnItem', sourceSlot: p.sourceSlot, targetSlot: p.targetSlot, reason: 'SDK' })),
+                            );
+                        } else {
+                            dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                        }
                     } else if (r.inputs.length === 2) {
                         const id0 = r.inputs[0]!.id;
                         const id1 = r.inputs[1]!.id;
@@ -628,7 +691,13 @@ export async function runInventoryBank(
                             }));
                         }
                         if (!pairs.length) break;
-                        dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                        if (useWalkClose) {
+                            dispatched = await dispatchWalkCloseWith(
+                                pairs.map(p => () => s.direct({ type: 'useItemOnItem', sourceSlot: p.sourceSlot, targetSlot: p.targetSlot, reason: 'SDK' })),
+                            );
+                        } else {
+                            dispatched = await burstUseItemOnItem(s, pairs, remCap);
+                        }
                     } else {
                         break;
                     }
@@ -1312,7 +1381,7 @@ export function selectTanChunk(
     heldInput: number,
     recipe: (typeof tanningRecipes)[TanKind],
 ): { button: string; qty: number } {
-    if (remaining >= 5 && remaining === heldInput) return { button: recipe.buttonAll, qty: remaining };
+    if (remaining >= 2 && remaining === heldInput) return { button: recipe.buttonAll, qty: remaining };
     if (remaining >= 5) return { button: recipe.button5, qty: 5 };
     return { button: recipe.button, qty: 1 };
 }
@@ -1418,7 +1487,7 @@ export async function runBankedTanning(
         if (!row || banked(id) < n) throw Error(`withdraw: ${n} of item ${id} short in bank (${banked(id)} banked)`);
         const res = await withdrawItemsBatchFast(
             s,
-            [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: true }],
+            [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: !isItemStackable(id) }],
             { stop: over, timeoutTicks: 10 },
         );
         if (!res.ok || held(id) < before + n) {
@@ -1461,9 +1530,9 @@ export async function runBankedTanning(
         }
         while (made < goal && !over()) {
             const n = Math.min(TAN_TRIP, goal - made);
-            await take(r.input, n);
             await take(COINS, n * r.cost);
-            await closeBank();
+            await take(r.input, n);
+            if (!hasDirectChannel(s)) await closeBank();
             await go(TANNER, 'Ellis the tanner');
             const res = await tanInventory(s, kind, n, Math.max(1, Math.min(cap - used(), 60 + n * 12)), over);
             made += res.made;
@@ -1649,7 +1718,7 @@ export async function runSoftenClay(s: Session, options: { cap: number; maximum:
                 { stop: over, timeoutTicks: 6 },
             );
             if (held(CLAY) !== planned) throw new Error('no soft clay progress: incomplete clay withdrawal');
-            await s.bot.closeBank();
+            if (!hasDirectChannel(s)) await s.bot.closeBank();
             await walk(FOUNTAIN.x, FOUNTAIN.z);
             let misses = 0;
             while (made < planned && !over()) {
@@ -1925,7 +1994,7 @@ export async function runBlackDhideSetsSession(
             if (!row || banked(id) < n) throw Error(`withdraw: ${n} of item ${id} short in the bank (${banked(id)} banked)`);
             const res = await withdrawItemsBatchFast(
                 s,
-                [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: true }],
+                [{ id, amount: n, name: row.name, fillAllIfFreeSlotsMatch: !isItemStackable(id) }],
                 { stop, timeoutTicks: 10 },
             );
             if (!res.ok || held(id) < before + n) {
@@ -1954,9 +2023,9 @@ export async function runBlackDhideSetsSession(
         while (tanned < plan.tan) {
             if (stop()) throw Error('stopped');
             const n = Math.min(TAN_TRIP, plan.tan - tanned);
-            await take(tierSpec.hide, n);
             await take(COINS, n * tierSpec.tanCost);
-            await closeBank();
+            await take(tierSpec.hide, n);
+            if (!hasDirectChannel(s)) await closeBank();
             await go(TANNER, 'the tanner');
             const r = await tanInventory(s, tierSpec.tier, n, 60 + n * 12, stop);
             tanned += r.made;
@@ -1968,7 +2037,7 @@ export async function runBlackDhideSetsSession(
         }
         if (needle || plan.thread > 0) {
             await take(COINS, Math.min(SHOP_COINS, banked(COINS)));
-            await closeBank();
+            if (!hasDirectChannel(s)) await closeBank();
             await go(DOMMIK, "Dommik's store");
             const shop = await s.bot.openShop(/^dommik$/i);
             if (!shop.success) throw Error(`dommik shop: ${shop.message}`);
@@ -1990,7 +2059,7 @@ export async function runBlackDhideSetsSession(
             await openBank('shop');
             await bankPack('shop');
         }
-        await closeBank();
+        if (!hasDirectChannel(s)) await closeBank();
         const made: number[] = [];
         for (const piece of selected) {
             const recipe = inventoryRecipes().find(r => r.name === piece.recipe);
@@ -2098,13 +2167,20 @@ export async function runBlackDhideSetsCli(
             const beforeMap = new Map(active.map(r => [r.id, held(r.id)]));
             if (active.length >= 2 && hasDirectChannel(s)) {
                 const bankItems = q.st()?.bank?.items ?? [];
-                const resolved: { id: number; amount: number; name: string }[] = [];
-                for (const r of active) {
+                let remFree = Math.max(0, 28 - s.sdk.getInventory().length);
+                const resolved: { id: number; amount: number; name: string; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+                for (let idx = 0; idx < active.length; idx++) {
+                    const r = active[idx]!;
                     const row = bankItems.find((i: { id: number; name?: string }) => i.id === r.id);
                     if (!row || banked(r.id) < r.amount) {
                         await q.fail(`withdraw: ${r.amount} of item ${r.id} short in the bank (${banked(r.id)} banked)`);
                     }
-                    resolved.push({ id: r.id, amount: r.amount, name: row!.name ?? String(r.id) });
+                    const stackable = isItemStackable(r.id);
+                    const isLast = idx === active.length - 1;
+                    const fillAll = isLast && !stackable && r.amount >= remFree && remFree > 0;
+                    const amount = fillAll && active.length > 1 ? -1 : r.amount;
+                    resolved.push({ id: r.id, amount, name: row!.name ?? String(r.id), fillAllIfFreeSlotsMatch: fillAll });
+                    remFree = Math.max(0, remFree - (stackable ? (held(r.id) > 0 ? 0 : 1) : r.amount));
                 }
                 const res = await withdrawItemsBatchFast(s, resolved, { timeoutTicks: 10 });
                 if (res.ok && await q.waitUntil(() => active.every(r => held(r.id) >= beforeMap.get(r.id)! + r.amount), 10)) return;
@@ -2135,8 +2211,8 @@ export async function runBlackDhideSetsCli(
         let spent = 0;
         while (tanned < plan.tan) {
             const n = Math.min(TAN_TRIP, plan.tan - tanned);
-            await takePair([{ id: activeTier.hide, amount: n }, { id: COINS, amount: n * activeTier.tanCost }]);
-            await closeBank();
+            await takePair([{ id: COINS, amount: n * activeTier.tanCost }, { id: activeTier.hide, amount: n }]);
+            if (!hasDirectChannel(s)) await closeBank();
             await go(TANNER, 'the tanner');
             const r = await tanInventory(s, activeTier.tier, n, 60 + n * 12);
             tanned += r.made;
@@ -2149,7 +2225,7 @@ export async function runBlackDhideSetsCli(
         if (plan.tan) q.milestone(`tanned ${tanned}`);
         if (needle || plan.thread > 0) {
             await take(COINS, Math.min(SHOP_COINS, banked(COINS)));
-            await closeBank();
+            if (!hasDirectChannel(s)) await closeBank();
             await go(DOMMIK, "Dommik's store");
             const shop = await s.bot.openShop(/^dommik$/i);
             if (!shop.success) await q.fail(`dommik shop: ${shop.message}`);

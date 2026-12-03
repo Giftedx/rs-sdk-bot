@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { accountOf, getWorld, openBot, finish, countItems, settle } from '../../../core/src/bot';
 import { longbowIds } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
+import { componentId } from '../../../core/src/logout';
 import { killTree } from '../../../core/src/proc';
 import { statusReadDirs } from '../../../core/src/practice-paths';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -24,6 +25,22 @@ import {
 import { CONTENT_DIR, packMap, REPO_ROOT } from './catalog';
 import { productionStopRequested } from './runtime';
 import type { Session } from './types';
+
+export function fletchLogMenuOption(
+    iface: 'skill_multi2' | 'skill_multi3',
+    slot: 'a' | 'b' | 'c',
+    want: number,
+    heldLogs: number,
+): { component: string; count: number; makeX: boolean } {
+    if (want <= 1) return { component: `${iface}:make1_${slot}`, count: 1, makeX: false };
+    if (want === 5 || (want >= 2 && want < 5 && heldLogs > 0 && want === heldLogs)) {
+        return { component: `${iface}:make5_${slot}`, count: want, makeX: false };
+    }
+    if (want === 10 || (want > 5 && want < 10 && heldLogs > 0 && want === heldLogs)) {
+        return { component: `${iface}:make10_${slot}`, count: want, makeX: false };
+    }
+    return { component: `${iface}:makex_${slot}`, count: want, makeX: true };
+}
 
 // ---- BiS PvP Fletching Recipes (Magic shortbow & Rune arrows) ----
 // Verified against vendor/rs-sdk/server/content/pack/obj.pack & cut_logs.dbrow / bows.dbrow.
@@ -243,27 +260,107 @@ export async function runShafts(
                 if (!logs || !(await withdrawItemsBatchFast(s, [{ id: LOG, amount: batch, name: logs.name, fillAllIfFreeSlotsMatch: batch >= 27 - inv().length }], { stop: over, timeoutTicks: 5 })).ok || held(LOG) !== batch) {
                     throw Error('shafts withdrawal incomplete');
                 }
-                await s.bot.closeBank();
-                for (let n = 0; n < batch && !over(); n++) {
+                if (hasDirectChannel(s)) {
+                    let batchUsed = 0;
                     let misses = 0;
-                    while (!over()) {
-                        const before = held(SHAFT);
-                        const raw = held(LOG);
-                        const xp = s.sdk.getSkillXp('Fletching') ?? 0;
-                        await s.bot.fletchLogs('Arrow Shafts');
-                        actions++;
-                        await waitUntil(s, () => held(SHAFT) !== before || held(LOG) !== raw || over(), { timeoutTicks: 6 });
-                        const debit = raw - held(LOG);
-                        const gain = held(SHAFT) - before;
-                        if (debit || gain) {
-                            if (debit !== 1 || gain !== 15 || (s.sdk.getSkillXp('Fletching') ?? 0) <= xp) {
-                                throw Error('shafts crafting accounting/XP mismatch');
-                            }
-                            logsUsed++;
-                            made += gain;
-                            break;
+                    while (batchUsed < batch && !over()) {
+                        const rem = Math.min(batch - batchUsed, held(LOG));
+                        if (rem < 1) break;
+                        const st0 = s.sdk.getState();
+                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over);
+                        if (over()) break;
+                        const knifeRow = inv().find(i => i.id === KNIFE);
+                        const logRow = inv().find(i => i.id === LOG);
+                        if (!knifeRow || !logRow) break;
+                        // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi3.
+                        await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
+                        const openedMenu = await waitUntil(
+                            s,
+                            () => over() || Boolean(s.sdk.getState()?.dialog?.isOpen || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen)),
+                            { timeoutTicks: 6 },
+                        );
+                        if (!openedMenu || over()) {
+                            if (++misses >= 3) throw Error('no fletching progress: shafts unchanged after three calls');
+                            continue;
                         }
-                        if (++misses >= 3) throw Error('no fletching progress: shafts unchanged after three calls');
+                        const opt = fletchLogMenuOption('skill_multi3', 'a', rem, held(LOG));
+                        await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                        if (opt.makeX) {
+                            const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                            if (typeof c?.isChatBackInputOpen === 'function') {
+                                await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                            }
+                            if (over()) break;
+                            if (typeof s.sdk.sendCountDialog === 'function') {
+                                await s.sdk.sendCountDialog(opt.count);
+                            } else {
+                                await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
+                            }
+                        }
+                        let prevLogs = held(LOG);
+                        let prevShafts = held(SHAFT);
+                        let prevXp = s.sdk.getSkillXp('Fletching') ?? 0;
+                        let madeThisOpen = 0;
+                        let idleTicks = 0;
+                        const maxTicks = opt.count * 3 + 8;
+                        for (let mt = 0; mt < maxTicks && madeThisOpen < opt.count && batchUsed < batch && !over(); mt++) {
+                            await waitTicks(s, 1);
+                            const nowLogs = held(LOG);
+                            const nowShafts = held(SHAFT);
+                            const nowXp = s.sdk.getSkillXp('Fletching') ?? 0;
+                            const debit = prevLogs - nowLogs;
+                            const gain = nowShafts - prevShafts;
+                            if (debit !== 0 || gain !== 0) {
+                                if (debit < 1 || gain !== debit * 15 || nowXp <= prevXp) {
+                                    throw Error('shafts crafting accounting/XP mismatch');
+                                }
+                                logsUsed += debit;
+                                batchUsed += debit;
+                                madeThisOpen += debit;
+                                made += gain;
+                                actions += debit;
+                                prevLogs = nowLogs;
+                                prevShafts = nowShafts;
+                                prevXp = nowXp;
+                                idleTicks = 0;
+                                misses = 0;
+                            } else {
+                                idleTicks++;
+                            }
+                            const stLoop = s.sdk.getState();
+                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
+                                await dismissDialogs(s, over);
+                                break;
+                            }
+                            if (idleTicks >= 6) break;
+                        }
+                        if (madeThisOpen === 0 && !over()) {
+                            if (++misses >= 3) throw Error('no fletching progress: shafts unchanged after three calls');
+                        }
+                    }
+                } else {
+                    await s.bot.closeBank();
+                    for (let n = 0; n < batch && !over(); n++) {
+                        let misses = 0;
+                        while (!over()) {
+                            const before = held(SHAFT);
+                            const raw = held(LOG);
+                            const xp = s.sdk.getSkillXp('Fletching') ?? 0;
+                            await s.bot.fletchLogs('Arrow Shafts');
+                            actions++;
+                            await waitUntil(s, () => held(SHAFT) !== before || held(LOG) !== raw || over(), { timeoutTicks: 6 });
+                            const debit = raw - held(LOG);
+                            const gain = held(SHAFT) - before;
+                            if (debit || gain) {
+                                if (debit !== 1 || gain !== 15 || (s.sdk.getSkillXp('Fletching') ?? 0) <= xp) {
+                                    throw Error('shafts crafting accounting/XP mismatch');
+                                }
+                                logsUsed++;
+                                made += gain;
+                                break;
+                            }
+                            if (++misses >= 3) throw Error('no fletching progress: shafts unchanged after three calls');
+                        }
                     }
                 }
                 if (o.pause?.()) break;
@@ -702,10 +799,14 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
     const deposit = async () => {
         const ids = [...new Set(inv().filter(i => STEEL_MATERIALS.has(i.id) && i.count > 0).map(i => i.id))];
         if (ids.length) {
-            if (hasDirectChannel(s) && !options.exact) {
+            if (hasDirectChannel(s)) {
+                const beforeGen = s.bankObservation?.()?.generation ?? 0;
                 const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
                 if (!res.ok || ids.some(id => held(id) > 0)) {
                     throw new Error(`steel deposit incomplete: ${ids.find(id => held(id) > 0)}`);
+                }
+                if (s.bankObservation && (s.bankObservation()?.generation ?? 0) <= beforeGen) {
+                    await waitUntil(s, () => over() || (s.bankObservation?.()?.generation ?? 0) > beforeGen, { timeoutTicks: 4 });
                 }
             } else {
                 for (const id of ids) {
@@ -746,7 +847,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
                     if (held(id) !== planned) throw new Error(`no progress: steel withdrawal incomplete for ${item.name}`);
                 }
             }
-            await s.bot.closeBank();
+            if (!hasDirectChannel(s)) await s.bot.closeBank();
             let misses = 0;
             while (made < planned && !over()) {
                 if (!qualified()) {
@@ -760,7 +861,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
                 const beforeOutput = held(STEEL_ARROW);
                 const beforeHeadless = held(HEADLESS);
                 const beforeTip = held(STEEL_TIP);
-                const cap = options.exact ? 1 : Math.min(USER_EVENT_CAP, Math.floor((planned - made) / 15), Math.floor(beforeHeadless / 15), Math.floor(beforeTip / 15));
+                const cap = Math.min(USER_EVENT_CAP, Math.floor((planned - made) / 15), Math.floor(beforeHeadless / 15), Math.floor(beforeTip / 15));
                 uncertain = !!options.exact;
                 if (hasDirectChannel(s) && cap > 0) {
                     await burstUseItemOnItem(
@@ -1129,26 +1230,83 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                         if (!await waitUntil(s, () => held(id) === batch, { timeoutTicks: 5 })) throw new Error(`oak-bows withdrawal incomplete ${id}`);
                     }
                 }
-                await s.bot.closeBank();
                 if (hasDirectChannel(s)) {
-                    for (let n = 0; n < batch && !over() && qualified(); n++) {
-                        let misses = 0;
-                        while (!over()) {
-                            const before = held(OAK_UNSTRUNG);
-                            const logs = held(OAK_LOG);
-                            const beforeXp = xp();
-                            await s.bot.fletchLogs('Long Bow');
-                            actions++;
-                            await waitUntil(s, () => held(OAK_UNSTRUNG) !== before || held(OAK_LOG) !== logs || over(), { timeoutTicks: 6 });
-                            const gain = held(OAK_UNSTRUNG) - before;
-                            const debit = logs - held(OAK_LOG);
-                            if (gain || debit) {
+                    let batchShaped = 0;
+                    let misses = 0;
+                    while (batchShaped < batch && !over() && qualified()) {
+                        const rem = Math.min(batch - batchShaped, held(OAK_LOG));
+                        if (rem < 1) break;
+                        const st0 = s.sdk.getState();
+                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over);
+                        if (over()) break;
+                        const knifeRow = inv().find(i => i.id === KNIFE);
+                        const logRow = inv().find(i => i.id === OAK_LOG);
+                        if (!knifeRow || !logRow) break;
+                        // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi2.
+                        await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
+                        const openedMenu = await waitUntil(
+                            s,
+                            () => over() || Boolean(s.sdk.getState()?.dialog?.isOpen || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen)),
+                            { timeoutTicks: 6 },
+                        );
+                        if (!openedMenu || over()) {
+                            if (++misses >= 3) {
+                                stop = 'no-progress';
+                                throw new Error('no progress: oak-bows shaping failed three times');
+                            }
+                            continue;
+                        }
+                        const opt = fletchLogMenuOption('skill_multi2', 'b', rem, held(OAK_LOG));
+                        await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                        if (opt.makeX) {
+                            const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                            if (typeof c?.isChatBackInputOpen === 'function') {
+                                await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                            }
+                            if (over()) break;
+                            if (typeof s.sdk.sendCountDialog === 'function') {
+                                await s.sdk.sendCountDialog(opt.count);
+                            } else {
+                                await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
+                            }
+                        }
+                        let prevLogs = held(OAK_LOG);
+                        let prevUnstrung = held(OAK_UNSTRUNG);
+                        let prevXp = xp();
+                        let madeThisOpen = 0;
+                        let idleTicks = 0;
+                        const maxTicks = opt.count * 3 + 8;
+                        for (let mt = 0; mt < maxTicks && madeThisOpen < opt.count && batchShaped < batch && !over(); mt++) {
+                            await waitTicks(s, 1);
+                            const nowLogs = held(OAK_LOG);
+                            const nowUnstrung = held(OAK_UNSTRUNG);
+                            const nowXp = xp();
+                            const debit = prevLogs - nowLogs;
+                            const gain = nowUnstrung - prevUnstrung;
+                            if (gain !== 0 || debit !== 0) {
                                 logsUsed += debit;
-                                shapeXp += xp() - beforeXp;
-                                if (gain !== 1 || debit !== 1 || xp() <= beforeXp) throw new Error('oak-bows shaping accounting/XP mismatch');
-                                shaped++;
+                                shapeXp += nowXp - prevXp;
+                                if (gain < 1 || gain !== debit || nowXp <= prevXp) throw new Error('oak-bows shaping accounting/XP mismatch');
+                                shaped += gain;
+                                batchShaped += gain;
+                                madeThisOpen += gain;
+                                actions += gain;
+                                prevLogs = nowLogs;
+                                prevUnstrung = nowUnstrung;
+                                prevXp = nowXp;
+                                idleTicks = 0;
+                                misses = 0;
+                            } else {
+                                idleTicks++;
+                            }
+                            const stLoop = s.sdk.getState();
+                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
+                                await dismissDialogs(s, over);
                                 break;
                             }
+                            if (idleTicks >= 6) break;
+                        }
+                        if (madeThisOpen === 0 && !over()) {
                             if (++misses >= 3) {
                                 stop = 'no-progress';
                                 throw new Error('no progress: oak-bows shaping failed three times');
@@ -1187,6 +1345,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                         }
                     }
                 } else {
+                    await s.bot.closeBank();
                     for (let n = 0; n < batch && !over() && qualified(); n++) {
                         let misses = 0;
                         while (!over()) {
@@ -1713,7 +1872,7 @@ export async function runFletchingCycle(d: { run: (script: string, env: Record<s
 
 // ---- Legacy Fletch Loop + CLI Runners ----
 
-async function runLegacyFletchArrowsOrBows(
+export async function runLegacyFletchArrowsOrBows(
     s: Session,
     botName: string,
     mode: string,
@@ -1750,9 +1909,10 @@ async function runLegacyFletchArrowsOrBows(
                     const tipRe = new RegExp(`${tipType} arrowtip`, 'i');
                     const hRow = bankItems.find(i => /headless arrow/i.test(i.name));
                     const tRow = bankItems.find(i => tipRe.test(i.name));
+                    // Stackable arrow/dart materials withdraw -1 (All, 1 instant packet) instead of Withdraw-X p_countdialog (+2t each).
                     const wReqs = [
-                        ...(hRow ? [{ id: hRow.id, amount: 1000, name: /headless arrow/i }] : []),
-                        ...(tRow ? [{ id: tRow.id, amount: 1000, name: tipRe }] : []),
+                        ...(hRow ? [{ id: hRow.id, amount: -1, name: /headless arrow/i }] : []),
+                        ...(tRow ? [{ id: tRow.id, amount: -1, name: tipRe }] : []),
                     ];
                     if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
                 } else if (mode === 'darts') {
@@ -1762,22 +1922,31 @@ async function runLegacyFletchArrowsOrBows(
                     const fRow = bankItems.find(i => i.id === 314 || /^feather$/i.test(i.name));
                     const tRow = bankItems.find(i => tipRe.test(i.name));
                     const wReqs = [
-                        ...(fRow ? [{ id: fRow.id, amount: 1000, name: /^feather$/i }] : []),
-                        ...(tRow ? [{ id: tRow.id, amount: 1000, name: tipRe }] : []),
+                        ...(fRow ? [{ id: fRow.id, amount: -1, name: /^feather$/i }] : []),
+                        ...(tRow ? [{ id: tRow.id, amount: -1, name: tipRe }] : []),
                     ];
                     if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
                 } else if (mode === 'bows') {
                     const strungIds = [...new Set(inv().filter(i => BOWS.strung.includes(i.id)).map(i => i.id))];
                     if (strungIds.length) await depositItemsBatchFast(s, strungIds.map(id => ({ id, amount: -1 })), { stop: over });
-                    const wReqs: { id: number; amount: number }[] = [];
-                    for (const wanted of [[BOWS.string], BOWS.unstrung]) {
-                        const item = bankItems.find(i => wanted.includes(i.id));
-                        if (item) wReqs.push({ id: item.id, amount: 14 });
-                    }
+                    const wReqs: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+                    const strItem = bankItems.find(i => i.id === BOWS.string);
+                    const unItem = bankItems.find(i => BOWS.unstrung.includes(i.id));
+                    if (strItem) wReqs.push({ id: strItem.id, amount: 14 });
+                    if (unItem) wReqs.push({ id: unItem.id, amount: 14, fillAllIfFreeSlotsMatch: true });
                     if (wReqs.length) await withdrawItemsBatchFast(s, wReqs, { stop: over });
                 }
                 bankTrips++;
-                await s.bot.closeInterface();
+                // Synchronous walk-close + 4-action burst happens on tick 1 in the main loop when materials are ready.
+                const hasReadyInputs =
+                    mode === 'arrows'
+                        ? (findItem(/headless arrow/i)?.count ?? 0) >= 15 && (findItem(new RegExp(`${tipType} arrowtip`, 'i'))?.count ?? 0) >= 15
+                        : mode === 'darts'
+                          ? (findItem(/^feather$/i)?.count ?? 0) >= 10 && (findItem(new RegExp(`^${tipType} dart tip$`, 'i'))?.count ?? 0) >= 10
+                          : Boolean(findId([BOWS.string]) && findId(BOWS.unstrung));
+                if (!hasReadyInputs) {
+                    await s.bot.closeInterface();
+                }
                 return;
             }
             const b = await s.bot.openBank();
@@ -1788,12 +1957,12 @@ async function runLegacyFletchArrowsOrBows(
             if (mode === 'arrows') {
                 await s.bot.depositItem(/arrow$/i, -1);
                 const tipRe = new RegExp(`${tipType} arrowtip`, 'i');
-                await s.bot.withdrawItem(/headless arrow/i, 1000);
-                await s.bot.withdrawItem(tipRe, 1000);
+                await s.bot.withdrawItem(/headless arrow/i, -1);
+                await s.bot.withdrawItem(tipRe, -1);
             } else if (mode === 'darts') {
                 await s.bot.depositItem(/\bdart$/i, -1);
-                await s.bot.withdrawItem(/^feather$/i, 1000);
-                await s.bot.withdrawItem(new RegExp(`^${tipType} dart tip$`, 'i'), 1000);
+                await s.bot.withdrawItem(/^feather$/i, -1);
+                await s.bot.withdrawItem(new RegExp(`^${tipType} dart tip$`, 'i'), -1);
             } else if (mode === 'bows') {
                 for (const item of inv().filter(i => BOWS.strung.includes(i.id))) await s.bot.depositItem(item, -1);
                 for (const wanted of [[BOWS.string], BOWS.unstrung]) {
@@ -1803,6 +1972,22 @@ async function runLegacyFletchArrowsOrBows(
             }
             bankTrips++;
             await s.bot.closeInterface();
+        };
+
+        const dispatchDirectBurst = async (pairs: readonly { sourceSlot: number; targetSlot: number }[]) => {
+            if (!pairs.length) return;
+            const pClose = s.sdk.getState()?.player;
+            if (s.sdk.getState()?.bank?.isOpen && pClose) {
+                const batch = pairs.slice(0, USER_EVENT_CAP - 1);
+                const sentTick = s.tick();
+                await Promise.all([
+                    s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
+                    ...batch.map(pair => s.direct({ type: 'useItemOnItem', sourceSlot: pair.sourceSlot, targetSlot: pair.targetSlot, reason: 'SDK' }).catch(() => undefined)),
+                ]);
+                await waitUntil(s, () => over() || s.tick() > sentTick, { timeoutTicks: 2 });
+                return;
+            }
+            await burstUseItemOnItem(s, pairs, pairs.length);
         };
 
         // A bank visit that leaves the pack without both inputs ends the run at once: waiting cannot refill the bank,
@@ -1829,11 +2014,7 @@ async function runLegacyFletchArrowsOrBows(
                 if (hasDirectChannel(s)) {
                     const possible = Math.min(USER_EVENT_CAP, Math.floor(h.count / 15), Math.floor(t.count / 15));
                     if (possible > 0) {
-                        await burstUseItemOnItem(
-                            s,
-                            Array.from({ length: possible }, () => ({ sourceSlot: h.slot, targetSlot: t.slot })),
-                            possible,
-                        );
+                        await dispatchDirectBurst(Array.from({ length: possible }, () => ({ sourceSlot: h.slot, targetSlot: t.slot })));
                     }
                 } else {
                     await s.sdk.sendUseItemOnItem(h.slot, t.slot);
@@ -1862,11 +2043,7 @@ async function runLegacyFletchArrowsOrBows(
                 if (hasDirectChannel(s)) {
                     const possible = Math.min(USER_EVENT_CAP, Math.floor(f.count / 10), Math.floor(t.count / 10));
                     if (possible > 0) {
-                        await burstUseItemOnItem(
-                            s,
-                            Array.from({ length: possible }, () => ({ sourceSlot: f.slot, targetSlot: t.slot })),
-                            possible,
-                        );
+                        await dispatchDirectBurst(Array.from({ length: possible }, () => ({ sourceSlot: f.slot, targetSlot: t.slot })));
                     }
                 } else {
                     await s.sdk.sendUseItemOnItem(f.slot, t.slot);
@@ -1890,11 +2067,7 @@ async function runLegacyFletchArrowsOrBows(
                     const nPairs = Math.min(USER_EVENT_CAP, sList.length, uList.length);
                     if (nPairs > 0) {
                         const before = countIds(BOWS.strung);
-                        await burstUseItemOnItem(
-                            s,
-                            Array.from({ length: nPairs }, (_, k) => ({ sourceSlot: sList[k]!.slot, targetSlot: uList[k]!.slot })),
-                            nPairs,
-                        );
+                        await dispatchDirectBurst(Array.from({ length: nPairs }, (_, k) => ({ sourceSlot: sList[k]!.slot, targetSlot: uList[k]!.slot })));
                         const gained = countIds(BOWS.strung) - before;
                         if (gained > 0) fletched += gained;
                     }
