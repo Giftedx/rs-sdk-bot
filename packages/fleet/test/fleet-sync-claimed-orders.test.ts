@@ -257,3 +257,23 @@ test('planAdoptionFromState salvages >48h dead-side accounts with stuck or unrea
     });
     expect(overCapMoves.map(m => m.account)).toEqual(['CorruptClaim', 'StuckTrade']);
 });
+
+test('dead-side salvage takes a provisioned account whose claim is released and carries its reservation; an open reservation stays', async () => {
+    const { applyMoves } = await import('../../core/src/fleet-owner-claim');
+    const now = 2_000_000_000, server = 'rs-sdk-demo.fly.dev';
+    const owners = {
+        Provisioned: { side: 'cloud', server, reservation: 'task-11111111-1111-1111-1111-111111111111' },
+        Provisioning: { side: 'cloud', server, reservation: 'task-22222222-2222-2222-2222-222222222222' },
+    };
+    const sides = { local: { seen: now }, cloud: { seen: now - DEAD_SIDE_SALVAGE_MS - 1_000 } };
+    const claims = new Map<string, any>([['provisioned', { phase: 'released', side: 'cloud', at: now - DEAD_SIDE_SALVAGE_MS - 1_000 }]]);
+    const moves = planAdoptionFromState({ side: 'local', capacity: 29, owners, sides, claims, canLogin: () => true, now });
+    expect(moves).toEqual([{ account: 'Provisioned', from: 'cloud', to: 'local', home: 'cloud', reservation: owners.Provisioned.reservation }]);
+    // The move lands only while the row holds the same reservation, and the new row drops it.
+    const registry = { accounts: { ...owners } as Record<string, any> };
+    expect(applyMoves(registry, moves).map(m => m.account)).toEqual(['Provisioned']);
+    expect(registry.accounts.Provisioned).toEqual({ side: 'local', server, home: 'cloud' });
+    const changed = { accounts: { Provisioned: { ...owners.Provisioned, reservation: 'task-33333333-3333-3333-3333-333333333333' } } as Record<string, any> };
+    expect(applyMoves(changed, moves)).toEqual([]);
+    expect(applyMoves({ accounts: { ...owners } }, [{ account: 'Provisioned', from: 'cloud', to: 'local', home: 'cloud' }])).toEqual([]);
+});
