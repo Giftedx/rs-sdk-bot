@@ -571,7 +571,9 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
         if (entry.quest === 'complete') throw Error('quest already complete');
         if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');
-        if (carryPickaxe && sum(entry.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty carry checkpoint needs one bronze pickaxe in the entry pack');
+        // The pickaxe is in the pack (strict route) or in the bank (guide-order route: Cook's bank-first stop banked
+        // it); the gather's bank visit takes it out. The gather and exit checks below require exactly one in the pack.
+        if (carryPickaxe && sum(entry.pack, BRONZE_PICKAXE) > 1) throw Error('Hetty carry checkpoint needs at most one bronze pickaxe in the entry pack');
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
         gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
