@@ -64,14 +64,17 @@ export function liftReleaseOf(
         return check(entries, 5_000);
     };
 }
-// One log line for a window of cycles: the spread of the cycle wall times, and the mean wall time of each phase.
+// One log line for a window of cycles: the spread of the cycle wall times, the mean wall time of each phase, and
+// the phases of the slowest cycle (a rare slow cycle hides in the means).
 export function brainStatsLine(samples: readonly BrainCycleSample[]): string {
     const totals = samples.map(s => s.totalMs).sort((a, b) => a - b);
     const at = (q: number) => Math.round(totals[Math.min(totals.length - 1, Math.floor(q * totals.length))] ?? 0);
     const sums = new Map<string, number>();
     for (const s of samples) for (const [k, v] of Object.entries(s.phaseMs)) sums.set(k, (sums.get(k) ?? 0) + v);
     const phases = [...sums].map(([k, v]) => `${k}=${Math.round(v / samples.length)}`).join(' ');
-    return `SWARM brain stats n=${samples.length} p50=${at(0.5)}ms p95=${at(0.95)}ms max=${at(1)}ms mean ${phases}`;
+    const slowest = samples.reduce<BrainCycleSample | undefined>((a, s) => (!a || s.totalMs > a.totalMs ? s : a), undefined);
+    const slow = slowest ? Object.entries(slowest.phaseMs).map(([k, v]) => `${k}=${Math.round(v)}`).join(' ') : '';
+    return `SWARM brain stats n=${samples.length} p50=${at(0.5)}ms p95=${at(0.95)}ms max=${at(1)}ms mean ${phases}; slowest ${slow}`;
 }
 const brainSamples: BrainCycleSample[] = [];
 
