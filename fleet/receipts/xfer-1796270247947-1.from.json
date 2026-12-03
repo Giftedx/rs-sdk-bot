@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796270247947-1",
+ "account": "swordswallow",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Kwuarm",
+ "requested": 2,
+ "claim": "8aa9e092-00cc-4172-bea2-313031341a76",
+ "count": 0,
+ "ok": false,
+ "at": 1796271000682,
+ "detail": "trade claimed"
+}

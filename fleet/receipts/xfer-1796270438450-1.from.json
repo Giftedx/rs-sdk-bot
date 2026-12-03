@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796270438450-1",
+ "account": "deeppockets",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "3ede164a-96fa-41cf-963f-c3a1b15a4b40",
+ "count": 0,
+ "ok": false,
+ "at": 1796271010592,
+ "detail": "trade claimed"
+}
