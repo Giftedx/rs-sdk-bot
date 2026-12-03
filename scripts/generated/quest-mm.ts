@@ -1237,8 +1237,8 @@ try {
             await ropeUp();
         }
         if (level() === 1) await roofWay();
-        // Boxed with no way out: Varrock Teleport fallback and return via Grand Tree hangar.
-        if (!floorOut() && level() === 0) {
+        // Boxed with no way out: Varrock Teleport fallback (preserving 1 law rune for stage 150) and return via Grand Tree hangar.
+        if (!floorOut() && level() === 0 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
             await returnToAtollViaVarrock('box');
             await knockout('jail3');
@@ -1595,7 +1595,7 @@ try {
         if (q.has(1727) && !inBattle()) {
             await q.step('re-equip amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(1727) || inBattle(), 4, 2);
         }
-        await q.waitUntil(() => inBattle(), 20);
+        await q.waitUntil(() => inBattle(), 45);
         if (!inBattle()) await q.fail('sigil: no battle zone');
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
