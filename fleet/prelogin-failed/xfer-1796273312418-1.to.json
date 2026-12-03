@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796273312418-1",
+ "role": "to",
+ "account": "quickhandjob",
+ "partner": "hocuspokeus",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796273371912,
+ "detail": "Error: account has an unresolved recovery lease: quickhandjob"
+}
