@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796272455823-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "bonetopick",
+  "to": "spitroaster",
+  "item": "Coins",
+  "count": 31,
+  "itemId": 995,
+  "start": 1796272455823,
+  "end": 1796273355823,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
