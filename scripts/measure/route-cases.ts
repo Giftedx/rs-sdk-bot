@@ -4,7 +4,7 @@
 // suite skips them and the chain runs them with BENCH_ALL=1.
 import type { BenchCase } from './bench-case-types';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
+import { checkAereckStart, checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 import { checkDukeStart } from './ironman-duke-proof';
 
 export type RouteSegment = {
@@ -78,11 +78,23 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   ],
 };
 
+// The Ghost follows, so the route starts the quest with Father Aereck first (Master Guide Sweep 1 Step 0): the church is
+// 27 planner tiles from the tutorial exit, and the Ghost then walks from Fred's farm straight to Urhney (181 tiles
+// against 312 through the church).
+const AERECK_SEGMENT: RouteSegment = {
+  id: 'aereck', script: 'scripts/generated/quest-priest.ts', args: ['--aereck-checkpoint'],
+  pass: s => /^RESULT ok ironman-aereck\b/m.test(s), checkSaves: checkAereckStart,
+  timeoutMs: 120_000, goal: 'The Restless Ghost started with Father Aereck (stage 1), nothing else changed',
+};
+
 const IRONMAN_THREE_QUEST_OPENING: Route = {
   name: 'ironman-three-quest-opening',
   start: IRONMAN_SWEEP1_PREFIX.start,
   rules: IRONMAN_SWEEP1_PREFIX.rules,
-  segments: [...IRONMAN_SWEEP1_PREFIX.segments, { ...FRESH_GHOST_SEGMENT, checkSaves: checkOpeningGhost }],
+  segments: [
+    IRONMAN_SWEEP1_PREFIX.segments[0]!, AERECK_SEGMENT, ...IRONMAN_SWEEP1_PREFIX.segments.slice(1),
+    { ...FRESH_GHOST_SEGMENT, checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 1) },
+  ],
 };
 
 const IRONMAN_DUKE_START: Route = {

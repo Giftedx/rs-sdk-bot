@@ -17,9 +17,10 @@ const owned = (save: PracticeSave, id: number) =>
     Object.values(save.inventories).reduce((sum, items) => sum + count(items, id), 0);
 const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !== SHRIMP && item.id !== BREAD);
 
-// A route segment accepts only observed acquisition, survival and the settled quest reward.
-export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string) {
-    assert.equal(before.vars[QUEST] ?? 0, 0, 'entry Ghost quest already started');
+// A route segment accepts only observed acquisition, survival and the settled quest reward. entryStage 1 is a quest
+// that an earlier segment started with Father Aereck (checkAereckStart).
+export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 = 0) {
+    assert.equal(before.vars[QUEST] ?? 0, entryStage, 'entry Ghost quest stage');
     assert.equal(owned(before, AMULET) + owned(before, SKULL), 0, 'entry quest items');
     assert.equal(before.skills[HP]!.level, 10, 'entry Hitpoints');
     assert.equal(before.skills[MAGIC]!.level, 1, 'entry Magic');
@@ -56,11 +57,25 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
     assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before), 'inherited equipment');
 }
 
-export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string) {
+export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 = 0) {
     assert.deepEqual([before.vars[COOK], before.vars[SHEEP], before.vars[QP]], [2, 22, 2], 'Cook and Sheep entry flags and quest points');
     assert.equal(before.skills[COOKING]!.rawExperience, 75000, 'inherited Cooking XP');
     assert.equal(before.skills[CRAFTING]!.rawExperience, 52500, 'inherited Crafting XP');
     assert.equal(count(pack(before), WOOL_BALL), 4, 'four retained wool balls at Ghost entry');
-    checkFreshGhost(before, after, log);
+    checkFreshGhost(before, after, log, entryStage);
     assert.deepEqual([after.vars[COOK], after.vars[SHEEP]], [2, 22], 'Cook and Sheep exit flags');
+}
+
+// The Aereck talk alone: stage 0 -> 1, no quest item, and nothing else in the save changes (playtime 134 aside).
+export function checkAereckStart(before: PracticeSave, after: PracticeSave, log: string) {
+    assert.match(log, /^RESULT ok ironman-aereck\b/m, 'Aereck result');
+    assert.equal((log.match(/^LOGOUT logged-out\r?$/gm) ?? []).length, 1, 'confirmed logout');
+    assert.equal(before.vars[QUEST] ?? 0, 0, 'entry Ghost quest stage');
+    assert.equal(after.vars[QUEST], 1, 'Aereck quest stage');
+    assert.equal(owned(after, AMULET) + owned(after, SKULL), 0, 'no quest items');
+    assert.deepEqual(after.inventories, before.inventories, 'inherited items');
+    assert.deepEqual(after.skills, before.skills, 'inherited skills');
+    const stable = (save: PracticeSave) => Object.entries(save.vars)
+        .filter(([id, value]) => value !== 0 && Number(id) !== QUEST && Number(id) !== 134);
+    assert.deepEqual(stable(after), stable(before), 'unrelated varps');
 }

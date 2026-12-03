@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { checkFreshGhost } from './ironman-ghost-proof';
+import { checkAereckStart, checkFreshGhost } from './ironman-ghost-proof';
 import { IRONMAN_GHOST_FRESH, ROUTES } from './route-cases';
 
 const entry: PracticeSave = {
@@ -45,12 +45,12 @@ describe('fresh Ghost route', () => {
     test('reuses the Sheep prefix and checks its saved outputs at the Ghost handoff', () => {
         const opening = ROUTES['ironman-three-quest-opening']!;
         const prefix = ROUTES['ironman-sweep1-prefix']!;
-        expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'cook', 'sheep', 'ghost']);
-        expect(opening.segments.slice(0, 3)).toEqual(prefix.segments);
-        const check = opening.segments[3]!.checkSaves!;
+        expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
+        expect([opening.segments[0], ...opening.segments.slice(2, 4)]).toEqual(prefix.segments);
+        const check = opening.segments[4]!.checkSaves!;
 
         const inherited = structuredClone(entry);
-        inherited.vars = { 29: 2, 179: 22, 101: 2 };
+        inherited.vars = { 29: 2, 179: 22, 101: 2, 107: 1 };
         const completed = exit();
         completed.vars = { ...inherited.vars, ...completed.vars, 101: 3 };
         for (const save of [inherited, completed]) {
@@ -59,11 +59,34 @@ describe('fresh Ghost route', () => {
             save.inventories[93]!.push(...[24, 25, 26, 27].map(slot => ({ id: 1759, slot, count: 1 })));
         }
         expect(() => check(inherited, completed, log)).not.toThrow();
+        const unstarted = structuredClone(inherited);
+        delete unstarted.vars[107];
+        expect(() => check(unstarted, completed, log)).toThrow('entry Ghost quest stage');
         const missingCrafting = structuredClone(inherited);
         missingCrafting.skills[12]!.rawExperience--;
         expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');
         completed.vars[179] = 0;
         expect(() => check(inherited, completed, log)).toThrow('Cook and Sheep exit flags');
+    });
+
+    test('Aereck checkpoint moves only the Ghost stage from 0 to 1', () => {
+        const check = ROUTES['ironman-three-quest-opening']!.segments[1]!.checkSaves!;
+        expect(check).toBe(checkAereckStart);
+        const after = structuredClone(entry);
+        after.vars = { 107: 1, 134: 40 };
+        after.position = { x: 3244, z: 3207, level: 0 };
+        const aereckLog = 'RESULT ok ironman-aereck xp=\nLOGOUT logged-out\n';
+        expect(() => checkAereckStart(entry, after, aereckLog)).not.toThrow();
+        expect(() => checkAereckStart(entry, after, '')).toThrow('Aereck result');
+        const extraVar = structuredClone(after);
+        extraVar.vars[29] = 1;
+        expect(() => checkAereckStart(entry, extraVar, aereckLog)).toThrow('unrelated varps');
+        const amulet = structuredClone(after);
+        amulet.inventories[93]!.push({ id: 552, count: 1, slot: 2 });
+        expect(() => checkAereckStart(entry, amulet, aereckLog)).toThrow('no quest items');
+        const started = structuredClone(entry);
+        started.vars = { 107: 1 };
+        expect(() => checkAereckStart(started, after, aereckLog)).toThrow('entry Ghost quest stage');
     });
 
     test('rejects a staged skull and an unexplained food gain', () => {
