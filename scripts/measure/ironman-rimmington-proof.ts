@@ -121,7 +121,9 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried', tic
                         await session.sdk.sendInteractLoc(tree.x, tree.z, tree.id, chop.opIndex);
                         const reached = await waitUntilTicks(() => at(TICK_TREE_SIDE), 3);
                         await session.sdk.sendInteractLoc(iron.x, iron.z, iron.id, mine.opIndex);
-                        const got = await waitUntilTicks(() => held() > previous, 5);
+                        // The chop runs one tick after it is sent and sets the delay to that tick + 3, so the roll's ore
+                        // shows at t0 + 4 (traced hits took 4 ticks). A miss is known then: the next cycle starts at once.
+                        const got = await waitUntilTicks(() => held() > previous || session.tick() >= t0 + 4, 5) && held() > previous;
                         console.log(`TICK_IRON ${JSON.stringify({ t0, reached, ticks: session.tick() - t0, got })}`);
                         if (held() > previous) { previous = held(); lastProgress = session.tick(); }
                         continue;
