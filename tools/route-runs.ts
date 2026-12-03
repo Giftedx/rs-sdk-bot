@@ -132,10 +132,22 @@ export function diffSaves(base: PracticeSave, head: PracticeSave, ignoreVars: Re
   return { skills, items, vars, position: pos(base) === pos(head) ? null : { base: pos(base), head: pos(head) } };
 }
 
-// Vars that change with time online rather than with what the account did: 134 follows the session's online ticks and
-// 300 refills over time. Found by diffing the Hetty end saves of two runs with the same items, XP and quest vars (runs
+// Vars that change with time rather than with what the account did: 134 last_logout and 300 sa_energy (special attack
+// energy, which refills). Found by diffing the Hetty end saves of two runs with the same items, XP and quest vars (runs
 // 47040433507 and 47040826721, seeds 7-9), where only these two differed.
 export const DEFAULT_IGNORED_VARS: ReadonlySet<number> = new Set<number>([134, 300]);
+
+// id -> debug name from the engine content packs (vendor/rs-sdk/server/content/pack/<kind>.pack, lines `id=name`).
+const packs = new Map<string, Map<number, string>>();
+export function packName(kind: 'varp' | 'obj' | 'npc' | 'loc', id: number): string | undefined {
+  if (!packs.has(kind)) {
+    const m = new Map<number, string>();
+    const file = join(ROOT, 'vendor', 'rs-sdk', 'server', 'content', 'pack', `${kind}.pack`);
+    if (existsSync(file)) for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) { const [a, b] = line.split('='); if (a && b) m.set(Number(a), b.trim()); }
+    packs.set(kind, m);
+  }
+  return packs.get(kind)!.get(id);
+}
 
 // An outcome change is a skill, item or var difference; a position change alone is reported but is not one.
 export const outcomeChanged = (d: SaveDiff) => d.skills.length > 0 || d.items.length > 0 || d.vars.length > 0;
@@ -143,8 +155,8 @@ export const outcomeChanged = (d: SaveDiff) => d.skills.length > 0 || d.items.le
 export function formatDiff(d: SaveDiff): string[] {
   return [
     ...d.skills.map(s => `skill ${s.skill} xp ${s.base / 10} -> ${s.head / 10} (${s.head >= s.base ? '+' : ''}${(s.head - s.base) / 10})`),
-    ...d.items.map(i => `item ${i.container} ${i.id}: ${i.base} -> ${i.head}`),
-    ...d.vars.map(v => `var ${v.id}: ${v.base} -> ${v.head}`),
+    ...d.items.map(i => `item ${i.container} ${i.id}${packName('obj', i.id) ? ` ${packName('obj', i.id)}` : ''}: ${i.base} -> ${i.head}`),
+    ...d.vars.map(v => `var ${v.id}${packName('varp', v.id) ? ` ${packName('varp', v.id)}` : ''}: ${v.base} -> ${v.head}`),
     ...(d.position ? [`position ${d.position.base} -> ${d.position.head}`] : []),
   ];
 }

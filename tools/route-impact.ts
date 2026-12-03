@@ -3,7 +3,7 @@
 // segment's ticks and outcome. Run it before merging any change to a worker, a route or the bench.
 //
 // Usage:
-//   bun tools/route-impact.ts [--base <ref>] [--head <ref>] [--modules-run <run> | --no-runtime] [--json]
+//   bun tools/route-impact.ts [--base <ref>] [--head <ref>] [--modules-run <run>[,<run>...] | --no-runtime] [--json]
 //     The changed files are `git diff base...head` (default origin/master...HEAD) plus, without --head, the uncommitted
 //     and untracked files. Prints, per route, the segments that load a changed file, the segments whose route-table
 //     entry changed, and every later segment of those routes. A segment's loaded files come from the module records of
@@ -139,11 +139,11 @@ async function headRoutes() {
   return { routes: mod.ROUTES, segmentKey: mod.segmentKey };
 }
 
-function baseSignatures(base: string): Record<string, string> {
-  const file = materializeAt(base, 'scripts/measure/route-cases.ts');
+function signaturesAt(rev: string): Record<string, string> {
+  const file = materializeAt(rev, 'scripts/measure/route-cases.ts');
   const r = spawnSync('bun', [import.meta.path, '--signatures', file], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) {
-    console.error(`route-impact: base route table unreadable (${(r.stderr || r.stdout).trim().slice(0, 200)}); every segment counts as changed`);
+    console.error(`route-impact: route table at ${rev} unreadable (${(r.stderr || r.stdout).trim().slice(0, 200)}); every segment counts as changed`);
     return {};
   }
   return JSON.parse(r.stdout) as Record<string, string>;
@@ -190,10 +190,14 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
   for (const c of benchCases()) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
   const harness = new Set([...benchHarnessFiles(), ...sdkAndPatchesFiles()].map(rel));
   const { routes, segmentKey } = await headRoutes();
-  const shapes = Object.values(routes).map(r => ({ name: r.name, segments: r.segments.map((s, i) => ({ id: s.id, key: segmentKey(r, i) })) }));
+  // With --head, the route table is read at that revision; segments it does not have are left out. Closures and module
+  // records still come from the working tree and the recorded runs.
+  const headSig = head ? signaturesAt(head) : routeSignatures(routes as never, segmentKey as never);
+  const shapes = Object.values(routes)
+    .map(r => ({ name: r.name, segments: r.segments.map((s, i) => ({ id: s.id, key: segmentKey(r, i) })).filter(s => s.key in headSig) }))
+    .filter(r => r.segments.length);
   const routeKeys = new Set(shapes.flatMap(r => r.segments.map(s => s.key)));
-  const headSig = routeSignatures(routes as never, segmentKey as never);
-  const defs = changed.includes('scripts/measure/route-cases.ts') ? definitionChanges(baseSignatures(base), headSig) : new Set<string>();
+  const defs = changed.includes('scripts/measure/route-cases.ts') ? definitionChanges(signaturesAt(base), headSig) : new Set<string>();
   const entries = new Map<string, Set<string>>();
   const caseEntries = new Set([...benchCases()].flatMap(c => resolveCaseEntries(c).map(rel)));
   for (const e of entryScripts()) {
@@ -228,8 +232,9 @@ export function formatImpact(x: Impact): string {
     out.push('  (static = import closure, which follows every lazy import of the quest and skill dispatchers; a run with module records narrows it: --modules-run <run>)');
   }
   out.push('', `other bench cases whose import closure holds changed code: ${x.cases.length}`);
-  for (const c of x.cases.slice(0, 40)) out.push(`  ${c.key}  (${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ', ...' : ''})`);
-  if (x.cases.length > 40) out.push(`  ... ${x.cases.length - 40} more (--json lists all)`);
+  // A shared dispatcher puts a file in hundreds of closures; past this many the list says little (--json has it).
+  if (x.cases.length <= 25) for (const c of x.cases) out.push(`  ${c.key}  (${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ', ...' : ''})`);
+  else out.push('  (a shared dispatcher puts the file in most closures; pick cases by the worker you changed, or read --json)');
   out.push('', `entry scripts running changed code with no bench case or route segment: ${x.uncovered.length}`);
   for (const u of x.uncovered.slice(0, 40)) out.push(`  ${u.entry}  (${u.files.slice(0, 3).join(', ')}${u.files.length > 3 ? ', ...' : ''})`);
   if (x.unreadable?.length) {
@@ -342,8 +347,10 @@ if (import.meta.main) {
   const routeNames = Object.keys(ROUTES);
   let moduleRuns = new Map<string, string>();
   if (modulesRun) {
-    const seen = new Set(fetchRun(modulesRun).map(r => r.route));
-    moduleRuns = new Map(routeNames.filter(n => seen.has(n)).map(n => [n, modulesRun]));
+    for (const id of modulesRun.split(',')) {
+      const seen = new Set(fetchRun(id).map(r => r.route));
+      for (const n of routeNames) if (seen.has(n) && !moduleRuns.has(n)) moduleRuns.set(n, id);
+    }
   } else if (!noRuntime) {
     try { moduleRuns = findModuleRuns(base.replace(/^origin\//, ''), routeNames, 15); }
     catch (e) { console.error(`route-impact: no module records found (${String(e).slice(0, 160)}); the static closure is used`); }
