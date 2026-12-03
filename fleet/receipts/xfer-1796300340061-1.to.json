@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796300340061-1",
  "account": "shaftmaker",
  "partner": "pocketpython",
@@ -12,13 +12,27 @@
  "claim": "f09bc753-ea3b-4d03-919d-65eae1608dd2",
  "count": 0,
  "ok": false,
- "at": 1796300482913,
- "detail": "trade claimed",
+ "at": 1796300551468,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
  "lines": [
   {
    "item": "Magic logs",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 0,
+    "after": 0
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796300482922-0000033688-0000000001",
+  "at": 1796300551455,
+  "sha256": "0b7c305dd78cd55144f6f931fed3b3ceb92fc5ed8fa8199fd8165cdea2ef407c"
+ },
+ "screen": true
 }

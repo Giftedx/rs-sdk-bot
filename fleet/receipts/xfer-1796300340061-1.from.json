@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796300340061-1",
  "account": "pocketpython",
  "partner": "shaftmaker",
@@ -12,13 +12,31 @@
  "claim": "26ccb4c6-160b-4ef5-872a-bccf5a2bb7d5",
  "count": 0,
  "ok": false,
- "at": 1796300463384,
- "detail": "trade claimed",
+ "at": 1796300551422,
+ "detail": "Error: transfer requires reconciliation: timeout: Trade timed out",
  "lines": [
   {
    "item": "Magic logs",
    "requested": 1,
-   "count": 0
+   "count": 0,
+   "inventory": {
+    "before": 9,
+    "after": 9
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 1,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796300470262
+ },
+ "logout": {
+  "attemptId": "1796300463397-0000019764-0000000001",
+  "at": 1796300551410,
+  "sha256": "5c2c6aa122b28ef6525e317e79725993fc4c7e4830460e527a8534eecd87d0c4"
+ },
+ "screen": true
 }

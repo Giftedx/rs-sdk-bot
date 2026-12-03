@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796300340061-3",
  "account": "quickhandjob",
  "partner": "Familyjewel",
@@ -10,25 +10,63 @@
  "item": "Small fishing net",
  "requested": 1,
  "claim": "6dcad608-b6f1-4417-b15d-e542c817b557",
- "count": 0,
- "ok": false,
- "at": 1796300515915,
- "detail": "trade claimed",
+ "count": 1,
+ "ok": true,
+ "at": 1796300552636,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Coins",
    "requested": 30,
-   "count": 0
+   "count": 30,
+   "inventory": {
+    "before": 0,
+    "after": 30
+   },
+   "bank": {
+    "count": 30,
+    "at": 1796300550261
+   }
   },
   {
    "item": "Air rune",
    "requested": 25,
-   "count": 0
+   "count": 25,
+   "inventory": {
+    "before": 0,
+    "after": 25
+   },
+   "bank": {
+    "count": 25,
+    "at": 1796300551071
+   }
   },
   {
    "item": "Mind rune",
    "requested": 15,
-   "count": 0
+   "count": 15,
+   "inventory": {
+    "before": 0,
+    "after": 15
+   },
+   "bank": {
+    "count": 15,
+    "at": 1796300551571
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796300549481
+ },
+ "logout": {
+  "attemptId": "1796300515925-0000028124-0000000001",
+  "at": 1796300552623,
+  "sha256": "1b24301f86facf7b9e817c72e577e16d1a18bdb284bb9e1dee3e9232901bf2b5"
+ },
+ "screen": true
 }
