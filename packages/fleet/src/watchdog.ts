@@ -97,9 +97,10 @@ export type WatchdogDeps = {
     health?: () => string;
 };
 
-// The lines of a fleet-health pass worth a watchdog log line: what it paused or cleared, and each walk loop it saw.
+// The lines of a fleet-health pass worth a watchdog log line: what it paused or cleared, each walk loop and each run
+// that ignored its operator override.
 export function healthLogLines(output: string): string[] {
-    return output.split('\n').map(l => l.trim()).filter(l => l.startsWith('FIX ') || /\bwalk_loop:/.test(l)).slice(0, 20);
+    return output.split('\n').map(l => l.trim()).filter(l => l.startsWith('FIX ') || /\b(?:walk_loop|override_ignored):/.test(l)).slice(0, 20);
 }
 
 export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Promise<{ stoppedByOwner: boolean; pruned: number }> {

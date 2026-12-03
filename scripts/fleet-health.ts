@@ -19,6 +19,7 @@ import { pathfindingDataKey } from '../packages/core/src/pathcache';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import { failLoops, readRecentResults, type FailLoop, type ResultRow } from '../packages/core/src/fail-loops';
 import { walkLoopsFromRoot, type WalkLoop } from '../packages/fleet/src/walk-loop';
+import { overrideMismatchesFromRoot, type OverrideMismatch } from '../packages/fleet/src/override-watch';
 
 const require = createRequire(import.meta.url);
 const getSwarm = () => require('./swarm') as typeof import('./swarm');
@@ -78,7 +79,7 @@ export interface LocationClassification {
 }
 
 export interface FleetHealthIssue {
-    code: 'location_stranded' | 'fast_fail_loop' | 'status_error' | 'ended_error' | 'stale_health_stop' | 'walk_loop';
+    code: 'location_stranded' | 'fast_fail_loop' | 'status_error' | 'ended_error' | 'stale_health_stop' | 'walk_loop' | 'override_ignored';
     detail: string;
 }
 
@@ -100,6 +101,7 @@ export interface AccountHealthReport {
     failLoop?: FailLoop;
     statusError?: string;
     walkLoop?: WalkLoop;
+    overrideMismatch?: OverrideMismatch;
     issues: FleetHealthIssue[];
     fixAction: 'none' | 'pause_looping' | 'recover_location' | 'clear_stale_health_stop' | 'wait_logout' | 'manual_hold';
     blockedBy?: string;
@@ -352,6 +354,7 @@ export function auditFleetHealth(opts: {
     swarmPlan?: any;
     deaths?: Record<string, { at?: number; reason?: string }>;
     walkLoops?: ReadonlyMap<string, WalkLoop>;
+    overrideMismatches?: ReadonlyMap<string, OverrideMismatch>;
 } = {}): FleetHealthAudit {
     const root = opts.root ?? resolveMainRoot(resolve(import.meta.dir, '..'));
     const prac = join(root, '.practice');
@@ -448,6 +451,8 @@ export function auditFleetHealth(opts: {
 
     // Live runs that keep walking back to the same places with no XP or item change (packages/fleet/src/walk-loop.ts).
     const walkLoops = opts.walkLoops ?? (opts.statusRows ? new Map<string, WalkLoop>() : walkLoopsFromRoot(root, localStatuses, now));
+    // Live runs doing other work than the operator override names for their account (packages/fleet/src/override-watch.ts).
+    const overrideMismatches = opts.overrideMismatches ?? (opts.statusRows ? new Map<string, OverrideMismatch>() : overrideMismatchesFromRoot(root, localStatuses, now));
     const stopIndex = indexStopFiles(root);
     const accounts: AccountHealthReport[] = [];
     for (const [lower, meta] of [...sideAccounts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -468,6 +473,7 @@ export function auditFleetHealth(opts: {
         const endedCurrent = !!job && !isActive && (!row?.at || endedAt >= row.at) && (!lastOkByAccount.get(lower) || endedAt >= lastOkByAccount.get(lower)!);
         const loop = loopByAccount.get(lower);
         const walkLoop = walkLoops.get(lower);
+        const overrideMismatch = overrideMismatches.get(lower);
         // `base` is the checkout: receipts live under its lifecycle root (.practice/live/session-lifecycle).
         const proof = readLogoutProof(account, meta.server, { base: root });
         const confirmedOffline = !isActive && proof.state === 'confirmed';
@@ -504,7 +510,10 @@ export function auditFleetHealth(opts: {
         if (walkLoop) {
             issues.push({ code: 'walk_loop', detail: walkLoop.detail });
         }
-        if (healthStop && !location.stranded && !loop && !statusErrMatch && !walkLoop) {
+        if (overrideMismatch) {
+            issues.push({ code: 'override_ignored', detail: overrideMismatch.detail });
+        }
+        if (healthStop && !location.stranded && !loop && !statusErrMatch && !walkLoop && !overrideMismatch) {
             issues.push({ code: 'stale_health_stop', detail: `resolved health hold (${stopText})` });
         }
 
@@ -529,7 +538,7 @@ export function auditFleetHealth(opts: {
                 } else {
                     fixAction = 'recover_location';
                 }
-            } else if (loop || statusErrMatch || walkLoop) {
+            } else if (loop || statusErrMatch || walkLoop || overrideMismatch) {
                 fixAction = healthStop ? 'manual_hold' : 'pause_looping';
                 if (healthStop) blockedBy = 'already health-paused; needs fix/clear';
             } else if (issues.some(i => i.code === 'ended_error')) {
@@ -556,6 +565,7 @@ export function auditFleetHealth(opts: {
             ...(loop ? { failLoop: loop } : {}),
             ...(statusErrMatch ? { statusError: statusErrMatch } : {}),
             ...(walkLoop ? { walkLoop } : {}),
+            ...(overrideMismatch ? { overrideMismatch } : {}),
             issues,
             fixAction,
             ...(blockedBy ? { blockedBy } : {}),
@@ -682,7 +692,7 @@ export async function remediateFleetHealth(
         }
 
         if (item.fixAction === 'pause_looping') {
-            const reason = item.walkLoop ? item.walkLoop.detail
+            const reason = item.overrideMismatch ? item.overrideMismatch.detail : item.walkLoop ? item.walkLoop.detail
                 : item.failLoop ? `${item.failLoop.runs}x ${item.failLoop.error}` : (item.statusError ?? 'repeated failure');
             if (opts.dry) {
                 actions.push({ account: item.account, action: 'skipped', detail: `dry: would pause (${reason})` });

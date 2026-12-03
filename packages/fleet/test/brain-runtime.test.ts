@@ -582,6 +582,8 @@ describe('packages/fleet/src/brain-runtime', () => {
         });
         const quarantinedSteps = quarantinedRun.fleetPlan.accountPlans.AlphaBot?.steps ?? [];
         expect(quarantinedSteps.some(s => 'activityId' in s && s.activityId === 'gather:woodcutting-loop')).toBe(false);
+        // The overridden account waits idle: it takes no other work while its override is blocked.
+        expect(quarantinedSteps).toEqual([]);
 
         const wcActivity = defaultActivityCatalog().get('gather:woodcutting-loop')!;
         expect(wcActivity).toBeDefined();

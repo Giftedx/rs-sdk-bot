@@ -813,11 +813,21 @@ export function applyActivityOverridesToPlan(
         const alreadySelected = (nextAccountPlans[acct.name]?.steps.length ?? 0) > 0 && !(acct.name in nextHeld);
         if (!alreadySelected && usedSlots >= plan.maxBots) continue;
 
+        // The operator named this account's work. When that work cannot run now, the account waits idle: it does not
+        // fall back to the scheduler's plan. Pocketpython, overridden to logistics:bank-all for the Varrock West
+        // muster, went fishing once a cooldown blocked the override.
+        const holdIdle = (why: string) => {
+            if ((nextAccountPlans[acct.name]?.steps.length ?? 0) === 0) return;
+            nextAccountPlans[acct.name] = { account: acct.name, steps: [], scorePerHour: 0, idleReason: `override ${ov.activityId} blocked: ${why}` };
+            removeAccountFromSpots(acct.name);
+            overriddenRecipients.add(acct.name.toLowerCase());
+            changed = true;
+        };
         const act = input.catalog.get(ov.activityId);
-        if (!act) continue;
+        if (!act) { holdIdle('unknown activity'); continue; }
         if ((acct.protectedClock || isProtectedAccountName(acct.name)) && act.protectedAllowed !== true) continue;
-        if (quarantinedFor(act.id, acct.name)) continue;
-        if (!spotHasCapacity(act, acct.name)) continue;
+        if (quarantinedFor(act.id, acct.name)) { holdIdle('quarantined defect'); continue; }
+        if (!spotHasCapacity(act, acct.name)) { holdIdle('spot full'); continue; }
 
         const planned = planAccount(acct, {
             world: input.world,
@@ -843,18 +853,19 @@ export function applyActivityOverridesToPlan(
             continue;
         }
         if (planned.idleReason && BLOCKED_OVERRIDE_REASON_RE.test(planned.idleReason)) {
+            holdIdle(planned.idleReason);
             continue;
         }
         const pre = activityPreflightFromConfig(acct, act, input.world, 1);
-        if (
-            pre.blockers.some((b) =>
-                b.kind === 'protected_clock'
-                || b.kind === 'max_level_cap'
-                || b.kind === 'cooldown_active'
-                || b.kind === 'capacity_full'
-                || b.kind === 'invalid_config',
-            )
-        ) {
+        const stoppers = pre.blockers.filter((b) =>
+            b.kind === 'protected_clock'
+            || b.kind === 'max_level_cap'
+            || b.kind === 'cooldown_active'
+            || b.kind === 'capacity_full'
+            || b.kind === 'invalid_config',
+        );
+        if (stoppers.length) {
+            holdIdle(stoppers.map((b) => b.kind).join(','));
             continue;
         }
         const syntheticScore = Math.max(1, nextAccountPlans[acct.name]?.scorePerHour ?? 100);
