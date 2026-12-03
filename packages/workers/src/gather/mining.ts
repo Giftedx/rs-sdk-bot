@@ -3053,10 +3053,11 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
         case 'essence': {
             const cap = cfg.target?.capTicks ?? Number(cfg.args[0] ?? resolveSetting(cfg, 'CAP') ?? 15000);
             const bankAt = Number(cfg.args[1] ?? resolveSetting(cfg, 'BANK_AT') ?? 28);
+            const maxTrips = resolveSetting(cfg, 'MAX_TRIPS');
             const r = await runEssenceGatherer(s, {
                 cap,
                 bankAt,
-                maxTrips: cfg.target?.trips,
+                maxTrips: cfg.target?.trips ?? (maxTrips === undefined ? undefined : Number(maxTrips)),
                 allowShopUpgrade: resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0',
                 stop,
                 deps: cfg.deps,
