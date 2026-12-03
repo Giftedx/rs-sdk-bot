@@ -200,9 +200,17 @@ try {
 // Run directly, or imported by scripts/quest-sweep.ts with its session in globalThis.QUEST_SESSION.
 const handed=(globalThis as {QUEST_SESSION?:Session}).QUEST_SESSION;
 if(import.meta.main||handed){
- const {openBot,finish}=await import('../../packages/core/src/bot');
- const s=handed??await openBot(process.argv[2]!);
+ const {openBot,finish,serverFromEnv}=await import('../../packages/core/src/bot');
+ const account=process.argv[2]!;
  const dukeCheckpoint=!handed&&process.argv[3]==='--duke-checkpoint';
+ if (dukeCheckpoint) {
+     if (!/^aiob[a-z0-9]+$/i.test(account ?? '')) throw Error('Duke checkpoint needs a bench fixture account');
+     const { isLocalServer } = await import('../../packages/core/src/localserver');
+     const { resolveBotEnvPath } = await import('../../packages/core/src/practice-paths');
+     const env = await Bun.file(resolveBotEnvPath(account)).text();
+     if (!isLocalServer(serverFromEnv(env))) throw Error('Duke checkpoint needs a local practice server');
+ }
+ const s=handed??await openBot(account);
  try{const result=await runRuneMysteries(s,{dukeCheckpoint});await finish([s],result.ok,`${dukeCheckpoint?'ironman-duke ':''}${JSON.stringify(result)}`);}
  catch(error){await finish([s],false,String(error));}
 }
