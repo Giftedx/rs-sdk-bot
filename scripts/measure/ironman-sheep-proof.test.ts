@@ -39,6 +39,33 @@ test('refuses an altered bank even when the quest reward matches', () => {
     expect(() => sheepQuestWitness(before, spun, changedBank, { gathered: 24, spun: 24, shears: 'ground' })).toThrow('bank');
 });
 
+test('accepts banked starter kit only when the inherited assets are still owned', () => {
+    const entry = save(0, 19, 0, 1, 0, 0);
+    entry.inventories[93]!.push({ slot: 2, id: 1351, count: 1 });
+    const bankedSpun = structuredClone(spun);
+    const bankedAfter = structuredClone(after);
+    for (const state of [bankedSpun, bankedAfter]) {
+        state.inventories[95]!.push({ slot: 1, id: 1351, count: 1 });
+    }
+    const production = { gathered: 24, spun: 24, shears: 'ground' } as const;
+    expect(sheepQuestWitness(entry, bankedSpun, bankedAfter, production, true).retained).toBe(4);
+    expect(() => sheepQuestWitness(entry, spun, after, production, true)).toThrow('owned starter kit');
+});
+
+test('bank staging refuses lost shears and an extra ball outside the pack', () => {
+    const production = { gathered: 24, spun: 24, shears: 'ground' } as const;
+    const bankedTool = structuredClone(before);
+    bankedTool.inventories[95]!.push({ slot: 1, id: 1735, count: 1 });
+    expect(() => sheepQuestWitness(bankedTool, spun, after, production, true)).toThrow('owned shears');
+
+    const bankedSpun = structuredClone(spun);
+    const bankedAfter = structuredClone(after);
+    for (const state of [bankedSpun, bankedAfter]) {
+        state.inventories[95]!.push({ slot: 1, id: 1759, count: 1 });
+    }
+    expect(() => sheepQuestWitness(before, bankedSpun, bankedAfter, production, true)).toThrow('owned balls');
+});
+
 test('the generated worker claims the session offered by the sweep import', async () => {
     const source = `
         globalThis.QUEST_SESSION = { name: 'sheep', sdk: {} };

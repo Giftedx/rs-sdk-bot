@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { openBot, serverFromEnv, settle } from '../../packages/core/src/bot';
+import { depositPack } from '../../packages/core/src/deposit';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../packages/core/src/player-save';
 import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
@@ -24,31 +25,47 @@ const owned = (save: PracticeSave, id: number) => [PACK, WORN, BANK].reduce((n, 
 const otherPack = (save: PracticeSave) => pack(save).filter(item => ![SHEARS, BALL, COINS].includes(item.id));
 const rawCraftXp = (save: PracticeSave) => save.skills[CRAFTING]!.rawExperience;
 
+function starterAssets(save: PracticeSave) {
+    const counts = new Map<number, number>();
+    for (const item of [...pack(save), ...(save.inventories[BANK] ?? [])]) {
+        if (item.id === SHEARS || item.id === BALL) continue;
+        counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
+    }
+    return Object.fromEntries(counts);
+}
+
 function requireFreshWoolEntry(save: PracticeSave) {
     assert.equal(owned(save, WOOL) + owned(save, BALL), 0, 'entry wool or balls already owned');
     assert.equal(save.vars[SHEEP] ?? 0, 0, 'entry quest already started');
 }
 
-function preserveSaveAssets(before: PracticeSave, after: PracticeSave) {
-    assert.deepEqual(otherPack(after), otherPack(before), 'other pack assets');
+function preserveSaveAssets(before: PracticeSave, after: PracticeSave, bankStarterKit = false) {
+    if (bankStarterKit) {
+        assert.deepEqual(starterAssets(after), starterAssets(before), 'owned starter kit');
+    } else {
+        assert.deepEqual(otherPack(after), otherPack(before), 'other pack assets');
+        assert.deepEqual(after.inventories[BANK], before.inventories[BANK], 'bank assets');
+    }
     assert.deepEqual(after.inventories[WORN], before.inventories[WORN], 'worn assets');
-    assert.deepEqual(after.inventories[BANK], before.inventories[BANK], 'bank assets');
     assert.deepEqual(after.skills.filter(s => s.index !== CRAFTING), before.skills.filter(s => s.index !== CRAFTING), 'unrelated skills and HP');
 }
 
-export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, after: PracticeSave, production: Production) {
+export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, after: PracticeSave, production: Production, bankStarterKit = false) {
     requireFreshWoolEntry(before);
     assert.equal(production.shears, amount(before, SHEARS, PACK) ? 'held' : 'ground', 'shears source');
+    const expectedShears = owned(before, SHEARS) + Number(production.shears === 'ground');
     assert.equal(production.gathered, BALLS, 'own wool gathered');
     assert.equal(production.spun, BALLS, 'own wool spun');
     assert.equal(amount(spun, SHEARS, PACK), 1, 'shears retained after production');
+    assert.equal(owned(spun, SHEARS), expectedShears, 'owned shears after production');
     assert.equal(amount(spun, BALL, PACK), BALLS, 'saved ball output');
+    assert.equal(owned(spun, BALL), BALLS, 'owned balls after production');
     assert.equal(owned(spun, WOOL), 0, 'unspun wool');
     assert.equal(rawCraftXp(spun) - rawCraftXp(before), SPIN_XP * 10, 'spin Crafting XP');
-    assert.equal(amount(spun, COINS, PACK), amount(before, COINS, PACK), 'production coin debit');
+    if (!bankStarterKit) assert.equal(amount(spun, COINS, PACK), amount(before, COINS, PACK), 'production coin debit');
     assert.equal(spun.vars[SHEEP] ?? 0, 0, 'quest state before turn-in');
     assert.equal(spun.vars[QP] ?? 0, before.vars[QP] ?? 0, 'quest points before turn-in');
-    preserveSaveAssets(before, spun);
+    preserveSaveAssets(before, spun, bankStarterKit);
 
     const qp = (after.vars[QP] ?? 0) - (spun.vars[QP] ?? 0);
     const debited = amount(spun, BALL, PACK) - amount(after, BALL, PACK);
@@ -59,6 +76,8 @@ export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, afte
     assert.equal(coins, REWARD_COINS, 'quest coin reward');
     assert.equal(rawCraftXp(after) - rawCraftXp(spun), QUEST_XP * 10, 'quest Crafting XP');
     assert.equal(amount(after, SHEARS, PACK), 1, 'shears retained after Fred');
+    assert.equal(owned(after, SHEARS), expectedShears, 'owned shears after Fred');
+    assert.equal(owned(after, BALL), BALLS - DEBIT, 'owned balls after Fred');
     assert.equal(owned(after, WOOL), 0, 'raw wool after Fred');
     preserveSaveAssets(spun, after);
     return { ...production, debited, retained: BALLS - DEBIT, qp, spinXp: SPIN_XP, questXp: QUEST_XP, coins, varp: after.vars[SHEEP] };
@@ -70,7 +89,7 @@ async function newSave(path: string, stamp: number, ready: (save: PracticeSave) 
     return saved.save;
 }
 
-async function prove(name: string, path: string) {
+async function prove(name: string, path: string, bankStarterKit: boolean) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture account required');
     assert.equal(basename(path).toLowerCase(), `${name.toLowerCase()}.sav`, 'same-account fixture required');
@@ -79,9 +98,21 @@ async function prove(name: string, path: string) {
     assert.ok(isLocalServer(server), 'practice server required');
     const before = readPracticeSave(path);
     requireFreshWoolEntry(before);
+    if (bankStarterKit) {
+        assert.deepEqual(before.position, { x: 3092, z: 3243, level: 0 }, 'Cook checkpoint at Draynor bank');
+        assert.equal(before.vars[29], 2, 'Cook quest completion');
+    }
     const beforeStamp = statSync(path).mtimeMs;
     const gather = await openBot(name);
-    const production = await runWool(gather, { cap: 2200, questBalls: BALLS }).catch(async (err: unknown) => {
+    const production = await (async () => {
+        if (bankStarterKit) {
+            const bank = await gather.bot.openBank();
+            assert.ok(bank.success, `starter kit bank: ${bank.message}`);
+            await depositPack(gather, item => /^(?:bread|shrimps|shears|bronze axe)$/i.test(item.name));
+            assert.ok((await gather.bot.closeBank()).success, 'starter kit bank close');
+        }
+        return runWool(gather, { cap: 2200, questBalls: BALLS });
+    })().catch(async (err: unknown) => {
         await settle([gather], false, String(err));
         throw err;
     });
@@ -102,15 +133,17 @@ async function prove(name: string, path: string) {
     const after = await newSave(path, spunStamp, state => state.vars[SHEEP] === 22, 'quest');
     const receipt = sheepQuestWitness(before, spun, after, {
         gathered: production.gathered, spun: production.spun, shears: production.shears,
-    });
+    }, bankStarterKit);
     console.log(`RESULT ok ironman-sheep ${JSON.stringify(receipt)}`);
 }
 
 if (import.meta.main) {
-    const [name, path] = process.argv.slice(2);
+    const [name, path, mode, ...extra] = process.argv.slice(2);
     try {
-        if (!name || !path) throw Error('usage: ironman-sheep-proof <bench-account> <save>');
-        await prove(name, path);
+        if (!name || !path || (mode && mode !== '--bank-starter-kit') || extra.length) {
+            throw Error('usage: ironman-sheep-proof <bench-account> <save> [--bank-starter-kit]');
+        }
+        await prove(name, path, mode === '--bank-starter-kit');
     } catch (err) {
         console.error(`RESULT fail ironman-sheep ${String(err)}`);
         process.exitCode = 1;
