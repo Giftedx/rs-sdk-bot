@@ -20,7 +20,7 @@ import {
     type CombatSiteMeta,
 } from './types';
 import { carryableFood, combatAdmission, MIN_HITS_ABOVE_RETREAT, type CombatThreat } from '../../../core/src/combat-admission';
-import { combatLevel } from '../../../core/src/danger/catalog';
+import { combatLevel } from '../../../core/src/danger';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 
