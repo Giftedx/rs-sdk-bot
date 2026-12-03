@@ -3023,5 +3023,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `scripts/pk-champion.json`, `tribrid-dragon-sara-sharks` against the builds, seeds 1 to 5. Evidence:
     `.practice/pk-spar/climb-style-mirror.log`, `.practice/pk-spar/climb-style-builds.log`. Dagger accurate on seeds
     31 to 36 of the mirror reads +3.38 (n 42, t 1.19; `climb-style-acc31.log`), about +3.9 at t 2.0 over both runs,
-    and loses against the builds, so the champion keeps aggressive stab. Gap: the loop does not step out to
-    longrange's extra 2 tiles.
+    and loses against the builds, so the champion keeps aggressive stab. Against the melee ganker
+    (`extra:spar-vs-melee-x8 --against ganker`) longrange loses with its extra reach used or not: alone −10.78 (n 14,
+    t −1.92), 8 tiles from a frozen target (`kiteFrozen` 8) −10.06 (t −2.06), with `standOff` 5 −5.19 (t −1.10);
+    evidence `climb-longrange-melee.log`. Gap: the styles of a thrown weapon or a crossbow kit are not measured.
