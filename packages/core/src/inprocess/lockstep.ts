@@ -62,7 +62,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const routeHoldMs = routeHold(routeMs);
     const ackFile = process.env.SIM_ACK_FILE;
     // pumpMs: the packet reads of the client; stateMs: the state of a tick; scriptMs: the tick listeners (the script).
-    const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0 };
+    const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const sendNow = client.flush?.bind(client);
     let flushHeld = false, ackGeneration = 0, stateWaiters = 0, stateWaitersLow = Infinity, listenersLow = Infinity, scriptTick = false;
     // An executor action whose result is a promise waits for the server (a count dialog: ActionExecutor
@@ -122,7 +122,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             if (busy && performance.now() - since < (routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs)) { if (turns++ < 20) setImmediate(check); else setTimeout(check, 1); return; }
             const held = performance.now() - since;
-            ackStat.ticks++; if (busy) ackStat.capped++; if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
+            ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++; if (busy) ackStat.capped++; if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
             if (ackFile && held > 2) appendFileSync(ackFile, `ACK tick=${state.getTick()} bot=${(client as { loginUser?: string }).loginUser ?? "?"} waits=${tickWaits.active} state=${stateWaiters}/${stateWaitersLow} running=${state.isRunning()} pending=${actionPending} serverWait=${serverWait} routes=${routes} sdk=${[...inFlight].map(([k, n]) => `${k}${n > 1 ? `x${n}` : ''}`).join(',') || '-'} held=${held.toFixed(0)}ms${busy ? ' CAPPED' : ''}\n`);
             client.writeOpcode?.(ClientProt.NO_TIMEOUT);
             sendNow?.();
@@ -218,7 +218,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
         },
         stop() {
             waitingSessions.delete(selfWaiting);
-            if (lockstep && ackFile) appendFileSync(ackFile, `ACK_STAT ${JSON.stringify(ackStat)}\n`);
+            if (lockstep && ackFile) appendFileSync(ackFile, `ACK_STAT ${JSON.stringify({ ...ackStat, listenersLow, bot: (client as { loginUser?: string }).loginUser ?? '?' })}\n`);
             releaseFlush();
         },
         stopEagerRead() {

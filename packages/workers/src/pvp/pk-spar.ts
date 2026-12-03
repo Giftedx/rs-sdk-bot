@@ -307,7 +307,9 @@ export async function runPkSparCli(
     const { tickWaits } = await import('../../../core/src/tick-stream');
     tickWaits.active++;
     const tFirst0 = Date.now();
-    const first = env.SPAR_LOGIN === 'b' ? null as unknown as Session : await openBot(botA, { onStop });
+    // SPAR_FIRST=b: side B of pair 0 logs in first, in place of side A (research/pvp-fight-loop.md finding 87).
+    const firstB = env.SPAR_FIRST === 'b';
+    const first = env.SPAR_LOGIN === 'b' ? null as unknown as Session : await openBot(firstB ? botB : botA, { onStop });
     const firstMs = Date.now() - tFirst0;
     const serial = env.SPAR_SERIAL_LOGIN === '1';
     let loginChain: Promise<unknown> = Promise.resolve();
@@ -315,8 +317,8 @@ export async function runPkSparCli(
     const pairs: [Session, Session][] = await Promise.all(names.map(async ([x, y], i): Promise<[Session, Session]> => inTurn(async () => {
         const order = env.SPAR_LOGIN === 'b';
         const b0 = order ? await openBot(y, { onStop }) : null;
-        const a = i === 0 && first ? first : await openBot(x, { onStop });
-        const b = b0 ?? await openBot(y, { onStop });
+        const a = i === 0 && first && !firstB ? first : await openBot(x, { onStop });
+        const b = b0 ?? (i === 0 && first && firstB ? first : await openBot(y, { onStop }));
         for (const s of [a, b]) (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
         if (env.SPAR_FULL_STATE !== '1') for (const s of [a, b]) {
             const collector = (s.client as { collector?: Record<string, unknown> } | undefined)?.collector;

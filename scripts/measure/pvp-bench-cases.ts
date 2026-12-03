@@ -197,12 +197,14 @@ const atBank = (c: BenchCase, post: { x: number; z: number }): BenchCase => {
 };
 
 export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
-  const sparMatrix = (key: string, matchups: readonly (readonly [string, string])[], args: string[] = [], at: { x: number; z: number } = { x: 3094, z: 3555 }): BenchCase => {
+  // `spread`: each pair stands that many tiles east of the last, out of the others' view; 0 puts every pair on the
+  // same two tiles.
+  const sparMatrix = (key: string, matchups: readonly (readonly [string, string])[], args: string[] = [], at: { x: number; z: number } = { x: 3094, z: 3555 }, spread = 0): BenchCase => {
     const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, matchups.length * 2 - 1).split('');
     return {
       key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(matchups[0]![0], at.x, at.z),
       scriptArgs: ['spar', '{bot:b}', '900', ...letters.slice(1).map(l => `{bot:${l}}`), `SPAR_KITS=${matchups.map(m => m.join(':')).join(',')}`, ...args],
-      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(matchups[(i + 1) >> 1]![(i + 1) % 2]!, (i + 1) % 2 ? at.x + 2 : at.x, at.z) })),
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(matchups[(i + 1) >> 1]![(i + 1) % 2]!, at.x + ((i + 1) >> 1) * spread + ((i + 1) % 2 ? 2 : 0), at.z) })),
     };
   };
 
@@ -504,6 +506,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     sparMatrix('extra:spar-kits-melee-x8', [['melee', 'melee'], ['tribrid', 'melee'], ['tribrid-pots', 'melee'], ['tribrid-food', 'melee'], ['ranger', 'melee'],
       ['mage', 'melee'], ['tribrid-bowbind', 'melee'], ['tribrid-dragon', 'melee']]),
     ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),
+    // The tribrid mirror with each pair 20 tiles from the next: whether the edge of pair 0 needs the 16 accounts in one view.
+    sparMatrix('extra:spar-kit-tribrid-spread-x8', Array.from({ length: 8 }, () => ['tribrid', 'tribrid'] as const), [], { x: 3094, z: 3555 }, 20),
     sparMatrix('extra:spar-league-x8', LEAGUE.map(o => ['tribrid-pots', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
     sparMatrix('extra:spar-duel-hybrid-tank-range-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tank-range', 'hybrid'] : ['hybrid', 'tank-range']) as [string, string]), [], { x: 3125, z: 3790 }),
     sparMatrix('extra:spar-duel-snare-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-snare'] : ['tribrid-snare', 'hybrid']) as [string, string])),

@@ -199,10 +199,29 @@ logins (−2.2, 6 batches, F 1.00):
 | parallel, side B first (`SPAR_LOGIN=b`) | +9.4 | whole batches go to one side (batch means −11.8 to +25.9, F 6.5, intraclass correlation 0.44) | 3 of 5, mean +3.6 |
 
 The climb uses the default logins, so its pairs count as separate samples there. Under `SPAR_LOGIN=b` they do not.
-The pair-0 edge stays with the batch's own account under serial logins, where every account logs in alone in a
-fixed order. Evidence: `.practice/pk-spar/pairbias/` (`serial.log`, `loginb.log`, `icc.py`). Gap: what about the
-batch's own session gives the edge; its fixture and preparation match the companions' (`bench-exec.ts` `prepare`).
-Logging in first gave a pair no edge under serial logins, so this evidence gives no reason to avoid a relog before a fight; the parallel batch effect is not explained.
+The edge follows the batch's login timing, not the fight. Each change below is one batch for each of seeds 1 to 5 of
+the same mirror (pairs 1 to 7 as above):
+
+| Change | Pair 0 | Pairs 1 to 7 |
+|---|---|---|
+| each pair 20 tiles from the next, out of the others' view (`extra:spar-kit-tribrid-spread-x8`) | side A 5 of 5, mean +32.2 | mean -1.7 |
+| each pair in its own process (`SPAR_PROCS=8`) | side A mean -4.7 | mean -8.6 |
+| side B of pair 0 logs in first (`SPAR_FIRST=b`) | side B 5 of 5, side A mean -19.3 | side A 32 of 35, mean +22 |
+
+In the `SPAR_FIRST=b` batch of seed 5 both sides of a pair attacked alike (pair 0 199 and 198 attacks) and the winners
+dealt 2.0 to 2.6 damage for each attack against 1.3 to 1.8, so the edge is in what the attacks hit, not in how often
+they go out. It is not the lockstep acknowledgement: every account acknowledged every tick on its own script's
+wait (`ACK_STAT` `scriptTicks` equal to `ticks`, `listenersLow` 0, for all 16 accounts under both login orders). It
+is not the per-tick reseed: the first 8 draws after `simReseed` average 0.500 for JavaRandom and Math.random over
+200,000 ticks on each of 5 seeds. A batch repeats exactly on one seed (3 runs of seed 1), but any change of wall
+time in the logins gives a different batch: with the engine trace on (`BENCH_TRACE`) the default logins gave the
+`SPAR_FIRST=b` pattern on seed 1 (pair 0 -39.6, side A of pairs 1 to 7 7 of 7), with the login ticks in the engine's
+order (side A of pair 0 at tick 3, side B at 6, the other sides A at 7, the other sides B at 10). So which side of
+a batch is favoured is set when its accounts log in, and a case with a different kit on each side reads the kits
+plus that tilt. The climb is safe from it: each sample is a candidate and the champion on the same pairs and seed,
+and pair 0 fights on its profiles alone. Evidence: `.practice/pk-spar/pairbias/` (`spread.log`, `procs.log`,
+`firstb.log`, `ack/summary.log`, `trace/`), `.practice/pk-spar/rngdraw/draws.ts`. Gap: the step from the login
+ticks to the hit outcomes.
 
 ### What each build is worth
 
@@ -592,6 +611,7 @@ for each 100 ticks.
   `pure-pray` +176.4, `range-tank` +152.8, `rune-pure` +114.9, `dragon` +97.5, `zerker` +86.7. A combat 75 to 80
   pure reaches a combat 126 account only at Wilderness level 46 to 51 or deeper; at the case's first tile (level 5)
   no pair could attack. Evidence: `.practice/pk-spar/vsbuilds/` (`base.log` at level 5, `deep.log`).
+  The kit fights from side A; the largest side tilt a login timing gave (+22, above) is under the smallest row.
   Gap: one fight for each matchup and seed; the Defence 60 builds take the longest to kill.
 - **The two-handed sword loses.** `pure-r2h` won 4 of 21. The loop alternates the bow and the 7-tick weapon; a loop
   that keeps the slow weapon for the kill is not measured. The halberd has the same attack time, and its build
