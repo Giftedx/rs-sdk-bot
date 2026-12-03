@@ -335,7 +335,7 @@ async function runManagedTank(
     localTankState: Map<string, { hp: number; banking: boolean }>,
     bankLocks: Set<string>,
 ): Promise<Session> {
-    const s = await openBot(name, { log: () => {}, onStop: async () => {} });
+    const s = await openBot(name, { onStop: async () => {} });
     await setAutoRetaliate(s, false);
     const postTile = index % 2 === 0
         ? { x: DESERTED_KEEP.x + 1, z: DESERTED_KEEP.z }
