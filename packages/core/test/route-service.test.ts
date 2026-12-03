@@ -869,3 +869,42 @@ test('routeServiceEnv strips FLEET_VAULT_KEY, FLEET_SEED, and token/secret/key v
     expect(out.WORKER_ENTRY).toBe('scripts/foo.ts');
     expect(out.TICKS).toBe('100');
 });
+
+test('sessionWalker planAsync and dangerAsync delegate when plan or danger is overridden, without breaking detached calls', async () => {
+    const { sessionWalker } = await import('../src/walk/session');
+    const state = {
+        tick: 1,
+        player: { worldX: 3222, worldZ: 3218, level: 0, runEnergy: 10000 },
+        skills: [],
+        inventory: [],
+        equipment: [],
+        nearbyLocs: [],
+        nearbyNpcs: [],
+    };
+    const sdk = { getState: () => state, temporaryDoorBlocks: { active: () => [] } };
+    const deps = await sessionWalker({ sdk, onTick: () => () => {}, direct: async () => ({}) }, { noFareFloat: true });
+
+    let customPlanCalls = 0;
+    const customPlan = () => { customPlanCalls++; return [{ x: 3229, z: 3218 }]; };
+    const detachedPlanAsync = deps.planAsync!;
+
+    deps.plan = customPlan;
+    expect(await deps.planAsync!(0, { x: 3222, z: 3218 }, { x: 3225, z: 3218 })).toEqual([{ x: 3229, z: 3218 }]);
+    expect(customPlanCalls).toBe(1);
+
+    const spreadDeps = { ...deps, plan: () => { customPlanCalls++; return [{ x: 3230, z: 3218 }]; } };
+    expect(await spreadDeps.planAsync!(0, { x: 3222, z: 3218 }, { x: 3225, z: 3218 })).toEqual([{ x: 3230, z: 3218 }]);
+    expect(customPlanCalls).toBe(2);
+
+    // Detached reference calls the default local planner even though deps.plan was replaced.
+    const detachedRes = await detachedPlanAsync(0, { x: 3222, z: 3218 }, { x: 3225, z: 3218 });
+    expect(detachedRes.map(t => ({ x: t.x, z: t.z }))).toEqual([{ x: 3225, z: 3218 }]);
+    expect(customPlanCalls).toBe(2);
+
+    const customDangerSummary = { zone: 'custom', damage: 0, need: 0, needHeal: 0 };
+    deps.danger = () => ({ verdict: 'eat', start: true, summary: customDangerSummary });
+    expect(await deps.dangerAsync!(0, [{ x: 3222, z: 3218 }])).toEqual({ verdict: 'eat', start: true, summary: customDangerSummary });
+
+    deps.danger = undefined;
+    expect((await deps.dangerAsync!(0, [{ x: 3222, z: 3218 }])).verdict).toBe('clear');
+});
