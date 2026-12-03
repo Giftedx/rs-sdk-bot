@@ -78,9 +78,10 @@ const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
 
-export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true) {
+// gained: items the job picks for a later quest; each must rise by exactly one.
+export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
-    const changed = new Set([...ingredients, 1925, 1931, 1947]);
+    const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained]);
     const equipment = (s: CookJobSnapshot) => JSON.stringify([...s.equipment].sort((a, b) => a.slot - b.slot));
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
@@ -95,6 +96,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         ].every(([product, container]) => assets(after, container!) === assets(before, container!) - (assets(before, product!) > 0 ? 0 : 1)),
         grain: assets(after, 1947) >= Math.max(0, assets(before, 1947) - 1) && assets(after, 1947) <= Math.max(1, assets(before, 1947)),
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
+        gained: gained.every((id) => assets(after, id) === assets(before, id) + 1),
         equipment: equipment(before) === equipment(after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
@@ -156,7 +158,11 @@ export function observeCookJobSnapshot(s: Session, requireBank = true, key = 'co
     };
 }
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false) {
+// The onion tiles of Fred's farm field (the quest sweep's Lumbridge onion field). routeOnion picks one there on the walk
+// to Draynor for a route whose next quest is Witch's Potion.
+const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
+
+export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -303,13 +309,25 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             },
         });
         guard();
-        const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: () => ended || dead || s.tick() >= deadline });
+        const stop = () => ended || dead || s.tick() >= deadline;
+        const onion = routeCheckpoint && routeOnion;
+        if (onion) {
+            const field = await walkPlanned(s, FRED_ONIONS, { deadline, stop });
+            guard();
+            if (!field.ok) throw Error('Cook onion field: ' + field.detail);
+            const held = sum(s.sdk.getState()?.inventory ?? [], 1957);
+            const loc = s.sdk.findNearbyLoc(/^onion$/i);
+            if (!loc) throw Error('Cook onion missing');
+            await s.bot.interactLoc(loc, 2);
+            if (!(await wait(() => sum(s.sdk.getState()?.inventory ?? [], 1957) === held + 1, 12))) throw Error('Cook onion pick unobserved');
+        }
+        const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop });
         guard();
         if (!retained.ok) throw Error('Cook retained stock: ' + retained.detail);
         if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
-            checks = cookJobChecks(before, after, false);
+            checks = cookJobChecks(before, after, false, onion ? [1957] : []);
         } else {
             const generation = s.bankObservation?.()?.generation ?? 0;
             if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12))) {
