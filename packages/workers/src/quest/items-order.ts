@@ -471,8 +471,7 @@ export async function gatherQuestItems(
                     if (!(await s.bot.closeShop()).success) throw Error('Hetty shop close refused');
                 }
             };
-            await walk(3089, 3266);
-            await walk(3050, 3266);
+            // Each shop walk is one planned HP-safe leg from the bank; fixed waypoints cost more tiles.
             if (eye) await buy(221, /^betty$/i, 3013, 3258, 3);
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
@@ -575,29 +574,11 @@ export async function gatherQuestItems(
             }
         };
         if (fromPack) {
+            // walk() plans each far leg as one HP-safe route; the fixed waypoint chains cost more tiles.
             const at = () => s.sdk.getState()?.player;
-            if ((!cnt(1944) || !cnt(1927)) && (at()?.worldZ ?? 0) < 3264) {
-                await via([
-                    ...((at()?.worldZ ?? 0) < 3240 ? [{ x: 3226, z: 3236, tol: 2 }, { x: 3218, z: 3256, tol: 2 }] : []),
-                    { x: 3228, z: 3262, tol: 2 },
-                    { x: 3240, z: 3266, tol: 2 },
-                ]);
-            }
-            if ((at()?.worldX ?? 0) > 3215) await milk(3255, 3263);
-            if (!cnt(1944)) await via([{ x: 3240, z: 3270, tol: 2 }, { x: 3237, z: 3294, tol: 2 }, { x: 3226, z: 3301, tol: 1 }]);
+            if (!cnt(1927) && ((at()?.worldZ ?? 0) < 3264 || (at()?.worldX ?? 0) > 3215)) await milk(3255, 3263);
+            if (!cnt(1944)) await walk(3226, 3301);
             await egg();
-            if ((!cnt(1933) || !cnt(1927)) && (at()?.worldX ?? 0) > 3200) {
-                await via([
-                    ...((at()?.worldZ ?? 0) > 3275
-                        ? [{ x: 3237, z: 3294, tol: 2 }, { x: 3240, z: 3270, tol: 2 }, { x: 3228, z: 3262, tol: 2 }]
-                        : (at()?.worldZ ?? 0) < 3240
-                          ? [{ x: 3226, z: 3236, tol: 2 }, { x: 3218, z: 3256, tol: 2 }]
-                          : []),
-                    { x: 3208, z: 3281, tol: 2 },
-                    { x: 3194, z: 3281, tol: 2 },
-                    { x: 3189, z: 3295, tol: 2 },
-                ]);
-            }
             await flour();
             await milk();
         } else {
@@ -623,6 +604,7 @@ export async function gatherQuestItems(
             }
             await closeBank();
         } else if ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275)) {
+            // A planned leg from the farm to the castle crosses the stile at 3197,3276, a travel leg that walk() refuses.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
             const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;
             await via(
