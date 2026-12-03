@@ -355,7 +355,7 @@ test('travelGateLeg exits immediately on arrival without sleeping 4 blind ticks'
 
 // ---------------- 3. Instant 1-Tick Combo Eating & Sustain ----------------
 
-test('sustain comboEat dispatches shark + karambwan + attack resend in 1 single tick (+38 HP)', async () => {
+test('sustain comboEat dispatches shark + karambwan on tick T and schedules attack on unlock tick T+4 (p_delay(2))', async () => {
     expect(isComboFood(COOKED_KARAMBWAN_ID)).toBe(true);
     expect(isComboFood(385)).toBe(false);
     const state = {
@@ -372,13 +372,47 @@ test('sustain comboEat dispatches shark + karambwan + attack resend in 1 single 
     expect(picked!.combo.item.id).toBe(COOKED_KARAMBWAN_ID);
     expect(picked!.totalHeal).toBe(38);
 
-    const sent: any[] = [];
+    let tick = 10;
+    const listeners = new Set<() => void>();
+    const sent: { tick: number; action: any }[] = [];
     const attack = { type: 'interactPlayer', playerIndex: 5, optionIndex: 2 };
-    const res = await comboEat({ direct: async a => { sent.push(a); return { success: true }; } }, state, policy, attack);
+    const session = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        direct: async (a: any) => {
+            sent.push({ tick, action: a });
+            return { success: true };
+        },
+    };
+    const res = await comboEat(session, state, policy, attack);
     expect(res).toEqual({ dispatched: true, combo: true, items: [385, COOKED_KARAMBWAN_ID], totalHeal: 38 });
+    // Rev 289 karambwan runs p_delay(2): OpPlayer on tick T is dropped, so attack schedules for unlock tick T+4.
     expect(sent).toEqual([
+        { tick: 10, action: { type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'SDK' } },
+        { tick: 10, action: { type: 'useInventoryItem', slot: 1, optionIndex: 1, reason: 'SDK' } },
+    ]);
+    for (let step = 1; step <= 3; step++) {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }
+    expect(sent.length).toBe(2);
+    tick++; // T + 4 = 14: exact unlock tick after karambwan p_delay(2)
+    for (const cb of [...listeners]) cb();
+    expect(sent[2]).toEqual({ tick: 14, action: attack });
+
+    // Normal fish has 0 p_delay: same-tick attack co-dispatch remains immediate.
+    const normalSent: any[] = [];
+    const sharkOnly = {
+        skills: [{ name: 'Hitpoints', level: 40, baseLevel: 99 }],
+        inventory: [{ id: 385, slot: 0, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+    };
+    const resNormal = await comboEat({ direct: async a => { normalSent.push(a); return { success: true }; } }, sharkOnly, policy, attack);
+    expect(resNormal).toEqual({ dispatched: true, combo: false, items: [385], totalHeal: 20 });
+    expect(normalSent).toEqual([
         { type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'SDK' },
-        { type: 'useInventoryItem', slot: 1, optionIndex: 1, reason: 'SDK' },
         attack,
     ]);
 });

@@ -15,12 +15,106 @@ export type ComboFoodPolicy=FoodPolicy&{comboFood?:readonly number[];comboAt?:nu
 export type SelectedFood={item:FoodItem;opIndex:number;definition:FoodDefinition;hp:number};
 export type SelectedComboFood={primary:SelectedFood;combo:SelectedFood;totalHeal:number;hp:number};
 
-// Server-verified zero-delay combo foods (consume.rs2:38-39 pass null eat_delay and null skill_delay, so they
-// stack with normal food in the same tick and add 0 attack delay). IDs from pack/obj.pack.
+// Server-verified combo foods (consume.rs2:38-39 pass null eat_delay and null skill_delay, so they stack with
+// normal food in the same tick and add 0 attack delay; consume_messages.dbrow:779/785 execute p_delay(2), which
+// blocks subsequent OpHeld/OpNpc/OpLocU/OpObj packets on T..T+3 and unlocks input on tick T+4). IDs from pack/obj.pack.
 export const COOKED_KARAMBWAN_ID=3144;
 export const COOKED_KARAMBWANJI_ID=3151;
 export const COMBO_FOOD_IDS:ReadonlySet<number>=new Set([COOKED_KARAMBWAN_ID,COOKED_KARAMBWANJI_ID]);
 export const isComboFood=(id:number):boolean=>COMBO_FOOD_IDS.has(id);
+
+// Rev 289 OpHeld p_delay unlock offsets (World.ts:502,525,888, PlayerOps.ts:377-379, OpHeldHandler.ts:55,68):
+// p_delay(d) sets delayedUntil = T + 1 + d; processPlayers clears player.delayed on tick T + 1 + d after
+// processClientsIn ran, so the first accepted OpHeld/OpNpc/OpLocU/OpObj tick is T + d + 2.
+export const BONE_BURY_INPUT_DELAY=2; // bury_bone.rs2:10 -> p_delay(0) -> unlock T+2
+export const POTION_INPUT_DELAY=3; // consume_effects.rs2:125 -> p_delay(1) -> unlock T+3
+export const KARAMBWAN_INPUT_DELAY=4; // consume_effects.rs2:167 -> p_delay(2) -> unlock T+4
+
+export function opHeldInputDelayTicks(itemId:number,kind?:'food'|'potion'|'bury'):number{
+ if(kind==='bury')return BONE_BURY_INPUT_DELAY;
+ if(kind==='potion')return POTION_INPUT_DELAY;
+ if(isComboFood(itemId))return KARAMBWAN_INPUT_DELAY;
+ return 0;
+}
+
+type OpHeldDelayState={
+ delayedUntilInputTick:number;
+ pending?:{dueTick:number;action:{type:string;[k:string]:unknown};cancel:()=>void};
+};
+const opHeldDelayStates=new WeakMap<object,OpHeldDelayState>();
+
+function delayStateKey(s:object):object{
+ return unwrapGuarded(s);
+}
+
+function getOrCreateDelayState(s:object):OpHeldDelayState{
+ const key=delayStateKey(s);
+ let st=opHeldDelayStates.get(key);
+ if(!st){
+  st={delayedUntilInputTick:-Infinity};
+  opHeldDelayStates.set(key,st);
+ }
+ return st;
+}
+
+export function getDelayedUntilInputTick(s:object):number{
+ return opHeldDelayStates.get(delayStateKey(s))?.delayedUntilInputTick??-Infinity;
+}
+
+export function isInputDelayed(s:object&{tick?:()=>number},now?:number):boolean{
+ const t=now??(typeof s.tick==='function'?s.tick():undefined);
+ if(t===undefined)return false;
+ return t<getDelayedUntilInputTick(s);
+}
+
+export function recordOpHeldInputDelay(s:object,now:number,delayTicks:number):number{
+ if(!Number.isFinite(delayTicks)||delayTicks<=0)return getDelayedUntilInputTick(s);
+ const st=getOrCreateDelayState(s);
+ const unlock=now+delayTicks;
+ if(unlock>st.delayedUntilInputTick)st.delayedUntilInputTick=unlock;
+ return st.delayedUntilInputTick;
+}
+
+export function clearPendingPostDelayAction(s:object):void{
+ const st=opHeldDelayStates.get(delayStateKey(s));
+ if(st?.pending){
+  const p=st.pending;
+  st.pending=undefined;
+  p.cancel();
+ }
+}
+
+// Schedules a one-shot action (typically OpNpc reAttack) on the exact unlock tick after a p_delay item or
+// target-overwriting OpObj pickup, so it is never silently dropped in the same tick.
+export function schedulePostDelayAction(
+ s:{tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;direct(action:any):Promise<any>;ended?:Promise<any>},
+ unlockTick:number,
+ action:{type:string;[k:string]:unknown},
+):boolean{
+ if(typeof s.tick!=='function'||typeof s.onTick!=='function')return false;
+ const st=getOrCreateDelayState(s);
+ clearPendingPostDelayAction(s);
+ const targetTick=Math.max(unlockTick,st.delayedUntilInputTick);
+ let active=true;
+ const off=s.onTick(()=>{
+  if(!active)return;
+  const now=s.tick!();
+  const effectiveDue=Math.max(targetTick,st.delayedUntilInputTick);
+  if(now<effectiveDue)return;
+  active=false;
+  off();
+  if(st.pending?.cancel===cancel)st.pending=undefined;
+  void s.direct({...action}).catch(()=>undefined);
+ });
+ const cancel=()=>{
+  if(!active)return;
+  active=false;
+  off();
+ };
+ st.pending={dueTick:targetTick,action:{...action},cancel};
+ void s.ended?.then(cancel);
+ return true;
+}
 
 // A quest or worker with no eat level of its own eats at 60% of its maximum, at most 40.
 export const defaultEatAt=(maxHp:number)=>Math.min(40,Math.max(10,Math.floor(maxHp*0.6)));
@@ -161,7 +255,7 @@ export function selectQuestFood(state:any,policy:FoodPolicy):SelectedFood|null{
  return fallback;
 }
 
-// Selects a primary food + zero-delay combo food (e.g. shark 385 + cooked karambwan 3144) for same-tick combo eating.
+// Selects a primary food + combo food (e.g. shark 385 + cooked karambwan 3144) for same-tick combo eating.
 export function selectComboFood(state:any,policy:ComboFoodPolicy):SelectedComboFood|null{
  const vitals=findHitpointsSkill(state);
  if(!vitals)return null;
@@ -204,25 +298,43 @@ export function selectComboFood(state:any,policy:ComboFoodPolicy):SelectedComboF
  return {primary,combo,totalHeal:primary.definition.heal+combo.definition.heal,hp};
 }
 
-// Dispatches primary food + zero-delay combo food (plus optional attack resend) in a single tick with zero sleeps.
+// Dispatches primary food + karambwan in a single tick with zero sleeps. Karambwan executes p_delay(2)
+// (consume_effects.rs2:167), so any trailing OpNpc/OpPlayer attack is never co-dispatched on tick T (it would
+// be silently dropped while player.delayed is true) and is instead scheduled for the exact unlock tick T+4.
+// Normal fish/cakes execute 0 p_delay, so single normal food still co-dispatches attack on tick T.
 export async function comboEat(
- s:{direct(action:any):Promise<{success?:boolean;message?:string}>},
+ s:{direct(action:any):Promise<{success?:boolean;message?:string}>;tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;ended?:Promise<any>},
  state:any,
  policy:ComboFoodPolicy,
  attack?:{type:string;[k:string]:unknown},
 ):Promise<{dispatched:boolean;combo:boolean;items:number[];totalHeal:number}>{
+ const now=typeof s.tick==='function'?s.tick():undefined;
+ if(now!==undefined&&isInputDelayed(s,now))return {dispatched:false,combo:false,items:[],totalHeal:0};
  const pair=selectComboFood(state,policy);
  if(pair){
   const actions:any[]=[
    {type:'useInventoryItem',slot:pair.primary.item.slot,optionIndex:pair.primary.opIndex,reason:'SDK'},
    {type:'useInventoryItem',slot:pair.combo.item.slot,optionIndex:pair.combo.opIndex,reason:'SDK'},
-   ...(attack?[{...attack}]:[]),
   ];
+  const delayTicks=opHeldInputDelayTicks(pair.combo.item.id,'food');
+  if(now!==undefined&&delayTicks>0){
+   const unlockTick=recordOpHeldInputDelay(s,now,delayTicks);
+   if(attack)schedulePostDelayAction(s,unlockTick,attack);
+  }
   await Promise.all(actions.map(a=>s.direct(a)));
   return {dispatched:true,combo:true,items:[pair.primary.item.id,pair.combo.item.id],totalHeal:pair.totalHeal};
  }
  const single=selectQuestFood(state,policy);
  if(!single)return {dispatched:false,combo:false,items:[],totalHeal:0};
+ const delayTicks=opHeldInputDelayTicks(single.item.id,'food');
+ if(delayTicks>0){
+  if(now!==undefined){
+   const unlockTick=recordOpHeldInputDelay(s,now,delayTicks);
+   if(attack)schedulePostDelayAction(s,unlockTick,attack);
+  }
+  await s.direct({type:'useInventoryItem',slot:single.item.slot,optionIndex:single.opIndex,reason:'SDK'});
+  return {dispatched:true,combo:false,items:[single.item.id],totalHeal:single.definition.heal};
+ }
  const actions:any[]=[
   {type:'useInventoryItem',slot:single.item.slot,optionIndex:single.opIndex,reason:'SDK'},
   ...(attack?[{...attack}]:[]),

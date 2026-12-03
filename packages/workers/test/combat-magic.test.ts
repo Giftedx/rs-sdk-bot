@@ -1368,7 +1368,8 @@ test('lost OFF publication permits no repeated prayer or following paid cast', a
         expect(r.ok).toBe(false);
         expect(r.prayerStateUncertain).toBe(true);
         expect(f.toggles()).toBe(2);
-        expect(f.casts()).toBe(1);
+        // 5t/cast fires casts 1 and 2 (ticks 0 and 5) before Farmer's tick-6 attack triggers the lost OFF toggle; cast 3 is blocked.
+        expect(f.casts()).toBe(2);
     } finally {
         clearInterval(timer);
     }

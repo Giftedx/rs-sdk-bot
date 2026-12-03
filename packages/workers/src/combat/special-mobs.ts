@@ -36,11 +36,18 @@ import { withdrawFireOwned } from './trip-kit';
 import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
+    canUseFastBankDirect,
+    canUseFastEquipDirect,
     createCombatSwingTracker,
+    depositFastOrBot,
+    equipBatchFastOrBot,
     findAttackOp,
     hasComboKarambwan,
+    pickupFastOrBot,
     sustainCombatTick,
+    unequipBatchFastOrBot,
     weaveCooldownTick,
+    withdrawFastOrBot,
 } from './tick-combat';
 import type { CombatSession } from './types';
 
@@ -403,7 +410,18 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
         uncertain = false;
     };
     const deposit = async (cleanup = false) => {
-        for (const id of new Set(inv().map(i => i.id))) {
+        const ids = [...new Set(inv().map(i => i.id))];
+        if (!ids.length) return;
+        if (canUseFastBankDirect(s)) {
+            guard(cleanup);
+            await move(
+                () => depositFastOrBot(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 }),
+                () => ids.every(id => held(id) === 0) && conserved(),
+                cleanup,
+            );
+            return;
+        }
+        for (const id of ids) {
             guard(cleanup);
             const row = inv().find(i => i.id === id)!;
             await move(() => depositObserved(sess, row), () => held(id) === 0 && conserved(), cleanup);
@@ -427,38 +445,102 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
             cleanup,
         );
     };
-    const removeAll = async (cleanup = false) => {
+    const withdrawUnnotedBatch = async (reqs: readonly { id: number; count: number }[], cleanup = false) => {
+        if (!reqs.length) return;
+        if (!canUseFastBankDirect(s)) {
+            for (const req of reqs) await withdraw(req.id, req.count, cleanup);
+            return;
+        }
+        guard(cleanup);
+        const beforeHeld = new Map<number, number>();
+        const beforeStored = new Map<number, number>();
+        for (const req of reqs) {
+            beforeHeld.set(req.id, (beforeHeld.get(req.id) ?? held(req.id)));
+            beforeStored.set(req.id, (beforeStored.get(req.id) ?? stored(req.id)));
+        }
+        const expectedDelta = new Map<number, number>();
+        for (const req of reqs) expectedDelta.set(req.id, (expectedDelta.get(req.id) ?? 0) + req.count);
+        await move(
+            () => withdrawFastOrBot(s, reqs.map(r => ({ id: r.id, amount: r.count })), { timeoutTicks: 8 }),
+            () =>
+                [...expectedDelta.entries()].every(
+                    ([id, n]) => held(id) === (beforeHeld.get(id) ?? 0) + n && stored(id) === (beforeStored.get(id) ?? 0) - n,
+                )
+                && conserved(),
+            cleanup,
+        );
+    };
+    const removeRows = async (rows: readonly { slot: number; id: number; count: number; name?: string }[], cleanup = false) => {
+        if (!rows.length) return;
         if (state()?.bank.isOpen) await close(cleanup);
-        for (const row of [...gear()]) {
-            const before = held(row.id);
+        if (canUseFastEquipDirect(s)) {
             const old = canonicalKit([...inv(), ...gear()]);
             await move(
-                () => s.bot.unequipItem(row),
-                () => !gear().some(i => i.slot === row.slot) && held(row.id) === before + row.count && sameJson(canonicalKit([...inv(), ...gear()]), old),
+                () => unequipBatchFastOrBot(s, rows, { timeoutTicks: 8, stop: () => fatal() }),
+                () => rows.every(r => !gear().some(i => i.slot === r.slot)) && sameJson(canonicalKit([...inv(), ...gear()]), old),
                 cleanup,
             );
+        } else {
+            for (const row of rows) {
+                const before = held(row.id);
+                const old = canonicalKit([...inv(), ...gear()]);
+                await move(
+                    () => s.bot.unequipItem(row as any),
+                    () => !gear().some(i => i.slot === row.slot) && held(row.id) === before + row.count && sameJson(canonicalKit([...inv(), ...gear()]), old),
+                    cleanup,
+                );
+            }
         }
         await open(cleanup);
         await deposit(cleanup);
     };
+    const removeAll = async (cleanup = false) => removeRows([...gear()], cleanup);
+    const equipRowsClosed = async (rows: readonly KitWorn[], cleanup = false) => {
+        if (!rows.length) return;
+        if (state()?.bank.isOpen) await close(cleanup);
+        const old = canonicalKit([...inv(), ...gear()]);
+        const stackIds = new Set(rows.filter(r => r.slot === 13 || r.count > 1).map(r => r.id));
+        if (canUseFastEquipDirect(s)) {
+            await move(
+                () => equipBatchFastOrBot(s, rows.map(r => r.id), { timeoutTicks: 8, stop: () => fatal(), stackIds }),
+                () =>
+                    rows.every(r => gear().some(i => i.slot === r.slot && i.id === r.id && i.count === r.count))
+                    && sameJson(canonicalKit([...inv(), ...gear()]), old),
+                cleanup,
+            );
+            return;
+        }
+        for (const row of rows) {
+            const item = inv().find(i => i.id === row.id)!;
+            const before = held(row.id);
+            await move(
+                () => s.bot.equipItem(item),
+                () =>
+                    gear().some(i => i.slot === row.slot && i.id === row.id && i.count === row.count)
+                    && held(row.id) === before - row.count
+                    && sameJson(canonicalKit([...inv(), ...gear()]), old),
+                cleanup,
+            );
+        }
+    };
     const equip = async (row: KitWorn, cleanup = false) => {
         await withdraw(row.id, row.count, cleanup);
-        await close(cleanup);
-        const item = inv().find(i => i.id === row.id)!;
-        const before = held(row.id);
-        const old = canonicalKit([...inv(), ...gear()]);
-        await move(
-            () => s.bot.equipItem(item),
-            () =>
-                gear().some(i => i.slot === row.slot && i.id === row.id && i.count === row.count)
-                && held(row.id) === before - row.count
-                && sameJson(canonicalKit([...inv(), ...gear()]), old),
-            cleanup,
-        );
+        await equipRowsClosed([row], cleanup);
         await open(cleanup);
         if (!conserved()) throw Error('owned loadout equip bank conservation failed');
     };
-    const restoreStyle = async (cleanup = false) => {
+    const restoreBankNoteMode = async () => {
+        if (initialNote === undefined || fatal() || !state()?.bank.isOpen) return;
+        if (state()!.bank.noteMode !== initialNote) {
+            guard(true);
+            await s.sdk.sendClickComponent(initialNote ? 5386 : 5387);
+            if (!(await waitUntil(s, () => fatal() || state()?.bank.noteMode === initialNote, { timeoutTicks: 8 })) || fatal()) {
+                throw Error('owned loadout original bank note mode unconfirmed');
+            }
+        }
+        bankModeRestored = state()!.bank.noteMode === initialNote;
+    };
+    const restoreStyle = async (cleanup = false, reopenAfter = true) => {
         guard(cleanup);
         const expected = initialControls.style;
         const style = () => state()?.combatStyle;
@@ -472,13 +554,16 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
             throw Error('owned loadout target native combat style unavailable');
         }
         if (style()?.currentStyle === expected) return;
-        await close(cleanup);
+        const wasOpen = !!state()?.bank.isOpen;
+        if (wasOpen) await close(cleanup);
         await s.sdk.sendSetCombatStyle(expected);
         if (!(await waitUntil(s, () => fatal() || (ready() && style()?.currentStyle === expected), { timeoutTicks: 8 })) || fatal() || !ready() || style()?.currentStyle !== expected) {
             throw Error('owned loadout original combat style restore unconfirmed');
         }
-        await open(cleanup);
+        if (wasOpen && reopenAfter) await open(cleanup);
     };
+    let balancedAtBank = false;
+    let expectedHandKit: ReturnType<typeof canonicalKit> | undefined;
     try {
         guard();
         if (!first || !Number.isSafeInteger(life) || !equipmentObserved(client) || state()?.combatStyle?.known !== true || initialControls.retaliate === undefined) {
@@ -516,13 +601,45 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
         noOp = sameJson(canonicalKit(inv()), canonicalKit(j.pack)) && sameJson(wornView(gear()), wornView(j.wear));
         if (!noOp) {
             await deposit();
-            await removeAll();
-            for (const row of j.wear) await equip(row);
-            await restoreStyle();
-            for (const row of j.pack) await withdraw(row.id, row.count);
+            const unwantedWear = gear().filter(
+                g => !j.wear.some(w => w.slot === g.slot && w.id === g.id && w.count === g.count),
+            );
+            if (unwantedWear.length > 0) await removeRows(unwantedWear);
+            const missingWear = j.wear.filter(
+                w => !gear().some(g => g.slot === w.slot && g.id === w.id && g.count === w.count),
+            );
+            const wearSlots = missingWear.reduce((n, i) => {
+                const t = client.objType(i.id);
+                return n + (t?.stackable ? 1 : i.count);
+            }, 0);
+            const unnotedPack = j.pack.filter(r => !nativeCombatKitItem(r.id).noted);
+            const notedPack = j.pack.filter(r => nativeCombatKitItem(r.id).noted);
+            if (wearSlots + slots <= 28) {
+                // Single-trip batch: withdraw all worn+pack items, verify conservation & note mode, close ONCE, batch-equip 5/t.
+                await withdrawUnnotedBatch([...missingWear.map(r => ({ id: r.id, count: r.count })), ...unnotedPack]);
+                for (const row of notedPack) await withdraw(row.id, row.count);
+                await restoreBankNoteMode();
+                balancedAtBank = conserved();
+                expectedHandKit = canonicalKit([...inv(), ...gear()]);
+                if (missingWear.length > 0) await equipRowsClosed(missingWear);
+                await restoreStyle(false, false);
+            } else {
+                // Overflow pack (wear + pack > 28): 1 batch for wear, close+equip, 1 reopen for pack.
+                await withdrawUnnotedBatch(missingWear.map(r => ({ id: r.id, count: r.count })));
+                await equipRowsClosed(missingWear);
+                await restoreStyle(false, false);
+                await open();
+                if (!conserved()) throw Error('owned loadout equip bank conservation failed');
+                await withdrawUnnotedBatch(unnotedPack);
+                for (const row of notedPack) await withdraw(row.id, row.count);
+                await restoreBankNoteMode();
+                balancedAtBank = conserved();
+                expectedHandKit = canonicalKit([...inv(), ...gear()]);
+            }
         }
         guard();
-        if (!sameJson(canonicalKit(inv()), canonicalKit(j.pack)) || !sameJson(wornView(gear()), wornView(j.wear)) || !conserved() || !sameJson(controls(), initialControls)) {
+        const conservedNow = state()?.bank.isOpen ? conserved() : balancedAtBank && !!expectedHandKit && sameJson(canonicalKit([...inv(), ...gear()]), expectedHandKit);
+        if (!sameJson(canonicalKit(inv()), canonicalKit(j.pack)) || !sameJson(wornView(gear()), wornView(j.wear)) || !conservedNow || !sameJson(controls(), initialControls)) {
             throw Error('owned loadout exact final kit/assets/controls unconfirmed');
         }
     } catch (error) {
@@ -545,22 +662,14 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
         }
     }
     try {
-        if (initialNote !== undefined && !fatal() && state()?.bank.isOpen) {
-            if (state()!.bank.noteMode !== initialNote) {
-                guard(true);
-                await s.sdk.sendClickComponent(initialNote ? 5386 : 5387);
-                if (!(await waitUntil(s, () => fatal() || state()?.bank.noteMode === initialNote, { timeoutTicks: 8 })) || fatal()) {
-                    throw Error('owned loadout original bank note mode unconfirmed');
-                }
-            }
-            bankModeRestored = state()!.bank.noteMode === initialNote;
-        }
+        await restoreBankNoteMode();
     } catch (e) {
         failure ||= String(e);
     }
     let balanced = false;
     try {
         if (state()?.bank.isOpen && s.bankObservation?.() && baseline) balanced = conserved();
+        else if (balancedAtBank && expectedHandKit) balanced = sameJson(canonicalKit([...inv(), ...gear()]), expectedHandKit);
     } catch {}
     const exactPack = sameJson(canonicalKit(inv()), canonicalKit(j.pack));
     const exactWear = sameJson(wornView(gear()), wornView(j.wear));
@@ -1164,7 +1273,25 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
     };
     const deposit = async () => {
         await open();
-        for (const id of new Set(inv().map(i => i.id))) {
+        const ids = [...new Set(inv().map(i => i.id))];
+        if (!ids.length) return;
+        if (canUseFastBankDirect(s)) {
+            const beforeBank = new Map(ids.map(id => [id, n(s.bankObservation!()!.items, id)]));
+            const amounts = new Map(ids.map(id => [id, held(id)]));
+            const res = await depositFastOrBot(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 10 });
+            if (
+                !res.ok
+                || !(await waitUntil(
+                    s,
+                    () => ids.every(id => held(id) === 0 && n(s.bankObservation!()!.items, id) === (beforeBank.get(id) ?? 0) + (amounts.get(id) ?? 0)),
+                    { timeoutTicks: 10 },
+                ))
+            ) {
+                throw new Error(`deposit mismatch ${ids.join(',')}`);
+            }
+            return;
+        }
+        for (const id of ids) {
             const item = inv().find(i => i.id === id);
             if (!item) continue;
             const before = n(s.bankObservation!()!.items, id);
@@ -1280,16 +1407,51 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
         weapon = selectFireWeapon(baseline, s.sdk.getSkill('Attack')?.baseLevel ?? null);
         if (!weapon || (baseline.get(1171) ?? 0) < 1) throw new Error('owned equippable sword/shield absent or Attack unknown');
         await deposit();
+        const unwantedGear = eq().filter(i => i.id !== weapon && i.id !== 1171);
+        if (unwantedGear.length > 0) {
+            await close();
+            if (!(await unequipBatchFastOrBot(s, unwantedGear, { timeoutTicks: 8, stop: over }))) {
+                throw new Error('unequip displaced gear failed');
+            }
+            await deposit();
+        }
+        const needWeapon = !eq().some(i => i.id === weapon);
+        const needShield = !eq().some(i => i.id === 1171);
+        const withdrawReqs: { id: number; amount: number }[] = [
+            { id: FIRE_AMULET, amount: 1 },
+            { id: 954, amount: 1 },
+            { id: FIRE_FOOD, amount: 16 },
+            ...(needWeapon ? [{ id: weapon, amount: 1 }] : []),
+            ...(needShield ? [{ id: 1171, amount: 1 }] : []),
+        ];
+        if (canUseFastBankDirect(s)) {
+            await open();
+            const beforeBank = new Map(withdrawReqs.map(r => [r.id, n(s.bankObservation!()!.items, r.id)]));
+            const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 10 });
+            if (
+                !wRes.ok
+                || !(await waitUntil(
+                    s,
+                    () =>
+                        withdrawReqs.every(
+                            r => held(r.id) >= r.amount && n(s.bankObservation!()!.items, r.id) === (beforeBank.get(r.id) ?? 0) - r.amount,
+                        ),
+                    { timeoutTicks: 10 },
+                ))
+            ) {
+                throw new Error(`withdraw mismatch ${wRes.missing ?? 'batch'}`);
+            }
+        } else {
+            for (const req of withdrawReqs) await withdraw(req.id, req.amount);
+        }
         await close();
-        for (const item of [...eq()]) await s.bot.unequipItem(item);
-        await deposit();
-        for (const [id, amount] of [[FIRE_AMULET, 1], [954, 1], [FIRE_FOOD, 16], [weapon, 1], [1171, 1]] as const) await withdraw(id, amount);
-        await close();
-        for (const id of [weapon, 1171]) {
-            const item = inv().find(i => i.id === id);
-            if (!item) throw new Error('equip item absent');
-            await s.bot.equipItem(item);
-            if (!(await waitUntil(s, () => eq().some(i => i.id === id), { timeoutTicks: 8 }))) throw new Error('equipment effect absent');
+        const toEquip = [weapon, 1171].filter(id => !eq().some(i => i.id === id));
+        if (toEquip.length > 0) {
+            for (const id of toEquip) {
+                if (!inv().some(i => i.id === id)) throw new Error('equip item absent');
+            }
+            const eRes = await equipBatchFastOrBot(s, toEquip, { timeoutTicks: 8, stop: over });
+            if (!eRes.ok || toEquip.some(id => !eq().some(i => i.id === id))) throw new Error('equipment effect absent');
         }
         const fullHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0;
         if (fullHp < 60) throw new Error('no Fire progress: mature Hitpoints required');
@@ -1324,20 +1486,21 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
         if (!dialogue.ok) throw new Error('Almera legitimate entry dialogue unproved');
         await walk(2511, 3494, 1);
         await step('raft', () => op(1987, 2509, 3493), () => near(2512, 3481, 4), 25);
-        await waitTicks(s, 5);
+        // quest_waterfall.rs2 opens Hudon dialog after raft only when %waterfall_quest === 1 (var[65] === 1).
+        if (((s.client as { var?: Record<number, number> } | undefined)?.var?.[65] ?? 1) === 1) {
+            await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || over(), { timeoutTicks: 6 });
+        }
         if (s.sdk.getDialog()?.isOpen) {
             const hudon = await waterfallDialogue(sess, { proof: /fine alone|leave me alone|do I know you/i, maxTicks: 60, stop: over });
             if (!hudon.ok) throw new Error('forced Hudon page not settled');
         }
         await walk(2512, 3477, 0);
         await step('rope rock', () => useRope(1996, 2512, 3468), () => near(2513, 3468, 0), 25);
-        await waitTicks(s, 1);
         await step('rope tree', () => useRope(2020, 2512, 3465), () => near(2511, 3463, 2), 20);
         await step('ledge door', () => op(2010, 2511, 3464), () => near(2575, 9861, 2), 20);
         phase = 'dungeon';
         capture('dungeon-entry');
         await walk(2584, 9876, 1);
-        await waitTicks(s, 2);
         await walk(2564, 9880, 0);
         const shut = st()?.nearbyLocs.find(l => [1516, 1519].includes(l.id) && l.z === 9881);
         if (shut) {
@@ -1346,7 +1509,8 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
         await walk(FIRE_ROOM_ENTRY.x, FIRE_ROOM_ENTRY.z, FIRE_ROOM_ENTRY.tol);
         await sealFireRoom(s, over);
         capture('door-sealed');
-        await waitTicks(s, 9);
+        const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? -1;
+        await waitUntil(s, () => over() || !!selectFireTarget(st()?.nearbyNpcs ?? [], selfSlot), { timeoutTicks: 9 });
         await guard();
         for (let i = 0; i < 20 && hp() < 60 && held(FIRE_FOOD) > 8 && !over(); i++) {
             await eat();
@@ -1356,7 +1520,6 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
         entryPrayer = points();
         if (points() > 0) await prayer(true);
         capture('fight-ready');
-        const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? -1;
         const target = selectFireTarget(st()?.nearbyNpcs ?? [], selfSlot);
         if (!target) throw new Error('no fresh owned/idle Fire giant in room');
         targetIndex = target.index;
@@ -1419,8 +1582,8 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
                         let got = 0;
                         while (got < amount) {
                             const before = held(item.id);
-                            await s.sdk.sendPickup(d.x, d.z, item.id);
-                            if (!(await waitUntil(s, () => held(item.id) > before, { timeoutTicks: 6 }))) {
+                            await pickupFastOrBot(s, { id: item.id, x: d.x, z: d.z }, { timeoutTicks: 6, stop: over });
+                            if (held(item.id) <= before) {
                                 throw new Error('actual corpse pickup not observed');
                             }
                             const delta = held(item.id) - before;
@@ -1477,7 +1640,7 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
                     cooldownState: fireCooldown,
                 });
             }
-            await s.bot.dismissBlockingUI();
+            if (st()?.dialog?.isOpen || st()?.modalOpen) await s.bot.dismissBlockingUI();
             await waitTicks(s, 1);
         }
         } finally {
