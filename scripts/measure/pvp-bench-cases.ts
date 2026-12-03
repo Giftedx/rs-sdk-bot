@@ -548,11 +548,15 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // The wins land near 1050 ticks; the cap keeps a stalemate under 10 minutes, and the rungs under 20 never win, so 900 ticks.
     ...([6, 10, 15, 20, 22, 24, 25] as const).map(n => teamCase(`extra:team-${n}v49-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', `SPAR_CAP=${n < 20 ? 900 : 1200}`, 'STALL_TICKS=0'], 49)),
     // The 20 rung with focus fire on the lowest health bar in place of pairs (SPAR_A_PICK=low, team focus coordination).
+    // The 20 rung on the stack-hunter profile (the gang-hunter with no freeze).
+    teamCase('extra:team-20v49-gang-stack-nofreeze-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=stack-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     teamCase('extra:team-20v49-gang-stack-rune-low-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=low', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     // The 20 rung against a gang that piles on our lowest health bar (SPAR_B_PICK=low): the gang's rule for one of several players is not known.
     teamCase('extra:team-20v49-gang-stack-rune-pile-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=low', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     // The 20 rung on 22 sharks with no bow and no antipoison (the meetings that are not wins end on food).
     teamCase('extra:team-20v49-gang-stack-food22-x1', 'live-walker-iron-snare-rune-nopot-food22', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung with 24 sharks and the bow (no Snare, no antipoison).
+    teamCase('extra:team-20v49-gang-stack-food24-x1', 'live-walker-iron-rune-nopot-bow-food24', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     // The 20 rung on a multi-way tile south-east of the post (the post at GANG_STACK is single-way).
     teamCase('extra:team-20v49-gang-stack-multi-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3150, z: 3570 }, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     ...([24, 25] as const).map(n => teamBait3Plus1Case(`extra:team-${n}v49-gang-bait-3plus1-x1`, n, 49, GANG_STACK)),

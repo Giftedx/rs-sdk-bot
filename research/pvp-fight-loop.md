@@ -389,7 +389,28 @@ any other case.
   all 20 of ours die in 177 to 233 ticks for 0 to 3 gang deaths a run. The rule saves the kits; the live hunt and roam
   set it to 2 (`hunt.ts`, `roam.ts`). Evidence: `.practice/pk-spar/stack20-multi.log` and
   `stack20-multi-stay.log` (20 to 84 s a run). Gap: a multi-way tile with a choke that limits how many of the 49 reach
-  ours is not measured.
+  ours is not measured. The freeze trades our safety for gang kills at the stack. The champion's freeze on a low
+  health bar (`freeze: "low"`, `scripts/pk-champion.json`) casts Snare 232 to 362 times a run at the 20 rung, 27 to
+  41% of them at distance 1 (eat-30 runs, `.practice/sim/aio-bench/output-seed-{1..4}/`). Seeds 1 to 4, 20-shark kit:
+
+  | Rung | Freeze | Result | Ours dead (4 runs) | Gang deaths a run | Damage taken a run | Ticks |
+  |---|---|---|---|---|---|---|
+  | 20 | low (profile) | 3 wins, 1 draw | 2 | 29 to 38 | 4250 to 6940 | 864 to 1200 |
+  | 20 | flee (live squad, `squad.ts` `SQUAD_OPTS`; 54 to 71 casts) | 4 wins | 1 | 25 to 32 | 4162 to 5501 | 746 to 899 |
+  | 20 | off (`stack-hunter`) | 4 wins | 0 | 24 to 31 | 2595 to 3371 | 560 to 814 |
+  | 15 | low | 4 draws | 5 | 14 to 25 | 4311 to 6065 | 900 |
+  | 15 | off | 4 draws | 3 | 2 to 9 | 2076 to 4080 | 900 |
+  | 10 | low | 3 draws, 1 loss | 2 | 3 to 8 | 2593 to 4644 | 849 to 901 |
+  | 10 | off | 4 draws | 5 | 1 to 5 | 1844 to 3182 | 900 |
+
+  At 20 the freeze off wins every seed with none of ours dead and about a fifth fewer gang kills; under 20 it kills
+  fewer and wins no more. A kit of 24 sharks with the bow and no Snare runes or antipoison
+  (`live-walker-iron-rune-nopot-bow-food24`, `extra:team-20v49-gang-stack-food24-x1`) matches the freeze off: 4 wins,
+  none dead, 24 to 31 gang deaths, 3948 to 4417 taken. Evidence: `.practice/pk-spar/stack20-nofreeze.log`,
+  `stack20-flee.log`, `stack20-food24.log`, `nofreeze-rungs.log`, `rungs.log`, `rungs-6-10.log` (131 to 213 s a
+  run). Gap: why the freeze kills more is not traced (a frozen gang account cannot walk off, an unchecked mechanism);
+  every enemy of the 49 is in view at every rung, so a freeze rule by the count of enemies in view cannot tell 15
+  from 20.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the

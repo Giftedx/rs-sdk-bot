@@ -78,6 +78,10 @@ export const PROFILES: Readonly<Record<string, Profile>> = {
     // The gang prays against the weapon it sees, so bow and dagger in strict turns land each hit off its prayer; the
     // special goes out from the first health bar, and a shark at 40 HP: 807 ticks a clear against 883, 6 meetings each.
     'gang-hunter': { ...CHAMPION, adaptStyles: false, mixStyles: false, specBelow: 1, eatAt: 40, castArmour: 'keep', escapeAt: 60, escapeSpell: 1174, protectItem: false, flickEvery: 2, chase: false },
+    // The gang-hunter with no freeze, for a stack of gang accounts in single-way. With it 20 of ours win 4 seeds of 4
+    // against 49 with none dead but kill fewer of them; under 20 it kills fewer and wins no more (research/pvp-fight-loop.md,
+    // "The 49-account stack ladder").
+    'stack-hunter': { ...CHAMPION, adaptStyles: false, mixStyles: false, specBelow: 1, eatAt: 40, castArmour: 'keep', escapeAt: 60, escapeSpell: 1174, protectItem: false, flickEvery: 2, chase: false, freeze: false },
     // An attacker of the bench threats (research/gang-clones.md, "The attackers"): the champion that fights on when it is outnumbered.
     'attacker-fight': { ...CHAMPION, escapeOutnumbered: null },
     ganker: { rotation: ['melee'], specBelow: 1, eatAt: 79, prayerFlick: false, readOverheads: false },
