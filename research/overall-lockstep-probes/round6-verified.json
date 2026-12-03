@@ -1,0 +1,234 @@
+{
+  "mine_2t_wildy_8iron_49": {
+    "id": "mine_2t_wildy_8iron_49",
+    "levelStart": 49,
+    "levelEnd": 54,
+    "elapsedTicks": 81,
+    "oresMined": 16,
+    "ticksPerOre": 5.06,
+    "xpGained": 14000,
+    "xpPerTick": 172.84,
+    "dropped": 16,
+    "rollsAttempted": 40,
+    "rollTicks": [
+      5,
+      7,
+      14,
+      18,
+      24,
+      26,
+      32,
+      36,
+      42,
+      46,
+      50,
+      56,
+      62,
+      68,
+      72,
+      78
+    ],
+    "dmgTaken": 0,
+    "npcHits": 8,
+    "pvpHits": 34
+  },
+  "thieve_stall_2t_boxed_initial": {
+    "id": "thieve_stall_2t_boxed_initial",
+    "spice_north": {
+      "playtimeDelta": 2,
+      "xpGained": 2025,
+      "xpPerPlaytimeTick": 1012.5
+    },
+    "bakers_east": {
+      "playtimeDelta": 2,
+      "xpGained": 400,
+      "xpPerPlaytimeTick": 200
+    },
+    "silver_south": {
+      "playtimeDelta": 1,
+      "xpGained": 0,
+      "xpPerPlaytimeTick": 0
+    }
+  },
+  "smith_anvil_ticktransfer": {
+    "id": "smith_anvil_ticktransfer",
+    "packs": 4,
+    "packTicks": [
+      33,
+      32,
+      33,
+      34
+    ],
+    "ticksMeasured": 132,
+    "ticksPerPack": 33,
+    "xpGained": 156250,
+    "xpPerTick": 1183.71
+  },
+  "rc_nature_7t_ticktransfer": {
+    "id": "rc_nature_7t_ticktransfer",
+    "packs": 4,
+    "packDurations": [
+      3,
+      7,
+      7,
+      7
+    ],
+    "craftToCraftTicks": [
+      8,
+      8,
+      8
+    ],
+    "note": "craftAt tick=5 -> 13 -> 21 -> 29 => exact 8.00 t/pack engine floor (4t p_delay(3) + 4t trade+craft)",
+    "xpGained": 24300,
+    "xpPerTickSteady": 759.38
+  },
+  "combat_cb100_r2h_str99": {
+    "id": "combat_cb100_r2h_str99",
+    "equippedBoots": true,
+    "tankCombatLevel": 101,
+    "cycles": 25,
+    "playtimeTicks": 25,
+    "sameTickWorked": 25,
+    "hits": 0,
+    "xpGained": 36000,
+    "hpXpGained": 11902,
+    "xpPerTick": 1440,
+    "hpXpPerTick": 476.08
+  },
+  "brimhaven_2t_abort": {
+    "id": "brimhaven_2t_abort",
+    "hintsCaptured": 2,
+    "abortPlaytimeDeltas": [
+      2,
+      2,
+      2
+    ],
+    "avgAbortPlaytime": 2,
+    "blockedMsgs": [
+      [],
+      [],
+      []
+    ]
+  },
+  "mine_2t_wildy_8iron_85": {
+    "id": "mine_2t_wildy_8iron_85",
+    "levelStart": 85,
+    "levelEnd": 85,
+    "elapsedTicks": 81,
+    "oresMined": 13,
+    "ticksPerOre": 6.23,
+    "xpGained": 11375,
+    "xpPerTick": 140.43,
+    "dropped": 13,
+    "rollsAttempted": 24,
+    "rollTicks": [
+      5,
+      7,
+      11,
+      15,
+      19,
+      25,
+      29,
+      34,
+      38,
+      63,
+      67,
+      71,
+      75
+    ],
+    "dmgTaken": 31,
+    "npcHits": 13,
+    "pvpHits": 19,
+    "sampleEvents": [
+      "t=5 dmg=0 src=other_player#2",
+      "t=7 dmg=0 src=other_player#2",
+      "t=7 dmg=3 src=other_player#-1",
+      "t=9 dmg=0 src=other_player#2",
+      "t=11 dmg=0 src=other_player#2",
+      "t=11 dmg=2 src=other_player#-1",
+      "t=13 dmg=0 src=other_player#2",
+      "t=15 dmg=0 src=npc#-1",
+      "t=15 dmg=5 src=other_player#-1",
+      "t=17 dmg=0 src=other_player#2",
+      "t=19 dmg=0 src=npc#-1",
+      "t=19 dmg=7 src=other_player#-1",
+      "t=21 dmg=0 src=other_player#2",
+      "t=23 dmg=0 src=npc#-1",
+      "t=23 dmg=7 src=other_player#-1"
+    ]
+  },
+  "wc_2t_multi_willow_65": {
+    "id": "wc_2t_multi_willow_65",
+    "feasible": false,
+    "hitsObserved": 0,
+    "elapsedTicks": 81,
+    "logsCut": 0,
+    "xpGained": 0,
+    "xpPerTick": 0,
+    "rollsAttempted": 0,
+    "rollTicks": [],
+    "dmgTaken": 0,
+    "npcDiag": [
+      "t+9: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2668,3240",
+      "t+19: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2668,3240",
+      "t+29: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2668,3240",
+      "t+39: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2668,3241"
+    ],
+    "sampleEvents": []
+  },
+  "wc_2t_multi_willow_90": {
+    "id": "wc_2t_multi_willow_90",
+    "feasible": false,
+    "hitsObserved": 0,
+    "elapsedTicks": 81,
+    "logsCut": 0,
+    "xpGained": 0,
+    "xpPerTick": 0,
+    "rollsAttempted": 0,
+    "rollTicks": [],
+    "dmgTaken": 0,
+    "npcDiag": [
+      "t+9: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2670,3241",
+      "t+19: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2670,3241",
+      "t+29: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2672,3241",
+      "t+39: mg1=2691,3215 mg2=2696,3217 mainSees=Necromancer@2671,3240"
+    ],
+    "sampleEvents": []
+  },
+  "thieve_spice_3x_repeat": {
+    "id": "thieve_spice_3x_repeat",
+    "trials": [
+      {
+        "cycle": 1,
+        "foundStall": true,
+        "playtimeDelta": 2,
+        "xpGained": 2025,
+        "msgs": [
+          "Welcome to RuneScape."
+        ]
+      },
+      {
+        "cycle": 2,
+        "foundStall": true,
+        "playtimeDelta": 2,
+        "xpGained": 2025,
+        "msgs": [
+          "Welcome to RuneScape."
+        ]
+      },
+      {
+        "cycle": 3,
+        "foundStall": true,
+        "playtimeDelta": 1,
+        "xpGained": 0,
+        "msgs": [
+          "Welcome to RuneScape."
+        ]
+      }
+    ],
+    "successCount": 2,
+    "totalPlaytime": 5,
+    "totalXp": 4050,
+    "xpPerTickOverall": 810
+  }
+}

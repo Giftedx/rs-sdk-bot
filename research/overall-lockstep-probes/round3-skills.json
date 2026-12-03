@@ -1,0 +1,172 @@
+[
+  {
+    "id": "agil_brimhaven_login_test_a",
+    "scoutCapturedHints": 11,
+    "observedSwitchPeriod": 98,
+    "taggedFirstPillar": true,
+    "loginPreservesEligible": false,
+    "ticketsBefore": 0,
+    "ticketsAfter": 0,
+    "sampleMsgs": [
+      "Welcome to RuneScape."
+    ]
+  },
+  {
+    "id": "agil_brimhaven_relog_scout_test_b",
+    "abortAtMinus2Ticks": [
+      4,
+      4,
+      4
+    ],
+    "abortAtMinus1Ticks": [
+      3,
+      3,
+      3
+    ],
+    "hitDist1PlaytimeDeltas": [
+      13,
+      13,
+      15,
+      15
+    ],
+    "liveScoutTrials": 16,
+    "liveScoutTickets": 0,
+    "liveScoutHitDeltas": [],
+    "jackie10TicketXpGained": 62000,
+    "jackieExchangeTicks": 3
+  },
+  {
+    "id": "agil_brimhaven_spikes_20",
+    "level": 20,
+    "ticksElapsed": 60,
+    "xpGained": 0,
+    "xpPerTick": 0
+  },
+  {
+    "id": "agil_brimhaven_spikes_35",
+    "level": 35,
+    "ticksElapsed": 60,
+    "xpGained": 0,
+    "xpPerTick": 0
+  },
+  {
+    "id": "agil_brimhaven_pad_35",
+    "level": 35,
+    "ticksElapsed": 60,
+    "xpGained": 0,
+    "xpPerTick": 0
+  },
+  {
+    "id": "agil_wildy_v3_52",
+    "level": 52,
+    "ticksElapsed": 120,
+    "xpGained": 1312,
+    "xpPerTick": 10.93
+  },
+  {
+    "id": "agil_wildy_v3_85",
+    "level": 85,
+    "ticksElapsed": 120,
+    "xpGained": 1312,
+    "xpPerTick": 10.93
+  },
+  {
+    "id": "thieve_knight_corner_55",
+    "level": 55,
+    "ticksElapsed": 80,
+    "attempts": 80,
+    "fails": 37,
+    "xpGained": 6322,
+    "xpPerTick": 79.03
+  },
+  {
+    "id": "thieve_knight_corner_75",
+    "level": 75,
+    "ticksElapsed": 80,
+    "attempts": 80,
+    "fails": 22,
+    "xpGained": 29505,
+    "xpPerTick": 368.81
+  },
+  {
+    "id": "thieve_knight_corner_90",
+    "level": 90,
+    "ticksElapsed": 80,
+    "attempts": 80,
+    "fails": 14,
+    "xpGained": 54795,
+    "xpPerTick": 684.94
+  },
+  {
+    "id": "thieve_hero_corner_80",
+    "level": 80,
+    "ticksElapsed": 80,
+    "attempts": 80,
+    "fails": 38,
+    "xpGained": 6832,
+    "xpPerTick": 85.4
+  },
+  {
+    "id": "thieve_hero_corner_90",
+    "level": 90,
+    "ticksElapsed": 80,
+    "attempts": 80,
+    "fails": 39,
+    "xpGained": 6832,
+    "xpPerTick": 85.4
+  },
+  {
+    "id": "thieve_hero_stun_relog",
+    "stunLogoutPlaytimeDelta": 18
+  },
+  {
+    "id": "thieve_chest_ardy_72",
+    "level": 72,
+    "looted": 1,
+    "ticksToLoot": 8,
+    "xpGained": 12500
+  },
+  {
+    "id": "thieve_chest_blood_59",
+    "level": 59,
+    "looted": 1,
+    "ticksToLoot": 8,
+    "xpGained": 6250
+  },
+  {
+    "id": "rc_law_28ess_pid_main_first",
+    "packsCrafted": 1,
+    "ticksElapsed": 54,
+    "playtimeDelta": 66,
+    "xpGained": 6650,
+    "ticksPerPack": 54,
+    "xpPerTick": 123.15
+  },
+  {
+    "id": "rc_law_28ess_pid_helper_first",
+    "packsCrafted": 1,
+    "ticksElapsed": 54,
+    "playtimeDelta": 57,
+    "xpGained": 6650,
+    "ticksPerPack": 54,
+    "xpPerTick": 123.15
+  },
+  {
+    "id": "smith_anvil_pid_mith",
+    "level": 68,
+    "packsSmithed": 1,
+    "ticksElapsed": 81,
+    "xpGained": 31250,
+    "ticksPerPack": 81,
+    "xpPerTick": 385.8
+  },
+  {
+    "id": "smith_anvil_pid_addy",
+    "level": 88,
+    "packsSmithed": 1,
+    "ticksElapsed": 77,
+    "xpGained": 39062,
+    "ticksPerPack": 77,
+    "xpPerTick": 507.3
+  }
+]

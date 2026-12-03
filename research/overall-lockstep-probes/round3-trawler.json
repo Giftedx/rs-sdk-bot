@@ -1,0 +1,220 @@
+{
+  "trawler9HelpersTrip": {
+    "id": "trawler_9helpers_bailonly_lv74",
+    "label": "Fishing Trawler (9 helpers bail-only zero-leak-patch, pre-boarded lobby + boat trade + boat FM + 5/t batch test)",
+    "sunk": false,
+    "sawHalfSunk": true,
+    "netOpened": true,
+    "tradeOnBoatWorked": true,
+    "tradeTicks": 8,
+    "fmAllowedLv0": false,
+    "fmAllowedLv1": true,
+    "winesPerSingleTick": 5,
+    "chargePerSingleTick": 5,
+    "gemsPerSingleTick": 5,
+    "mainLobbyWaitTicks": 24,
+    "totalTimerFromH1Board": 94,
+    "boatTripTicks": 1047,
+    "netLootTicks": 5,
+    "mainActiveTicksSinceBoard": 1076,
+    "mainPlaytimeDeltaTotal": 1167,
+    "ptMainAtBoardStart": 0,
+    "helpersLogoutAtElapsed": 1016,
+    "sawOneMinLeft": true,
+    "oneMinLeftTick": 926,
+    "murphyMilestones": [
+      {
+        "t": 132,
+        "msg": "9 minutes left!"
+      },
+      {
+        "t": 231,
+        "msg": "8 minutes left!"
+      },
+      {
+        "t": 331,
+        "msg": "7 minutes left!"
+      },
+      {
+        "t": 431,
+        "msg": "6 minutes left!"
+      },
+      {
+        "t": 531,
+        "msg": "5 minutes left!"
+      },
+      {
+        "t": 631,
+        "msg": "4 minutes left!"
+      },
+      {
+        "t": 731,
+        "msg": "3 minutes left!"
+      },
+      {
+        "t": 831,
+        "msg": "2 minutes left!"
+      },
+      {
+        "t": 926,
+        "msg": "1 minute left!"
+      }
+    ],
+    "maintenance": {
+      "leaksFixed": 0,
+      "netsFixed": 11,
+      "bails": 2120,
+      "bonesBuried": 3,
+      "chargeCasts": 10,
+      "chargeBlocked": 35,
+      "waterTrace": [
+        {
+          "t": 100,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 87,
+          "netsFixed": 0
+        },
+        {
+          "t": 200,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 319,
+          "netsFixed": 2
+        },
+        {
+          "t": 300,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 543,
+          "netsFixed": 5
+        },
+        {
+          "t": 400,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 771,
+          "netsFixed": 6
+        },
+        {
+          "t": 500,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 997,
+          "netsFixed": 7
+        },
+        {
+          "t": 600,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 1216,
+          "netsFixed": 9
+        },
+        {
+          "t": 700,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 1446,
+          "netsFixed": 9
+        },
+        {
+          "t": 800,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 1671,
+          "netsFixed": 9
+        },
+        {
+          "t": 900,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 1861,
+          "netsFixed": 10
+        },
+        {
+          "t": 1000,
+          "leaks": 9,
+          "flooded": true,
+          "bails": 2082,
+          "netsFixed": 11
+        }
+      ]
+    },
+    "fishingXpGained": 251060,
+    "fishingXpPerBoardedTick": 233.33,
+    "expectedXpPerRollAt74": 1021.27,
+    "estimatedRollsReceived": 245.8,
+    "simultaneousXp": {
+      "Prayer": 5400,
+      "Crafting": 13437,
+      "Magic": 45000,
+      "Firemaking": 30380,
+      "Cooking": 13750
+    },
+    "combinedXpGained": 359027,
+    "combinedXpPerBoardedTick": 333.7,
+    "errors": []
+  },
+  "theoreticalRollEvByLevel": [
+    {
+      "fishingLevel": 15,
+      "xpPerRollWhole": 197.67,
+      "breakdown": "pass=61.3%"
+    },
+    {
+      "fishingLevel": 20,
+      "xpPerRollWhole": 205.28,
+      "breakdown": "pass=62.1%"
+    },
+    {
+      "fishingLevel": 35,
+      "xpPerRollWhole": 374.48,
+      "breakdown": "pass=65.2%"
+    },
+    {
+      "fishingLevel": 40,
+      "xpPerRollWhole": 576.76,
+      "breakdown": "pass=66.4%"
+    },
+    {
+      "fishingLevel": 50,
+      "xpPerRollWhole": 681.99,
+      "breakdown": "pass=68.8%"
+    },
+    {
+      "fishingLevel": 60,
+      "xpPerRollWhole": 882.06,
+      "breakdown": "pass=70.3%"
+    },
+    {
+      "fishingLevel": 74,
+      "xpPerRollWhole": 1021.27,
+      "breakdown": "pass=73.0%"
+    },
+    {
+      "fishingLevel": 76,
+      "xpPerRollWhole": 1159.94,
+      "breakdown": "pass=73.8%"
+    },
+    {
+      "fishingLevel": 79,
+      "xpPerRollWhole": 1287.34,
+      "breakdown": "pass=74.2%"
+    },
+    {
+      "fishingLevel": 81,
+      "xpPerRollWhole": 1421.9,
+      "breakdown": "pass=74.6%"
+    },
+    {
+      "fishingLevel": 90,
+      "xpPerRollWhole": 1523.1,
+      "breakdown": "pass=76.2%"
+    },
+    {
+      "fishingLevel": 99,
+      "xpPerRollWhole": 1639.87,
+      "breakdown": "pass=78.5%"
+    }
+  ]
+}
