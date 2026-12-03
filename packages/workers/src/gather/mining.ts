@@ -219,6 +219,10 @@ export function selectMiningRock(s: BotWorldState, p: MiningProfile): NearbyLoc 
 }
 
 const miningXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Mining')?.experience ?? 0;
+const miningLevel = (s: BotWorldState) => {
+    const k = s.skills.find(sk => sk.name === 'Mining');
+    return k?.baseLevel ?? k?.level ?? 0;
+};
 const miningHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
 const miningStock = (s: BotWorldState) => {
     const result: Record<number, number> = {};
@@ -322,12 +326,17 @@ export async function runAtSiteMining(
             attempts++;
             active = key;
         }
+        const beforeTick = d.tick();
         let effect: ReturnType<typeof miningEffect> = null;
         await d.wait(
             () => {
                 const s = state();
                 effect = miningEffect(p, before, s);
-                return !!effect || !s.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level);
+                return (
+                    !!effect ||
+                    (d.tick() > beforeTick && (!!s.dialog?.isOpen || !!s.interface?.isOpen)) ||
+                    !s.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level)
+                );
             },
             Math.min(40, o.idleTicks - (d.tick() - progress), o.cap - (d.tick() - start)),
         );
@@ -354,7 +363,18 @@ export async function runAtSiteMining(
         if (!after.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level)) {
             active = undefined;
         }
-        if (made < o.maximum) await d.step();
+        if (after.dialog?.isOpen || after.interface?.isOpen) {
+            active = undefined;
+        }
+        if (made < o.maximum) {
+            if (!(after.dialog?.isOpen || after.interface?.isOpen) && effect?.kind === 'ore' && miningLevel(after) > miningLevel(before)) {
+                // stat_advance queues [advancestat,mining] for the next tick's processQueues, which opens a modal that
+                // blocks an OPLOC1 sent on the same tick. Yield 1 tick so the top-of-loop clearModal + mine clears it.
+                await d.step();
+            } else if (!effect && active !== undefined && d.tick() === beforeTick) {
+                await d.step();
+            }
+        }
     }
     return { made, sideGems, attempts, outputs, xp: miningXp(state()) - miningXp(initial), ticks: d.tick() - start, banked: 0 };
 }
@@ -1545,7 +1565,7 @@ async function runOreGathererSession(
 // 4. Varrock Aubury Rune Essence Gatherer (`mining:essence`)
 // ---------------------------------------------------------------------------
 const ESSENCE_BANK_SPOT = { x: 3253, z: 3420 };
-const AUBURY_OUTSIDE = { x: 3253, z: 3398 };
+const AUBURY_DOOR_ENTRY = { x: 3253, z: 3400 };
 const AUBURY_INSIDE = { x: 3253, z: 3402 };
 const SHOP_DOOR = { x: 3253, z: 3399 };
 const ESSENCE_ROCKS = [
@@ -1836,6 +1856,13 @@ export async function runEssenceGatherer(
         const r = await walkPath(walker, [{ x, z, tol }], { stop: over, maxTicks: 120 });
         return r.ok;
     };
+    const shopGate: ShopRetryGate = {};
+    const BEST_PICKAXE = PICKAXES[0]!;
+    const needsPickCheck = () =>
+        miningLevel() < 41 ||
+        !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
+        inv().some(i => PICKAXES.includes(i.id));
+    let closingBankTick = -1;
     const openDoorIfNeeded = async () => {
         const door = (st()?.nearbyLocs ?? []).find(
             l => Math.max(Math.abs(l.x - SHOP_DOOR.x), Math.abs(l.z - SHOP_DOOR.z)) <= 1 && l.optionsWithIndex.some(o => /open/i.test(o.text)),
@@ -1850,12 +1877,15 @@ export async function runEssenceGatherer(
                     || !(st()?.nearbyLocs ?? []).some(
                         l => l.id === door.id && l.x === door.x && l.z === door.z && l.optionsWithIndex.some(o => /open/i.test(o.text)),
                     ),
-                { timeoutTicks: 3 },
+                { timeoutTicks: 5 },
             );
         }
     };
     const openBank = async () => {
         active();
+        if (closingBankTick === s.tick()) {
+            await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
+        }
         await action('dismiss-bank-ui', () => s.bot.dismissBlockingUI());
         active();
         if (!st()?.bank.isOpen) {
@@ -1912,14 +1942,27 @@ export async function runEssenceGatherer(
         if (bankedDelta > 0) trips++;
         console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${bankedDelta} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
         active();
-        await action('close-bank', () => s.bot.closeBank());
-        if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || st()?.bank.isOpen) {
-            throw Error('essence bank close unobserved');
+        const hasDirect =
+            typeof s.direct === 'function' &&
+            typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
+        const willWalkToAuburyNext =
+            hasDirect &&
+            !over() &&
+            s.tick() - start < o.cap &&
+            (o.maxTrips === undefined || trips < o.maxTrips) &&
+            !needsPickCheck() &&
+            (!o.allowShopUpgrade || !shouldAttemptShopUpgrade(shopGate, tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]), s.tick()));
+        if (willWalkToAuburyNext) {
+            closingBankTick = s.tick();
+            await action('close-bank', () => s.direct({ type: 'closeModal', reason: 'SDK' }));
+        } else {
+            await action('close-bank', () => s.bot.closeBank());
+            if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || st()?.bank.isOpen) {
+                throw Error('essence bank close unobserved');
+            }
         }
         active();
     };
-
-    const shopGate: ShopRetryGate = {};
     const maybeBuyShopPickaxe = async () => {
         if (!o.allowShopUpgrade || over()) return;
         const tierNow = tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]);
@@ -1988,10 +2031,14 @@ export async function runEssenceGatherer(
         }
     };
     const teleportToMine = async () => {
-        await walk(AUBURY_OUTSIDE.x, AUBURY_OUTSIDE.z, 2);
+        await walk(AUBURY_DOOR_ENTRY.x, AUBURY_DOOR_ENTRY.z, 2);
         await openDoorIfNeeded();
-        await walk(AUBURY_INSIDE.x, AUBURY_INSIDE.z, 2);
         let aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+        if (!aubury) {
+            await walk(AUBURY_INSIDE.x, AUBURY_INSIDE.z, 2);
+            await openDoorIfNeeded();
+            aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+        }
         if (!aubury) {
             await waitUntil(s, () => !!(st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553), { timeoutTicks: 10 });
             aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
@@ -2052,12 +2099,19 @@ export async function runEssenceGatherer(
         const portals = [first, ...rest];
         for (const targetPortal of portals.slice(0, 2)) {
             if (!isInMine()) return;
-            const walked = await walk(targetPortal.x, targetPortal.z, 2);
+            const walked = await walk(targetPortal.x, targetPortal.z, 5);
             if (!isInMine()) return;
             if (!walked) continue;
             let portalLoc = (st()?.nearbyLocs ?? []).find(
                 l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
             );
+            if (!portalLoc) {
+                await walk(targetPortal.x, targetPortal.z, 2);
+                if (!isInMine()) return;
+                portalLoc = (st()?.nearbyLocs ?? []).find(
+                    l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
+                );
+            }
             if (!portalLoc) {
                 await waitUntil(
                     s,
@@ -2086,10 +2140,21 @@ export async function runEssenceGatherer(
     };
     const mineEssence = async () => {
         const targetRock = getClosestRock();
-        await walk(targetRock.x, targetRock.z, 2);
-        const rockLoc = (st()?.nearbyLocs ?? []).find(
-            l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6,
-        );
+        const findRock = () =>
+            (st()?.nearbyLocs ?? []).find(
+                l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6 && l.reachable !== false,
+            );
+        let rockLoc = findRock();
+        if (!rockLoc || dist(targetRock, pos() ?? targetRock) > 10) {
+            await walk(targetRock.x, targetRock.z, 8);
+            rockLoc = findRock();
+        }
+        if (!rockLoc) {
+            await walk(targetRock.x, targetRock.z, 2);
+            rockLoc = (st()?.nearbyLocs ?? []).find(
+                l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6,
+            );
+        }
         if (!rockLoc) throw new Error('Rune essence rock not found in range');
         const opt = rockLoc.optionsWithIndex.find(o => /mine/i.test(o.text));
         const opIndex = opt?.opIndex ?? 0;
@@ -2104,11 +2169,6 @@ export async function runEssenceGatherer(
             },
         });
     };
-    const BEST_PICKAXE = PICKAXES[0]!;
-    const needsPickCheck = () =>
-        miningLevel() < 41 ||
-        !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
-        inv().some(i => PICKAXES.includes(i.id));
     const bankLoad = async () => {
         cleanupDeadline = s.tick() + 300;
         try {

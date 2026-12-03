@@ -517,6 +517,49 @@ test('bankLoad runs checkPickaxe after deposit when an upgrade is needed or when
     }
 });
 
+test('direct essence session uses non-blocking closeModal before a single doorway walk to Aubury', async () => {
+    const f = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, bankPicks: [], ess: 26 });
+    const state = f.s.sdk.getState();
+    let directCloseCalls = 0;
+    let auburyClicks = 0;
+    const walkedGoals: Array<{ x: number; z: number; tol?: number }> = [];
+    f.s.client = { collectBotState: () => {} };
+    f.s.direct = async (act: any) => {
+        if (act.type === 'closeModal') directCloseCalls++;
+        return { success: true };
+    };
+    f.s.sdk.sendInteractNpc = async () => {
+        auburyClicks++;
+        state.player = { ...state.player, worldX: 2891, worldZ: 4847 };
+        return { success: true };
+    };
+    f.s.sdk.getDialog = () => null;
+    try {
+        const spies = [
+            spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+            spyOn(walking, 'walkPath').mockImplementation(async (_w, points) => {
+                const goal = points.at(-1)!;
+                walkedGoals.push(goal);
+                state.player = { ...state.player, worldX: goal.x, worldZ: goal.z };
+                state.nearbyNpcs = [{ id: 553, index: 7, name: 'Aubury', optionsWithIndex: [{ opIndex: 3, text: 'Teleport' }] }];
+                return { ok: true } as any;
+            }),
+        ];
+        try {
+            const r = await runEssenceGatherer(f.s, { cap: 100, bankAt: 26, maxTrips: 2, allowShopUpgrade: false, stop: () => auburyClicks > 0 });
+            expect(r.totalBanked).toBe(26);
+            expect(directCloseCalls).toBe(1);
+            expect(f.closeCalls()).toBe(0);
+            expect(auburyClicks).toBe(1);
+            expect(walkedGoals).toEqual([{ x: 3253, z: 3400, tol: 2 }]);
+        } finally {
+            for (const spy of spies) spy.mockRestore();
+        }
+    } finally {
+        f.done();
+    }
+});
+
 function ownedPickBank(mode: 'observed' | 'stale-withdraw' | 'no-wield' | 'stop-after-withdraw', mining = 99, attack = 99) {
     let tick = 0;
     let generation = 1;
@@ -1340,6 +1383,106 @@ test('a depleted rock without own ore/XP does not count; stop prevents action', 
     expect(dispatch).toBe(1);
     await expect(runAtSiteMining({ ...d, stop: () => true }, runiteProfile(), { maximum: 1, cap: 100, idleTicks: 3 })).rejects.toThrow('stopped');
     expect(dispatch).toBe(1);
+});
+
+test('runAtSiteMining skips post-ore step delay when no dialog is open and clears level-up modals when present', async () => {
+    const profile = runiteProfile();
+    const rockA = miningState().nearbyLocs[0]!;
+    const rockB = { ...rockA, x: rockA.x + 1 };
+    let current = { ...miningState(), nearbyLocs: [rockA, rockB] };
+    let tick = 0;
+    let steps = 0;
+    let clears = 0;
+    const mineTicks: number[] = [];
+    const d: MiningDriver = {
+        state: () => current,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => {
+            mineTicks.push(tick);
+            return true;
+        },
+        step: async () => {
+            steps++;
+            tick++;
+        },
+        clearModal: async () => {
+            clears++;
+            current = { ...current, dialog: { isOpen: false, options: [], isWaiting: false } };
+        },
+        wait: async testFn => {
+            tick += 2;
+            current = structuredClone(current);
+            current.inventory.push({ id: profile.products[0]!, count: 1, slot: current.inventory.length } as any);
+            current.skills[0]!.experience += 125;
+            if (mineTicks.length === 2) {
+                current.dialog = { isOpen: true, options: [], isWaiting: false } as any;
+            }
+            return testFn();
+        },
+    };
+    const r = await runAtSiteMining(d, profile, { maximum: 3, cap: 100, idleTicks: 50 });
+    expect(r).toMatchObject({ made: 3, attempts: 3, ticks: 6 });
+    expect(steps).toBe(0);
+    expect(clears).toBe(1);
+    expect(mineTicks).toEqual([0, 2, 4]);
+});
+
+test('runAtSiteMining yields 1 tick on Mining level-up for queued advancestat modal and breaks wait on mid-swing dialogs', async () => {
+    const profile = runiteProfile();
+    const rockA = miningState().nearbyLocs[0]!;
+    let current = { ...miningState(), nearbyLocs: [rockA] };
+    let tick = 0;
+    let steps = 0;
+    let clears = 0;
+    let pendingLevelUp = false;
+    let waitCalls = 0;
+    const mineTicks: number[] = [];
+    const d: MiningDriver = {
+        state: () => current,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => {
+            mineTicks.push(tick);
+            return true;
+        },
+        step: async () => {
+            steps++;
+            tick++;
+            if (pendingLevelUp) {
+                pendingLevelUp = false;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+            }
+        },
+        clearModal: async () => {
+            clears++;
+            current = { ...current, dialog: { isOpen: false, options: [], isWaiting: false } };
+        },
+        wait: async testFn => {
+            waitCalls++;
+            if (waitCalls === 2) {
+                // Unexpected mid-swing dialog breaks wait immediately on next tick instead of timing out.
+                tick += 1;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+                return testFn();
+            }
+            tick += 2;
+            current = structuredClone(current);
+            current.inventory.push({ id: profile.products[0]!, count: 1, slot: current.inventory.length } as any);
+            current.skills[0]!.experience += 125;
+            if (waitCalls === 1) {
+                current.skills[0]!.level += 1;
+                pendingLevelUp = true;
+            }
+            return testFn();
+        },
+    };
+    const r = await runAtSiteMining(d, profile, { maximum: 3, cap: 100, idleTicks: 50 });
+    expect(r).toMatchObject({ made: 3, attempts: 4 });
+    // Only the level-up ore (ore 1) steps 1 tick; non-level-up ore 2 does 0 steps.
+    expect(steps).toBe(1);
+    expect(clears).toBe(2);
+    expect(mineTicks).toEqual([0, 3, 4, 6]);
 });
 
 test('equipUsablePickaxeInPack equips higher carried pickaxe only when Attack meets wield level', async () => {

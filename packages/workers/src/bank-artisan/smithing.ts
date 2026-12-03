@@ -63,16 +63,23 @@ export type SmeltOrder = {
     depositExtraIds?: readonly number[];
 };
 
-const SMELT_MENU_COMPONENTS: Readonly<Record<string, { make10: string; makex: string }>> = {
-    bronze: { make10: 'smelting:com_13', makex: 'smelting:com_12' },
-    iron: { make10: 'smelting:com_17', makex: 'smelting:com_16' },
-    silver: { make10: 'smelting:com_21', makex: 'smelting:com_20' },
-    steel: { make10: 'smelting:com_25', makex: 'smelting:com_24' },
-    gold: { make10: 'smelting:com_29', makex: 'smelting:com_28' },
-    mithril: { make10: 'smelting:com_33', makex: 'smelting:com_32' },
-    adamantite: { make10: 'smelting:com_37', makex: 'smelting:com_36' },
-    runite: { make10: 'smelting:com_41', makex: 'smelting:com_40' },
+const SMELT_MENU_COMPONENTS: Readonly<Record<string, { make1: string; make10: string; makex: string }>> = {
+    bronze: { make1: 'smelting:com_15', make10: 'smelting:com_13', makex: 'smelting:com_12' },
+    iron: { make1: 'smelting:com_19', make10: 'smelting:com_17', makex: 'smelting:com_16' },
+    silver: { make1: 'smelting:com_23', make10: 'smelting:com_21', makex: 'smelting:com_20' },
+    steel: { make1: 'smelting:com_27', make10: 'smelting:com_25', makex: 'smelting:com_24' },
+    gold: { make1: 'smelting:com_31', make10: 'smelting:com_29', makex: 'smelting:com_28' },
+    mithril: { make1: 'smelting:com_35', make10: 'smelting:com_33', makex: 'smelting:com_32' },
+    adamantite: { make1: 'smelting:com_39', make10: 'smelting:com_37', makex: 'smelting:com_36' },
+    runite: { make1: 'smelting:com_43', make10: 'smelting:com_41', makex: 'smelting:com_40' },
 };
+
+// Server smelting.rs2:100-105 resolves oplocu via oc_param(ore, smeltsto), except iron_ore with >=2 coal
+// at Smithing >= 30 which resolves to steel_bar.
+export function smeltSingleOreMatchesBar(bar: string, coalHeld: number, smithingLevel: number): boolean {
+    if (bar === 'iron') return !(coalHeld >= 2 && smithingLevel >= 30);
+    return bar === 'bronze' || bar === 'silver' || bar === 'steel' || bar === 'gold' || bar === 'mithril' || bar === 'adamantite' || bar === 'runite';
+}
 
 const furnaceCache = new Map<number, { name: string; fremennik: boolean; width: number; length: number }>();
 
@@ -668,7 +675,15 @@ export async function runSmeltBatch(
     };
     let initial: Map<number, number> | undefined;
     const hpStart = hpMin;
+    let superheatReadyTick = -1;
+    let closingBankTick = -1;
     const observeBank = async () => {
+        if (hasDirectChannel(s) && superheatReadyTick > s.tick()) {
+            await waitTicks(s, superheatReadyTick - s.tick());
+        }
+        if (closingBankTick === s.tick()) {
+            await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+        }
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
             throw Error('smelt bank observation unready');
@@ -926,10 +941,18 @@ export async function runSmeltBatch(
         gearRestored = sameWear(wear(), originalWear);
         if (!gearRestored) throw Error('smelt original equipment restoration unproved');
     };
+    const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
+    let superheatCasts = 0;
+    let superheatFire = 0;
+    // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
+    // a members-only staff only on a members account. The kit debit uses the fire runes each cast actually removed.
+    const superheatMembers = superheatMode && (s.client as { membersAccount?: number } | undefined)?.membersAccount === 1;
+    const canSuperheat = () => held(561) > 0 && held(554) >= elementalRuneCost(554, 4, s.sdk.getEquipment(), superheatMembers);
+    const superheatSpent = (id: number) => (id === 561 ? superheatCasts : id === 554 ? superheatFire : 0);
     const bank = async (refill: boolean, cleanup = false) => {
         if (shilo) await leaveShilo(cleanup);
         if (!await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
-        if (!state()?.bank.isOpen) await observeBank();
+        if (!state()?.bank.isOpen || closingBankTick === s.tick()) await observeBank();
         if (!await waitUntil(s, () => !!state()?.bank.isOpen && !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('smelt bank observation unready');
         if (!initial) {
             if (heldFirstStarted) {
@@ -1039,19 +1062,14 @@ export async function runSmeltBatch(
                 }
             }
         }
-        if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
+        if (hasDirectChannel(s) && !(superheatMode && canSuperheat()) && !shilo) {
+            closingBankTick = s.tick();
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+        } else if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
             throw Error('smelt bank close unobserved');
         }
         return batch;
     };
-    const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
-    let superheatCasts = 0;
-    let superheatFire = 0;
-    // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
-    // a members-only staff only on a members account. The kit debit uses the fire runes each cast actually removed.
-    const superheatMembers = superheatMode && (s.client as { membersAccount?: number } | undefined)?.membersAccount === 1;
-    const canSuperheat = () => held(561) > 0 && held(554) >= elementalRuneCost(554, 4, s.sdk.getEquipment(), superheatMembers);
-    const superheatSpent = (id: number) => (id === 561 ? superheatCasts : id === 554 ? superheatFire : 0);
     try {
         if (entry.fare) {
             travel = true;
@@ -1070,7 +1088,10 @@ export async function runSmeltBatch(
             if (!await waitUntil(s, () => count(bankRows(), 995) + held(995) === (initial!.get(995) ?? 0), { timeoutTicks: 8 })) {
                 throw Error('smelt fare bank balance unobserved');
             }
-            if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
+            if (hasDirectChannel(s)) {
+                closingBankTick = s.tick();
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+            } else if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
                 throw Error('smelt entry bank close unobserved');
             }
             for (const point of entry.points) {
@@ -1154,7 +1175,10 @@ export async function runSmeltBatch(
                     superheatFire += Math.max(0, count(before, 554) - held(554));
                     consumedOre++;
                     made += effect.made;
-                    await waitTicks(s, 2);
+                    superheatReadyTick = s.tick() + 2;
+                    if (made < o.maximum && !over() && canSuperheat() && r.ingredients.every(i => held(i.id) >= i.units)) {
+                        await waitTicks(s, 2);
+                    }
                 }
                 continue;
             }
@@ -1164,12 +1188,12 @@ export async function runSmeltBatch(
             }
             if (!await walk(furnaceStand.x, furnaceStand.z)) throw Error('smelt furnace route incomplete');
             const smeltMenu = SMELT_MENU_COMPONENTS[o.bar];
-            const canMakeX =
+            const forceMakeX = process.env.SMELT_MAKEX === '1';
+            const hasMakeXApi =
                 !cannon &&
                 !bonus &&
                 !route &&
                 !!smeltMenu &&
-                process.env.SMELT_MAKEX !== '0' &&
                 typeof s.sdk.sendInteractLoc === 'function' &&
                 typeof s.sdk.sendClickComponent === 'function';
             while (r.ingredients.every(i => held(i.id) >= i.units) && made < o.maximum && !over()) {
@@ -1194,9 +1218,11 @@ export async function runSmeltBatch(
                     throw Error('smelt furnace/ore/declared stand missing');
                 }
                 const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
+                const mustUseMenu = !smeltSingleOreMatchesBar(o.bar, held(453), s.sdk.getSkill('Smithing')?.level ?? 0);
+                const canMakeX = hasMakeXApi && (forceMakeX || mustUseMenu);
                 if (
                     canMakeX &&
-                    canMakeBatch >= 2 &&
+                    canMakeBatch >= (mustUseMenu ? 1 : 2) &&
                     furnace.optionsWithIndex?.some(op => op.opIndex === 2 && /^smelt$/i.test(op.text))
                 ) {
                     const interactRes = await s.sdk.sendInteractLoc(furnace.x, furnace.z, furnace.id, 2);
@@ -1216,13 +1242,13 @@ export async function runSmeltBatch(
                                 );
                                 await s.sdk.sendCountDialog(canMakeBatch);
                             } else {
-                                await s.sdk.sendClickComponent(componentId(smeltMenu!.make10));
+                                await s.sdk.sendClickComponent(componentId(canMakeBatch === 1 ? smeltMenu!.make1 : smeltMenu!.make10));
                             }
                             let batchMade = 0;
                             let batchIdle = 0;
                             let prevSnap = inv().map(i => ({ id: i.id, count: i.count }));
                             let prevXpSnap = xp();
-                            const targetBatch = typeof s.sdk.sendCountDialog === 'function' ? canMakeBatch : Math.min(10, canMakeBatch);
+                            const targetBatch = typeof s.sdk.sendCountDialog === 'function' ? canMakeBatch : Math.min(canMakeBatch === 1 ? 1 : 10, canMakeBatch);
                             for (let t = 0; t < targetBatch * 5 + 8 && batchMade < targetBatch && made < o.maximum && !over() && r.ingredients.every(i => held(i.id) >= i.units); t++) {
                                 await waitTicks(s, 1);
                                 const curSnap = inv().map(i => ({ id: i.id, count: i.count }));
@@ -1922,7 +1948,11 @@ export async function runSmithBatch(
         return m;
     };
     let initial: Map<number, number> | undefined;
+    let closingBankTick = -1;
     const openBank = async () => {
+        if (closingBankTick === s.tick()) {
+            await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+        }
         if (state()?.bank.isOpen && s.bankObservation?.()) return;
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
@@ -1947,7 +1977,12 @@ export async function runSmithBatch(
             throw Error('smith withdrawal unobserved ' + id);
         }
     };
-    const closeBank = async () => {
+    const closeBank = async (beforeWalk = false) => {
+        if (beforeWalk && hasDirectChannel(s)) {
+            closingBankTick = s.tick();
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            return;
+        }
         if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
             throw Error('smith bank close unobserved');
         }
@@ -2069,17 +2104,40 @@ export async function runSmithBatch(
             if (!near(SMITH_BANK.x, SMITH_BANK.z, 2) && !await walk(SMITH_BANK.x, SMITH_BANK.z)) throw Error('smith bank route incomplete');
             await openBank();
             await depositMaterial();
-            if (!held(HAMMER)) {
-                await withdraw(HAMMER, 1);
-                hammerWithdrawn = true;
-            }
-            const batch = planSmithLoad(r, bankRows(), 28 - inv().length, o.maximum - made, o.reserve).planned;
+            const needHammer = !held(HAMMER);
+            const batch = planSmithLoad(r, bankRows(), 28 - inv().length - (needHammer ? 1 : 0), o.maximum - made, o.reserve).planned;
             if (!batch) {
                 stop = 'depleted';
                 break;
             }
-            await withdraw(r.bar, batch * r.bars);
-            await closeBank();
+            const barAmount = batch * r.bars;
+            if (needHammer && hasDirectChannel(s)) {
+                const hammerItem = state()?.bank.items.find(i => i.id === HAMMER);
+                const barItem = state()?.bank.items.find(i => i.id === r.bar);
+                if (!hammerItem) throw Error('smith withdrawal unobserved ' + HAMMER);
+                if (!barItem) throw Error('smith withdrawal unobserved ' + r.bar);
+                const beforeBars = held(r.bar);
+                const freeAfterHammer = Math.max(0, 28 - inv().length - 1);
+                const res = await withdrawItemsBatchFast(
+                    s,
+                    [
+                        { id: HAMMER, amount: 1, name: hammerItem.name },
+                        { id: r.bar, amount: barAmount, name: barItem.name, fillAllIfFreeSlotsMatch: barAmount >= freeAfterHammer },
+                    ],
+                    { timeoutTicks: 8 },
+                );
+                if (!res.ok || !held(HAMMER) || held(r.bar) !== beforeBars + barAmount) {
+                    throw Error('smith withdrawal unobserved ' + (!held(HAMMER) ? HAMMER : r.bar));
+                }
+                hammerWithdrawn = true;
+            } else {
+                if (needHammer) {
+                    await withdraw(HAMMER, 1);
+                    hammerWithdrawn = true;
+                }
+                await withdraw(r.bar, barAmount);
+            }
+            await closeBank(true);
             if (!await walk(SMITH_ANVIL.x, SMITH_ANVIL.z)) throw Error('smith anvil route incomplete');
             while (held(r.bar) >= r.bars && made < o.maximum && !over()) {
                 const dialog = s.sdk.getDialog();

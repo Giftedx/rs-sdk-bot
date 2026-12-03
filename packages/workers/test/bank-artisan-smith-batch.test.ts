@@ -148,3 +148,41 @@ test('every staging leg plans to within one tile on the pinned collision map',as
   expect({goal,near:d8(end,goal)<=1}).toEqual({goal,near:true});at={x:end.x,z:end.z};
  }}
 },60000);
+
+test('direct anvil session batches hammer and bars withdrawal in one tick and uses non-blocking closeModal before walk',async()=>{
+ const g=fake({at:[3185,3436],bank:[{id:2351,count:10},{id:HAMMER,count:1},{id:995,count:100}],pack:[]});
+ const withdrawTicks:number[]=[];
+ let closeModalBeforeWalk=0,botCloseCalls=0;
+ g.s.client.collectBotState=()=>{};
+ g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ g.s.bot.closeBank=async()=>{botCloseCalls++;g.s.sdk.getState().bank.isOpen=false;return{success:true};};
+ const origDirect=g.s.direct;
+ g.s.direct=async(act:any)=>{
+  if(act.type==='bankWithdraw'){
+   withdrawTicks.push(g.s.tick());
+   const row=g.bank.find((b:any)=>b.slot===act.slot)!;
+   const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;
+   await g.s.bot.withdrawItem(row,n);
+   return{success:true};
+  }
+  if(act.type==='bankDeposit'){
+   const item=g.held().find((i:any)=>i.slot===act.slot);
+   if(item)await g.s.bot.depositItem(item);
+   return{success:true};
+  }
+  if(act.type==='closeModal'){
+   if(g.s.sdk.getState().bank.isOpen)closeModalBeforeWalk++;
+   g.s.sdk.getState().bank.isOpen=false;
+   return{success:true};
+  }
+  return origDirect(act);
+ };
+ try{
+  const r=await runSmithBatch(g.s,{product:1115,cap:500,maximum:2,reserve:0},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,made:2,banked:2,hammerRetained:true,conserved:true});
+  expect(withdrawTicks.length).toBe(2);
+  expect(withdrawTicks[0]).toBe(withdrawTicks[1]);
+  expect(closeModalBeforeWalk).toBe(1);
+  expect(botCloseCalls).toBe(0);
+ }finally{g.stop();}
+});
