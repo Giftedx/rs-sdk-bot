@@ -300,20 +300,28 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const p = pos();
         if (!ring || !p) return false;
         if (p.level === dest.level && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 24) return true;
+        const destination = choice === 1 ? /^Al Kharid Duel Arena\.?$/i : /^Castle Wars Arena\.?$/i;
+        const menuReady = () => {
+            const dialog = state()?.dialog;
+            return dialog?.isOpen && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
+        };
         await action(`dueling-tele-${choice}`, async () => {
+            await s.bot.dismissBlockingUI();
+            check();
+            if (state()?.dialog?.isOpen) return;
             const op = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
             const res = typeof s.direct === 'function'
                 ? await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: op, reason: 'SDK' })
                 : await s.sdk.sendUseItem(ring.slot, op);
             if ((res as { success?: boolean })?.success === false) return;
-            if (await waitUntil(s, () => stop() || !!state()?.dialog?.isOpen, { timeoutTicks: 6 }) && !stop()) {
-                await s.sdk.sendClickDialog(choice - 1);
-                await waitUntil(
-                    s,
-                    () => stop() || (!!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12),
-                    { timeoutTicks: 10 },
-                );
-            }
+            if (!await waitUntil(s, () => stop() || menuReady(), { timeoutTicks: 6 }) || stop()) return;
+            const clicked = await s.sdk.clickDialogByText(destination);
+            if (clicked.success) await waitUntil(
+                s,
+                () => stop() || (!!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12),
+                { timeoutTicks: 10 },
+            );
+            if (!stop() && menuReady()) await s.sdk.sendCloseModal();
         });
         check();
         return !!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12;
