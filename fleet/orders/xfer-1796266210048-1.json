@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796266210048-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "sporrandip",
+  "to": "quickhandjob",
+  "item": "Rune axe",
+  "count": 1,
+  "itemId": 1359,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 16,
+      "itemId": 563
+    }
+  ],
+  "start": 1796266210048,
+  "end": 1796267110048,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

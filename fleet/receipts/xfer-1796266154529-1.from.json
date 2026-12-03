@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796266154529-1",
+ "account": "pocketpython",
+ "partner": "ballbag",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "646b062f-6635-4607-8452-200824cb78f9",
+ "count": 0,
+ "ok": false,
+ "at": 1796266167131,
+ "detail": "trade claimed"
+}
