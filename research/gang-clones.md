@@ -601,9 +601,38 @@ and that member alone answers it.
 the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
 deaths, about 32 arrows and 14 runes a kill.
 
-**Gap.** The guard is a live rule of the squad script, and turning it off puts a skull on each member: a death of ours then
-drops the kit but 1 item. No member died in 40 runs with the guard off. The live gang's answer to a skulled squad, and a
-live gang that does not split one account onto each of ours, are not measured. The live default stays `NEVER_SKULL=1` until the owner chooses.
+**Gap.** Turning the guard off puts a skull on each member: a death of ours then drops the kit but 1 item. No member died
+in 40 runs with the guard off. The owner's rule is no first hit on the gang ("Who we fight"), so the guard stays on live
+and the numbers with it off are bench references.
+
+**The post tile under focus fire.** Case `extra:clone-squad-4-chainbind-boost-x1`, guard off, Goondelf order, seeds 1 to
+16 for each `POST`: all five tiles kill 44 to 48 of 48 with no death of ours, at 40 Hitpoints a kill (3071,3640 and
+3060,3640) to 54 (3067,3648). The spread between batches of 8 seeds on one tile (35 to 63) is as wide as the spread between
+tiles, so no tile of these beats another.
+
+### The post under the guard
+
+On a multi-way tile the live gang piles on one player (`group.pileOn`: two or three gang accounts in the same 4 ticks in
+697 of 1,132 attacks); on a single-way tile one gang account attacks each player. Under the guard only the member that a
+gang account attacked may hit it, so a pile-on leaves the other members out of the fight. Cases on the boost kit, guard on:
+`extra:clone-squad-4-chainbind-boost-pile-x1` (`SQUAD_GANG_PREY=0`: the three clones on member 0) and
+`extra:clone-squad-4-chainbind-boost-single-x1` (`POST=3078,3640 ALLOW_SINGLE=1`, the gang's own single-way post). No death
+of ours in any run.
+
+| Post | The gang | Seeds | Dead of the possible | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|---|---|
+| multi-way 3067,3640 | piles on member 0 | 1 to 12 | 20 of 36 | 236 | 12.2 |
+| multi-way 3067,3640 | one on each of ours (split) | 1 to 8 | 19 of 24 | 79 | 4.0 |
+| single-way 3072,3640 | one on each (the game allows one) | 1 to 8 | 23 of 24 | 72 | 3.8 |
+| single-way 3078,3640 | one on each | 1 to 12 | 34 of 36 | 77 | 3.9 |
+| multi-way 3067,3640, guard off | piles on member 0 | 1 to 8 | 22 of 24 | 45 | 2.4 |
+
+Under the guard the single-way post kills 1.7 times as many as the multi-way post that the gang piles on, at a third of the
+Hitpoints a kill. The multi-way post of `squad-candidate.json` was ranked with the guard off.
+
+**Gap.** The pile-on clones keep member 0 as their prey to the end; the live gang's choice of a new player when its prey
+runs or dies is `unknown` (`targets.rankByDistanceFromPostOfTheFirstTarget`, 24 trips). A live single-way post leaves the
+gang's other attacks to land on other players near the post.
 
 ## The first live squad run
 

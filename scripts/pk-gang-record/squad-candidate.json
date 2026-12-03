@@ -8,17 +8,19 @@
   "note": "Four of ours kill 87 of 90 with no death of ours. Three of ours kill 14 of 18 and one account of ours died: do not send three. No bow on any member of four: 7 of 9 kills at 91 Hitpoints a kill; two members with no bow: 9 of 9 at 35. So three strung bows or more."
  },
  "arguments": [
-  "TARGETS=goondelf,ligma,sugma",
-  "POST=3067,3640"
+  "POST=3078,3640",
+  "ALLOW_SINGLE=1"
  ],
  "options": "the default SQUAD_OPTS of scripts/pk-squad.ts: no change of one option beat it beyond the spread of one condition",
  "post": {
   "tile": [
-   3067,
+   3078,
    3640
   ],
-  "kind": "multi-way",
-  "reason": "the gang's own single-way post: 7 of 9 kills at 100 Hitpoints a kill, against 9 of 9 at 18 on the multi-way post on the same seeds"
+  "kind": "single-way",
+  "rule": "NEVER_SKULL=1, the owner's rule: no first hit on the gang",
+  "reason": "under the guard the live gang piles on one of ours on a multi-way tile and only that member may answer; on the single-way post the game lets one gang account on each of ours: 34 of 36 kills at 77 Hitpoints a kill against 20 of 36 at 236 on the multi-way post with the pile-on (seeds 1 to 12, research/gang-clones.md \"The post under the guard\")",
+  "withTheGuardOff": "the multi-way post 3067,3640: 9 of 9 kills at 18 Hitpoints a kill against 7 of 9 at 100 on the single-way post, on the same seeds"
  },
  "cycle": {
   "ticksOfARun": 483,
@@ -47,10 +49,11 @@
   "lobsters on a second bank trip (the bench bank holds sharks only); lobsters on the pack kill as many as sharks at half to three quarters of the food coins (research/gang-clones.md \"Lobsters\")",
   "a style rule for each gang account",
   "the repeat cycle on the live gang (the bench return: research/gang-clones.md \"The repeat cycle\")",
-  "the squad on a live run"
+  "the squad on a live run",
+  "the live gang's choice of a new player when its prey runs or dies, under the guard on a multi-way tile"
  ],
  "provisional": "a clone has no wait before an eat, our bench account attacks in the tick of its weapon change, and our bench account logs in first; each would move these numbers",
- "argumentsNote": "The bench cases pass no other argument of scripts/pk-squad.ts, so each ran at its default in scripts/pk-squad.ts: MARCH=1, PULL=1, PICKUP=1, RESCUE=1, FOLLOW=0, and TRIPS at its default. TARGETS and POST are the defaults of the script too; a bench case names its clone accounts as the targets.",
+ "argumentsNote": "The bench cases pass no other argument of scripts/pk-squad.ts, so each ran at its default in scripts/pk-squad.ts: MARCH=1, PULL=1, PICKUP=1, RESCUE=1, FOLLOW=0, and TRIPS at its default. TARGETS is the default of the script (the 49 gang accounts of packages/workers/src/pvp/pk-names.ts); a bench case names its clone accounts as the targets.",
  "cloneModes": "base: each clone walks out at 33 Hitpoints, Ligma has 17 sharks; retreat: walks out at 40; stand: never walks out; lean: Ligma has 6 sharks; full: Ligma has 28. A squad case gives the three clones one option set.",
  "antipoison": "five of ours with a potion on the first two members, on one or on none: 9 of 9 kills and no death in each row (seeds 1, 2, 3), at 16 to 30 Hitpoints a kill",
  "boosts": "the three boosts (super attack, super strength, ranging) in place of three sharks: four of ours with focus fire kill 48 of 48 at 42 Hitpoints a kill against 37 at 55 without, and 41 against 28 with the guard on (seeds 1 to 16; research/gang-clones.md \"The kit under focus fire\")"
