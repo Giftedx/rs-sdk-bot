@@ -395,10 +395,11 @@ describe('PvP jewelry, Heroes Fountain glory recharge, dhide tiers, tanning, and
         expect(dialogClicks).toBe(2);
     });
 
-    test('bulk tanning uses Tan-All for full pack and Tan-5 for partial >= 5', async () => {
+    test('bulk tanning uses Tan-All for full pack >= 2 and Tan-5 for partial >= 5', async () => {
         expect(selectTanChunk(27, 27, tanningRecipes.black)).toEqual({ button: 'tanner:com_118', qty: 27 });
         expect(selectTanChunk(10, 12, tanningRecipes.black)).toEqual({ button: 'tanner:com_120', qty: 5 });
-        expect(selectTanChunk(3, 3, tanningRecipes.black)).toEqual({ button: 'tanner:com_121', qty: 1 });
+        expect(selectTanChunk(3, 3, tanningRecipes.black)).toEqual({ button: 'tanner:com_118', qty: 3 });
+        expect(selectTanChunk(3, 5, tanningRecipes.black)).toEqual({ button: 'tanner:com_121', qty: 1 });
         expect(tanningBatchEffect({ input: 27, output: 0, coins: 600 }, { input: 0, output: 27, coins: 60 }, 20, 27)).toBe(true);
 
         const items = [{ id: 1747, count: 10 }, { id: 2509, count: 0 }, { id: 995, count: 500 }];

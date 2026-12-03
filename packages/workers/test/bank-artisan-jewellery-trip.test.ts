@@ -101,9 +101,9 @@ test('three-stage amulet order banks the strung product and preserves initial cu
  expect(r).toMatchObject({ok:true,made:3,banked:3,preserved:true});expect(f.calls).toEqual(['cut-sapphire','unstrung_sapphire_amulet','string-sapphire-amulet']);expect(f.assets()[1759]).toBe(1);expect(f.assets()[1607]).toBe(1);
 });
 
-test('fresh pre-stage stock drift and unrelated XP prevent a false pipeline pass',async()=>{
+test('fresh stock drift and unrelated XP prevent a false pipeline pass',async()=>{
  const f=fixture();let n=0;const audit=async()=>{if(++n===2)f.drift();return f.audit();};
- expect((await runJewelleryOrder(f.s,f.options,f.stop,{audit,job:f.job})).ok).toBe(false);expect(f.calls).toHaveLength(0);
+ expect((await runJewelleryOrder(f.s,f.options,f.stop,{audit,job:f.job})).ok).toBe(false);expect(f.calls).toHaveLength(1);
  const g=fixture(),job=async(...args:Parameters<typeof g.job>)=>{const r=await g.job(...args);g.foreignXp();return r;};
  expect((await runJewelleryOrder(g.s,g.options,g.stop,{audit:g.audit,job})).ok).toBe(false);expect(g.calls).toHaveLength(1);
 });

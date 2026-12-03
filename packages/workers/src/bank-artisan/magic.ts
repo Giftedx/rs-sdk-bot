@@ -20,6 +20,7 @@ import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
 import {
     depositItemsBatchFast,
     hasDirectChannel,
+    reserveUserEvents,
     tryDirectBankOpen,
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
@@ -312,7 +313,7 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
         if (!p || p.worldX !== p0.worldX || p.worldZ !== p0.worldZ || p.lifeId !== p0.lifeId || p.isDead) throw Error('unsafe player change');
         const ui = state();
         const onlyContinue = !!ui?.dialog?.isOpen && (ui.dialog.options?.length ?? 0) <= 1 && !ui.interface?.isOpen;
-        if (process.env.ITEM_MAGIC_DISMISS === '1' || (!onlyContinue && (ui?.dialog?.isOpen || ui?.interface?.isOpen))) {
+        if (process.env.ITEM_MAGIC_DISMISS === '1' || (!onlyContinue && (ui?.dialog?.isOpen || (ui?.interface?.isOpen && !ui?.bank?.isOpen)))) {
             await s.bot.dismissBlockingUI();
         }
         if (over()) {
@@ -818,6 +819,39 @@ export function stagedSpellCasts(
     return lower;
 }
 
+// Closes an open bank synchronously on the server via MOVE_GAMECLICK to the player's current tile.
+export async function walkCloseBank(s: Session, opts: { reserve?: boolean } = {}): Promise<boolean> {
+    const p = s.sdk.getState()?.player;
+    if (!p) return false;
+    const reserve = opts.reserve !== false;
+    const c = s.client as
+        | {
+              writeOpcode?: (opcode: number) => void;
+              out?: { p1: (v: number) => void; p2: (v: number) => void };
+              flush?: () => void;
+          }
+        | undefined;
+    if (typeof c?.writeOpcode === 'function' && c.out && typeof c.flush === 'function') {
+        if (reserve) await reserveUserEvents(s, 1);
+        // ClientProt.MOVE_GAMECLICK (234), length 5, ctrlHeld=1, 1 self-tile waypoint.
+        // MoveClickHandler.ts:30-32 (!opClick) runs clearPendingAction() -> closeModal()
+        // synchronously in processClientsIn(), whereas LiteClient.walkTo(self) elides 0-tile paths.
+        c.writeOpcode(234);
+        c.out.p1(5);
+        c.out.p1(1);
+        c.out.p2(p.worldX);
+        c.out.p2(p.worldZ);
+        c.flush();
+        return true;
+    }
+    if (hasDirectChannel(s)) {
+        if (reserve) await reserveUserEvents(s, 1);
+        await s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: true, reason: 'SDK' });
+        return true;
+    }
+    return false;
+}
+
 // Opens a bank in reach, banks the named products, and withdraws whole casts of the inputs.
 // Returns 0 casts without a bank in reach, so the caller keeps its pack-only result.
 export async function stageSpellInputs(
@@ -927,9 +961,14 @@ export async function stageSpellInputs(
                 if (bad) throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
                 throw Error('spell stage: bank turnaround failed');
             } else {
-                for (const id of depositIds) {
-                    const row = inv().find(i => i.id === id);
-                    if (row) await depositObserved(s, row);
+                const nonCoinDeps = depositIds.filter(id => id !== 995 && inv().some(i => i.id === id));
+                if (nonCoinDeps.length) {
+                    const dRes = await depositItemsBatchFast(s, nonCoinDeps.map(id => ({ id, amount: -1 })), { stop: o.stop, timeoutTicks: 8 });
+                    if (!dRes.ok) throw Error(`spell stage: deposit ${nonCoinDeps.join(',')} failed`);
+                }
+                if (depositIds.includes(995)) {
+                    const coinRow = inv().find(i => i.id === 995);
+                    if (coinRow) await depositObserved(s, coinRow);
                 }
                 if (reqs.length) {
                     const wRes = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 10 });
@@ -962,13 +1001,17 @@ export async function stageSpellInputs(
         return { casts: n, banked: true };
     } finally {
         if (!closedInBurst && s.sdk.getState()?.bank?.isOpen) {
-            if (hasDirectChannel(s)) {
+            const c = s.client as { writeOpcode?: unknown; out?: unknown; flush?: unknown } | undefined;
+            if (n > 0 && typeof c?.writeOpcode === 'function' && c.out && typeof c.flush === 'function' && (await walkCloseBank(s))) {
+                // Synchronous MOVE_GAMECLICK closes bank_main ahead of the caller's next spell packet.
+            } else if (hasDirectChannel(s)) {
                 const closed = await s.direct({ type: 'closeModal', reason: 'SDK' }) as { success?: boolean } | undefined;
                 if (!closed?.success) await s.bot.closeBank();
+                await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
             } else {
                 await s.bot.closeBank();
+                await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
             }
-            await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
         }
     }
 }
@@ -1126,12 +1169,14 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 throw Error('teleport rune/XP/destination effect missing; check native quest, scroll and member requirements');
             }
             casts++;
-            await rest(6);
+            // teleport.rs2:54-66 runs p_delay(1), p_delay(0), then ~p_telejump_safe, so player.delayed is already false here.
             if (o.combo && !over()) {
                 const r = await runItemMagic(s, o.combo, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('teleport alch combo ' + r.stop);
                 combos++;
-                await rest(6);
+                if (casts < o.casts && !over()) {
+                    await rest(spellDelay(o.combo.name) + 1);
+                }
             }
             console.log('TELEPORT_MAGIC_CAST ' + JSON.stringify({ casts, combos, destination: t.name, tick: s.tick() }));
         }
@@ -1817,8 +1862,22 @@ export async function runOrbTrips(
     const playerMonitor = o.playerDetection ? orbPlayerDetection(s, o.playerDetection, wildyFn) : undefined;
     const over = () => basicOver() || !!playerMonitor?.check();
     const bound = orbOwnedActions(s, alive);
+    const origDirect = typeof s.direct === 'function' ? s.direct.bind(s) : undefined;
     const view = Object.create(s) as Session;
-    Object.defineProperties(view, { sdk: { value: bound.sdk }, bot: { value: bound.bot } });
+    Object.defineProperties(view, {
+        sdk: { value: bound.sdk },
+        bot: { value: bound.bot },
+        ...(origDirect
+            ? {
+                  direct: {
+                      value: async (...args: Parameters<Session['direct']>) => {
+                          if (!alive()) throw Error('orb dispatch original life/input owner absent');
+                          return origDirect(...args);
+                      },
+                  },
+              }
+            : {}),
+    });
     s = view;
     const ownedInput = async <T>(action: () => Promise<T> | T) => {
         if (!alive()) throw Error('orb original life/input owner absent');
@@ -1973,12 +2032,32 @@ export async function runOrbTrips(
     };
     const deposit = async () => {
         await open();
-        for (const id of new Set(pack().map(i => i.id))) {
+        const ids = [...new Set(pack().map(i => i.id))];
+        if (hasDirectChannel(s) && ids.length) {
+            const nonCoins = ids.filter(id => id !== 995);
+            if (nonCoins.length) {
+                const res = await ownedInput(() =>
+                    depositItemsBatchFast(
+                        s,
+                        nonCoins.map(id => ({ id, amount: -1 })),
+                        { stop: over, timeoutTicks: 10 },
+                    ),
+                );
+                if (!res.ok) throw Error('orb batch deposit unobserved');
+            }
+            if (ids.includes(995)) {
+                const row = pack().find(i => i.id === 995);
+                if (row) await ownedInput(() => depositObserved(s, row));
+            }
+            return;
+        }
+        for (const id of ids) {
             const row = pack().find(i => i.id === id);
             if (row) await ownedInput(() => depositObserved(s, row));
         }
     };
-    const close = async () => {
+    const close = async (fast = false) => {
+        if (fast && hasDirectChannel(s) && (await ownedInput(() => walkCloseBank(s)))) return;
         await ownedInput(() => s.bot.closeBank());
         if (!await waitUntil(s, () => !state()?.bank.isOpen && !state()?.interface.isOpen, { timeoutTicks: 8 })) throw Error('orb bank close absent');
     };
@@ -2117,11 +2196,38 @@ export async function runOrbTrips(
                 if (!row) throw Error('orb owned energy potion unavailable');
                 needs[row.id] = 1;
             }
-            for (const [id, q] of Object.entries(needs)) {
+            if (!deps?.withdrawFireOwned && hasDirectChannel(s)) {
+                const observed = s.bankObservation?.();
+                const entries = Object.entries(needs).map(([idStr, q]) => {
+                    const id = Number(idStr);
+                    const before = held(id);
+                    const summary = observed?.items.find(i => i.id === id);
+                    const item = state()?.bank.items.find(i => i.id === id);
+                    if (!summary || !item || summary.count < q || item.count < q || summary.count !== item.count) {
+                        throw Error(`orb OWN bank item/count unknown ${id}:${q}`);
+                    }
+                    return { id, amount: q, before };
+                });
                 if (over()) throw Error('orb staging stopped');
-                await ownedInput(() => withdrawFn(s, Number(id), q));
+                const res = await ownedInput(() =>
+                    withdrawItemsBatchFast(
+                        s,
+                        entries.map(e => ({ id: e.id, amount: e.amount, fillAllIfFreeSlotsMatch: false })),
+                        { stop: over, timeoutTicks: 10 },
+                    ),
+                );
+                const bad = entries.find(e => held(e.id) !== e.before + e.amount);
+                if (!res.ok || bad) {
+                    const target = bad ?? entries[0]!;
+                    throw Error(`orb OWN withdrawal unobserved ${target.id}:${target.amount}`);
+                }
+            } else {
+                for (const [id, q] of Object.entries(needs)) {
+                    if (over()) throw Error('orb staging stopped');
+                    await ownedInput(() => withdrawFn(s, Number(id), q));
+                }
             }
-            await close();
+            await close(true);
             if (selectedStaff !== undefined && !s.sdk.getEquipment().some(i => i.id === selectedStaff && i.slot === 3)) await equipOrbStaff(s, selectedStaff, alive);
             if (deep) {
                 for (const [id, slot] of [
@@ -3411,8 +3517,7 @@ export async function runAlch(
                 stop = r.stop;
                 break;
             }
-            if (level() < o.target || s.sdk.getState()?.dialog?.isOpen) {
-                await waitUntil(s, () => !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 2 });
+            if (s.sdk.getState()?.dialog?.isOpen) {
                 for (let k = 0; k < 5 && s.sdk.getState()?.dialog?.isOpen; k++) {
                     await s.bot.dismissBlockingUI();
                     await waitUntil(s, () => !s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 2 });

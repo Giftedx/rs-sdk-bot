@@ -6,8 +6,9 @@ import { waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, goTo, type PathPoint } from '../../../core/src/walk';
 import { boneXp, objId } from '../../../core/src/content-facts';
 import { ferryWalk } from '../logistics/walk';
-import { depositItemsBatchFast, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
+import { walkCloseBank } from './magic';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -161,7 +162,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         }
         const gen = s.bankObservation?.()?.generation ?? 0;
         for (let attempt = 0; attempt < 2; attempt++) {
-            await s.bot.dismissBlockingUI();
+            if (blockingUi()) await s.bot.dismissBlockingUI();
             if (ended || died) throw new Error('no prayer progress: session ended before bank cleanup');
             if (!(await s.bot.openBank()).success) throw new Error('no prayer progress: bank open failed');
             await waitUntil(s, () => (!!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) || blockingUi() || ended || died, { timeoutTicks: 15 });
@@ -239,20 +240,42 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                     throw new Error('no prayer progress: bone withdrawal mismatch');
                 }
             }
-            await close();
+            if (!hasDirectChannel(s)) await close();
             while (held() > 0 && buried < planned && !goalReached() && !over()) {
-                if (state()?.interface?.isOpen) await s.bot.dismissBlockingUI();
+                if (state()?.interface?.isOpen && !state()?.bank?.isOpen) await s.bot.dismissBlockingUI();
                 if (goalReached() || over()) break;
                 const bone = inv().find(i => i.id === boneId);
                 const option = bone?.optionsWithIndex.find(op => /^bury$/i.test(op.text));
                 if (!bone || option?.opIndex !== 1) throw new Error('no prayer progress: observed Bury1 option missing');
                 const before = held();
                 const beforeXp = xp();
-                const sent = hasDirectChannel(s)
-                    ? await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' }).then(() => ({ success: true }))
-                    : await s.sdk.sendUseItem(bone.slot, option.opIndex);
+                let sent: { success: boolean };
+                if (hasDirectChannel(s)) {
+                    const bankOpenNow = Boolean(state()?.bank?.isOpen);
+                    if (bankOpenNow) {
+                        // MoveClickHandler.ts:30-32 closes bank_main synchronously ahead of burying bone 0 on the same tick.
+                        await reserveUserEvents(s, 2);
+                        const closedSent = await walkCloseBank(s, { reserve: false });
+                        if (!closedSent) await close();
+                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    } else {
+                        await reserveUserEvents(s, 1);
+                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    }
+                    sent = { success: true };
+                } else {
+                    sent = await s.sdk.sendUseItem(bone.slot, option.opIndex);
+                }
                 attempts++;
                 await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+                if (hasDirectChannel(s) && held() === before && xp() === beforeXp && state()?.bank?.isOpen && !ended && !died && !over()) {
+                    // Fallback to an observed bank close if the fast close did not clear bank_main before the bury arrived.
+                    await close();
+                    await reserveUserEvents(s, 1);
+                    await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    attempts++;
+                    await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+                }
                 const debit = before - held();
                 const gain = xp() - beforeXp;
                 buried += Math.max(0, debit);

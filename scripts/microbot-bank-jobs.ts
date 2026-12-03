@@ -37,10 +37,10 @@ async function profile(s:Session,j:BankJob):Promise<BankProfile>{
  const pairs=(r:{inputs:{id:number;units:number}[]})=>Object.fromEntries(r.inputs.map(i=>[i.id,i.units]));
  const checked=(r:{ok:boolean;detail?:string;failure?:string})=>{if(!r.ok)throw Error(r.detail??r.failure??'staged worker failed');};
  if(j.family==='jewellery'){
-  const {runJewellery}=await import('../packages/workers/src/bank-artisan/crafting');
+  const {createJewelleryDriver,runJewellery}=await import('../packages/workers/src/bank-artisan/crafting');
   const r=jewelleryRecipes().find(r=>r.name===j.recipe);if(!r)throw Error('unknown jewellery recipe');
   return{...base,site:j.site??FURNACE,inputs:pairs(r),tools:r.tools,outputs:[r.product],run:async(n,cap,stop)=>{
-   const start=s.tick();await runJewellery({state,tick:()=>s.tick(),stop,close:async()=>{await s.sdk.sendCloseModal();},open:async slot=>{const f=state()?.nearbyLocs.find(l=>/^furnace$/i.test(l.name)&&l.distance<=3&&l.reachable!==false);if(!f)throw Error('furnace site unobserved');if(!(await s.sdk.sendUseItemOnLoc(slot,f.x,f.z,f.id)).success)return false;return waitUntil(s,()=>stop()||!!state()?.interface?.isOpen||!!state()?.dialog?.isOpen,{timeoutTicks:Math.min(8,Math.max(1,cap-(s.tick()-start)))});},choose:async menu=>(menu.option===undefined?await s.sdk.sendClickComponent(componentId(menu.component)):await s.sdk.sendClickComponentWithOption(componentId(menu.component),menu.option,menu.slot)).success,wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>waitTicks(s,1)},r,{maximum:n,cap,members:j.members});}};
+   await runJewellery(createJewelleryDriver(s,{stop,cap,furnaceDistance:3,missingFurnaceError:'furnace site unobserved'}),r,{maximum:n,cap,members:j.members});}};
  }
  if(j.family==='cooking'){
   const {nativeHeatSources,runCookingBatch}=await import('../packages/workers/src/bank-artisan/cooking');
@@ -259,8 +259,8 @@ export async function runBankProfile(s:Session,j:BankRouteJob,p:BankProfile,requ
    const willWalkToSite=!p.prepare&&!!playerNow&&playerNow.level===p.site.level&&siteDist>siteTol&&siteDist<=128;
    if(!willWalkToSite){await s.bot.closeBank();if(!await waitUntil(s,()=>!s.sdk.getState()?.bank.isOpen,{timeoutTicks:8}))throw Error('bank job bank remains open');}
    await p.prepare?.(stop);await travel(p.site);console.log("BANK_JOB_PHASE "+JSON.stringify({phase:"produce",family:j.family,amount,tick:s.tick()-start,position:s.sdk.getState()?.player&&[s.sdk.getState()!.player!.worldX,s.sdk.getState()!.player!.worldZ]}));const actual=await p.run(amount,j.cap-j.returnTicks-(s.tick()-start),stop);completed+=actual??amount;trips++;
-   // Cooking (cooking.rs2:172) runs p_delay(1) before inv_add and fishing uses %action_delay; other spell/production handlers can retain post-output delay.
-   if(!['cooking','fishing','village-fishing'].includes(j.family))await waitTicks(s,3);
+   // Cooking, fishing, jewellery (jewellery.rs2:255/337), tanning (tanner.rs2) and glass (glass.rs2) have 0 residual delay after completion.
+   if(!['cooking','fishing','village-fishing','jewellery','tanning','glass'].includes(j.family))await waitTicks(s,3);
    let returnedDirect=false;
    if(fastDirect&&!selfBanked&&!p.deferBankRecovery&&typeof s.sdk.sendInteractLoc==='function'){
     const g0=s.bankObservation?.()?.generation??-1;

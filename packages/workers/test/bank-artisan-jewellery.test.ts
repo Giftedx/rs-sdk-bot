@@ -19,7 +19,7 @@ test('finite staged jewellery makes products by receipt and rejects perfect-bar 
  const r=jewelleryRecipes().find(r=>r.name==='sapphire_ring')!;
  let current={player:{lifeId:1,level:0},interface:{isOpen:true},skills:[{name:'Crafting',level:99,experience:100},{name:'Hitpoints',level:10}],inventory:[...r.tools.map((id,slot)=>({id,count:1,slot})),...r.inputs.map((i,slot)=>({id:i.id,count:2,slot:slot+1}))]} as unknown as BotWorldState,tick=0,selected=0;
  const d:JewelleryDriver={state:()=>current,tick:()=>tick,stop:()=>false,close:async()=>{},open:async()=>true,choose:async menu=>{expect(menu.slot).toBe(1);selected++;current=structuredClone(current);for(const i of r.inputs)current.inventory.find(v=>v.id===i.id)!.count--;const product=current.inventory.find(v=>v.id===r.product);if(product)product.count++;else current.inventory.push({id:r.product,count:1,slot:3} as any);current.skills[0]!.experience++;return true;},wait:async test=>test(),step:async()=>{tick++;}};
- expect(await runJewellery(d,r,{maximum:2,cap:100,members:true})).toEqual({made:2,product:r.product,ticks:1});expect(selected).toBe(2);
+ expect(await runJewellery(d,r,{maximum:2,cap:100,members:true})).toEqual({made:2,product:r.product,ticks:0});expect(selected).toBe(2);
  expect(jewellerySnapshot(current).items[r.tools[0]!]).toBe(1);
  const perfect=jewelleryRecipes().find(v=>v.name==='perfect_ring')!;current.inventory.push({id:perfect.bar,count:1,slot:4} as any);
  await expect(runJewellery(d,r,{maximum:1,cap:100,members:true})).rejects.toThrow('precedence');
