@@ -392,6 +392,8 @@ export async function runWool(
         trips++;
         console.log(`MILESTONE wool bank gathered=${gathered} spun=${spun} rawBanked=${rawBanked} trips=${trips}`);
     };
+    // Tick of each sheep's last shear, by NPC index: the order their wool grows back in.
+    const shornAt = new Map<number, number>();
     const shear = async (target: number) => {
         if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
             for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258]]) {
@@ -406,8 +408,23 @@ export async function runWool(
             const shears = inv().find(i => /^shears$/i.test(i.name));
             if (!shears) throw new Error('missing shears');
             if (!sheep) {
-                const woolly = await waitUntil(s, st => st.nearbyNpcs.some((n: { id: number }) => n.id === 43), { timeoutTicks: 120 });
-                if (!woolly) throw new Error('no woolly sheep within 120 ticks');
+                // A shorn sheep (42) grows its wool back 100 ticks after the shear (npc_changetype_keepall in
+                // shear_sheep.rs2) and wanders meanwhile. Wait beside the one shorn first, so its shear starts the
+                // tick it turns woolly (seed 8: 7 ticks of walk after the first regrowth).
+                const woolly = () => !!s.sdk.getState()?.nearbyNpcs.some(n => n.id === 43);
+                const deadline = s.tick() + 120;
+                let clickedAt = -Infinity;
+                while (!woolly() && !over() && s.tick() < deadline) {
+                    const next = s.sdk.getState()?.nearbyNpcs
+                        .filter(n => n.id === 42 && shornAt.has(n.index))
+                        .sort((a, b) => shornAt.get(a.index)! - shornAt.get(b.index)!)[0];
+                    if (next && next.distance > 1 && s.tick() - clickedAt >= 2) {
+                        await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
+                        clickedAt = s.tick();
+                    }
+                    await waitTicks(s, 1);
+                }
+                if (!woolly()) throw new Error('no woolly sheep within 120 ticks');
                 continue;
             }
             const before = cnt(/^wool$/i);
@@ -429,6 +446,7 @@ export async function runWool(
             if (got) {
                 gathered++;
                 misses = 0;
+                shornAt.set(sheep.index, s.tick());
             } else if (++misses > 20) {
                 throw new Error('shearing made no progress');
             }
@@ -469,12 +487,14 @@ export async function runWool(
         await waitUntil(s, () => over() || inSheepPen(s.sdk.getState()?.player), { timeoutTicks: 10 });
     };
     // The ground path into Lumbridge Castle through the east double door (3217,3218), door 1536 (3215,3211) and door
-    // 1530 (3208,3211) to the stairs room. A route to the stairs from the east led the bot round the outside of the
-    // stairs room's south wall first (seed 8: 16 ticks from 3224,3216 back to the east door).
+    // 1530 (3208,3211) to the stairs room. From the sheep pen the route to the stairs led the bot round the outside
+    // of the stairs room's south wall first (seed 8: 16 ticks from 3224,3216 back to the east door).
     const enterCastleStairs = async () => {
         const p = s.sdk.getState()?.player;
-        if (!p || p.level !== 0 || p.worldX < 3218 || p.worldZ < 3205 || p.worldZ > 3300 || over()) return;
-        const r = await walkPath(await sessionWalker(s), [{ x: 3216, z: 3218, tol: 0 }, { x: 3215, z: 3211, tol: 0 }, { x: 3206, z: 3209, tol: 0 }], { stop: over });
+        const northOrEast = !!p && (p.worldZ >= 3240 || p.worldX >= 3218);
+        if (!p || p.level !== 0 || !northOrEast || p.worldX < 3190 || p.worldX > 3240 || p.worldZ < 3205 || p.worldZ > 3300 || over()) return;
+        const points = [{ x: 3218, z: 3218, tol: 0 }, { x: 3216, z: 3218, tol: 0 }, { x: 3215, z: 3211, tol: 0 }, { x: 3206, z: 3209, tol: 0 }];
+        const r = await walkPath(await sessionWalker(s), points, { stop: over });
         if (!r.ok) console.log(`WALK castle stairs room: ${r.detail}`);
     };
     const spin = async () => {
