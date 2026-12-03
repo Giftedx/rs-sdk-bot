@@ -65,7 +65,12 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     };
     const hasAntiDragonShield = () => q.has(ITEM.antiDragonShield) || (q.st()?.equipment ?? []).some((i: any) => i.id === ITEM.antiDragonShield);
     const sed = /^sedridor$/i;
-    const stairs = (re: RegExp) => () => q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 4 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
+    const castleStairs = (dir: 'up' | 'down') => () => {
+        const optionRe = dir === 'up' ? /climb-up|climb/i : /climb-down/i;
+        return q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 4 && (l.optionsWithIndex ?? []).some((o: any) => optionRe.test(o.text)));
+    };
+    const stairsUp = castleStairs('up');
+    const stairsDown = castleStairs('down');
 
     const leaveSedridor = async (label: string): Promise<void> => {
         if (inBasement()) {
@@ -120,8 +125,8 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
         if (q.lvl() === 1) {
             await ensureRunOn();
             await q.openDoor('recover duke door leave', 3207, 3222);
-            if (!stairs(/climb-down/i)()) await q.walk('recover to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
-            await q.climb('recover castle stairs down', stairs(/climb-down/i), /climb-down/i, levelIs(0));
+            if (!stairsDown()) await q.walk('recover to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
+            await q.climb('recover castle stairs down', stairsDown, /climb-down/i, levelIs(0));
         }
         // A quest item in the bank counts as held for the server (obj_gettotal): Sedridor and the Duke then re-issue
         // nothing and Sedridor sends the bot "to get them from the bank". Take the quest's items out first; a run
@@ -173,10 +178,10 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
             } else {
                 await ensureRunOn();
             }
-            if (!stairs(/climb-up|climb/i)()) {
+            if (!stairsUp()) {
                 await walkRuneMysteries(q.pos(), { x: 3205, z: 3209, tol: 2 }, point => q.walk('to castle stairs up', [point]));
             }
-            await q.climb('castle stairs up', stairs(/climb-up|climb/i), /climb-up|climb/i, levelIs(1));
+            await q.climb('castle stairs up', stairsUp, /climb-up|climb/i, levelIs(1));
         }
         if (q.lvl() === 1) {
             if (!inDukeRoom()) {
@@ -193,8 +198,8 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     if (q.lvl() === 1) {
         await ensureRunOn();
         await q.openDoor('duke door leave', 3207, 3222);
-        if (!stairs(/climb-down/i)()) await q.walk('to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
-        await q.climb('castle stairs down', stairs(/climb-down/i), /climb-down/i, levelIs(0));
+        if (!stairsDown()) await q.walk('to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
+        await q.climb('castle stairs down', stairsDown, /climb-down/i, levelIs(0));
         q.milestone('castle');
     }
 

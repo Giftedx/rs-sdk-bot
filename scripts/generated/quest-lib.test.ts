@@ -714,12 +714,24 @@ test('openQuest skips the entry tick wait when player state, inventory, and Hitp
   direct: async () => ({ success: true }),
  });
 
- // Ready state: openQuest resolves on tick 5 with zero tick callbacks required.
+ // Ready state (tick > 0): openQuest resolves on tick 5 with zero tick callbacks required.
  const qReady = await openQuest({ session: makeSession(), burst: false, preserveAutoRetaliate: true });
  expect(tick).toBe(5);
  await qReady.dispose();
 
+ // Pre-first-tick state (tick === 0): waits for tick 1 even when fields are populated.
+ tick = 0;
+ const t0Timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const qFirst = await openQuest({ session: makeSession(), burst: false, preserveAutoRetaliate: true });
+  expect(tick).toBe(1);
+  await qFirst.dispose();
+ } finally {
+  clearInterval(t0Timer);
+ }
+
  // Unready state (worldX === 0): waits until a later tick populates worldX and Hitpoints.
+ tick = 5;
  worldX = 0;
  hpBase = 0;
  const timer = setInterval(() => {
@@ -805,7 +817,7 @@ test('converse bursts an explicit plan in one write when dialog is open and leav
 test('talk detects a stalled approach in 2 ticks and skips idle converse waits when a plan closes the modal without ok', async () => {
  const { openQuest } = await import('./quest-lib');
  const root = [...CONTINUE_ROOTS][0]!;
- let tick = 0;
+ let tick = 1;
  const callbacks = new Set<() => void>();
  const interactTicks: number[] = [];
  let dialogIsOpen = false;
@@ -865,8 +877,8 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
  try {
   await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, ['R', 'R']);
   expect(achieved).toBe(true);
-  // Click 1 at t=0 stalls for exactly 2 ticks -> click 2 at t=2 -> plan drains 1 tick (t=3) and closes without ok -> skips 3-tick shut wait -> click 3 at t=3!
-  expect(interactTicks).toEqual([0, 2, 3]);
+  // Click 1 at t=1 stalls for exactly 2 ticks -> click 2 at t=3 -> plan drains 1 tick (t=4) and closes without ok -> skips 3-tick shut wait -> click 3 at t=4!
+  expect(interactTicks).toEqual([1, 3, 4]);
   await q.dispose();
  } finally {
   clearInterval(timer);

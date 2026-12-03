@@ -491,7 +491,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const ready = () => {
         const state = s.sdk.getState();
         const p = state?.player;
-        return !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(state?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
+        return s.tick() > 0 && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(state?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
     };
     if (!ready()) {
         const enterTick = s.tick();
