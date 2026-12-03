@@ -161,6 +161,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('thieving', 'stun-base', 'stun_base', ['600', 'MODE=base'], { presetConfig: { ...PRESETS.stun_base!, skills: { ...PRESETS.stun_base!.skills, Hitpoints: 99 } } }),
     skiller('thieving', 'stun-bury', 'stun_bury', ['600', 'MODE=bury'], { presetConfig: { ...PRESETS.stun_bury!, skills: { ...PRESETS.stun_bury!.skills, Hitpoints: 99 } } }),
     skiller('thieving', 'stun-enchant', 'stun_enchant', ['600', 'MODE=enchant'], { presetConfig: { ...PRESETS.stun_enchant!, skills: { ...PRESETS.stun_enchant!.skills, Hitpoints: 99 } } }),
+    // The strict Ironman knight host at Thieving 55 (Fight Arena's reward): no guest, then headless arrows in each stun.
+    // 20 lobsters: at Thieving 55, 5 ran out by tick 515-675 (hosted run 47200047694).
+    ...(['base', 'fletch'] as const).map(mode => ({
+      ...skiller('thieving', `stun-${mode}`, 'stun_base', ['1500', `MODE=${mode}`], { output: new RegExp(mode === 'fletch' ? 'fletchXp=(\\d+)' : 'thievXp=(\\d+)') }),
+      key: mode === 'fletch' ? 'skiller:thieving:stun-fletch' : 'extra:stun-55-base',
+      presetConfig: { ...PRESETS.stun_base!, skills: { Thieving: 55, Hitpoints: 40 },
+        inventory: [...Array.from({ length: 20 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 3000 }, { id: 52, count: 3000 }])] },
+    })),
     skiller('fletching', 'arrows', 'fletch_arrows_bank', ['600', 'arrows', 'rune']),
     skiller('mining', 'ore', 'gather_ore_varrock', ['1500', '27', 'MAX_TRIPS=3'], { presetConfig: { position: { x: 3286, z: 3368, level: 0 }, skills: { Mining: 50, Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30 }, inventory: [{ id: 1275, count: 1 }] } }),
     skiller('mining', 'ore', 'gather_ore_varrock', ['1500', '27', 'MAX_TRIPS=1'], {
@@ -384,6 +392,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     carrierCase('body', 80, 82, 8),
     carrierCase('fire', 14, 40, 2, [{ id: 1436, count: 27 }]),
     skiller('thieving', 'knights', 'goldfarm_knights', ['TICKS=1500'], { output: /coinsGained=(\d+)/ }),
+    // The strict Ironman knight host (thieve-knights) at Thieving 55, with and without a stun guest: feathers and arrow
+    // shafts in the pack make headless arrows inside each 8-tick stun (runStunMultiplexAction, arrows.rs2 has no delay).
+    ...(['base', 'weave-headless'] as const).map(mode => ({
+      ...skiller('thieving', 'knights', 'goldfarm_knights', ['TICKS=1500'], { output: /coinsGained=(\d+)/ }),
+      key: `extra:knights-55-${mode}`,
+      presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 55, Hitpoints: 40 },
+        inventory: [...Array.from({ length: 10 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 2000 }, { id: 52, count: 2000 }])] },
+    })),
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TICKS=600'], { output: /stolen=(\d+)/ }), key: 'extra:goldfarm-stall',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 99, Hitpoints: 40 } } },
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),

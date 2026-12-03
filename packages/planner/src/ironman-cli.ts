@@ -125,7 +125,7 @@ if (import.meta.main) {
             ].join(', ') || '-';
             const feeds = step.feeds.map(b => BOARD_SHORT[b] ?? b).join(' ') || '-';
             const unlocks = step.unlocks.join(' ') || '-';
-            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${fmt(step.coinsAfter)} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
+            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${fmt(step.coinsAfter)}${step.coinFarmTicks ? ` (farm ${fmt(step.coinFarmTicks)}t)` : ''} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
         });
         if (oa.deadSteps.length > 0) console.log(`\nSteps feeding no board and unlocking nothing: ${oa.deadSteps.join(', ')}`);
         console.log(`\nUnmeasured steps to bench before a live run: ${oa.unmeasured.join(', ') || 'none'}`);
