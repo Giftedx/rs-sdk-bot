@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sheepQuestWitness } from './ironman-sheep-proof';
 
@@ -36,4 +37,20 @@ test('refuses an altered bank even when the quest reward matches', () => {
     const changedBank = save(4, 79, 22, 2, 52_500);
     changedBank.inventories[95]![0]!.count += 1;
     expect(() => sheepQuestWitness(before, spun, changedBank, { gathered: 24, spun: 24, shears: 'ground' })).toThrow('bank');
+});
+
+test('the generated worker claims the session offered by the sweep import', async () => {
+    const source = `
+        globalThis.QUEST_SESSION = { name: 'sheep', sdk: {} };
+        globalThis.QUEST_SESSION_TAKEN = () => { console.log('sweep session claimed'); process.exit(0); };
+        await import('./scripts/generated/quest-sheep.ts');
+        process.exit(1);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', source], {
+        cwd: resolve(import.meta.dir, '../..'),
+        windowsHide: true, stdout: 'pipe', stderr: 'inherit',
+    });
+    const output = await new Response(child.stdout).text();
+    expect(await child.exited).toBe(0);
+    expect(output).toContain('sweep session claimed');
 });

@@ -1,6 +1,7 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
+import { SHEEP_BANK_STAGE_PRESET } from '../../packages/practice/src/quest-sweep-proof/fixtures';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../pk-kits';
 import type { BenchCase } from './bench-case-types';
@@ -100,6 +101,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
         && s.includes(`RESULT ok ironman-sheep {"gathered":24,"spun":24,"shears":"${shears}","debited":20,"retained":4,"qp":1,"spinXp":1500,"questXp":3750,"coins":60,"varp":22}`),
     })),
+    { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['sweep', 'sheep'], presetConfig: SHEEP_BANK_STAGE_PRESET, timeoutMs: 300_000,
+      pass: s => ok(s) && loggedOutOnce(s)
+        && /^QUEST_SWEEP_WITHDRAW \{"id":1759,"count":20,"before":0,"after":20,"bankBefore":20,"bankAfter":0,"observed":true\}/m.test(s)
+        && /^QUEST_SWEEP_FLAG .*"name":"Sheep Shearer".*"state":"complete"/m.test(s)
+        && /^LEDGER .*\bxpGain=3750\b/m.test(s),
+    },
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },

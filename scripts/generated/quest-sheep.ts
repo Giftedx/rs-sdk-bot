@@ -28,7 +28,7 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     return { ok: questDone, woolLeft: q.cnt(WOOL) };
 }
 
-if (import.meta.main) {
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
     const q = await openQuest({ cap: 400, burst: true });
     try {
         const result = await runSheepShearer(q);
