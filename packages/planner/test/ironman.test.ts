@@ -125,7 +125,7 @@ test('adjacent inside absorption reduces guest ticks, stamps inside host window,
     expect(separated.idleTicks).toBe(100);
 });
 
-test('setupTicks add unabsorbed foreground ticks to a train step only while it has XP to gain', () => {
+test('setupTicks add foreground ticks to a train step only while it has XP to gain, and block host absorption', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
     const mini: IronmanActivity[] = [
@@ -133,10 +133,20 @@ test('setupTicks add unabsorbed foreground ticks to a train step only while it h
         { id: 'guest', label: 'Guest', guideOrder: 2, kind: 'skill', inside: 'host', train, setupTicks: { floor: 30, realistic: 30 }, evidence: 'ESTIMATE', source: 'test' },
         { id: 'again', label: 'Again', guideOrder: 3, kind: 'skill', train, setupTicks: { floor: 30, realistic: 30 }, evidence: 'ESTIMATE', source: 'test' },
     ];
+    // The guest's supplies arrive only after its setup trip, so it cannot run inside the earlier host window.
     const r = simulateIronmanSchedule(['host', 'guest', 'again'], mini, snapshot, 'realistic');
-    expect(r.order[1]!.absorbedTicks).toBe(100);
-    expect(r.order[1]!.workTicks).toBe(30);
+    expect(r.order[1]!.absorbedTicks).toBe(0);
+    expect(r.order[1]!.workTicks).toBe(130);
+    expect(r.idleTicks).toBe(400);
     expect(r.order[2]!.workTicks).toBe(0);
+
+    // Shipped guide order: Fletching 99 lands after the arrow-supply trip, never inside the knight window before it.
+    const activities = loadIronmanActivities();
+    const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, 'realistic');
+    const fletch = guide.order.find(s => s.id === 'fletch-arrows')!;
+    const fletchSetup = activities.find(a => a.id === 'fletch-arrows')!.setupTicks!.realistic;
+    expect(fletch.absorbedTicks).toBe(0);
+    expect(guide.boards.find(b => b.id === 'fletching')!.finish!).toBeGreaterThanOrEqual(fletch.start + fletchSetup);
 
     expect(() => validateIronmanActivities([
         { id: 'x', label: 'X', guideOrder: 1, kind: 'prep', qp: MAX_QP, setupTicks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE', source: 'test' },

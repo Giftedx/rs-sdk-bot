@@ -37,7 +37,8 @@ export interface IronmanActivity {
     lump?: boolean;
     deadTicks?: Range;
     inside?: string;
-    /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips); never absorbed by a host. */
+    /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips). A step with setup is never
+     *  absorbed into an `inside` host, because its supplies arrive only after the host window. */
     setupTicks?: Range;
     evidence: Evidence;
     source: string;
@@ -467,12 +468,13 @@ function trySimulate(
 
         const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
 
-        // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window.
+        // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the
+        // guest has no supply trip: setup runs after the host, so its supplies do not exist inside the host window.
         let absorbed = 0;
         let workTicks = rawWork;
         let hostStartForAbsorbed = t;
         let hostSpanForAbsorbed = 0;
-        if (a.inside && workTicks > 0 && prevStep?.id === a.inside && prevHostDead > 0) {
+        if (a.inside && setup === 0 && workTicks > 0 && prevStep?.id === a.inside && prevHostDead > 0) {
             absorbed = Math.min(workTicks, prevHostDead);
             workTicks -= absorbed;
             hostStartForAbsorbed = prevStep.start;
@@ -637,7 +639,7 @@ function smithScore(
 ): number {
     const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
     let effectiveTicks = rawWork + setup;
-    if (a.inside && prevId === a.inside) effectiveTicks = setup;
+    if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
 
     let boardsCompleted = 0;
     for (const [sk, amt] of Object.entries(gained) as [Skill, number][]) {
