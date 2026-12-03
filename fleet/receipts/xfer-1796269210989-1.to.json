@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796269210989-1",
+ "account": "masterbaiter",
+ "partner": "pocketrocket",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 47,
+ "claim": "71b5dc59-96b2-4253-b922-587e3021e0cf",
+ "count": 0,
+ "ok": false,
+ "at": 1796269683133,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 64,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 1041,
+   "count": 0
+  }
+ ]
+}

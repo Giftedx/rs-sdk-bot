@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796269509723-1",
+ "account": "fingersmith",
+ "partner": "hocuspokeus",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Herb",
+ "requested": 7,
+ "claim": "f2eaaf79-917e-4e5a-b2d4-7db67b8192ff",
+ "count": 0,
+ "ok": false,
+ "at": 1796269688227,
+ "detail": "trade claimed"
+}
