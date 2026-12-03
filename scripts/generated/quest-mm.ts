@@ -221,26 +221,27 @@ try {
         for (const re of res) { const k = opts.findIndex(o => re.test(o)); if (k >= 0) return k; }
         return -1;
     };
+    // The open main modal (the glider map, the puzzle, chapter title inter_199): state.modalInterface / state.interface.
+    const isMain = (name: string): boolean => {
+        const id = componentId(name);
+        const s = q.st();
+        return s?.modalInterface === id || (s?.interface?.isOpen === true && s?.interface?.interfaceId === id);
+    };
     const glide = async (label: string, pilotAt: { x: number; z: number }, comp: string, land: { x: number; z: number }, landLevel: number): Promise<void> => {
-        // gnome_glider.rs2:117,123-125: 3-token burst [2471, 'R', 'R'] opens glidermap in 1 tick.
-        let picked = false;
-        const choose = pick(/take me on the glider/i);
+        // gnome_glider.rs2:117,123-125: 3-token burst [2471, 'R', 'R'] opens glidermap (802) in 1 tick.
         await talkChoose(
             `${label} pilot`,
             /^gnome pilot/i,
-            o => { const k = choose(o); if (k >= 0) picked = true; return k; },
-            () => !q.dialogOpen(),
+            pick(/take me on the glider/i),
+            () => isMain('glidermap'),
             20,
             pilotAt,
             true,
             undefined,
-            { plan: [2471, 'R', 'R'], postWait: 0 },
+            { plan: [2471, 'R', 'R'], postWait: 2 },
         );
-        void picked;
         await q.step(`${label} fly`, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => q.near(land.x, land.z, 8) && level() === landLevel, 12, 3);
     };
-    // The open main modal (the glider map, the puzzle, chapter title inter_199): state.modalInterface (LiteClient.ts:949-950).
-    const isMain = (name: string): boolean => q.st()?.modalInterface === componentId(name);
     // Chapter 2/3/4 cutscenes (quest_mm.rs2:290-646): burst verified phases across any p_delay, never call closeModal
     // during fade_out, fall back with walktrigger nudge after 12 shut ticks, and wait for inter_199 after fade_in p_delay(4).
     const cutscene = async (inCut: () => boolean, phases: readonly number[], done?: () => boolean): Promise<void> => {
@@ -264,8 +265,10 @@ try {
             if (shut >= 12 && inCut()) { const p = q.pos()!; shut = 0; void q.s.direct({ type: 'walkTo', x: p.worldX + 1, z: p.worldZ, running: false, reason: 'SDK' }); }
             await q.waitTicks(1);
         }
-        // Wait for fade_in's p_delay(4) to complete (inter_199 opens immediately after, and Ch4 sets %mm_garkor first).
-        await q.waitUntil(() => isMain('inter_199'), 6);
+        // Wait for fade_in's p_delay(4) to complete (inter_199 opens after if_openoverlay(null), and Ch4 sets %mm_garkor first),
+        // then close inter_199 so immediate IfButton actions (such as prayer toggles) are not blocked by modalMain.
+        await q.waitUntil(() => isMain('inter_199'), 8);
+        if (isMain('inter_199')) await (q.s.sdk as any).sendCloseModal?.();
     };
 
     // Poison (Karamja jungle spiders): an antipoison on the first "You have been poisoned!" after the last dose.
@@ -535,7 +538,7 @@ try {
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
     if (FROM < 70) {
         await crashClear();
-        await talkChoose('waydar island', /^waydar$/i, () => -1, () => q.sawText(/did our glider survive|of course/i) && !q.dialogOpen(), 30, undefined, true, crashClear);
+        await talkChoose('waydar island', /^waydar$/i, () => -1, () => q.sawText(/did our glider survive/i) && !q.dialogOpen(), 30, undefined, true, crashClear);
         await crashClear();
         await talkChoose('lumdo', /^lumdo$/i, () => -1, () => q.sawText(/will not take orders from you/i) && !q.dialogOpen(), 60, undefined, true, crashClear, { plan: q.has(ITEM.seal) ? R(25) : R(24) });
         // The cutscene runs in region 0_40_71 (2560-2623, 4544-4607); its 14 pages burst in 3 ticks.

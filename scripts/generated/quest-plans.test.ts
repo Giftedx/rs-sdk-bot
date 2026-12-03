@@ -140,4 +140,17 @@ describe('talk-plans.json integrity', () => {
         expect(prince['joe']).toHaveLength(9);
         expect(prince['hassan 2']).toEqual(['R']);
     });
+
+    test('quest-mm glide requires glidermap (802) open and waydar island does not collide with glider dialogue', async () => {
+        const { componentId } = await import('../../packages/core/src/logout');
+        expect(componentId('glidermap')).toBe(802);
+        expect(componentId('inter_199')).toBe(11104);
+        const mmSource = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        const glideMatch = mmSource.match(/const glide = async[\s\S]*?\n    \};/);
+        expect(glideMatch).not.toBeNull();
+        expect(glideMatch![0]).toContain("() => isMain('glidermap')");
+        expect(glideMatch![0]).not.toContain('() => !q.dialogOpen()');
+        expect(mmSource).not.toContain('did our glider survive|of course');
+        expect(mmSource).toContain("q.sawText(/did our glider survive/i)");
+    });
 });
