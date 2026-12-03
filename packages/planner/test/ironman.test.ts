@@ -2,10 +2,11 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
+import { parseCliMode } from '../src/ironman-cli';
 import {
     guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, simulateIronmanSchedule, type HiscoreEntry,
-    type IronmanActivity,
+    projectedBoardRank, rankOptimizationLevers, simulateIronmanSchedule, validateIronmanActivities,
+    type HiscoreEntry, type IronmanActivity,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
@@ -23,6 +24,8 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
 
         expect(guide.qp).toBe(MAX_QP);
         expect(opt.qp).toBe(MAX_QP);
+        expect(guide.unfinishedBoards).toBe(0);
+        expect(opt.unfinishedBoards).toBe(0);
         expect(guide.overallFinish).not.toBeNull();
         expect(opt.overallFinish).not.toBeNull();
         expect(guide.qpFinish).not.toBeNull();
@@ -40,18 +43,29 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
     }
 });
 
-test('simulateIronmanSchedule enforces prerequisite, minLevel, and minQp invariants', () => {
+test('simulateIronmanSchedule enforces prerequisite, minQp, and minLevel invariants', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
-    const badOrder = [...guideStaticOrder(activities)];
-    const legendIdx = badOrder.indexOf('legends-quest');
-    badOrder.splice(legendIdx, 1);
-    badOrder.unshift('legends-quest');
+    const base = guideStaticOrder(activities);
 
-    expect(() => simulateIronmanSchedule(badOrder, activities, snapshot, 'realistic')).toThrow(/requires/i);
+    // 1. Prerequisite invariant
+    const badReq = ['legends-quest', ...base.filter(id => id !== 'legends-quest')];
+    expect(() => simulateIronmanSchedule(badReq, activities, snapshot, 'realistic')).toThrow(/requires/i);
+
+    // 2. minQp invariant: dragon-slayer needs 32 QP even after pray-43-unlock
+    const noEarlyQp = [...base];
+    const prayIdx = noEarlyQp.indexOf('pray-43-unlock');
+    const dsIdx = noEarlyQp.indexOf('dragon-slayer');
+    noEarlyQp.splice(dsIdx, 1);
+    noEarlyQp.splice(prayIdx + 1, 0, 'dragon-slayer');
+    expect(() => simulateIronmanSchedule(noEarlyQp, activities, snapshot, 'realistic')).toThrow(/32 QP/i);
+
+    // 3. minLevel invariant: sea-slug needs firemaking 30 before fm-30-unlock or fm-willows
+    const earlySlug = ['sea-slug', ...base.filter(id => id !== 'sea-slug')];
+    expect(() => simulateIronmanSchedule(earlySlug, activities, snapshot, 'realistic')).toThrow(/firemaking 30/i);
 });
 
-test('dead-tick absorption eliminates or reduces guest foreground ticks', () => {
+test('adjacent inside absorption reduces guest ticks, stamps inside host window, and refuses separated retroactive absorption', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const opt = optimizeIronmanSchedule(activities, snapshot, 'realistic');
@@ -59,7 +73,6 @@ test('dead-tick absorption eliminates or reduces guest foreground ticks', () => 
     expect(fletch).toBeDefined();
     expect(fletch!.absorbedTicks).toBeGreaterThan(0);
 
-    // Partial absorption overflow check: 150-tick guest inside 100-tick host leaves 50 foreground ticks.
     const mini: IronmanActivity[] = [
         {
             id: 'host',
@@ -72,9 +85,18 @@ test('dead-tick absorption eliminates or reduces guest foreground ticks', () => 
             source: 'test',
         },
         {
+            id: 'spacer',
+            label: 'Spacer',
+            guideOrder: 2,
+            kind: 'prep',
+            ticks: { floor: 200, realistic: 200 },
+            evidence: 'ESTIMATE',
+            source: 'test',
+        },
+        {
             id: 'guest',
             label: 'Guest',
-            guideOrder: 2,
+            guideOrder: 3,
             kind: 'skill',
             qp: MAX_QP,
             requires: ['host'],
@@ -86,10 +108,36 @@ test('dead-tick absorption eliminates or reduces guest foreground ticks', () => 
             source: 'test',
         },
     ];
-    const sim = simulateIronmanSchedule(['host', 'guest'], mini, snapshot, 'realistic');
-    expect(sim.order[1]!.absorbedTicks).toBe(100);
-    expect(sim.order[1]!.workTicks).toBe(50);
-    expect(sim.endTick).toBe(550);
+
+    const adjacent = simulateIronmanSchedule(['host', 'guest', 'spacer'], mini, snapshot, 'realistic');
+    expect(adjacent.order[1]!.absorbedTicks).toBe(100);
+    expect(adjacent.order[1]!.workTicks).toBe(50);
+    expect(adjacent.endTick).toBe(750);
+
+    // Separated guest after spacer cannot retroactively consume deadTicks from host.
+    const separated = simulateIronmanSchedule(['host', 'spacer', 'guest'], mini, snapshot, 'realistic');
+    expect(separated.order[2]!.absorbedTicks).toBe(0);
+    expect(separated.order[2]!.workTicks).toBe(150);
+    expect(separated.endTick).toBe(850);
+});
+
+test('validateIronmanActivities and parseCliMode fail fast on invalid rates or flags', () => {
+    expect(() => parseCliMode(['--mode=bogus'])).toThrow(/Invalid --mode=bogus/);
+    expect(parseCliMode(['--mode=floor'])).toBe('floor');
+    expect(parseCliMode([])).toBe('realistic');
+
+    expect(() => validateIronmanActivities([
+        {
+            id: 'bad-rate',
+            label: 'Bad rate',
+            guideOrder: 1,
+            kind: 'skill',
+            qp: MAX_QP,
+            train: { skill: 'mining', toLevel: 99, xpPerTick: { floor: 0, realistic: 10 } },
+            evidence: 'ESTIMATE',
+            source: 'test',
+        },
+    ])).toThrow(/xpPerTick\.floor/);
 });
 
 test('projectedBoardRank places times strictly against top-21 rows and max-level ties', () => {
@@ -116,7 +164,6 @@ test('rankOptimizationLevers weights early activities with high downstream board
     for (let i = 1; i < levers.length; i++) {
         expect(levers[i - 1]!.boardTicksSaved10Pct).toBeGreaterThanOrEqual(levers[i]!.boardTicksSaved10Pct);
     }
-    const maxDownstream = levers[0]!.downstreamBoards;
-    expect(maxDownstream).toBeGreaterThan(10);
+    expect(levers[0]!.downstreamBoards).toBeGreaterThan(10);
     expect(xpForLevel(99)).toBe(XP99);
 });

@@ -9,7 +9,16 @@ import {
 
 const fmt = (n: number | null) => (n === null ? '-' : n.toLocaleString('en-US'));
 const signed = (n: number | null) => (n === null ? '-' : `${n > 0 ? '+' : ''}${n.toLocaleString('en-US')}`);
+const signedDelta = (before: number | null, after: number | null) =>
+    before === null || after === null ? '-' : signed(after - before);
 const rankStr = (p: ProjectedRank) => (p.rank === null ? '>21' : `#${p.rank}`);
+
+export function parseCliMode(args: readonly string[]): Mode {
+    const modeArg = args.find(a => a.startsWith('--mode='))?.slice('--mode='.length);
+    if (modeArg === undefined) return 'realistic';
+    if (modeArg === 'floor' || modeArg === 'realistic') return modeArg;
+    throw new Error(`Invalid --mode=${modeArg}; expected "floor" or "realistic"`);
+}
 
 function summarize(name: string, r: IronmanScheduleResult) {
     return {
@@ -31,8 +40,7 @@ function summarize(name: string, r: IronmanScheduleResult) {
 
 if (import.meta.main) {
     const args = process.argv.slice(2);
-    const modeArg = args.find(a => a.startsWith('--mode='))?.slice('--mode='.length);
-    const mode: Mode = modeArg === 'floor' ? 'floor' : 'realistic';
+    const mode = parseCliMode(args);
     const snapArg = args.find(a => !a.startsWith('--'));
     const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
 
@@ -65,16 +73,15 @@ if (import.meta.main) {
         process.exit(0);
     }
 
-    const tickSumDelta = optimized.boardTickSum - guide.boardTickSum;
     console.log(`# Strict Solo Ironman Multi-Board Optimizer (${mode} mode)`);
     console.log(`Snapshot: ${snapPath} (taken ${snapshot.takenAt})`);
     console.log('');
     console.log('| Metric | Guide Static | Multi-Board Optimized | Delta |');
     console.log('|---|---:|---:|---:|');
-    console.log(`| 21-Board Tick Sum (∑ T_b) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signed(tickSumDelta)}** |`);
-    console.log(`| 19-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signed(optimized.skillTickSum - guide.skillTickSum)} |`);
-    console.log(`| Overall (1,881) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signed((optimized.overallFinish ?? 0) - (guide.overallFinish ?? 0))} |`);
-    console.log(`| Quest Points (145 QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signed((optimized.qpFinish ?? 0) - (guide.qpFinish ?? 0))} |`);
+    console.log(`| 21-Board Tick Sum (∑ T_b) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signedDelta(guide.boardTickSum, optimized.boardTickSum)}** |`);
+    console.log(`| 19-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
+    console.log(`| Overall (1,881) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
+    console.log(`| Quest Points (145 QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
     console.log(`| Boards in Top 21 | ${guide.top21Count} / 21 | **${optimized.top21Count} / 21** | ${signed(optimized.top21Count - guide.top21Count)} |`);
     console.log(`| Rank Sum (lower = higher ranks) | ${guide.rankSum} | **${optimized.rankSum}** | ${signed(optimized.rankSum - guide.rankSum)} |`);
     console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
@@ -86,8 +93,7 @@ if (import.meta.main) {
     for (let i = 0; i < optimized.boards.length; i++) {
         const ob = optimized.boards[i]!;
         const gb = guide.boards[i]!;
-        const delta = ob.finish !== null && gb.finish !== null ? ob.finish - gb.finish : null;
-        console.log(`| ${ob.label} | ${fmt(ob.projection.leaderTicks)} | ${fmt(ob.projection.top10Ticks)} | ${fmt(ob.projection.top21Ticks)} | ${fmt(gb.finish)} (${rankStr(gb.projection)}) | **${fmt(ob.finish)} (${rankStr(ob.projection)})** | ${signed(delta)} |`);
+        console.log(`| ${ob.label} | ${fmt(ob.projection.leaderTicks)} | ${fmt(ob.projection.top10Ticks)} | ${fmt(ob.projection.top21Ticks)} | ${fmt(gb.finish)} (${rankStr(gb.projection)}) | **${fmt(ob.finish)} (${rankStr(ob.projection)})** | ${signedDelta(gb.finish, ob.finish)} |`);
     }
 
     if (args.includes('--order')) {

@@ -1,5 +1,5 @@
 {
-  "about": "Strict solo Ironman multi-board schedule inputs (LostCity Rev 289, 25x XP, zero trades/GE/helpers). Quest QP and fixed XP match packages/dashboard/client-assets/quest-rewards.json and server content scripts; skilling rates and quest ticks cite measured practice benchmarks and Master Guide sections.",
+  "about": "Strict Ironman multi-board schedule inputs (LostCity Rev 289, 25x XP; zero item/XP supplies from helpers or GE, using only partner co-op gang mechanics for Shield of Arrav and Heroes' Quest). Quest QP and fixed XP match packages/dashboard/client-assets/quest-rewards.json and server content scripts.",
   "places": {
     "lumbridge": "Lumbridge courtyard / church / swamp (3222,3218)",
     "varrock": "Varrock hub / Aubury / Anvil (3212,3428)",
@@ -446,20 +446,49 @@
     },
     {
       "id": "wc-36-unlock",
-      "label": "Early Woodcutting 36 + Ranged 30 Prep (Lost City & Chompy Gate)",
-      "guideOrder": 29.5,
+      "label": "Early Woodcutting 36 Prep (Lost City Gate)",
+      "guideOrder": 29.4,
       "kind": "prep",
       "place": "draynor",
       "qp": 0,
       "train": {
+        "skill": "woodcutting",
+        "toLevel": 36,
+        "xpPerTick": { "floor": 180, "realistic": 130, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 Draynor oaks -> 36 WC (11,704 XP)" }
+      },
+      "evidence": "ESTIMATE",
+      "source": "Master Guide L589"
+    },
+    {
+      "id": "ranged-30-unlock",
+      "label": "Early Ranged 30 Prep (Big Chompy Bird Hunting Gate)",
+      "guideOrder": 29.6,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "train": {
         "skill": "ranged",
         "toLevel": 30,
-        "xpPerTick": { "floor": 110, "realistic": 75, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 shortbow/darts -> 30 Ranged" },
-        "side": { "woodcutting": 0.6 }
+        "xpPerTick": { "floor": 110, "realistic": 75, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 shortbow/darts -> 30 Ranged (7,345 XP)" }
       },
-      "xp": { "woodcutting": 12000 },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L586/L589"
+      "source": "Master Guide L585"
+    },
+    {
+      "id": "herb-34-unlock",
+      "label": "Early Herblore 34 Prep (Agility Potion for Tai Bwo Wannai Trio)",
+      "guideOrder": 29.8,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "requires": ["druidic-ritual"],
+      "train": {
+        "skill": "herblore",
+        "toLevel": 34,
+        "xpPerTick": { "floor": 65, "realistic": 45, "evidence": "CODE-READ", "source": "levelup_unlocks_herblore.rs2:13 & tbwt_tamayu.rs2:58-95 Agility potion (4) req" }
+      },
+      "evidence": "CODE-READ",
+      "source": "tbwt_tamayu.rs2:58-95"
     },
     {
       "id": "qp-mid-skilling",
@@ -468,8 +497,8 @@
       "kind": "quest",
       "place": "karamja",
       "qp": 11,
-      "requires": ["druidic-ritual", "sea-slug", "fm-30-unlock", "fletch-10-unlock", "wc-36-unlock", "qp-early-xp", "knights-sword", "fight-arena", "pray-43-unlock"],
-      "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 31 },
+      "requires": ["druidic-ritual", "sea-slug", "fm-30-unlock", "fletch-10-unlock", "wc-36-unlock", "ranged-30-unlock", "herb-34-unlock", "qp-early-xp", "knights-sword", "fight-arena", "pray-43-unlock"],
+      "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 31, "agility": 15, "herblore": 34 },
       "xp": { "crafting": 125000, "smithing": 125000, "fletching": 6550, "cooking": 36750, "ranged": 18375, "thieving": 44375, "strength": 165625, "herblore": 19375 },
       "lump": true,
       "ticks": { "floor": 3400, "realistic": 4200 },
@@ -575,7 +604,7 @@
       "place": "morytania",
       "qp": 10,
       "requires": ["restless-ghost", "druidic-ritual"],
-      "minLevel": { "agility": 25, "crafting": 20, "herblore": 15, "firemaking": 5, "prayer": 43 },
+      "minLevel": { "agility": 25, "crafting": 35, "herblore": 15, "firemaking": 5, "prayer": 43 },
       "xp": { "prayer": 35150, "crafting": 140000, "hitpoints": 65000, "defence": 65000, "herblore": 50000, "attack": 15000, "strength": 565000 },
       "lump": true,
       "ticks": { "floor": 4700, "realistic": 5350 },
