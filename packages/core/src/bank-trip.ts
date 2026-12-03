@@ -100,10 +100,29 @@ export function planBankTripSchedule(options:{
 }
 
 // Server reads up to 5 USER_EVENT inputs per tick (NetworkPlayer.ts:70). Bank slots never shift while open
-// (bank.rs2: ~reorganize_inv runs only on openbank/closebank) and inventory slots never shift on deposit, so up to
-// BANK_BATCH_MAX preset-button (1, 5, 10, -1/All) withdrawals or deposits execute in a single tick with zero sleeps.
+// (bank.rs2:20 ~reorganize_inv runs only on openbank/closebank) and Inventory.remove deletes lowest slot upward
+// (Inventory.ts:152-177), so up to BANK_BATCH_MAX preset-button (1, 5, 10, -1/All) withdrawals or deposits
+// (and same-tick noteMode toggles via bank_main:com_93/94) execute in a single tick with zero sleeps.
 export const BANK_BATCH_MAX = USER_EVENT_CAP;
 export const isInstantBankAmount = (amount: number): boolean => amount === 1 || amount === 5 || amount === 10 || amount === -1;
+
+// Greedily decomposes an exact amount into instant preset bank packets ([10, 5, 1], or [-1] for All).
+// Returns null when the decomposition exceeds maxPackets (requiring Withdraw-X / Deposit-X p_countdialog).
+export function decomposeBankPresets(amount: number, maxPackets = BANK_BATCH_MAX): number[] | null {
+ if (maxPackets < 1) return null;
+ if (amount === -1) return [-1];
+ if (!Number.isSafeInteger(amount) || amount <= 0) return null;
+ const packets: number[] = [];
+ let rem = amount;
+ for (const preset of [10, 5, 1] as const) {
+  while (rem >= preset) {
+   packets.push(preset);
+   if (packets.length > maxPackets) return null;
+   rem -= preset;
+  }
+ }
+ return packets;
+}
 
 export interface FastBankSession {
  tick(): number;
@@ -174,8 +193,9 @@ function countWithdrawnInv(rows: readonly { id: number; count: number }[] | unde
  return total;
 }
 
-// Batches up to BANK_BATCH_MAX instant bank withdrawals per tick (amounts 1, 5, 10, or -1 for all) without
-// sleeping between items in the same tick. Non-preset amounts (requiring p_countdialog) run individually.
+// Batches up to BANK_BATCH_MAX instant bank withdrawals per tick (including multiple packets for the same item ID,
+// greedy [10, 5, 1] decomposition for <=5-packet amounts, -1 when depleting bank stock, and batch-1 noteMode toggle).
+// Non-preset amounts needing >5 packets fall back to Withdraw-X (p_countdialog).
 export async function withdrawBatchFast(
  s: FastBankSession,
  requests: readonly { id: number; amount: number }[],
@@ -189,11 +209,6 @@ export async function withdrawBatchFast(
  if (!requests.length) return { ok: true, withdrawn, ticks: 0 };
  const state0 = s.sdk.getState();
  if (!state0?.bank?.isOpen) return { ok: false, withdrawn, ticks: s.tick() - start };
- if (typeof state0.bank.noteMode === 'boolean' && state0.bank.noteMode !== wantNote) {
-  await s.direct({ type: 'clickComponent', componentId: wantNote ? 5386 : 5387, reason: 'SDK' }).catch(() => undefined);
-  const synced = await waitUntilFn(() => s.sdk.getState()?.bank?.noteMode === wantNote, timeoutTicks);
-  if (!synced) return { ok: false, withdrawn, ticks: s.tick() - start };
- }
  const indexBank = (items: readonly { slot: number; id: number; count: number }[]) => {
   const map = new Map<number, { slot: number; id: number; count: number }>();
   for (let k = 0; k < items.length; k++) {
@@ -206,57 +221,132 @@ export async function withdrawBatchFast(
  for (const req of requests) {
   if (!initialById.has(req.id)) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
  }
+ // IfButtonHandler.ts:39-42 mutates %bankcert synchronously in decodeIn(), so noteMode toggle merges into batch #1.
+ let needNoteToggle = typeof state0.bank.noteMode === 'boolean' && state0.bank.noteMode !== wantNote;
+ const queue = requests.map(r => ({ id: r.id, amount: r.amount }));
  let i = 0;
- while (i < requests.length) {
+ while (i < queue.length) {
   const liveState = s.sdk.getState();
   if (!liveState?.bank?.isOpen) return { ok: false, withdrawn, ticks: s.tick() - start };
   const obsBefore = requireObs ? s.bankObservation?.() : null;
   if (requireObs && !obsBefore) return { ok: false, withdrawn, ticks: s.tick() - start };
   const genBefore = obsBefore?.generation ?? -1;
   const byId = indexBank(liveState.bank.items ?? []);
-  const batch: { id: number; slot: number; amount: number; before: number; expectedMin: number; bankBefore: number }[] = [];
   const curInv = liveState.inventory;
-  if (isInstantBankAmount(requests[i]!.amount)) {
-   const seenIds = new Set<number>();
-   while (i < requests.length && batch.length < BANK_BATCH_MAX && isInstantBankAmount(requests[i]!.amount) && !seenIds.has(requests[i]!.id)) {
-    const req = requests[i]!;
-    const row = byId.get(req.id);
-    if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
-    const before = countWithdrawnInv(curInv, req.id, wantNote);
-    const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
-    const expectedMin = req.amount === -1 ? 1 : Math.min(req.amount, row.count);
-    seenIds.add(req.id);
-    batch.push({ id: req.id, slot: row.slot, amount: req.amount, before, expectedMin, bankBefore });
-    i++;
+  const toggleInThisBatch = needNoteToggle && typeof liveState.bank.noteMode === 'boolean' && liveState.bank.noteMode !== wantNote;
+  const packetBudget = BANK_BATCH_MAX - (toggleInThisBatch ? 1 : 0);
+  const packets: { id: number; slot: number; amount: number }[] = [];
+  const plannedById = new Map<number, { before: number; bankBefore: number; remainingBank: number; expectedMin: number; emptied: boolean }>();
+  const getPlan = (id: number, row: { slot: number; id: number; count: number }) => {
+   let p = plannedById.get(id);
+   if (!p) {
+    p = {
+     before: countWithdrawnInv(curInv, id, wantNote),
+     bankBefore: obsBefore ? countById(obsBefore.items, id) : row.count,
+     remainingBank: row.count,
+     expectedMin: 0,
+     emptied: false,
+    };
+    plannedById.set(id, p);
    }
-  } else {
-   const req = requests[i]!;
+   return p;
+  };
+  while (i < queue.length && packets.length < packetBudget) {
+   const req = queue[i]!;
+   if (req.amount === 0) { i++; continue; }
    const row = byId.get(req.id);
-   if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
-   const bankBefore = obsBefore ? countById(obsBefore.items, req.id) : row.count;
-   batch.push({ id: req.id, slot: row.slot, amount: req.amount, before: countWithdrawnInv(curInv, req.id, wantNote), expectedMin: Math.min(req.amount, row.count), bankBefore });
-   i++;
+   if (!row || row.count <= 0) {
+    if (packets.length === 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
+    break;
+   }
+   const existing = plannedById.get(req.id);
+   if (existing && (existing.emptied || existing.remainingBank <= 0)) break;
+   const availBank = existing ? existing.remainingBank : row.count;
+   const remBudget = packetBudget - packets.length;
+   if (req.amount === -1 || (!isInstantBankAmount(req.amount) && req.amount >= availBank)) {
+    const plan = getPlan(req.id, row);
+    packets.push({ id: req.id, slot: row.slot, amount: -1 });
+    plan.expectedMin += 1;
+    plan.remainingBank = 0;
+    plan.emptied = true;
+    i++;
+   } else if (isInstantBankAmount(req.amount)) {
+    const plan = getPlan(req.id, row);
+    const delta = Math.min(req.amount, availBank);
+    packets.push({ id: req.id, slot: row.slot, amount: req.amount });
+    plan.expectedMin += delta;
+    plan.remainingBank -= delta;
+    if (plan.remainingBank <= 0) plan.emptied = true;
+    i++;
+   } else {
+    const decomposed = decomposeBankPresets(req.amount, BANK_BATCH_MAX);
+    if (decomposed !== null) {
+     const plan = getPlan(req.id, row);
+     if (decomposed.length <= remBudget) {
+      for (let k = 0; k < decomposed.length; k++) packets.push({ id: req.id, slot: row.slot, amount: decomposed[k]! });
+      plan.expectedMin += req.amount;
+      plan.remainingBank -= req.amount;
+      if (plan.remainingBank <= 0) plan.emptied = true;
+      i++;
+     } else {
+      let takenSum = 0;
+      for (let k = 0; k < remBudget; k++) {
+       const amt = decomposed[k]!;
+       packets.push({ id: req.id, slot: row.slot, amount: amt });
+       takenSum += amt;
+      }
+      plan.expectedMin += takenSum;
+      plan.remainingBank -= takenSum;
+      if (plan.remainingBank <= 0) plan.emptied = true;
+      queue[i] = { id: req.id, amount: req.amount - takenSum };
+      break;
+     }
+    } else {
+     if (packets.length > 0) break;
+     const plan = getPlan(req.id, row);
+     const delta = Math.min(req.amount, availBank);
+     packets.push({ id: req.id, slot: row.slot, amount: req.amount });
+     plan.expectedMin += delta;
+     plan.remainingBank -= delta;
+     if (plan.remainingBank <= 0) plan.emptied = true;
+     i++;
+     break;
+    }
+   }
   }
-  await Promise.all(batch.map(b => s.direct({ type: 'bankWithdraw', slot: b.slot, amount: b.amount, reason: 'SDK' }).catch(() => undefined)));
+  if (!packets.length && !toggleInThisBatch) continue;
+  const actions: { type: string; [k: string]: unknown }[] = [];
+  if (toggleInThisBatch) actions.push({ type: 'clickComponent', componentId: wantNote ? 5386 : 5387, reason: 'SDK' });
+  for (let k = 0; k < packets.length; k++) {
+   const p = packets[k]!;
+   actions.push({ type: 'bankWithdraw', slot: p.slot, amount: p.amount, reason: 'SDK' });
+  }
+  await Promise.all(actions.map(a => s.direct(a).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
-   const inv = s.sdk.getState()?.inventory;
+   const st = s.sdk.getState();
+   if (toggleInThisBatch && typeof st?.bank?.noteMode === 'boolean' && st.bank.noteMode !== wantNote) return false;
+   const inv = st?.inventory;
    const obs = requireObs ? s.bankObservation?.() : null;
    if (requireObs && (!obs || obs.generation <= genBefore)) return false;
-   for (let k = 0; k < batch.length; k++) {
-    const b = batch[k]!;
-    if (countWithdrawnInv(inv, b.id, wantNote) < b.before + b.expectedMin) return false;
-    if (obs && countById(obs.items, b.id) > b.bankBefore - b.expectedMin) return false;
+   for (const [id, plan] of plannedById) {
+    if (countWithdrawnInv(inv, id, wantNote) < plan.before + plan.expectedMin) return false;
+    if (obs && countById(obs.items, id) > plan.bankBefore - plan.expectedMin) return false;
    }
    return true;
   }, timeoutTicks);
   const invAfter = s.sdk.getState()?.inventory;
-  for (const b of batch) withdrawn[b.id] = (withdrawn[b.id] ?? 0) + Math.max(0, countWithdrawnInv(invAfter, b.id, wantNote) - b.before);
+  for (const [id, plan] of plannedById) {
+   withdrawn[id] = (withdrawn[id] ?? 0) + Math.max(0, countWithdrawnInv(invAfter, id, wantNote) - plan.before);
+  }
   if (!settled) return { ok: false, withdrawn, ticks: s.tick() - start };
+  if (toggleInThisBatch) needNoteToggle = false;
  }
  return { ok: true, withdrawn, ticks: s.tick() - start };
 }
 
 // Batches up to BANK_BATCH_MAX instant bank deposits (-1/1/5/10) per tick without sleeping between items.
+// Partial deposits decomposing into <=5 [10, 5, 1] packets target the highest occupied slot because Inventory.remove
+// deletes lowest slot upward (Inventory.ts:152-177), keeping the targeted slot occupied for every packet in the tick.
 export async function depositBatchFast(
  s: FastBankSession,
  requests: readonly { id: number; amount?: number }[],
@@ -268,44 +358,109 @@ export async function depositBatchFast(
  const deposited: Record<number, number> = {};
  if (!requests.length) return { ok: true, deposited, ticks: 0 };
  if (!s.sdk.getState()?.bank?.isOpen) return { ok: false, deposited, ticks: s.tick() - start };
+ const queue = requests.map(r => ({ id: r.id, amount: r.amount ?? -1 }));
  let i = 0;
- while (i < requests.length) {
+ while (i < queue.length) {
   const obsBefore = requireObs ? s.bankObservation?.() : null;
   if (requireObs && !obsBefore) return { ok: false, deposited, ticks: s.tick() - start };
   const genBefore = obsBefore?.generation ?? -1;
   const curInv: { slot: number; id: number; count: number }[] = s.sdk.getState()?.inventory ?? [];
-  const slotById = new Map<number, number>();
-  for (let k = 0; k < curInv.length; k++) if (!slotById.has(curInv[k]!.id)) slotById.set(curInv[k]!.id, curInv[k]!.slot);
-  const batch: { id: number; slot: number; amount: number; before: number }[] = [];
-  const seenIds = new Set<number>();
-  while (i < requests.length && batch.length < BANK_BATCH_MAX) {
-   const req = requests[i]!;
-   const amount = req.amount ?? -1;
-   if (batch.length > 0 && (!isInstantBankAmount(amount) || seenIds.has(req.id))) break;
-   const slot = slotById.get(req.id);
-   i++;
-   if (slot === undefined) continue;
-   const before = countById(curInv, req.id);
-   if (before <= 0) continue;
-   seenIds.add(req.id);
-   batch.push({ id: req.id, slot, amount, before });
-   if (!isInstantBankAmount(amount)) break;
+  const slotsById = new Map<number, number[]>();
+  for (let k = 0; k < curInv.length; k++) {
+   const row = curInv[k]!;
+   if (row.count <= 0) continue;
+   let arr = slotsById.get(row.id);
+   if (!arr) { arr = []; slotsById.set(row.id, arr); }
+   arr.push(row.slot);
   }
-  if (!batch.length) continue;
-  await Promise.all(batch.map(b => s.direct({ type: 'bankDeposit', slot: b.slot, amount: b.amount, reason: 'SDK' }).catch(() => undefined)));
+  for (const arr of slotsById.values()) if (arr.length > 1) arr.sort((a, b) => a - b);
+  const packets: { id: number; slot: number; amount: number }[] = [];
+  const plannedById = new Map<number, { before: number; remaining: number; plannedDeposit: number; emptied: boolean }>();
+  const getPlan = (id: number, before: number) => {
+   let p = plannedById.get(id);
+   if (!p) {
+    p = { before, remaining: before, plannedDeposit: 0, emptied: false };
+    plannedById.set(id, p);
+   }
+   return p;
+  };
+  while (i < queue.length && packets.length < BANK_BATCH_MAX) {
+   const req = queue[i]!;
+   if (req.amount === 0) { i++; continue; }
+   const slots = slotsById.get(req.id);
+   if (!slots || !slots.length) { i++; continue; }
+   const before = countById(curInv, req.id);
+   if (before <= 0) { i++; continue; }
+   const existing = plannedById.get(req.id);
+   if (existing && (existing.emptied || existing.remaining <= 0)) break;
+   const avail = existing ? existing.remaining : before;
+   const targetSlot = slots[slots.length - 1]!;
+   const remBudget = BANK_BATCH_MAX - packets.length;
+   if (req.amount === -1 || req.amount >= avail) {
+    const plan = getPlan(req.id, before);
+    packets.push({ id: req.id, slot: targetSlot, amount: -1 });
+    plan.plannedDeposit = before;
+    plan.remaining = 0;
+    plan.emptied = true;
+    i++;
+   } else if (isInstantBankAmount(req.amount)) {
+    const plan = getPlan(req.id, before);
+    packets.push({ id: req.id, slot: targetSlot, amount: req.amount });
+    plan.plannedDeposit += req.amount;
+    plan.remaining -= req.amount;
+    if (plan.remaining <= 0) plan.emptied = true;
+    i++;
+   } else {
+    const decomposed = decomposeBankPresets(req.amount, BANK_BATCH_MAX);
+    if (decomposed !== null) {
+     const plan = getPlan(req.id, before);
+     if (decomposed.length <= remBudget) {
+      for (let k = 0; k < decomposed.length; k++) packets.push({ id: req.id, slot: targetSlot, amount: decomposed[k]! });
+      plan.plannedDeposit += req.amount;
+      plan.remaining -= req.amount;
+      if (plan.remaining <= 0) plan.emptied = true;
+      i++;
+     } else {
+      let takenSum = 0;
+      for (let k = 0; k < remBudget; k++) {
+       const amt = decomposed[k]!;
+       packets.push({ id: req.id, slot: targetSlot, amount: amt });
+       takenSum += amt;
+      }
+      plan.plannedDeposit += takenSum;
+      plan.remaining -= takenSum;
+      if (plan.remaining <= 0) plan.emptied = true;
+      queue[i] = { id: req.id, amount: req.amount - takenSum };
+      break;
+     }
+    } else {
+     if (packets.length > 0) break;
+     const plan = getPlan(req.id, before);
+     packets.push({ id: req.id, slot: targetSlot, amount: req.amount });
+     plan.plannedDeposit += req.amount;
+     plan.remaining -= req.amount;
+     if (plan.remaining <= 0) plan.emptied = true;
+     i++;
+     break;
+    }
+   }
+  }
+  if (!packets.length) continue;
+  await Promise.all(packets.map(p => s.direct({ type: 'bankDeposit', slot: p.slot, amount: p.amount, reason: 'SDK' }).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
    const inv = s.sdk.getState()?.inventory;
    const obs = requireObs ? s.bankObservation?.() : null;
    if (requireObs && (!obs || obs.generation <= genBefore)) return false;
-   for (let k = 0; k < batch.length; k++) {
-    const b = batch[k]!;
-    const expectedAfter = b.amount === -1 ? 0 : Math.max(0, b.before - b.amount);
-    if (countById(inv, b.id) > expectedAfter) return false;
+   for (const [id, plan] of plannedById) {
+    const expectedAfter = plan.emptied ? 0 : Math.max(0, plan.before - plan.plannedDeposit);
+    if (countById(inv, id) > expectedAfter) return false;
    }
    return true;
   }, timeoutTicks);
   const invAfter = s.sdk.getState()?.inventory;
-  for (const b of batch) deposited[b.id] = (deposited[b.id] ?? 0) + Math.max(0, b.before - countById(invAfter, b.id));
+  for (const [id, plan] of plannedById) {
+   deposited[id] = (deposited[id] ?? 0) + Math.max(0, plan.before - countById(invAfter, id));
+  }
   if (!settled) return { ok: false, deposited, ticks: s.tick() - start };
  }
  return { ok: true, deposited, ticks: s.tick() - start };

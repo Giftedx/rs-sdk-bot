@@ -1,6 +1,7 @@
 // Shared 5-per-tick direct-action bursting, 25x XP level-up resilience, and fast batch banking helpers.
 import {
     BANK_BATCH_MAX,
+    decomposeBankPresets,
     depositBatchFast,
     ensureBankOpen,
     isInstantBankAmount,
@@ -187,38 +188,74 @@ export async function depositItemsBatchFast(
         waitUntil(s, () => pred() || Boolean(opts.stop?.()), { timeoutTicks: timeout });
 
     if (hasDirectChannel(s)) {
-        const instantReqs: { id: number; amount: number }[] = [];
-        const customReqs: BankDepositRequest[] = [];
+        const fullDepositIds: number[] = [];
+        const pendingInstant: { id: number; amount: number; packets: number }[] = [];
+        const flushInstantDeposits = async (): Promise<{ ok: false; deposited: Record<number, number>; ticks: number } | null> => {
+            while (pendingInstant.length > 0) {
+                const chunk: { id: number; amount: number }[] = [];
+                let pktCount = 0;
+                while (pendingInstant.length > 0 && pktCount + pendingInstant[0]!.packets <= BANK_BATCH_MAX) {
+                    const next = pendingInstant.shift()!;
+                    chunk.push({ id: next.id, amount: next.amount });
+                    pktCount += next.packets;
+                }
+                if (chunk.length === 0) {
+                    const next = pendingInstant.shift()!;
+                    chunk.push({ id: next.id, amount: next.amount });
+                    pktCount = Math.min(BANK_BATCH_MAX, next.packets);
+                }
+                await reserveUserEvents(s, pktCount);
+                const sentTick = s.tick();
+                const fastRes = await depositBatchFast(s as FastBankSession, chunk, waitPred, {
+                    timeoutTicks: opts.timeoutTicks ?? 6,
+                });
+                for (const [k, v] of Object.entries(fastRes.deposited)) {
+                    const id = Number(k);
+                    deposited[id] = (deposited[id] ?? 0) + v;
+                }
+                if (!fastRes.ok) {
+                    return { ok: false, deposited, ticks: s.tick() - start };
+                }
+                if (pendingInstant.length > 0 && !opts.stop?.() && s.tick() === sentTick) {
+                    await waitUntil(s, () => Boolean(opts.stop?.()) || s.tick() > sentTick, { timeoutTicks: 2 });
+                }
+            }
+            return null;
+        };
+
+        const remOwned = new Map<number, number>();
+        for (const row of invNow()) remOwned.set(row.id, (remOwned.get(row.id) ?? 0) + row.count);
+
         for (const req of requests) {
             const amount = req.amount ?? -1;
-            if (isInstantBankAmount(amount)) instantReqs.push({ id: req.id, amount });
-            else customReqs.push(req);
-        }
-
-        if (instantReqs.length) {
-            await reserveUserEvents(s, Math.min(BANK_BATCH_MAX, instantReqs.length));
-            const fastRes = await depositBatchFast(s as FastBankSession, instantReqs, waitPred, {
-                timeoutTicks: opts.timeoutTicks ?? 6,
-            });
-            for (const [k, v] of Object.entries(fastRes.deposited)) {
-                const id = Number(k);
-                deposited[id] = (deposited[id] ?? 0) + v;
+            if (amount === 0) continue;
+            const owned = remOwned.get(req.id) ?? 0;
+            if (owned <= 0) continue;
+            if (amount === -1 || amount >= owned) {
+                if (amount === -1) fullDepositIds.push(req.id);
+                pendingInstant.push({ id: req.id, amount: -1, packets: 1 });
+                remOwned.set(req.id, 0);
+                continue;
             }
-            if (!fastRes.ok) {
-                return { ok: false, deposited, ticks: s.tick() - start };
+            const decomposed = isInstantBankAmount(amount) ? [amount] : decomposeBankPresets(amount, BANK_BATCH_MAX);
+            if (decomposed !== null) {
+                pendingInstant.push({ id: req.id, amount, packets: decomposed.length });
+                remOwned.set(req.id, Math.max(0, owned - amount));
+                continue;
             }
-        }
-
-        for (const req of customReqs) {
+            const flushErr = await flushInstantDeposits();
+            if (flushErr) return flushErr;
             const cur = invNow().find(i => i.id === req.id);
             if (!cur) continue;
             const before = countInvId(invNow(), req.id);
             if (typeof s.bot?.depositItem === 'function') {
-                await s.bot.depositItem(cur, req.amount!);
+                await reserveUserEvents(s, 1);
+                await s.bot.depositItem(cur, amount);
             } else {
+                await reserveUserEvents(s, 1);
                 const oneRes = await depositBatchFast(
                     s as FastBankSession,
-                    [{ id: req.id, amount: req.amount! }],
+                    [{ id: req.id, amount }],
                     waitPred,
                     { timeoutTicks: opts.timeoutTicks ?? 6 },
                 );
@@ -226,19 +263,23 @@ export async function depositItemsBatchFast(
             }
             const after = countInvId(invNow(), req.id);
             deposited[req.id] = (deposited[req.id] ?? 0) + Math.max(0, before - after);
+            remOwned.set(req.id, after);
         }
 
+        const flushErr = await flushInstantDeposits();
+        if (flushErr) return flushErr;
+
         // Strict verification for full (-1) deposits: ensure no lingering slots remain.
-        for (const req of instantReqs) {
-            if (req.amount === -1 && countInvId(invNow(), req.id) > 0) {
-                const cur = invNow().find(i => i.id === req.id);
+        for (const id of fullDepositIds) {
+            if (countInvId(invNow(), id) > 0) {
+                const cur = invNow().find(i => i.id === id);
                 if (cur && typeof s.bot?.depositItem === 'function') {
-                    const before = countInvId(invNow(), req.id);
+                    const before = countInvId(invNow(), id);
                     await s.bot.depositItem(cur, -1);
-                    const after = countInvId(invNow(), req.id);
-                    deposited[req.id] = (deposited[req.id] ?? 0) + Math.max(0, before - after);
+                    const after = countInvId(invNow(), id);
+                    deposited[id] = (deposited[id] ?? 0) + Math.max(0, before - after);
                 }
-                if (countInvId(invNow(), req.id) > 0) {
+                if (countInvId(invNow(), id) > 0) {
                     return { ok: false, deposited, ticks: s.tick() - start };
                 }
             }
@@ -277,29 +318,57 @@ export async function withdrawItemsBatchFast(
         waitUntil(s, () => pred() || Boolean(opts.stop?.()), { timeoutTicks: timeout });
 
     if (hasDirectChannel(s)) {
-        // Group consecutive requests by desired noteMode (default false).
+        // Group consecutive requests by desired noteMode (default false) while preserving strict FIFO order
+        // and folding noteMode toggles (5386/5387) into batch #1 ahead of up to BANK_BATCH_MAX - 1 withdraws.
         let idx = 0;
         while (idx < requests.length) {
             const wantNote = requests[idx]!.asNote ?? false;
-            const noteOk = await ensureBankNoteMode(s, wantNote);
-            if (!noteOk && typeof s.bot?.withdrawItem === 'function') {
-                const req = requests[idx++]!;
-                const row = bankRows().find(r => r.id === req.id);
-                if (!row || row.count <= 0) return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
-                const before = countInvId(invNow(), req.id);
-                await s.bot.withdrawItem(row, req.amount, { asNote: wantNote });
-                const after = countInvId(invNow(), req.id);
-                withdrawn[req.id] = (withdrawn[req.id] ?? 0) + Math.max(0, after - before);
-                continue;
-            }
-
-            const instantGroup: { id: number; amount: number }[] = [];
-            const customGroup: BankWithdrawRequest[] = [];
+            let needNoteToggle = typeof s.sdk.getState()?.bank?.noteMode === 'boolean'
+                && s.sdk.getState().bank.noteMode !== wantNote;
             let remFree = freeSlots();
+            const remBank = new Map<number, number>();
+            for (const row of bankRows()) {
+                if (row.count > 0 && !remBank.has(row.id)) remBank.set(row.id, row.count);
+            }
+            const pendingInstant: { id: number; amount: number }[] = [];
+            const flushInstantWithdraws = async (): Promise<{ ok: false; withdrawn: Record<number, number>; ticks: number; missing?: number } | null> => {
+                while (pendingInstant.length > 0) {
+                    const toggleNow = needNoteToggle
+                        && typeof s.sdk.getState()?.bank?.noteMode === 'boolean'
+                        && s.sdk.getState().bank.noteMode !== wantNote;
+                    const maxWithdraws = BANK_BATCH_MAX - (toggleNow ? 1 : 0);
+                    const chunk = pendingInstant.splice(0, maxWithdraws);
+                    await reserveUserEvents(s, chunk.length + (toggleNow ? 1 : 0));
+                    const sentTick = s.tick();
+                    const res = await withdrawBatchFast(s as FastBankSession, chunk, waitPred, {
+                        timeoutTicks: opts.timeoutTicks ?? 6,
+                        asNote: wantNote,
+                    });
+                    for (const [k, v] of Object.entries(res.withdrawn)) {
+                        const id = Number(k);
+                        withdrawn[id] = (withdrawn[id] ?? 0) + v;
+                    }
+                    if (!res.ok) {
+                        return {
+                            ok: false,
+                            withdrawn,
+                            ticks: s.tick() - start,
+                            ...(res.missing !== undefined ? { missing: res.missing } : {}),
+                        };
+                    }
+                    if (toggleNow) needNoteToggle = false;
+                    if (!opts.stop?.() && s.tick() === sentTick) {
+                        await waitUntil(s, () => Boolean(opts.stop?.()) || s.tick() > sentTick, { timeoutTicks: 2 });
+                    }
+                }
+                return null;
+            };
+
             while (idx < requests.length && (requests[idx]!.asNote ?? false) === wantNote) {
                 const req = requests[idx]!;
                 idx++;
                 if (req.amount === 0) continue;
+                const bankAvail = remBank.get(req.id) ?? 0;
                 let effectiveAmount = req.amount;
                 if (
                     !wantNote
@@ -309,54 +378,75 @@ export async function withdrawItemsBatchFast(
                     && remFree > 0
                 ) {
                     effectiveAmount = -1;
+                } else if (!isInstantBankAmount(effectiveAmount) && bankAvail > 0 && effectiveAmount >= bankAvail) {
+                    effectiveAmount = -1;
                 }
-                if (isInstantBankAmount(effectiveAmount)) {
-                    instantGroup.push({ id: req.id, amount: effectiveAmount });
-                    remFree = Math.max(0, remFree - (effectiveAmount === -1 ? remFree : effectiveAmount));
-                } else {
-                    customGroup.push(req);
-                    remFree = Math.max(0, remFree - req.amount);
+                const packets = isInstantBankAmount(effectiveAmount)
+                    ? [effectiveAmount]
+                    : decomposeBankPresets(effectiveAmount, BANK_BATCH_MAX);
+                if (packets !== null) {
+                    for (const amt of packets) pendingInstant.push({ id: req.id, amount: amt });
+                    if (!wantNote) {
+                        remFree = Math.max(0, remFree - (effectiveAmount === -1 ? remFree : effectiveAmount));
+                    }
+                    if (bankAvail > 0) {
+                        const usedBank = effectiveAmount === -1 ? bankAvail : Math.min(effectiveAmount, bankAvail);
+                        remBank.set(req.id, Math.max(0, bankAvail - usedBank));
+                    }
+                    continue;
                 }
-            }
 
-            if (instantGroup.length) {
-                await reserveUserEvents(s, Math.min(BANK_BATCH_MAX, instantGroup.length));
-                const res = await withdrawBatchFast(s as FastBankSession, instantGroup, waitPred, {
-                    timeoutTicks: opts.timeoutTicks ?? 6,
-                });
-                for (const [k, v] of Object.entries(res.withdrawn)) {
-                    const id = Number(k);
-                    withdrawn[id] = (withdrawn[id] ?? 0) + v;
-                }
-                if (!res.ok) {
-                    return { ok: false, withdrawn, ticks: s.tick() - start, ...(res.missing !== undefined ? { missing: res.missing } : {}) };
-                }
-            }
-
-            for (const req of customGroup) {
+                // Non-preset amount needing >5 packets (Withdraw-X p_countdialog): flush earlier instant packets first.
+                const flushErr = await flushInstantWithdraws();
+                if (flushErr) return flushErr;
                 const row = bankRows().find(r => r.id === req.id);
                 if (!row || row.count <= 0) {
                     return { ok: false, withdrawn, ticks: s.tick() - start, missing: req.id };
                 }
-                const before = countInvId(invNow(), req.id);
                 if (typeof s.bot?.withdrawItem === 'function') {
+                    if (needNoteToggle) {
+                        await ensureBankNoteMode(s, wantNote);
+                        needNoteToggle = false;
+                    }
+                    const before = countInvId(invNow(), req.id);
                     await reserveUserEvents(s, 1);
                     await s.bot.withdrawItem(row, req.amount, { asNote: wantNote });
+                    const after = countInvId(invNow(), req.id);
+                    withdrawn[req.id] = (withdrawn[req.id] ?? 0) + Math.max(0, after - before);
                 } else {
-                    await reserveUserEvents(s, 1);
+                    const toggleNow = needNoteToggle
+                        && typeof s.sdk.getState()?.bank?.noteMode === 'boolean'
+                        && s.sdk.getState().bank.noteMode !== wantNote;
+                    await reserveUserEvents(s, 1 + (toggleNow ? 1 : 0));
                     const oneRes = await withdrawBatchFast(
                         s as FastBankSession,
                         [{ id: req.id, amount: req.amount }],
                         waitPred,
-                        { timeoutTicks: opts.timeoutTicks ?? 6 },
+                        { timeoutTicks: opts.timeoutTicks ?? 6, asNote: wantNote },
                     );
-                    if (!oneRes.ok) {
-                        return { ok: false, withdrawn, ticks: s.tick() - start, ...(oneRes.missing !== undefined ? { missing: oneRes.missing } : {}) };
+                    for (const [k, v] of Object.entries(oneRes.withdrawn)) {
+                        const id = Number(k);
+                        withdrawn[id] = (withdrawn[id] ?? 0) + v;
                     }
+                    if (!oneRes.ok) {
+                        return {
+                            ok: false,
+                            withdrawn,
+                            ticks: s.tick() - start,
+                            ...(oneRes.missing !== undefined ? { missing: oneRes.missing } : {}),
+                        };
+                    }
+                    if (toggleNow) needNoteToggle = false;
                 }
-                const after = countInvId(invNow(), req.id);
-                withdrawn[req.id] = (withdrawn[req.id] ?? 0) + Math.max(0, after - before);
+                remFree = freeSlots();
+                remBank.clear();
+                for (const r of bankRows()) {
+                    if (r.count > 0 && !remBank.has(r.id)) remBank.set(r.id, r.count);
+                }
             }
+
+            const flushErr = await flushInstantWithdraws();
+            if (flushErr) return flushErr;
         }
         return { ok: true, withdrawn, ticks: s.tick() - start };
     }
