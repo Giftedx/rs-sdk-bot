@@ -3,7 +3,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -535,4 +535,150 @@ test('routeUrhney bursts Father Urhney and Cook dialogues via sendCookTalkPlan, 
   expect(walkCalls.at(-1)).toEqual([{x:3208,z:3214,tol:1}]);
   expect(res.checks).toMatchObject({quest:true,gained:true,equipment:true,bank:true});
  }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+});
+
+test('pickCookPenSheep prefers reachable pen sheep, applies +4 escape penalty instead of hard-skip, and biases toward the SE exit gate',()=>{
+ const escaped=new Map([[1,10]]);
+ // Unreachable closer sheep loses to reachable sheep; outside-pen sheep is filtered out.
+ expect(pickCookPenSheep([
+  {id:43,index:9,distance:1,x:3210,z:3262,reachable:false},
+  {id:43,index:8,distance:1,x:3215,z:3262,reachable:true},
+  {id:43,index:2,distance:4,x:3200,z:3270,reachable:true},
+ ],new Map(),10,8)?.index).toBe(2);
+ // Escaped sheep within 5 ticks takes +4 penalty: closer alternative wins, distant alternative across pen does not.
+ expect(pickCookPenSheep([
+  {id:43,index:1,distance:2,x:3205,z:3266,reachable:true},
+  {id:43,index:2,distance:5,x:3205,z:3266,reachable:true},
+ ],escaped,13,8)?.index).toBe(2);
+ expect(pickCookPenSheep([
+  {id:43,index:1,distance:2,x:3205,z:3266,reachable:true},
+  {id:43,index:3,distance:12,x:3205,z:3266,reachable:true},
+ ],escaped,13,8)?.index).toBe(1);
+ // Penalty expires after 5 ticks.
+ expect(pickCookPenSheep([
+  {id:43,index:1,distance:2,x:3205,z:3266,reachable:true},
+  {id:43,index:2,distance:4,x:3205,z:3266,reachable:true},
+ ],escaped,16,8)?.index).toBe(1);
+ // Equal-distance tie breaks SE toward exit gate (3211,3262), and final shears prefer SE over NW backtracking.
+ expect(pickCookPenSheep([
+  {id:43,index:10,distance:3,x:3195,z:3274,reachable:true},
+  {id:43,index:11,distance:3,x:3209,z:3263,reachable:true},
+ ],new Map(),20,8)?.index).toBe(11);
+ expect(pickCookPenSheep([
+  {id:43,index:10,distance:3,x:3198,z:3273,reachable:true},
+  {id:43,index:11,distance:5,x:3209,z:3263,reachable:true},
+ ],new Map(),20,1)?.index).toBe(11);
+});
+
+test('routeWestFirst uses x=3098 east-wall bank approach with fallback, climbs stile at 3197,3277 tol 1, and shears 8 wool cleanly',async()=>{
+ const {questDefinitions}=await import('../../core/src/quest-status');
+ const cookId=questDefinitions().find(q=>q.name==="Cook's Assistant")!.id;
+ const ghostId=questDefinitions().find(q=>q.name==='The Restless Ghost')!.id;
+ for(const mode of ['east-wall','hurt-fallback'] as const){
+  let cookColour=0xf80000,ghostColour=0xf8f800,generation=1,xp=0,tick=0;
+  const listeners=new Set<()=>void>();
+  const planned:{x:number;z:number}[]=[],walkPaths:any[]=[],directWalks:any[]=[],stileOps:number[][]=[],sheared:number[]=[];
+  const client:any={ingame:true,varServ:{101:0},chatModalId:-1,
+   ifType:(id:number)=>id===cookId?{colour:cookColour}:id===ghostId?{colour:ghostColour}:{colour:0xf80000}};
+  setEquipmentObserved(client,true);
+  const state:any={
+   player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3222,combat:{inCombat:false}},
+   inventory:[{id:1925,count:1,slot:0},{id:1931,count:1,slot:1},{id:315,count:1,slot:2},{id:590,count:1,slot:3}],
+   equipment:[],
+   groundItems:[{id:1735,x:3152,z:3306}],
+   nearbyLocs:[{id:993,x:3197,z:3276,name:'Stile',optionsWithIndex:[{text:'Climb-over',opIndex:1}]}],
+   nearbyNpcs:[
+    {id:458,index:11,name:'Father Urhney',x:3234,z:3154,reachable:true},
+    ...Array.from({length:8},(_,i)=>({id:43,index:30+i,name:'Sheep',x:3200+i,z:3270-i,distance:2+i,reachable:true})),
+   ],
+   gameMessages:[],
+  };
+  let bank:any[]=[];
+  const stepTick=()=>{tick++;for(const cb of [...listeners])cb();};
+  const s:any={
+   name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>tick,
+   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+   ended:new Promise(()=>{}),
+   sdk:{
+    getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false,isWaiting:false,options:[]}),
+    sendCloseModal:async()=>({success:true}),
+    sendTalkToNpc:async()=>{state.inventory.push({id:552,count:1,slot:9});return {success:true};},
+    sendInteractLoc:async(x:number,z:number,id:number,op:number)=>{
+     stileOps.push([x,z,id,op]);
+     Object.assign(state.player,{worldX:3197,worldZ:3275});
+     return {success:true};
+    },
+    sendUseItemOnNpc:async(_slot:number,idx:number)=>{
+     sheared.push(idx);
+     // Mutate player in place to prove shearAtPen tracks primitive lastX/lastZ rather than object identity.
+     state.player.worldX+=1;
+     stepTick();
+     state.inventory.push({id:1737,count:1,slot:10+sheared.length});
+     state.nearbyNpcs=state.nearbyNpcs.filter((n:any)=>n.index!==idx);
+     return {success:true};
+    },
+   },
+   bankObservation:()=>({generation,items:bank,at:1}),
+   direct:async(m:any)=>{
+    if(m.type==='walkTo'){
+     directWalks.push({x:m.x,z:m.z,running:m.running});
+     if(mode==='east-wall'){state.player.worldX=m.x;state.player.worldZ=m.z;}
+     else{state.player.hp=8;state.player.combat={inCombat:true};}
+     stepTick();
+    }else if(m.type==='pickupItem'){state.inventory.push({id:1735,count:1,slot:4});state.groundItems=[];}
+    else if(m.type==='useInventoryItem'){state.inventory=state.inventory.filter((i:any)=>i.id!==552);state.equipment.push({id:552,count:1,slot:2});}
+    return {success:true};
+   },
+   bot:{openBank:async()=>{generation++;return {success:true};},closeBank:async()=>({success:true}),talkTo:async()=>({success:true})},
+  };
+  const open=spyOn(owner,'openBot').mockResolvedValue(s);
+  const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+  const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+   expect(options?.westFirst).toBeDefined();
+   state.player.worldX=3165;state.player.worldZ=3307;
+   await options!.westFirst!.afterFlour();
+   state.inventory=[...state.inventory.filter((i:any)=>![1925,1931].includes(i.id)),{id:1944,count:1},{id:1927,count:1},{id:1933,count:1}];
+   return {ok:true,ticks:1,pack:state.inventory};
+  });
+  const deposit=spyOn(cookJobRuntime,'depositPack').mockImplementation(async(_s,keep)=>{
+   const out=state.inventory.filter((i:any)=>!keep!(i));state.inventory=state.inventory.filter((i:any)=>keep!(i));bank=[...bank,...out];generation++;return out.length;
+  });
+  const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
+   cookColour=0x00f800;client.varServ[101]=1;xp=7500;
+   state.inventory=state.inventory.filter((i:any)=>![1944,1927,1933].includes(i.id));
+   Object.assign(state.player,{worldX:3208,worldZ:3214});
+   return {ok:true as const,detail:'observed'};
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const walk=spyOn(walking,'walkPath').mockImplementation(async(_w,points:any)=>{
+   walkPaths.push(points);
+   Object.assign(state.player,{worldX:points.at(-1).x,worldZ:points.at(-1).z});
+   return {ok:true,ticks:1,detail:'arrived'} as any;
+  });
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>{
+   planned.push({x:to.x,z:to.z});
+   return {cost:1,legs:[{kind:'walk',to}]} as any;
+  });
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{
+   Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});
+   return {ok:true,ticks:1,detail:'arrived'} as any;
+  });
+  const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+  try{
+   const res=await runQuestCookJob('helper1',2400,undefined,true,false,true,true,true);
+   expect(res.ok).toBe(true);
+   expect(directWalks).toEqual([{x:3098,z:3247,running:true}]);
+   expect(stileOps).toEqual([[3197,3276,993,1]]);
+   expect(sheared).toHaveLength(8);
+   // Stile approach lands at 3197,3277 (tol 1), never stopping north at 3197,3278 tol 0.
+   expect(planned).toContainEqual({x:3197,z:3277});
+   expect(planned).not.toContainEqual({x:3197,z:3278});
+   if(mode==='east-wall'){
+    expect(planned).toContainEqual({x:3098,z:3225});
+    expect(walkPaths.some(pts=>pts.some((pt:any)=>pt.x===3092&&pt.z===3245&&pt.tol===1))).toBe(true);
+   }else{
+    expect(walkPaths.some(pts=>pts.some((pt:any)=>pt.x===3092&&pt.z===3243))).toBe(true);
+   }
+  }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+ }
 });

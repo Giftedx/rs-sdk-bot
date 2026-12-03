@@ -418,3 +418,143 @@ test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via inst
   }finally{for(const spy of [account,plan,route,walker,path])spy.mockRestore();}
  }
 });
+
+test('cookHettyMeat dispatches direct sendUseItemOnLoc and falls back to bot.useItemOnLoc on refusal',async()=>{
+ for(const directOk of [true,false]){
+  const state:any={inventory:[{id:2132,count:1,slot:4}]};
+  const directCalls:number[][]=[],botCalls:number[]=[];
+  const s:any={
+   sdk:{
+    getState:()=>state,
+    findNearbyLoc:()=>({id:2728,x:2970,z:3209,name:'Range'}),
+    sendUseItemOnLoc:async(slot:number,x:number,z:number,id:number)=>{
+     directCalls.push([slot,x,z,id]);
+     if(!directOk)return {success:false};
+     state.inventory=[{id:state.inventory[0].id===2132?2142:2146,count:1,slot:4}];
+     return {success:true};
+    },
+   },
+   bot:{
+    useItemOnLoc:async(item:any)=>{
+     botCalls.push(item.id);
+     state.inventory=[{id:item.id===2132?2142:2146,count:1,slot:4}];
+     return {success:true};
+    },
+   },
+  };
+  const observe=async(pred:()=>boolean,label:string)=>{if(!pred())throw Error(label);};
+  const transitions=await cookHettyMeat(s,observe);
+  expect(transitions).toEqual([{from:2132,to:2142},{from:2142,to:2146}]);
+  expect(directCalls).toEqual([[4,2970,3209,2728],[4,2970,3209,2728]]);
+  expect(botCalls).toEqual(directOk?[]:[2132,2142]);
+ }
+});
+
+test('Hetty from east of x=3150 banks at north booth 3092,3245, reuses a banked onion without pre-bank pickup, and picks Rimmington onion directly only when unstocked',async()=>{
+ for(const mode of ['banked-onion','no-onion'] as const){
+  let generation=1;
+  const visited:string[]=[],locCalls:number[][]=[],useLocCalls:number[][]=[];
+  const bankItems=mode==='banked-onion'
+   ?[{slot:0,id:995,count:25},{slot:1,id:1957,count:1}]
+   :[{slot:0,id:995,count:25}];
+  const state:any={
+   player:{level:0,worldX:3248,worldZ:3193,hp:10},
+   inventory:[{slot:0,id:1265,count:1},{slot:1,id:1351,count:1}],
+   bank:{isOpen:false,noteMode:false,items:bankItems},
+   shop:{isOpen:false,shopItems:[]},
+   nearbyNpcs:[
+    {id:583,index:21,name:'Betty',x:3012,z:3259,reachable:true,optionsWithIndex:[{text:'Trade',opIndex:3}]},
+    {id:557,index:42,name:'Wydin',x:3014,z:3204,reachable:true,optionsWithIndex:[{text:'Trade',opIndex:3}]},
+   ],
+  };
+  const s:any={
+   client:{ingame:true,ifType:()=>({colour:0xf80000})},
+   tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+   bankObservation:()=>({generation,items:bankItems.map(i=>({id:i.id,count:i.count})),at:1}),
+   direct:async(action:any)=>{
+    if(action.type==='bankDeposit'){
+     const item=state.inventory.find((i:any)=>i.slot===action.slot);
+     if(item){
+      const qty=state.inventory.filter((i:any)=>i.id===item.id).reduce((n:number,i:any)=>n+i.count,0);
+      state.inventory=state.inventory.filter((i:any)=>i.id!==item.id);
+      const existing=bankItems.find(b=>b.id===item.id);
+      if(existing)existing.count+=qty;else bankItems.push({slot:bankItems.length,id:item.id,count:qty});
+      generation++;
+     }
+    }else if(action.type==='bankWithdraw'){
+     const row=bankItems.find(b=>b.slot===action.slot)!;
+     row.count-=action.amount;
+     const held=row.id===995?state.inventory.find((i:any)=>i.id===row.id):undefined;
+     if(held)held.count+=action.amount;else state.inventory.push({slot:state.inventory.length+10,id:row.id,count:action.amount});
+     generation++;
+    }
+    return {success:true};
+   },
+   sdk:{
+    getState:()=>state,
+    getDialog:()=>({isOpen:false}),
+    findNearbyLoc:(re:RegExp)=>{
+     if(re.test('Onion'))return {id:3366,x:2950,z:3255,name:'Onion'};
+     if(re.test('Range'))return {id:2728,x:2970,z:3209,name:'Range'};
+     return null;
+    },
+    sendInteractLoc:async(x:number,z:number,id:number,op:number)=>{
+     locCalls.push([x,z,id,op]);
+     if(id===3366)state.inventory.push({slot:29,id:1957,count:1});
+     return {success:true};
+    },
+    sendUseItemOnLoc:async(slot:number,x:number,z:number,id:number)=>{
+     useLocCalls.push([slot,x,z,id]);
+     state.inventory=state.inventory.map((i:any)=>i.slot===slot?{...i,id:2146}:i);
+     return {success:true};
+    },
+    sendCloseModal:async()=>{state.bank.isOpen=false;return {success:true};},
+    sendCloseShop:async()=>{state.shop.isOpen=false;return {success:true};},
+    sendInteractNpc:async(idx:number)=>{
+     state.shop.isOpen=true;
+     state.shop.shopItems=idx===21?[{id:221,slot:0,count:10,buyPrice:3}]:[{id:2132,slot:0,count:10,buyPrice:1}];
+     return {success:true};
+    },
+   },
+   bot:{
+    openBank:async()=>{state.bank.isOpen=true;generation++;return {success:true};},
+    closeBank:async()=>{throw Error('non-blocking sendCloseModal expected');},
+    openShop:async()=>{throw Error('direct sendInteractNpc expected');},
+    closeShop:async()=>{throw Error('non-blocking sendCloseShop expected');},
+    interactLoc:async()=>{throw Error('direct sendInteractLoc expected for onion');},
+    useItemOnLoc:async()=>{throw Error('direct sendUseItemOnLoc expected for range');},
+    buyFromShop:async(shelf:any)=>{
+     state.inventory.push({slot:20+shelf.id,id:shelf.id,count:1});
+     state.inventory.find((i:any)=>i.id===995).count-=shelf.buyPrice;
+     return {success:true};
+    },
+   },
+  };
+  const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:10},coins:4,varps:{},items:[],worn:[],unlocks:[],questStages:{}} as any);
+  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
+  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls:any)=>{
+   const to=ls[0].to;visited.push(`${to.x},${to.z}`);
+   Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const path=spyOn(walking,'walkPath').mockImplementation(async(_w,pts:any)=>{
+   const to=pts.at(-1);visited.push(`${to.x},${to.z}`);
+   Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
+  });
+  try{
+   const res=await gatherQuestItems(s,'hetty',null,2000,{retainPackId:1265});
+   expect(res.ok).toBe(true);
+   expect(useLocCalls).toHaveLength(1);
+   expect(useLocCalls[0]!.slice(1)).toEqual([2970,3209,2728]);
+   if(mode==='banked-onion'){
+    expect(visited).toEqual(['3092,3245','3013,3258','3015,3206','2969,3209']);
+    expect(locCalls).toEqual([]);
+    expect(bankItems.find(b=>b.id===1957)?.count).toBe(0);
+    expect(res.pack.filter(i=>i.id===1957)).toHaveLength(1);
+   }else{
+    expect(visited).toEqual(['3092,3245','3013,3258','3015,3206','2950,3255','2969,3209']);
+    expect(locCalls).toEqual([[2950,3255,3366,2]]);
+   }
+  }finally{for(const spy of [account,plan,route,walker,path])spy.mockRestore();}
+ }
+});

@@ -10,7 +10,7 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
-import { inSheepPen } from '../gather/foraging';
+import { inSheepPen, SHEEP_PEN_GATE_ENTRY } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
@@ -228,13 +228,42 @@ const GHOST_AMULET = 552;
 // the kitchen. The Sheep segment then finds no regrowing sheep. The tour is 806 planner tiles against 797.
 const WEST_FIRST_KEEP = new Set([...BANK_FIRST_KEEP, 1925, 1931]);
 const PEN_STILE = { id: 993, x: 3197, z: 3276 };
-const PEN_STILE_NORTH = { x: 3197, z: 3278, tol: 0 };
+const PEN_STILE_NORTH = { x: 3197, z: 3277, tol: 1 };
 const PEN_WOOL = 8;
+// Jail guard #917 (3109,3237) has wander=5, hunt=5 -> max west hunt tile is 3099. Walking straight north along x=3098
+// (z=3225..3247) stays outside Jail guard aggro and east of the Draynor bank wall (zero Dark wizard #174 exposure).
+const DRAYNOR_EAST_SOUTH = { x: 3098, z: 3225, tol: 0 };
+const DRAYNOR_EAST_NORTH = { x: 3098, z: 3247 };
+const DRAYNOR_BANK_NORTH = { x: 3092, z: 3245, tol: 1 };
 // Two young dark wizards spawn at 3084-3085,3236-3238, beside the Draynor bank door (seed 9: HP_FLOOR eat
-// by=Dark_wizard#174). The west-first job accepts starter food that the HP floor ate; a detour to the north side
-// costs 65 planner tiles.
+// by=Dark_wizard#174). The west-first job accepts starter food that the HP floor ate if the east-wall approach falls back.
 const STARTER_FOOD = [315, 2309];
 const WOOL = 1737;
+
+export type CookPenSheep = { id: number; index: number; distance: number; x: number; z: number; reachable?: boolean | null };
+
+// Prefer reachable woolly sheep inside Fred's pen, apply a +4 distance penalty to recently escaped/snagged sheep
+// (for 5 ticks) instead of hard-skipping across the pen, and bias toward the SE exit gate (3211,3262) so the final
+// shears exit directly toward the Egg.
+export function pickCookPenSheep<T extends CookPenSheep>(
+    npcs: readonly T[] | undefined,
+    escapedAt: ReadonlyMap<number, number>,
+    tick: number,
+    remaining: number,
+): T | undefined {
+    const woolly = (npcs ?? []).filter((n) => n.id === 43 && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+    if (woolly.length === 0) return undefined;
+    const reachable = woolly.filter((n) => n.reachable !== false);
+    const pool = reachable.length > 0 ? reachable : woolly;
+    const gateWeight = remaining <= 1 ? 0.85 : remaining <= 3 ? 0.4 : 0.15;
+    const gateDist = (n: T) => Math.max(Math.abs(n.x - SHEEP_PEN_GATE_ENTRY.x), Math.abs(n.z - SHEEP_PEN_GATE_ENTRY.z));
+    const score = (n: T) => {
+        const escaped = escapedAt.get(n.index);
+        const penalty = escaped !== undefined && tick - escaped <= 5 ? 4 : 0;
+        return n.distance + penalty + gateDist(n) * gateWeight;
+    };
+    return [...pool].sort((a, b) => score(a) - score(b) || gateDist(a) - gateDist(b) || a.distance - b.distance)[0];
+}
 
 export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false, routeWestFirst = false) {
     parseCookJobArgs([name], String(cap));
@@ -382,8 +411,56 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
             if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
         };
+        const walkDraynorEastWall = async () => {
+            const toSouth = await walkPlanned(s, DRAYNOR_EAST_SOUTH, { deadline, stop: halt });
+            guard();
+            if (!toSouth.ok || typeof s.direct !== 'function') return false;
+            const startHp = s.sdk.getState()?.player?.hp ?? 0;
+            const sendNorth = () => s.direct({ type: 'walkTo', x: DRAYNOR_EAST_NORTH.x, z: DRAYNOR_EAST_NORTH.z, running: true, reason: 'SDK' });
+            await sendNorth();
+            const init = s.sdk.getState()?.player;
+            let lastX = init?.worldX, lastZ = init?.worldZ, lastTick = s.tick(), still = 0, resends = 0;
+            let hurt = false, drifted = false;
+            await wait(() => {
+                const cur = s.sdk.getState()?.player;
+                if (!cur || cur.level !== 0) return true;
+                if (cur.hp < startHp || cur.combat?.inCombat) {
+                    hurt = true;
+                    return true;
+                }
+                if (cur.worldX > DRAYNOR_EAST_NORTH.x) {
+                    drifted = true;
+                    return true;
+                }
+                if (Math.abs(cur.worldX - DRAYNOR_EAST_NORTH.x) <= 1 && cur.worldZ >= DRAYNOR_EAST_NORTH.z) return true;
+                if (s.tick() !== lastTick) {
+                    lastTick = s.tick();
+                    if (cur.worldX === lastX && cur.worldZ === lastZ) {
+                        if (++still >= 2) {
+                            if (resends < 1) {
+                                resends++;
+                                still = 0;
+                                void sendNorth();
+                            } else {
+                                return true;
+                            }
+                        }
+                    } else {
+                        still = 0;
+                        lastX = cur.worldX;
+                        lastZ = cur.worldZ;
+                    }
+                }
+                return false;
+            }, 32);
+            guard();
+            if (hurt || drifted) return false;
+            const at = s.sdk.getState()?.player;
+            return !!at && at.level === 0 && Math.abs(at.worldX - DRAYNOR_EAST_NORTH.x) <= 1 && at.worldZ >= DRAYNOR_EAST_NORTH.z;
+        };
         const bankKit = async (keep: ReadonlySet<number>) => {
-            const toBank = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
+            const eastWallOk = westFirst ? await walkDraynorEastWall() : false;
+            const toBank = await walkPlanned(s, eastWallOk ? DRAYNOR_BANK_NORTH : questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
             guard();
             if (!toBank.ok) throw Error('Cook kit bank walk: ' + toBank.detail);
             const opened = s.bankObservation?.()?.generation ?? 0;
@@ -441,23 +518,27 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             const wool = () => sum(pack(), WOOL);
             const start = wool();
             let misses = 0;
-            // As runWool's shear loop (foraging.ts): an escape ends the wait at once and rests that sheep 4 ticks, and two
-            // still ticks away from the sheep end it too (a pen tree or bush snags the server's straight-line chase).
+            // As runWool's shear loop (foraging.ts): an escape ends the wait at once and adds a +4 distance penalty for
+            // 5 ticks, and two still ticks away from the sheep end it too (a pen tree or bush snags the chase).
             const escapedAt = new Map<number, number>();
             while (wool() - start < PEN_WOOL) {
                 guard();
                 const shears = pack().find((i) => i.id === SHEARS_SPAWN.id);
                 if (!shears) throw Error('Cook pen shears missing');
-                const woolly = (s.sdk.getState()?.nearbyNpcs ?? [])
-                    .filter((n) => n.id === 43 && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }))
-                    .sort((a, b) => a.distance - b.distance);
-                const sheep = woolly.find((n) => s.tick() - (escapedAt.get(n.index) ?? -Infinity) > 4) ?? woolly[0];
+                const remaining = PEN_WOOL - (wool() - start);
+                const sheep = pickCookPenSheep(s.sdk.getState()?.nearbyNpcs, escapedAt, s.tick(), remaining);
                 if (!sheep) throw Error('Cook pen: no woolly sheep');
                 const before = wool();
-                const messageTick = s.sdk.getState()?.gameMessages.at(-1)?.tick ?? -1;
-                const escaped = () => (s.sdk.getState()?.gameMessages ?? []).some((m) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text));
+                const msgs = s.sdk.getState()?.gameMessages ?? [];
+                const msgRev = Math.max(0, ...msgs.map((m) => m.observationId ?? 0));
+                const msgTick = Math.max(-1, ...msgs.map((m) => m.tick));
+                const escaped = () =>
+                    (s.sdk.getState()?.gameMessages ?? []).some(
+                        (m) => (m.observationId !== undefined ? m.observationId > msgRev : m.tick > msgTick) && /sheep manages to get away|already been shorn/i.test(m.text),
+                    );
                 await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
-                let last = s.sdk.getState()?.player, lastTick = s.tick(), still = 0;
+                const initPlayer = s.sdk.getState()?.player;
+                let lastX = initPlayer?.worldX, lastZ = initPlayer?.worldZ, lastTick = s.tick(), still = 0;
                 const done = () => {
                     if (wool() > before || escaped()) return true;
                     const cur = (s.sdk.getState()?.nearbyNpcs ?? []).find((n) => n.index === sheep.index && n.id === 43);
@@ -465,15 +546,19 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
                     if (s.tick() !== lastTick) {
                         lastTick = s.tick();
                         const p = s.sdk.getState()?.player;
-                        if (p && cur.distance > 1 && last && p.worldX === last.worldX && p.worldZ === last.worldZ) {
+                        if (p && cur.distance > 1 && lastX !== undefined && lastZ !== undefined && p.worldX === lastX && p.worldZ === lastZ) {
                             if (++still >= 2) return true;
                         } else still = 0;
-                        last = p;
+                        lastX = p?.worldX;
+                        lastZ = p?.worldZ;
                     }
                     return false;
                 };
                 await wait(done, Math.max(12, sheep.distance * 2 + 4));
-                if (wool() === before) {
+                if (wool() > before) {
+                    escapedAt.delete(sheep.index);
+                    misses = 0;
+                } else {
                     if (escaped() || still >= 2) escapedAt.set(sheep.index, s.tick());
                     if (++misses > 20) throw Error('Cook pen shearing made no progress');
                 }
