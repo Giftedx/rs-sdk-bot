@@ -8,8 +8,7 @@ import { openQuest } from './quest-lib';
 const FRED = { x: 3189, z: 3273 };
 const WOOL = 1759;
 
-const q = await openQuest({ cap: 400, burst: true });
-try {
+export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const fred = /^fred the farmer$/i;
@@ -26,5 +25,13 @@ try {
     q.milestone(21);
     off();
     await q.waitUntil(() => !q.has(WOOL), 3);
-    await q.end(questDone, `qp=1 woolLeft=${q.cnt(WOOL)}`);
-} catch (e) { await q.fail(String(e)); }
+    return { ok: questDone, woolLeft: q.cnt(WOOL) };
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    const q = await openQuest({ cap: 400, burst: true });
+    try {
+        const result = await runSheepShearer(q);
+        await q.end(result.ok, `qp=1 woolLeft=${result.woolLeft}`);
+    } catch (e) { await q.fail(String(e)); }
+}
