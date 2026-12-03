@@ -23,8 +23,15 @@ export function repoSlug(remote: string): string {
 }
 
 // A run dispatched for this route has route-chain jobs named for the route and a seed.
+function routeJobSeed(name: string, route: string): number | undefined {
+  const prefix = `route-chain ${route} s`;
+  if (!name.startsWith(prefix)) return undefined;
+  const seed = name.slice(prefix.length);
+  return /^\d+$/.test(seed) ? Number(seed) : undefined;
+}
+
 export function isRouteRun(jobNames: string[], route: string): boolean {
-  return jobNames.some(n => n.startsWith(`route-chain ${route} s`));
+  return jobNames.some(name => routeJobSeed(name, route) !== undefined);
 }
 
 // The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
@@ -93,10 +100,13 @@ if (import.meta.main) {
     await Bun.sleep(30_000);
   }
   const jobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs
-    .filter(j => j.name.startsWith('route-chain '));
+    .flatMap(job => {
+      const seed = routeJobSeed(job.name, route);
+      return seed === undefined ? [] : [{ ...job, seed }];
+    });
+  if (!jobs.length) throw new Error(`run ${run} has no jobs for route ${route}`);
   const rows = jobs.map(j => {
-    const seed = Number(/ s(\d+)$/.exec(j.name)?.[1] ?? NaN);
-    const row = { seed, conclusion: j.conclusion ?? '?' };
+    const row = { seed: j.seed, conclusion: j.conclusion ?? '?' };
     try { return { ...row, ...readRouteLog(repo, run, j.id) }; }
     catch (e) {
       console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
