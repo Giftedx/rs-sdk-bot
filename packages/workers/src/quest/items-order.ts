@@ -136,6 +136,9 @@ type Observe = (pred: () => boolean, label: string, ticks?: number) => Promise<v
 
 // food_store.rs2 reserves door2069 for employees. Trade from the public room;
 // SDK openShop's automatic walk must not pursue a wandering keeper into it.
+const TRADE_TRIES = 3;
+const TRADE_WAIT_TICKS = 8;
+
 export async function openHettyFoodShop(s: Session, observe: Observe, check: () => void) {
     const keeper = () =>
         (s.sdk.getState()?.nearbyNpcs ?? []).find(
@@ -150,14 +153,25 @@ export async function openHettyFoodShop(s: Session, observe: Observe, check: () 
     });
     try {
         await observe(() => !!keeper(), 'Hetty public Wydin', 24);
-        check();
-        const npc = keeper();
-        if (!npc) throw Error('public keeper changed');
-        const trade = npc.optionsWithIndex.find((o) => /^trade$/i.test(o.text))!;
-        const result = await s.sdk.sendInteractNpc(npc.index, trade.opIndex);
-        check();
-        if (!result.success) throw Error(`Trade refused: ${result.message}`);
-        await observe(() => s.sdk.getState()?.shop?.isOpen === true, 'Hetty food shop open', 24);
+        // Wydin wanders behind his counter, and an NPC is reached from a side tile only, so one Trade can stall with the
+        // player diagonal to him (seed 11: 23 idle ticks at 3015,3205 with Wydin at 3016,3204, run 47062711471). Trade
+        // is sent again at his current tile, within the same 24-tick budget.
+        for (let attempt = 1; ; attempt++) {
+            check();
+            const npc = keeper();
+            if (!npc) throw Error('public keeper changed');
+            const trade = npc.optionsWithIndex.find((o) => /^trade$/i.test(o.text))!;
+            const result = await s.sdk.sendInteractNpc(npc.index, trade.opIndex);
+            check();
+            if (!result.success) throw Error(`Trade refused: ${result.message}`);
+            try {
+                await observe(() => s.sdk.getState()?.shop?.isOpen === true, 'Hetty food shop open', TRADE_WAIT_TICKS);
+                break;
+            } catch (error) {
+                if (attempt >= TRADE_TRIES || !/effect unobserved/.test(String(error))) throw error;
+                console.log('QUEST_HETTY_SHOP_RETRY ' + JSON.stringify({ attempt, ...evidence() }));
+            }
+        }
     } catch (error) {
         const info = evidence();
         console.log('QUEST_HETTY_SHOP_FAIL ' + JSON.stringify({ reason: String(error), ...info }));
