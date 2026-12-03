@@ -43,6 +43,8 @@ export function changedFiles(base: string, head?: string): string[] {
 // ---------------------------------------------------------------------------------------------------------------------
 // The mapping (pure, tested): changed files + closures + route tables -> affected segments.
 
+const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+
 export type RouteShape = { name: string; segments: { id: string; key: string }[] };
 // source: 'runtime' when the hit test used the modules a recorded run loaded; 'static' when it used the import closure,
 // which follows every lazy import() of a dispatcher and so marks more segments than run the code.
@@ -75,8 +77,11 @@ export function analyze(input: {
   const routes = input.routes.map(r => {
     let first: number | null = null;
     const segments = r.segments.map((s, i) => {
-      const recorded = input.runtime?.get(s.key);
-      const files = hits(s.key, recorded ?? input.closures.get(s.key)), definition = input.definitionChanged.has(s.key);
+      const recorded = input.runtime?.get(s.key), closure = input.closures.get(s.key);
+      // A record lists loaded code only; data files the code reads (talk-plans.json through readFileSync) stay from the
+      // static closure.
+      const set = recorded ? new Set([...recorded, ...[...(closure ?? [])].filter(f => !CODE_FILE.test(f))]) : closure;
+      const files = hits(s.key, set), definition = input.definitionChanged.has(s.key);
       if ((files.length || definition) && first === null) first = i;
       return { i, id: s.id, key: s.key, files, definition, downstream: first !== null && first < i, source: recorded ? 'runtime' as const : 'static' as const };
     });
@@ -262,9 +267,13 @@ export function compareSeeds(base: SeedRun, head: SeedRun): SegmentCompare[] {
   });
 }
 
-export function formatCompare(rows: SegmentCompare[]): { text: string; failed: boolean; outcome: boolean } {
+// missing: expected route and seed runs with no artifact on one side (a job that failed before it saved one). Missing
+// evidence, or no rows at all, fails the comparison.
+export function formatCompare(rows: SegmentCompare[], missing: readonly string[] = []): { text: string; failed: boolean; outcome: boolean } {
   const out: string[] = [];
-  let failed = false, outcome = false;
+  let failed = missing.length > 0 || rows.length === 0, outcome = false;
+  for (const m of missing) out.push(`MISSING ${m}`);
+  if (!rows.length) out.push('MISSING no segment was compared');
   const byRoute = new Map<string, SegmentCompare[]>();
   for (const r of rows) byRoute.set(r.route, [...(byRoute.get(r.route) ?? []), r]);
   for (const [route, rs] of byRoute) {
@@ -291,16 +300,29 @@ export function formatCompare(rows: SegmentCompare[]): { text: string; failed: b
     out.push('');
   }
   out.push('! = the end save differs in skills, items or vars; position alone is listed but is not an outcome change');
-  out.push(failed ? 'RESULT a head segment failed' : outcome ? 'RESULT outcome changed: read every listed difference before merging' : 'RESULT ok: no failure and no outcome change');
+  out.push(failed ? `RESULT ${missing.length || !rows.length ? 'evidence missing' : 'a head segment failed'}` : outcome ? 'RESULT outcome changed: read every listed difference before merging' : 'RESULT ok: no failure and no outcome change');
   return { text: out.join('\n'), failed, outcome };
 }
 
-export function compareRuns(baseRun: string, headRun: string, route?: string): SegmentCompare[] {
-  const base = fetchRun(baseRun, { route }), head = fetchRun(headRun, { route });
-  return head.flatMap(h => {
-    const b = base.find(x => x.route === h.route && x.seed === h.seed);
-    return b ? compareSeeds(b, h) : [];
-  });
+// Pairs the seeds of two runs. Each expected seed (default: every seed either run has) must exist on both sides for
+// every route either run has; a missing side is listed, not skipped.
+export function pairRuns(base: readonly SeedRun[], head: readonly SeedRun[], expected?: readonly number[]): { rows: SegmentCompare[]; missing: string[] } {
+  const rows: SegmentCompare[] = [], missing: string[] = [];
+  const routes = [...new Set([...base, ...head].map(r => r.route))].sort();
+  for (const route of routes) {
+    const seeds = expected ?? [...new Set([...base, ...head].filter(r => r.route === route).map(r => r.seed))].sort((a, b) => a - b);
+    for (const seed of seeds) {
+      const b = base.find(x => x.route === route && x.seed === seed), h = head.find(x => x.route === route && x.seed === seed);
+      if (!h) missing.push(`head ${route} seed ${seed}: no artifact`);
+      if (!b) missing.push(`base ${route} seed ${seed}: no artifact`);
+      if (b && h) rows.push(...compareSeeds(b, h));
+    }
+  }
+  return { rows, missing };
+}
+
+export function compareRuns(baseRun: string, headRun: string, route?: string, expected?: readonly number[]) {
+  return pairRuns(fetchRun(baseRun, { route }), fetchRun(headRun, { route }), expected);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -332,12 +354,14 @@ if (import.meta.main) {
     process.exit(0);
   }
   const compare = has('--compare'), run = has('--run'), json = has('--json'), allow = has('--allow-outcome');
-  const route = value('--route'), seeds = value('--seeds') ?? '7,8,9';
+  const route = value('--route'), seedsArg = value('--seeds'), seeds = seedsArg ?? '7,8,9';
   const baseArg = value('--base'), head = value('--head');
   if (compare) {
     const [b, h] = argv;
     if (!b || !h) throw new Error('usage: --compare <base run> <head run>');
-    const res = formatCompare(compareRuns(b, h, route));
+    const expected = seedsArg?.split(',').map(Number);
+    const pair = compareRuns(b, h, route, expected);
+    const res = formatCompare(pair.rows, pair.missing);
     console.log(res.text);
     process.exit(res.failed || (res.outcome && !allow) ? 1 : 0);
   }
@@ -371,7 +395,8 @@ if (import.meta.main) {
   await waitRuns(pairs.flatMap(p => [p.base, p.head]));
   let bad = false;
   for (const p of pairs) {
-    const res = formatCompare(compareRuns(p.base, p.head, p.route));
+    const pair = compareRuns(p.base, p.head, p.route, seeds.split(',').map(Number));
+    const res = formatCompare(pair.rows, pair.missing);
     console.log(res.text);
     bad ||= res.failed || (res.outcome && !allow);
   }

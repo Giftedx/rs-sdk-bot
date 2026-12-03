@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyze, compareSeeds, definitionChanges, formatCompare, segmentSignature } from './route-impact';
+import { analyze, compareSeeds, definitionChanges, formatCompare, pairRuns, segmentSignature } from './route-impact';
 import type { SeedRun } from './route-runs';
 
 const routes = [
@@ -40,6 +40,13 @@ test('module records narrow the static closure; a segment without a record keeps
   expect(x.cases).toEqual([{ key: 'case:wool', files: ['wool.ts'] }]);
 });
 
+test('a module record keeps the data files of the static closure', () => {
+  const withData = new Map([...closures, ['r:strict:01', new Set(['cook-job.ts', 'talk-plans.json'])]]);
+  const runtime = new Map([['r:strict:01', new Set(['cook-job.ts'])]]);
+  const x = analyze({ ...base, closures: withData, changed: ['talk-plans.json'], runtime });
+  expect(x.routes.find(r => r.name === 'strict')!.segments[1]!.files).toEqual(['talk-plans.json']);
+});
+
 test('a route-table entry change marks its segment with no code change', () => {
   const x = analyze({ ...base, changed: ['route-cases.ts'], definitionChanged: new Set(['r:strict:01']) });
   const strict = x.routes.find(r => r.name === 'strict')!;
@@ -75,4 +82,13 @@ test('comparing runs pairs segments and flags a failed head segment', () => {
   expect(out.failed).toBe(true);
   expect(out.text).toContain('400->390 -10');
   expect(out.text).toContain('250->FAIL');
+});
+
+test('a seed with no artifact on either side, or no rows at all, is missing evidence and fails', () => {
+  const s = (seedNo: number) => ({ ...seed([5, 400]), seed: seedNo });
+  const p = pairRuns([s(7), s(8)], [s(7)], [7, 8, 9]);
+  expect(p.missing).toEqual(['head strict seed 8: no artifact', 'head strict seed 9: no artifact', 'base strict seed 9: no artifact']);
+  expect(formatCompare(p.rows, p.missing).failed).toBe(true);
+  const none = formatCompare([], []);
+  expect([none.failed, none.text.includes('RESULT evidence missing')]).toEqual([true, true]);
 });
