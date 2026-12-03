@@ -264,7 +264,9 @@ export async function gatherQuestItems(
     // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst/routeOnion).
     // retainPackId: the Hetty bank visit keeps this one tool in the pack (the strict route carries its pickaxe to Rimmington).
     // freshBinEmpty: skips the floor-0 flour bin probe when the caller knows %flour === 0 (fresh practice account).
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean } = {},
+    // westFirst: a pack gather from the west (cook-job routeWestFirst) takes the flour first, runs afterFlour, then
+    // the egg and the milk from the east cows.
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -712,7 +714,14 @@ export async function gatherQuestItems(
                 await observe(() => cnt(1944) === before + 1, 'egg pickup');
             }
         };
-        if (fromPack) {
+        if (fromPack && options.westFirst) {
+            await flour();
+            check();
+            await options.westFirst.afterFlour();
+            if (!cnt(1944)) await walk(3229, 3299);
+            await egg();
+            await milk(3255, 3263);
+        } else if (fromPack) {
             // walk() plans each far leg as one HP-safe route; the fixed waypoint chains cost more tiles.
             const at = () => s.sdk.getState()?.player;
             if (!cnt(1927) && ((at()?.worldZ ?? 0) < 3264 || (at()?.worldX ?? 0) > 3215)) await milk(3255, 3263);
@@ -742,7 +751,7 @@ export async function gatherQuestItems(
                 }
             }
             await closeBank();
-        } else if (!(fromPack && options.stayAtFarm) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
+        } else if (!(fromPack && (options.stayAtFarm || options.westFirst)) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
             // A direct planned leg from the farm to the castle crosses the stile at 3197,3276 (a travel leg walk() refuses).
             // Passing west of Fred's farm (3183,3268 -> 3207,3218) avoids the stile and stays HP-10 safe in 137 tiles.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;

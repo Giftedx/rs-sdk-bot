@@ -399,7 +399,8 @@ export function pickWoollySheep<T extends SheepCandidate>(
 
 export async function runWool(
     s: Session,
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number } = {},
+    // heldWool: a finite order may start with raw wool an earlier route segment sheared; it counts as gathered.
+    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; heldWool?: boolean } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -668,9 +669,11 @@ export async function runWool(
         const questBalls = opts.questBalls;
         if (questBalls !== undefined) {
             if (!Number.isSafeInteger(questBalls) || questBalls < 1 || questBalls > 27) throw Error('invalid finite wool target');
-            if (cnt(/^(?:ball of )?wool$/i) > 0) throw Error('finite wool order needs an empty wool inventory');
+            const raw = cnt(/^wool$/i);
+            if (cnt(/^ball of wool$/i) > 0 || (raw > 0 && !opts.heldWool) || raw >= questBalls) throw Error('finite wool order needs an empty wool inventory');
+            gathered = raw;
             const held = cnt(/^shears$/i);
-            if (28 - inv().length < questBalls + (held ? 0 : 1)) throw Error('finite wool target will not fit');
+            if (28 - inv().length < questBalls - raw + (held ? 0 : 1)) throw Error('finite wool target will not fit');
             if (!held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
                 const x = 3152, z = 3306, itemId = 1735;

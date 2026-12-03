@@ -102,6 +102,11 @@ test('kit-banked entry needs the kitchen checkpoint, held shears, room for the w
     const kitHeld = entry();
     kitHeld.inventories[93]!.push({ slot: 4, id: 590, count: 1 });
     expect(() => requireKitchenEntry(kitHeld)).toThrow('only shears');
+    const shorn = entry();
+    shorn.inventories[93]!.push(...[4, 5, 6, 7, 8, 9, 10, 11].map(slot => ({ slot, id: 1737, count: 1 })));
+    expect(() => requireKitchenEntry(shorn)).not.toThrow();
+    shorn.inventories[93]!.push(...Array.from({ length: 16 }, (_, i) => ({ slot: 12 + i, id: 1737, count: 1 })));
+    expect(() => requireKitchenEntry(shorn)).toThrow('held wool below the order');
     const emptyBank = entry();
     emptyBank.inventories[95] = [];
     expect(() => requireKitchenEntry(emptyBank)).toThrow('starter kit banked');

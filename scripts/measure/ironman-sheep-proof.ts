@@ -22,34 +22,40 @@ const pack = (save: PracticeSave) => save.inventories[PACK] ?? [];
 const amount = (save: PracticeSave, id: number, container: number) =>
     (save.inventories[container] ?? []).reduce((n, item) => n + (item.id === id ? item.count : 0), 0);
 const owned = (save: PracticeSave, id: number) => [PACK, WORN, BANK].reduce((n, container) => n + amount(save, id, container), 0);
-const otherPack = (save: PracticeSave) => pack(save).filter(item => ![SHEARS, BALL, COINS].includes(item.id));
+// Raw wool is checked on its own (held at entry, none after production).
+const otherPack = (save: PracticeSave) => pack(save).filter(item => ![SHEARS, WOOL, BALL, COINS].includes(item.id));
 const rawCraftXp = (save: PracticeSave) => save.skills[CRAFTING]!.rawExperience;
 
 function starterAssets(save: PracticeSave) {
     const counts = new Map<number, number>();
     for (const item of [...pack(save), ...(save.inventories[BANK] ?? [])]) {
-        if (item.id === SHEARS || item.id === BALL) continue;
+        if (item.id === SHEARS || item.id === WOOL || item.id === BALL) continue;
         counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
     }
     return Object.fromEntries(counts);
 }
 
 // --kit-banked: the Cook segment (COOK_ROUTE_BANK_FIRST) banked the starter kit at Draynor, picked the ground shears
-// and ended in the Lumbridge castle kitchen. The pack holds only the shears, the food and the axe.
+// and ended in the Lumbridge castle kitchen. The pack holds only the shears, the food, the axe and any wool the Cook
+// segment sheared on its way (COOK_ROUTE_WEST_FIRST).
 const KITCHEN = { x0: 3205, x1: 3212, z0: 3212, z1: 3216, level: 0 };
-const KIT_PACK = new Set([SHEARS, 2309, 315, 1351]);
+const KIT_PACK = new Set([SHEARS, WOOL, 2309, 315, 1351]);
 export function requireKitchenEntry(save: PracticeSave) {
     const p = save.position;
     assert.ok(p.level === KITCHEN.level && p.x >= KITCHEN.x0 && p.x <= KITCHEN.x1 && p.z >= KITCHEN.z0 && p.z <= KITCHEN.z1, `Cook checkpoint in the Lumbridge kitchen (${p.x},${p.z},${p.level})`);
     assert.equal(save.vars[29], 2, 'Cook quest completion');
     assert.equal(amount(save, SHEARS, PACK), 1, 'shears held from the Cook segment');
-    assert.ok(pack(save).every(item => KIT_PACK.has(item.id)), 'pack holds only shears, food and axe');
-    assert.ok(28 - pack(save).length >= BALLS, 'pack room for the wool');
+    assert.ok(pack(save).every(item => KIT_PACK.has(item.id)), 'pack holds only shears, food, axe and wool');
+    assert.ok(amount(save, WOOL, PACK) < BALLS, 'held wool below the order');
+    assert.ok(28 - pack(save).length >= BALLS - amount(save, WOOL, PACK), 'pack room for the wool');
     assert.ok((save.inventories[BANK] ?? []).length > 0, 'starter kit banked');
 }
 
-function requireFreshWoolEntry(save: PracticeSave) {
-    assert.equal(owned(save, WOOL) + owned(save, BALL), 0, 'entry wool or balls already owned');
+// heldWool: raw wool an earlier route segment sheared (kit-banked entry only).
+function requireFreshWoolEntry(save: PracticeSave, heldWool = 0) {
+    assert.equal(owned(save, BALL), 0, 'entry wool balls already owned');
+    assert.equal(owned(save, WOOL), heldWool, 'entry wool');
+    assert.equal(amount(save, WOOL, PACK), heldWool, 'entry wool held');
     assert.equal(save.vars[SHEEP] ?? 0, 0, 'entry quest already started');
 }
 
@@ -64,8 +70,8 @@ function preserveSaveAssets(before: PracticeSave, after: PracticeSave, bankStart
     assert.deepEqual(after.skills.filter(s => s.index !== CRAFTING), before.skills.filter(s => s.index !== CRAFTING), 'unrelated skills and HP');
 }
 
-export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, after: PracticeSave, production: Production, bankStarterKit = false) {
-    requireFreshWoolEntry(before);
+export function sheepQuestWitness(before: PracticeSave, spun: PracticeSave, after: PracticeSave, production: Production, bankStarterKit = false, heldWool = 0) {
+    requireFreshWoolEntry(before, heldWool);
     assert.equal(production.shears, amount(before, SHEARS, PACK) ? 'held' : 'ground', 'shears source');
     const expectedShears = owned(before, SHEARS) + Number(production.shears === 'ground');
     assert.equal(production.gathered, BALLS, 'own wool gathered');
@@ -124,7 +130,8 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
     const server = serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8'));
     assert.ok(isLocalServer(server), 'practice server required');
     const before = readPracticeSave(path);
-    requireFreshWoolEntry(before);
+    const heldWool = kitBanked ? amount(before, WOOL, PACK) : 0;
+    requireFreshWoolEntry(before, heldWool);
     if (bankStarterKit) {
         assert.deepEqual(before.position, { x: 3092, z: 3243, level: 0 }, 'Cook checkpoint at Draynor bank');
         assert.equal(before.vars[29], 2, 'Cook quest completion');
@@ -139,7 +146,7 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
             await depositPack(gather, item => /^(?:bread|shrimps|shears|bronze axe)$/i.test(item.name));
             assert.ok((await gather.bot.closeBank()).success, 'starter kit bank close');
         }
-        return runWool(gather, { cap: 2200, questBalls: BALLS });
+        return runWool(gather, { cap: 2200, questBalls: BALLS, heldWool: heldWool > 0 });
     })().catch(async (err: unknown) => {
         await settle([gather], false, String(err));
         throw err;
@@ -163,7 +170,7 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
     const after = await newSave(path, spunStamp, state => state.vars[SHEEP] === 22, 'quest');
     const receipt = sheepQuestWitness(before, spun, after, {
         gathered: production.gathered, spun: production.spun, shears: production.shears,
-    }, bankStarterKit);
+    }, bankStarterKit, heldWool);
     console.log(`RESULT ok ironman-sheep ${JSON.stringify(receipt)}`);
 }
 

@@ -101,7 +101,7 @@ const IRONMAN_THREE_QUEST_OPENING: Route = {
   rules: IRONMAN_SWEEP1_PREFIX.rules,
   segments: [
     IRONMAN_SWEEP1_PREFIX.segments[0]!, AERECK_SEGMENT,
-    { ...IRONMAN_SWEEP1_PREFIX.segments[1]!, args: [...IRONMAN_SWEEP1_PREFIX.segments[1]!.args, 'COOK_ROUTE_URHNEY=1'], goal: "Cook's Assistant complete; shears picked, starter kit banked and the Amulet of Ghostspeak taken from Urhney and worn" },
+    { ...IRONMAN_SWEEP1_PREFIX.segments[1]!, args: [...IRONMAN_SWEEP1_PREFIX.segments[1]!.args, 'COOK_ROUTE_URHNEY=1', 'COOK_ROUTE_WEST_FIRST=1'], goal: "Cook's Assistant complete; Urhney's amulet worn, starter kit banked, shears picked and eight wool shorn for Sheep Shearer" },
     IRONMAN_SWEEP1_PREFIX.segments[2]!,
     { ...FRESH_GHOST_SEGMENT, checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 2) },
   ],
