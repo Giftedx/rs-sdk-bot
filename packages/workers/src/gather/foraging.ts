@@ -241,6 +241,64 @@ export async function runFlax(s: Session, o: FlaxOptions) {
 // ---------------------------------------------------------------------------
 // 2. Lumbridge Wool (`foraging:wool`)
 // ---------------------------------------------------------------------------
+export async function spinQuestWool(s: Session, stopped: () => boolean): Promise<number> {
+    const wool = () => countItems(s, /^wool$/i);
+    const balls = () => countItems(s, /^ball of wool$/i);
+    const startingBalls = balls();
+    const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
+    if (!wheel) throw Error('missing spinning wheel');
+
+    const continuePage = () => {
+        const dialog = s.sdk.getDialog();
+        if (dialog?.isOpen && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) return dialog;
+    };
+    const clearLevelUp = async () => {
+        for (let i = 0; i < 12 && !stopped(); i++) {
+            const page = continuePage();
+            if (!page) return;
+            const click = await s.sdk.sendClickDialog(page.options[0]!.index);
+            if (!click.success || !await waitUntil(s, () => {
+                const next = continuePage();
+                return stopped() || !next || next.pageId !== page.pageId;
+            }, { timeoutTicks: 3 })) throw Error('wool spinning level-up did not clear');
+        }
+        if (!stopped() && continuePage()) throw Error('too many wool spinning level-up pages');
+    };
+    const makeX = () => {
+        const dialog = s.sdk.getDialog();
+        if (!dialog?.isOpen || !dialog.options.some(o => o.componentId === 8874 && /\bwool\b/i.test(o.text))) return;
+        return dialog.options.find(o => o.componentId === 8871);
+    };
+
+    while (wool() > 0 && !stopped()) {
+        await clearLevelUp();
+        if (stopped()) break;
+        if (s.sdk.getDialog()?.isOpen) throw Error('unexpected dialogue before wool spinning');
+        const opened = await s.bot.interactLoc(wheel, 'Spin');
+        if (!opened.success || !await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) throw Error('wool Make X menu unobserved');
+        if (stopped()) break;
+        const option = makeX();
+        if (!option) throw Error('wool Make X menu disappeared');
+        let raw = wool(), product = balls();
+        if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('wool Make X refused');
+        if (stopped()) break;
+        if (!(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
+
+        while (raw > 0 && !stopped()) {
+            const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
+            if (stopped()) break;
+            const nextRaw = wool(), nextProduct = balls();
+            if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
+            raw = nextRaw;
+            product = nextProduct;
+            // A level-up pauses the batch. Resume with the wool still in the pack.
+            if (continuePage()) break;
+        }
+    }
+    await clearLevelUp();
+    return balls() - startingBalls;
+}
+
 export async function runWool(
     s: Session,
     opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number } = {},
@@ -343,8 +401,7 @@ export async function runWool(
         }
         console.log(`MILESTONE shear t=${s.tick() - t0} gathered=${gathered} held=${cnt(/^wool$/i)}`);
     };
-    const spin = async () => {
-        await walk(3209, 3213, 1);
+    const spinSingles = async () => {
         let failed = 0;
         while (cnt(/^wool$/i) > 0 && !over()) {
             const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
@@ -363,6 +420,11 @@ export async function runWool(
                 throw new Error('spinning made no progress');
             }
         }
+    };
+    const spin = async () => {
+        await walk(3209, 3213, 1);
+        if (opts.questBalls !== undefined) spun += await spinQuestWool(s, over);
+        else await spinSingles();
         console.log(`MILESTONE spin t=${s.tick() - t0} spun=${spun}`);
     };
     const stock = () => ({ ticks: s.tick() - t0, gathered, spun, rawBanked, trips, died, shears });
