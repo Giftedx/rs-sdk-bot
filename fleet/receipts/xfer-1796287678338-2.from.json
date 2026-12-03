@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796287678338-2",
+ "account": "sporrandip",
+ "partner": "mmsmk1232",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "8c2a7926-05a3-45f8-b14a-0fb8c66fa32d",
+ "count": 0,
+ "ok": false,
+ "at": 1796287871576,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796287808304-0000031808-0000000001",
+  "at": 1796287871556,
+  "sha256": "f720154621961aea704c0f1ba06b2d81fb2d41795b2d6b81c0264a3e2a5313e4"
+ },
+ "screen": false
+}

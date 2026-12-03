@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796286856579-1",
  "account": "pocketpython",
  "partner": "deeppockets",
@@ -12,6 +12,16 @@
  "claim": "08440e4f-a5dc-4fc8-bd80-568c25475adf",
  "count": 0,
  "ok": false,
- "at": 1796287543320,
- "detail": "trade claimed"
+ "at": 1796287633975,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 25,
+  "at": 1796287549616
+ },
+ "logout": {
+  "attemptId": "1796287543331-0000033564-0000000001",
+  "at": 1796287633946,
+  "sha256": "c35f57346cb81123a91cbe3798e00a58d15e38d84f863bb66d412423388b56cc"
+ },
+ "screen": false
 }

@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796287678338-2",
+ "role": "to",
+ "account": "mmsmk1232",
+ "partner": "sporrandip",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796287871088,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}
