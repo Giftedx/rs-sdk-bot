@@ -1226,6 +1226,11 @@ test('a drain that waited DRAIN_STOP_MS asks only the swarm runs that hold it to
     expect(drainStopAccounts(mark(now - DRAIN_STOP_MS + 1), now, runs, [])).toEqual([]);
     expect(drainStopAccounts(null, now, runs, [])).toEqual([]);
     expect(drainStopAccounts({ at: now, target: 't', files }, now, runs, [])).toEqual([]);
+    // An aio-logistics job that runs a brain mission (its status row names chain.ts, not the trade entry) is in the
+    // mark's `others`: the live update waits on it as a non-trade, so the drain stops it. A real trade is not listed.
+    const mission = [run(['Abracadickra'], { trade: true }), run(['Trader'], { trade: true })];
+    expect(drainStopAccounts({ ...mark(now - DRAIN_STOP_MS), others: ['abracadickra'] }, now, mission, [])).toEqual(['Abracadickra']);
+    expect(drainStopAccounts(mark(now - DRAIN_STOP_MS), now, mission, [])).toEqual([]);
 });
 test('a drain stop clears once its run has ended, and no other stop text is touched', async () => {
     const { clearDrainStops, SWARM_STOP } = await import('./swarm');
