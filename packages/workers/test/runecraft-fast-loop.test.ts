@@ -482,6 +482,30 @@ describe('Shilo Nature runecrafting transit and bank audit optimizations', () =>
             expect(Math.max(Math.abs(player.worldX - NATURE.bank.x), Math.abs(player.worldZ - NATURE.bank.z))).toBeLessThanOrEqual(1);
             // Dialog pages resolved reactively without extra idle waits.
             expect(clock.tick() - beforeReturnTick).toBeLessThan(15);
+
+            // Simulate 1-tick deferred prayer-off echo during returnVillage's safe walk to bank.
+            Object.assign(player, { worldX: 2868, worldZ: 2953 });
+            activePrayers[14] = true;
+            let pendingPrayerFlipAt = -1;
+            const origToggle = s.sdk.sendTogglePrayer;
+            s.sdk.sendTogglePrayer = async () => {
+                pendingPrayerFlipAt = clock.tick() + 1;
+                return { success: true };
+            };
+            const unsub = clock.onTick(() => {
+                if (pendingPrayerFlipAt > 0 && clock.tick() >= pendingPrayerFlipAt) {
+                    activePrayers[14] = !activePrayers[14];
+                    pendingPrayerFlipAt = -1;
+                }
+            });
+            try {
+                await transit.returnVillage(() => false);
+                expect(Math.max(Math.abs(player.worldX - NATURE.bank.x), Math.abs(player.worldZ - NATURE.bank.z))).toBeLessThanOrEqual(1);
+                expect(activePrayers[14]).toBe(false);
+            } finally {
+                unsub();
+                s.sdk.sendTogglePrayer = origToggle;
+            }
         } finally {
             clearInterval(timer);
         }

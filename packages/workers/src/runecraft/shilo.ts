@@ -99,14 +99,14 @@ export function createShiloTransit(
     const walkNative = async (
         goal: { x: number; z: number },
         stop: () => boolean,
-        opts: { tol?: number; turnOffPrayerPastStockade?: boolean; turnOnPrayerBeforeCart?: boolean } = {},
+        opts: { tol?: number; turnOffPrayerPastStockade?: boolean; turnOnPrayerBeforeCart?: boolean; allowPrayerOff?: boolean } = {},
     ) => {
         if (stop() || !alive()) throw Error('Nature native walk stopped');
         const p = pos()!, from = { x: p.worldX, z: p.worldZ };
         const tol = opts.tol ?? 0;
         if (Math.max(Math.abs(from.x - goal.x), Math.abs(from.z - goal.z)) <= tol) return;
         const deps = await walkerFactory(s), plan = deps.plan, diagnostics = process.env.NATURE_WALK_DIAGNOSTICS === '1';
-        const protectedWalk = protectedNow(), hunters = deps.hunters;
+        const protectedWalk = !opts.allowPrayerOff && protectedNow(), hunters = deps.hunters;
         if ((protectedWalk || opts.turnOnPrayerBeforeCart) && hunters) {
             deps.hunters = () => {
                 const all = hunters();
@@ -234,7 +234,7 @@ export function createShiloTransit(
             await cross(wood, { x: 2868, z: 2953 }, { x: 2867, z: 2953 }, stop, { directMaxDist: protectedNow() ? 8 : 0 });
         }
         await fireProtect(false);
-        await walkNative(NATURE.bank, stop, { tol: 1 });
+        await walkNative(NATURE.bank, stop, { tol: 1, allowPrayerOff: true });
     };
 
     const outbound = async (stop: () => boolean, opts: { skipClear?: boolean } = {}) => {
@@ -255,7 +255,7 @@ export function createShiloTransit(
         await cross(cart, { x: 2876, z: 2952 }, { x: 2880, z: 2952 }, stop, { directMaxDist: 3 });
         if (!opts.skipClear) {
             await walkNative(clear, stop);
-            await fireProtect(false);
+            await protect(false, stop);
         }
     };
 
