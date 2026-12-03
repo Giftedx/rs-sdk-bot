@@ -2981,6 +2981,25 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
     expect(fireRes.useOnLocCalls).toHaveLength(1);
     expect(fireRes.useOnLocCalls[0]).toMatchObject({ x: 3312, z: 3254, locId: 2456, from: { x: 3315, z: 3235 } });
 
+    // 2b. When Duel Arena west gate starts closed (data.routed === false), Fire falls back to walkPath immediately (0 wait ticks).
+    const fireClosedGateCode = fireCode
+        .replace(
+            'if(Math.max(Math.abs(player.worldX-2443),Math.abs(player.worldZ-3083))<=12)return [bankChest];',
+            'if(Math.max(Math.abs(player.worldX-2443),Math.abs(player.worldZ-3083))<=12)return [bankChest]; if(player.worldZ>=3240)return [{id:2456,x:3312,z:3254,level:0,distance:10,reachable:true,name:"Mysterious ruins",optionsWithIndex:[{opIndex:1,text:"Enter"}]}];',
+        )
+        .replace(
+            'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,from:{x:player.worldX,z:player.worldZ}});player.worldX=2576;player.worldZ=4848;return {success:true};},',
+            'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,tick,from:{x:player.worldX,z:player.worldZ}});if(player.worldZ<3240)return {success:true,data:{routed:false}};player.worldX=2576;player.worldZ=4848;return {success:true};},',
+        );
+    const closedOut = Bun.spawnSync([process.execPath, '-e', fireClosedGateCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (closedOut.exitCode !== 0) throw Error(closedOut.stderr.toString());
+    const closedRes = JSON.parse(closedOut.stdout.toString());
+    expect(closedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
+    expect(closedRes.walkPathCalls).toBe(1);
+    expect(closedRes.useOnLocCalls).toHaveLength(2);
+    // Second useItemOnLoc happened immediately after walkPath (did NOT stall 29 ticks waiting on unrouted click).
+    expect(closedRes.useOnLocCalls[1].tick - closedRes.useOnLocCalls[0].tick).toBeLessThan(10);
+
     // 3. Air & Mind under hasFastBank use direct visibleRuin() sendUseItemOnLoc (Air bypasses enterAirAltar; Mind walks to east perimeter 2984,3513).
     const airMindCode = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';

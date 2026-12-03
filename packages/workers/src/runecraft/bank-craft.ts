@@ -734,9 +734,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const talisman = inv().find(i => i.id === a.talisman);
             if (!talisman) return false;
             const reply = await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
-            if (reply.success) {
-                await waitUntil(s, () => stop() || insideRuneAltar(a, pos()) || runeEntryWarning(state()), { timeoutTicks });
-            }
+            const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
+            if (!reply.success || routed === false) return false;
+            await waitUntil(s, () => stop() || insideRuneAltar(a, pos()) || runeEntryWarning(state()), { timeoutTicks });
             check();
             return insideRuneAltar(a, pos());
         };
