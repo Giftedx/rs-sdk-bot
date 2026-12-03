@@ -47,9 +47,9 @@ type GatherCtx = {
     targets: ReadonlyMap<number, number>;
 };
 
-function gatherSources(g: Gather, here: Tile): Tile[] {
+export function gatherSources(g: Gather, here: Tile): Tile[] {
     if (g.how === 'combine' || g.how === 'burn') return [here];
-    return outsideWilderness(
+    const all = outsideWilderness(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
             : g.how === 'kill' ? nearest((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? denseSpawns(killSpawns(g.id)) : killSpawns(g.id), here)
@@ -58,7 +58,17 @@ function gatherSources(g: Gather, here: Tile): Tile[] {
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)
             : g.how === 'mine' ? nearest(MINE_SOURCES[g.id]!.tiles, here)
             : spawnsByDistance(g.id, here)
-    ).slice(0, 6);
+    );
+    const first = all.slice(0, 6);
+    if (g.how !== 'kill') return first;
+    // The nearest six tiles can all lie in one cluster (the eight imps on Karamja, which a walker from Lumbridge cannot
+    // reach without the boat fare). After them come one tile of each further cluster, nearest first, so a cluster with
+    // no route gives way to the next place (the imps west of Ardougne).
+    const out = [...first];
+    for (const t of all.slice(6)) {
+        if (!out.some(u => u.level === t.level && Math.max(Math.abs(u.x - t.x), Math.abs(u.z - t.z)) <= CLUSTER)) out.push(t);
+    }
+    return out;
 }
 
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
