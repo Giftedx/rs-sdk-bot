@@ -64,9 +64,9 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "Coinpurse": {
-   "side": "cloud",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-baf56625-8445-49b5-ba41-e814a75cc35e"
+   "home": "cloud"
   },
   "Crownjewels": {
    "side": "local",
@@ -92,9 +92,9 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "Familyjewel": {
-   "side": "cloud-kit",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-e05bb012-344d-479a-9db3-618013d935bd"
+   "home": "cloud-kit"
   },
   "Fatstack": {
    "side": "local",
@@ -116,28 +116,28 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "FullLoad": {
-   "side": "cloud",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-668f79d3-8846-40af-8f7d-039b215124b5"
+   "home": "cloud"
   },
   "FullSporran": {
-   "side": "cloud",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-a870ce17-35c1-443a-ba32-db62a09fefaa"
+   "home": "cloud"
   },
   "Glassblower": {
-   "side": "cloud-kit",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-30b2bb88-95a5-42f0-8eb2-4d5c8e0ef7ea"
+   "home": "cloud-kit"
   },
   "GrindMyHerb": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
   "Heavyload": {
-   "side": "cloud",
+   "side": "local",
    "server": "rs-sdk-demo.fly.dev",
-   "reservation": "task-49808733-8bca-4f45-8a36-a818d43b73d2"
+   "home": "cloud"
   },
   "Hocuspokeus": {
    "side": "local",
