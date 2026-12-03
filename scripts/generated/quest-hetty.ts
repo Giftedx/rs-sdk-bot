@@ -6,6 +6,10 @@ const HETTY = { x: 2968, z: 3206 };
 const RATS = { x: 2957, z: 3203 };
 const CAULDRON = { id: 2024, x: 2967, z: 3205 };
 const TAIL = 300;
+// Explicit plans so imported callers (e.g. aio-quester) burst in 2t + 1t rather than falling back to 1-page stepping.
+// Both stop at the server state transition (%hetty = 1 at hetty.rs2:80, %hetty = 2 & tail delete at :20-24).
+export const HETTY_1_PLAN = ['R', 2461, 'R', 'R', 'R', 2471, 'R', 'R', 'R', 'R'] as const;
+export const HETTY_2_PLAN = ['R', 'R', 'R', 'R', 'R'] as const;
 
 // Public observations only. A hit/XP gain is not a death or a tail credit.
 export function observeHettyRat(q:Pick<Awaited<ReturnType<typeof openQuest>>, 's'|'st'|'cnt'>,phase:string,selectedIndex:number|null=null,reply?:unknown){
@@ -38,7 +42,7 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     const hetty = /^hetty$/i;
 
     // 1. "I am in search of a quest.", "Yes help me become one with my darker side." sets 1 (hetty.rs2:40-83).
-    if(flag()==='not started')await q.talk('hetty 1', hetty, [/in search of a quest/i, /yes help me become one/i], () => flag()==='started', HETTY);
+    if(flag()==='not started')await q.talk('hetty 1', hetty, [/in search of a quest/i, /yes help me become one/i], () => flag()==='started', HETTY, 60, true, HETTY_1_PLAN);
     q.milestone(1);
 
     // 2. One rat in the house next door; its tail drops on its tile. Both houses have a shut door (loc_1530): Hetty's in
@@ -49,13 +53,14 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     await q.dash('rat house', 2956, 3206, 0);
     await q.openDoor('rat door', 2956, 3205);
     const tailOnGround = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === TAIL);
-    let selectedIndex:number|null=null,idleSince=0;
+    let selectedIndex:number|null=null,idleSince=0,lastPickup=-3;
     for (let t = 0; t < 120 && !q.has(TAIL); t++) {
         observeHettyRat(q,'tick');
         await q.guard('rat');
         const g = tailOnGround();
         if (g) {
-            if (t % 3 === 0) {
+            if (t - lastPickup >= 3) {
+                lastPickup = t;
                 observeHettyRat(q,'pickup');
                 const reply=await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
                 observeHettyRat(q,'pickup-reply',null,reply);
@@ -92,12 +97,12 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     await q.openDoor('rat door out', 2956, 3205);
     await q.openDoor('hetty door in', 2965, 3206);
     const tailBeforeHandin=q.cnt(TAIL);
-    await q.talk('hetty 2', hetty, [], () => q.cnt(TAIL)===tailBeforeHandin-1, HETTY);
+    await q.talk('hetty 2', hetty, [], () => q.cnt(TAIL)===tailBeforeHandin-1, HETTY, 60, true, HETTY_2_PLAN);
     q.milestone(2);
 
-    // 4. Drink from the cauldron (quest_hetty.rs2:1-4).
-    await q.step('cauldron', () => q.opLoc(CAULDRON, 1), () => flag()==='complete', 10, 4);
-    if(!await q.converse([], () => !q.dialogOpen(), 10))throw Error('Hetty final dialogue still open');
+    // 4. Drink from the cauldron (quest_hetty.rs2:1-4): mesbox opens before queue(hetty_quest_complete).
+    await q.step('cauldron', () => q.opLoc(CAULDRON, 1), () => q.sawText(/drink from the cauldron, it tastes horrible/i) || flag()==='complete', 10, 4);
+    if(!await q.converse([], () => flag()==='complete' && !q.dialogOpen(), 15))throw Error('Hetty final dialogue still open');
     q.milestone(3);
     if(!await q.waitUntil(()=>flag()==='complete'&&[1957,221,2146].every((id,i)=>q.cnt(id)===before[i]!-1)&&q.cnt(TAIL)===Math.max(0,before[3]!-1),15))throw Error('Hetty completion or ingredient deltas unobserved');
     return {ok:true as const,detail:'Hetty complete; four ingredient debits observed'};
