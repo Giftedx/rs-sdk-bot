@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796290372039-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "chaosinpants",
+  "to": "masterbaiter",
+  "item": "Rune scimitar",
+  "count": 1,
+  "itemId": 1333,
+  "extra": [
+    {
+      "item": "Air rune",
+      "count": 33,
+      "itemId": 556
+    }
+  ],
+  "start": 1796290372039,
+  "end": 1796291272039,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
