@@ -702,23 +702,8 @@
       "source": "Master Guide L603"
     },
     {
-      "id": "rune-axe-smith",
-      "label": "Sweep 15 Pre-Step: Heroes' Guild Basement Runite + 8 Coal -> Superheat -> Rune Axe at Doric's Anvil",
-      "guideOrder": 44.5,
-      "kind": "prep",
-      "place": "falador",
-      "qp": 0,
-      "requires": ["heroes-quest", "pickaxe-upgrade"],
-      "minLevel": { "mining": 85, "smithing": 86, "magic": 43 },
-      "xp": { "mining": 13125, "smithing": 3125, "magic": 1325 },
-      "lump": true,
-      "ticks": { "floor": 150, "realistic": 250 },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide Sweep 15 pre-step (runite 3,125 + 8 coal 10,000 Mining; Superheat 1,250 Smithing + 1,325 Magic; rune axe 1,875 Smithing); ticks not measured"
-    },
-    {
       "id": "wc-3t-draynor",
-      "label": "Loop C1: 3-Tick Knife Draynor Willows (Rune Axe) + Seers Magic Log -> Woodcutting 99",
+      "label": "Loop C1: Knife Spawn + Steel Axe from Bob's -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
       "guideOrder": 45,
       "kind": "skill",
       "place": "draynor",
@@ -726,11 +711,11 @@
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 332, "realistic": 296, "evidence": "MEASURED", "source": "PR #1768 cold bench: woodcut-givers-block5 3,003t (332 XP/t floor); extra:woodcut-bury-block5 3,489t mean / 3,374t best (296 XP/t realistic)" }
+        "xpPerTick": { "floor": 184, "realistic": 173, "evidence": "MEASURED", "source": "extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
       },
       "evidence": "MEASURED",
-      "source": "PR #1768 cold bench",
-      "requires": ["rune-axe-smith"]
+      "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2)",
+      "requires": ["fight-arena"]
     },
     {
       "id": "fm-willows",
