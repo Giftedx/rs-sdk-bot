@@ -17,33 +17,6 @@ const UNLOCK_WEIGHT_PER_QP = 0.05;
 const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
 
-const BOARD_DISPLAY: Record<BoardId, string> = {
-    attack: 'Attack',
-    defence: 'Defence',
-    strength: 'Strength',
-    hitpoints: 'Hitpoints',
-    ranged: 'Ranged',
-    prayer: 'Prayer',
-    magic: 'Magic',
-    cooking: 'Cooking',
-    woodcutting: 'Woodcutting',
-    fletching: 'Fletching',
-    fishing: 'Fishing',
-    firemaking: 'Firemaking',
-    crafting: 'Crafting',
-    smithing: 'Smithing',
-    mining: 'Mining',
-    herblore: 'Herblore',
-    agility: 'Agility',
-    thieving: 'Thieving',
-    runecraft: 'Runecraft',
-    overall: 'Overall',
-    questpoints: 'Quest Points',
-    equipment: 'Equipment',
-    bank: 'Bank',
-    runite: 'Runite',
-};
-
 export type ActivityKind = 'quest' | 'prep' | 'skill';
 
 export interface IronmanActivity {
@@ -152,6 +125,9 @@ const SNAPSHOT_BOARD_MAP = new Map<string, BoardId>([
     ['Overall', 'overall'],
     ['Quest Points', 'questpoints'],
 ]);
+const BOARD_DISPLAY_MAP = new Map<BoardId, string>(
+    Array.from(SNAPSHOT_BOARD_MAP, ([label, id]) => [id, label] as const),
+);
 
 function fastLevelForXp(xp: number): number {
     for (let lvl = 99; lvl >= 1; lvl--) {
@@ -361,7 +337,7 @@ function computeBoardMetrics(
     for (const id of CLOCKED_BOARDS) {
         const finish = id === 'overall' ? overallFinish : id === 'questpoints' ? qpFinish : skillFinish[id as Skill];
         const projection = projectedBoardRank(snapshot.boards.get(id), finish);
-        boards.push({ id, label: BOARD_DISPLAY[id], finish, projection });
+        boards.push({ id, label: BOARD_DISPLAY_MAP.get(id) ?? id, finish, projection });
         if (finish === null) {
             unfinishedBoards++;
         } else {
