@@ -17,12 +17,16 @@ const LADDER_UP = { id: 2148, x: 3103, z: 9576 };
 const AUBURY = { x: 3253, z: 3402 };
 const ITEM = { talisman: 1438, pack: 290, notes: 291 };   // research_notes is named "Notes"
 
-export async function runRuneMysteries(s:Session,options:{cap?:number;stop?:()=>boolean;food?:number[];eatAt?:number}={}) {
+export async function runRuneMysteries(s:Session,options:{cap?:number;stop?:()=>boolean;food?:number[];eatAt?:number;dukeCheckpoint?:boolean}={}) {
+if (options.dukeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Duke checkpoint needs a practice session');
 const q = await openQuest({ session:s, cap:options.cap??4000, stop:options.stop, food:options.food??[379], eatAt:options.eatAt??40, lumbridgeOk: true, burst: true });
 try {
     const questState=()=>questFlags((q.s as any).client)?.find(f=>f.name==='Rune Mysteries Quest')?.state??'unknown';
     await waitUntil(q.s,()=>questState()!=='unknown',{timeoutTicks:15});
     let decision=runeMysteriesDecision(questState(),q.inv().filter(i=>i.count>0).map(i=>i.id));
+    if (options.dukeCheckpoint && (decision !== 'duke' || RUNE_MYSTERIES_ITEMS.some(id => q.has(id)))) {
+        throw Error('Duke checkpoint needs an unstarted quest and no quest items');
+    }
     if(decision==='observe')throw Error('Rune Mysteries journal unknown; cannot infer quest stage from talisman');
     const problem=runeMysteriesStartProblem(q.pos()?.combatLevel);
     if(problem&&decision!=='complete')throw Error(problem);
@@ -142,6 +146,11 @@ try {
         q.milestone('castle');
     }
 
+    if (options.dukeCheckpoint) {
+        if (q.lvl() !== 0 || !q.has(ITEM.talisman) || questDone() || q.stats.died) throw Error('Duke checkpoint unobserved');
+        return {ok:true,alreadyComplete:false,reward:true,eats:q.stats.eats};
+    }
+
     if (q.has(ITEM.talisman) && !q.has(ITEM.pack) && !q.has(ITEM.notes)) {
         await toSedridor('sed 1');
         q.milestone('basement');
@@ -193,6 +202,7 @@ const handed=(globalThis as {QUEST_SESSION?:Session}).QUEST_SESSION;
 if(import.meta.main||handed){
  const {openBot,finish}=await import('../../packages/core/src/bot');
  const s=handed??await openBot(process.argv[2]!);
- try{const result=await runRuneMysteries(s);await finish([s],result.ok,JSON.stringify(result));}
+ const dukeCheckpoint=!handed&&process.argv[3]==='--duke-checkpoint';
+ try{const result=await runRuneMysteries(s,{dukeCheckpoint});await finish([s],result.ok,`${dukeCheckpoint?'ironman-duke ':''}${JSON.stringify(result)}`);}
  catch(error){await finish([s],false,String(error));}
 }
