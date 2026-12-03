@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796300340061-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "shaftmaker",
+  "item": "Knife",
+  "count": 1,
+  "itemId": 946,
+  "extra": [
+    {
+      "item": "Magic logs",
+      "count": 1,
+      "itemId": 1513
+    }
+  ],
+  "start": 1796300340061,
+  "end": 1796301240061,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
