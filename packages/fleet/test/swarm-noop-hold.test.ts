@@ -70,4 +70,34 @@ test('startable enforces noOpHold even when repeat is true and prior run ended d
     );
     expect(res.start).toEqual([]);
     expect(res.blocked['Tacklebox']).toBe(holdReason);
+
+    const priority = startable(
+        ['Tacklebox'],
+        true,
+        ended,
+        () => 1_000,
+        undefined,
+        sig,
+        a => a === 'Tacklebox',
+        () => true,
+        'rel',
+        () => 50_000,
+        () => holdReason,
+    );
+    expect(priority.blocked['Tacklebox']).toBe('paused: stop file');
+
+    const overBackoff = startable(
+        ['Tacklebox'],
+        true,
+        ended,
+        () => 1_000,
+        undefined,
+        sig,
+        () => false,
+        () => true,
+        'rel',
+        () => 50_000,
+        () => holdReason,
+    );
+    expect(overBackoff.blocked['Tacklebox']).toBe(holdReason);
 });

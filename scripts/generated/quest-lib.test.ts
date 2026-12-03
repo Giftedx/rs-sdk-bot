@@ -430,6 +430,37 @@ test('talk stops retrying immediately once ok() becomes true without spurious po
   const q = await openQuest({ session, burst: false });
   await q.talk('enclave guard', /enclave guard/i, [], () => conditionMet, { x: 2588, z: 9410 }, 15);
   expect(interacted).toBe(1);
+
+  let waitConditionMet = false;
+  let doorOpens = 0;
+  const waitSession: any = {
+   ...session,
+   sdk: {
+    ...session.sdk,
+    getState: () => ({
+     inGame: true,
+     player: { worldX: 2588, worldZ: 9410, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+     skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+     inventory: [],
+     equipment: [],
+     nearbyNpcs: [{ index: 42, name: 'Enclave guard', x: 2589, z: 9410, distance: 1, reachable: false, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+     nearbyLocs: [{ id: 1530, name: 'Door', x: 2589, z: 9410, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }],
+     groundItems: [],
+     dialog: { isOpen: false, text: '', options: [] },
+     gameMessages: [],
+     varps: {},
+    }),
+   },
+   direct: async (a: any) => {
+    if (a.type === 'interactLoc') doorOpens++;
+    if (a.type === 'interactNpc') setTimeout(() => { waitConditionMet = true; }, 3);
+    return { success: true };
+   },
+  };
+  const qWait = await openQuest({ session: waitSession, burst: false });
+  await qWait.talk('enclave guard', /enclave guard/i, [], () => waitConditionMet, { x: 2588, z: 9410 }, 15);
+  expect(doorOpens).toBe(0);
+  await qWait.dispose();
   await q.dispose();
  } finally {
   clearInterval(timer);

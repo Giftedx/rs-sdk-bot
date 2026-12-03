@@ -159,4 +159,7 @@ test('travel that uses >= checks unlocks for completed quests up to completion v
  expect(travelAllowed(edge('treequest', '>=', 1), acct(['complete:treequest']))).toBe(true);
  expect(travelAllowed(edge('elenaquest', '>=', 30), acct(['complete:elenaquest']))).toBe(false);
  expect(travelAllowed(edge('itwatchtower', '>=', 14), acct(['complete:itwatchtower']))).toBe(false);
+ expect(travelAllowed(edge('treequest', '>', 8), acct(['complete:treequest']))).toBe(true);
+ expect(travelAllowed(edge('treequest', '>', 9), acct(['complete:treequest']))).toBe(false);
+ expect(travelAllowed(edge('treequest', '<', 99), acct(['complete:treequest']))).toBe(false);
 });

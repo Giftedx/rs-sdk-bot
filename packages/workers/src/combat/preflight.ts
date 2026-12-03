@@ -20,6 +20,7 @@ import {
     type CombatSiteMeta,
 } from './types';
 import { carryableFood, combatAdmission, MIN_HITS_ABOVE_RETREAT, type CombatThreat } from '../../../core/src/combat-admission';
+import { combatLevel } from '../../../core/src/danger/catalog';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 
@@ -641,28 +642,36 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
     }
 
     if (cfg.mode === 'chicken' && (cfg.targetLevel !== undefined || cfg.env?.TARGET_LEVEL !== undefined)) {
-        const rawTarget = Number(cfg.env?.RAW_TARGET ?? '0');
-        if (!Number.isFinite(rawTarget) || rawTarget === 0) {
-            const strengthTarget = cfg.targetLevel ?? Number(cfg.env?.TARGET_LEVEL ?? 30);
-            const combatTarget = Number(cfg.env?.COMBAT_TARGET ?? 13);
-            const strLvl = skillLevel(acct, 'Strength');
-            const atkLvl = skillLevel(acct, 'Attack');
-            const defLvl = skillLevel(acct, 'Defence');
-            const hpLvl = skillLevel(acct, 'Hitpoints');
-            const prayLvl = skillLevel(acct, 'Prayer');
-            const rngLvl = skillLevel(acct, 'Ranged');
-            const magLvl = skillLevel(acct, 'Magic');
-            const combatLvl = Math.floor(
-                0.25 * (defLvl + hpLvl + Math.floor(prayLvl / 2))
-                + Math.max(0.325 * (atkLvl + strLvl), 0.325 * Math.floor(rngLvl * 1.5), 0.325 * Math.floor(magLvl * 1.5)),
-            );
-            if (combatLvl >= combatTarget && strLvl >= strengthTarget) {
+        const parseEnvNum = (raw: unknown, fallback: number): number => {
+            if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
+            if (typeof raw !== 'string' || raw.trim() === '') return fallback;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : fallback;
+        };
+        const rawTarget = parseEnvNum(cfg.env?.RAW_TARGET, 0);
+        if (rawTarget === 0) {
+            const targetLevel = cfg.targetLevel ?? parseEnvNum(cfg.env?.TARGET_LEVEL, 30);
+            const combatTarget = parseEnvNum(cfg.env?.TRAIN_COMBAT ?? cfg.env?.COMBAT_TARGET, 13);
+            const targetSkill = cfg.targetSkill ?? (cfg.env?.TRAIN_SKILL === undefined ? 'Strength' : cfg.env.TRAIN_SKILL);
+            const combatLvl = combatLevel({
+                attack: skillLevel(acct, 'Attack'),
+                strength: skillLevel(acct, 'Strength'),
+                defence: skillLevel(acct, 'Defence'),
+                hitpoints: acct.skills.Hitpoints?.level ?? 10,
+                prayer: skillLevel(acct, 'Prayer'),
+                ranged: skillLevel(acct, 'Ranged'),
+                magic: skillLevel(acct, 'Magic'),
+            });
+            const skillLvl = targetSkill ? skillLevel(acct, targetSkill) : undefined;
+            if (combatLvl >= combatTarget && (skillLvl === undefined || skillLvl >= targetLevel)) {
                 blockers.push({
                     kind: 'max_level_cap',
-                    skill: 'Strength',
-                    maxLevel: strengthTarget,
-                    current: strLvl,
-                    message: `chicken training target already met (combat ${combatLvl} >= ${combatTarget}, Strength ${strLvl} >= ${strengthTarget})`,
+                    skill: targetSkill || 'Combat',
+                    maxLevel: skillLvl !== undefined ? targetLevel : combatTarget,
+                    current: skillLvl ?? combatLvl,
+                    message: targetSkill
+                        ? `chicken training target already met (combat ${combatLvl} >= ${combatTarget}, ${targetSkill} ${skillLvl} >= ${targetLevel})`
+                        : `chicken training target already met (combat ${combatLvl} >= ${combatTarget})`,
                 });
             }
         }

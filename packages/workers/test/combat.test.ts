@@ -591,8 +591,8 @@ describe('combatWorkerModule contracts and preflight', () => {
         expect(fireEst.outputsPerUnit?.[1333]).toBeCloseTo(1 / 128, 5);
     });
 
-    test('chicken preflight blocks accounts that already meet TARGET_LEVEL and COMBAT_TARGET while keeping un-capped configs valid', () => {
-        const world: WorkerWorldView = { at: Date.now() };
+    test('chicken preflight blocks accounts that already meet TARGET_LEVEL and TRAIN_COMBAT while keeping un-capped configs valid', () => {
+        const world: WorkerWorldView = emptyWorld;
         const starter = makeAccount({
             skills: {
                 Attack: { level: 1, xp: 0 },
@@ -609,10 +609,12 @@ describe('combatWorkerModule contracts and preflight', () => {
                 Hitpoints: { level: 60, xp: 273_742 },
             },
         });
-        expect(combatPreflight(starter, { mode: 'chicken', env: { TARGET_LEVEL: '30', COMBAT_TARGET: '13' } }, world).ok).toBe(true);
-        const blocked = combatPreflight(trained, { mode: 'chicken', env: { TARGET_LEVEL: '30', COMBAT_TARGET: '13' } }, world);
+        expect(combatPreflight(starter, { mode: 'chicken', env: { TARGET_LEVEL: '30', TRAIN_COMBAT: '13' } }, world).ok).toBe(true);
+        const blocked = combatPreflight(trained, { mode: 'chicken', env: { TARGET_LEVEL: '30', TRAIN_COMBAT: '13' } }, world);
         expect(blocked.ok).toBe(false);
         expect(blocked.blockers.some(b => b.kind === 'max_level_cap')).toBe(true);
+        expect(combatPreflight(trained, { mode: 'chicken', targetLevel: 30 }, world).ok).toBe(false);
+        expect(combatPreflight(trained, { mode: 'chicken', env: { TARGET_LEVEL: '30', RAW_TARGET: '5' } }, world).ok).toBe(true);
         // Uncapped config keeps admitting for backwards compatibility
         expect(combatPreflight(trained, { mode: 'chicken' }, world).ok).toBe(true);
     });

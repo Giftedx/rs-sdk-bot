@@ -398,10 +398,21 @@ export function brainPlanHold(
     if ('error' in p || p.accounts.length !== 1) return undefined;
     const jobSig = missionSignature(p.job);
     const jobRelease = releaseOf && needsReleaseCheck(p.accounts, endedLower, jobSig, () => true) ? releaseOf(p.job) : undefined;
-    const why = startable(p.accounts, p.job.repeat, ended, statusAge, statusStarted, jobSig, undefined, () => true, jobRelease, releasePauseWait).blocked[p.accounts[0]!];
-    if (why?.startsWith('ended: ') || why?.startsWith('paused: worker release backoff')) return why;
     const noOp = noOpHold?.(p.accounts[0]!, jobSig);
-    if (noOp) return noOp;
+    const why = startable(
+        p.accounts,
+        p.job.repeat,
+        ended,
+        statusAge,
+        statusStarted,
+        jobSig,
+        undefined,
+        () => true,
+        jobRelease,
+        releasePauseWait,
+        noOp !== undefined ? () => noOp : undefined,
+    ).blocked[p.accounts[0]!];
+    if (why && ((noOp !== undefined && why === noOp) || why.startsWith('ended: ') || why.startsWith('paused: worker release backoff'))) return why;
     const { selected } = built;
     if (selected.mode !== 'worker' || selected.marketItemId === undefined || !selected.marketVenue) return undefined;
     const end = endedLower.get(p.accounts[0]!.toLowerCase())?.[1];

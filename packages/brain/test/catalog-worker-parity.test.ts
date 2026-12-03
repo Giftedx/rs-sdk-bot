@@ -399,7 +399,13 @@ test('combat:chicken caps dispatch and yields 0 gpPerTick while foraging:feather
     const catalog = defaultActivityCatalog();
     const chicken = catalog.require('combat:chicken');
     expect(chicken.baselineRate.gpPerTick).toBe(0);
-    expect((chicken.config as { defaultEnv?: Record<string, string> }).defaultEnv?.TARGET_LEVEL).toBe('30');
+    const defEnv = (chicken.config as { defaultEnv?: Record<string, string> }).defaultEnv;
+    expect(defEnv?.TRAIN_BANK).toBe('draynor');
+    expect(defEnv?.TRAIN_SKILL).toBe('Strength');
+    expect(defEnv?.TARGET_LEVEL).toBe('30');
+    expect(defEnv?.TRAIN_COMBAT).toBe('13');
+    expect(defEnv?.CAP).toBe('3000');
+    expect(chicken.outputs?.some(o => o.itemId === 314 && o.countPerUnit === 5)).toBe(true);
     const feathers = catalog.require('gather:foraging-feathers');
     expect(feathers.spotId).toBe('lumbridge-chickens');
     expect(feathers.maxConcurrentAccounts).toBe(2);
