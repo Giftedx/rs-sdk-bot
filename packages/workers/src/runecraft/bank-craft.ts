@@ -5,6 +5,7 @@ import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { interactionApproach, type Tile } from '../../../core/src/world';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
@@ -645,13 +646,26 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         while (true) {
             check();
             stage = 'bank';
+            let entryBank: Tile | undefined;
             if (!resumed && trips === 0 && forced === 'fire' && fireDuelingEnabled) {
                 const here = pos();
+                if (here?.level === 0) {
+                    entryBank = knownBanks().find(bank => bank.level === 0
+                        && Math.max(Math.abs(here.worldX - bank.x), Math.abs(here.worldZ - bank.z)) <= 2);
+                }
                 const nearBank = here?.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
-                fireDueling = nearBank || await rubDuelingRing(2, CASTLE_WARS_TELE);
+                fireDueling = nearBank || (!entryBank && await rubDuelingRing(2, CASTLE_WARS_TELE));
             }
-            await travel(bankSpot());
-            await open();
+            const routeBank = bankSpot();
+            try {
+                await travel(entryBank ?? routeBank);
+                await open();
+            } catch (error) {
+                if (!entryBank || stop() || (entryBank.x === routeBank.x && entryBank.z === routeBank.z && entryBank.level === routeBank.level)) throw error;
+                if (state()?.bank?.isOpen) await close();
+                await travel(routeBank);
+                await open();
+            }
             ledger ??= {
                 essence0: held0.essence + bankCount(ESSENCE),
                 essence: 0,

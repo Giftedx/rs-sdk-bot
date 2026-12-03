@@ -420,6 +420,7 @@ test('explicit RUNE_ALTAR=cosmic validates pinned Zanaris ruins, Cosmic altar, a
 function productionCase(config: {
     inside?: 'air' | 'body' | 'fire'; altar?: 'air' | 'body' | 'fire'; heldEssence?: number; bankEssence?: number; target?: number;
     currentLevel?: number; xp?: number | null; rate?: number; airTalisman?: boolean; duelRing?: boolean; rejectTeleport?: boolean; levelUp?: boolean;
+    varrockStart?: boolean; trainingTarget?: boolean; refuseVarrockBank?: boolean;
 } = {}) {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
@@ -427,11 +428,12 @@ function productionCase(config: {
     let inventory=[],stored=new Map([[1436,config.bankEssence??40],[1438,config.airTalisman===false?0:1],[1446,1],[995,42],[556,3],[559,7]]),generation=1;
     let xp=config.xp===null?undefined:config.xp??200000000,currentLevel=config.currentLevel??99,tick=0,rubAfter=0;
     const fire=config.inside==='fire';
-    const player={worldX:fire?2576:config.inside==='body'?2523:config.inside==='air'?2841:3013,worldZ:fire?4848:config.inside?4830:3355,level:0};
+    const player=config.varrockStart?{worldX:3253,worldZ:3420,level:0}:{worldX:fire?2576:config.inside==='body'?2523:config.inside==='air'?2841:3013,worldZ:fire?4848:config.inside?4830:3355,level:0};
     const held=id=>inventory.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
     const slots=()=>inventory.forEach((i,slot)=>i.slot=slot);
     const add=(id,n)=>{if(id===1436)for(let i=0;i<n;i++)inventory.push({id,count:1});else{const item=inventory.find(i=>i.id===id);if(item)item.count+=n;else inventory.push({id,count:n});}slots();};
     add(1436,config.heldEssence??0);
+    if(config.varrockStart)stored.set(1442,1);
     if(config.inside&&config.airTalisman!==false){const talisman=fire?1442:config.altar==='body'?1446:1438;stored.set(talisman,0);add(talisman,1);}
     if(config.duelRing)add(2566,1);
     const items=()=>[...stored].filter(([,count])=>count>0).map(([id,count])=>({id,count}));
@@ -463,7 +465,9 @@ function productionCase(config: {
       sendClickDialog:chooseCastleWars,
       clickDialogByText:async pattern=>chooseCastleWars(st.dialog.options.find(o=>pattern.test(o.text))?.index),
       sendInteractLoc:async()=>{actions.push(fire?'exit-fire':'exit-body');player.worldX=fire?3310:3050;player.worldZ=fire?3252:3442;return {success:true};}},
-     bot:{openBank:async()=>{actions.push(fire?'open-bank:'+player.worldX:'open-bank');st.bank.isOpen=true;generation++;return {success:true};},
+     bot:{openBank:async()=>{actions.push(config.altar==='fire'?'open-bank:'+player.worldX:'open-bank');
+       if(config.refuseVarrockBank&&player.worldX===3254)return {success:false};
+       st.bank.isOpen=true;generation++;return {success:true};},
       closeBank:async()=>{actions.push('close-bank');st.bank.isOpen=false;return {success:true};},
       withdrawItem:async(item,n)=>{withdrawals.push({id:item.id,n});stored.set(item.id,stored.get(item.id)-n);add(item.id,n);generation++;return {success:true};},
       dismissBlockingUI:async()=>{st.dialog={isOpen:false,options:[]};},interactLoc:craft,
@@ -480,7 +484,7 @@ function productionCase(config: {
     for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
     console.log=()=>{};
     const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
-    const result=await runRuneBankCraft(s,99,{altar:config.altar??'air',essenceTarget:config.target??28});
+    const result=await runRuneBankCraft(s,99,{altar:config.altar??'air',essenceTarget:config.trainingTarget?undefined:config.target??28});
     process.stdout.write(JSON.stringify({result,withdrawals,recipes,actions,bank:Object.fromEntries(stored),held:inventory}));
     `;
     const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
@@ -523,6 +527,15 @@ test('an unobserved Castle Wars return exits through the Fire portal and banks a
     const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, rejectTeleport: true });
     expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
     expect(r.actions).toEqual(['teleport-castle-wars', 'exit-fire', 'open-bank:3269', 'close-bank']);
+});
+test('a Fire order starts at the bank by the player and falls back if that bank refuses', () => {
+    const options = { altar: 'fire', varrockStart: true, trainingTarget: true } as const;
+    const local = productionCase(options);
+    expect(local.result.ok).toBe(true);
+    expect(local.actions).toEqual(['open-bank:3254', 'close-bank']);
+    const fallback = productionCase({ ...options, refuseVarrockBank: true });
+    expect(fallback.result.ok).toBe(true);
+    expect(fallback.actions).toEqual(['open-bank:3254', 'open-bank:3269', 'close-bank']);
 });
 test('a resumed wrong altar exits with its essence intact and crafts only the requested rune', () => {
     const r = productionCase({ inside: 'body', heldEssence: 3, target: 2 });
