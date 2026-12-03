@@ -17,6 +17,7 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 | Skill rates and combat | [skill-rows-measured](skill-rows-measured.md), [combat-measure](combat-measure.md), [agility](agility.md), [supply-floors](supply-floors.md) |
 | Quest prerequisites and routes | [quest-plan](quest-plan.md), [quest-route](quest-route.md), [quest-xp](quest-xp.md), [heroes-partner](heroes-partner.md) |
 | Runtime and host capacity | [bot-host](bot-host.md), [random-events](random-events.md), [rs-sdk-deep-dive](rs-sdk-deep-dive.md) |
+| Where does a practice case spend CPU, memory and wall time? | [runtime-performance](runtime-performance.md): per-process RSS, cold-boot causes, route-search holds, the reach-flood memo and how to profile Bun processes |
 | Where items can duplicate or be lost in the engine | [rs-sdk-item-dup](rs-sdk-item-dup.md) |
 | How does each dashboard part compare with RuneLite? | [runelite-parity](runelite-parity.md): RuneLite source, copy/adapt/reject and open gap per part; `packages/dashboard/parity.test.ts` keeps it complete |
 | Which external work should we use? | [Project use map](project-use-map.md#find-and-port-a-solution) — exact source entry points, local consumers, saved commits and porting recipe; grouped inventory below; [ecosystem evidence](botting-ecosystem-2026-10-23.md), [local upstream review](community-and-upstream.md) |
