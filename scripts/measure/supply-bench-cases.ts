@@ -256,6 +256,20 @@ export const SUPPLY_BENCH_CASES: readonly BenchCase[] = [
         pass: s => ok(s) && /boughtTotal=1 bankedTotal=1 /.test(s),
     },
     {
+        key: 'extra:ironman-blue-leather-bodies',
+        script: 'scripts/aio-skiller.ts',
+        preset: 'fresh_lumbridge',
+        scriptArgs: ['crafting', 'black-dhide-sets', 'TIER=blue', 'PIECE=body', 'SETS=8'],
+        presetConfig: {
+            position: { x: 3269, z: 3167, level: 0 },
+            skills: { Crafting: 91, Hitpoints: 99 },
+            bank: [{ id: 2505, count: 26 }, { id: 1733, count: 1 }, { id: 1734, count: 10 }],
+        },
+        pass: s => loggedOut(s)
+            && /^RESULT ok tier=blue sets=8 banked=8 bodies=8 tanned=0 spent=0 hidesLeft=0 leatherLeft=2\b/m.test(s)
+            && /^LEDGER .*?\bxpGain=42000\b/m.test(s),
+    },
+    {
         key: 'extra:supply-black-dhide-vambraces',
         script: 'scripts/aio-skiller.ts',
         preset: 'fresh_lumbridge',
