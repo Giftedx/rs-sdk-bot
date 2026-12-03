@@ -317,7 +317,9 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             if (continuePage()) break;
         }
     }
-    await clearLevelUp();
+    if (!stopped() && continuePage()) {
+        if (!(await s.sdk.sendCloseModal()).success) throw Error('wool spinning level-up did not close');
+    }
     return balls() - startingBalls;
 }
 
@@ -359,10 +361,10 @@ export async function runWool(
     });
     const inv = () => s.sdk.getInventory();
     const cnt = (re: RegExp) => countItems(s, re);
-    const walk = async (x: number, z: number, level = 0) => {
+    const walk = async (x: number, z: number, level = 0, useRouter = false) => {
         if (over()) throw new Error('worker ended or cap');
         const p = s.sdk.getState()?.player;
-        if (p?.level !== level) {
+        if (useRouter || p?.level !== level) {
             const r = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
         } else {
@@ -408,6 +410,9 @@ export async function runWool(
             const shears = inv().find(i => /^shears$/i.test(i.name));
             if (!shears) throw new Error('missing shears');
             if (!sheep) {
+                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                }
                 // A shorn sheep (42) grows its wool back 100 ticks after the shear (npc_changetype_keepall in
                 // shear_sheep.rs2) and wanders meanwhile. Wait beside the one shorn first, so its shear starts the
                 // tick it turns woolly (seed 8: 7 ticks of walk after the first regrowth).
@@ -486,19 +491,29 @@ export async function runWool(
         if (!(await s.sdk.sendInteractLoc(stile.x, stile.z, stile.id, op)).success) return;
         await waitUntil(s, () => over() || inSheepPen(s.sdk.getState()?.player), { timeoutTicks: 10 });
     };
-    // The ground path into Lumbridge Castle through the east double door (3217,3218), door 1536 (3215,3211) and door
-    // 1530 (3208,3211) to the stairs room. From the sheep pen the route to the stairs led the bot round the outside
-    // of the stairs room's south wall first (seed 8: 16 ticks from 3224,3216 back to the east door).
-    const enterCastleStairs = async () => {
-        const p = s.sdk.getState()?.player;
-        const northOrEast = !!p && (p.worldZ >= 3240 || p.worldX >= 3218);
-        if (!p || p.level !== 0 || !northOrEast || p.worldX < 3190 || p.worldX > 3240 || p.worldZ < 3205 || p.worldZ > 3300 || over()) return;
-        const points = [{ x: 3218, z: 3218, tol: 0 }, { x: 3216, z: 3218, tol: 0 }, { x: 3215, z: 3211, tol: 0 }, { x: 3206, z: 3209, tol: 0 }];
-        const r = await walkPath(await sessionWalker(s), points, { stop: over });
-        if (!r.ok) console.log(`WALK castle stairs room: ${r.detail}`);
+    const climbLumbridgeSouthStairs = async (targetLevel: 0 | 1) => {
+        const fromLevel = targetLevel === 1 ? 0 : 1;
+        if (s.sdk.getState()?.player?.level !== fromLevel) return;
+        await walk(3206, 3209, fromLevel);
+        const optionRe = targetLevel === 1 ? /^climb-up$/i : /^climb-down$/i;
+        const stairs = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /staircase/i.test(l.name) && l.distance <= 6)
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = stairs?.optionsWithIndex?.find(o => optionRe.test(o.text))?.opIndex;
+        if (stairs && op !== undefined) {
+            const climbed = await s.sdk.sendInteractLoc(stairs.x, stairs.z, stairs.id, op);
+            if (climbed.success && await waitUntil(s, () => over() || s.sdk.getState()?.player?.level === targetLevel, { timeoutTicks: 8 })) {
+                return;
+            }
+        }
+        await walk(3206, 3209, targetLevel);
     };
     const spin = async () => {
-        await enterCastleStairs();
+        // Walk to the Lumbridge Castle south staircase via walkPath and climb directly instead of letting goTo detour
+        // outside the south exterior wall.
+        if (s.sdk.getState()?.player?.level === 0) {
+            await climbLumbridgeSouthStairs(1);
+        }
         await walk(3209, 3213, 1);
         if (opts.questBalls !== undefined) spun += await spinQuestWool(s, over);
         else await spinSingles();
@@ -526,7 +541,8 @@ export async function runWool(
             if (gathered !== questBalls) throw Error(`finite wool gathered ${gathered}/${questBalls}`);
             await spin();
             if (spun !== questBalls) throw Error(`finite wool spun ${spun}/${questBalls}`);
-            await walk(3190, 3272, 0);
+            await climbLumbridgeSouthStairs(0);
+            await walk(3190, 3272, 0, true);
             return { ok: !over(), ...stock() };
         }
         if (!inv().some(i => /^shears$/i.test(i.name))) {

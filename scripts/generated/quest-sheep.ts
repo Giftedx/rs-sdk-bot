@@ -12,6 +12,7 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const fred = /^fred the farmer$/i;
+    const startWool = q.cnt(WOOL);
 
     // 1. "I'm looking for a quest.", "Yes okay. I can do that." sets 1 (fred_yes_okay).
     await q.talk('fred 1', fred, [/looking for a quest/i, /yes okay/i], () => q.sawText(/see you when you have some wool/i), FRED);
@@ -19,7 +20,7 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
 
     // 2. The second talk gives the balls one a tick; the dialog closes between them, so the script only clicks pages
     // until the completion message (a new talk inside the loop could break the chain).
-    await q.talk('fred 2', fred, [], () => q.cnt(WOOL) < 20 || questDone, FRED, 30, true);
+    await q.talk('fred 2', fred, [], () => q.cnt(WOOL) < startWool || questDone, FRED, 30, true);
     q.milestone('giving');
     await q.converse([], () => questDone, 60);
     q.milestone(21);

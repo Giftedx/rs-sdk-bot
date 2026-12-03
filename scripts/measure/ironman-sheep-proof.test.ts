@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { requireKitchenEntry, sheepQuestWitness } from './ironman-sheep-proof';
+import { runSheepShearer } from '../generated/quest-sheep';
+import { requireKitchenEntry, sheepQuestWitness, withQuestScriptId } from './ironman-sheep-proof';
 
 function save(wool: number, coins: number, quest: number, qp: number, crafting: number, shears = 1): PracticeSave {
     const pack = [{ slot: 0, id: 995, count: coins }, { slot: 1, id: 1933, count: 1 }];
@@ -106,4 +108,78 @@ test('kit-banked entry needs the kitchen checkpoint, held shears, room for the w
     const noCook = entry();
     noCook.vars[29] = 1;
     expect(() => requireKitchenEntry(noCook)).toThrow('Cook quest completion');
+});
+
+function mockSheepQuest(startWool: number) {
+    let wool = startWool;
+    let completeMsgs = 0;
+    let tickCb: (() => void) | undefined;
+    let waitCalls = 0;
+    let fred2FirstDebitOk = false;
+
+    const q = {
+        s: {
+            onTick(cb: () => void) {
+                tickCb = cb;
+                return () => { tickCb = undefined; };
+            },
+        },
+        cnt: (id: number) => (id === 1759 ? wool : 0),
+        has: (id: number) => (id === 1759 ? wool > 0 : false),
+        msgCount: (re: RegExp) => (re.test('quest complete') ? completeMsgs : 0),
+        sawText: () => true,
+        milestone: () => {},
+        async talk(label: string, _re: RegExp, _pats: RegExp[], ok: () => boolean) {
+            if (label === 'fred 2') {
+                expect(ok()).toBe(false);
+                wool -= 1;
+                fred2FirstDebitOk = ok();
+                expect(fred2FirstDebitOk).toBe(true);
+            }
+        },
+        async converse(_pats: RegExp[], ok: () => boolean) {
+            wool -= 19;
+            completeMsgs = 1;
+            tickCb?.();
+            expect(ok()).toBe(true);
+            return true;
+        },
+        async waitUntil() {
+            waitCalls++;
+            return true;
+        },
+    };
+    return {
+        q: q as unknown as Parameters<typeof runSheepShearer>[0],
+        stats: () => ({ waitCalls, fred2FirstDebitOk }),
+    };
+}
+
+test('runSheepShearer exits fred 2 on the first debited ball with no post-completion wait for 24-ball and 20-ball packs', async () => {
+    const f24 = mockSheepQuest(24);
+    expect(await runSheepShearer(f24.q)).toEqual({ ok: true, woolLeft: 4 });
+    expect(f24.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+
+    const f20 = mockSheepQuest(20);
+    expect(await runSheepShearer(f20.q)).toEqual({ ok: true, woolLeft: 0 });
+    expect(f20.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+});
+
+test('withQuestScriptId binds quest-sheep talk plans and restores prior state on return or throw', async () => {
+    const scope = globalThis as { QUEST_SCRIPT_ID?: string };
+    const plans = JSON.parse(readFileSync(resolve(import.meta.dir, '../generated/talk-plans.json'), 'utf8')) as Record<string, Record<string, unknown[]>>;
+    expect(plans['quest-sheep']?.['fred 1']).toHaveLength(9);
+    expect(plans['quest-sheep']?.['fred 2']).toHaveLength(3);
+
+    delete scope.QUEST_SCRIPT_ID;
+    expect(await withQuestScriptId('quest-sheep', async () => scope.QUEST_SCRIPT_ID)).toBe('quest-sheep');
+    expect('QUEST_SCRIPT_ID' in scope).toBe(false);
+
+    scope.QUEST_SCRIPT_ID = 'prior-quest';
+    await expect(withQuestScriptId('quest-sheep', async () => {
+        expect(scope.QUEST_SCRIPT_ID).toBe('quest-sheep');
+        throw Error('boom');
+    })).rejects.toThrow('boom');
+    expect(scope.QUEST_SCRIPT_ID).toBe('prior-quest');
+    delete scope.QUEST_SCRIPT_ID;
 });
