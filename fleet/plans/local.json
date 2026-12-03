@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796304513044,
+ "at": 1796305559604,
  "jobs": [
   {
    "account": "Balls",
@@ -31,65 +31,20 @@
    "role": "pvp"
   },
   {
-   "account": "TheFullMonty",
-   "script": "",
-   "enabled": false,
-   "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count, squad of 24); restore with .practice/gang-24/hold.ts restore",
-   "role": "pvp"
-  },
-  {
-   "account": "Swordinhand",
-   "script": "",
-   "enabled": false,
-   "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count, squad of 24); restore with .practice/gang-24/hold.ts restore",
-   "role": "pvp"
-  },
-  {
-   "account": "NabTheKnob",
-   "script": "",
-   "enabled": false,
-   "goal": "owner hold: squad kitting only, no fights (session squad-kit); restore with .practice/squad-kit/hold.ts restore",
-   "role": "pvp"
-  },
-  {
-   "account": "Coinpurse",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "archeryshop2",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "43",
-    "ITEMS": "Adamant arrowtips",
-    "MAX_ITEMS": "266",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:43",
-    "BATCH_UNITS": "266"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:43",
-   "role": "helper"
-  },
-  {
-   "account": "ballbag",
+   "account": "Pocketpython",
    "script": "scripts/chain.ts",
    "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=40 -- fishing cage cage"
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
    ],
    "env": {
     "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:377",
-   "role": "helper"
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
   }
  ],
  "army": [
@@ -122,11 +77,12 @@
   "oreelse",
   "pickpockdick",
   "pocketpool",
-  "pocketpython",
   "pocketrocket",
   "quickhandjob",
   "sausagefest",
   "sporrandip",
+  "swordinhand",
+  "thefullmonty",
   "woodpecker",
   "yewfirst"
  ],
