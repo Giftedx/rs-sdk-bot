@@ -337,8 +337,19 @@ any other case.
   `extra:gang-live-check-noescape-recoil-x1` 41 s, `extra:clone-bis-deep21-team5-4-x1` 38 s,
   `extra:threat-ranger-fof-p04s99-x1` 31 s, `extra:clone-threat3-bis-rune-x1` 28 s, `extra:team-3v3-gang-rune-multi-x2`
   27 s, `extra:hunt-death-rekit` 27 s, `extra:clone-tribrid-scattered-follow-x1` 20 s, `extra:kite-chase-mage-x4` 19 s,
-  `extra:clone-squad-5-chainbind-axe-spec1-special-x1` 18 s, `extra:team-4v1-runner-multi-x2` 12 s. Evidence:
-  `.practice/pk-spar/timing.log`, `.practice/pk-spar/timing2.log`.
+  `extra:clone-squad-5-chainbind-axe-spec1-special-x1` 18 s, `extra:team-4v1-runner-multi-x2` 12 s. The first case of
+  each of 40 further families passes in 8 to 109 s (seed 7, alone): the longest are `extra:team-10v12-gang-stack-rune-x1`
+  109 s, `extra:threat-mage-off-x1` 102 s, `extra:roam-defend` 98 s, `extra:clone-live-check-x1` 95 s and
+  `extra:spar-league-x8` 77 s; the 186 `extra:spar-duel-*` cases run 68 s for the first. Every one of the 95 families
+  has a timed case. Evidence: `.practice/pk-spar/timing.log`, `.practice/pk-spar/timing2.log`,
+  `.practice/pk-spar/timing3.log`.
+- The 49-account stack ladder (`extra:team-<n>v49-gang-stack-rune-x1`). Under 24 of ours, the gang accounts with no
+  pair stood idle and the 900-tick idle stop halted the run at about 877 ticks after 305 to 402 s. With
+  `STALL_TICKS=0` and a 900-tick cap under 20 of ours (1200 from 20), each rung runs in 159 to 249 s (seed 7, alone).
+  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths; 20 of ours
+  split, a win 9-0 at 1018 ticks and a loss 9-17 at 995 when all of ours left the fight; 22 of ours win 14-0 at 1045
+  ticks; 24 and 25 win 11-0 and 13-0. Evidence: `.practice/pk-spar/timing3.log`, `.practice/pk-spar/timing4.log`. Gap:
+  one run for each rung; the 20 rung needs seeds to price its odds.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
