@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796269757317,
+ "at": 1796269821508,
  "jobs": [
   {
    "account": "Balls",
@@ -98,27 +98,20 @@
    "role": "army"
   },
   {
-   "account": "swordswallow",
-   "script": "scripts/aio-fighter.ts",
+   "account": "bowbeforeme",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "chicken"
+    "sweep",
+    "zanaris"
    ],
    "env": {
-    "TRAIN_BANK": "draynor",
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "TRAIN_COMBAT": "13",
-    "CAP": "3000",
-    "DEMAND_ID": "goal:pk_army:swordswallow",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "goal:pvp_unlock:bowbeforeme:zanaris",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:swordswallow",
-   "role": "army",
-   "resources": [
-    "chickens"
-   ]
+   "goal": "goal:pvp_unlock:bowbeforeme:zanaris",
+   "role": "army"
   },
   {
    "account": "backdoorman",
@@ -131,14 +124,39 @@
    "env": {
     "ITEM_ID": "556",
     "ITEMS": "Air rune",
-    "MAX_ITEMS": "136",
+    "MAX_ITEMS": "374",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "136"
+    "BATCH_UNITS": "374"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:556",
+   "role": "helper"
+  },
+  {
+   "account": "wellhung",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "runeshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "225",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "225"
    },
    "enabled": true,
    "repeat": false,
@@ -161,26 +179,11 @@
    "role": "auto"
   },
   {
-   "account": "tacklebox",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=64 -- woodcutting yews"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "helper"
-  },
-  {
    "account": "bigpackage",
    "script": "scripts/chain.ts",
    "args": [
     "scripts/aio-skiller.ts TRAIN_SKILL=Woodcutting TARGET_LEVEL=75 -- woodcutting yews",
-    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=64 -- woodcutting yews"
+    "scripts/aio-skiller.ts TREE=magic REGION=seers WOOD_GROVE=native-processing CAP=3000 DEMAND_ID=campaign:haggis:item:1513 BATCH_UNITS=60 -- woodcutting yews"
    ],
    "env": {
     "ROUNDS": "1"
@@ -192,40 +195,17 @@
   },
   {
    "account": "spitroaster",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken"
-   ],
+   "script": "scripts/ranged-train.ts",
+   "args": [],
    "env": {
-    "TRAIN_BANK": "draynor",
-    "TRAIN_SKILL": "Strength",
+    "TRAIN_SKILL": "Ranged",
     "TARGET_LEVEL": "90",
-    "TRAIN_COMBAT": "13",
-    "CAP": "3000",
     "DEMAND_ID": "goal:pk_army:spitroaster",
     "BATCH_UNITS": "250"
    },
    "enabled": true,
    "repeat": false,
    "goal": "goal:pk_army:spitroaster",
-   "role": "auto",
-   "resources": [
-    "chickens"
-   ]
-  },
-  {
-   "account": "bowbeforeme",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank",
-    "scripts/ranged-train.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:bowbeforeme BATCH_UNITS=250 --"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:pk_army:bowbeforeme",
    "role": "auto"
   },
   {
@@ -257,27 +237,6 @@
    "repeat": false,
    "goal": "goal:coin_fund:fleet",
    "role": "army"
-  },
-  {
-   "account": "wellhung",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "fishing",
-    "cage",
-    "cage"
-   ],
-   "env": {
-    "CAP": "3000",
-    "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "2000"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:coin_fund:fleet",
-   "role": "helper",
-   "resources": [
-    "catherby-lobsters"
-   ]
   },
   {
    "account": "oreelse",
@@ -406,24 +365,61 @@
    "role": "auto"
   },
   {
-   "account": "yewgotwood",
+   "account": "swordswallow",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=55 TARGET_COUNT=14 CAP=1000 STALL_TICKS=200 -- herblore potions",
+    "scripts/aio-skiller.ts MAX_MAKE=2 CAP=1200 MEMBERS=1 DEMAND_ID=campaign:haggis:item:105 BATCH_UNITS=2 ORDER_MODE=best-effort STALL_TICKS=169 -- crafting inventory brew:unf_kwuarm_potion"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:105",
+   "role": "army"
+  },
+  {
+   "account": "wandwaver",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "runeshop",
+    "ranging_guild_bowshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "556",
-    "ITEMS": "Air rune",
-    "MAX_ITEMS": "724",
+    "ITEM_ID": "44",
+    "ITEMS": "Rune arrowtips",
+    "MAX_ITEMS": "114",
     "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
+    "FLOAT": "24800",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:44",
+    "BATCH_UNITS": "114"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:44",
+   "role": "army"
+  },
+  {
+   "account": "meatntwoveg",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "ge-buy"
+   ],
+   "env": {
+    "ORDER_KEY": "brain-556-57-o25-p25",
+    "ITEM_ID": "556",
+    "QUANTITY": "57",
+    "CASH_RESERVE": "1000",
+    "COIN_RESERVE": "1000",
+    "LIMIT_PRICE": "25",
+    "EXPECTED_OWNED": "25",
     "DEMAND_ID": "campaign:haggis:item:556",
-    "BATCH_UNITS": "724"
+    "BATCH_UNITS": "57"
    },
    "enabled": true,
    "repeat": false,
@@ -431,7 +427,7 @@
    "role": "auto"
   },
   {
-   "account": "wandwaver",
+   "account": "yewgotwood",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
@@ -441,18 +437,34 @@
    "env": {
     "ITEM_ID": "562",
     "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "169",
+    "MAX_ITEMS": "146",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "169"
+    "BATCH_UNITS": "146"
    },
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:562",
+   "role": "auto"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts TRAIN_SKILL=Herblore TARGET_LEVEL=70 TARGET_COUNT=65 CAP=1000 STALL_TICKS=200 -- herblore potions",
+    "scripts/aio-fighter.ts CAP=1000 TARGET_COUNT=12 PRODUCT_TARGET=13 BANK_PACK=1 -- druid",
+    "scripts/aio-skiller.ts MAX_MAKE=13 CAP=1000 MEMBERS=1 DEMAND_ID=goal:supply_chain:267 BATCH_UNITS=13 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory identify:dwarf_weed"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:267",
    "role": "army"
   },
   {
@@ -466,7 +478,7 @@
    "env": {
     "CAP": "3000",
     "DEMAND_ID": "goal:coin_fund:fleet",
-    "BATCH_UNITS": "409"
+    "BATCH_UNITS": "913"
    },
    "enabled": true,
    "repeat": false,
