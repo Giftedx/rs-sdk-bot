@@ -12,7 +12,7 @@ import { walkPath, sessionWalker, walkRoute, FAR_WALK_TILES, type PathPoint } fr
 import { installDoorPolicy, type Account, type Leg } from '../../../core/src/world';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { planTripOffThread } from '../../../core/src/route-plan';
-import { depositObserved } from '../../../core/src/deposit';
+import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { planShopPurchases, buyWithBudget, maximumUnitCost } from '../market/shop-buy';
 import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { xpForLevel, levelForXp, REPO_ROOT } from './catalog';
@@ -577,7 +577,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         }
         if (o.clearPack) {
             if (!st()?.bank?.isOpen) await openBank();
-            for (const id of new Set(inv().map(i => i.id))) if (id !== TINDERBOX) await deposit(id);
+            if (inv().some(i => i.id !== TINDERBOX)) {
+                await depositPack(s, i => i.id === TINDERBOX);
+                live();
+                refresh();
+            }
         }
         let row = 0;
         for (;;) {
@@ -626,6 +630,16 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                 if (gain !== r.xpPerLog) console.log('FIREMAKING_WARN ' + JSON.stringify({ event: 'xp-per-log-changed', gain, xpPerLog: r.xpPerLog }));
                 cursor = i + 1;
                 console.log('FIREMAKING_PROGRESS ' + JSON.stringify({ burns: r.logsBurnt, xp: xp(), level: base(), tick: s.tick(), x: t.x, z: t.z, ...(o.progressive ? { logId: L.id } : {}) }));
+            }
+            // Re-evaluate stopReason after burning the final log in the pack so we don't walk back to/open bank only to exit.
+            if (!r.stop && held(L.id) === 0) {
+                const done = stopReason();
+                if (done && done !== 'logs-exhausted') r.stop = done;
+                else if (o.progressive) {
+                    if (!pick() || owned() < 1) r.stop = 'logs-exhausted';
+                } else if (done) {
+                    r.stop = done;
+                }
             }
             if (r.stop) break;
             await openBank();
