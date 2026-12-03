@@ -684,3 +684,203 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  expect(result.stdout.toString()).toContain('TALK_WAIT_GUARD_VERIFIED');
 });
+
+test('openQuest skips the entry tick wait when player state, inventory, and Hitpoints are ready, and waits when unready', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 5;
+ let worldX = 3222;
+ let hpBase = 10;
+ const callbacks = new Set<() => void>();
+ const makeSession = (): any => ({
+  name: 'ReadyBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    player: { lifeId: 1, respawnCount: 0, worldX, worldZ: 3222, level: 0 },
+    inventory: [],
+    nearbyNpcs: [],
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false }),
+   getSkill: () => ({ level: hpBase, baseLevel: hpBase }),
+   getSkillXp: () => 0,
+  },
+  direct: async () => ({ success: true }),
+ });
+
+ // Ready state (tick > 0): openQuest resolves on tick 5 with zero tick callbacks required.
+ const qReady = await openQuest({ session: makeSession(), burst: false, preserveAutoRetaliate: true });
+ expect(tick).toBe(5);
+ await qReady.dispose();
+
+ // Pre-first-tick state (tick === 0): waits for tick 1 even when fields are populated.
+ tick = 0;
+ const t0Timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const qFirst = await openQuest({ session: makeSession(), burst: false, preserveAutoRetaliate: true });
+  expect(tick).toBe(1);
+  await qFirst.dispose();
+ } finally {
+  clearInterval(t0Timer);
+ }
+
+ // Unready state (worldX === 0): waits until a later tick populates worldX and Hitpoints.
+ tick = 5;
+ worldX = 0;
+ hpBase = 0;
+ const timer = setInterval(() => {
+  tick++;
+  if (tick === 7) { worldX = 3222; hpBase = 10; }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const qWait = await openQuest({ session: makeSession(), burst: false, preserveAutoRetaliate: true });
+  expect(tick).toBe(7);
+  await qWait.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('converse bursts an explicit plan in one write when dialog is open and leaves omitted-plan path intact', async () => {
+ const { openQuest } = await import('./quest-lib');
+ const root = [...CONTINUE_ROOTS][0]!;
+ let tick = 10;
+ const callbacks = new Set<() => void>();
+ const opcodes: number[] = [];
+ const p2s: number[] = [];
+ let flushes = 0;
+ let pagesLeft = 3;
+ const session: any = {
+  name: 'ConversePlanBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: {
+   chatModalId: root,
+   resumedPauseButton: false,
+   dialogInputOpen: false,
+   writeOpcode: (op: number) => { opcodes.push(op); },
+   out: { p2: (v: number) => { p2s.push(v); } },
+   flush: () => { flushes++; },
+   getDialogOptions: () => pagesLeft > 0 ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }] : [],
+  },
+  sdk: {
+   getState: () => ({
+    player: { lifeId: 1, respawnCount: 0, worldX: 3249, worldZ: 3192, level: 0 },
+    inventory: [],
+    nearbyNpcs: [],
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: pagesLeft > 0, isWaiting: false, options: pagesLeft > 0 ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }] : [] }),
+   getSkill: () => ({ level: 10, baseLevel: 10 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => { pagesLeft = Math.max(0, pagesLeft - 1); if (pagesLeft === 0) session.client.chatModalId = -1; return { success: true }; },
+   clickDialogByText: async () => ({ success: true }),
+  },
+  direct: async () => ({ success: true }),
+ };
+
+ const q = await openQuest({ session, burst: true, preserveAutoRetaliate: true });
+ const timer = setInterval(() => {
+  tick++;
+  if (flushes > 0 && pagesLeft > 0) {
+   pagesLeft = 0;
+   session.client.chatModalId = -1;
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const startTick = tick;
+  const ok = await q.converse([], () => !q.dialogOpen(), 10, true, ['R', 'R', 'R']);
+  expect(ok).toBe(true);
+  expect(opcodes).toHaveLength(3);
+  expect(p2s).toEqual([root, root, root]);
+  expect(flushes).toBe(1);
+  expect(tick - startTick).toBeLessThanOrEqual(1);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('talk detects a stalled approach in 2 ticks and skips idle converse waits when a plan closes the modal without ok', async () => {
+ const { openQuest } = await import('./quest-lib');
+ const root = [...CONTINUE_ROOTS][0]!;
+ let tick = 1;
+ const callbacks = new Set<() => void>();
+ const interactTicks: number[] = [];
+ let dialogIsOpen = false;
+ let achieved = false;
+ let modalId = -1;
+ const session: any = {
+  name: 'TalkTightBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: {
+   get chatModalId() { return modalId; },
+   set chatModalId(v: number) { modalId = v; },
+   resumedPauseButton: false,
+   dialogInputOpen: false,
+   writeOpcode: () => {},
+   out: { p2: () => {} },
+   flush: () => {
+    // First plan closes the modal without setting achieved, simulating a mismatched branch.
+    dialogIsOpen = false;
+    modalId = -1;
+   },
+   getDialogOptions: () => dialogIsOpen ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }] : [],
+  },
+  sdk: {
+   getState: () => ({
+    player: { lifeId: 1, respawnCount: 0, worldX: 3210, worldZ: 3221, level: 1 },
+    inventory: [],
+    nearbyNpcs: [{ index: 1, name: 'Duke Horacio', x: 3211, z: 3221, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: dialogIsOpen, isWaiting: false, options: dialogIsOpen ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }] : [] }),
+   getSkill: () => ({ level: 10, baseLevel: 10 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => { achieved = true; dialogIsOpen = false; modalId = -1; return { success: true }; },
+   clickDialogByText: async () => ({ success: true }),
+  },
+  direct: async (action: any) => {
+   if (action?.type === 'interactNpc') {
+    interactTicks.push(tick);
+    // 1st click stalls (no dialog); 2nd click opens dialog for plan (which closes without ok); 3rd click opens dialog and completes.
+    if (interactTicks.length >= 2) {
+     dialogIsOpen = true;
+     modalId = root;
+    }
+   }
+   return { success: true };
+  },
+ };
+
+ const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, ['R', 'R']);
+  expect(achieved).toBe(true);
+  // Click 1 at t=1 stalls for exactly 2 ticks -> click 2 at t=3 -> plan drains 1 tick (t=4) and closes without ok -> skips 3-tick shut wait -> click 3 at t=4!
+  expect(interactTicks).toEqual([1, 3, 4]);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

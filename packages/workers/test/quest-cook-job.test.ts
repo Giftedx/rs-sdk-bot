@@ -368,3 +368,156 @@ test('planned walk refuses a fare or bank-stop route and an unplannable one, and
   expect(route).not.toHaveBeenCalled();
  }finally{route.mockRestore();plan.mockRestore();}
 });
+
+test('sendCookTalkPlan encodes Cook and Urhney plans at 5 events/tick and returns 0 on mock clients',async()=>{
+ const {ClientProt}=await import('../../../vendor/rs-sdk/server/webclient/src/io/ClientProt');
+ const {COOK_1_PLAN,COOK_2_PLAN}=await import('../../../scripts/generated/quest-cook');
+ const {COOK_URHNEY_PLAN,sendCookTalkPlan}=await import('../src/quest/cook-job');
+ expect(sendCookTalkPlan(undefined,COOK_1_PLAN)).toBe(0);
+ expect(sendCookTalkPlan({chatModalId:4882},COOK_1_PLAN)).toBe(0);
+ const packets:[number,number][]=[] ;
+ let flushes=0;
+ const client={chatModalId:4882,writeOpcode:(op:number)=>{packets.push([op,-1]);},out:{p1:()=>{},p2:(v:number)=>{packets[packets.length-1]![1]=v;}},flush:()=>{flushes++;}};
+ expect(sendCookTalkPlan(client,COOK_1_PLAN)).toBe(2);
+ expect(packets).toEqual([
+  [ClientProt.RESUME_PAUSEBUTTON,4882],[ClientProt.IF_BUTTON,2482],[ClientProt.RESUME_PAUSEBUTTON,4882],
+  [ClientProt.RESUME_PAUSEBUTTON,4882],[ClientProt.RESUME_PAUSEBUTTON,4882],[ClientProt.IF_BUTTON,2461],
+  [ClientProt.RESUME_PAUSEBUTTON,4882],[ClientProt.RESUME_PAUSEBUTTON,4882],
+ ]);
+ packets.length=0;
+ expect(sendCookTalkPlan(client,COOK_2_PLAN)).toBe(1);
+ expect(packets).toHaveLength(5);
+ packets.length=0;
+ expect(sendCookTalkPlan(client,COOK_URHNEY_PLAN)).toBe(3);
+ expect(packets.map(([op,v])=>op===ClientProt.RESUME_PAUSEBUTTON?'R':v)).toEqual(['R',2472,'R','R',2461,'R','R','R','R','R','R']);
+ expect(flushes).toBe(3);
+});
+
+test('routeOnion stays at farm, skips fresh mill probe, picks Fred west onion before Cook, and enters kitchen directly',async()=>{
+ let colour=0xf80000,xp=0;
+ const events:string[]=[],planned:{from:any;to:any}[]=[];
+ const client={ingame:true,varServ:{101:0},ifType:()=>({colour})};setEquipmentObserved(client,true);
+ const state:any={player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3222},
+  inventory:[{id:1925,count:1},{id:1931,count:1},{id:315,count:1}],equipment:[]};
+ const s:any={name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false}),
+   findNearbyLoc:(re:RegExp)=>re.test('Onion')?{id:3366,x:3188,z:3268,name:'Onion'}:null,
+   sendInteractLoc:async(x:number,z:number,id:number,op:number)=>{
+    events.push(`onion:${x},${z},${id},${op}`);
+    state.inventory.push({id:1957,count:1});
+    return {success:true};
+   }},
+  bot:{interactLoc:async()=>{throw Error('direct sendInteractLoc should handle onion');}}};
+ const open=spyOn(owner,'openBot').mockResolvedValue(s);
+ const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+ const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+  expect(options?.fromPack).toBe(true);
+  expect(options?.stayAtFarm).toBe(true);
+  expect(options?.freshBinEmpty).toBe(true);
+  state.inventory=[{id:1944,count:1},{id:1927,count:1},{id:1933,count:1},{id:315,count:1}];
+  Object.assign(state.player,{worldX:3165,worldZ:3307});
+  events.push('gather');
+  return {ok:true,ticks:1,pack:state.inventory};
+ });
+ const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
+  events.push(`complete@${state.player.worldX},${state.player.worldZ}`);
+  expect(state.inventory.some((i:any)=>i.id===1957)).toBe(true);
+  colour=0x00f800;client.varServ[101]=1;xp=7500;
+  state.inventory=state.inventory.filter((i:any)=>![1944,1927,1933].includes(i.id));
+  return {ok:true as const,detail:'observed'};
+ });
+ const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+ const walk=spyOn(walking,'walkPath').mockImplementation(async(_w,points:any)=>{
+  Object.assign(state.player,{worldX:points[0].x,worldZ:points[0].z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(from,to)=>{
+  planned.push({from,to});return {cost:1,legs:[{kind:'walk',to}]} as any;
+ });
+ const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{
+  Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+ try{
+  const res=await runQuestCookJob('helper1',2400,undefined,true,true,false,false);
+  expect(res.ok).toBe(true);
+  expect(events).toEqual(['gather','onion:3188,3268,3366,2','complete@3208,3214']);
+  expect(planned.map(p=>p.to)).toEqual([{x:3188,z:3268,level:0},{x:3208,z:3214,level:0},{x:3092,z:3243,level:0}]);
+  expect(res.checks).toMatchObject({gained:true,assets:true,quest:true});
+ }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+});
+
+test('routeUrhney bursts Father Urhney and Cook dialogues via sendCookTalkPlan, wears amulet, and uses non-blocking bank close',async()=>{
+ const {completeCook}=await import('../../../scripts/generated/quest-cook');
+ const {questDefinitions}=await import('../../core/src/quest-status');
+ const cookId=questDefinitions().find(q=>q.name==="Cook's Assistant")!.id;
+ const ghostId=questDefinitions().find(q=>q.name==='The Restless Ghost')!.id;
+ let cookColour=0xf80000,ghostColour=0xf8f800,generation=1,xp=0,tick=0;
+ const packets:[number,number][]=[] ;
+ const talks:number[]=[];
+ let modalClosed=0;
+ const client:any={ingame:true,varServ:{101:0},chatModalId:-1,
+  ifType:(id:number)=>id===cookId?{colour:cookColour}:id===ghostId?{colour:ghostColour}:{colour:0xf80000},
+  writeOpcode:(op:number)=>{packets.push([op,-1]);},
+  out:{p1:()=>{},p2:(v:number)=>{packets[packets.length-1]![1]=v;}},
+  flush:()=>{
+   if(packets.length===11){state.inventory.push({id:552,count:1,slot:9});ghostColour=0xf8f800;client.chatModalId=4882;}
+   else if(packets.length===8){cookColour=0xf8f800;client.chatModalId=-1;}
+   else if(packets.length===5){cookColour=0x00f800;client.varServ[101]=1;xp=7500;state.inventory=state.inventory.filter((i:any)=>![1944,1927,1933].includes(i.id));client.chatModalId=-1;}
+  }};
+ setEquipmentObserved(client,true);
+ const state:any={player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3222},
+  inventory:[{id:1925,count:1,slot:0},{id:1931,count:1,slot:1},{id:315,count:1,slot:2},{id:590,count:1,slot:3}],
+  equipment:[],groundItems:[{id:1735,x:3152,z:3306}],nearbyLocs:[],
+  nearbyNpcs:[
+   {id:458,index:11,name:'Father Urhney',x:3234,z:3154,reachable:true},
+   {id:278,index:12,name:'Cook',x:3209,z:3215,reachable:true},
+  ]};
+ let bank:any[]=[];
+ const s:any={name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>tick,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:client.chatModalId!==-1,isWaiting:false,options:[]}),
+   sendCloseModal:async()=>{modalClosed++;return {success:true};},
+   sendTalkToNpc:async(idx:number)=>{talks.push(idx);packets.length=0;client.chatModalId=4882;return {success:true};}},
+  bankObservation:()=>({generation,items:bank,at:1}),
+  direct:async(m:any)=>{
+   if(m.type==='pickupItem'){state.inventory.push({id:1735,count:1,slot:4});state.groundItems=[];}
+   else if(m.type==='useInventoryItem'){state.inventory=state.inventory.filter((i:any)=>i.id!==552);state.equipment.push({id:552,count:1,slot:2});client.chatModalId=-1;}
+   return {success:true};
+  },
+  bot:{openBank:async()=>{generation++;return {success:true};},closeBank:async()=>{throw Error('non-blocking sendCloseModal expected');},talkTo:async()=>{throw Error('direct sendTalkToNpc expected');}}};
+ const open=spyOn(owner,'openBot').mockResolvedValue(s);
+ const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+ const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async()=>{
+  state.inventory=[{id:1944,count:1,slot:0},{id:1927,count:1,slot:1},{id:1933,count:1,slot:2},{id:315,count:1,slot:3},{id:590,count:1,slot:4}];
+  Object.assign(state.player,{worldX:3165,worldZ:3307});
+  return {ok:true,ticks:1,pack:state.inventory};
+ });
+ const deposit=spyOn(cookJobRuntime,'depositPack').mockImplementation(async(_s,keep)=>{
+  const out=state.inventory.filter((i:any)=>!keep!(i));state.inventory=state.inventory.filter((i:any)=>keep!(i));bank=[...bank,...out];generation++;return out.length;
+ });
+ const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(completeCook as any);
+ const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+ const walkCalls:any[]=[];
+ const walk=spyOn(walking,'walkPath').mockImplementation(async(_w,points:any)=>{
+  walkCalls.push(points);
+  Object.assign(state.player,{worldX:points.at(-1).x,worldZ:points.at(-1).z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
+ const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{
+  Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});
+  return {ok:true,ticks:1,detail:'arrived'} as any;
+ });
+ const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+ try{
+  const res=await runQuestCookJob('helper1',2400,undefined,true,false,true,true);
+  expect(res.ok).toBe(true);
+  expect(modalClosed).toBe(1);
+  expect(talks).toEqual([11,12,12]);
+  // Shears walk uses tol:2; kitchen entry trims the intermediate 3207,3216 tol:0 stop to a single 3208,3214 tol:1 step.
+  expect(walkCalls[0]).toEqual([{x:3152,z:3306,tol:2}]);
+  expect(walkCalls.at(-1)).toEqual([{x:3208,z:3214,tol:1}]);
+  expect(res.checks).toMatchObject({quest:true,gained:true,equipment:true,bank:true});
+ }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+});

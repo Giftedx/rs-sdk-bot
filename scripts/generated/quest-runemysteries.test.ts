@@ -1,0 +1,257 @@
+// Focused unit tests for Rune Mysteries explicit talk plans, Duke @multi2/@multi3 selection, and castle/Aubury shortcuts.
+import { expect, test } from 'bun:test';
+import { questDefinitions } from '../../packages/core/src/quest-status';
+import {
+    AUBURY_1_PLAN,
+    AUBURY_2_PLAN,
+    DUKE_PLAN_BOTH,
+    DUKE_PLAN_MULTI2,
+    DUKE_PLAN_MULTI3,
+    SEDRIDOR_1_PLAN,
+    SEDRIDOR_2_PLAN,
+    dukeTalkPlan,
+    executeRuneMysteries,
+} from './quest-runemysteries';
+
+test('dukeTalkPlan selects @multi2, @multi3, or dual-token plan from Dragon Slayer state and anti-dragon shield', () => {
+    expect(dukeTalkPlan('not started', false)).toBe(DUKE_PLAN_MULTI2);
+    expect(dukeTalkPlan('not started', true)).toBe(DUKE_PLAN_MULTI2);
+    expect(dukeTalkPlan('complete', false)).toBe(DUKE_PLAN_MULTI3);
+    expect(dukeTalkPlan('complete', true)).toBe(DUKE_PLAN_MULTI2);
+    expect(dukeTalkPlan('started', false)).toBe(DUKE_PLAN_BOTH);
+    expect(dukeTalkPlan('started', true)).toBe(DUKE_PLAN_MULTI2);
+    expect(dukeTalkPlan('unknown', false)).toBe(DUKE_PLAN_BOTH);
+    expect(dukeTalkPlan('unknown', true)).toBe(DUKE_PLAN_MULTI2);
+
+    expect(DUKE_PLAN_MULTI2).toEqual(['R', 2461, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
+    expect(DUKE_PLAN_MULTI3).toEqual(['R', 2472, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
+    expect(DUKE_PLAN_BOTH).toEqual(['R', 2461, 2472, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
+    expect(AUBURY_1_PLAN).toEqual(['R', 2473, 'R', 'R', 'R']);
+    expect(AUBURY_2_PLAN).toEqual(['R', 'R', 'R', 'R']);
+    expect(SEDRIDOR_2_PLAN).toHaveLength(29);
+});
+
+test('executeRuneMysteries passes explicit plans for all 5 talks, handles Aubury stopOpen handoff, and skips Aubury exit door when teleporting', async () => {
+    const rmId = questDefinitions().find(q => q.name === 'Rune Mysteries Quest')!.id;
+    const dragonId = questDefinitions().find(q => q.name === 'Dragon Slayer')!.id;
+    let rmColour = 0xf80000;
+    const dragonColour = 0x00f800; // complete -> @multi3 when no anti-dragon shield
+    let pos = { worldX: 3210, worldZ: 3221, level: 1, combatLevel: 3, runEnergy: 100 };
+    const inv = new Map<number, number>([
+        [563, 10], // law rune
+        [556, 30], // air rune
+        [554, 10], // fire rune
+        [557, 10], // earth rune
+    ]);
+    let dialogOpen = false;
+    let sawAubury2 = false;
+    const talkCalls: { label: string; stopOpen: unknown; plan: unknown }[] = [];
+    const openedDoors: string[] = [];
+    const walks: string[] = [];
+    let auburyTalkToClicks = 0;
+
+    const fakeQ: any = {
+        s: {
+            tick: () => 0,
+            onTick: () => () => {},
+            client: {
+                ingame: true,
+                var: { 173: 1 },
+                ifType: (id: number) => ({ colour: id === rmId ? rmColour : id === dragonId ? dragonColour : 0xf80000 }),
+            },
+            sdk: {
+                getState: () => ({
+                    player: pos,
+                    skills: [{ name: 'Magic', level: 40 }],
+                    equipment: [],
+                    inventory: [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+                }),
+            },
+            direct: async () => ({ success: true }),
+        },
+        st: () => ({ equipment: [] }),
+        pos: () => pos,
+        lvl: () => pos.level,
+        inv: () => [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        near: (x: number, z: number, r: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= r,
+        dialogOpen: () => dialogOpen,
+        sawText: (re: RegExp) => sawAubury2 && re.test('My gratitude to you adventurer for bringing me these research notes.'),
+        stats: { eats: 0, died: false },
+        milestone: () => {},
+        detail: () => '',
+        dispose: async () => {},
+        shutAt: () => undefined,
+        locAt: () => ({ id: 2147, x: 3104, z: 3162 }),
+        findLoc: (pred: (l: any) => boolean) => {
+            const stair = {
+                id: pos.level === 0 ? 1738 : 1739,
+                name: 'Staircase',
+                x: 3204,
+                z: 3207,
+                optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }, { text: 'Climb-down', opIndex: 3 }],
+            };
+            return pred(stair) ? stair : undefined;
+        },
+        npc: (re: RegExp) => (re.test('Aubury') ? { index: 5, name: 'Aubury', x: 3253, z: 3402 } : undefined),
+        talkTo: async (n: any) => {
+            if (n?.name === 'Aubury') {
+                auburyTalkToClicks++;
+                sawAubury2 = true;
+            }
+            return { success: true };
+        },
+        walk: async (label: string, pts: { x: number; z: number }[]) => {
+            walks.push(label);
+            pos = { ...pos, worldX: pts[0]!.x, worldZ: pts[0]!.z };
+        },
+        dash: async (_label: string, x: number, z: number) => {
+            pos = { ...pos, worldX: x, worldZ: z };
+        },
+        openDoor: async (label: string) => {
+            openedDoors.push(label);
+        },
+        climb: async (label: string) => {
+            if (label.includes('stairs down')) pos = { ...pos, worldX: 3205, worldZ: 3209, level: 0 };
+            if (label.includes('ladder down')) pos = { ...pos, worldX: 3104, worldZ: 9576, level: 0 };
+            if (label.includes('ladder up')) pos = { ...pos, worldX: 3104, worldZ: 3162, level: 0 };
+        },
+        teleport: async (_label: string, _comp: string, x: number, z: number) => {
+            pos = { ...pos, worldX: x, worldZ: z, level: 0 };
+        },
+        waitUntil: async (pred: () => boolean) => pred(),
+        converse: async (_pats: RegExp[], ok: () => boolean) => {
+            dialogOpen = false;
+            return ok();
+        },
+        talk: async (label: string, _re: RegExp, _pats: RegExp[], ok: () => boolean, _home: any, _max: number, stopOpen: unknown, plan: unknown) => {
+            talkCalls.push({ label, stopOpen, plan });
+            if (label === 'duke') {
+                rmColour = 0xf8f800;
+                inv.set(1438, 1);
+            } else if (label === 'sedridor 1') {
+                inv.delete(1438);
+                inv.set(290, 1);
+            } else if (label === 'aubury 1') {
+                inv.delete(290);
+                // Simulate aubury 1 leaving page 6 open under stopOpen=true.
+                dialogOpen = true;
+            } else if (label === 'aubury 2') {
+                inv.set(291, 1);
+                dialogOpen = false;
+            } else if (label === 'sedridor 2') {
+                inv.delete(291);
+                inv.set(1438, 1);
+                rmColour = 0x00f800;
+                dialogOpen = false;
+            }
+            expect(ok()).toBe(true);
+        },
+    };
+
+    const res = await executeRuneMysteries(fakeQ);
+    expect(res.ok).toBe(true);
+    expect(res.reward).toBe(true);
+    expect(talkCalls).toEqual([
+        { label: 'duke', stopOpen: false, plan: DUKE_PLAN_MULTI3 },
+        { label: 'sedridor 1', stopOpen: false, plan: SEDRIDOR_1_PLAN },
+        { label: 'aubury 1', stopOpen: true, plan: AUBURY_1_PLAN },
+        { label: 'aubury 2', stopOpen: false, plan: AUBURY_2_PLAN },
+        { label: 'sedridor 2', stopOpen: true, plan: SEDRIDOR_2_PLAN },
+    ]);
+    expect(auburyTalkToClicks).toBe(1);
+    expect(openedDoors).not.toContain('duke door enter');
+    expect(openedDoors).not.toContain('aubury door exit');
+    expect(walks).not.toContain('to duke door');
+    expect(walks).not.toContain('into duke room');
+    expect(walks).not.toContain('to stairs');
+});
+
+test('executeRuneMysteries Duke checkpoint uses @multi2 plan and skips redundant castle walk stops', async () => {
+    const rmId = questDefinitions().find(q => q.name === 'Rune Mysteries Quest')!.id;
+    const dragonId = questDefinitions().find(q => q.name === 'Dragon Slayer')!.id;
+    let rmColour = 0xf80000;
+    let pos = { worldX: 3222, worldZ: 3222, level: 0, combatLevel: 3, runEnergy: 100 };
+    const inv = new Map<number, number>();
+    const shutDoors = new Set(['3217,3219', '3217,3218', '3215,3211', '3207,3222']);
+    const walks: string[] = [];
+    const openedDoors: string[] = [];
+    const directCalls: any[] = [];
+    const talkCalls: { label: string; plan: unknown }[] = [];
+
+    const fakeQ: any = {
+        s: {
+            tick: () => 0,
+            onTick: () => () => {},
+            client: {
+                ingame: true,
+                var: { 173: 0 },
+                ifType: (id: number) => ({ colour: id === rmId ? rmColour : id === dragonId ? 0xf80000 : 0xf80000 }),
+            },
+            sdk: { getState: () => ({ player: pos, skills: [{ name: 'Magic', level: 1 }], equipment: [], inventory: [] }) },
+            direct: async (action: any) => {
+                directCalls.push(action);
+                if (action?.type === 'clickComponent' && action.componentId === 153) fakeQ.s.client.var[173] = 1;
+                return { success: true };
+            },
+        },
+        st: () => ({ equipment: [] }),
+        pos: () => pos,
+        lvl: () => pos.level,
+        inv: () => [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        near: (x: number, z: number, r: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= r,
+        dialogOpen: () => false,
+        sawText: () => false,
+        stats: { eats: 0, died: false },
+        milestone: () => {},
+        detail: () => '',
+        dispose: async () => {},
+        shutAt: (x: number, z: number) => (shutDoors.has(`${x},${z}`) ? { x, z } : undefined),
+        findLoc: (pred: (l: any) => boolean) => {
+            const stair = {
+                id: pos.level === 0 ? 1738 : 1739,
+                name: 'Staircase',
+                x: 3204,
+                z: 3207,
+                optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }, { text: 'Climb-down', opIndex: 3 }],
+            };
+            const visible = Math.max(Math.abs(pos.worldX - stair.x), Math.abs(pos.worldZ - stair.z)) <= 15;
+            return visible && pred(stair) ? stair : undefined;
+        },
+        walk: async (label: string, pts: { x: number; z: number }[]) => {
+            walks.push(label);
+            pos = { ...pos, worldX: pts[0]!.x, worldZ: pts[0]!.z };
+        },
+        openDoor: async (label: string, x: number, z: number) => {
+            if (!shutDoors.has(`${x},${z}`)) return;
+            openedDoors.push(label);
+            shutDoors.delete(`${x},${z}`);
+            if (x === 3217 && z === 3219) { shutDoors.delete('3217,3218'); pos = { ...pos, worldX: 3217, worldZ: 3219 }; }
+            if (x === 3215 && z === 3211) pos = { ...pos, worldX: 3215, worldZ: 3212 };
+            if (x === 3207 && z === 3222) pos = { ...pos, worldX: 3207, worldZ: 3222 };
+        },
+        climb: async (label: string) => {
+            if (label === 'castle stairs up') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 1 };
+            if (label === 'castle stairs down') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 0 };
+        },
+        talk: async (label: string, _re: RegExp, _pats: RegExp[], ok: () => boolean, _home: any, _max: number, _stopOpen: unknown, plan: unknown) => {
+            talkCalls.push({ label, plan });
+            pos = { ...pos, worldX: 3211, worldZ: 3220 };
+            rmColour = 0xf8f800;
+            inv.set(1438, 1);
+            expect(ok()).toBe(true);
+        },
+    };
+
+    const res = await executeRuneMysteries(fakeQ, { dukeCheckpoint: true });
+    expect(res.ok).toBe(true);
+    expect(res.reward).toBe(true);
+    expect(pos).toMatchObject({ worldX: 3205, worldZ: 3209, level: 0 });
+    expect(walks).toEqual([]);
+    expect(openedDoors).toEqual(['castle outer door', 'castle south door', 'duke door enter']);
+    expect(directCalls).toContainEqual({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+    expect(talkCalls).toEqual([{ label: 'duke', plan: DUKE_PLAN_MULTI2 }]);
+});
