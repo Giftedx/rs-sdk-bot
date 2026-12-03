@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796282012515-1",
+ "account": "wellhung",
+ "partner": "shaftsinker",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Lobster",
+ "requested": 5,
+ "claim": "8f698399-01b3-4d49-8dab-c29d888ef912",
+ "count": 5,
+ "ok": true,
+ "at": 1796282131386,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 5,
+  "after": 0
+ },
+ "bank": {
+  "count": 5,
+  "at": 1796282117423
+ },
+ "logout": {
+  "attemptId": "1796282112206-0000010156-0000000001",
+  "at": 1796282131374,
+  "sha256": "1fb2b9a4cd309eb0b2a14adf865c42f45d987c2aaa2a53a7c3e6274081b52442"
+ },
+ "screen": true
+}
