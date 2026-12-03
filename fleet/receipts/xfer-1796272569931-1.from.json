@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796272569931-1",
+ "account": "deeppockets",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune essence",
+ "requested": 470,
+ "claim": "b0869049-fed9-43f0-a2d3-f22ce579ca81",
+ "count": 0,
+ "ok": false,
+ "at": 1796272727017,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 470,
+  "at": 1796272723030
+ },
+ "logout": {
+  "attemptId": "1796272714587-0000012704-0000000001",
+  "at": 1796272726980,
+  "sha256": "0d09a2089574553de7c15f59009c9b9f8e686a0ab075dfdcbcf54539fbffe2ac"
+ },
+ "screen": false
+}

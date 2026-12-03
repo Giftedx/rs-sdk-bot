@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796272569931-2",
+ "account": "fingersmith",
+ "partner": "nockitoff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "abc4219c-a43b-4b8a-bd19-f102b89e13fa",
+ "count": 0,
+ "ok": false,
+ "at": 1796272727696,
+ "detail": "trade claimed"
+}
