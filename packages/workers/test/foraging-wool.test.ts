@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import type { Session } from '../../core/src/inprocess';
+import * as walking from '../../core/src/walk';
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
-import { ballsToLevel, inSheepPen, pickWoollySheep, SHEEP_PEN_GATE_ENTRY, spinQuestWool } from '../src/gather/foraging';
+import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool } from '../src/gather/foraging';
 
 function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
@@ -399,3 +400,167 @@ test('spinQuestWool hybridizes OPLOCU for first-ball measurement and 1-ball leve
     // 4 OPLOCU balls (16t) + 7 x 2-ball Make 10 (56t) + 2 x 3-ball Make 10 (22t) = 94t from tick 1 -> tick 94.
     expect(f.state()).toMatchObject({ wool: 0, balls: 24, xp: 1500, level: 13, tick: 94, delayed: false });
 });
+
+test('sendDukeTalkPlan encodes DUKE_TALISMAN_PLAN at 5 events/tick and returns 0 on mock clients', async () => {
+    const { ClientProt } = await import('../../../vendor/rs-sdk/server/webclient/src/io/ClientProt');
+    expect(DUKE_TALISMAN_PLAN).toEqual(['R', 2461, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
+    expect(sendDukeTalkPlan(undefined)).toBe(0);
+    expect(sendDukeTalkPlan({ chatModalId: 4882 })).toBe(0);
+    const packets: [number, number][] = [];
+    let flushes = 0;
+    const client = {
+        chatModalId: 4882,
+        writeOpcode: (op: number) => { packets.push([op, -1]); },
+        out: { p2: (v: number) => { packets[packets.length - 1]![1] = v; } },
+        flush: () => { flushes++; },
+    };
+    expect(sendDukeTalkPlan(client)).toBe(2);
+    expect(flushes).toBe(1);
+    expect(packets).toEqual([
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.IF_BUTTON, 2461],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.IF_BUTTON, 2461],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+        [ClientProt.RESUME_PAUSEBUTTON, 4882],
+    ]);
+});
+
+test('runWool with dukeTalisman talks to Duke on L1, descends North stairs (3204,3229), opens (3215,3225), and requires slot 28', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const locInteracts: { x: number; z: number; id: number; op: number; level: number }[] = [];
+    const talks: number[] = [];
+    const packets: number[] = [];
+    const client: any = {
+        chatModalId: -1,
+        var: { 173: 1 },
+        writeOpcode: (op: number) => { packets.push(op); },
+        out: { p2: () => {} },
+        flush: () => {
+            if (packets.length === 10) {
+                state.inventory.push({ id: 1438, name: 'Air talisman', count: 1, slot: 27 });
+                client.chatModalId = -1;
+            }
+        },
+    };
+    const state: any = {
+        player: { worldX: 3209, worldZ: 3213, level: 0, lifeId: 0, respawnCount: 0, runEnergy: 100 },
+        inventory: [
+            { id: 1735, name: 'Shears', count: 1, slot: 0 },
+            { id: 2309, name: 'Bread', count: 1, slot: 1 },
+            { id: 315, name: 'Shrimps', count: 1, slot: 2 },
+        ],
+        nearbyNpcs: [
+            { id: 43, index: 5, name: 'Sheep', x: 3205, z: 3266, distance: 1, reachable: true },
+            { id: 741, index: 77, name: 'Duke Horacio', x: 3210, z: 3220, distance: 5, reachable: true },
+        ],
+        nearbyLocs: [
+            { id: 1738, x: 3204, z: 3207, level: 0, distance: 2, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+            { id: 2644, x: 3209, z: 3212, level: 1, distance: 1, reachable: true, name: 'Spinning wheel', optionsWithIndex: [{ text: 'Spin', opIndex: 2 }] },
+            { id: 1536, x: 3207, z: 3222, level: 1, distance: 9, name: 'Door', optionsWithIndex: [{ text: 'Open', opIndex: 1 }] },
+            { id: 1739, x: 3204, z: 3207, level: 1, distance: 14, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-down', opIndex: 3 }] },
+            { id: 1739, x: 3204, z: 3229, level: 1, distance: 8, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-down', opIndex: 3 }] },
+            { id: 1536, x: 3215, z: 3225, level: 0, distance: 10, name: 'Door', optionsWithIndex: [{ text: 'Open', opIndex: 1 }] },
+        ],
+        gameMessages: [],
+    };
+    let pumping = false;
+    const pump = () => {
+        if (pumping || listeners.size === 0) return;
+        pumping = true;
+        queueMicrotask(() => {
+            pumping = false;
+            if (listeners.size === 0) return;
+            tick++;
+            for (const cb of [...listeners]) cb();
+            if (listeners.size > 0) pump();
+        });
+    };
+    const s: any = {
+        name: 'aiob1',
+        client,
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            pump();
+            return () => listeners.delete(cb);
+        },
+        ended: new Promise(() => {}),
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => state,
+            getInventory: () => state.inventory,
+            getSkill: () => undefined,
+            getDialog: () => ({ isOpen: client.chatModalId !== -1, isWaiting: false, options: [] }),
+            findNearbyLoc: (re: RegExp) => state.nearbyLocs.find((l: any) => re.test(l.name) && l.level === state.player.level) ?? null,
+            sendUseItemOnNpc: async () => {
+                state.inventory.push({ id: 1737, name: 'Wool', count: 1, slot: 3 });
+                return { success: true };
+            },
+            sendUseItemOnLoc: async (slot: number) => {
+                state.inventory = state.inventory.map((i: any) => (i.slot === slot ? { id: 1759, name: 'Ball of wool', count: 1, slot } : i));
+                return { success: true };
+            },
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locInteracts.push({ x, z, id, op, level: state.player.level });
+                if (id === 1738 && x === 3204 && z === 3207) {
+                    Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 1 });
+                } else if (id === 1739 && x === 3204 && z === 3229) {
+                    Object.assign(state.player, { worldX: 3205, worldZ: 3228, level: 0 });
+                } else if (id === 1536) {
+                    state.nearbyLocs = state.nearbyLocs.filter((l: any) => !(l.x === x && l.z === z && l.level === state.player.level));
+                }
+                return { success: true };
+            },
+            sendTalkToNpc: async (idx: number) => {
+                talks.push(idx);
+                packets.length = 0;
+                client.chatModalId = 4882;
+                return { success: true };
+            },
+            sendClickDialog: async () => ({ success: true }),
+            sendCloseModal: async () => ({ success: true }),
+        },
+        bot: {
+            talkTo: async () => { throw Error('direct sendTalkToNpc expected for Duke'); },
+            interactLoc: async () => ({ success: true }),
+        },
+    };
+    const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    const walk = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts: any) => {
+        const to = pts.at(-1);
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    const go = spyOn(walking, 'goTo').mockImplementation(async (_s, _w, to: any) => {
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z, level: to.level });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    try {
+        // Pack at 27/28 leaves room for 1 wool (28/28) but no 28th slot for Air talisman.
+        const fullState = { ...state, inventory: [...state.inventory, ...Array.from({ length: 24 }, (_, i) => ({ id: 1351, name: 'Bronze axe', count: 1, slot: 3 + i }))] };
+        const fullSession = { ...s, sdk: { ...s.sdk, getState: () => fullState, getInventory: () => fullState.inventory } };
+        await expect(runWool(fullSession, { cap: 200, questBalls: 1, dukeTalisman: true })).rejects.toThrow('finite wool target will not fit');
+
+        const res = await runWool(s, { cap: 200, questBalls: 1, dukeTalisman: true });
+        expect(res.ok).toBe(true);
+        expect(talks).toEqual([77]);
+        expect(state.inventory.some((i: any) => i.id === 1438)).toBe(true);
+        // Opened Duke's L1 door (3207,3222), descended North stairs (3204,3229) rather than South stairs (3204,3207), opened ground door (3215,3225).
+        expect(locInteracts).toContainEqual({ x: 3207, z: 3222, id: 1536, op: 1, level: 1 });
+        expect(locInteracts).toContainEqual({ x: 3204, z: 3229, id: 1739, op: 3, level: 1 });
+        expect(locInteracts).not.toContainEqual({ x: 3204, z: 3207, id: 1739, op: 3, level: 1 });
+        expect(locInteracts).toContainEqual({ x: 3215, z: 3225, id: 1536, op: 1, level: 0 });
+    } finally {
+        listeners.clear();
+        walker.mockRestore();
+        walk.mockRestore();
+        go.mockRestore();
+    }
+});
+

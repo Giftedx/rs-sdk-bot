@@ -2,7 +2,7 @@ import {expect,test,spyOn} from 'bun:test';
 import * as sessionOwner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import * as routePlan from '../../core/src/route-plan';
-import {itemRecipe,itemEntry,itemSaveChecks,runQuestItemsOrder,gatherQuestItems,operateQuestHopper,probeQuestFlourBin,cookHettyMeat,openHettyFoodShop,questItemsRuntime,refusedBeforeWalking} from '../src/quest/items-order';
+import {canGatherHettyFromPack,itemRecipe,itemEntry,itemSaveChecks,runQuestItemsOrder,gatherQuestItems,operateQuestHopper,probeQuestFlourBin,cookHettyMeat,openHettyFoodShop,questItemsRuntime,refusedBeforeWalking} from '../src/quest/items-order';
 test('only plan refusals before the first step let the bank walk fall back to the corridor',()=>{
  for(const m of ['route: no funded HP-safe route 3248,3193 -> 3092,3243','route: unsupported route 3166,3306 -> 3092,3243','Hetty route unfunded'])expect(refusedBeforeWalking(Error(m))).toBe(true);
  for(const m of ['route: leg timeout','walk: budget 100 ticks at 3150,3260','quest items stopped/deadline','unexpected walking coin delta'])expect(refusedBeforeWalking(Error(m))).toBe(false);
@@ -558,3 +558,137 @@ test('Hetty from east of x=3150 banks at north booth 3092,3245, reuses a banked 
   }finally{for(const spy of [account,plan,route,walker,path])spy.mockRestore();}
  }
 });
+
+test('canGatherHettyFromPack enforces tool (worn or pack), onion, coins and free slot prerequisites',()=>{
+ const basePack=[
+  {id:1735,count:1},{id:1759,count:1},{id:1759,count:1},{id:1759,count:1},{id:1759,count:1},
+  {id:995,count:60},{id:1438,count:1},{id:2309,count:1},{id:315,count:1},{id:1957,count:1},
+ ];
+ const wornPick=[{id:552,count:1},{id:1265,count:1}];
+ expect(canGatherHettyFromPack(basePack,wornPick,1265)).toBe(true);
+ // Pickaxe in pack instead of worn also qualifies.
+ expect(canGatherHettyFromPack([...basePack,{id:1265,count:1}],[{id:552,count:1}],1265)).toBe(true);
+ // Missing pickaxe falls back to bank.
+ expect(canGatherHettyFromPack(basePack,[{id:552,count:1}],1265)).toBe(false);
+ // Missing onion falls back to bank.
+ expect(canGatherHettyFromPack(basePack.filter(i=>i.id!==1957),wornPick,1265)).toBe(false);
+ // Insufficient coins (< 4) falls back to bank.
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:3}:i),wornPick,1265)).toBe(false);
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:4}:i),wornPick,1265)).toBe(true);
+ // Fewer than 3 free slots when eye, meat and tail are needed falls back to bank.
+ const full26=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ expect(canGatherHettyFromPack(full26,wornPick,1265)).toBe(false);
+ const full25=Array.from({length:23},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ expect(canGatherHettyFromPack(full25,wornPick,1265)).toBe(true);
+ // Already holding eye + burnt meat needs only 0 gp and 1 free slot for the tail.
+ const almostDone=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:221,count:1},{id:2146,count:1}]);
+ expect(canGatherHettyFromPack(almostDone,wornPick,1265)).toBe(true);
+});
+
+test('Hetty fromPack skips Draynor bank completely from coffin when prerequisites are held and falls back to bank if any is missing',async()=>{
+ for(const mode of ['zero-bank','fallback-missing-onion'] as const){
+  let generation=1,bankOpened=0,onBankCalls=0,closeModals=0;
+  const visited:string[]=[],withdrawIds:number[]=[];
+  const bankItems=[{slot:0,id:995,count:25},{slot:1,id:1957,count:1},{slot:2,id:1351,count:1}];
+  const state:any={
+   player:{level:0,worldX:3248,worldZ:3193,hp:10},
+   inventory:[
+    {slot:0,id:1735,count:1},{slot:1,id:1759,count:1},{slot:2,id:1759,count:1},{slot:3,id:1759,count:1},{slot:4,id:1759,count:1},
+    {slot:5,id:995,count:60},{slot:6,id:1438,count:1},{slot:7,id:2309,count:1},{slot:8,id:315,count:1},
+    ...(mode==='zero-bank'?[{slot:9,id:1957,count:1}]:[]),
+   ],
+   equipment:[{slot:2,id:552,count:1},{slot:3,id:1265,count:1}],
+   bank:{isOpen:false,noteMode:false,items:bankItems},
+   shop:{isOpen:false,shopItems:[]},
+   nearbyNpcs:[
+    {id:583,index:21,name:'Betty',x:3012,z:3259,reachable:true,optionsWithIndex:[{text:'Trade',opIndex:3}]},
+    {id:557,index:42,name:'Wydin',x:3014,z:3204,reachable:true,optionsWithIndex:[{text:'Trade',opIndex:3}]},
+   ],
+  };
+  const s:any={
+   client:{ingame:true,ifType:()=>({colour:0xf80000})},
+   tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+   bankObservation:()=>({generation,items:bankItems.map(i=>({id:i.id,count:i.count})),at:1}),
+   direct:async(action:any)=>{
+    if(action.type==='bankDeposit'){
+     const item=state.inventory.find((i:any)=>i.slot===action.slot);
+     if(item){
+      const qty=state.inventory.filter((i:any)=>i.id===item.id).reduce((n:number,i:any)=>n+i.count,0);
+      state.inventory=state.inventory.filter((i:any)=>i.id!==item.id);
+      const existing=bankItems.find(b=>b.id===item.id);
+      if(existing)existing.count+=qty;else bankItems.push({slot:bankItems.length,id:item.id,count:qty});
+      generation++;
+     }
+    }else if(action.type==='bankWithdraw'){
+     const row=bankItems.find(b=>b.slot===action.slot)!;
+     withdrawIds.push(row.id);
+     row.count-=action.amount;
+     const held=row.id===995?state.inventory.find((i:any)=>i.id===row.id):undefined;
+     if(held)held.count+=action.amount;else state.inventory.push({slot:state.inventory.length+10,id:row.id,count:action.amount});
+     generation++;
+    }
+    return {success:true};
+   },
+   sdk:{
+    getState:()=>state,
+    getDialog:()=>({isOpen:false}),
+    findNearbyLoc:(re:RegExp)=>re.test('Range')?{id:2728,x:2970,z:3209,name:'Range'}:null,
+    sendUseItemOnLoc:async(slot:number)=>{state.inventory=state.inventory.map((i:any)=>i.slot===slot?{...i,id:2146}:i);return {success:true};},
+    sendCloseModal:async()=>{closeModals++;state.bank.isOpen=false;return {success:true};},
+    sendCloseShop:async()=>{state.shop.isOpen=false;return {success:true};},
+    sendInteractNpc:async(idx:number)=>{
+     state.shop.isOpen=true;
+     state.shop.shopItems=idx===21?[{id:221,slot:0,count:10,buyPrice:3}]:[{id:2132,slot:0,count:10,buyPrice:1}];
+     return {success:true};
+    },
+   },
+   bot:{
+    openBank:async()=>{
+     if(mode==='zero-bank')throw Error('zero-bank must not open Draynor bank');
+     bankOpened++;state.bank.isOpen=true;generation++;return {success:true};
+    },
+    closeBank:async()=>{throw Error('non-blocking sendCloseModal expected');},
+    openShop:async()=>{throw Error('direct sendInteractNpc expected');},
+    closeShop:async()=>{throw Error('non-blocking sendCloseShop expected');},
+    buyFromShop:async(shelf:any)=>{
+     state.inventory.push({slot:20+shelf.id,id:shelf.id,count:1});
+     state.inventory.find((i:any)=>i.id===995).count-=shelf.buyPrice;
+     return {success:true};
+    },
+    useItemOnLoc:async()=>{throw Error('direct sendUseItemOnLoc expected');},
+   },
+  };
+  const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:10},coins:60,varps:{},items:[],worn:[],unlocks:[],questStages:{}} as any);
+  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
+  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls:any)=>{
+   const to=ls[0].to;visited.push(`${to.x},${to.z}`);
+   Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const path=spyOn(walking,'walkPath').mockImplementation(async(_w,pts:any)=>{
+   const to=pts.at(-1);visited.push(`${to.x},${to.z}`);
+   Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
+  });
+  try{
+   const res=await gatherQuestItems(s,'hetty',null,2000,{fromPack:true,retainPackId:1265,onBank:()=>{onBankCalls++;}});
+   expect(res.ok).toBe(true);
+   if(mode==='zero-bank'){
+    expect(bankOpened).toBe(0);
+    expect(onBankCalls).toBe(0);
+    expect(closeModals).toBe(0);
+    expect(visited).toEqual(['3013,3258','3015,3206','2969,3209']);
+    expect(res.fromPack).toBe(true);
+    expect(res.pack.find(i=>i.id===995)?.count).toBe(56);
+    expect(res.pack.find(i=>i.id===1438)?.count).toBe(1);
+    expect(res.pack.filter(i=>i.id===1759)).toHaveLength(4);
+    expect([1957,221,2146].every(id=>res.pack.some(i=>i.id===id))).toBe(true);
+   }else{
+    expect(bankOpened).toBe(1);
+    expect(onBankCalls).toBe(1);
+    expect(visited).toEqual(['3092,3245','3013,3258','3015,3206','2969,3209']);
+    expect(withdrawIds).not.toContain(1265);
+   }
+  }finally{for(const spy of [account,plan,route,walker,path])spy.mockRestore();}
+ }
+});
+

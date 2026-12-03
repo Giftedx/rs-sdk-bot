@@ -125,13 +125,14 @@ const ingredients = [1944, 1927, 1933];
 
 // gained: items the job picks for a later quest; each must rise by the number of times it is listed. worn: items the job gains and wears
 // for a later quest; each must be worn once after and absent before. eaten: food ids that may only go down (the HP floor
-// eats them when a monster hits the account).
-export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = []) {
+// eats them when a monster hits the account). equipped: items owned in pack/bank before and worn in equipment after.
+export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = [], equipped: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
-    const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten]);
+    const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten, ...equipped]);
     const equipment = (s: CookJobSnapshot) =>
-        JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id)).sort((a, b) => a.slot - b.slot));
+        JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id) && !equipped.includes(i.id)).sort((a, b) => a.slot - b.slot));
     const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
+    const equippedOk = equipped.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === assets(before, id) - 1);
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
@@ -147,7 +148,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         gained: gained.every((id) => assets(after, id) === assets(before, id) + gained.filter((g) => g === id).length),
         eaten: eaten.every((id) => assets(after, id) <= assets(before, id)),
-        equipment: equipment(before) === equipment(after) && wornOk,
+        equipment: equipment(before) === equipment(after) && wornOk && equippedOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
@@ -265,7 +266,17 @@ export function pickCookPenSheep<T extends CookPenSheep>(
     return [...pool].sort((a, b) => score(a) - score(b) || gateDist(a) - gateDist(b) || a.distance - b.distance)[0];
 }
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false, routeWestFirst = false) {
+export async function runQuestCookJob(
+    name: string,
+    cap: number,
+    existingSession?: Session,
+    routeCheckpoint = false,
+    routeOnion = false,
+    routeBankFirst = false,
+    routeUrhney = false,
+    routeWestFirst = false,
+    routeWearPickaxe = process.env.COOK_ROUTE_WEAR_PICKAXE === '1',
+) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -398,8 +409,38 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         const freshBinEmpty = routeCheckpoint && entry.quest === 'not started' && entry.cookingXp === 0;
         const westFirst = routeWestFirst && routeUrhney;
         if (routeWestFirst && !routeUrhney) throw Error('Cook west-first route needs the Urhney route');
+        const wearPickaxe = routeWearPickaxe && bankFirst;
+        if (routeWearPickaxe && !bankFirst) throw Error('Cook wear-pickaxe route needs bank-first');
+        if (wearPickaxe && (sum(entry.pack, BRONZE_PICKAXE) !== 1 || entry.equipment.some((i) => i.id === BRONZE_PICKAXE))) {
+            throw Error('Cook wear-pickaxe route needs one bronze pickaxe in the pack');
+        }
         const halt = () => ended || dead || s.tick() >= deadline;
         const pack = () => s.sdk.getState()?.inventory ?? [];
+        const pickaxeWorn = () => !!s.sdk.getState()?.equipment?.some((i) => i.id === BRONZE_PICKAXE);
+        const startWearPickaxe = async () => {
+            if (!wearPickaxe || pickaxeWorn()) return;
+            const slot = pack().find((i) => i.id === BRONZE_PICKAXE)?.slot;
+            if (slot !== undefined && typeof s.direct === 'function') {
+                await s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+            }
+        };
+        const ensurePickaxeWorn = async () => {
+            if (!wearPickaxe) return;
+            for (let attempt = 0; attempt < 3 && !pickaxeWorn(); attempt++) {
+                const slot = pack().find((i) => i.id === BRONZE_PICKAXE)?.slot;
+                if (slot !== undefined && typeof s.direct === 'function') {
+                    await s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+                }
+                await wait(pickaxeWorn, 3);
+            }
+            if (!pickaxeWorn() || sum(pack(), BRONZE_PICKAXE) > 0) throw Error('Cook bronze pickaxe not worn');
+        };
+        const bankKitKeep = (base: ReadonlySet<number>) => {
+            if (!wearPickaxe) return base;
+            const keep = new Set(base);
+            keep.delete(1351);
+            return keep;
+        };
         let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
         const pickShears = async () => {
             const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 2 }, { deadline, stop: halt });
@@ -459,6 +500,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             return !!at && at.level === 0 && Math.abs(at.worldX - DRAYNOR_EAST_NORTH.x) <= 1 && at.worldZ >= DRAYNOR_EAST_NORTH.z;
         };
         const bankKit = async (keep: ReadonlySet<number>) => {
+            await ensurePickaxeWorn();
             const eastWallOk = westFirst ? await walkDraynorEastWall() : false;
             const toBank = await walkPlanned(s, eastWallOk ? DRAYNOR_BANK_NORTH : questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
             guard();
@@ -565,9 +607,10 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             }
             console.log(`MILESTONE cook-pen ${s.tick()} wool=${wool() - start}`);
         };
+        if (wearPickaxe) await startWearPickaxe();
         if (westFirst) {
             await visitUrhney();
-            await bankKit(WEST_FIRST_KEEP);
+            await bankKit(bankKitKeep(WEST_FIRST_KEEP));
             await pickShears();
         }
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
@@ -591,7 +634,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (bankFirst) {
             if (!westFirst) {
                 await pickShears();
-                await bankKit(BANK_FIRST_KEEP);
+                await bankKit(bankKitKeep(BANK_FIRST_KEEP));
                 if (routeUrhney) await visitUrhney();
             }
             // completeCook walks the last tiles and opens the kitchen door from this approach tile.
@@ -664,7 +707,15 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (kitBank) {
             before = { ...entry, bank: kitBank.before, bankGeneration: kitBank.generationBefore };
             after = { ...observeCookJobSnapshot(s, false), bank: kitBank.after, bankGeneration: kitBank.generationAfter };
-            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])], routeUrhney ? [GHOST_AMULET] : [], westFirst ? STARTER_FOOD : []);
+            checks = cookJobChecks(
+                before,
+                after,
+                true,
+                [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])],
+                routeUrhney ? [GHOST_AMULET] : [],
+                westFirst ? STARTER_FOOD : [],
+                wearPickaxe ? [BRONZE_PICKAXE] : [],
+            );
         } else if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
@@ -755,9 +806,19 @@ export function hettyJobChecks(
 
 // routeCheckpoint ends a practice route segment at Hetty's house: the strict Ironman route goes on to Rimmington,
 // the Hobgoblin Peninsula and Falador after Witch's Potion, so the walk back to Draynor is not on the route.
-export async function runQuestHettyJob(name: string, cap: number, existingSession?: Session, routeCheckpoint: boolean | 'carry-pickaxe' = false) {
+// skipBankIfReady lets a route checkpoint skip Draynor bank when the tool, onion, shop coins and free slots fit.
+export async function runQuestHettyJob(
+    name: string,
+    cap: number,
+    existingSession?: Session,
+    routeCheckpoint: boolean | 'carry-pickaxe' = false,
+    skipBankIfReady = process.env.HETTY_ROUTE_SKIP_BANK === '1',
+) {
     parseCookJobArgs([name, 'hetty'], String(cap));
     const carryPickaxe = routeCheckpoint === 'carry-pickaxe';
+    const allowFromPack = Boolean(routeCheckpoint) && skipBankIfReady;
+    const pickaxeCarried = (packItems: readonly Item[], equipmentItems: readonly Item[]) =>
+        sum(packItems, BRONZE_PICKAXE) + sum(equipmentItems, BRONZE_PICKAXE);
     const completeHetty = await cookJobRuntime.completeHetty();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
     const s = existingSession ?? (await openBot(name));
@@ -828,12 +889,13 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
         if (entry.quest === 'complete') throw Error('quest already complete');
         if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');
-        // The pickaxe is in the pack (strict route) or in the bank (guide-order route: Cook's bank-first stop banked
-        // it); the gather's bank visit takes it out. The gather and exit checks below require exactly one in the pack.
-        if (carryPickaxe && sum(entry.pack, BRONZE_PICKAXE) > 1) throw Error('Hetty carry checkpoint needs at most one bronze pickaxe in the entry pack');
+        // The pickaxe is in the pack (strict route), worn in righthand (guide route) or in the bank; the gather and
+        // exit checks below require exactly one on the player (pack or equipment).
+        if (carryPickaxe && pickaxeCarried(entry.pack, entry.equipment) > 1) throw Error('Hetty carry checkpoint needs at most one bronze pickaxe in the entry pack');
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
         gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
+            fromPack: allowFromPack,
             retainPackId: carryPickaxe ? BRONZE_PICKAXE : undefined,
             onBank: (bank) => {
                 before = { ...entry, bank: bank.items.map((i) => ({ id: i.id, count: i.count })), bankGeneration: bank.generation };
@@ -841,18 +903,24 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
             },
         });
         guard();
-        if (!gather.ok || !before) throw Error('Hetty gather incomplete');
-        if (carryPickaxe && sum(gather.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty gather did not retain the bronze pickaxe');
+        const skippedBank = allowFromPack && !before;
+        if (!gather.ok || (!skippedBank && !before)) throw Error('Hetty gather incomplete');
+        if (carryPickaxe && pickaxeCarried(gather.pack, s.sdk.getState()?.equipment ?? []) !== 1) throw Error('Hetty gather did not retain the bronze pickaxe');
         const walk = await walkPlanned(s, { x: 2968, z: 3206, tol: 1 }, { deadline: workDeadline, stop: stopped });
         guard();
         if (!walk.ok) throw Error('Hetty approach: ' + walk.detail);
         quest = await completeHetty(s, workDeadline - s.tick(), stopped);
         guard();
         if (routeCheckpoint) {
-            if (!lastBank || lastBank.generation < before.bankGeneration) throw Error('Hetty route checkpoint: gather bank observation missing');
-            after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: lastBank.items, bankGeneration: lastBank.generation };
-            if (carryPickaxe && sum(after.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty checkpoint did not retain the bronze pickaxe');
-            checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? [], false);
+            if (skippedBank) {
+                before = { ...entry, bank: [], bankGeneration: 0 };
+                after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: [], bankGeneration: 0 };
+            } else {
+                if (!lastBank || lastBank.generation < before!.bankGeneration) throw Error('Hetty route checkpoint: gather bank observation missing');
+                after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: lastBank.items, bankGeneration: lastBank.generation };
+            }
+            if (carryPickaxe && pickaxeCarried(after.pack, after.equipment) !== 1) throw Error('Hetty checkpoint did not retain the bronze pickaxe');
+            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? [], false);
         } else {
             const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
             guard();
@@ -861,7 +929,7 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
             if (!(await s.bot.openBank()).success) throw Error('Hetty final bank refused');
             await observe(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12);
             after = observeCookJobSnapshot(s, true, 'hetty');
-            checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? []);
+            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? []);
             if (!(await s.bot.closeBank()).success) throw Error('Hetty final bank close refused');
         }
         guard();

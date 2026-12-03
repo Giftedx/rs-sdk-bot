@@ -1,5 +1,6 @@
 // Consolidated foraging module: flax, wool, feathers, ground spawns, Cooks' Guild grapes, and Taverley crystal chests.
 import { resolve } from 'node:path';
+import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
@@ -397,10 +398,46 @@ export function pickWoollySheep<T extends SheepCandidate>(
     return pool.sort((a, b) => score(a) - score(b) || a.distance - b.distance)[0];
 }
 
+// Server-truth talk plan for Duke Horacio's Rune Mysteries start (@multi2: 10 USER_EVENT packets = 2 server ticks).
+// duke_horacio.rs2:2-35 sets %runemysteries = 1 at token 8 and adds Air talisman (1438) after token 10.
+export const DUKE_TALISMAN_PLAN = ['R', 2461, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R'] as const;
+
+// Writes a server-truth dialogue plan in one flush (5 USER_EVENT packets per tick); returns drain ticks or 0 on mocks.
+export function sendDukeTalkPlan(client: unknown, plan: readonly ('R' | number)[] = DUKE_TALISMAN_PLAN): number {
+    const c = client as {
+        chatModalId?: number;
+        writeOpcode?: (opcode: number) => void;
+        out?: { p2?: (value: number) => void };
+        flush?: () => void;
+    } | undefined;
+    if (!c || typeof c.writeOpcode !== 'function' || typeof c.out?.p2 !== 'function') return 0;
+    let n = 0;
+    const modalId = typeof c.chatModalId === 'number' && c.chatModalId !== -1 ? c.chatModalId : 0;
+    for (const token of plan) {
+        if (token === 'R') {
+            c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
+            c.out.p2(modalId);
+        } else {
+            c.writeOpcode(ClientProt.IF_BUTTON);
+            c.out.p2(token);
+        }
+        n++;
+    }
+    c.flush?.();
+    return Math.ceil(n / 5);
+}
+
+const AIR_TALISMAN = 1438;
+const LUMBRIDGE_SPIN_DOOR = { x: 3207, z: 3214 };
+const LUMBRIDGE_DUKE_DOOR = { x: 3207, z: 3222 };
+const LUMBRIDGE_NORTH_STAIRS = { x: 3204, z: 3229 };
+const LUMBRIDGE_NORTH_GROUND_DOOR = { x: 3215, z: 3225 };
+
 export async function runWool(
     s: Session,
     // heldWool: a finite order may start with raw wool an earlier route segment sheared; it counts as gathered.
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; heldWool?: boolean } = {},
+    // dukeTalisman: collects Duke Horacio's Air talisman on castle L1 after spinning and descends North stairs.
+    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; heldWool?: boolean; dukeTalisman?: boolean } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -632,6 +669,18 @@ export async function runWool(
         }
         await walk(3190, 3272, 0);
     };
+    const openClosedDoor = async (x: number, z: number, timeoutTicks = 12) => {
+        const lvl = s.sdk.getState()?.player?.level ?? 0;
+        const findClosed = () => (s.sdk.getState()?.nearbyLocs ?? []).find(
+            l => l.x === x && l.z === z && (l.level === undefined || l.level === lvl)
+                && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)),
+        );
+        const door = findClosed();
+        const op = door?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (!door || op === undefined || over()) return false;
+        if (!(await s.sdk.sendInteractLoc(door.x, door.z, door.id, op)).success) return false;
+        return await waitUntil(s, () => over() || !findClosed(), { timeoutTicks });
+    };
     const climbLumbridgeSouthStairs = async (targetLevel: 0 | 1) => {
         const fromLevel = targetLevel === 1 ? 0 : 1;
         if (s.sdk.getState()?.player?.level !== fromLevel) return;
@@ -652,6 +701,85 @@ export async function runWool(
         if (stairs && await climbDirect(stairs)) return;
         await walk(3206, 3209, targetLevel);
     };
+    // Lumbridge Castle North staircase (1739 at 3204,3229,1 -> p_telejump 3205,3228,0 in stairs.rs2:275): 8 tiles
+    // north from Duke Horacio's room against 14 to the South stairs.
+    const climbLumbridgeNorthStairs = async () => {
+        if (s.sdk.getState()?.player?.level !== 1) return;
+        await openClosedDoor(LUMBRIDGE_DUKE_DOOR.x, LUMBRIDGE_DUKE_DOOR.z, 10);
+        const findNorthStairs = () => (s.sdk.getState()?.nearbyLocs ?? []).find(
+            l => l.x === LUMBRIDGE_NORTH_STAIRS.x && l.z === LUMBRIDGE_NORTH_STAIRS.z
+                && (l.level === undefined || l.level === 1) && /staircase/i.test(l.name),
+        );
+        const climbDirect = async (stairs: NonNullable<ReturnType<typeof findNorthStairs>>) => {
+            const op = stairs.optionsWithIndex?.find(o => /^climb-down$/i.test(o.text))?.opIndex;
+            if (op === undefined) return false;
+            const climbed = await s.sdk.sendInteractLoc(stairs.x, stairs.z, stairs.id, op);
+            return climbed.success && await waitUntil(s, () => over() || s.sdk.getState()?.player?.level === 0, { timeoutTicks: Math.max(18, (stairs.distance ?? 8) * 2 + 6) });
+        };
+        const direct = findNorthStairs();
+        if (direct && await climbDirect(direct)) return;
+        await walk(3205, 3228, 1);
+        const stairs = findNorthStairs();
+        if (stairs && await climbDirect(stairs)) return;
+        await walk(3205, 3228, 0);
+    };
+    // Walk north on castle L1 from the spinning wheel room to Duke Horacio, burst DUKE_TALISMAN_PLAN to set
+    // %runemysteries = 1 and collect Air talisman (1438) into pack slot 28.
+    const collectDukeTalisman = async () => {
+        const hasTalisman = () => inv().some(i => i.id === AIR_TALISMAN);
+        const liveDialogOpen = () => {
+            const c = s.client as { chatModalId?: number } | undefined;
+            if (c && typeof c.chatModalId === 'number') return c.chatModalId !== -1;
+            return !!s.sdk.getDialog()?.isOpen;
+        };
+        const p0 = s.sdk.getState()?.player;
+        const varps = (s.client as { var?: ArrayLike<number> } | undefined)?.var;
+        if ((p0?.runEnergy ?? 100) >= 20 && varps && varps[173] !== 1) {
+            await s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        }
+        await openClosedDoor(LUMBRIDGE_SPIN_DOOR.x, LUMBRIDGE_SPIN_DOOR.z, 12);
+        await openClosedDoor(LUMBRIDGE_DUKE_DOOR.x, LUMBRIDGE_DUKE_DOOR.z, 16);
+        const findDuke = () => {
+            const npcs = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => /^duke horacio$/i.test(n.name));
+            return npcs.find(n => n.reachable !== false) ?? npcs[0];
+        };
+        if (!findDuke()) {
+            await walk(3207, 3221, 1);
+            await openClosedDoor(LUMBRIDGE_DUKE_DOOR.x, LUMBRIDGE_DUKE_DOOR.z, 12);
+        }
+        for (let attempt = 0; attempt < 2 && !hasTalisman() && !over(); attempt++) {
+            if (attempt > 0) await openClosedDoor(LUMBRIDGE_DUKE_DOOR.x, LUMBRIDGE_DUKE_DOOR.z, 12);
+            if (!liveDialogOpen()) {
+                const duke = findDuke();
+                if (attempt === 0 && duke && typeof s.sdk.sendTalkToNpc === 'function') {
+                    const sent = await s.sdk.sendTalkToNpc(duke.index);
+                    if (!sent.success) throw Error('duke talisman: dialogue refused');
+                    await waitUntil(s, () => over() || liveDialogOpen() || hasTalisman(), { timeoutTicks: 15 });
+                } else {
+                    const res = await s.bot.talkTo(/^duke horacio$/i);
+                    if (!res.success) throw Error('duke talisman: dialogue refused');
+                }
+            }
+            if (hasTalisman()) break;
+            if (attempt === 0 && liveDialogOpen()) {
+                const drain = sendDukeTalkPlan(s.client, DUKE_TALISMAN_PLAN);
+                if (drain > 0 && await waitUntil(s, () => over() || (hasTalisman() && !liveDialogOpen()), { timeoutTicks: drain + 3 })) break;
+            }
+            const end = s.tick() + 40;
+            while (!over() && s.tick() < end && (!hasTalisman() || liveDialogOpen())) {
+                const d = s.sdk.getDialog();
+                if (d?.isOpen && !d.isWaiting) {
+                    const choice = (d.options ?? []).find(o => /any quests for me|sure, no problem/i.test(o.text));
+                    await s.sdk.sendClickDialog(choice ? choice.index : 0);
+                }
+                const tick = s.tick();
+                await waitUntil(s, () => over() || s.tick() > tick || (hasTalisman() && !liveDialogOpen()), { timeoutTicks: 1 });
+            }
+        }
+        if (!hasTalisman()) throw Error('duke air talisman unobserved');
+        if (liveDialogOpen()) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        console.log(`MILESTONE duke-talisman t=${s.tick() - t0}`);
+    };
     const spin = async () => {
         // Walk to the Lumbridge Castle south staircase via walkPath and climb directly instead of letting goTo detour
         // outside the south exterior wall.
@@ -669,11 +797,12 @@ export async function runWool(
         const questBalls = opts.questBalls;
         if (questBalls !== undefined) {
             if (!Number.isSafeInteger(questBalls) || questBalls < 1 || questBalls > 27) throw Error('invalid finite wool target');
+            if (opts.dukeTalisman && inv().some(i => i.id === AIR_TALISMAN)) throw Error('duke talisman already held');
             const raw = cnt(/^wool$/i);
             if (cnt(/^ball of wool$/i) > 0 || (raw > 0 && !opts.heldWool) || raw >= questBalls) throw Error('finite wool order needs an empty wool inventory');
             gathered = raw;
             const held = cnt(/^shears$/i);
-            if (28 - inv().length < questBalls - raw + (held ? 0 : 1)) throw Error('finite wool target will not fit');
+            if (28 - inv().length < questBalls - raw + (held ? 0 : 1) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
             if (!held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
                 const x = 3152, z = 3306, itemId = 1735;
@@ -688,7 +817,13 @@ export async function runWool(
             if (gathered !== questBalls) throw Error(`finite wool gathered ${gathered}/${questBalls}`);
             await spin();
             if (spun !== questBalls) throw Error(`finite wool spun ${spun}/${questBalls}`);
-            await climbLumbridgeSouthStairs(0);
+            if (opts.dukeTalisman) {
+                await collectDukeTalisman();
+                await climbLumbridgeNorthStairs();
+                await openClosedDoor(LUMBRIDGE_NORTH_GROUND_DOOR.x, LUMBRIDGE_NORTH_GROUND_DOOR.z, 16);
+            } else {
+                await climbLumbridgeSouthStairs(0);
+            }
             await returnToFred();
             return { ok: !over(), ...stock() };
         }

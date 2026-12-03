@@ -22,12 +22,17 @@ const ORES = [
     { id: 436, product: /^copper ore$/i, rocks: [2090, 2091], count: 4, xp: 1750 },
     { id: 440, product: /^iron ore$/i, rocks: [2092, 2093], count: 4, xp: 3500 },
 ];
-const QUEST_VARPS = [29, 67, 101];
+const QUEST_VARPS = [29, 63, 67, 101, 107, 179];
 const expectedPack = { [BRONZE_PICKAXE]: 1, ...Object.fromEntries(ORES.map(ore => [ore.id, ore.count])) };
 const expectedXp = ORES.reduce((total, ore) => total + ore.xp, 0);
+const totalOreCount = ORES.reduce((total, ore) => total + ore.count, 0);
 // A mined ore can also roll an uncut gem, which gives no Mining XP (skill_mining/scripts/mining.rs2 mining_gem_table:
 // diamond, ruby, emerald, sapphire). The gem is a bonus: the pack check leaves it out and the result reports it.
 export const UNCUT_GEMS = new Set([1617, 1619, 1621, 1623]);
+
+function containerCount(save: PracticeSave, container: number, id: number) {
+    return (save.inventories[container] ?? []).reduce((total, item) => total + (item.id === id ? item.count : 0), 0);
+}
 
 function packCounts(save: PracticeSave) {
     const counts: Record<number, number> = {};
@@ -42,7 +47,51 @@ export function splitGems(counts: Record<number, number>) {
     return { pack, gems };
 }
 
-async function prove(name: string, path: string, tool: 'banked' | 'carried') {
+export function checkRimmingtonEntry(before: PracticeSave, tool: 'banked' | 'carried', guide = false) {
+    const carried = tool === 'carried';
+    const { x, z, level } = before.position;
+    assert.ok(level === CAULDRON.level && Math.max(Math.abs(x - CAULDRON.x), Math.abs(z - CAULDRON.z)) <= 1, 'Witch’s Potion exit at the cauldron');
+    // Earlier quests set more quest points on the guide-order route; the mining run must not change any (checked below).
+    assert.deepEqual([before.vars[29], before.vars[67]], [2, 3], 'Cook and Witch’s Potion complete');
+    const entryPack = packCounts(before);
+    const bank = before.inventories[BANK] ?? [];
+    const bankPickaxes = bank.filter(item => item.id === BRONZE_PICKAXE).reduce((total, item) => total + item.count, 0);
+    if (guide) {
+        assert.ok(carried, 'guide mode requires carried or worn pickaxe');
+        const onPerson = (entryPack[BRONZE_PICKAXE] ?? 0) + containerCount(before, WORN, BRONZE_PICKAXE);
+        assert.equal(onPerson, 1, 'inherited bronze pickaxe worn or in pack');
+        assert.equal(bankPickaxes, 0, 'inherited bank pickaxe');
+        for (const ore of ORES) assert.equal(entryPack[ore.id] ?? 0, 0, `fresh entry ore ${ore.id}`);
+        for (const gem of UNCUT_GEMS) assert.equal(entryPack[gem] ?? 0, 0, `fresh entry gem ${gem}`);
+        assert.ok(28 - (before.inventories[PACK] ?? []).length >= totalOreCount, 'pack room for mined ores');
+    } else {
+        assert.deepEqual(entryPack, carried ? { [BRONZE_PICKAXE]: 1 } : {}, 'inherited pack');
+        assert.equal(bankPickaxes, carried ? 0 : 1, 'inherited bank pickaxe');
+    }
+    assert.equal(before.skills[MINING]!.rawExperience, 0, 'fresh Mining');
+    assert.equal(before.skills[3]!.level, 10, '10 HP entry');
+}
+
+export function checkRimmingtonExit(before: PracticeSave, save: PracticeSave, tool: 'banked' | 'carried', guide = false) {
+    const carried = tool === 'carried';
+    const bank = before.inventories[BANK] ?? [];
+    assert.deepEqual(save.position, MINE, 'common Rimmington tile');
+    assert.equal(save.skills[MINING]!.rawExperience, expectedXp * 10, 'Mining XP');
+    const { pack: counted, gems } = splitGems(packCounts(save));
+    const expectedAfterPack: Record<number, number> = guide
+        ? { ...packCounts(before) }
+        : { [BRONZE_PICKAXE]: 1 };
+    for (const ore of ORES) expectedAfterPack[ore.id] = (expectedAfterPack[ore.id] ?? 0) + ore.count;
+    assert.deepEqual(counted, expectedAfterPack, guide ? 'exact inherited pack plus mined ore and bonus gems' : 'only the owned tool, mined ore and bonus gems in pack');
+    assert.deepEqual(save.inventories[WORN], before.inventories[WORN], 'equipment');
+    const remaining = carried ? bank : bank.filter(item => item.id !== BRONZE_PICKAXE).map((item, slot) => ({ ...item, slot }));
+    assert.deepEqual(save.inventories[BANK] ?? [], remaining, 'bank stock after the mining run');
+    assert.deepEqual(save.skills.filter(skill => skill.index !== MINING), before.skills.filter(skill => skill.index !== MINING), 'other skills and HP');
+    assert.deepEqual(QUEST_VARPS.map(id => save.vars[id]), QUEST_VARPS.map(id => before.vars[id]), 'quest state and points');
+    return { pack: counted, gems };
+}
+
+async function prove(name: string, path: string, tool: 'banked' | 'carried', guide = false) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture required');
     assert.equal(basename(path).toLowerCase(), `${name.toLowerCase()}.sav`, 'same fixture save required');
@@ -50,15 +99,7 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
     assert.ok(isLocalServer(serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8'))), 'practice server required');
     const before = readPracticeSave(path);
     const carried = tool === 'carried';
-    const { x, z, level } = before.position;
-    assert.ok(level === CAULDRON.level && Math.max(Math.abs(x - CAULDRON.x), Math.abs(z - CAULDRON.z)) <= 1, 'Witch’s Potion exit at the cauldron');
-    // Earlier quests set more quest points on the guide-order route; the mining run must not change any (checked below).
-    assert.deepEqual([before.vars[29], before.vars[67]], [2, 3], 'Cook and Witch’s Potion complete');
-    assert.deepEqual(packCounts(before), carried ? { [BRONZE_PICKAXE]: 1 } : {}, 'inherited pack');
-    const bank = before.inventories[BANK]!;
-    assert.equal(bank.filter(item => item.id === BRONZE_PICKAXE).reduce((total, item) => total + item.count, 0), carried ? 0 : 1, 'inherited bank pickaxe');
-    assert.equal(before.skills[MINING]!.rawExperience, 0, 'fresh Mining');
-    assert.equal(before.skills[3]!.level, 10, '10 HP entry');
+    checkRimmingtonEntry(before, tool, guide);
     const beforeStamp = statSync(path).mtimeMs;
     const session = await openBot(name);
     const start = session.tick();
@@ -112,15 +153,8 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
         const { matched, save } = await waitPracticeSave(path, state => statSync(path).mtimeMs > beforeStamp
             && state.skills[MINING]!.rawExperience === expectedXp * 10);
         assert.ok(matched, 'new mining logout save');
-        assert.deepEqual(save.position, MINE, 'common Rimmington tile');
-        const { pack: counted, gems } = splitGems(packCounts(save));
-        assert.deepEqual(counted, expectedPack, 'only the owned tool, mined ore and bonus gems in pack');
-        assert.deepEqual(save.inventories[WORN], before.inventories[WORN], 'equipment');
-        const remaining = carried ? bank : bank.filter(item => item.id !== BRONZE_PICKAXE).map((item, slot) => ({ ...item, slot }));
-        assert.deepEqual(save.inventories[BANK], remaining, 'bank stock after the mining run');
-        assert.deepEqual(save.skills.filter(skill => skill.index !== MINING), before.skills.filter(skill => skill.index !== MINING), 'other skills and HP');
-        assert.deepEqual(QUEST_VARPS.map(id => save.vars[id]), QUEST_VARPS.map(id => before.vars[id]), 'quest state and points');
-        console.log(`RESULT ok ironman-rimmington ${JSON.stringify({ tool, bankTicks, approachTicks: miningStart - start - bankTicks, miningTicks, pack: expectedPack, gems, miningXp: expectedXp })}`);
+        const { pack: counted, gems } = checkRimmingtonExit(before, save, tool, guide);
+        console.log(`RESULT ok ironman-rimmington ${JSON.stringify({ tool, ...(guide ? { guide: true } : {}), bankTicks, approachTicks: miningStart - start - bankTicks, miningTicks, pack: guide ? counted : expectedPack, gems, miningXp: expectedXp })}`);
     } catch (error) {
         await settle([session], false, String(error));
         throw error;
@@ -128,10 +162,13 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
 }
 
 if (import.meta.main) {
-    const [name, path, tool] = process.argv.slice(2);
+    const [name, path, tool, flag, ...extra] = process.argv.slice(2);
     try {
-        assert.ok(name && path && (tool === 'banked' || tool === 'carried'), 'usage: ironman-rimmington-proof <bench-account> <save> <banked|carried>');
-        await prove(name, path, tool);
+        assert.ok(
+            name && path && (tool === 'banked' || tool === 'carried') && (!flag || (flag === '--guide' && tool === 'carried')) && extra.length === 0,
+            'usage: ironman-rimmington-proof <bench-account> <save> <banked|carried> [--guide]',
+        );
+        await prove(name, path, tool, flag === '--guide');
     } catch (error) {
         console.error(`RESULT fail ironman-rimmington ${String(error)}`);
         process.exitCode = 1;
