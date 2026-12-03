@@ -180,7 +180,6 @@ export async function runCombatTeleport(
                 throw Error('teleport rune/XP/destination effect missing; check native quest, scroll and member requirements');
             }
             casts++;
-            for (let i = 0; i < 6 && !over(); i++) await waitTicks(s, 1);
         }
         if (casts !== o.casts && stop === 'target') stop = 'stopped/cap';
     } catch (e) {
@@ -293,9 +292,6 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
         );
     };
     const over = () => ended || unsafe() || !!o.stop?.() || s.tick() - start >= o.cap;
-    const rest = async (n: number) => {
-        for (let i = 0; i < n && !over(); i++) await waitTicks(s, 1);
-    };
     const castItemCombo = async (recipe: MagicRecipe) => {
         if (o.runComboItem) return o.runComboItem(s, recipe, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
         return runHighAlch(s, recipe, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
@@ -314,6 +310,15 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
                 Object.entries(spell.runes).map(([id, n]) => [id, elementalRuneCost(Number(id), n, s.sdk.getEquipment(), o.members ?? false)]),
             ) as Record<number, number>;
             const environmentBefore = { ...o.environmentDelta?.() };
+            const envDeltaNow = () => {
+                const environmentAfter = o.environmentDelta?.() ?? {};
+                return Object.fromEntries(
+                    [...new Set([...Object.keys(environmentBefore), ...Object.keys(environmentAfter)])].map(k => [
+                        k,
+                        (environmentAfter[+k] ?? 0) - (environmentBefore[+k] ?? 0),
+                    ]),
+                );
+            };
             const before = counts();
             const castXp0 = xp();
             const hpXp0 = hpxp();
@@ -328,23 +333,19 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
                 }
             }
             attempts++;
+            const dispatchTick = s.tick();
             const result = (await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: componentId(spell.component), reason: 'SDK' })) as {
                 success?: boolean;
             };
             if (result?.success === false) throw Error('NPC spell dispatch refused');
+            // player_magic.rs2 applies rune debit, spell XP, and combat HP XP synchronously on cast tick (>= dispatchTick + 1).
             await waitUntil(
                 s,
-                () => over() || xp() !== castXp0 || Object.keys(costs).some(id => (counts()[Number(id)] ?? 0) !== (before[Number(id)] ?? 0)),
+                () => over() || (s.tick() > dispatchTick && npcCastEffect(costs, before, counts(), castXp0, xp(), envDeltaNow()) !== 'none'),
                 { timeoutTicks: Math.min(12, Math.max(1, o.cap - (s.tick() - start))) },
             );
-            await rest(1);
-            const environmentAfter = o.environmentDelta?.() ?? {};
-            const environment = Object.fromEntries(
-                [...new Set([...Object.keys(environmentBefore), ...Object.keys(environmentAfter)])].map(k => [
-                    k,
-                    (environmentAfter[+k] ?? 0) - (environmentBefore[+k] ?? 0),
-                ]),
-            );
+            const castTick = s.tick();
+            const environment = envDeltaNow();
             const after = counts();
             const effect = npcCastEffect(costs, before, after, castXp0, xp(), environment);
             if (o.environmentDelta) environmentReceipts.push({ before, after, delta: environment });
@@ -355,21 +356,25 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
             }
             if (effect !== 'cast') throw Error('NPC spell debit/XP mismatch');
             casts++;
-            await rest(8);
             if (o.splashOnly && hpxp() !== hpXp0) throw Error('splash-only cast dealt damage');
             if (o.combo && !over()) {
                 const r = await castItemCombo(o.combo);
                 if (!r.ok) throw Error('combo item cast ' + r.stop);
                 combos++;
-                await rest(6);
             }
             if (teleport && !over()) {
                 const runTele = o.runComboTeleport ?? runCombatTeleport;
                 const r = await runTele(s, teleport, { casts: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('NPC teleport combo ' + r.stop);
-                await rest(6);
             }
             console.log('NPC_MAGIC_CAST ' + JSON.stringify({ casts, combos, target: target.index, spell: spell.name, tick: s.tick() }));
+            // player_magic.rs2:188 sets %action_delay = map_clock + 5 and queues projectile impact/retaliate
+            // via npc_queue(..., duration / 30 + 1); settling to castTick + 4 honors stop/hit settlement on
+            // single-cast callers (e.g. TBWT Monkey) and exact 5t/cast dispatch cadence on multi-cast runs.
+            if (!over() && s.tick() < castTick + 4) {
+                const remainingWait = Math.min(castTick + 4 - s.tick(), Math.max(1, o.cap - (s.tick() - start)));
+                await waitUntil(s, () => over() || s.tick() >= castTick + 4, { timeoutTicks: remainingWait });
+            }
         }
         if (casts !== o.casts && stop === 'target') stop = over() ? 'stopped/cap' : 'attempt budget';
     } catch (e) {
@@ -1869,7 +1874,8 @@ export async function runMagicOrder(
                     const before = { ...runeCounts(pack), xp: magicXp() };
                     const reply = (await s.direct({ type: 'clickComponent', componentId: componentId(spell.component), reason: 'SDK' })) as { success?: boolean } | undefined;
                     if (reply?.success === false) throw Error('teleport dispatch refused');
-                    await waitUntil(s, () => ended || over() || (teleportEffect(spell, costs, before, { ...runeCounts(pack), xp: magicXp() }, at()!) === 'cast' && pos()?.animId === -1), {
+                    // teleport.rs2 completes p_delay before telejump; destination arrival confirms teleport completion.
+                    await waitUntil(s, () => ended || over() || teleportEffect(spell, costs, before, { ...runeCounts(pack), xp: magicXp() }, at()!) === 'cast', {
                         timeoutTicks: CAST.effectTicks,
                     });
                     check();
@@ -1888,7 +1894,7 @@ export async function runMagicOrder(
                         continue;
                     }
                     if (effect === 'none' && !over() && ++misses < CAST.missLimit) continue;
-                    if (effect !== 'cast' || pos()?.animId !== -1) throw Error(`teleport effect ${effect}: ${JSON.stringify({ spell: spell.name, before, after, position: at() })}`);
+                    if (effect !== 'cast') throw Error(`teleport effect ${effect}: ${JSON.stringify({ spell: spell.name, before, after, position: at() })}`);
                     misses = 0;
                     r.casts++;
                     for (const k of Object.keys(TELE_RUNE_IDS) as Rune[]) r.teleportRunesUsed[k] += costs[k];
@@ -2017,7 +2023,6 @@ export async function runMagicOrder(
                     const reply = (await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: componentId(WIND_STRIKE.component), reason: 'SDK' })) as { success?: boolean } | undefined;
                     if (reply && reply.success === false) throw Error(`cast dispatch refused ${JSON.stringify(reply)}`);
                     await waitUntil(s, () => ended || classifyCast(before, { air: pack(AIR), mind: pack(MIND), xp: magicXp() }, airCost) !== 'none', { timeoutTicks: CAST.effectTicks });
-                    await waitTicks(s, 1);
                     check();
                     const after = { air: pack(AIR), mind: pack(MIND), xp: magicXp() };
                     const effect = classifyCast(before, after, airCost);

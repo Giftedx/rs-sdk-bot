@@ -12,10 +12,13 @@ import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
     attackNpcNonBlocking,
+    canUseFastEquipDirect,
+    clearPendingPostDelayAction,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
     findAttackOp,
     hasComboKarambwan,
+    pickupFastOrBot,
     sustainCombatTick,
     weaveCooldownTick,
 } from './tick-combat';
@@ -173,7 +176,10 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                 await s.sdk.sendUseItem(food.slot, 1);
                 if (!(await waitUntil(s, () => hp() > before || !alive(), { timeoutTicks: 4 }))) return;
                 foods++;
-                await waitTicks(s, 2);
+                // Normal fish have 0 p_delay and 3t eat_delay: only wait remaining eat cooldown if another bite is needed.
+                if (hp() < below && alive() && inv().some(i => (CAMP_FOOD as readonly number[]).includes(i.id))) {
+                    await waitTicks(s, 2);
+                }
             }
         };
         const pray = async (on: boolean) => {
@@ -212,8 +218,11 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             );
         const groundKey = (g: { id: number; x: number; z: number }) => `${g.id}:${g.x}:${g.z}`;
         const fetch = async (pile: CampTile) => {
-            for (let t = 0; t < OTHER_WAIT && !over() && dragons().some(n => footprintDistance(swTile(n), pile) <= OTHER_CLEAR); t += 2) {
-                await waitTicks(s, 2);
+            const shieldedDash = points() > 0 && hp() >= DASH_HP;
+            const maxWait = shieldedDash ? 12 : OTHER_WAIT;
+            const clearDist = shieldedDash ? 2 : OTHER_CLEAR;
+            for (let t = 0; t < maxWait && !over() && dragons().some(n => footprintDistance(swTile(n), pile) <= clearDist); t++) {
+                await waitTicks(s, 1);
             }
             await eat(DASH_HP);
             if (over()) return;
@@ -224,15 +233,29 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             }
             await pray(true);
             try {
+                const hide0 = held(BLACK_DRAGON.hide);
+                const bones0 = held(BLACK_DRAGON.bones);
                 for (const id of [BLACK_DRAGON.hide, BLACK_DRAGON.bones, ammo]) {
                     const g = s.sdk.getGroundItems().find(i => i.id === id && i.x === pile.x && i.z === pile.z);
                     if (!g || (id === ammo && g.count < 5) || (id !== ammo && inv().length >= 28)) continue;
                     const before = held(id);
-                    if (!(await s.sdk.sendPickup(g.x, g.z, g.id)).success) continue;
-                    await waitUntil(s, () => held(id) > before || !alive(), { timeoutTicks: 14 });
-                    if (id === BLACK_DRAGON.hide) hides += held(id) - before;
-                    else if (id === BLACK_DRAGON.bones) bones += held(id) - before;
+                    const onTile = at(pile);
+                    const sentTick = s.tick();
+                    if (onTile) {
+                        // On-tile floor pickup has 0 p_delay: pipeline 1t/item without blocking on ack round-trips.
+                        if (typeof s.direct === 'function') {
+                            void s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'camp pipelined loot' });
+                        } else {
+                            void s.sdk.sendPickup(g.x, g.z, g.id);
+                        }
+                        await waitUntil(s, () => held(id) > before || s.tick() > sentTick || !alive(), { timeoutTicks: 2 });
+                    } else {
+                        if (!(await s.sdk.sendPickup(g.x, g.z, g.id)).success) continue;
+                        await waitUntil(s, () => held(id) > before || !alive(), { timeoutTicks: 14 });
+                    }
                 }
+                hides += Math.max(0, held(BLACK_DRAGON.hide) - hide0);
+                bones += Math.max(0, held(BLACK_DRAGON.bones) - bones0);
             } finally {
                 if (alive()) {
                     const left = !at(SAFE);
@@ -243,9 +266,23 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             }
             const picked = inv().find(i => i.id === ammo);
             if (picked) {
-                const { reconcileCombatLoadout } = loadGearMod();
-                await reconcileCombatLoadout(sess, { style: 'ranged', trainSkill: 'ranged', pin: { weapon: eq().find(i => i.slot === 3)!.id, ammo }, label: 'camp ammo' });
-                await waitUntil(s, () => held(ammo) === 0, { timeoutTicks: 5 });
+                // equip.rs2:382-390 merges stackable arrows into worn quiver in 0 delay with 1 direct OpHeld.
+                const op = picked.optionsWithIndex?.find(opt => /wield|wear|equip/i.test(opt.text))?.opIndex ?? 2;
+                if (canUseFastEquipDirect(s)) {
+                    void s.direct({ type: 'useInventoryItem', slot: picked.slot, optionIndex: op, reason: 'camp ammo direct re-equip' });
+                } else {
+                    await s.sdk.sendUseItem(picked.slot, op);
+                }
+                await waitUntil(s, () => held(ammo) === 0 || !alive(), { timeoutTicks: 4 });
+            }
+        };
+        let specAt = -99;
+        const tryMsbSnapshotSpec = () => {
+            if (!eq().some(i => i.slot === 3 && i.id === 861) || s.tick() - specAt < 3) return;
+            const vars = (s.client as { var?: Record<number, number> } | undefined)?.var;
+            if ((vars?.[300] ?? 0) >= 350 && (vars?.[301] ?? 0) === 0 && typeof s.sdk.sendClickComponent === 'function') {
+                specAt = s.tick();
+                void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
             }
         };
         try {
@@ -278,8 +315,8 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                 const foe = intruder();
                 const target = foe ?? pick();
                 if (!target) {
-                    await waitTicks(s, 2);
-                    idle += 2;
+                    await waitTicks(s, 1);
+                    idle += 1;
                     if (idle >= 400) {
                         reason = 'no dragon in sight for 400 ticks';
                         break;
@@ -288,8 +325,9 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                 }
                 idle = 0;
                 const ground0 = new Set(s.sdk.getGroundItems().filter(g => g.id === BLACK_DRAGON.hide).map(groundKey));
+                if (target.id === BLACK_DRAGON.npc) tryMsbSnapshotSpec();
                 if (!(await s.sdk.sendInteractNpc(target.index, attackOp(target)!)).success) {
-                    await waitTicks(s, 2);
+                    await waitTicks(s, 1);
                     continue;
                 }
                 let lastXp = xp();
@@ -321,6 +359,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                         lastHit = s.tick() - REATTACK;
                     }
                     if (!foe && intruder()) break;
+                    if (target.id === BLACK_DRAGON.npc) tryMsbSnapshotSpec();
                     if (s.tick() - lastHit >= REATTACK) {
                         if (target.id === BLACK_DRAGON.npc && !canShoot(SAFE, swTile(n))) break;
                         await s.sdk.sendInteractNpc(n.index, attackOp(n) ?? attackOp(target)!);
@@ -336,7 +375,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                         if (g) pile = { x: g.x, z: g.z };
                         return !!g || !alive();
                     },
-                    { timeoutTicks: 8 },
+                    { timeoutTicks: 6 },
                 );
                 if (!pile) continue;
                 kills++;
@@ -937,6 +976,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
             }
         };
         const retreatToSafety = async () => {
+            clearPendingPostDelayAction(s);
             for (let step = 0; step < 30 && !over(); step++) {
                 const cur = st();
                 if (!cur?.player) break;
@@ -976,6 +1016,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
             return !!cur && wildernessLevel(cur.worldZ) === 0;
         };
         const bankAndRestock = async (depositOnly = false) => {
+            clearPendingPostDelayAction(s);
             const p = st()?.player;
             if (p && wildernessLevel(p.worldZ) > 0 && !(await retreatToSafety())) return false;
             if (over()) return false;
@@ -1012,6 +1053,9 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
             trips++;
             return true;
         };
+        const dragonSwing = createCombatSwingTracker(s);
+        const dragonPrayer = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t' });
+        const dragonCooldown = { lastPotTick: -10, lastBuryTick: -10 };
         try {
             if (!o.staged) {
                 const cur = st()!;
@@ -1023,6 +1067,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                 const cur = st();
                 if (!cur?.player) break;
                 if (Math.max(Math.abs(cur.player.worldX - GREEN_DRAGON_SPOT.x), Math.abs(cur.player.worldZ - GREEN_DRAGON_SPOT.z)) > 25) {
+                    await dragonPrayer.tick(false);
                     if (!inWild()) {
                         await healBeforeWild();
                         if (countDragonFood(st()!) < o.foodCount) {
@@ -1040,6 +1085,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                 }
                 const reason = wildDragonRetreatReason(st()!, o, ours);
                 if (reason) {
+                    await dragonPrayer.tick(false);
                     if (reason === 'pker-threat') escapes++;
                     if (!(await bankAndRestock())) {
                         stop = reason;
@@ -1061,14 +1107,14 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                     g => DRAGON_LOOT_IDS.has(g.id) && Math.max(Math.abs(g.x - state.player!.worldX), Math.abs(g.z - state.player!.worldZ)) <= 8,
                 );
                 if (ground && state.inventory.length < 28) {
-                    await s.bot.pickupItem(ground);
-                    await waitTicks(s, 2);
+                    await pickupFastOrBot(s, ground, { timeoutTicks: 10, stop: over });
                     continue;
                 }
                 const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
                 const dragon = selectGreenDragon(state.nearbyNpcs, selfSlot);
                 if (!dragon) {
-                    await waitTicks(s, 2);
+                    await dragonPrayer.tick(false);
+                    await waitTicks(s, 1);
                     continue;
                 }
                 const combatXp = () =>
@@ -1076,20 +1122,24 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                         .filter(k => ['Attack', 'Strength', 'Defence', 'Hitpoints'].includes(k.name))
                         .reduce((n, k) => n + k.experience, 0);
                 const xpBefore = combatXp();
-                const atk = await attackNpcNonBlocking(s, dragon, { xp: combatXp, stop: () => over() || !!wildDragonRetreatReason(st()!, o, ours) });
+                const budget = new TickInputBudget(() => s.tick());
+                const atk = await attackNpcNonBlocking(s, dragon, { xp: combatXp, stop: () => over() || !!wildDragonRetreatReason(st()!, o, ours), budget });
                 if (!atk.success) {
                     await waitTicks(s, 1);
                     continue;
                 }
-                const dragonSwing = createCombatSwingTracker(s);
-                const dragonPrayer = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t' });
-                const dragonCooldown = { lastPotTick: -10, lastBuryTick: -10 };
                 const dragonOp = findAttackOp(dragon);
                 const dragonRef = dragonOp !== undefined ? { npcIndex: dragon.index, optionIndex: dragonOp } : undefined;
                 const beganFight = s.tick();
                 let engaged = atk.engaged;
+                const canAttackDragon = () => {
+                    const latest = st();
+                    return !!latest
+                        && !over()
+                        && !wildDragonRetreatReason(latest, o, ours)
+                        && latest.nearbyNpcs.some(n => n.index === dragon.index && (n.hp ?? 1) > 0);
+                };
                 try {
-                    const budget = new TickInputBudget(() => s.tick());
                     while (s.tick() - beganFight < 60) {
                         const curState = st();
                         if (!curState || over()) break;
@@ -1119,6 +1169,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                                 foodIds: [...DRAGON_FOOD_IDS, COOKED_KARAMBWAN_ID],
                                 eatAt: o.eatAt,
                                 reAttack: dragonRef,
+                                canReAttack: canAttackDragon,
                                 tracker: dragonSwing,
                                 budget,
                             });
@@ -1126,6 +1177,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                         await dragonPrayer.tick(true, dragonRef, budget);
                         await weaveCooldownTick(s, {
                             target: dragonRef,
+                            canReAttack: canAttackDragon,
                             tracker: dragonSwing,
                             budget,
                             allowBoostPotions: true,
@@ -1136,8 +1188,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                         await waitTicks(s, 1);
                     }
                 } finally {
-                    await dragonPrayer.stop().catch(() => undefined);
-                    dragonSwing.dispose();
+                    clearPendingPostDelayAction(s);
                 }
                 const after = st();
                 if (after) {
@@ -1155,6 +1206,9 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
             else if (trips >= o.maxTrips && !refused) stop = 'max-trips';
             return { ok: !died && !ended && !refused, kills, bonesBanked, hidesBanked, eaten, escapes, trips, hpMin, died, stop, ticks: s.tick() - start };
         } finally {
+            clearPendingPostDelayAction(s);
+            await dragonPrayer.stop().catch(() => undefined);
+            dragonSwing.dispose();
             off();
         }
     } finally {

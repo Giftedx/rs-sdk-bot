@@ -247,12 +247,98 @@ export async function withCombatPrayer<T>(s: CombatSession, o: CombatPrayerOptio
             }
         }
         if (pending) return;
-        const reset = !!n && active() && o.mode !== 'hold' && s.tick() - lastReset >= 3;
+        const canSameTickFlick =
+            typeof s.direct === 'function' &&
+            !Object.prototype.hasOwnProperty.call(s.sdk, 'sendTogglePrayer') &&
+            !Object.prototype.hasOwnProperty.call(s.sdk, 'sendInteractNpc');
+        const resetInterval = canSameTickFlick ? 4 : 3;
+        const reset = !!n && active() && o.mode !== 'hold' && s.tick() - lastReset >= resetInterval;
         if (!!n === active() && !reset) return;
         const ticket = bound?.epoch;
         pending = (async () => {
             if (stop()) return;
-            if (reset) {
+            if (canSameTickFlick && n && ticket !== undefined) {
+                if (uncertain || !alive()) throw Error('no prayer input on uncertain or replaced life');
+                if (attackUncertain || s.bot.attack !== workerAttack) throw Error('owned prayer attack input outcome/owner uncertain');
+                const cur = target();
+                if (!cur || stop() || !accepting || !bound || bound.epoch !== ticket) return;
+                const before = s.tick();
+                const engaged = () => {
+                    const st = s.sdk.getState();
+                    const c = st?.player?.combat;
+                    return s.tick() > before && c?.targetType === 'npc' && c.targetIndex === cur.index && !!st?.nearbyNpcs.some(v => v.id === cur.id && v.index === cur.index && v.targetIndex === ownTarget);
+                };
+                const sendDirect = (action: Parameters<CombatSession['direct']>[0]): Promise<{ success?: boolean; message?: string }> =>
+                    s.direct(action).then(
+                        r => (r && typeof r === 'object' ? (r as { success?: boolean; message?: string }) : { success: true }),
+                        error => ({ success: false, message: String(error) }),
+                    );
+                if (reset) {
+                    // Same-tick [off, on, interactNpc] (3 <= 5 USER_EVENT/tick) resets prayer_drain with 0 dead ticks.
+                    toggles += 2;
+                    attackResumptions++;
+                    lastReset = before;
+                    const [offRes, onRes, atkRes] = await Promise.all([
+                        sendDirect({ type: 'togglePrayer', prayerIndex: o.prayer, reason: 'prayer flick reset off' }),
+                        sendDirect({ type: 'togglePrayer', prayerIndex: o.prayer, reason: 'prayer flick reset on' }),
+                        sendDirect({ type: 'interactNpc', npcIndex: cur.index, optionIndex: bound.op, reason: 'prayer flick same-tick resume' }),
+                    ]);
+                    const prayerErr = [offRes, onRes].filter(r => r.success === false).map(r => r.message ?? '').join('; ');
+                    const atkErr = atkRes.success === false ? (atkRes.message ?? '') : '';
+                    const confirmed = await waitUntil(
+                        s,
+                        () => stop() || !alive() || !bound || bound.epoch !== ticket || (s.tick() > before && active() && engaged()),
+                        { timeoutTicks: 2 },
+                    );
+                    if (!confirmed || stop()) {
+                        if (!alive() || !active()) uncertain = true;
+                        else attackUncertain = true;
+                        throw Error('owned prayer same-tick flick unconfirmed: ' + (prayerErr || atkErr));
+                    }
+                    if (!alive() || !active()) {
+                        uncertain = true;
+                        throw Error('prayer dispatch outcome uncertain: ' + prayerErr);
+                    }
+                    cycles++;
+                    if (!bound || bound.epoch !== ticket) return;
+                    if (!engaged()) {
+                        attackUncertain = true;
+                        throw Error('owned prayer same-cow attack observation absent');
+                    }
+                    console.log('PRAYER_ATTACK_RESUME ' + JSON.stringify({ id: cur.id, index: cur.index, owner: ownTarget, tick: s.tick() }));
+                } else {
+                    // Initial activation + attack resume in the same tick (2 <= 5 USER_EVENT/tick).
+                    toggles++;
+                    attackResumptions++;
+                    lastReset = before;
+                    const [onRes, atkRes] = await Promise.all([
+                        sendDirect({ type: 'togglePrayer', prayerIndex: o.prayer, reason: 'prayer flick activate' }),
+                        sendDirect({ type: 'interactNpc', npcIndex: cur.index, optionIndex: bound.op, reason: 'prayer flick activate resume' }),
+                    ]);
+                    const prayerErr = onRes.success === false ? (onRes.message ?? '') : '';
+                    const atkErr = atkRes.success === false ? (atkRes.message ?? '') : '';
+                    const confirmed = await waitUntil(
+                        s,
+                        () => stop() || !alive() || !bound || bound.epoch !== ticket || (s.tick() > before && active() && engaged()),
+                        { timeoutTicks: 2 },
+                    );
+                    if (!confirmed || stop()) {
+                        if (!alive() || !active()) uncertain = true;
+                        else attackUncertain = true;
+                        throw Error('owned prayer activate+resume unconfirmed: ' + (prayerErr || atkErr));
+                    }
+                    if (!alive() || !active()) {
+                        uncertain = true;
+                        throw Error('prayer dispatch outcome uncertain: ' + prayerErr);
+                    }
+                    if (!bound || bound.epoch !== ticket) return;
+                    if (!engaged()) {
+                        attackUncertain = true;
+                        throw Error('owned prayer same-cow attack observation absent');
+                    }
+                    console.log('PRAYER_ATTACK_RESUME ' + JSON.stringify({ id: cur.id, index: cur.index, owner: ownTarget, tick: s.tick() }));
+                }
+            } else if (reset) {
                 await setPrayer(false);
                 if (stop() || bound?.epoch !== ticket || !target()) return;
                 await setPrayer(true);

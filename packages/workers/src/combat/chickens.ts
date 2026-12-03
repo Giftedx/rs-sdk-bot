@@ -8,6 +8,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps, type PathTile } from '../../../core/src/walk';
 import type { GearSkillLevels, QuestInput } from './gear';
+import { depositFastOrBot, equipBatchFastOrBot, pickupFastOrBot, withdrawFastOrBot } from './tick-combat';
 import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
 
@@ -456,23 +457,40 @@ export async function trainChickens(
             trainSkill: unlockPlan ? 'all-melee' : strengthTarget !== undefined ? 'Strength' : 'all-melee',
         });
         const pick = s.sdk.getInventory().find(i => i.id === 1265);
-        if (pick && !kit.includes(1265) && !(await s.bot.depositItem(pick, -1)).success) throw Error('cannot secure owned pickaxe');
+        if (pick && !kit.includes(1265)) {
+            const dRes = await depositFastOrBot(s, [{ id: 1265, amount: -1 }], { timeoutTicks: 6 });
+            if (!dRes.ok) throw Error('cannot secure owned pickaxe');
+        }
+        const ownedSet = new Set([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id));
+        let freeSlots = 28 - s.sdk.getInventory().length;
+        const kitReqs: { id: number; amount: number }[] = [];
         for (const id of kit) {
-            if ([...s.sdk.getInventory(), ...s.sdk.getEquipment()].some(i => i.id === id)) continue;
+            if (ownedSet.has(id)) continue;
             const required = id === kit[0] || (entry === 'lower-health' && id === kit[1]);
-            if (!required && s.sdk.getInventory().length >= 28) break;
+            if (!required && freeSlots <= 0) break;
             const item = state()?.bank.items.find(i => i.id === id);
-            if (!item || !(await s.bot.withdrawItem(item, 1)).success) throw Error(`missing owned training kit ${id}`);
+            if (!item) throw Error(`missing owned training kit ${id}`);
+            kitReqs.push({ id, amount: 1 });
+            freeSlots--;
+        }
+        if (kitReqs.length) {
+            const wRes = await withdrawFastOrBot(s, kitReqs, { timeoutTicks: 6 });
+            if (!wRes.ok) throw Error(`missing owned training kit ${wRes.missing ?? kitReqs[0]!.id}`);
         }
         await s.bot.closeBank();
+        const toEquip: number[] = [];
         for (const id of kit) {
-            if (!s.sdk.getEquipment().some(i => i.id === id)) {
-                const item = s.sdk.getInventory().find(i => i.id === id);
-                // A full pack leaves optional kit pieces in the bank; training goes on without them.
-                if (!item && id !== kit[0] && !(entry === 'lower-health' && id === kit[1])) continue;
-                if (!item || !(await s.bot.equipItem(item)).success || !(await waitUntil(s, () => s.sdk.getEquipment().some(i => i.id === id), { timeoutTicks: 6 }))) {
-                    throw Error('training kit not worn');
-                }
+            if (s.sdk.getEquipment().some(i => i.id === id)) continue;
+            const hasInv = s.sdk.getInventory().some(i => i.id === id);
+            // A full pack leaves optional kit pieces in the bank; training goes on without them.
+            if (!hasInv && id !== kit[0] && !(entry === 'lower-health' && id === kit[1])) continue;
+            if (!hasInv) throw Error('training kit not worn');
+            toEquip.push(id);
+        }
+        if (toEquip.length) {
+            const eRes = await equipBatchFastOrBot(s, toEquip, { timeoutTicks: 6, stop: over });
+            if (!eRes.ok || toEquip.some(id => !s.sdk.getEquipment().some(i => i.id === id))) {
+                throw Error('training kit not worn');
             }
         }
         console.log(`MILESTONE training-outbound combat=${combat()} kit=${kit.join(',')}`);
@@ -572,8 +590,8 @@ export async function trainChickens(
                     const item = loot();
                     const beforeRaw = raw();
                     if (item) {
-                        await s.bot.pickupItem(item);
-                        if (!(await waitUntil(s, () => over() || raw() > beforeRaw, { timeoutTicks: 10 }))) {
+                        await pickupFastOrBot(s, item, { timeoutTicks: 10, stop: over });
+                        if (raw() <= beforeRaw && !(await waitUntil(s, () => over() || raw() > beforeRaw, { timeoutTicks: 4 }))) {
                             throw Error('raw chicken pickup unobserved');
                         }
                     }
@@ -595,8 +613,7 @@ export async function trainChickens(
         if (!state()?.bank?.isOpen) await waitUntil(s, () => !!state()?.bank?.isOpen, { timeoutTicks: 5 });
         const tool = state()?.bank.items.find(i => i.id === 1265);
         if (tool && !s.sdk.getInventory().some(i => i.id === 1265)) {
-            await s.bot.withdrawItem(tool, 1);
-            if (!s.sdk.getInventory().some(i => i.id === 1265)) await waitUntil(s, () => s.sdk.getInventory().some(i => i.id === 1265), { timeoutTicks: 5 });
+            await withdrawFastOrBot(s, [{ id: 1265, amount: 1 }], { timeoutTicks: 5 });
         }
         const after = assets();
         const preserved = [...before].every(([id, n]) => (after.get(id) ?? 0) >= n);

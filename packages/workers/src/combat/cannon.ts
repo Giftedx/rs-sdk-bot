@@ -2,17 +2,23 @@ import { PRAYER_NAMES, type PrayerName } from '../../../../vendor/rs-sdk/sdk/typ
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { isComboFood } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import {
     COOKED_KARAMBWAN_ID,
+    KARAMBWAN_INPUT_DELAY,
+    POTION_INPUT_DELAY,
     TickInputBudget,
+    clearPendingPostDelayAction,
     combatLootPriority,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
     findAttackOp,
     hasComboKarambwan,
+    isInputDelayed,
     rechargeCombatAltarIfLow,
+    recordOpHeldInputDelay,
     safeSharedLootTables,
     sustainCombatTick,
     weaveCooldownTick,
@@ -637,6 +643,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
     let antiAt = -999;
     let specAt = -99;
     let attackAt = -99;
+    let reattackPending = false;
     let lastGain = -99;
     let lastHpXp = xp('Hitpoints');
     let stopped = '';
@@ -692,7 +699,8 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         const curLive = ((st().nearbyNpcs ?? []) as TargetNpc[]).find(n => n.index === targetIndex && (n.hp ?? 1) > 0);
         const curOp = curLive ? findAttackOp(curLive) : undefined;
         const curAttackRef = curLive && curOp !== undefined ? { npcIndex: curLive.index, optionIndex: curOp } : undefined;
-        if (hp() <= eatAt && cannonBudget.remaining() > 0) {
+        if (!curAttackRef) reattackPending = false;
+        if (!isInputDelayed(s, now) && hp() <= eatAt && cannonBudget.remaining() > 0) {
             if (hasComboKarambwan(inv()) || cannonSwing.lastSwingTick() >= 0) {
                 const foodIds = inv().filter(i => FOOD.test(i.name) && i.id !== COOKED_KARAMBWAN_ID).map(i => i.id);
                 const ate = await sustainCombatTick(s, {
@@ -711,7 +719,11 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 const f = slot(FOOD);
                 if (f && cannonBudget.consume(1)) {
                     void s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'eat' });
-                    if (curAttackRef && cannonBudget.consume(1)) {
+                    if (isComboFood(f.id)) {
+                        // Karambwan runs p_delay(2); defer re-attack to exact unlock tick T+4.
+                        recordOpHeldInputDelay(s, now, KARAMBWAN_INPUT_DELAY);
+                        reattackPending = !!curAttackRef;
+                    } else if (curAttackRef && cannonBudget.consume(1)) {
                         void s.direct({ type: 'interactNpc', npcIndex: curAttackRef.npcIndex, optionIndex: curAttackRef.optionIndex, reason: 're-attack after eat' });
                         locInteractedThisTick = true;
                     }
@@ -723,22 +735,28 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         }
         if (prayerIndex >= 0 && cannonBudget.remaining() > 0) {
             const pray = s.sdk.getSkill('Prayer')?.level ?? 0;
-            const pot = pray <= 10 ? slot(/^prayer potion/i) : undefined;
+            const pot = !isInputDelayed(s, now) && pray <= 10 ? slot(/^prayer potion/i) : undefined;
             if (pot && cannonBudget.consume(1)) {
                 void s.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'prayer potion' });
+                recordOpHeldInputDelay(s, now, POTION_INPUT_DELAY);
+                reattackPending = !!curAttackRef;
                 potions++;
             }
+            // Prayer buttons (overlay, protect=false) remain active during p_delay; omit OpNpc reAttack while delayed.
+            const flickerReAttack = isInputDelayed(s, now) ? undefined : curAttackRef;
             if (!cannonFlicker.isManagedExternally()) {
-                await cannonFlicker.tick(true, curAttackRef, cannonBudget);
+                await cannonFlicker.tick(true, flickerReAttack, cannonBudget);
             } else if (pray > 0 && !prayerOn() && cannonBudget.consume(1)) {
                 void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'prayer back on' });
             }
         }
-        if (feed.saw(/^You have been poisoned!$/, poisonMark) && now - antiAt >= 150 && cannonBudget.remaining() > 0) {
+        if (!isInputDelayed(s, now) && feed.saw(/^You have been poisoned!$/, poisonMark) && now - antiAt >= 150 && cannonBudget.remaining() > 0) {
             const a = slot(/^antipoison/i);
             if (a && cannonBudget.consume(1)) {
                 poisonMark = feed.mark();
                 void s.direct({ type: 'useInventoryItem', slot: a.slot, optionIndex: 1, reason: 'antipoison' });
+                recordOpHeldInputDelay(s, now, POTION_INPUT_DELAY);
+                reattackPending = !!curAttackRef;
                 antis++;
                 antiAt = now;
             }
@@ -746,8 +764,10 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         if (loadPending >= 0) {
             if (feed.saw(/load the cannon|already full/i, loadMark)) {
                 loadPending = -1;
-                if (needFire && cannonBudget.consume(1)) {
+                if (needFire && !isInputDelayed(s, now) && cannonBudget.consume(1)) {
                     needFire = false;
+                    clearPendingPostDelayAction(s);
+                    reattackPending = false;
                     void s.direct({ type: 'interactLoc', x: cannon.x, z: cannon.z, locId: cannon.id, optionIndex: 1, reason: 'cannon fire' });
                     refires++;
                     firePending = now;
@@ -764,7 +784,8 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
         if (now - placedAt >= CANNON_REFRESH) return 'refresh';
         const empty = feed.saw(/out of ammo/i, emptyMark);
         if (
-            !locInteractedThisTick
+            !isInputDelayed(s, now)
+            && !locInteractedThisTick
             && loadPending < 0
             && cannonBudget.remaining() > 0
             && shouldCoDispatchReload({
@@ -787,6 +808,8 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 lastLoad = now;
                 reloads++;
                 // Engine OpLocUHandler clears pending interaction; skip interactNpc on this tick instead of stalling.
+                clearPendingPostDelayAction(s);
+                reattackPending = false;
                 locInteractedThisTick = true;
                 void s.direct({ type: 'useItemOnLoc', itemSlot: b.slot, x: cannon.x, z: cannon.z, locId: cannon.id, reason: 'cannon top-up' });
             }
@@ -800,6 +823,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
             lastGain = now;
         }
         const fighting = !!cur && (cur.hp ?? 1) > 0 && (now - lastGain < 10 || now - attackAt < 10);
+        // Spec bar (overlay, protect=false) still activates during p_delay.
         if (fighting && now - specAt >= 3 && cannonBudget.remaining() > 0 && specialDue({ special: !!o.special, weapon: weapon()?.id, energy: cvar(300), enabled: cvar(301), fighting })) {
             if (cannonBudget.consume(1)) {
                 specAt = now;
@@ -807,24 +831,32 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
             }
         }
+        if (!isInputDelayed(s, now) && !locInteractedThisTick && reattackPending && curAttackRef && cannonBudget.consume(1)) {
+            reattackPending = false;
+            attackAt = now;
+            locInteractedThisTick = true;
+            void s.direct({ type: 'interactNpc', npcIndex: curAttackRef.npcIndex, optionIndex: curAttackRef.optionIndex, reason: 'cannon post-delay re-attack' });
+        }
         if (fighting) {
-            await weaveCooldownTick(s, {
-                target: curAttackRef,
-                tracker: cannonSwing,
-                budget: cannonBudget,
-                allowBoostPotions: true,
-                boostMargin: resolveCannonBoostMargin(o),
-                allowBury: true,
-                allowLoot: false,
-                cooldownState: cannonCooldown,
-                onBoosted: () => {
-                    potions++;
-                },
-            });
+            if (!isInputDelayed(s, now) && !locInteractedThisTick) {
+                await weaveCooldownTick(s, {
+                    target: curAttackRef,
+                    tracker: cannonSwing,
+                    budget: cannonBudget,
+                    allowBoostPotions: true,
+                    boostMargin: resolveCannonBoostMargin(o),
+                    allowBury: true,
+                    allowLoot: false,
+                    cooldownState: cannonCooldown,
+                    onBoosted: () => {
+                        potions++;
+                    },
+                });
+            }
             return 'go';
         }
         if (cur && now - attackAt >= 10) skip.set(cur.index, now + 30);
-        if (!locInteractedThisTick && cannonBudget.remaining() > 0 && st().groundItems?.length) {
+        if (!isInputDelayed(s, now) && !locInteractedThisTick && cannonBudget.remaining() > 0 && st().groundItems?.length) {
             const ground = (st().groundItems ?? []) as { id: number; name: string; count: number; x: number; z: number; distance: number; reachable?: boolean }[];
             let bestLoot: (typeof ground)[number] | undefined;
             let bestPrio = 0;
@@ -848,7 +880,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 return 'go';
             }
         }
-        if (locInteractedThisTick || cannonBudget.remaining() < 1) return 'go';
+        if (isInputDelayed(s, now) || locInteractedThisTick || cannonBudget.remaining() < 1) return 'go';
         const p = me();
         const next = pickTarget(npcs, { target, centre: cannon.centre, me: { x: p.worldX, z: p.worldZ }, near: o.spot.near, reach: reach(), skip: i => (skip.get(i) ?? 0) > now });
         if (!next) {
@@ -887,6 +919,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
             await waitTicks(s, 1);
         }
     } finally {
+        clearPendingPostDelayAction(s);
         await cannonFlicker.stop().catch(() => undefined);
         cannonSwing.dispose();
     }
