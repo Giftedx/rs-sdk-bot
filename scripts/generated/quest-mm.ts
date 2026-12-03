@@ -12,6 +12,11 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { solve, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../quest-sustain';
+import {
+    bridgeStagingWaypoints,
+    canPickJailDoor,
+    planTempleEscape,
+} from '../../packages/workers/src/quest/mm-helpers';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
 
@@ -675,7 +680,7 @@ try {
     const knockout = async (label: string): Promise<void> => {
         want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
         if (!inCell()) {
-            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2757, tol: 2 }], inCell);
+            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], inCell);
             for (let t = 0; t < 400 && !inCell(); t++) {
                 await q.guard(label);
                 await q.waitTicks(1);
@@ -684,25 +689,28 @@ try {
         }
         q.milestone(`${label} jailed`);
         const fails0 = q.msgCount(/fail to pick the lock/i);
-        // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room. The
-        // patrol (enum mm_jail_patrol_route) holds the lane for points 2-10, then hands over in the rest zone; a pick
-        // only in the handover window (tried) waited 60-275 ticks a jailing against about 70 for this rule.
+        // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room.
         const t0 = q.T();
+        const prevGuardPos = new Map<number, { x: number; z: number }>();
         for (let i = 0; i < 240 && inCell(); i++) {
             await q.guard(`${label} lock`);
+            if (!q.near(2771, 2794, 0)) {
+                void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
+            }
             const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) { void q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-            const g = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name) && (
-                i < 180
-                    ? (n.x >= 2770 && n.x <= 2775 && n.z >= 2795 && n.z <= 2802)
-                    : Math.max(Math.abs(n.x - DOOR.x), Math.abs(n.z - (DOOR.z + 1))) <= 4
-            ));
-            if (g.length > 0) { await q.waitTicks(1); continue; }
+            if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+            const rawGuards: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name));
+            const guardStates = rawGuards.map((n: any) => {
+                const prev = prevGuardPos.get(n.index);
+                return { x: n.x, z: n.z, prevX: prev?.x, prevZ: prev?.z };
+            });
+            for (const n of rawGuards) prevGuardPos.set(n.index, { x: n.x, z: n.z });
+            if (!canPickJailDoor(guardStates, i)) { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
             if (!door) { await q.waitTicks(1); continue; }
             await q.opLoc(door, q.opIndex(door, /pick|open/i));
             const f1 = q.msgCount(/fail to pick the lock/i);
-            await q.waitUntil(() => !inCell() || q.msgCount(/fail to pick the lock/i) > f1, 6);
+            await q.waitUntil(() => !inCell() || q.msgCount(/fail to pick the lock/i) > f1, 4);
         }
         if (inCell()) await q.fail(`${label}: lock`);
         const dExit: any = q.s.sdk.getDialog();
@@ -725,7 +733,7 @@ try {
     };
     // The royal seal is needed only by the shipyard worker and Lumdo (mm_caranock.rs2:50, mm_lumdo.rs2:39): its slot goes
     // to food.
-    if (q.has(ITEM.seal)) { await q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.seal)!, reason: 'SDK' } as any); await q.waitTicks(1); }
+    if (q.has(ITEM.seal)) void q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.seal)!, reason: 'SDK' } as any);
     // 80. Knockout, jail, lock.
     if (FROM < 80) {
         await knockout('jail1');
@@ -891,9 +899,20 @@ try {
         // (quest_mm.rs2:1019-1020). The eastern lands within 2 of 2764,2769, inside the sleeping guard's zone, so the bot
         // runs south out of it at once (a guard call means a knockout and the jail, which toDungeon handles).
         await walk('to east rope', [{ x: 2797, z: 9169, tol: 1 }]);
-        await locOp('east rope', { x: 2798, z: 9169 }, /rope/i, /climb/i, [], () => z() < 6400, 10);
-        await q.s.direct({ type: 'walkTo', x: 2764, z: 2765, running: true, reason: 'SDK' });
-        await q.waitUntil(() => z() <= 2766 || inCell(), 4);
+        for (let i = 0; i < 6 && z() > 6400; i++) {
+            await q.guard('east rope');
+            const r = q.findLoc(l => l.x === 2798 && l.z === 9169 && /rope/i.test(l.name)) ?? { id: 4728, x: 2798, z: 9169 };
+            await q.opLoc(r, 1);
+            await q.waitUntil(() => z() < 6400, 10);
+        }
+        if (z() > 6400) await q.fail('east rope');
+        for (let i = 0; i < 6 && z() >= 2764 && !inCell(); i++) {
+            await q.guard('warehouse exit');
+            const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };
+            await q.opLoc(d, 1);
+            await q.waitUntil(() => z() <= 2763 || inCell(), 6);
+        }
+        if (z() >= 2764 && !inCell()) await q.fail('warehouse exit');
         await ms(90);
     }
     // The village to the landing: the bridge ladder (2803,2734) up to level 2, the end of the bridge (2803,2727) drops
@@ -905,19 +924,48 @@ try {
     const DUNGEON_OUT = [...DUNGEON_IN].reverse().slice(1).concat([{ x: 2763, z: 9104, tol: 1 }]);
     const toDungeon = async (label: string): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`);
-        // A guard call near the bridge (Dugopul hunts humans there, mm_dugopul.rs2:1-24) means the jail: lock and again.
+        // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
+        // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
+        const sprintLoc = async (subLabel: string, id: number, xLoc: number, zLoc: number, nameRe: RegExp, maxTicks: number, done: () => boolean): Promise<void> => {
+            let lastX = -1, lastZ = -1, idleTicks = 0;
+            for (let t = 0; t < maxTicks && !done() && !inCell(); t++) {
+                await q.guard(subLabel);
+                const cur = q.pos();
+                const cx = cur?.worldX ?? -1, cz = cur?.worldZ ?? -1;
+                idleTicks = (cx === lastX && cz === lastZ) ? idleTicks + 1 : 0;
+                lastX = cx;
+                lastZ = cz;
+                const dOpen = q.dialogOpen();
+                if (dOpen) void q.s.sdk.sendClickDialog(0);
+                if (t === 0 || dOpen || idleTicks >= 2) {
+                    const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
+                    await q.opLoc(loc, 1);
+                    idleTicks = 0;
+                }
+                await q.waitTicks(1);
+            }
+            if (inCell()) throw new Jailed(subLabel);
+        };
         for (let k = 0; k < 4 && z() < 6400 && z() > 2727; k++) {
           try {
             if (inCell()) { rejails++; await knockout(`${label} jail`); }
-            // From the west of the village (the child's garden) the SDK plans through the eastern warehouse and the
-            // sleeping guard's zone, so the walk goes round it by the jail lane.
-            const west = (q.pos()?.worldX ?? 9999) < 2760;
-            const via = west ? [{ x: 2749, z: 2800, tol: 1 }, { x: 2751, z: 2792, tol: 1 }, { x: 2751, z: 2787, tol: 1 }, { x: 2765, z: 2786, tol: 1 }, { x: 2770, z: 2782, tol: 1 }, { x: 2770, z: 2776, tol: 1 }, { x: 2771, z: 2770, tol: 1 }, { x: 2776, z: 2769, tol: 1 }, { x: 2779, z: 2764, tol: 1 }, { x: 2786, z: 2758, tol: 1 }] : [];
-            await walkAtoll(`${label} to bridge ladder`, via.concat([{ x: 2803, z: 2735, tol: 1 }]));
-            await locOp(`${label} bridge ladder`, { x: 2803, z: 2734 }, /ladder/i, /climb/i, [], () => level() === 2, 10);
-            await walkStop(`${label} bridge`, [{ x: 2803, z: 2728, tol: 0 }], inCell);
-            if (inCell()) throw new Jailed(label);
-            await locOp(`${label} jump`, { x: 2803, z: 2727 }, /end of bridge/i, /jump/i, [], () => level() === 0 && z() <= 2725, 10);
+            if (level() !== 2) {
+                const p = q.pos() ?? { worldX: 2764, worldZ: 2763 };
+                const pts = bridgeStagingWaypoints({ x: p.worldX, z: p.worldZ });
+                if (pts.length > 0) await walkAtoll(`${label} to bridge staging`, pts);
+                await sprintLoc(`${label} bridge ladder`, 4743, 2803, 2734, /ladder/i, 24, () => level() === 2);
+                if (level() !== 2) {
+                    await walkStop(`${label} to bridge ladder`, [{ x: 2803, z: 2735, tol: 0 }], inCell);
+                    if (inCell()) throw new Jailed(label);
+                    await locOp(`${label} bridge ladder`, { x: 2803, z: 2734 }, /ladder/i, /climb/i, [], () => level() === 2, 10, 8, false);
+                }
+            }
+            await sprintLoc(`${label} jump`, 4745, 2803, 2727, /end of bridge/i, 16, () => level() === 0 && z() <= 2725);
+            if (level() === 2 || z() > 2725) {
+                await walkStop(`${label} bridge`, [{ x: 2803, z: 2728, tol: 0 }], inCell);
+                if (inCell()) throw new Jailed(label);
+                await locOp(`${label} jump`, { x: 2803, z: 2727 }, /end of bridge/i, /jump/i, [], () => level() === 0 && z() <= 2725, 10, 8, false);
+            }
           } catch (e) {
             if (!(e instanceof Jailed)) throw e;
           }
@@ -1052,16 +1100,47 @@ try {
     };
     const CHILD = { x: 2743, z: 2795 };
 
-    // 110. Back to the landing (dungeon exit ladder 2763,9103), the second knockout and lock; the temple: its south
-    // ladder (2794,2773) up, level 1 to 2806,2785, the east ladder top (2805,2785) drops on the trapdoor's access tile
-    // (quest_mm.rs2:766-771; the 2x2 trapdoor guards box it at level 0); the trapdoor (2807,2785, mm_temple.rs2:1-17);
-    // the enchanted bar on the fire with the mould (quest_mm.rs2:1066-1082), wool on the amulet (:1084-1089); the rope
-    // (2808,9201) up; the amulet worn; the monkey child (mm_monkey_child.rs2): uncle, bananas, the toy after the
-    // 100-tick timer: the talisman; the dungeon to Zooknock: the talisman (the bones went in stage 100): the Karamjan
-    // greegree and the chapter 3 cutscene (mm_zooknock.rs2:203-228, quest_mm.rs2:169-210).
+    const spirit = async (label: string, at: { x: number; z: number }, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
+        await walk(`to ${label}`, [{ x: at.x, z: at.z - 2, tol: 2 }]);
+        for (let i = 0; i < 3 && !q.near(land.x, land.z, 8); i++) {
+            await q.guard(label);
+            const t = q.findLoc(l => /tree/i.test(l.name) && near3(l, at, 2) && (l.optionsWithIndex ?? []).length > 0);
+            if (!t) { await q.waitTicks(1); continue; }
+            await q.opLoc(t, 1);
+            await q.waitUntil(() => q.dialogOpen(), 15);
+            const planned = i === 0 ? q.planFor(label) : undefined;
+            await q.converse(pats, () => q.near(land.x, land.z, 8), 40, true, planned);
+        }
+        if (!q.near(land.x, land.z, 8)) await q.fail(label);
+    };
+    const hangarToAtoll = async (): Promise<void> => {
+        await enterTree();
+        await treeTo(1);
+        await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
+        await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
+        await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
+        await crashClear();
+        await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
+        await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
+    };
+    const returnToAtollViaVarrock = async (label: string): Promise<void> => {
+        want = PFM;
+        await q.teleport(`${label} tele`, 'magic:varrock_teleport', 3213, 3424);
+        want = null;
+        await setPfm(false);
+        await spirit('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
+        await spirit('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        await hangarToAtoll();
+    };
+
+    // 110. Back to the landing (Varrock Teleport + Daero/Waydar/Lumdo when >=2 law runes remain, else dungeon exit),
+    // second knockout and lock; temple roof -> trapdoor -> fire room -> amulet -> temple escape BFS -> monkey child ->
+    // Zooknock greegree.
     if (FROM < 105) {
         want = 'auto';
-        if (z() > 6400) {
+        if (z() > 6400 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+            await returnToAtollViaVarrock('zooknock1');
+        } else if (z() > 6400) {
             want = PFM;
             await walk('to dungeon exit', DUNGEON_OUT);
             want = 'auto';
@@ -1110,56 +1189,35 @@ try {
             if (z() > 6400) await q.fail('temple rope');
         };
         await ropeUp();
-        // The landing tile decides the way out. The guards' boxes (spawns 2803,2785, 2805,2783, 2805,2786, 2x2) leave
-        // 2806,2785 open only to the ladder (west); 2807,2783-2784 open south by 2807,2782 and 2807,2786-2787 north by
-        // 2807,2788 to the temple floor, which joins the village at level 0. Ladder first from 2806,2785, else the
-        // floor walk; each falls back to the other while a guard stands in the way.
+        // Local BFS (planTempleEscape) routes out to x=2801..2802 (ground floor walk) or (2806,2785) (ladder 4772)
+        // around 2x2 trapdoor guards; if boxed within 1 tile of trapdoor (2807,2785), climbs back down and retries rope.
         const roofWay = async (): Promise<void> => {
             await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
-        const tileHasGuard = (tx: number, tz: number): boolean =>
-            (q.st()?.nearbyNpcs ?? []).some((n: any) => {
-                if (!/guard/i.test(n.name ?? '')) return false;
-                const gx = n.tileX ?? n.x, gz = n.tileZ ?? n.z, sz = n.size ?? 2;
-                return tx >= gx && tx < gx + sz && tz >= gz && tz < gz + sz;
-            });
-        const ladderReachable = (p: { worldX: number; worldZ: number }): boolean => {
-            const dx = Math.abs(p.worldX - 2805), dz = Math.abs(p.worldZ - 2785);
-            if (dx + dz === 1) return true;
-            if (Math.max(dx, dz) > 2) return false;
-            const steps: [number, number][] = [[2806, 2785], [2805, 2784], [2805, 2786], [2804, 2785]];
-            return steps.some(([sx, sz]) =>
-                !tileHasGuard(sx, sz)
-                && Math.max(Math.abs(p.worldX - sx), Math.abs(p.worldZ - sz)) <= 1
-                && (p.worldX === sx || p.worldZ === sz || (!tileHasGuard(sx, p.worldZ) || !tileHasGuard(p.worldX, sz))));
-        };
-        const floorLaneClear = (p: { worldX: number; worldZ: number }): { x: number; z: number } | null => {
-            if (p.worldZ <= 2784 && !tileHasGuard(p.worldX, 2783) && !tileHasGuard(2807, 2782)) return { x: 2801, z: 2782 };
-            if (p.worldZ >= 2786 && !tileHasGuard(p.worldX, 2787) && !tileHasGuard(2807, 2788)) return { x: 2801, z: 2788 };
-            return null;
-        };
-        // A boxed landing within 1 tile of the trapdoor (it stays open 500 ticks, mm_temple.rs2:6) goes back down
-        // and up the rope again for a new tile (about 12 ticks) instead of the Varrock Teleport (about 700).
+        const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
+            .filter((n: any) => /guard/i.test(n.name ?? ''))
+            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2 }));
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
             const p0 = q.pos()!;
             console.log(`NOTE temple landing ${p0.worldX},${p0.worldZ}`);
             let still = 0;
-            for (let t = 0; t < 90 && level() === 0 && !floorOut(); t += 3) {
+            for (let t = 0; t < 45 && level() === 0 && !floorOut(); t++) {
                 await q.guard('temple out');
                 const p = q.pos()!;
-                const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
-                const lane = floorLaneClear(p);
-                if (ladderReachable(p) || !lane || t % 12 >= 6) {
-                    if (!ladderReachable(p) && !lane && Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) <= 1 && k < 5 && t > 0) break;
+                const plan = planTempleEscape({ x: p.worldX, z: p.worldZ }, templeGuards());
+                if (plan.kind === 'floor') {
+                    await q.s.direct({ type: 'walkTo', x: plan.target.x, z: plan.target.z, running: true, reason: 'SDK' });
+                } else if (plan.kind === 'ladder') {
+                    const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
                     await q.opLoc(lad, 1);
-                } else {
-                    await q.s.direct({ type: 'walkTo', x: lane.x, z: lane.z, running: true, reason: 'SDK' });
+                } else if (plan.kind === 'trapdoor') {
+                    if (k < 5) break;
                 }
-                await q.waitUntil(() => level() === 1 || floorOut(), 3);
+                await q.waitTicks(1);
                 const p1 = q.pos()!;
-                still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 3 : 0;
+                still = p1.worldX === p.worldX && p1.worldZ === p.worldZ ? still + 1 : 0;
                 const nearTrapdoor = Math.max(Math.abs(p1.worldX - 2807), Math.abs(p1.worldZ - 2785)) <= 1;
                 if (still >= (nearTrapdoor ? 6 : 12) && k < 5) break;
             }
@@ -1179,34 +1237,10 @@ try {
             await ropeUp();
         }
         if (level() === 1) await roofWay();
-        // Boxed with no way out (the engaged guards do not wander; practice run: 200 ticks at 2805,2786): Varrock
-        // Teleport (a third law rune in the pack) and the long way back to the atoll, the third knockout and lock.
-        if (!floorOut() && level() === 0) {
+        // Boxed with no way out: Varrock Teleport fallback (preserving 1 law rune for stage 150) and return via Grand Tree hangar.
+        if (!floorOut() && level() === 0 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
-            want = null;
-            await q.teleport('box teleport', 'magic:varrock_teleport', 3213, 3424);
-            const tree = async (label: string, at: { x: number; z: number }, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
-                await walk(`to ${label}`, [{ x: at.x, z: at.z - 2, tol: 2 }]);
-                for (let i = 0; i < 3 && !q.near(land.x, land.z, 8); i++) {
-                    const t = q.findLoc(l => /tree/i.test(l.name) && near3(l, at, 2) && (l.optionsWithIndex ?? []).length > 0);
-                    if (!t) { await q.waitTicks(1); continue; }
-                    await q.opLoc(t, 1);
-                    await q.waitUntil(() => q.dialogOpen(), 15);
-                    const planned = i === 0 ? q.planFor(label) : undefined;
-                    await q.converse(pats, () => q.near(land.x, land.z, 8), 40, true, planned);
-                }
-                if (!q.near(land.x, land.z, 8)) await q.fail(label);
-            };
-            await tree('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
-            await tree('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
-            await enterTree();
-            await treeTo(1);
-            await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
-            await q.waitTicks(5);
-            await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
-            await crashClear();
-            await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
-            await q.waitTicks(1);
+            await returnToAtollViaVarrock('box');
             await knockout('jail3');
             want = 'auto';
         }
@@ -1282,15 +1316,21 @@ try {
         // Five bananas from the garden's banana trees (2x2, one banana per pick, banana_tree.rs2:1-12), picked while the
         // aunt is away; the child takes them when the pack holds more than 4 (mm_monkey_child.rs2:186).
         const bad = new Set<string>();
+        const pickableBananaTree = () => {
+            const cur = q.pos() ?? OUTSIDE;
+            return q.locs()
+                .filter(l => (l.id >= 4749 && l.id <= 4753 || /banana tree/i.test(l.name)) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0)
+                .sort((a: any, b: any) => Math.max(Math.abs(a.x - cur.worldX), Math.abs(a.z - cur.worldZ)) - Math.max(Math.abs(b.x - cur.worldX), Math.abs(b.z - cur.worldZ)))[0];
+        };
         for (let i = 0; i < 20 && q.cnt(ITEM.banana) < 5; i++) {
             await q.guard('bananas');
             await toOutside();
             await auntClear(150);
-            const t = q.findLoc(l => /banana tree/i.test(l.name) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0);
+            const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
             await q.opLoc(t, 1);
-            await q.waitUntil(() => q.cnt(ITEM.banana) > n0, 8);
+            await q.waitUntil(() => q.cnt(ITEM.banana) > n0, 5);
             if (q.cnt(ITEM.banana) === n0) bad.add(`${t.x},${t.z}`);
         }
         if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
@@ -1299,19 +1339,18 @@ try {
         eatBananas = true;
         console.log(`NOTE bananas given at ${gaveAt}`);
         // The toy's 100-tick timer: the bot picks the garden's other bananas while the aunt is away (each tree holds 5,
-        // banana_tree.rs2; 2 HP each, eaten on the walks below). Food is the limit at Hitpoints 35: a full pass died in
-        // the 4th dungeon pass with the 12 sharks gone (practice).
+        // banana_tree.rs2; 2 HP each, eaten on the walks below).
         await toOutside();
         let picked = 0;
-        for (let i = 0; i < 200 && q.T() - gaveAt < 100; i++) {
+        for (let i = 0; i < 200 && q.T() - gaveAt < 95; i++) {
             await q.guard('extra bananas');
             const free = 28 - (q.inv()?.length ?? 0);
             if (free <= 3 || auntNear()) { if (!meInA() && !q.near(OUTSIDE.x, OUTSIDE.z, 1)) await toOutside(); await q.waitTicks(1); continue; }
-            const t = q.findLoc(l => /banana tree/i.test(l.name) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0);
+            const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
             await q.opLoc(t, 1);
-            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntNear(), 8);
+            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntNear(), 5);
             if (q.cnt(ITEM.banana) > n0) picked++; else if (!auntNear()) bad.add(`${t.x},${t.z}`);
         }
         console.log(`NOTE extra bananas ${picked}`);
@@ -1408,33 +1447,25 @@ try {
     };
     // The minder's cage zones (mm_monkey_minder.rs2:7). He drops the bot on any walkable tile within 5 of him, and 2606,3275 is outside them.
     const inCage = (): boolean => { const p = q.pos(); if (!p) return false; const cx = p.worldX, cz = p.worldZ; return (cx >= 2598 && cx <= 2600 && cz >= 3274 && cz <= 3278) || (cx >= 2600 && cx <= 2604 && cz >= 3276 && cz <= 3282) || (cx >= 2605 && cx <= 2606 && cz >= 3276 && cz <= 3281); };
-    const spirit = async (label: string, at: { x: number; z: number }, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
-        await walk(`to ${label}`, [{ x: at.x, z: at.z - 2, tol: 2 }]);
-        for (let i = 0; i < 3 && !q.near(land.x, land.z, 8); i++) {
-            await q.guard(label);
-            const t = q.findLoc(l => /tree/i.test(l.name) && near3(l, at, 2) && (l.optionsWithIndex ?? []).length > 0);
-            if (!t) { await q.waitTicks(1); continue; }
-            await q.opLoc(t, 1);
-            await q.waitUntil(() => q.dialogOpen(), 15);
-            const planned = i === 0 ? q.planFor(label) : undefined;
-            await q.converse(pats, () => q.near(land.x, land.z, 8), 40, true, planned);
-        }
-        if (!q.near(land.x, land.z, 8)) await q.fail(label);
-    };
 
-    // 115. As a monkey: the dungeon back, the gate, Garkor (the Karamjan monkey: seek an alliance, mm_garkor.rs2:60-76,
-    // 128-140), the elder guard (Kruk's name, mm_elder_guard.rs2:43-51), Kruk on the west watchtower bridge (level 2,
-    // by the west tower ladder 2713,2766, quest_mm.rs2:803-808; he escorts the envoy to Awowogei, mm_kruk.rs2:10-25),
-    // Awowogei's mission (mm_awowogei.rs2:63-92).
+    // 115. As a monkey: return via Varrock Teleport + Daero/Waydar/Lumdo before wearing greegree when >=2 laws remain
+    // (else dungeon exit), then west gate, Garkor, Elder guard, Kruk over the watchtower bridge, and Awowogei.
     if (FROM < 115) {
-        want = 'auto';
-        await wearGreegree('greegree');
-        q.milestone('monkey');
-        if (z() > 6400) {
-            want = PFM;   // the zombies attack a monkey too (practice: death on this pass with the prayer off)
-            await walk('to dungeon exit 2', DUNGEON_OUT);
+        if (z() > 6400 && !greegree() && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+            await returnToAtollViaVarrock('zooknock2');
             want = 'auto';
-            await locOp('dungeon up 2', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
+            await wearGreegree('greegree');
+            q.milestone('monkey');
+        } else {
+            want = 'auto';
+            await wearGreegree('greegree');
+            q.milestone('monkey');
+            if (z() > 6400) {
+                want = PFM;   // the zombies attack a monkey too (practice: death on this pass with the prayer off)
+                await walk('to dungeon exit 2', DUNGEON_OUT);
+                want = 'auto';
+                await locOp('dungeon up 2', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
+            }
         }
         await throughGate('gate1');
         await walk('to garkor m', [{ x: 2804, z: 2770, tol: 1 }, { x: 2806, z: 2764, tol: 1 }]);
@@ -1511,14 +1542,7 @@ try {
         }
         if (z() < 3385) await q.fail('stronghold gate');
         await walk('gate to tree', [{ x: 2460, z: 3410, tol: 2 }, { x: 2460, z: 3443, tol: 2 }, { x: 2458, z: 3463, tol: 2 }, { x: 2465, z: 3489, tol: 2 }]);
-        await enterTree();
-        await treeTo(1);
-        await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
-        await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
-        await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
-        await crashClear();
-        await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
-        await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
+        await hangarToAtoll();
         await wearGreegree('atoll greegree');
         await throughGate('gate2');
         await walk('to elder 2', [{ x: 2802, z: 2755, tol: 1 }]);
@@ -1535,9 +1559,8 @@ try {
         await cutscene(inCut4, [18, 7]);
         // mm_garkor.rs2:25-47: 13 'R' -> %mm_garkor = ^garkor_joined_10th_squad + inv_add(sigil); skip L41-47 objbox/chatter.
         await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
-        // The fight gear back: the staff of fire (the greegree comes off with it) and the amulet of magic (OpHeld2 clears modal).
+        // Re-equip staff of fire (OpHeld2 clears Garkor's objbox; amulet 1727 waits until battle arrival so mm_sigil stays worn).
         await wear('staff', 1387);
-        if (q.has(1727)) await wear('amulet of magic', 1727);
         await ms(120);
     }
 
@@ -1564,17 +1587,20 @@ try {
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0;
     if (FROM < 140) {
+        // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
+        // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
         await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
-        // The prayer goes on as soon as the arrival delay lets it (a hit for 5 landed before the demon showed in a
-        // test run; a toggle inside the p_delay of :90-100 is dropped).
+        // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
         await q.converse([], () => {
             if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            return !!demon() && pmOn();
+            if (q.has(1727)) void q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' });
+            return !!demon() && pmOn() && !q.has(1727);
         }, 80);
         if (!demon()) await q.fail('no jungle demon');
+        if (q.has(1727)) await wear('amulet of magic', 1727);
         await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
         const runes0 = lastMsg(/do not have enough/i);
@@ -1587,7 +1613,7 @@ try {
             await keepPrayer();
             if (!pmOn() && points() > 0) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
             const n = demon();
-            if (!n) { if (++seenDead >= 3) break; await q.waitTicks(1); continue; }
+            if (!n) { if (++seenDead >= 2) break; await q.waitTicks(1); continue; }
             seenDead = 0;
             const p = q.pos()!;
             const cx = n.tileX !== undefined ? n.tileX + 1 : n.x, cz = n.tileZ !== undefined ? n.tileZ + 1 : n.z;
@@ -1601,7 +1627,7 @@ try {
                 await q.waitTicks(1);
                 continue;
             }
-            if (!q.dialogOpen() && q.T() - lastCast >= 5 && q.T() - lastStep >= 2) {
+            if (q.T() - lastCast >= 5 && (dist >= 4 || q.T() - lastStep >= 2)) {
                 casts++; lastCast = q.T();
                 const comp = componentId(resolveFireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id)));
                 await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: comp, reason: 'SDK' });
