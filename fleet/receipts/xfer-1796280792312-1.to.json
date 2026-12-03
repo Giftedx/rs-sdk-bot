@@ -19,4 +19,28 @@
    "item": "Feather",
    "requested": 330,
    "count": 330,
-  
+   "inventory": {
+    "before": 0,
+    "after": 330
+   },
+   "bank": {
+    "count": 330,
+    "at": 1796280853105
+   }
+  }
+ ],
+ "inventory": {
+  "before": 218,
+  "after": 330
+ },
+ "bank": {
+  "count": 112,
+  "at": 1796280852691
+ },
+ "logout": {
+  "attemptId": "1796280842560-0000034740-0000000001",
+  "at": 1796280854262,
+  "sha256": "7c901dc8ff8d4163228c7e29ce7d18082e275e92ed17ccc7b756f90bf882871a"
+ },
+ "screen": true
+}
