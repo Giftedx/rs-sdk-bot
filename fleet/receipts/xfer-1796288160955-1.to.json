@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796288160955-1",
  "account": "pocketpython",
  "partner": "abracadickra",
@@ -10,8 +10,22 @@
  "item": "Rune essence",
  "requested": 145,
  "claim": "56934296-5a12-481d-999c-c22bfbdcc8fe",
- "count": 0,
- "ok": false,
- "at": 1796288349629,
- "detail": "trade claimed"
+ "count": 145,
+ "ok": true,
+ "at": 1796288360729,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 145
+ },
+ "bank": {
+  "count": 145,
+  "at": 1796288359989
+ },
+ "logout": {
+  "attemptId": "1796288349638-0000026724-0000000001",
+  "at": 1796288360715,
+  "sha256": "feb74592c465ed96b0daf7883e8ee915c40af0036bff23f1aa341f84e49dcc21"
+ },
+ "screen": true
 }
