@@ -246,3 +246,64 @@ test('runBankProfile skips idle closeModal, batches direct bank ops with -1 fill
   expect(tick-t0).toBeLessThan(3);
  }finally{clearInterval(timer);}
 });
+
+test('banked fishing excludes bigNet from auto-knife while enabling 3t knife reset for cage when knife and logs are carried',async()=>{
+ for(const recipe of['bigNet','cage']as const){
+  let tick=0,generation=1,bankOpen=false,xp=0;
+  const listeners=new Set<()=>void>(),directTypes:string[]=[];
+  const toolId=recipe==='bigNet'?305:301,catchId=recipe==='bigNet'?353:377,catchXp=recipe==='bigNet'?20*25:90*25;
+  const spotId=recipe==='bigNet'?322:321,opIndex=1,opText=recipe==='bigNet'?'Net':'Cage';
+  const itemName=(id:number)=>id===305?'Big fishing net':id===301?'Lobster pot':id===946?'Knife':id===1511?'Logs':id===353?'Raw mackerel':'Raw lobster';
+  const stored=new Map<number,number>(),pack:{id:number;name:string;count:number;slot:number}[]=[
+   {id:toolId,name:itemName(toolId),count:1,slot:0},
+   {id:946,name:itemName(946),count:1,slot:1},
+   {id:1511,name:itemName(1511),count:1,slot:2},
+  ];
+  const rows=()=>[...stored].filter(([,c])=>c>0).map(([id,count],slot)=>({id,count,slot,name:itemName(id)}));
+  const spot={id:spotId,index:4,name:'Fishing spot',x:2840,z:3431,distance:1,reachable:true,options:[opText],optionsWithIndex:[{text:opText,opIndex}]};
+  const player={name:'FishBankJob',lifeId:1,level:0,worldX:2840,worldZ:3432,animId:-1};
+  const catchOne=()=>{pack.push({id:catchId,name:itemName(catchId),count:1,slot:pack.length});xp+=catchXp;};
+  const s:any={
+   name:player.name,tick:()=>tick,ended:new Promise(()=>{}),
+   onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},
+   bankObservation:()=>bankOpen?{generation,at:Date.now(),items:rows()}:null,
+   client:{objType:()=>({stackable:false})},
+   direct:async(a:any)=>{
+    directTypes.push(a.type);
+    if(a.type==='interactNpc')catchOne();
+    return{success:true};
+   },
+   sdk:{
+    getInventory:()=>pack,
+    getSkill:(name:string)=>({level:99,baseLevel:99,experience:name==='Fishing'?xp:0}),
+    getSkillXp:(name:string)=>name==='Fishing'?xp:0,
+    getState:()=>({inGame:true,player,inventory:pack,skills:[{name:'Hitpoints',level:99,baseLevel:99,experience:0},{name:'Fishing',level:99,baseLevel:99,experience:xp}],nearbyNpcs:[spot],bank:{isOpen:bankOpen,items:bankOpen?rows():[]},interface:{isOpen:false},dialog:{isOpen:false,options:[],isWaiting:false},modalOpen:false,nearbyLocs:[]}),
+    sendCloseModal:async()=>({success:true}),
+    sendWalk:async()=>({success:true}),
+    sendInteractNpc:async()=>{catchOne();return{success:true};},
+    sendUseItemOnItem:async()=>({success:true}),
+   },
+   bot:{
+    openBank:async()=>{bankOpen=true;generation++;return{success:true};},
+    closeBank:async()=>{bankOpen=false;return{success:true};},
+    withdrawItem:async(item:{id:number},n:number)=>{stored.set(item.id,(stored.get(item.id)??0)-n);for(let i=0;i<n;i++)pack.push({id:item.id,name:itemName(item.id),count:1,slot:pack.length});generation++;return{success:true};},
+    depositItem:async(item:{id:number})=>{const n=pack.filter(i=>i.id===item.id).reduce((a,i)=>a+i.count,0);stored.set(item.id,(stored.get(item.id)??0)+n);for(let i=pack.length-1;i>=0;i--)if(pack[i]!.id===item.id)pack.splice(i,1);generation++;return{success:true};},
+   },
+  };
+  const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+  try{
+   const tile={x:2840,z:3432,level:0};
+   const r=await runBankJob(s,{family:'fishing',recipe,target:1,batch:1,cap:200,returnTicks:20,members:true,bank:tile,site:tile});
+   expect(r.failure).toBe('-');
+   expect(r.ok).toBe(true);
+   expect(r.banked[catchId]).toBe(1);
+   if(recipe==='bigNet'){
+    expect(directTypes.includes('useItemOnItem')).toBe(false);
+    expect(directTypes.includes('clickComponent')).toBe(false);
+   }else{
+    expect(directTypes).toContain('useItemOnItem');
+    expect(directTypes).toContain('clickComponent');
+   }
+  }finally{clearInterval(timer);}
+ }
+});
