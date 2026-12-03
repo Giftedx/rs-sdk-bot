@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796297816618-1",
+ "account": "pocketpython",
+ "partner": "sporranbulge",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Iron ore",
+ "requested": 31,
+ "claim": "7b138ba4-df89-45b2-872b-8802170622ad",
+ "count": 0,
+ "ok": false,
+ "at": 1796298044626,
+ "detail": "trade claimed"
+}

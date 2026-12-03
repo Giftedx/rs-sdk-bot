@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796297780575-4",
+ "role": "to",
+ "account": "dipstick",
+ "partner": "sausagefest",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796297871277,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}

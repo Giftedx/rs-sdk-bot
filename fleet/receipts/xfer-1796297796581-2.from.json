@@ -1,0 +1,39 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796297796581-2",
+ "account": "bonetopick",
+ "partner": "woodenstaff",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 1,
+ "claim": "0f83ba15-3180-480b-af9c-5df40eaa33bc",
+ "count": 0,
+ "ok": false,
+ "at": 1796298025706,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Water rune",
+   "requested": 2,
+   "count": 0
+  },
+  {
+   "item": "Air rune",
+   "requested": 6,
+   "count": 0
+  },
+  {
+   "item": "Earth rune",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Rope",
+   "requested": 1,
+   "count": 0
+  }
+ ]
+}

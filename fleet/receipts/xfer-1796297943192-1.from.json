@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796297943192-1",
+ "account": "pocketpool",
+ "partner": "oreelse",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ruby amulet",
+ "requested": 2,
+ "claim": "426c882b-a7af-453e-89ab-a610023e01c3",
+ "count": 2,
+ "ok": true,
+ "at": 1796298069134,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796298030866
+ },
+ "logout": {
+  "attemptId": "1796298020115-0000034744-0000000001",
+  "at": 1796298069123,
+  "sha256": "fefbc773fac9961ff1edfa205c125a32e7fab7faa10f6d01c7b401783c43d1a1"
+ },
+ "screen": true
+}
