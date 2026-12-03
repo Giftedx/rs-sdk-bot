@@ -153,7 +153,7 @@ describe('Route config, AIO catalog, and bench coverage', () => {
             route: 'monkeybars',
             usePotion: true,
             usePrayer: true,
-            alignPipe: false,
+            alignPipe: true,
             cap: 9000,
             supplier: 'Polevaulterb',
         });
@@ -161,7 +161,7 @@ describe('Route config, AIO catalog, and bench coverage', () => {
             route: 'monkeybars',
             usePotion: false,
             usePrayer: true,
-            alignPipe: false,
+            alignPipe: true,
             cap: 7500,
             supplier: 'test1b',
         });
@@ -200,5 +200,11 @@ describe('Route config, AIO catalog, and bench coverage', () => {
         expect(plan.name).toBe('agility');
         expect(plan.combined).toEqual(AGILITY_SPECIALIST_KIT);
         expect(plan.legs.length).toBe(1);
+    });
+
+    test('runFastTouristTrap baselines quest-complete tally and requires Agility >= 77', () => {
+        const src = readFileSync(join(ROOT, 'scripts/agility-specialist.ts'), 'utf8');
+        expect(src).toContain('const questMsg0 = q.msgCount(/quest complete/i);');
+        expect(src).toContain('if (q.msgCount(/quest complete/i) > questMsg0 && skillLvl(s, \'Agility\') >= 77) questDone = true;');
     });
 });
