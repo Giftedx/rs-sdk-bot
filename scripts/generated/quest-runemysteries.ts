@@ -17,12 +17,16 @@ const LADDER_UP = { id: 2148, x: 3103, z: 9576 };
 const AUBURY = { x: 3253, z: 3402 };
 const ITEM = { talisman: 1438, pack: 290, notes: 291 };   // research_notes is named "Notes"
 
-export async function runRuneMysteries(s:Session,options:{cap?:number;stop?:()=>boolean;food?:number[];eatAt?:number}={}) {
-const q = await openQuest({ session:s, cap:options.cap??4000, stop:options.stop, food:options.food??[379], eatAt:options.eatAt??40, lumbridgeOk: true, burst: true });
+export async function runRuneMysteries(s:Session,options:{cap?:number;stop?:()=>boolean;food?:number[];eatAt?:number;dukeCheckpoint?:boolean}={}) {
+if (options.dukeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Duke checkpoint needs a practice session');
+const q = await openQuest({ session:s, cap:options.cap??4000, stop:options.stop, food:options.food??[379], eatAt:options.eatAt??40, lumbridgeOk: true, burst: true, preserveAutoRetaliate: options.dukeCheckpoint });
 try {
     const questState=()=>questFlags((q.s as any).client)?.find(f=>f.name==='Rune Mysteries Quest')?.state??'unknown';
     await waitUntil(q.s,()=>questState()!=='unknown',{timeoutTicks:15});
     let decision=runeMysteriesDecision(questState(),q.inv().filter(i=>i.count>0).map(i=>i.id));
+    if (options.dukeCheckpoint && (decision !== 'duke' || RUNE_MYSTERIES_ITEMS.some(id => q.has(id)))) {
+        throw Error('Duke checkpoint needs an unstarted quest and no quest items');
+    }
     if(decision==='observe')throw Error('Rune Mysteries journal unknown; cannot infer quest stage from talisman');
     const problem=runeMysteriesStartProblem(q.pos()?.combatLevel);
     if(problem&&decision!=='complete')throw Error(problem);
@@ -142,6 +146,11 @@ try {
         q.milestone('castle');
     }
 
+    if (options.dukeCheckpoint) {
+        if (q.lvl() !== 0 || !q.has(ITEM.talisman) || questDone() || q.stats.died) throw Error('Duke checkpoint unobserved');
+        return {ok:true,alreadyComplete:false,reward:true,eats:q.stats.eats};
+    }
+
     if (q.has(ITEM.talisman) && !q.has(ITEM.pack) && !q.has(ITEM.notes)) {
         await toSedridor('sed 1');
         q.milestone('basement');
@@ -191,8 +200,17 @@ try {
 // Run directly, or imported by scripts/quest-sweep.ts with its session in globalThis.QUEST_SESSION.
 const handed=(globalThis as {QUEST_SESSION?:Session}).QUEST_SESSION;
 if(import.meta.main||handed){
- const {openBot,finish}=await import('../../packages/core/src/bot');
- const s=handed??await openBot(process.argv[2]!);
- try{const result=await runRuneMysteries(s);await finish([s],result.ok,JSON.stringify(result));}
+ const {openBot,finish,serverFromEnv}=await import('../../packages/core/src/bot');
+ const account=process.argv[2]!;
+ const dukeCheckpoint=!handed&&process.argv[3]==='--duke-checkpoint';
+ if (dukeCheckpoint) {
+     if (!/^aiob[a-z0-9]+$/i.test(account ?? '')) throw Error('Duke checkpoint needs a bench fixture account');
+     const { isLocalServer } = await import('../../packages/core/src/localserver');
+     const { resolveBotEnvPath } = await import('../../packages/core/src/practice-paths');
+     const env = await Bun.file(resolveBotEnvPath(account)).text();
+     if (!isLocalServer(serverFromEnv(env))) throw Error('Duke checkpoint needs a local practice server');
+ }
+ const s=handed??await openBot(account);
+ try{const result=await runRuneMysteries(s,{dukeCheckpoint});await finish([s],result.ok,`${dukeCheckpoint?'ironman-duke ':''}${JSON.stringify(result)}`);}
  catch(error){await finish([s],false,String(error));}
 }
