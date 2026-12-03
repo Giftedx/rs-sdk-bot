@@ -41,7 +41,27 @@ export const IRONMAN_STRICT: Route = {
   ],
 };
 
-export const ROUTES: Readonly<Record<string, Route>> = { [IRONMAN_STRICT.name]: IRONMAN_STRICT };
+function rimmingtonComparison(exit: 'a1' | 'a2'): Route {
+  const [start, cook, hetty] = IRONMAN_STRICT.segments;
+  return {
+    name: `ironman-rimmington-${exit}`,
+    start: IRONMAN_STRICT.start,
+    rules: IRONMAN_STRICT.rules,
+    segments: [
+      start!, cook!,
+      { ...hetty!, args: exit === 'a1' ? hetty!.args.filter(arg => arg !== 'HETTY_ROUTE_CHECKPOINT=1') : hetty!.args },
+      {
+        id: 'rimmington', script: 'scripts/measure/ironman-rimmington-proof.ts', args: ['{save}', exit],
+        pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
+        timeoutMs: 300_000, goal: 'own bronze pickaxe retrieved, 6 clay, 4 copper and 4 iron mined at Rimmington',
+      },
+    ],
+  };
+}
+
+export const ROUTES: Readonly<Record<string, Route>> = Object.fromEntries(
+  [IRONMAN_STRICT, rimmingtonComparison('a1'), rimmingtonComparison('a2')].map(route => [route.name, route]),
+);
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
 
