@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796272645212-1",
+ "account": "pocketrocket",
+ "partner": "hocuspokeus",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Irit leaf",
+ "requested": 5,
+ "claim": "34b22f9a-c9fc-4310-b857-c2ed8ad5cd79",
+ "count": 5,
+ "ok": true,
+ "at": 1796273171816,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Vial of water",
+   "requested": 5,
+   "count": 5,
+   "inventory": {
+    "before": 5,
+    "after": 0
+   },
+   "bank": {
+    "count": 5,
+    "at": 1796273148218
+   }
+  }
+ ],
+ "inventory": {
+  "before": 5,
+  "after": 0
+ },
+ "bank": {
+  "count": 5,
+  "at": 1796273147827
+ },
+ "logout": {
+  "attemptId": "1796273078577-0000003052-0000000001",
+  "at": 1796273171763,
+  "sha256": "e442c8ea0ec8cdf08eec6e71f6656537310ffc6ba5689c246e777de64cb7460b"
+ },
+ "screen": true
+}
