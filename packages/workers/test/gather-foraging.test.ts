@@ -30,6 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
+import { selectFeatherChicken } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -237,6 +238,17 @@ test('the pen walk ends at the first exact arrival, and a failed walk that ends 
     expect(walks).toEqual(['3015,3290,0', '3018,3287,0']);
     player = { worldX: 3016, worldZ: 3291, level: 0 };
     expect(await enterPen(s, pen, tiles, async () => ({ ok: true }))).toBe('exact pen entry unobserved');
+});
+
+test('selectFeatherChicken skips chickens already in combat and outside pen radius', () => {
+    const pen = { x: 3229, z: 3298 };
+    const picked = selectFeatherChicken([
+        { name: 'Chicken', x: 3229, z: 3298, distance: 1, reachable: true, hp: 3, inCombat: true },
+        { name: 'Chicken', x: 3250, z: 3298, distance: 2, reachable: true, hp: 3, inCombat: false },
+        { name: 'Chicken', x: 3231, z: 3297, distance: 3, reachable: true, hp: 3, inCombat: false },
+    ], pen);
+    expect(picked?.x).toBe(3231);
+    expect(picked?.z).toBe(3297);
 });
 
 // --- Seers flax picking (formerly gather-flax.test.ts) ---

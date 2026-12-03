@@ -20,6 +20,7 @@ import {
     type CombatSiteMeta,
 } from './types';
 import { carryableFood, combatAdmission, MIN_HITS_ABOVE_RETREAT, type CombatThreat } from '../../../core/src/combat-admission';
+import { combatLevel } from '../../../core/src/danger';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 
@@ -638,6 +639,42 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
     }
     if (cfg.maxRiskPerHour !== undefined && (site.riskPerHour ?? 0) > cfg.maxRiskPerHour) {
         blockers.push({ kind: 'invalid_config', message: `site risk ${site.riskPerHour} exceeds maxRiskPerHour ${cfg.maxRiskPerHour}` });
+    }
+
+    if (cfg.mode === 'chicken' && (cfg.targetLevel !== undefined || cfg.env?.TARGET_LEVEL !== undefined)) {
+        const parseEnvNum = (raw: unknown, fallback: number): number => {
+            if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
+            if (typeof raw !== 'string' || raw.trim() === '') return fallback;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : fallback;
+        };
+        const rawTarget = parseEnvNum(cfg.env?.RAW_TARGET, 0);
+        if (rawTarget === 0) {
+            const targetLevel = cfg.targetLevel ?? parseEnvNum(cfg.env?.TARGET_LEVEL, 30);
+            const combatTarget = parseEnvNum(cfg.env?.TRAIN_COMBAT ?? cfg.env?.COMBAT_TARGET, 13);
+            const targetSkill = cfg.targetSkill ?? (cfg.env?.TRAIN_SKILL === undefined ? 'Strength' : cfg.env.TRAIN_SKILL);
+            const combatLvl = combatLevel({
+                attack: skillLevel(acct, 'Attack'),
+                strength: skillLevel(acct, 'Strength'),
+                defence: skillLevel(acct, 'Defence'),
+                hitpoints: acct.skills.Hitpoints?.level ?? 10,
+                prayer: skillLevel(acct, 'Prayer'),
+                ranged: skillLevel(acct, 'Ranged'),
+                magic: skillLevel(acct, 'Magic'),
+            });
+            const skillLvl = targetSkill ? skillLevel(acct, targetSkill) : undefined;
+            if (combatLvl >= combatTarget && (skillLvl === undefined || skillLvl >= targetLevel)) {
+                blockers.push({
+                    kind: 'max_level_cap',
+                    skill: targetSkill || 'Combat',
+                    maxLevel: skillLvl !== undefined ? targetLevel : combatTarget,
+                    current: skillLvl ?? combatLvl,
+                    message: targetSkill
+                        ? `chicken training target already met (combat ${combatLvl} >= ${combatTarget}, ${targetSkill} ${skillLvl} >= ${targetLevel})`
+                        : `chicken training target already met (combat ${combatLvl} >= ${combatTarget})`,
+                });
+            }
+        }
     }
 
     if (cfg.targetSkill && acct.maxLevels?.[cfg.targetSkill] !== undefined) {

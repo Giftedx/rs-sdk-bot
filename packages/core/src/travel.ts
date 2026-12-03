@@ -508,8 +508,9 @@ export function travelAllowed(t: Travel, a: Account): boolean {
             const publicGlider = v === undefined && n.varp === 'grandtree' && n.op === '=' && n.value === 160
                 && t.kind === 'glider' && t.id.startsWith('npc:gnomepilot:') && t.run.how === 'npc' && t.run.npc === 'Gnome pilot'
                 && /^glidermap:com_2[1-5]$/.test(t.run.button?.component ?? '') && a.unlocks?.includes('grandtree-glider') === true;
-            // A finished quest whose stage is unknown meets a need of exactly its completion value (guild-observation.ts).
-            const completed = v === undefined && n.op === '=' && a.unlocks?.includes(`complete:${n.varp}`) === true && questCompleteValue(n.varp) === n.value;
+            // A finished quest whose stage is unknown meets =/>=/> requirements satisfied by its completion value.
+            const completeVal = v === undefined && a.unlocks?.includes(`complete:${n.varp}`) === true ? questCompleteValue(n.varp) : undefined;
+            const completed = completeVal !== undefined && (n.op === '=' || n.op === '>=' || n.op === '>') && compare(completeVal, n.op, n.value);
             if (!publicGlider && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
         }
         else if ('skill' in n) { if ((a.skills[n.skill] ?? 1) < n.level) return false; }

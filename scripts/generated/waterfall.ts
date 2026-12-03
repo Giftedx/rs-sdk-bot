@@ -61,6 +61,21 @@ export function needsAlmeraTravel(p: { worldX: number; worldZ: number; level: nu
     return !p || p.level !== 0 || Math.max(Math.abs(p.worldX - 2522), Math.abs(p.worldZ - 3494)) > 8;
 }
 
+const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: number }[] = [
+    { id: ITEM.rope, label: 'rope(954)x1', count: 1 },
+    { id: ITEM.air, label: 'air(556)x6', count: 6 },
+    { id: ITEM.earth, label: 'earth(557)x6', count: 6 },
+    { id: ITEM.water, label: 'water(555)x6', count: 6 },
+];
+
+export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[]): string[] {
+    const counts = new Map<number, number>();
+    for (const item of inv) {
+        counts.set(item.id, (counts.get(item.id) ?? 0) + (item.count ?? 1));
+    }
+    return WATERFALL_PRE_RAFT_REQS.filter(req => (counts.get(req.id) ?? 0) < req.count).map(req => req.label);
+}
+
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
 const DROP_RUNES = [556, 557, 555];
@@ -569,6 +584,10 @@ try {
         await step(`pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     if (!resume) {
+        if (!MIGHTY) {
+            const missing = waterfallPreRaftMissing(inv());
+            if (missing.length > 0) await fail(`Waterfall pre-raft missing required items: ${missing.join(', ')}`);
+        }
         // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
         if (needsAlmeraTravel(pos(), !!s.sdk.findNearbyNpc(/^almera$/i))) {
             const there = await goTo(s, await getWorld(), { x: 2522, z: 3494, level: 0 }, accountOf(s));

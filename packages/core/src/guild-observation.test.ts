@@ -149,3 +149,17 @@ test('travel that needs a finished quest takes the completion unlock only for th
  expect(travelAllowed(tree,acct({unlocks:['complete:treequest'],questStages:{treequest:5}}))).toBe(false);
  expect(travelAllowed({...tree,needs:[{varp:'treequest',op:'=',value:5}]} as Travel,acct({unlocks:['complete:treequest']}))).toBe(false);
 });
+
+test('travel that uses >= checks unlocks for completed quests up to completion value while keeping scroll gates locked', () => {
+ const acct = (unlocks: string[]) => ({ skills: {}, varps: {}, items: [], unlocks });
+ const edge = (varp: string, op: string, value: number) =>
+  ({ id: `test:${varp}`, kind: 'npc', name: 't', from: null, to: { x: 0, z: 0, level: 0 }, coins: 0, needs: [{ varp, op, value }], runes: [], run: { how: 'npc', npc: 'x', op: 1, options: [] }, cost: 1 }) as unknown as Travel;
+ expect(travelAllowed(edge('eadgar_quest', '>=', 110), acct(['complete:eadgar_quest']))).toBe(true);
+ expect(travelAllowed(edge('zombiequeen', '>=', 15), acct(['complete:zombiequeen']))).toBe(true);
+ expect(travelAllowed(edge('treequest', '>=', 1), acct(['complete:treequest']))).toBe(true);
+ expect(travelAllowed(edge('elenaquest', '>=', 30), acct(['complete:elenaquest']))).toBe(false);
+ expect(travelAllowed(edge('itwatchtower', '>=', 14), acct(['complete:itwatchtower']))).toBe(false);
+ expect(travelAllowed(edge('treequest', '>', 8), acct(['complete:treequest']))).toBe(true);
+ expect(travelAllowed(edge('treequest', '>', 9), acct(['complete:treequest']))).toBe(false);
+ expect(travelAllowed(edge('treequest', '<', 99), acct(['complete:treequest']))).toBe(false);
+});

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel } from './waterfall';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 function runeDropFixture(mode: 'moving' | 'missing-credit' | 'occupied' | 'neighbour' | 'unstable' = 'moving') {
     let tick = 0;
@@ -143,4 +143,10 @@ test('needsAlmeraTravel skips travel at preset/near Almera and travels from far/
     expect(needsAlmeraTravel({worldX:2606,worldZ:3093,level:0},false)).toBe(true);
     expect(needsAlmeraTravel({worldX:2522,worldZ:3494,level:1},false)).toBe(true);
     expect(needsAlmeraTravel(undefined,false)).toBe(true);
+});
+
+test('waterfallPreRaftMissing blocks empty or partial rune/rope inventories before boarding Almera raft', () => {
+    expect(waterfallPreRaftMissing([])).toEqual(['rope(954)x1', 'air(556)x6', 'earth(557)x6', 'water(555)x6']);
+    expect(waterfallPreRaftMissing([{ id: 954, count: 1 }, { id: 556, count: 6 }, { id: 557, count: 5 }, { id: 555, count: 6 }])).toEqual(['earth(557)x6']);
+    expect(waterfallPreRaftMissing([{ id: 954, count: 1 }, { id: 556, count: 6 }, { id: 557, count: 6 }, { id: 555, count: 6 }])).toEqual([]);
 });
