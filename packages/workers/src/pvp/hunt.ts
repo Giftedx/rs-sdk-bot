@@ -60,6 +60,8 @@ const held = (s: Session, id: number) => {
 
 export type HuntOptions = { cap: number; food: number; minFood: number; escapeAt: number; stop: () => boolean; log?: (l: string) => void;
     kit?: Kit; trip?: readonly TripItem[]; damageSpell?: number; rotation?: Style[]; teleSpell?: number;
+    // Boost potions in the pack in place of sharks (HUNT_BOOSTS=1). Default none: in a one-on-one three sharks beat them.
+    boosts?: boolean;
     spots?: readonly Spot[]; observe?: boolean;
     // Deaths that the hunt re-kits after (default 1, DEFAULT_MAX_DEATHS). The death after that ends the run with its record.
     // `onDeath` is called for each death, at its tile (the death ledger of packages/core/src/pvp-deaths.ts).
@@ -182,7 +184,7 @@ export async function hunt(s: Session, o: HuntOptions) {
             // A death on the walk to the bank is recovered (the next pass restocks) or ends the run as died, whether or not the walk failed.
             if (died()) { const d = await afterDeath(lastTile); if (d) return { ...tally, ...d }; continue; }
             if (!back.ok) return { ...tally, end: 'bank walk failed ' + JSON.stringify(back) };
-            const missing = await restock(s, o.food, o.trip, kit, auto ? (bank, worn) => { const pick = pickTrip(bank, shallow, worn); kit = pick.kit; log(`HUNT trip ${pick.name}`); return pick; } : undefined);
+            const missing = await restock(s, o.food, o.trip, kit, auto ? (bank, worn) => { const pick = pickTrip(bank, shallow, worn); kit = pick.kit; log(`HUNT trip ${pick.name}`); return pick; } : undefined, o.boosts ?? false);
             if (missing) return { ...tally, ...await ending(missing) };
             needsRestock = false;
             tally.trips++;
@@ -404,7 +406,7 @@ export async function runPkHuntCli(
     const r = await hunt(s, { threats, cap: Number(capArg ?? 6000), food: Number(env.HUNT_FOOD ?? 18), minFood: Number(env.MIN_FOOD ?? 6), escapeAt: Number(env.ESCAPE_AT ?? 35), stop,
         kit: env.PK_KIT === 'snare' ? SNARE_KIT : env.PK_KIT ? JSON.parse(env.PK_KIT) as Kit : undefined, trip: env.PK_TRIP ? JSON.parse(env.PK_TRIP) : env.PK_KIT === 'snare' ? SNARE_TRIP : undefined, damageSpell: env.PK_SPELL ? Number(env.PK_SPELL) : undefined,
         rotation: env.PK_ROTATION ? env.PK_ROTATION.split(',') as Style[] : undefined, teleSpell: env.PK_TELE ? Number(env.PK_TELE) : undefined,
-        spots: resolveHuntSpots(env), observe: env.PK_OBSERVE === '1', maxDeaths: maxDeathsOf(env.HUNT_MAX_DEATHS),
+        spots: resolveHuntSpots(env), observe: env.PK_OBSERVE === '1', boosts: env.HUNT_BOOSTS === '1', maxDeaths: maxDeathsOf(env.HUNT_MAX_DEATHS),
         onDeath: near => { recordPvpDeath({ account: bot, server, at: Date.now(), script: 'scripts/aio-pvp.ts', near }); } });
     closeRadar?.();
     console.log('HUNT ' + JSON.stringify(r));

@@ -213,12 +213,57 @@ Lost City and Dragon Slayer.
 
 - Food wins a stand-up fight. The melee and ranger builds deal less net damage than the tribrid and still win,
   with 4 and 5 more sharks: the tribrid's staff, bow and five rune stacks take the slots.
-- The three boost potions are worth more than the three sharks they replace: 11 wins of 16, net +13.6.
+- `tribrid-pots` against `tribrid` reads 11 wins of 16 here, with pair 0 on its side; head to head, three sharks beat
+  the three boost potions (Food, boosts and the freeze runes).
 - The dagger is the best special weapon here: the mace and the longsword builds win less.
 - Rune armour is worth its cost: the bare, adamant and mithril builds win 0 or 1 of 16.
 
-Gap: 16 spars for each row; the builds that trade the freeze runes for sharks or potions (`tribrid-food`,
-`tribrid-lean`, `hybrid`) and every build against `melee` are not measured.
+Gap: 16 spars for each row; a duel case puts the build on side A of pair 0, whose first login wins the mirror (finding
+87), so each row carries about 2 spars of that advantage.
+
+### Food, boosts and the freeze runes
+
+Pairs 1 to 7 of each batch (pair 0 is a filler, finding 87), both sides `champion`, seeds 1 to 6 (the boost case 1 to
+8). A kill or a death is side A's; the rest are draws at the 900-tick cap. `tribrid-bowbind` is the tribrid with no
+staff and no wave runes and 3 more sharks (21): the champion fights with the bow and the dagger, and a bind spell needs
+no staff.
+
+| Side A | Side B | Spars | Kills | Deaths | Net | Case |
+|---|---|---|---|---|---|---|
+| `tribrid-bowbind` | `tribrid` | 18 | 16 | 2 | +3.5 | `extra:spar-kits-lean-x8` |
+| `tribrid-bowbind-staff` (20 sharks) | `tribrid` | 12 | 7 | 4 | -0.5 | |
+| `tribrid-lean` | `tribrid` | 6 | 3 | 3 | +1.7 | |
+| `hybrid` | `tribrid` | 6 | 4 | 2 | -5.2 | |
+| `tribrid-food` | `tribrid` | 18 | 12 | 6 | -0.6 | `extra:spar-kits-food-x8` |
+| `tribrid-combo` | `tribrid` | 12 | 6 | 5 | -3.2 | |
+| `tribrid-kara` | `tribrid` | 12 | 3 | 9 | -12.5 | |
+| `tribrid-snare` (boosts) | `tribrid-bowbind` (sharks) | 24 | 4 | 16 | -9.9 | `extra:spar-kits-boost-x8` |
+| `tribrid-dragon-sara` (boosts) | `tribrid-dragon-sara-sharks` | 32 | 4 | 23 | -8.2 | |
+| `tribrid` | `melee` | 6 | 2 | 3 | -1.5 | `extra:spar-kits-melee-x8` |
+| `tribrid-pots` | `melee` | 6 | 1 | 5 | -10.3 | |
+| `tribrid-food` | `melee` | 6 | 1 | 0 | +9.1 | |
+| `tribrid-bowbind` | `melee` | 6 | 1 | 0 | -1.8 | |
+| `tribrid-dragon` | `melee` | 6 | 3 | 1 | +10.6 | |
+| `ranger` | `melee` | 6 | 0 | 6 | -59.8 | |
+| `mage` | `melee` | 6 | 0 | 6 | -39.4 | |
+
+Against the runner (`extra:spar-escape-<kit>-x8`, `SPAR_SCENARIO=escape`, the runner leaves at 60% health with 3
+sharks and a glory, seeds 1 to 4, 32 chases each, pair 0 included for every kit): `tribrid` kills 12, `tribrid-bowbind`
+7, `tribrid-bowbind-staff` 4 and `tribrid-food` (no freeze runes) 0.
+
+- Three sharks beat the three boost potions in a stand-up fight on both bases: 4 kills to 16 deaths and 4 to 23.
+- The freeze runes are what catch a runner: with none, no catch in 32; with them and no staff, 7 of 32.
+- The bow and bind kit wins the stand-up fight against the staff kit (16 of 18 decided) for 48,600 coins less.
+- Pure ranger and mage builds lose every spar against the melee build; a tribrid build holds it to draws.
+
+On the Saradomin-cape base the runner chase is even (pairs 1 to 7, seeds 1 to 4): with the boosts 11 kills of 28, net
++12.2; with 3 sharks in their place 11 of 28, net +21.6. The hunt's pack (`restock` in `hunt-kits.ts`) takes no boost in
+place of a shark unless `HUNT_BOOSTS=1`.
+
+Gap: 6 spars for each melee row; the live pilot still buys a super set (`superPots` in `wild-rules.ts`), and the roam's
+pack (`huntOnce`) is not traced for boosts; boosts in a
+squad (the gang squad's boost pack, research/gang-clones.md) are a different fight and not measured here; when in a
+fight the boost side falls behind is not traced.
 
 The climb, mirror and matrix, 16 or more paired spars for each candidate: no option beat the base loop in the tribrid
 mirror (style orders, eat level 35 to 66, prayer restore level, special threshold 0.3 to 1, freeze rule, kiting a

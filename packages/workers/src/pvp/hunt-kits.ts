@@ -214,7 +214,8 @@ export function pickTrip(bank: readonly ItemCount[], shallow = false, worn: read
 
 // `choose` picks the trip from the bank once the pack is banked (the hunter with no kit named: pickTrip).
 export async function restock(s: Session, food: number, trip: readonly TripItem[] = TRIP, kit: Kit = TRIBRID_KIT,
-    choose?: (bank: readonly ItemCount[], worn?: readonly ItemCount[]) => { trip: readonly TripItem[]; moreFood: number; resolution?: RequirementResolution }): Promise<string | null> {
+    choose?: (bank: readonly ItemCount[], worn?: readonly ItemCount[]) => { trip: readonly TripItem[]; moreFood: number; resolution?: RequirementResolution },
+    boosts = true): Promise<string | null> {
     const invalid = invalidTrip(trip);
     if (invalid.length) return 'invalid trip requirements ' + JSON.stringify(invalid);
     const equip = typeof s.sdk.getEquipment === 'function' ? () => s.sdk.getEquipment() : () => s.sdk.getState()?.equipment ?? [];
@@ -262,7 +263,8 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
     selected ??= resolveTrip(initialStock, trip, equip());
     if (!selected.ok) return fail(selected);
     // Resolve the trip before optional boosts. A boost never consumes declared
-    // trip stock. Each optional bottle replaces one shark.
+    // trip stock. Each optional bottle replaces one shark; with `boosts` false the pack takes none (in a one-on-one
+    // three sharks beat the three boosts, research/pvp-fight-loop.md "Food, boosts and the freeze runes").
     const reserved = new Map<number, number>();
     for (let i = 0; i < selected.items.length; i++) {
         const row = selected.items[i]!;
@@ -273,9 +275,9 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
         const row = initialStock[i]!;
         stockTotals.set(row.id, (stockTotals.get(row.id) ?? 0) + row.count);
     }
-    const boosts: ItemCount[] = [];
-    for (const doses of BOOST_POTIONS) {
-        if (boosts.length >= food - 1) break;
+    const boostRows: ItemCount[] = [];
+    for (const doses of boosts ? BOOST_POTIONS : []) {
+        if (boostRows.length >= food - 1) break;
         const remaining: ItemCount[] = [];
         for (const [id, count] of stockTotals) {
             remaining.push({ id, count: Math.max(0, count - (reserved.get(id) ?? 0)) });
@@ -283,16 +285,16 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
         const { nativeRequirementMetadata, resolveItemRequirements } = getItemReqs();
         const boost = resolveItemRequirements([{ id: doses[0], kind: 'doses', minUnits: 1, maxSlots: 1 }], remaining, nativeRequirementMetadata);
         if (!boost.ok) continue;
-        for (const row of boost.items) { boosts.push(row); reserved.set(row.id, (reserved.get(row.id) ?? 0) + row.count); }
+        for (const row of boost.items) { boostRows.push(row); reserved.set(row.id, (reserved.get(row.id) ?? 0) + row.count); }
     }
-    food -= boosts.length;
+    food -= boostRows.length;
     const total = (id: number) => stockTotals.get(id) ?? 0;
     // A bank that holds at least the food floor of the pack's food fills the pack with what it holds: one meal eaten
     // since the pack was taken must not end a trip (live: `required 21, available 20`, `required 16, available 15`).
     const foodOwned = FOOD_LIST.reduce((n, f) => n + total(f.id), 0);
     if (foodOwned < food && foodOwned >= Math.ceil(food * FOOD_START_FLOOR)) food = foodOwned;
     const { nativeRequirementMetadata, resolveItemRequirements } = getItemReqs();
-    const target = resolveItemRequirements([...selected.items, ...boosts, ...planFood(total, food)], initialStock, nativeRequirementMetadata);
+    const target = resolveItemRequirements([...selected.items, ...boostRows, ...planFood(total, food)], initialStock, nativeRequirementMetadata);
     if (!target.ok) return fail(target);
     if (canUseFastBankDirect(s)) {
         const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))].map(id => ({ id, amount: -1 }));
