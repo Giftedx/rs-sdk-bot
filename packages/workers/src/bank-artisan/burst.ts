@@ -3,8 +3,10 @@ import {
     BANK_BATCH_MAX,
     decomposeBankPresets,
     depositBatchFast,
+    directLocRouted,
     ensureBankOpen,
     isInstantBankAmount,
+    pickNearestDirectBankLoc,
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
@@ -465,4 +467,146 @@ export async function withdrawItemsBatchFast(
         if (opts.stop?.()) return { ok: false, withdrawn, ticks: s.tick() - start };
     }
     return { ok: true, withdrawn, ticks: s.tick() - start };
+}
+
+export async function tryDirectBankOpen(
+    s: any,
+    targetBank: { x: number; z: number; level?: number },
+    opts: { boundsRadius?: number; rangeRadius?: number; requireObservation?: boolean; stop?: () => boolean; timeoutTicks?: number } = {},
+): Promise<boolean> {
+    if (!hasDirectChannel(s) || typeof s.sdk?.sendInteractLoc !== 'function') return false;
+    const state = () => s.sdk.getState();
+    const requireObs = opts.requireObservation !== false && typeof s.bankObservation === 'function';
+    if (state()?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
+    const directLoc = pickNearestDirectBankLoc<{
+        id: number;
+        name: string;
+        x: number;
+        z: number;
+        level: number;
+        distance: number;
+        reachable?: boolean;
+        optionsWithIndex?: readonly { text: string; opIndex: number }[];
+    }>(
+        state()?.nearbyLocs,
+        { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0 },
+        state()?.player,
+        { boundsRadius: opts.boundsRadius ?? 2, rangeRadius: opts.rangeRadius ?? 14 },
+    );
+    if (!directLoc) return false;
+    const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
+    const reply = await s.sdk.sendInteractLoc(directLoc.loc.x, directLoc.loc.z, directLoc.loc.id, directLoc.op.opIndex);
+    if (!reply?.success || !directLocRouted(reply)) return false;
+    const ready = () =>
+        Boolean(state()?.bank?.isOpen)
+        && (!requireObs || ((s.bankObservation?.()?.generation ?? -1) > genBefore && Boolean(s.bankObservation?.())));
+    await waitUntil(s, () => Boolean(opts.stop?.()) || ready(), { timeoutTicks: opts.timeoutTicks ?? 20 });
+    return ready();
+}
+
+export interface TurnaroundWithdrawReq {
+    id: number;
+    amount: number;
+    fillAllIfFreeSlotsMatch?: boolean;
+}
+
+/** Execute [deposits..., withdraws..., optional closeModal] in one tick when <= BANK_BATCH_MAX instant packets fit. */
+export async function trySingleTickBankTurnaround(
+    s: any,
+    opts: {
+        depositIds: readonly number[];
+        withdraws: readonly TurnaroundWithdrawReq[];
+        closeBank: boolean;
+        isStackable?: (id: number) => boolean;
+        stop?: () => boolean;
+        timeoutTicks?: number;
+    },
+): Promise<'ok' | 'fallback' | 'failed'> {
+    if (!hasDirectChannel(s)) return 'fallback';
+    const st = s.sdk?.getState?.();
+    if (!st?.bank?.isOpen || st.bank.noteMode === true) return 'fallback';
+    const curInv: InvRow[] = st.inventory ?? [];
+    const curBank: BankRow[] = st.bank.items ?? [];
+    const byId = new Map<number, BankRow>();
+    for (let k = 0; k < curBank.length; k++) {
+        const row = curBank[k]!;
+        if (row.count > 0 && !byId.has(row.id)) byId.set(row.id, row);
+    }
+
+    const actions: { type: string; [k: string]: unknown }[] = [];
+    const depSet = new Set<number>();
+    for (const id of opts.depositIds) {
+        if (depSet.has(id) || id === 995) continue;
+        const row = curInv.find(r => r.id === id && r.count > 0);
+        if (!row) continue;
+        depSet.add(id);
+        actions.push({ type: 'bankDeposit', slot: row.slot, amount: -1, reason: 'SDK' });
+    }
+
+    let freedSlots = 0;
+    const heldKept = new Map<number, number>();
+    for (const row of curInv) {
+        if (depSet.has(row.id)) freedSlots++;
+        else if (row.count > 0) heldKept.set(row.id, (heldKept.get(row.id) ?? 0) + row.count);
+    }
+    let remFree = Math.max(0, 28 - curInv.length + freedSlots);
+    const expectedMin = new Map<number, number>();
+
+    for (let i = 0; i < opts.withdraws.length; i++) {
+        const req = opts.withdraws[i]!;
+        if (req.amount <= 0) continue;
+        const bankRow = byId.get(req.id);
+        if (!bankRow || bankRow.count < req.amount) return 'fallback';
+        const stack = opts.isStackable?.(req.id) ?? false;
+        const beforeKept = heldKept.get(req.id) ?? 0;
+        const slotCost = stack ? (beforeKept > 0 ? 0 : 1) : req.amount;
+        if (slotCost > remFree) return 'fallback';
+        let effectiveAmount = req.amount;
+        if (!stack && req.fillAllIfFreeSlotsMatch && !isInstantBankAmount(req.amount) && req.amount === remFree && remFree > 0) {
+            effectiveAmount = -1;
+        } else if (!isInstantBankAmount(req.amount) && req.amount >= bankRow.count) {
+            effectiveAmount = -1;
+        }
+        const pkts = isInstantBankAmount(effectiveAmount) ? [effectiveAmount] : decomposeBankPresets(effectiveAmount, BANK_BATCH_MAX);
+        if (!pkts) return 'fallback';
+        for (const amt of pkts) {
+            actions.push({ type: 'bankWithdraw', slot: bankRow.slot, amount: amt, reason: 'SDK' });
+        }
+        remFree -= slotCost;
+        if (stack) heldKept.set(req.id, beforeKept + req.amount);
+        expectedMin.set(req.id, (expectedMin.get(req.id) ?? beforeKept) + req.amount);
+        byId.set(req.id, { ...bankRow, count: bankRow.count - req.amount });
+    }
+
+    if (opts.closeBank) actions.push({ type: 'closeModal', reason: 'SDK' });
+    if (actions.length === 0) return 'ok';
+    if (actions.length > BANK_BATCH_MAX) return 'fallback';
+
+    await reserveUserEvents(s, actions.length);
+    await Promise.all(actions.map(a => s.direct(a).catch(() => undefined)));
+    const settled = await waitUntil(
+        s,
+        () => {
+            if (opts.stop?.()) return true;
+            const live = s.sdk.getState();
+            if (opts.closeBank && live?.bank?.isOpen) return false;
+            const invAfter = live?.inventory ?? [];
+            for (const id of depSet) {
+                if (countInvId(invAfter, id) > 0) return false;
+            }
+            for (const [id, min] of expectedMin) {
+                if (countInvId(invAfter, id) < min) return false;
+            }
+            return true;
+        },
+        { timeoutTicks: opts.timeoutTicks ?? 8 },
+    );
+    if (!settled || opts.stop?.()) return 'failed';
+    const liveAfter = s.sdk.getState();
+    const invAfter = liveAfter?.inventory ?? [];
+    const ok =
+        (!opts.closeBank || !liveAfter?.bank?.isOpen)
+        && [...depSet].every(id => countInvId(invAfter, id) === 0)
+        && [...expectedMin].every(([id, min]) => countInvId(invAfter, id) >= min);
+    return ok ? 'ok' : 'failed';
 }

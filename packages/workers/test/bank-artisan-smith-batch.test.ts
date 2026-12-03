@@ -1,5 +1,5 @@
 import {beforeAll,expect,test} from 'bun:test';
-import {smithRecipe,planSmithLoad,smithEffect,runSmithBatch,HAMMER,smithStageRoute} from '../src/bank-artisan';
+import {smithRecipe,planSmithLoad,smithEffect,runSmithBatch,HAMMER,smithStageRoute,pickNearestAnvilLoc,pickDirectSmithBankLoc,VARROCK_WEST_NORTH_ANVIL,tryDirectBankOpen,trySingleTickBankTurnaround} from '../src/bank-artisan';
 import {loadPathfinding} from '../../core/src/pathcache';
 // initPathfinding() alone takes about 14 s for each process (packages/core/src/pathcache.ts). The snapshot loader makes
 // the same grid first, so the call in the test returns at once.
@@ -155,7 +155,8 @@ test('direct anvil session batches hammer and bars withdrawal in one tick and us
  let closeModalBeforeWalk=0,botCloseCalls=0;
  g.s.client.collectBotState=()=>{};
  g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
- g.s.bot.closeBank=async()=>{botCloseCalls++;g.s.sdk.getState().bank.isOpen=false;return{success:true};};
+ const origCloseBank=g.s.bot.closeBank;
+ g.s.bot.closeBank=async()=>{botCloseCalls++;return origCloseBank();};
  const origDirect=g.s.direct;
  g.s.direct=async(act:any)=>{
   if(act.type==='bankWithdraw'){
@@ -172,7 +173,7 @@ test('direct anvil session batches hammer and bars withdrawal in one tick and us
   }
   if(act.type==='closeModal'){
    if(g.s.sdk.getState().bank.isOpen)closeModalBeforeWalk++;
-   g.s.sdk.getState().bank.isOpen=false;
+   await origCloseBank();
    return{success:true};
   }
   return origDirect(act);
@@ -184,5 +185,124 @@ test('direct anvil session batches hammer and bars withdrawal in one tick and us
   expect(withdrawTicks[0]).toBe(withdrawTicks[1]);
   expect(closeModalBeforeWalk).toBe(1);
   expect(botCloseCalls).toBe(0);
+ }finally{g.stop();}
+});
+
+test('pickNearestAnvilLoc prefers Varrock West north anvil over partitioned south anvil and filters unreachable',()=>{
+ const from={worldX:3185,worldZ:3436,level:0};
+ const picked=pickNearestAnvilLoc([
+  {id:2783,name:'Anvil',x:3188,z:3421,distance:15,reachable:true},
+  {id:2783,name:'Anvil',x:3188,z:3421,distance:10,reachable:true},
+  {id:2783,name:'Anvil',x:3188,z:3424,distance:12,reachable:true},
+  {id:2783,name:'Anvil',x:3188,z:3426,distance:11,reachable:true},
+ ],from);
+ expect(picked).toMatchObject({x:VARROCK_WEST_NORTH_ANVIL.x,z:VARROCK_WEST_NORTH_ANVIL.z});
+ expect(pickNearestAnvilLoc([
+  {id:2783,name:'Anvil',x:3188,z:3426,distance:15,reachable:true},
+  {id:2783,name:'Anvil',x:3188,z:3421,distance:8,reachable:false},
+ ],from)).toBeUndefined();
+ // Outside Varrock West, nearest reachable distance wins.
+ expect(pickNearestAnvilLoc([
+  {id:2783,name:'Anvil',x:2974,z:3310,distance:6,reachable:true},
+  {id:2783,name:'Anvil',x:2976,z:3312,distance:3,reachable:true},
+ ],{worldX:2975,worldZ:3315,level:0})).toMatchObject({x:2976,z:3312});
+});
+
+test('pickDirectSmithBankLoc bounds within radius and tryDirectBankOpen falls back when routed is false',async()=>{
+ const bankOpts=[{text:'Use',opIndex:1},{text:'Use-quickly',opIndex:2}];
+ expect(pickDirectSmithBankLoc([
+  {id:2213,name:'Bank booth',x:3186,z:3436,level:0,distance:10,reachable:true,optionsWithIndex:bankOpts},
+  {id:2213,name:'Bank booth',x:3186,z:3438,level:0,distance:4,reachable:true,optionsWithIndex:bankOpts},
+ ],{x:3185,z:3436,level:0})).toMatchObject({loc:{x:3186,z:3438},op:{opIndex:2}});
+ expect(pickDirectSmithBankLoc([
+  {id:2213,name:'Bank booth',x:3186,z:3440,level:0,distance:4,reachable:true,optionsWithIndex:bankOpts},
+ ],{x:3185,z:3436,level:0})).toBeUndefined();
+
+ const g=fake({at:[3185,3436]});
+ g.s.client.collectBotState=()=>{};
+ let routed=false,open=false,interactCalls=0;
+ const baseState=()=>({tick:g.s.tick(),player:{worldX:3185,worldZ:3436,level:0,lifeId:1,respawnCount:0},inventory:g.held(),equipment:[],gameMessages:[],
+  bank:{isOpen:open,items:g.bank},interface:{isOpen:false,interfaceId:-1,options:[]},
+  nearbyLocs:[{id:2213,name:'Bank booth',x:3186,z:3436,level:0,distance:1,reachable:true,optionsWithIndex:bankOpts}],
+  skills:[{name:'Hitpoints',level:35,baseLevel:35},{name:'Smithing',level:84,baseLevel:84,experience:369042}]});
+ g.s.sdk.getState=baseState;
+ g.s.bankObservation=()=>open?{generation:2,at:Date.now(),items:g.bank}:null;
+ g.s.sdk.sendInteractLoc=async()=>{
+  interactCalls++;
+  if(routed)open=true;
+  return{success:true,data:{routed}};
+ };
+ try{
+  expect(await tryDirectBankOpen(g.s,{x:3185,z:3436,level:0},{boundsRadius:2,timeoutTicks:5})).toBe(false);
+  routed=true;
+  expect(await tryDirectBankOpen(g.s,{x:3185,z:3436,level:0},{boundsRadius:2,timeoutTicks:5})).toBe(true);
+  expect(interactCalls).toBe(2);
+ }finally{g.stop();}
+});
+
+test('trySingleTickBankTurnaround bundles deposit+withdraw+close into one tick and falls back on noteMode or >5 ops',async()=>{
+ const g=fake({at:[3185,3436],bank:[{id:2351,count:30,slot:0},{id:HAMMER,count:1,slot:1},{id:995,count:100,slot:2}] as any,pack:[{id:1115,count:1}]});
+ g.s.client.collectBotState=()=>{};
+ g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const baseState=g.s.sdk.getState;
+ let noteMode=false;
+ const packets:{type:string;amount?:number;tick:number}[]=[];
+ g.s.sdk.getState=()=>({...baseState(),bank:{...baseState().bank,noteMode}});
+ const origDirect=g.s.direct;
+ g.s.direct=async(act:any)=>{
+  packets.push({type:act.type,amount:act.amount,tick:g.s.tick()});
+  if(act.type==='bankDeposit'){const item=g.held().find((i:any)=>i.slot===act.slot);if(item)await g.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){const row=g.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;await g.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){await g.s.bot.closeBank();return{success:true};}
+  return origDirect(act);
+ };
+ try{
+  await g.s.bot.openBank();
+  noteMode=true;
+  expect(await trySingleTickBankTurnaround(g.s,{depositIds:[1115],withdraws:[{id:2351,amount:10}],closeBank:true})).toBe('fallback');
+  noteMode=false;
+  expect(await trySingleTickBankTurnaround(g.s,{depositIds:[1115],withdraws:[{id:2351,amount:1},{id:2351,amount:1},{id:2351,amount:1},{id:2351,amount:1},{id:2351,amount:1}],closeBank:true})).toBe('fallback');
+  expect(await trySingleTickBankTurnaround(g.s,{depositIds:[1115],withdraws:[{id:HAMMER,amount:1},{id:2351,amount:27,fillAllIfFreeSlotsMatch:true}],closeBank:true})).toBe('ok');
+  expect(packets.map(p=>p.type)).toEqual(['bankDeposit','bankWithdraw','bankWithdraw','closeModal']);
+  expect(packets.filter(p=>p.type==='bankWithdraw').map(p=>p.amount)).toEqual([1,-1]);
+  expect(new Set(packets.map(p=>p.tick)).size).toBe(1);
+  expect(g.s.sdk.getState().bank.isOpen).toBe(false);
+ }finally{g.stop();}
+});
+
+test('runSmithBatch without io targets VARROCK_WEST_NORTH_ANVIL directly and skips redundant continue-dialog clicks',async()=>{
+ const g=fake({at:[3185,3436],bank:[{id:2351,count:10},{id:HAMMER,count:1},{id:995,count:100}],pack:[]});
+ g.s.client.collectBotState=()=>{};
+ g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const baseState=g.s.sdk.getState;
+ const anvilUses:{x:number;z:number}[]=[];
+ let botDialogClicks=0,directBankClicks=0;
+ g.s.sdk.getState=()=>({...baseState(),
+  nearbyLocs:[
+   {id:2213,name:'Bank booth',x:3186,z:3436,level:0,distance:1,reachable:true,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]},
+   {id:2783,name:'Anvil',x:3188,z:3421,level:0,distance:12,reachable:true},
+   {id:2783,name:'Anvil',x:3188,z:3426,level:0,distance:10,reachable:true},
+  ]});
+ g.s.sdk.sendInteractLoc=async()=>{directBankClicks++;await g.s.bot.openBank();return{success:true,data:{routed:true}};};
+ g.s.sdk.sendWalk=async(x:number,z:number)=>{g.walks.push([x,z]);baseState().player.worldX=x;baseState().player.worldZ=z;return{success:true};};
+ const origUse=g.s.sdk.sendUseItemOnLoc;
+ g.s.sdk.sendUseItemOnLoc=async(slot:number,x:number,z:number,id:number)=>{
+  anvilUses.push({x,z});
+  return origUse(slot,x,z,id);
+ };
+ g.s.sdk.sendClickDialog=async()=>{botDialogClicks++;return{success:true};};
+ const origDirect=g.s.direct;
+ g.s.direct=async(act:any)=>{
+  if(act.type==='bankDeposit'){const item=g.held().find((i:any)=>i.slot===act.slot);if(item)await g.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){const row=g.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;await g.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){await g.s.bot.closeBank();return{success:true};}
+  return origDirect(act);
+ };
+ try{
+  const r=await runSmithBatch(g.s,{product:1115,cap:500,maximum:1,reserve:0});
+  expect(r).toMatchObject({ok:true,made:1,banked:1,conserved:true,hammerRetained:true});
+  expect(directBankClicks).toBeGreaterThanOrEqual(1);
+  expect(anvilUses[0]).toEqual({x:VARROCK_WEST_NORTH_ANVIL.x,z:VARROCK_WEST_NORTH_ANVIL.z});
+  expect(botDialogClicks).toBe(0);
  }finally{g.stop();}
 });

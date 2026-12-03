@@ -202,3 +202,55 @@ test('a pack Staff of water pays the water runes, so a pack without water runes 
         f.stop();
     }
 });
+
+test('direct banked enchant bundles turnaround packets in one tick and withdraws single non-stackables with amount -1 after runes', async () => {
+    const f = bankSession({ [RING]: 30, [COSMIC]: 30, [WATER]: 30 });
+    const actions: { type: string; amount?: number; tick: number }[] = [];
+    let directBankClicks = 0;
+    f.s.client.collectBotState = () => {};
+    const baseState = f.s.sdk.getState;
+    f.s.sdk.getState = () => ({
+        ...baseState(),
+        nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 3186, z: 3436, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] }],
+    });
+    f.s.sdk.sendInteractLoc = async () => {
+        directBankClicks++;
+        await f.s.bot.openBank();
+        return { success: true, data: { routed: true } };
+    };
+    const origDirect = f.s.direct;
+    f.s.direct = async (a: any) => {
+        if (a.type === 'bankDeposit') {
+            actions.push({ type: a.type, amount: a.amount, tick: f.s.tick() });
+            const item = f.pack().find(x => x.slot === a.slot);
+            if (item) await f.s.bot.depositItem(item);
+            return { success: true };
+        }
+        if (a.type === 'bankWithdraw') {
+            actions.push({ type: a.type, amount: a.amount, tick: f.s.tick() });
+            const stableBank = Object.keys(f.bank).map((id, slot) => ({ id: Number(id), count: f.bank[Number(id)] ?? 0, slot, name: NAMES[Number(id)]! }));
+            const row = stableBank.find(b => b.slot === a.slot && b.count > 0)!;
+            const free = Math.max(0, 28 - f.pack().length);
+            const n = a.amount === -1 ? Math.min(row.count, free) : a.amount;
+            await f.s.bot.withdrawItem(row, n);
+            return { success: true };
+        }
+        if (a.type === 'closeModal') {
+            actions.push({ type: a.type, tick: f.s.tick() });
+            await f.s.bot.closeBank();
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const out = await runItemMagicBanked(f.s, f.r, { count: 30, cap: 400 });
+        expect(out).toMatchObject({ ok: true, casts: 30, stages: 2 });
+        expect(directBankClicks).toBeGreaterThanOrEqual(2);
+        const withdraws = actions.filter(a => a.type === 'bankWithdraw');
+        expect(withdraws.some(w => w.amount === -1)).toBe(true);
+        expect(actions.some(a => a.type === 'bankDeposit')).toBe(true);
+        expect(actions.filter(a => a.type === 'closeModal').length).toBeGreaterThanOrEqual(2);
+    } finally {
+        f.stop();
+    }
+});
