@@ -18,10 +18,13 @@ const owned = (save: PracticeSave, id: number) =>
 const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !== SHRIMP && item.id !== BREAD);
 
 // A route segment accepts only observed acquisition, survival and the settled quest reward. entryStage 1 is a quest
-// that an earlier segment started with Father Aereck (checkAereckStart).
-export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 = 0) {
+// that an earlier segment started with Father Aereck (checkAereckStart); entryStage 2 also has Urhney's amulet worn
+// (cook-job routeUrhney).
+export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0) {
     assert.equal(before.vars[QUEST] ?? 0, entryStage, 'entry Ghost quest stage');
-    assert.equal(owned(before, AMULET) + owned(before, SKULL), 0, 'entry quest items');
+    assert.equal(owned(before, SKULL), 0, 'entry quest items');
+    if (entryStage === 2) assert.deepEqual(worn(before).filter(item => item.id === AMULET), [{ id: AMULET, count: 1, slot: 2 }], 'entry worn amulet');
+    assert.equal(owned(before, AMULET), entryStage === 2 ? 1 : 0, 'entry quest items');
     assert.equal(before.skills[HP]!.level, 10, 'entry Hitpoints');
     assert.equal(before.skills[MAGIC]!.level, 1, 'entry Magic');
     assert.equal(owned(before, LAW), 0, 'entry law runes');
@@ -54,10 +57,10 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
     const eats = /\beats=(\d+)\b/.exec(result)?.[1];
     assert.equal(Number(eats), shrimp + bread, 'starter food consumed');
     assert.deepEqual(nonFoodPack(after), nonFoodPack(before), 'inherited pack');
-    assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before), 'inherited equipment');
+    assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before).filter(item => item.id !== AMULET), 'inherited equipment');
 }
 
-export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 = 0) {
+export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0) {
     assert.deepEqual([before.vars[COOK], before.vars[SHEEP], before.vars[QP]], [2, 22, 2], 'Cook and Sheep entry flags and quest points');
     assert.equal(before.skills[COOKING]!.rawExperience, 75000, 'inherited Cooking XP');
     assert.equal(before.skills[CRAFTING]!.rawExperience, 52500, 'inherited Crafting XP');

@@ -104,6 +104,13 @@ test('a route onion is one gained item; without the gain list it breaks retained
  expect(cookJobChecks(before,after,true,[1957]).gained).toBe(false);
  expect(cookJobChecks(before,snapshot({...after,pack:[...after.pack,{id:1957,count:2}]}),true,[1957]).gained).toBe(false);
 });
+test('a route amulet is one worn gain; without the worn list it breaks equipment',()=>{
+ const worn=snapshot({...after,equipment:[...after.equipment,{id:552,count:1,slot:2}]});
+ expect(Object.values(cookJobChecks(before,worn,true,[],[552])).every(Boolean)).toBe(true);
+ expect(cookJobChecks(before,worn).equipment).toBe(false);
+ expect(cookJobChecks(before,after,true,[],[552]).equipment).toBe(false);
+ expect(cookJobChecks(before,snapshot({...worn,pack:[...worn.pack,{id:552,count:1}]}),true,[],[552]).equipment).toBe(false);
+});
 test('owned ingredients and surplus are used once; no new acquisition is claimed',()=>{
  const stocked=snapshot({pack:[{id:1944,count:2},{id:1927,count:1},{id:1933,count:1}],bank:[]});
  expect(Object.values(cookJobChecks(stocked,snapshot({...after,bank:[{id:1944,count:1}]}))).every(Boolean)).toBe(true);

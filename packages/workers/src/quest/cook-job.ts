@@ -81,11 +81,14 @@ const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
 
-// gained: items the job picks for a later quest; each must rise by exactly one.
-export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = []) {
+// gained: items the job picks for a later quest; each must rise by exactly one. worn: items the job gains and wears
+// for a later quest; each must be worn once after and absent before.
+export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained]);
-    const equipment = (s: CookJobSnapshot) => JSON.stringify([...s.equipment].sort((a, b) => a.slot - b.slot));
+    const equipment = (s: CookJobSnapshot) =>
+        JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id)).sort((a, b) => a.slot - b.slot));
+    const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
@@ -100,7 +103,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         grain: assets(after, 1947) >= Math.max(0, assets(before, 1947) - 1) && assets(after, 1947) <= Math.max(1, assets(before, 1947)),
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         gained: gained.every((id) => assets(after, id) === assets(before, id) + 1),
-        equipment: equipment(before) === equipment(after),
+        equipment: equipment(before) === equipment(after) && wornOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
@@ -169,8 +172,15 @@ const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
 // quest and ends in the kitchen. The pack then holds the shears, the food and the axe, and room for 24 wool.
 const SHEARS_SPAWN = { x: 3152, z: 3306, id: 1735 };
 const BANK_FIRST_KEEP = new Set([1944, 1927, 1933, 1735, 2309, 315, 1351]);
+// routeUrhney (on top of routeBankFirst) serves a route whose Restless Ghost an earlier segment started with Father
+// Aereck (stage 1): from Draynor bank the job takes the Amulet of Ghostspeak from Father Urhney (stage 2,
+// father_urhney.rs2) and wears it, then walks to the kitchen. The Ghost then walks from Fred's farm to the coffin.
+// Draynor -> Urhney -> kitchen is 406 planner tiles against 188; Fred's farm -> Urhney -> coffin is 415 against 108.
+const URHNEY_DOOR = { x: 3234, z: 3156 };
+const URHNEY_APPROACH = { x: 3234, z: 3157, tol: 0 };
+const GHOST_AMULET = 552;
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false) {
+export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -268,6 +278,10 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (routeCheckpoint && (s.lifecycle?.domain !== 'practice' || !fromPack)) throw Error('Cook route checkpoint needs a practice session with both containers in the pack');
         const bankFirst = routeCheckpoint && routeBankFirst;
         if (routeBankFirst && (!routeCheckpoint || routeOnion)) throw Error('Cook bank-first route needs the route checkpoint and no onion');
+        const ghostStage = () => questFlags(s.client)?.find((f) => f.name === 'The Restless Ghost')?.state ?? 'unknown';
+        if (routeUrhney && (!bankFirst || ghostStage() !== 'started' || sum(entry.pack, GHOST_AMULET) || entry.equipment.some((i) => i.id === GHOST_AMULET))) {
+            throw Error('Cook Urhney route needs bank-first, a started Ghost and no amulet');
+        }
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
             fromPack,
             stayAtFarm: bankFirst,
@@ -310,6 +324,28 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             const last = s.bankObservation!()!;
             kitBank = { before: kitBefore, after: last.items.map((i) => ({ id: i.id, count: i.count })), generationBefore: first.generation, generationAfter: last.generation };
             if (!(await s.bot.closeBank()).success) throw Error('Cook kit bank close refused');
+            if (routeUrhney) {
+                const toUrhney = await walkPlanned(s, URHNEY_APPROACH, { deadline, stop: halt });
+                guard();
+                if (!toUrhney.ok) throw Error('Cook Urhney walk: ' + toUrhney.detail);
+                const door = s.sdk.getState()?.nearbyLocs.find((l) => l.x === URHNEY_DOOR.x && l.z === URHNEY_DOOR.z && l.optionsWithIndex?.some((o) => /^open$/i.test(o.text)));
+                if (door && !(await s.bot.openDoor(door)).success) throw Error('Cook Urhney door refused');
+                const amulet = () => sum(pack(), GHOST_AMULET);
+                for (let attempt = 0; attempt < 2 && !amulet(); attempt++) {
+                    guard();
+                    if (!s.sdk.getDialog()?.isOpen && !(await s.bot.talkTo(/^father urhney$/i)).success) throw Error('Cook Urhney dialogue refused');
+                    await converse([/father aereck sent me/i, /got a ghost haunting/i], () => amulet() > 0, 60);
+                }
+                if (!amulet()) throw Error('Cook Urhney amulet unobserved');
+                const worn = () => !!s.sdk.getState()?.equipment?.some((i) => i.id === GHOST_AMULET);
+                for (let attempt = 0; attempt < 3 && !worn(); attempt++) {
+                    const slot = pack().find((i) => i.id === GHOST_AMULET)?.slot;
+                    if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+                    await wait(worn, 3);
+                }
+                if (!worn() || amulet()) throw Error('Cook Urhney amulet not worn');
+                console.log(`MILESTONE cook-urhney ${s.tick()}`);
+            }
             // completeCook walks the last tiles and opens the kitchen door from this approach tile.
             const toCastle = await walkPlanned(s, { x: 3207, z: 3218, tol: 1 }, { deadline, stop: halt });
             guard();
@@ -371,7 +407,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (kitBank) {
             before = { ...entry, bank: kitBank.before, bankGeneration: kitBank.generationBefore };
             after = { ...observeCookJobSnapshot(s, false), bank: kitBank.after, bankGeneration: kitBank.generationAfter };
-            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id]);
+            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id], routeUrhney ? [GHOST_AMULET] : []);
         } else if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
