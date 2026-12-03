@@ -488,11 +488,15 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     holdSessionEater(s.sdk);
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
-    const enterTick = s.tick();
-    await waitUntil(s, () => {
-        const p = s.sdk.getState()?.player;
-        return s.tick() > enterTick && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(s.sdk.getState()?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
-    }, { timeoutTicks: 3 });
+    const ready = () => {
+        const state = s.sdk.getState();
+        const p = state?.player;
+        return s.tick() > 0 && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(state?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
+    };
+    if (!ready()) {
+        const enterTick = s.tick();
+        await waitUntil(s, () => s.tick() > enterTick && ready(), { timeoutTicks: 3 });
+    }
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;
     const inv = (): any[] => st()?.inventory ?? [];
@@ -803,27 +807,48 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             if (activePlanTail) activePlanTail = activePlanTail.slice(count);
         },
     });
-    const converse = (pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst = true): Promise<boolean> => {
+    const converse = async (pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst = true, plan?: readonly PlanToken[]): Promise<boolean> => {
+        let seededTail = false;
+        if (plan?.length) {
+            await guard('dialogue');
+            if (ok()) return true;
+            const c: any = (s as any).client;
+            if (dialogOpen() && c && typeof c.writeOpcode === 'function' && c.out) {
+                const drain = sendPlan(plan);
+                if (drain > 0) {
+                    await waitUntil(s, () => ok() || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
+                }
+                await guard('dialogue');
+                if (ok()) return true;
+            } else if (!activePlanTail) {
+                activePlanTail = [...plan];
+                seededTail = true;
+            }
+        }
         burster.begin(allowBurst);
-        return converseDialogue({
-            tick: () => s.tick(), stopped: () => stats.died, guard: () => guard('dialogue'),
-            dialog: () => s.sdk.getDialog(), live: () => liveDialoguePage((s as any).client),
-            click: opt => clickDialoguePage(s.sdk, opt), wait: () => waitTicks(s, 1), fail, log: line => console.log(line),
-            planGrace: () => (s.tick() - planSentAt <= 8) || (s.tick() - burstSentAt <= BURST_GRACE_TICKS),
-            settleBurst: () => {
-                const res = burster.settle();
-                if (res.fallback) console.log(`NOTE dialogue burst fallback: ${res.reason}`);
-            },
-            burstRefused: () => burster.onRefused(),
-            burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
-            // A choice records its component; a choice with no component ends the record for this talk.
-            clicked: (d, opt, choice) => {
-                const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
-                if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
-                if (!recording) return;
-                if (token === undefined) recording = null; else recording.push(token);
-            },
-        }, pats, ok, maxTicks, { allowBurst });
+        try {
+            return await converseDialogue({
+                tick: () => s.tick(), stopped: () => stats.died, guard: () => guard('dialogue'),
+                dialog: () => s.sdk.getDialog(), live: () => liveDialoguePage((s as any).client),
+                click: opt => clickDialoguePage(s.sdk, opt), wait: () => waitTicks(s, 1), fail, log: line => console.log(line),
+                planGrace: () => (s.tick() - planSentAt <= 8) || (s.tick() - burstSentAt <= BURST_GRACE_TICKS),
+                settleBurst: () => {
+                    const res = burster.settle();
+                    if (res.fallback) console.log(`NOTE dialogue burst fallback: ${res.reason}`);
+                },
+                burstRefused: () => burster.onRefused(),
+                burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
+                // A choice records its component; a choice with no component ends the record for this talk.
+                clicked: (d, opt, choice) => {
+                    const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
+                    if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
+                    if (!recording) return;
+                    if (token === undefined) recording = null; else recording.push(token);
+                },
+            }, pats, ok, maxTicks, { allowBurst });
+        } finally {
+            if (seededTail) activePlanTail = undefined;
+        }
     };
 
     // A planned conversation, adapted from TestingPurposes/rs-stun-toolkit q-lib.ts `talk` (MIT). The whole token list
@@ -968,12 +993,13 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
                     continue;
                 }
-                let at0 = '', still = 0;
+                const posKey = () => `${pos()?.worldX},${pos()?.worldZ}`;
+                let at0 = posKey(), still = 0;
                 for (let w = 0; w < 25 && !dialogOpen() && !done() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
                     if (msgCount(/can't reach that/i) > blocked0) break;
-                    const at = `${pos()?.worldX},${pos()?.worldZ}`;
+                    const at = posKey();
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
                     if (still >= 2) break;
@@ -1001,7 +1027,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             }
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            if (dialogOpen() || planned) {
+            if (dialogOpen() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, maxTicks, !stopOpen);
