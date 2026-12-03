@@ -844,16 +844,17 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
             getState: () => state, findNearbyLoc: (pattern: RegExp) => pattern.test('Altar') ? { id: 2478, name: 'Altar' } : portal,
             getInventory: () => [{ id: 1436, name: 'Rune essence', count: essAmt }, { id: 556, name: 'Air rune', count: air }],
             getSkill: () => ({ level: 20 }), getSkillXp: () => xp,
-            sendWalk: async (x: number, z: number) => { calls.push('walk'); expect([x, z]).toEqual([2841, 4829]); if (mode !== 'walk-unobserved') Object.assign(state.player, { worldX: x, worldZ: z }); return { success: true }; },
+            sendWalk: async () => { calls.push('walk'); throw Error('direct portal exit avoids separate pre-walk'); },
             findPath: (x: number, z: number) => ({ success: true, reachedDestination: mode !== 'partial', waypoints: [{ x, z, level: 0 }] }),
             sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
                 calls.push('use'); expect([x, z, id, op]).toEqual([2841, 4828, 2465, 1]);
-                expect(state.player.worldX).toBe(2841); expect(state.player.worldZ).toBe(4829);
+                expect(tick).toBeGreaterThanOrEqual(4);
+                expect(state.player.animId).toBe(-1);
                 dispatch = tick; return { success: mode !== 'refused', message: 'dispatch' };
             },
         },
         bot: {
-            dismissBlockingUI: async () => {}, walkTo: async () => { throw Error('portal approach must use the observed raw walk'); },
+            dismissBlockingUI: async () => {}, walkTo: async () => { throw Error('portal exit uses direct OPLOC auto-path'); },
             interactLoc: async (loc: any) => { if (loc.name === 'Altar') { calls.push('craft'); essAmt = 0; air = 28; xp = 3375; } else { calls.push('old-interact'); dispatch = tick; } return { success: true }; },
         },
     };
@@ -872,10 +873,10 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
     try { await run(s, calls, logs); } finally { console.log = old; clearInterval(timer); expect(callbacks.size).toBe(0); }
 }
 
-test('craft animation does not prove portal use; exact supported approach reaches outside', async () => {
+test('craft animation waits through p_delay(3) and uses direct portal dispatch to reach outside', async () => {
     await airExitModel('arrived', async (s, calls, logs) => {
         await exitAirAltar(s);
-        expect(calls).toEqual(['walk', 'use']);
+        expect(calls).toEqual(['use']);
         expect(logs.some(l => l.includes('"phase":"outside"'))).toBe(true);
         expect(logs.some(l => l.includes('"animId":791'))).toBe(true);
     });
@@ -884,16 +885,16 @@ test('real craft helper followed by stale crafting animation still requires obse
     await airExitModel('arrived', async (s, calls) => {
         expect(await craftAirRunes(s)).toMatchObject({ ok: true, consumed: 1, runes: 2, xp: 125 });
         expect(s.sdk.getState().player.animId).toBe(791);
-        await exitAirAltar(s); expect(calls).toEqual(['craft', 'walk', 'use']);
+        await exitAirAltar(s); expect(calls).toEqual(['craft', 'use']);
     });
 });
 for (const [mode, error] of [['delayed-refusal', 'air portal rejected'], ['refused', 'air portal action refused'],
     ['rejected-op', 'air portal rejected'], ['unresolved', 'air portal exit unobserved'], ['wrong-arrival', 'air portal exit unobserved'],
-    ['partial', 'air portal approach unavailable'], ['walk-unobserved', 'air portal approach unobserved']]) {
+    ['partial', 'air portal approach unavailable']]) {
     test('portal failure is bounded without another unchanged dispatch: ' + mode, async () => {
         await airExitModel(mode!, async (s, calls) => {
             await expect(exitAirAltar(s)).rejects.toThrow(error!);
-            expect(calls.filter(c => c === 'use').length).toBe(mode === 'partial' || mode === 'walk-unobserved' ? 0 : 1);
+            expect(calls.filter(c => c === 'use').length).toBe(mode === 'partial' ? 0 : 1);
         });
     });
 }
@@ -904,22 +905,21 @@ test('cancellation during observed portal wait cleans its observers', async () =
     await airExitModel('unresolved', async (s, calls) => {
         let stopAt = Infinity;
         await expect(exitAirAltar(s, () => { if (calls.includes('use') && stopAt === Infinity) stopAt = s.tick() + 2; return s.tick() >= stopAt; })).rejects.toThrow('air exit stopped');
-        expect(calls).toEqual(['walk', 'use']);
+        expect(calls).toEqual(['use']);
     });
 });
 
-test('idle169/170 cannot settle the queued level-up171 or its rejected approach', async () => {
+test('idle169/170 wait for p_delay(3) at171 and recover if a late level-up modal interrupts portal exit', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     mock.module(resolve('packages/core/src/bot'),()=>({openBot:()=>{},finish:()=>{},countItems:()=>0}));
-    let tick=167,dialog=false,rejected=0,walkAt=-1,dispatchAt=-1,closedAt=-1,levelAt=171;
+    let tick=167,dialog=false,rejected=0,dispatchAt=-1,closedAt=-1,levelAt=171;
     let player={worldX:2843,worldZ:4832,level:0,animId:791};
-    const walks=[],dispatches=[],observations=[];
+    const dispatches=[],observations=[];
     const advance=()=>{tick++;if(tick>=169)player.animId=-1;
-     if(tick===levelAt){dialog=true;rejected++;walkAt=-1;}
-     if(walkAt>=0&&tick>walkAt&&closedAt>=171&&!dialog)
-      player={worldX:2841,worldZ:4829,level:0,animId:-1};
-     if(dispatchAt>=0&&tick>dispatchAt)player={worldX:2983,worldZ:3288,level:0,animId:-1};
+     if(tick===levelAt){dialog=true;rejected++;dispatchAt=-1;}
+     if(dispatchAt>=0&&tick>dispatchAt&&!dialog&&(levelAt!==174||closedAt>=174))
+      player={worldX:2983,worldZ:3288,level:0,animId:-1};
      observations.push({tick,dialog,rejected,player:{...player}});
     };
     mock.module(resolve('packages/core/src/ticks'),()=>({waitUntil:async(_s,p,{timeoutTicks})=>{
@@ -927,20 +927,19 @@ test('idle169/170 cannot settle the queued level-up171 or its rejected approach'
     }}));
     const {exitAirAltar}=await import('./packages/workers/src/runecraft/air');
     const s={tick:()=>tick,onTick:()=>()=>{},sdk:{
-     getState:()=>({player,dialog:{isOpen:dialog},interface:{isOpen:dialog},modalOpen:dialog,
+     getState:()=>({player,dialog:{isOpen:dialog,options:dialog?[{index:1,text:'Continue'}]:[]},interface:{isOpen:dialog},modalOpen:dialog,
       opFeedback:{opRejectedCount:rejected,mapFlagUnsetCount:6+rejected},
       gameMessages:tick>=levelAt?[{text:'Congratulations, you just advanced a runecraft level.',tick:levelAt,observationId:213}]:[]}),
      findNearbyLoc:()=>({id:2465,x:2841,z:4828,optionsWithIndex:[{opIndex:1,text:'Use'}]}),
      findPath:()=>({success:true,reachedDestination:true}),
-     sendWalk:async(x,z)=>{walkAt=tick;walks.push({tick,x,z,closedAt});return {success:true};},
      sendInteractLoc:async()=>{dispatchAt=tick;dispatches.push({tick,dialog,player:{...player}});return {success:true};}},
      bot:{dismissBlockingUI:async()=>{if(dialog){dialog=false;closedAt=tick;}}}};
     const rows=[];
     for(levelAt of [171,174]){
-     tick=167;dialog=false;rejected=0;walkAt=dispatchAt=closedAt=-1;
-     player={worldX:2843,worldZ:4832,level:0,animId:791};walks.length=dispatches.length=observations.length=0;
+     tick=167;dialog=false;rejected=0;dispatchAt=closedAt=-1;
+     player={worldX:2843,worldZ:4832,level:0,animId:791};dispatches.length=observations.length=0;
      await exitAirAltar(s);
-     rows.push({levelAt,walks:[...walks],dispatches:[...dispatches],observations:[...observations],closedAt,player});
+     rows.push({levelAt,dispatches:[...dispatches],observations:[...observations],closedAt,player});
     }
     console.log('LEVEL_RESULT '+JSON.stringify(rows));
     `;
@@ -950,32 +949,27 @@ test('idle169/170 cannot settle the queued level-up171 or its rejected approach'
     for (const row of rows) {
         expect(row.observations.filter((o: { tick: number }) => o.tick === 169 || o.tick === 170).map((o: any) => [o.player.animId, o.dialog])).toEqual([[-1, false], [-1, false]]);
         expect(row.observations.find((o: { tick: number }) => o.tick === row.levelAt)).toMatchObject({ dialog: true, rejected: 1, player: { worldX: 2843, worldZ: 4832 } });
-        expect(row.closedAt).toBe(row.levelAt); expect(row.walks).toHaveLength(row.levelAt === 171 ? 1 : 2);
-        expect(row.walks.at(-1).tick).toBeGreaterThan(row.closedAt);
-        if (row.levelAt === 174) expect(row.walks[0].tick).toBeLessThan(row.closedAt);
-        expect(row.dispatches).toHaveLength(1);
-        expect(row.dispatches[0]).toMatchObject({ dialog: false, player: { worldX: 2841, worldZ: 4829, animId: -1 } });
-        expect(row.dispatches[0].tick).toBeGreaterThan(row.walks.at(-1).tick + 1);
+        expect(row.closedAt).toBe(row.levelAt);
+        expect(row.dispatches).toHaveLength(row.levelAt === 171 ? 1 : 2);
+        expect(row.dispatches[0].tick).toBeGreaterThanOrEqual(171);
+        expect(row.dispatches.at(-1)).toMatchObject({ dialog: false, player: { worldX: 2843, worldZ: 4832, animId: -1 } });
+        expect(row.dispatches.at(-1).tick).toBeGreaterThan(row.closedAt);
         expect(row.player).toMatchObject({ worldX: 2983, worldZ: 3288 });
     }
 }, 40_000);
 
-test('air exit settles the delayed craft and waypoint trace before one portal dispatch', async () => {
+test('air exit settles the delayed craft and blocking modal before one direct portal dispatch', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
-    let tick=171,mode='',walkAt=-1,dispatchAt=-1,closes=0;
+    let tick=171,mode='',dispatchAt=-1,closes=0;
     mock.module(resolve('packages/core/src/bot'),()=>({openBot:()=>{},finish:()=>{},countItems:()=>0}));
-    let player,dialog,faceTicks=0;const walks=[],dispatches=[];
+    let player,dialog;const dispatches=[];
     const portal={id:2465,x:2841,z:4828,optionsWithIndex:[{opIndex:1,text:'Use'}]};
-    const state=()=>({player,dialog:{isOpen:dialog},interface:{isOpen:dialog},gameMessages:
+    const state=()=>({player,dialog:{isOpen:dialog,options:dialog?[{index:1,text:'Continue'}]:[]},interface:{isOpen:dialog},gameMessages:
      mode==='rejected'&&dispatchAt>=0&&tick>dispatchAt?[{text:"I can't reach that!",tick,observationId:tick}]:[]});
     const advance=()=>{tick++;
      if(tick===175)dialog=true;
      if(tick>=177)player.animId=-1;
-     if(walkAt>=0&&tick>walkAt){
-      const dz=mode==='drift'&&faceTicks++===1?4831:4829;
-      player={worldX:dz===4829?2841:2842,worldZ:dz,level:0,animId:-1};
-     }
      if(dispatchAt>=0&&mode!=='rejected'&&mode!=='no-effect'&&tick>dispatchAt)
       player={worldX:2983,worldZ:3288,level:0,animId:-1};
     };
@@ -984,17 +978,15 @@ test('air exit settles the delayed craft and waypoint trace before one portal di
     }}));
     const {exitAirAltar}=await import('./packages/workers/src/runecraft/air');
     const results=[];
-    for(mode of ['trace','drift','rejected','no-effect','stopped']){
-     tick=171;walkAt=dispatchAt=-1;faceTicks=closes=0;walks.length=dispatches.length=0;
+    for(mode of ['trace','rejected','no-effect','stopped']){
+     tick=171;dispatchAt=-1;closes=0;dispatches.length=0;
      player={worldX:2843,worldZ:4832,level:0,animId:791};dialog=false;
      const s={tick:()=>tick,onTick:()=>()=>{},sdk:{getState:state,findNearbyLoc:()=>portal,
       findPath:()=>({success:true,reachedDestination:true}),
-      sendWalk:async(x,z)=>{walks.push({tick,x,z});walkAt=tick;return {success:true};},
       sendInteractLoc:async()=>{dispatchAt=tick;dispatches.push({tick,player:{...player},dialog});return {success:true};}},
-      bot:{dismissBlockingUI:async()=>{if(dialog){closes++;dialog=false;}},
-       walkTo:async()=>{while(tick<177)advance();player={worldX:2841,worldZ:4829,level:0,animId:-1};walkAt=177;return {success:true};}}};
+      bot:{dismissBlockingUI:async()=>{if(dialog){closes++;dialog=false;}}}};
      let error='';try{await exitAirAltar(s,()=>mode==='stopped'&&tick>=176);}catch(e){error=String(e);}
-     results.push({mode,error,closes,walks:[...walks],dispatches:[...dispatches],player});
+     results.push({mode,error,closes,dispatches:[...dispatches],player});
     }
     console.log('TRACE_RESULT '+JSON.stringify(results));
     `;
@@ -1003,16 +995,13 @@ test('air exit settles the delayed craft and waypoint trace before one portal di
     const rows = JSON.parse(child.stdout.split(/\r?\n/).find(l => l.startsWith('TRACE_RESULT '))!.slice(13));
     for (const row of rows) {
         if (row.mode === 'stopped') { expect(row.error).toContain('air exit stopped'); expect(row.dispatches).toHaveLength(0); continue; }
-        expect(row.closes).toBe(1); expect(row.walks).toHaveLength(1);
-        expect(row.walks[0].tick).toBeGreaterThanOrEqual(177);
-        expect(row.walks[0]).toMatchObject({ x: 2841, z: 4829 }); expect(row.dispatches).toHaveLength(1);
-        expect(row.dispatches[0]).toMatchObject({ player: { worldX: 2841, worldZ: 4829, animId: -1 }, dialog: false });
-        expect(row.dispatches[0].tick).toBeGreaterThan(row.walks[0].tick + 1);
+        expect(row.closes).toBe(1); expect(row.dispatches).toHaveLength(1);
+        expect(row.dispatches[0].tick).toBeGreaterThanOrEqual(177);
+        expect(row.dispatches[0]).toMatchObject({ player: { worldX: 2843, worldZ: 4832, animId: -1 }, dialog: false });
         if (row.mode === 'rejected') expect(row.error).toContain('rejected after dispatch; no unchanged retry');
         else if (row.mode === 'no-effect') expect(row.error).toContain('air portal exit unobserved');
         else { expect(row.error).toBe(''); expect(row.player).toMatchObject({ worldX: 2983, worldZ: 3288 }); }
     }
-    expect(rows.find((r: { mode: string }) => r.mode === 'drift').dispatches[0].tick).toBeGreaterThan(rows[0].dispatches[0].tick);
 }, 40_000);
 
 test('finite supply targets include 20 and 50; invalid inputs fail before login', () => {
