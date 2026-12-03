@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796271098599-1",
+ "account": "ballspinner",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 13,
+ "claim": "5c4d7cba-a8ac-4e9b-b82d-699944c8d6ca",
+ "count": 0,
+ "ok": false,
+ "at": 1796271254100,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 13,
+   "count": 0
+  }
+ ]
+}

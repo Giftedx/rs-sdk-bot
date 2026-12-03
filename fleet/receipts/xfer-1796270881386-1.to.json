@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796270881386-1",
  "account": "mightyrod",
  "partner": "wellhung",
@@ -12,6 +12,12 @@
  "claim": "e7beaa51-af0f-4279-a607-3bfafb650287",
  "count": 0,
  "ok": false,
- "at": 1796271178781,
- "detail": "trade claimed"
+ "at": 1796271254670,
+ "detail": "Error: partner failed: no trade",
+ "logout": {
+  "attemptId": "1796271178791-0000013336-0000000001",
+  "at": 1796271254653,
+  "sha256": "5ba22bb66344f153e2bd78b8aa6a44b9ca71bd75d42deead4fd00ac470f807f9"
+ },
+ "screen": false
 }

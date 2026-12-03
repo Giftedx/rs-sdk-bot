@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796271098599-3",
+ "account": "deeppockets",
+ "partner": "spitroaster",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Steel pickaxe",
+ "requested": 1,
+ "claim": "c66e1ec0-e4e8-42af-a1bc-778e752e3715",
+ "count": 1,
+ "ok": true,
+ "at": 1796271321444,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796271320301
+ },
+ "logout": {
+  "attemptId": "1796271308038-0000015280-0000000001",
+  "at": 1796271321431,
+  "sha256": "479cb95305030a0b067cec8488ce9cfbb5e2d3aceb9e29366120e8b42fba1603"
+ },
+ "screen": true
+}
