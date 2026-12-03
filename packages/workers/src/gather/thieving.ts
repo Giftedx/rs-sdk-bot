@@ -2446,23 +2446,23 @@ export async function runStunMultiplexAction(
     const inv = s.sdk.getInventory() ?? [];
     const eq = s.sdk.getEquipment?.() ?? [];
     const magic = s.sdk.getSkill('Magic')?.level ?? s.sdk.getSkill('Magic')?.baseLevel ?? 1;
-    // highlvl_alchemy sets p_delay(3) (4 ticks), so only cast when >= 4 stun ticks remain.
-    if (remaining >= 4 && opts.extraAlchIds.size > 0 && magic >= 55 && hasRunesOrStaff(inv, eq, [{ id: 561, count: 1 }, { id: 554, count: 5 }])) {
+    // highlvl_alchemy sets p_delay(3), blocking OpNpc until World.processPlayers clears delayed at W+5.
+    if (remaining >= 5 && opts.extraAlchIds.size > 0 && magic >= 55 && hasRunesOrStaff(inv, eq, [{ id: 561, count: 1 }, { id: 554, count: 5 }])) {
         const target = inv.find(i => opts.extraAlchIds.has(i.id));
         if (target) {
             await s.direct({ type: 'spellOnItem', slot: target.slot, spellComponent: Spells.HIGH_ALCHEMY, reason: 'SDK' });
-            const ticks = Math.min(4, Math.max(1, opts.stunUntil - s.tick()));
+            const ticks = Math.min(5, Math.max(1, opts.stunUntil - s.tick()));
             await waitTicks(s, ticks);
             return 'alch';
         }
     }
-    // enchant sets p_delay(1) (2 ticks), so only cast when >= 2 stun ticks remain.
-    if (remaining >= 2) {
+    // enchant sets p_delay(1), blocking OpNpc until World.processPlayers clears delayed at W+3.
+    if (remaining >= 3) {
         for (const item of inv) {
             const spec = STUN_ENCHANT_SPECS[item.id];
             if (spec && magic >= spec.level && hasRunesOrStaff(inv, eq, spec.runes)) {
                 await s.direct({ type: 'spellOnItem', slot: item.slot, spellComponent: spec.spell, reason: 'SDK' });
-                const ticks = Math.min(2, Math.max(1, opts.stunUntil - s.tick()));
+                const ticks = Math.min(3, Math.max(1, opts.stunUntil - s.tick()));
                 await waitTicks(s, ticks);
                 return 'enchant';
             }

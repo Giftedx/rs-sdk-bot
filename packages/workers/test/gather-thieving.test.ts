@@ -2442,11 +2442,12 @@ test('createPickpocketTickTracker tracks stuns, multi-bite cake eats without dou
     // Unseen eat fallback followed by a stun at >= sentTick must not add +3 onto the stun delay.
     tick = 65;
     const preUnseenGen = tracker.eatGeneration();
-    foodCount = 1;
     tick = 68;
     gameMessages.push({ observationId: 5, tick: 68, text: "You've been stunned!" });
     tracker.stepTick();
+    expect(tracker.eatGeneration()).toBe(preUnseenGen);
     expect(tracker.actionDelay()).toBe(76);
     tracker.noteDirectEatConsumed(65, preUnseenGen);
+    expect(tracker.eatGeneration()).toBe(preUnseenGen + 1);
     expect(tracker.actionDelay()).toBe(76);
 });
