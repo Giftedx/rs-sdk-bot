@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796286856579-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketpython",
+  "to": "deeppockets",
+  "item": "Iron ore",
+  "count": 25,
+  "itemId": 440,
+  "start": 1796286856579,
+  "end": 1796287756579,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

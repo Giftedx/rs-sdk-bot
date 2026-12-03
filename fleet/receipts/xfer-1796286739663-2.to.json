@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796286739663-2",
  "account": "pocketpython",
  "partner": "chaosinpants",
@@ -12,6 +12,16 @@
  "claim": "6f057e80-5129-4631-b03b-e5919b38056f",
  "count": 0,
  "ok": false,
- "at": 1796286772502,
- "detail": "trade claimed"
+ "at": 1796286849225,
+ "detail": "Error: no matching trade completed",
+ "inventory": {
+  "before": 1,
+  "after": 1
+ },
+ "logout": {
+  "attemptId": "1796286772511-0000032332-0000000001",
+  "at": 1796286849188,
+  "sha256": "d8e0bfa4aad13a1034ee455f91a8ffa6d56922a8ae055ff9aba0d8dd18ebb48c"
+ },
+ "screen": false
 }
