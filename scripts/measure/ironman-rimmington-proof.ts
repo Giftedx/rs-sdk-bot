@@ -91,6 +91,7 @@ async function prove(name: string, path: string, exit: string) {
         }
         await walk(MINE);
         assert.ok(!stop(), 'finish within budget on the same 10 HP life');
+        const miningTicks = session.tick() - miningStart;
         assert.ok(await settle([session], true, 'Rimmington mining logout'), 'acknowledged logout');
         const { matched, save } = await waitPracticeSave(path, state => statSync(path).mtimeMs > beforeStamp
             && state.skills[MINING]!.rawExperience === expectedXp * 10);
@@ -98,10 +99,11 @@ async function prove(name: string, path: string, exit: string) {
         assert.deepEqual(save.position, MINE, 'common Rimmington tile');
         assert.deepEqual(packCounts(save), expectedPack, 'only the owned tool and mined ore in pack');
         assert.deepEqual(save.inventories[WORN], before.inventories[WORN], 'equipment');
-        assert.deepEqual(save.inventories[BANK], bank.filter(item => item.id !== PICK), 'bank minus the owned tool');
+        const remaining = bank.filter(item => item.id !== PICK).map((item, slot) => ({ ...item, slot }));
+        assert.deepEqual(save.inventories[BANK], remaining, 'compacted bank minus the owned tool');
         assert.deepEqual(save.skills.filter(skill => skill.index !== MINING), before.skills.filter(skill => skill.index !== MINING), 'other skills and HP');
         assert.deepEqual(QUEST_VARPS.map(id => save.vars[id]), QUEST_VARPS.map(id => before.vars[id]), 'quest state and points');
-        console.log(`RESULT ok ironman-rimmington ${JSON.stringify({ exit, returnTicks, bankAndApproachTicks: miningStart - start - returnTicks, pack: expectedPack, miningXp: expectedXp })}`);
+        console.log(`RESULT ok ironman-rimmington ${JSON.stringify({ exit, returnTicks, bankAndApproachTicks: miningStart - start - returnTicks, miningTicks, pack: expectedPack, miningXp: expectedXp })}`);
     } catch (error) {
         await settle([session], false, String(error));
         throw error;
