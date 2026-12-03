@@ -351,7 +351,9 @@ export async function runBenchCase(
           caseJobFiles.push(target);
         }
         try {
-          const proc = Bun.spawn(['bun', resolve(script), name, ...args.map(fill)], {
+          // BENCH_MODULES_OUT (route-chain.ts) records the modules the worker loads (record-modules.ts, tools/route-impact.ts).
+          const record = process.env.BENCH_MODULES_OUT ? ['--preload', resolve(root, 'scripts/measure/record-modules.ts')] : [];
+          const proc = Bun.spawn(['bun', ...record, resolve(script), name, ...args.map(fill)], {
             cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
             env: { ...process.env, ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}) },
           });

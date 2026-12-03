@@ -1,0 +1,150 @@
+// Shared helpers for hosted route-chain runs (tools/hosted-route.ts starts them): download a run's artifacts, read each
+// seed's report and segment saves, and diff two end saves by outcome (skills, items, vars, position).
+// Used by tools/route-impact.ts and tools/route-ledger.ts.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parsePracticeSave, saveClock, type PracticeSave } from '../packages/core/src/player-save';
+import { repoSlug } from './hosted-route';
+
+export const ROOT = resolve(import.meta.dir, '..');
+export const RUNS_DIR = join(ROOT, '.practice', 'route-runs');
+
+// Save skill order (engine stats; index 18 and 19 are unused in rev 289).
+export const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
+  'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'stat18', 'stat19', 'Runecraft'] as const;
+export const CONTAINERS: Record<number, string> = { 93: 'pack', 94: 'worn', 95: 'bank' };
+
+export function gh(args: string[]): string {
+  const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  if (r.status !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
+  return r.stdout;
+}
+
+export const repo = () => repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', cwd: ROOT }).stdout);
+
+// route-chain-<route>-s<seed>-<sha> (the CI route-chain job's artifact name).
+export function parseArtifactName(name: string): { route: string; seed: number; sha: string } | null {
+  const m = /^route-chain-([a-z0-9-]+)-s(\d+)-([0-9a-f]{40})$/.exec(name);
+  return m ? { route: m[1]!, seed: Number(m[2]), sha: m[3]! } : null;
+}
+
+// modules: the files the segment's worker loaded (route-chain.ts BENCH_MODULES_OUT, scripts/measure/record-modules.ts).
+export type SegmentFiles = { i: number; id: string; name: string; save: string | null; log: string | null; modules: string | null; row: Record<string, unknown> | null };
+export type SeedRun = { route: string; seed: number; sha: string; dir: string; ok: boolean; ticks: number | null; segments: SegmentFiles[] };
+
+// The seed directory of one downloaded artifact: report.json rows plus each segment's .sav and worker .log.
+export function readSeedDir(dir: string, route: string, seed: number, sha: string): SeedRun {
+  const reportPath = join(dir, 'report.json');
+  const report = existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')) as { ok: boolean; ticks: number | null; rows: { i: number; id: string }[] } : null;
+  const rows = report?.rows ?? [];
+  const names = new Set(readdirSync(dir).filter(f => /^\d\d-.+\.(sav|log)$/.test(f)).map(f => f.replace(/\.(sav|log)$/, '')));
+  for (const r of rows) names.add(`${String(r.i).padStart(2, '0')}-${r.id}`);
+  const segments = [...names].sort().map(name => {
+    const i = Number(name.slice(0, 2)), id = name.slice(3);
+    const save = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
+    return {
+      i, id, name, save: existsSync(save) ? save : null, log: existsSync(log) ? log : null, modules: existsSync(modules) ? modules : null,
+      row: (rows.find(r => r.i === i) as Record<string, unknown> | undefined) ?? null,
+    };
+  });
+  return { route, seed, sha, dir, ok: !!report?.ok, ticks: report?.ticks ?? null, segments };
+}
+
+// Downloads every route-chain artifact of a run once (kept under .practice/route-runs/<run>) and reads each seed.
+export function fetchRun(run: string, opts: { route?: string; refresh?: boolean } = {}): SeedRun[] {
+  const base = join(RUNS_DIR, run);
+  const slug = repo();
+  const artifacts = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] }).artifacts;
+  const out: SeedRun[] = [];
+  for (const a of artifacts) {
+    const meta = parseArtifactName(a.name);
+    if (!meta || (opts.route && meta.route !== opts.route) || a.expired) continue;
+    const dest = join(base, a.name);
+    if (opts.refresh || !existsSync(dest)) {
+      mkdirSync(dest, { recursive: true });
+      gh(['run', 'download', run, '--repo', slug, '--name', a.name, '--dir', dest]);
+    }
+    const seedDir = join(dest, `seed-${meta.seed}`);
+    if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
+  }
+  return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
+}
+
+// The modules each segment of a route loaded, merged over the seeds of one or more runs, keyed by segment name.
+export function segmentModules(runs: readonly SeedRun[], route: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const r of runs.filter(x => x.route === route)) {
+    for (const s of r.segments) {
+      if (!s.modules) continue;
+      const set = out.get(s.name) ?? new Set<string>();
+      for (const f of JSON.parse(readFileSync(s.modules, 'utf8')) as string[]) set.add(f);
+      out.set(s.name, set);
+    }
+  }
+  return out;
+}
+
+export type SaveState = PracticeSave & { energy: number; playtime: number };
+
+export function readSave(path: string): SaveState {
+  const bytes = readFileSync(path);
+  return { ...parsePracticeSave(bytes), ...saveClock(bytes) };
+}
+
+export type SaveDiff = {
+  skills: { skill: string; base: number; head: number }[];
+  items: { container: string; id: number; base: number; head: number }[];
+  vars: { id: number; base: number; head: number }[];
+  position: { base: string; head: string } | null;
+};
+
+const itemTotals = (save: PracticeSave) => {
+  const m = new Map<string, number>();
+  for (const [c, rows] of Object.entries(save.inventories)) {
+    for (const r of rows) {
+      const k = `${CONTAINERS[Number(c)] ?? `inv${c}`}:${r.id}`;
+      m.set(k, (m.get(k) ?? 0) + r.count);
+    }
+  }
+  return m;
+};
+
+// Outcome difference between two end saves of the same segment. Item counts are totals per container, so a slot move is
+// not a change. `ignoreVars` drops clock-like vars (the caller chooses them; see DEFAULT_IGNORED_VARS).
+export function diffSaves(base: PracticeSave, head: PracticeSave, ignoreVars: ReadonlySet<number> = DEFAULT_IGNORED_VARS): SaveDiff {
+  const skills = base.skills.flatMap((s, i) => {
+    const h = head.skills[i]!;
+    return s.rawExperience === h.rawExperience && s.level === h.level ? [] : [{ skill: SKILLS[i] ?? `stat${i}`, base: s.rawExperience, head: h.rawExperience }];
+  });
+  const bi = itemTotals(base), hi = itemTotals(head);
+  const items = [...new Set([...bi.keys(), ...hi.keys()])].sort().flatMap(k => {
+    const b = bi.get(k) ?? 0, h = hi.get(k) ?? 0;
+    const [container, id] = k.split(':');
+    return b === h ? [] : [{ container: container!, id: Number(id), base: b, head: h }];
+  });
+  const vars = [...new Set([...Object.keys(base.vars), ...Object.keys(head.vars)].map(Number))].sort((a, b) => a - b).flatMap(id => {
+    if (ignoreVars.has(id)) return [];
+    const b = base.vars[id] ?? 0, h = head.vars[id] ?? 0;
+    return b === h ? [] : [{ id, base: b, head: h }];
+  });
+  const pos = (s: PracticeSave) => `${s.position.x},${s.position.z},${s.position.level}`;
+  return { skills, items, vars, position: pos(base) === pos(head) ? null : { base: pos(base), head: pos(head) } };
+}
+
+// Vars that change with time online rather than with what the account did: 134 follows the session's online ticks and
+// 300 refills over time. Found by diffing the Hetty end saves of two runs with the same items, XP and quest vars (runs
+// 47040433507 and 47040826721, seeds 7-9), where only these two differed.
+export const DEFAULT_IGNORED_VARS: ReadonlySet<number> = new Set<number>([134, 300]);
+
+// An outcome change is a skill, item or var difference; a position change alone is reported but is not one.
+export const outcomeChanged = (d: SaveDiff) => d.skills.length > 0 || d.items.length > 0 || d.vars.length > 0;
+
+export function formatDiff(d: SaveDiff): string[] {
+  return [
+    ...d.skills.map(s => `skill ${s.skill} xp ${s.base / 10} -> ${s.head / 10} (${s.head >= s.base ? '+' : ''}${(s.head - s.base) / 10})`),
+    ...d.items.map(i => `item ${i.container} ${i.id}: ${i.base} -> ${i.head}`),
+    ...d.vars.map(v => `var ${v.id}: ${v.base} -> ${v.head}`),
+    ...(d.position ? [`position ${d.position.base} -> ${d.position.head}`] : []),
+  ];
+}

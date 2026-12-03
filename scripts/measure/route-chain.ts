@@ -16,7 +16,7 @@
 // Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
 // .practice/route-chain/<route>/seed-<n>/report.json.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { ROUTES, segmentKey, type Route } from './route-cases';
@@ -89,7 +89,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     const caseHash = computeCaseHash(c);
     const entry = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
     const name = `${String(i).padStart(2, '0')}-${seg.id}`;
-    const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`);
+    const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
     const t0 = Date.now();
     const checkSaves = (ok: boolean, stdout: string) => {
       if (!ok || !seg.checkSaves) return ok;
@@ -102,6 +102,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       }
     };
     let row: SegmentRow;
+    rmSync(modules, { force: true });
     const stored = existsSync(join(entry, 'row.json')) && existsSync(join(entry, 'end.sav'));
     if (i < first && !stored) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
     const hit = stored && (i < first || (opts.cache && !opts.verify && !opts.from));
@@ -112,6 +113,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
       const text = existsSync(join(entry, 'worker.log')) ? readFileSync(join(entry, 'worker.log'), 'utf8') : '';
       writeFileSync(log, text);
+      if (existsSync(join(entry, 'modules.json'))) copyFileSync(join(entry, 'modules.json'), modules);
       const ok = checkSaves(cached.ok, text);
       row = {
         ...cached, i, ok, cached: true, startPlaytime: from.playtime, ticks: ok ? cached.ticks : null,
@@ -122,7 +124,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       const outDir = join(dir, 'output');
       const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(seed), '--parallel', '1', ...(opts.trace ? ['--profile'] : []), ...opts.sets.flatMap(s => ['--set', s])], {
         cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-        env: { ...process.env, BENCH_START_SAVE: resolve(root, start), BENCH_END_SAVE: resolve(root, endSave), BENCH_OUTPUT_DIR: outDir, BENCH_OUT: join(dir, `${name}.json`), BENCH_ALL: '1', ...(opts.trace ? { BENCH_TRACE: resolve(root, dir, 'trace', name), BENCH_PROFILE_DIR: resolve(root, dir, 'trace', name) } : {}) },
+        env: { ...process.env, BENCH_START_SAVE: resolve(root, start), BENCH_END_SAVE: resolve(root, endSave), BENCH_MODULES_OUT: resolve(root, modules), BENCH_OUTPUT_DIR: outDir, BENCH_OUT: join(dir, `${name}.json`), BENCH_ALL: '1', ...(opts.trace ? { BENCH_TRACE: resolve(root, dir, 'trace', name), BENCH_PROFILE_DIR: resolve(root, dir, 'trace', name) } : {}) },
       });
       const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       await proc.exited;
@@ -146,6 +148,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
         mkdirSync(entry, { recursive: true });
         copyFileSync(endSave, join(entry, 'end.sav'));
         writeFileSync(join(entry, 'worker.log'), text);
+        if (existsSync(modules)) copyFileSync(modules, join(entry, 'modules.json'));
         writeFileSync(join(entry, 'row.json'), JSON.stringify(row, null, 1));
       }
     }

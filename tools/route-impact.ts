@@ -1,0 +1,372 @@
+// End-to-end impact of a change on the routes (scripts/measure/route-cases.ts) and bench cases: which segments run the
+// changed code, which later segments start from a state the change may alter, and what the change did to each
+// segment's ticks and outcome. Run it before merging any change to a worker, a route or the bench.
+//
+// Usage:
+//   bun tools/route-impact.ts [--base <ref>] [--head <ref>] [--modules-run <run> | --no-runtime] [--json]
+//     The changed files are `git diff base...head` (default origin/master...HEAD) plus, without --head, the uncommitted
+//     and untracked files. Prints, per route, the segments that load a changed file, the segments whose route-table
+//     entry changed, and every later segment of those routes. A segment's loaded files come from the module records of
+//     a route run (route-chain.ts writes <segment>.modules.json): --modules-run names the run, otherwise the newest
+//     recorded run on the base branch is used. A segment with no record falls back to its import closure (bench case
+//     hash files, worker-release closure.ts releaseFiles), shown as `static`, which follows every lazy import of the
+//     dispatchers and marks more segments than run the code. Also prints the other bench cases whose closure holds
+//     changed code, and the entry scripts that run it with no bench case or route segment at all.
+//   bun tools/route-impact.ts --run [--base <branch>] [--seeds 7,8,9]
+//     Starts the affected routes on GitHub (tools/hosted-route.ts) for the current pushed branch and for the base branch
+//     (default master), waits, then compares them as --compare does.
+//   bun tools/route-impact.ts --compare <base run> <head run> [--route <name>] [--allow-outcome]
+//     Pairs two route runs by route, seed and segment: ticks, failures and the end-save outcome difference (skills,
+//     items per container, vars without clock vars; position is shown but is not an outcome). Exits 1 on a failed
+//     head segment or an outcome change (unless --allow-outcome).
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, resolve } from 'node:path';
+import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
+
+const git = (args: string[]) => {
+  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+  return r.stdout;
+};
+const lines = (s: string) => s.split('\n').map(l => l.trim().replace(/\\/g, '/')).filter(Boolean);
+
+export function changedFiles(base: string, head?: string): string[] {
+  const out = new Set(lines(git(['diff', '--name-only', `${base}...${head ?? 'HEAD'}`])));
+  if (!head) {
+    for (const f of lines(git(['diff', '--name-only', 'HEAD']))) out.add(f);
+    for (const f of lines(git(['ls-files', '--others', '--exclude-standard']))) out.add(f);
+  }
+  return [...out].sort();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The mapping (pure, tested): changed files + closures + route tables -> affected segments.
+
+export type RouteShape = { name: string; segments: { id: string; key: string }[] };
+// source: 'runtime' when the hit test used the modules a recorded run loaded; 'static' when it used the import closure,
+// which follows every lazy import() of a dispatcher and so marks more segments than run the code.
+export type SegmentImpact = { i: number; id: string; key: string; files: string[]; definition: boolean; downstream: boolean; source: 'runtime' | 'static' };
+export type RouteImpact = { name: string; first: number | null; segments: SegmentImpact[] };
+export type Impact = {
+  changed: string[];
+  harness: string[];
+  routes: RouteImpact[];
+  cases: { key: string; files: string[] }[];
+  uncovered: { entry: string; files: string[] }[];
+  // Cases and entry scripts whose import closure could not be resolved (an import of a missing vendored repo).
+  unreadable?: string[];
+};
+
+export function analyze(input: {
+  changed: readonly string[];
+  routes: readonly RouteShape[];
+  closures: ReadonlyMap<string, ReadonlySet<string>>;
+  harness: ReadonlySet<string>;
+  definitionChanged: ReadonlySet<string>;
+  otherCases: readonly string[];
+  entries?: ReadonlyMap<string, ReadonlySet<string>>;
+  // Segment key -> modules a recorded run of that segment loaded.
+  runtime?: ReadonlyMap<string, ReadonlySet<string>>;
+}): Impact {
+  const changed = [...input.changed].sort();
+  const harness = changed.filter(f => input.harness.has(f));
+  const hits = (key: string, set = input.closures.get(key)) => harness.length ? harness : changed.filter(f => set?.has(f));
+  const routes = input.routes.map(r => {
+    let first: number | null = null;
+    const segments = r.segments.map((s, i) => {
+      const recorded = input.runtime?.get(s.key);
+      const files = hits(s.key, recorded ?? input.closures.get(s.key)), definition = input.definitionChanged.has(s.key);
+      if ((files.length || definition) && first === null) first = i;
+      return { i, id: s.id, key: s.key, files, definition, downstream: first !== null && first < i, source: recorded ? 'runtime' as const : 'static' as const };
+    });
+    return { name: r.name, first, segments };
+  });
+  const cases = input.otherCases.flatMap(key => { const files = hits(key); return files.length ? [{ key, files }] : []; });
+  const covered = new Set([...input.closures.keys()]);
+  const uncovered = [...(input.entries ?? new Map()).entries()].flatMap(([entry, closure]) => {
+    if (covered.has(entry)) return [];
+    const files = changed.filter(f => closure.has(f));
+    return files.length ? [{ entry, files }] : [];
+  });
+  return { changed, harness, routes, cases, uncovered };
+}
+
+// A segment's route-table entry, as a comparable string. A change here reruns the segment even with no code change.
+export const segmentSignature = (s: { script: string; args: string[]; pass: unknown; checkSaves?: unknown; timeoutMs?: number; preset?: string }) =>
+  JSON.stringify({ script: s.script, args: s.args, pass: String(s.pass), checkSaves: s.checkSaves ? String(s.checkSaves) : null, timeoutMs: s.timeoutMs ?? null, preset: s.preset ?? null });
+
+export function routeSignatures(routes: Record<string, { name: string; segments: Parameters<typeof segmentSignature>[0][] & { id: string }[] }>, keyOf: (route: never, i: number) => string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of Object.values(routes)) r.segments.forEach((s, i) => { out[keyOf(r as never, i)] = segmentSignature(s); });
+  return out;
+}
+
+export function definitionChanges(base: Record<string, string>, head: Record<string, string>): Set<string> {
+  return new Set(Object.keys(head).filter(k => base[k] !== head[k]));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Inputs from the repository.
+
+const REL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
+
+// The route table at another revision: its relative import closure, read with `git show`, under .practice so the
+// signatures can be imported without a second checkout.
+export function materializeAt(rev: string, entry: string): string {
+  const sha = git(['rev-parse', rev]).trim();
+  const dir = join(ROOT, '.practice', 'route-impact', sha);
+  const queue = [entry], seen = new Set<string>();
+  while (queue.length) {
+    const rel = queue.shift()!;
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    let text: string;
+    try { text = git(['show', `${sha}:${rel}`]); } catch { continue; }
+    const out = join(dir, rel);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    for (const m of text.matchAll(REL_IMPORT)) {
+      const base = posix.normalize(posix.join(posix.dirname(rel), m[1]!)).replace(/\.(?:jsx?|tsx?)$/, '');
+      for (const cand of [`${base}.ts`, `${base}/index.ts`]) queue.push(cand);
+    }
+  }
+  return join(dir, entry);
+}
+
+async function headRoutes() {
+  const mod = await import('../scripts/measure/route-cases');
+  return { routes: mod.ROUTES, segmentKey: mod.segmentKey };
+}
+
+function baseSignatures(base: string): Record<string, string> {
+  const file = materializeAt(base, 'scripts/measure/route-cases.ts');
+  const r = spawnSync('bun', [import.meta.path, '--signatures', file], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) {
+    console.error(`route-impact: base route table unreadable (${(r.stderr || r.stdout).trim().slice(0, 200)}); every segment counts as changed`);
+    return {};
+  }
+  return JSON.parse(r.stdout) as Record<string, string>;
+}
+
+// Entry scripts with no bench case: top-level scripts/*.ts files that run on their own.
+function entryScripts(): string[] {
+  return readdirSync(join(ROOT, 'scripts')).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .map(f => `scripts/${f}`).filter(f => readFileSync(join(ROOT, f), 'utf8').includes('import.meta.main'));
+}
+
+// The newest successful route runs on a branch whose artifacts hold module records, one per route (searched among the
+// branch's recent workflow_dispatch runs).
+export function findModuleRuns(branch: string, routeNames: readonly string[], limit = 30): Map<string, string> {
+  const slug = repo();
+  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as { workflow_runs: { id: number }[] }).workflow_runs;
+  const found = new Map<string, string>();
+  for (const r of runs) {
+    if (found.size === routeNames.length) break;
+    const names = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${r.id}/artifacts?per_page=100`])) as { artifacts: { name: string }[] }).artifacts.map(a => a.name);
+    for (const route of routeNames) {
+      if (found.has(route) || !names.some(n => n.startsWith(`route-chain-${route}-s`))) continue;
+      if (segmentModules(fetchRun(String(r.id), { route }), route).size) found.set(route, String(r.id));
+    }
+  }
+  return found;
+}
+
+export async function computeImpact(base: string, head?: string, moduleRuns: ReadonlyMap<string, string> = new Map()): Promise<Impact> {
+  const changed = changedFiles(base, head);
+  const [{ resolveCaseEntries, benchHarnessFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
+    import('../scripts/measure/bench-exec'),
+    import('../packages/core/src/worker-release'),
+    import('../scripts/measure/aio-bench-cases'),
+  ]);
+  const memo = new Map();
+  const rel = (p: string) => posix.normalize(p.replace(/\\/g, '/').replace(ROOT.replace(/\\/g, '/') + '/', ''));
+  const unreadable: string[] = [];
+  const closureOf = (label: string, entries: string[]) => {
+    try { return new Set(releaseFiles(entries, ROOT, memo).map(rel)); }
+    catch (e) { unreadable.push(`${label}: ${String(e).slice(0, 160)}`); return null; }
+  };
+  const closures = new Map<string, Set<string>>();
+  for (const c of benchCases()) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
+  const harness = new Set([...benchHarnessFiles(), ...sdkAndPatchesFiles()].map(rel));
+  const { routes, segmentKey } = await headRoutes();
+  const shapes = Object.values(routes).map(r => ({ name: r.name, segments: r.segments.map((s, i) => ({ id: s.id, key: segmentKey(r, i) })) }));
+  const routeKeys = new Set(shapes.flatMap(r => r.segments.map(s => s.key)));
+  const headSig = routeSignatures(routes as never, segmentKey as never);
+  const defs = changed.includes('scripts/measure/route-cases.ts') ? definitionChanges(baseSignatures(base), headSig) : new Set<string>();
+  const entries = new Map<string, Set<string>>();
+  const caseEntries = new Set([...benchCases()].flatMap(c => resolveCaseEntries(c).map(rel)));
+  for (const e of entryScripts()) {
+    if (caseEntries.has(e)) continue;
+    const cl = closureOf(e, [e]);
+    if (cl) entries.set(e, cl);
+  }
+  const runtime = new Map<string, Set<string>>();
+  for (const r of shapes) {
+    const run = moduleRuns.get(r.name);
+    if (!run) continue;
+    const mods = segmentModules(fetchRun(run, { route: r.name }), r.name);
+    r.segments.forEach((s, i) => { const m = mods.get(`${String(i).padStart(2, '0')}-${s.id}`); if (m) runtime.set(s.key, m); });
+  }
+  return { ...analyze({ changed, routes: shapes, closures, harness, definitionChanged: defs, otherCases: [...closures.keys()].filter(k => !routeKeys.has(k)), entries, runtime }), unreadable };
+}
+
+export function formatImpact(x: Impact): string {
+  const out: string[] = [`changed files: ${x.changed.length}`];
+  if (x.harness.length) out.push(`bench harness or SDK changed (${x.harness.join(', ')}): every segment and case is affected`);
+  const affected = x.routes.filter(r => r.first !== null);
+  out.push('', `routes affected: ${affected.length} of ${x.routes.length}`);
+  for (const r of x.routes) {
+    if (r.first === null) { out.push(`  ${r.name}: not affected`); continue; }
+    out.push(`  ${r.name}: from segment ${String(r.first).padStart(2, '0')}-${r.segments[r.first]!.id}`);
+    for (const s of r.segments) {
+      const why = s.files.length ? `runs ${s.files.join(', ')} (${s.source})` : s.definition ? 'route-table entry changed' : s.downstream ? 'later segment: start state may change' : '';
+      if (why) out.push(`    ${String(s.i).padStart(2, '0')}-${s.id}  ${why}${s.files.length && s.definition ? '; route-table entry changed' : ''}`);
+    }
+  }
+  if (x.routes.some(r => r.segments.some(s => s.files.length && s.source === 'static'))) {
+    out.push('  (static = import closure, which follows every lazy import of the quest and skill dispatchers; a run with module records narrows it: --modules-run <run>)');
+  }
+  out.push('', `other bench cases whose import closure holds changed code: ${x.cases.length}`);
+  for (const c of x.cases.slice(0, 40)) out.push(`  ${c.key}  (${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ', ...' : ''})`);
+  if (x.cases.length > 40) out.push(`  ... ${x.cases.length - 40} more (--json lists all)`);
+  out.push('', `entry scripts running changed code with no bench case or route segment: ${x.uncovered.length}`);
+  for (const u of x.uncovered.slice(0, 40)) out.push(`  ${u.entry}  (${u.files.slice(0, 3).join(', ')}${u.files.length > 3 ? ', ...' : ''})`);
+  if (x.unreadable?.length) {
+    out.push('', `closures not resolved (not checked): ${x.unreadable.length}`);
+    for (const u of x.unreadable.slice(0, 10)) out.push(`  ${u}`);
+  }
+  if (affected.length) out.push('', 'next: push the branch, then `bun tools/route-impact.ts --run` (both sides on GitHub, paired seeds)');
+  return out.join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Comparing two runs.
+
+export type SegmentCompare = { route: string; seed: number; segment: string; baseTicks: number | null; headTicks: number | null; baseOk: boolean; headOk: boolean; diff: SaveDiff | null };
+
+const rowTicks = (r: Record<string, unknown> | null) => (typeof r?.ticks === 'number' ? r.ticks : null);
+const rowOk = (r: Record<string, unknown> | null) => r?.ok === true;
+
+export function compareSeeds(base: SeedRun, head: SeedRun): SegmentCompare[] {
+  const names = [...new Set([...base.segments, ...head.segments].map(s => s.name))].sort();
+  return names.map(name => {
+    const b = base.segments.find(s => s.name === name) ?? null, h = head.segments.find(s => s.name === name) ?? null;
+    const diff = b?.save && h?.save && rowOk(b.row) && rowOk(h.row) ? diffSaves(readSave(b.save), readSave(h.save)) : null;
+    return { route: head.route, seed: head.seed, segment: name, baseTicks: rowTicks(b?.row ?? null), headTicks: rowTicks(h?.row ?? null), baseOk: rowOk(b?.row ?? null), headOk: rowOk(h?.row ?? null), diff };
+  });
+}
+
+export function formatCompare(rows: SegmentCompare[]): { text: string; failed: boolean; outcome: boolean } {
+  const out: string[] = [];
+  let failed = false, outcome = false;
+  const byRoute = new Map<string, SegmentCompare[]>();
+  for (const r of rows) byRoute.set(r.route, [...(byRoute.get(r.route) ?? []), r]);
+  for (const [route, rs] of byRoute) {
+    out.push(`${route}`);
+    const seeds = [...new Set(rs.map(r => r.seed))].sort((a, b) => a - b);
+    const segs = [...new Set(rs.map(r => r.segment))].sort();
+    out.push(['segment'.padEnd(14), ...seeds.map(s => `seed ${s}`.padStart(18))].join(''));
+    const cell = (r?: SegmentCompare) => {
+      if (!r) return '-';
+      if (!r.headOk) return r.baseOk ? `${r.baseTicks}->FAIL` : 'FAIL both';
+      if (!r.baseOk) return `FAIL->${r.headTicks}`;
+      const d = (r.headTicks ?? 0) - (r.baseTicks ?? 0);
+      return `${r.baseTicks}->${r.headTicks} ${d > 0 ? '+' : ''}${d}${r.diff && outcomeChanged(r.diff) ? ' !' : ''}`;
+    };
+    for (const s of segs) out.push([s.padEnd(14), ...seeds.map(seed => cell(rs.find(r => r.seed === seed && r.segment === s)).padStart(18))].join(''));
+    const total = (seed: number, side: 'baseTicks' | 'headTicks') => rs.filter(r => r.seed === seed).reduce((n, r) => n + (r[side] ?? 0), 0);
+    out.push(['total'.padEnd(14), ...seeds.map(seed => { const b = total(seed, 'baseTicks'), h = total(seed, 'headTicks'); return `${b}->${h} ${h - b > 0 ? '+' : ''}${h - b}`.padStart(18); })].join(''));
+    for (const r of rs) {
+      if (!r.headOk) failed = true;
+      if (r.diff && outcomeChanged(r.diff)) outcome = true;
+      const d = r.diff ? formatDiff(r.diff) : [];
+      if (d.length) out.push(`  seed ${r.seed} ${r.segment}: ${d.join('; ')}`);
+    }
+    out.push('');
+  }
+  out.push('! = the end save differs in skills, items or vars; position alone is listed but is not an outcome change');
+  out.push(failed ? 'RESULT a head segment failed' : outcome ? 'RESULT outcome changed: read every listed difference before merging' : 'RESULT ok: no failure and no outcome change');
+  return { text: out.join('\n'), failed, outcome };
+}
+
+export function compareRuns(baseRun: string, headRun: string, route?: string): SegmentCompare[] {
+  const base = fetchRun(baseRun, { route }), head = fetchRun(headRun, { route });
+  return head.flatMap(h => {
+    const b = base.find(x => x.route === h.route && x.seed === h.seed);
+    return b ? compareSeeds(b, h) : [];
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+function dispatch(route: string, ref: string, seeds: string): string {
+  const r = spawnSync('bun', ['tools/hosted-route.ts', route, '--seeds', seeds, '--ref', ref, '--no-wait'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  const m = /hosted-route: run (\d+)/.exec(r.stdout);
+  if (!m) throw new Error(`dispatch ${route} on ${ref} failed: ${(r.stderr || r.stdout).trim().slice(-300)}`);
+  return m[1]!;
+}
+
+async function waitRuns(runs: string[]) {
+  const slug = repo();
+  for (;;) {
+    const open = runs.filter(run => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}`])) as { status: string }).status !== 'completed');
+    if (!open.length) return;
+    await Bun.sleep(30_000);
+  }
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+  const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
+  const sigFile = value('--signatures');
+  if (sigFile) {
+    const mod = await import(resolve(sigFile));
+    console.log(JSON.stringify(routeSignatures(mod.ROUTES, mod.segmentKey)));
+    process.exit(0);
+  }
+  const compare = has('--compare'), run = has('--run'), json = has('--json'), allow = has('--allow-outcome');
+  const route = value('--route'), seeds = value('--seeds') ?? '7,8,9';
+  const baseArg = value('--base'), head = value('--head');
+  if (compare) {
+    const [b, h] = argv;
+    if (!b || !h) throw new Error('usage: --compare <base run> <head run>');
+    const res = formatCompare(compareRuns(b, h, route));
+    console.log(res.text);
+    process.exit(res.failed || (res.outcome && !allow) ? 1 : 0);
+  }
+  const base = baseArg ?? 'origin/master';
+  const modulesRun = value('--modules-run'), noRuntime = has('--no-runtime');
+  const { ROUTES } = await import('../scripts/measure/route-cases');
+  const routeNames = Object.keys(ROUTES);
+  let moduleRuns = new Map<string, string>();
+  if (modulesRun) {
+    const seen = new Set(fetchRun(modulesRun).map(r => r.route));
+    moduleRuns = new Map(routeNames.filter(n => seen.has(n)).map(n => [n, modulesRun]));
+  } else if (!noRuntime) {
+    try { moduleRuns = findModuleRuns(base.replace(/^origin\//, ''), routeNames, 15); }
+    catch (e) { console.error(`route-impact: no module records found (${String(e).slice(0, 160)}); the static closure is used`); }
+  }
+  for (const [r, id] of moduleRuns) console.error(`route-impact: ${r} uses the module records of run ${id}`);
+  const impact = await computeImpact(base, head, moduleRuns);
+  if (json) console.log(JSON.stringify(impact, null, 1));
+  else console.log(formatImpact(impact));
+  if (!run) process.exit(0);
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  const upstream = spawnSync('git', ['rev-parse', '@{u}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  if (!upstream || upstream !== git(['rev-parse', 'HEAD']).trim()) throw new Error(`push ${branch} first: the hosted runs check out the pushed branch`);
+  const baseBranch = (baseArg ?? 'master').replace(/^origin\//, '');
+  const routes = impact.routes.filter(r => r.first !== null && (!route || r.name === route)).map(r => r.name);
+  if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
+  const pairs = routes.map(r => ({ route: r, base: dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) }));
+  for (const p of pairs) console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch}), head run ${p.head} (${branch})`);
+  await waitRuns(pairs.flatMap(p => [p.base, p.head]));
+  let bad = false;
+  for (const p of pairs) {
+    const res = formatCompare(compareRuns(p.base, p.head, p.route));
+    console.log(res.text);
+    bad ||= res.failed || (res.outcome && !allow);
+  }
+  process.exit(bad ? 1 : 0);
+}
