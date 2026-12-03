@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796306885670,
+ "at": 1796307563598,
  "jobs": [
   {
    "account": "Balls",
@@ -32,17 +32,17 @@
   },
   {
    "account": "Pocketpython",
-   "script": "scripts/chain.ts",
+   "script": "scripts/aio-logistics.ts",
    "args": [
-    "scripts/aio-skiller.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 -- fishing fishcook",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=36 -- fishing cage cage"
+    "bank-all"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:supply_chain:377",
+   "goal": "mission:mission:pk-squad:item:1079",
    "role": "army"
   }
  ],
