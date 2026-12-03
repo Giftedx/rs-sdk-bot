@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, parseRouteLog, readRouteLog, repoSlug } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, readRouteLog, repoSlug } from './hosted-route';
 
 describe('hosted route', () => {
+  test('tells a route run from a CI run dispatched in the same seconds', () => {
+    expect(isRouteRun(['route-chain ironman-strict s8', 'route-chain ironman-strict s7', 'windows'], 'ironman-strict')).toBe(true);
+    expect(isRouteRun(['route-chain ${{ matrix.seed }}', 'linux', 'windows'], 'ironman-strict')).toBe(false);
+    expect(isRouteRun(['route-chain other s7'], 'ironman-strict')).toBe(false);
+  });
   test('repository from the remote', () => {
     expect(repoSlug('https://github.com/Giftedx/rs-sdk-bot.git')).toBe('Giftedx/rs-sdk-bot');
     expect(repoSlug('git@github.com:Giftedx/rs-sdk-bot.git')).toBe('Giftedx/rs-sdk-bot');

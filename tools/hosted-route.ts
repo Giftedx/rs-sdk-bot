@@ -22,6 +22,11 @@ export function repoSlug(remote: string): string {
   return m[1]!;
 }
 
+// A run dispatched for this route has route-chain jobs named for the route and a seed.
+export function isRouteRun(jobNames: string[], route: string): boolean {
+  return jobNames.some(n => n.startsWith(`route-chain ${route} s`));
+}
+
 // The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
 export function parseRouteLog(log: string): { segments: Segment[]; result?: Result } {
   const segments: Segment[] = [];
@@ -68,10 +73,15 @@ if (import.meta.main) {
   if (!run) {
     const since = Date.now() - 5_000;
     gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
+    // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the one whose route-chain
+    // jobs are expanded for this route (a skipped matrix job keeps its unexpanded name).
     for (let i = 0; !run && i < 20; i++) {
       await Bun.sleep(3_000);
-      const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=5`])) as { workflow_runs: { id: number; created_at: string }[] };
-      run = runs.workflow_runs.find(r => Date.parse(r.created_at) >= since)?.id?.toString();
+      const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string }[] };
+      for (const r of runs.workflow_runs.filter(x => Date.parse(x.created_at) >= since)) {
+        const names = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
+        if (isRouteRun(names, route)) { run = String(r.id); break; }
+      }
     }
     if (!run) throw new Error('the dispatched run did not appear');
     console.log(`hosted-route: run ${run} (${route}, seeds ${seeds}, ref ${ref})`);

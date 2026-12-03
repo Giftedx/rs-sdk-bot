@@ -111,3 +111,53 @@ test('a lockstep tick is acknowledged at once while an SDK wait that was open at
         if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
     }
 });
+
+// route-chain ironman-strict hetty: bot.withdrawItem's amount-X wait runs with no executor action running, so the tick
+// on which the count dialog opened went out at once and the submit landed in that tick or the next as the executor's
+// 50 ms poll fell. The tick now waits for the submit while the dialog is open.
+test('a lockstep tick holds for the count-dialog submit while the dialog is open', async () => {
+    const saved = { lockstep: process.env.SIM_LOCKSTEP, busy: process.env.SIM_BUSY_MS };
+    process.env.SIM_LOCKSTEP = '1'; process.env.SIM_BUSY_MS = '400';
+    try {
+        let cb: (() => void) | null = null, open = false;
+        const acks: number[] = [];
+        class Executor {
+            async waitForCountDialogAndSubmit() {
+                while (!open) await new Promise(r => setTimeout(r, 5));
+                await new Promise(r => setTimeout(r, 60)); // the executor's poll
+                open = false;
+            }
+        }
+        const client: any = {
+            executor: new Executor(),
+            collectBotState: (tick: number) => ({ tick, inGame: true, player: { worldX: 3222, worldZ: 3218, level: 0 }, skills: [], inventory: [], gameMessages: [] }),
+            executeBotAction: () => ({ success: true, message: 'ok' }),
+            setOnGameTickCallback(c: () => void) { cb = c; }, getMaxMessageLength: () => 400,
+            isChatBackInputOpen: () => open,
+            flush() {}, writeOpcode() { acks.push(performance.now()); },
+        };
+        const sdk = new BotSDK({ botUsername: 't', password: 'x', autoLaunchBrowser: false, autoReconnect: false } as any);
+        const shim = createShim(client, sdk);
+        shim.start();
+        const tick = async () => {
+            const t0 = performance.now(), n0 = acks.length;
+            cb!();
+            while (acks.length === n0 && performance.now() - t0 < 1500) await new Promise(r => setTimeout(r, 2));
+            return acks[n0]! - t0;
+        };
+        // The script's next wait, open across the dialog, so the tick goes out as soon as the submit is done.
+        const after = sdk.waitForCondition(st => st.tick >= 99, 5000).catch(() => {});
+        await tick(); // the first check wraps the executor's wait
+        const submit = client.executor.waitForCountDialogAndSubmit();
+        open = true;
+        const held = await tick();
+        await submit;
+        shim.stop('done'); void after;
+        expect(open).toBe(false);
+        expect(held).toBeGreaterThanOrEqual(50);
+        expect(held).toBeLessThan(400);
+    } finally {
+        if (saved.lockstep === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = saved.lockstep;
+        if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
+    }
+});
