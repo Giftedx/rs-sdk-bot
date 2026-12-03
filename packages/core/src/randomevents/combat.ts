@@ -234,6 +234,14 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
     };
 }
 
+// An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain
+// Barnaby (npc 381, op1 Talk-to only) made the flee guard run a 10-Hitpoints account away from the Brimhaven ferry
+// (HalfInch, "fled at low hitpoints: flee_guard id=381"). An NPC whose options are unknown still counts.
+export function canAttack(npc: { options?: readonly string[] }): boolean {
+    const ops = npc.options;
+    return !Array.isArray(ops) || ops.length === 0 || ops.some(o => /^attack$/i.test(String(o).trim()));
+}
+
 /** Create the low-HP flee guard scanner and last-seen tracker for non-event attackers. */
 export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void }) {
     let fleeing = false;
@@ -255,7 +263,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         if (!p || fleeing) return;
         const max = p.maxHp ?? 0, hp = p.hp ?? 0;
         if (max <= 0 || hp <= 0) return;
-        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x));
+        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x) && canAttack(x));
         if (attackers.length === 0) return;
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const strongest = Math.max(...attackers.map((x: any) => (typeof x.combatLevel === 'number' ? x.combatLevel : -1)));
