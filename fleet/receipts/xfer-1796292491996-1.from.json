@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796292491996-1",
+ "account": "swordswallow",
+ "partner": "sausagefest",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Guam leaf",
+ "requested": 1,
+ "claim": "d0074c72-ac99-4b0b-95d1-a175c400a28d",
+ "count": 0,
+ "ok": false,
+ "at": 1796292505037,
+ "detail": "trade claimed"
+}
