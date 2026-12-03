@@ -19,16 +19,18 @@ import { weaveCooldownTick } from '../packages/workers/src/combat';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
 export interface SpecialistBoardTarget {
-    readonly board: 'hitpoints' | 'strength' | 'defence';
+    readonly board: 'attack' | 'hitpoints' | 'strength' | 'defence';
     readonly liveChampion: string;
     readonly liveTicks: number;
     readonly targetTicks: number;
 }
 
-export const SPECIALIST_TARGETS: Readonly<Record<'hitpoints' | 'strength' | 'defence', SpecialistBoardTarget>> = {
-    hitpoints: { board: 'hitpoints', liveChampion: 'nickvitalsq', liveTicks: 11343, targetTicks: 11116 },
-    strength: { board: 'strength', liveChampion: 'nicksinew', liveTicks: 3288, targetTicks: 3222 },
-    defence: { board: 'defence', liveChampion: 'bennetttank', liveTicks: 4018, targetTicks: 3937 },
+// Live #1 records from research/hiscores-live.json; targetTicks = floor(liveTicks * 0.98) for the 2% launch margin.
+export const SPECIALIST_TARGETS: Readonly<Record<'attack' | 'hitpoints' | 'strength' | 'defence', SpecialistBoardTarget>> = {
+    attack: { board: 'attack', liveChampion: 'nickhaymaker', liveTicks: 2056, targetTicks: 2014 },
+    hitpoints: { board: 'hitpoints', liveChampion: 'nicktough', liveTicks: 4205, targetTicks: 4120 },
+    strength: { board: 'strength', liveChampion: 'nicktough', liveTicks: 1928, targetTicks: 1889 },
+    defence: { board: 'defence', liveChampion: 'nickbastion', liveTicks: 2179, targetTicks: 2135 },
 };
 
 export interface KitSpecItem {
@@ -1762,7 +1764,7 @@ export async function runMeleePvpSpecialist(
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
     const kit = meleePvpCoreKit(weaponId);
-    const targetTicks = opts.board === 'attack' ? 2554 : SPECIALIST_TARGETS[opts.board].targetTicks;
+    const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
     const milestone = (step: string, extra = '') => {
         console.log(`MILESTONE ${step} tick=${elapsed()}${extra ? ' ' + extra : ''}`);
