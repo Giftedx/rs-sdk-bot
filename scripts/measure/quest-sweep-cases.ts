@@ -75,6 +75,7 @@ export function questCases(): BenchCase[] {
 }
 
 export function buildQuestSweepCases(): BenchCase[] {
+  const sheepBankStage = PRESETS.quest_sheep_bank_stage!;
   const EARLY_DRAGON_CASE: BenchCase = {
     key: 'extra:dragon-post-mm', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['dragon'],
     pass: earlyDragonPass, timeoutMs: 600_000,
@@ -102,9 +103,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     })),
     { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'quest_sheep_bank_stage',
       scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
+      // The hosted traversal needs food when the harm check prices the Highwayman approach.
+      presetConfig: { ...sheepBankStage, inventory: [...(sheepBankStage.inventory ?? []), { id: 379, count: 1 }] },
       pass: s => ok(s) && loggedOutOnce(s)
+        && /^QUEST_SWEEP_BANK_PASS .*"free":25\}/m.test(s)
         && /^QUEST_SWEEP_WITHDRAW \{"id":1759,"count":20,"before":0,"after":20,"bankBefore":20,"bankAfter":0,"observed":true\}/m.test(s)
         && /^QUEST_SWEEP_FLAG .*"name":"Sheep Shearer".*"state":"complete"/m.test(s)
+        && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s)
         && /^LEDGER .*\bxpGain=3750\b/m.test(s),
     },
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
