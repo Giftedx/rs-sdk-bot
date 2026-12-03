@@ -86,6 +86,10 @@ describe('fresh Ghost route', () => {
         const extraVar = structuredClone(after);
         extraVar.vars[29] = 1;
         expect(() => checkAereckStart(entry, extraVar, aereckLog)).toThrow('unrelated varps');
+        // Special attack energy refills with time online (guide-order route seed 8: 0 -> 100 during Aereck).
+        const refilled = structuredClone(after);
+        refilled.vars[300] = 100;
+        expect(() => checkAereckStart(entry, refilled, aereckLog)).not.toThrow();
         const amulet = structuredClone(after);
         amulet.inventories[93]!.push({ id: 552, count: 1, slot: 2 });
         expect(() => checkAereckStart(entry, amulet, aereckLog)).toThrow('no quest items');

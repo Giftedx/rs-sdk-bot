@@ -79,7 +79,8 @@ export function checkAereckStart(before: PracticeSave, after: PracticeSave, log:
     assert.deepEqual(after.inventories, before.inventories, 'inherited items');
     assert.deepEqual(after.skills, before.skills, 'inherited skills');
     const ids = new Set([...Object.keys(before.vars), ...Object.keys(after.vars)].map(Number));
-    const changed = [...ids].filter(id => id !== QUEST && id !== 134 && (before.vars[id] ?? 0) !== (after.vars[id] ?? 0))
+    // 134 last_logout and 300 sa_energy (special attack energy, which refills over time) change with time online.
+    const changed = [...ids].filter(id => id !== QUEST && id !== 134 && id !== 300 && (before.vars[id] ?? 0) !== (after.vars[id] ?? 0))
         .map(id => `${id}:${before.vars[id] ?? 0}->${after.vars[id] ?? 0}`);
     assert.deepEqual(changed, [], 'unrelated varps');
 }
