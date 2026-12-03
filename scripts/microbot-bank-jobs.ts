@@ -1,4 +1,4 @@
-import{bankTravelTolerance,validateBankRouteJob,fittingBankBatch,planBankTripSchedule,type Tile,type FishingProtection,type BankProfile,type BankRouteJob}from'../packages/core/src/bank-trip';
+import{bankTravelTolerance,depositBatchFast,hasFastBankDirect,validateBankRouteJob,fittingBankBatch,planBankTripSchedule,withdrawBatchFast,type Tile,type FishingProtection,type BankProfile,type BankRouteJob}from'../packages/core/src/bank-trip';
 export{bankTravelTolerance,validateBankRouteJob,fittingBankBatch,type Tile,type FishingProtection,type BankProfile,type BankRouteJob};
 import{readFileSync,existsSync}from'node:fs';
 import{resolve}from'node:path';
@@ -45,8 +45,8 @@ async function profile(s:Session,j:BankJob):Promise<BankProfile>{
  if(j.family==='cooking'){
   const {nativeHeatSources,runCookingBatch}=await import('../packages/workers/src/bank-artisan/cooking');
   const r=cookingRecipes().recipes.find(r=>r.name===j.recipe);if(!r)throw Error('unknown cooking recipe');const heat=j.heat??'range';
-  return{bank:j.bank??{x:2809,z:3441,level:0},site:j.site??{x:2816,z:3443,level:0},inputs:{[r.raw]:1},tools:[],outputs:[...r.products,...r.burnt===undefined?[]:[r.burnt],...r.additional===undefined?[]:[r.additional]],capacityOutputs:{[r.products[0]!]:1,...r.additional===undefined?{}:{[r.additional]:1}},run:async(n,cap,stop)=>{
-   await runCookingBatch({state,tick:()=>s.tick(),stop,close:async()=>{await s.sdk.sendCloseModal();},heat:async(slot,kind,row)=>{const before=state()!,l=before.nearbyLocs.find(l=>nativeHeatSources().get(l.id)===kind&&l.distance<=2&&l.reachable!==false);if(!l)throw Error('heat site unobserved');if(!(await s.sdk.sendUseItemOnLoc(slot,l.x,l.z,l.id)).success)return false;if(row.karambwanChoice){await waitUntil(s,()=>stop()||!!state()?.dialog?.isOpen||!state()?.inventory.some(i=>i.id===row.raw),{timeoutTicks:6});if(state()?.dialog?.isOpen)return(await s.sdk.sendClickComponent(componentId(`multiobj2:objtext${row.karambwanChoice}`))).success;}return true;},wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>waitTicks(s,1)},r,{maximum:n,cap,heat});}};
+  return{bank:j.bank??{x:2811,z:3441,level:0},site:j.site??{x:2816,z:3443,level:0},inputs:{[r.raw]:1},tools:[],outputs:[...r.products,...r.burnt===undefined?[]:[r.burnt],...r.additional===undefined?[]:[r.additional]],capacityOutputs:{[r.products[0]!]:1,...r.additional===undefined?{}:{[r.additional]:1}},run:async(n,cap,stop)=>{
+   await runCookingBatch({state,tick:()=>s.tick(),stop,close:async()=>{const st=state();if(st?.dialog?.isOpen||st?.interface?.isOpen||st?.modalOpen)await s.sdk.sendCloseModal();},heat:async(slot,kind,row)=>{const before=state()!,l=before.nearbyLocs.find(l=>nativeHeatSources().get(l.id)===kind&&l.distance<=2&&l.reachable!==false);if(!l)throw Error('heat site unobserved');if(!(await s.sdk.sendUseItemOnLoc(slot,l.x,l.z,l.id)).success)return false;if(row.karambwanChoice){await waitUntil(s,()=>stop()||!!state()?.dialog?.isOpen||!state()?.inventory.some(i=>i.id===row.raw),{timeoutTicks:6});if(state()?.dialog?.isOpen)return(await s.sdk.sendClickComponent(componentId(`multiobj2:objtext${row.karambwanChoice}`))).success;}return true;},wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>Promise.resolve()},r,{maximum:n,cap,heat});}};
  }
  if(j.family==='tanning'){
   if(!Object.hasOwn(tanningRecipes,j.recipe))throw Error('unknown tanning recipe');const kind=j.recipe as TanKind,r=tanningRecipes[kind];
@@ -63,8 +63,8 @@ async function profile(s:Session,j:BankJob):Promise<BankProfile>{
   const r=miningProfiles().find(p=>p.name===j.recipe)!;return{...base,inputs:{},tools:[j.tool??1265],outputs:[...new Set([...r.products,...incidentalMiningGems])],capacityOutputs:{[r.products[0]!]:2},run:async(n,cap,stop)=>{const result=await runAtSiteMining({state,tick:()=>s.tick(),stop,mine:async l=>(await s.sdk.sendInteractLoc(l.x,l.z,l.id,1)).success,wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>waitTicks(s,1),clearModal:async()=>{await s.sdk.sendCloseModal();}},r,{maximum:n,cap,idleTicks:Math.min(300,cap)});return result.made;}};
  }
  if(j.family==='fishing'){
-  const {bigNetReceipt,bigNetSnapshot,fishSpotIds,fishingCapacityOutputs,fishingOutputs,pickFishSpot,runStagedFishing,searchNativeCatherbyFishing}=await import('../packages/workers/src/gather/fishing');
-  const method=j.recipe as FishMethod,r=FISH_PROFILES[method];return{bank:j.bank??(method==='lava'?{x:2945,z:3369,level:0}:{x:2809,z:3441,level:0}),site:j.site??(method==='lava'?{x:2889,z:9765,level:0}:{x:2840,z:3432,level:0}),inputs:r.bait?{[r.bait]:method==='karambwan'?3:1}:{},tools:[r.tool],outputs:[...fishingOutputs(method),...method==='karambwan'?[3159]:[]],capacityOutputs:fishingCapacityOutputs(method),run:async(n,cap,stop)=>{const before=new Map(r.products.map(id=>[id,s.sdk.getInventory().filter(i=>i.id===id).reduce((a,i)=>a+i.count,0)])),initialXp=s.sdk.getSkillXp('Fishing')??0;const result=await runStagedFishing({state,tick:()=>s.tick(),stopped:stop,interact:(i,op)=>s.sdk.sendInteractNpc(i,op),combine:(a,b)=>s.sdk.sendUseItemOnItem(a,b),wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>waitTicks(s,1),search:(pass,guard)=>searchNativeCatherbyFishing(s,method,pass,()=>stop()||guard())},{method,amount:n,cap,maxAttempts:Math.max(10,n*3),progressTicks:Math.min(300,cap),xpRate:j.xpRate??25});const tail=method==='bigNet'?bigNetSnapshot(state()!):undefined,at=state()!.player!,tick=s.tick();await s.sdk.sendWalk(at.worldX,at.worldZ);await waitTicks(s,1);if(tail){const receipt=()=>bigNetReceipt(tail,bigNetSnapshot(state()!),result.rawXp??0,initialXp,Math.max(1,Math.ceil((s.tick()-tick)/5)),j.xpRate??25);let effect=receipt();if(effect.kind==='pending'){await waitUntil(s,()=>stop()||receipt().kind!=='pending',{timeoutTicks:3});effect=receipt();}if(stop()||effect.kind==='invalid'||effect.kind==='pending')throw Error('big-net cancellation whole-pack/XP effect unobserved');}return r.products.reduce((a,id)=>a+s.sdk.getInventory().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0)-(before.get(id)??0),0);}};
+  const [{FISH_KNIFE_RESET,bigNetReceipt,bigNetSnapshot,createFishingDriver,fishingCapacityOutputs,fishingOutputs,runStagedFishing,searchNativeCatherbyFishing},{hasKnifeAndLogs}]=await Promise.all([import('../packages/workers/src/gather/fishing'),import('../packages/workers/src/gather/knife-reset')]);
+  const method=j.recipe as FishMethod,r=FISH_PROFILES[method];return{bank:j.bank??(method==='lava'?{x:2945,z:3369,level:0}:{x:2811,z:3441,level:0}),site:j.site??(method==='lava'?{x:2889,z:9765,level:0}:{x:2840,z:3432,level:0}),inputs:r.bait?{[r.bait]:method==='karambwan'?3:1}:{},tools:[r.tool],outputs:[...fishingOutputs(method),...method==='karambwan'?[3159]:[]],capacityOutputs:fishingCapacityOutputs(method),run:async(n,cap,stop)=>{const before=new Map(r.products.map(id=>[id,s.sdk.getInventory().filter(i=>i.id===id).reduce((a,i)=>a+i.count,0)])),initialXp=s.sdk.getSkillXp('Fishing')??0;const useKnife=process.env.FISH_KNIFE!=='0'&&!!FISH_KNIFE_RESET[method]&&typeof s.direct==='function'&&hasKnifeAndLogs(s.sdk.getInventory());const knife=useKnife?{make1:componentId('skill_multi3:make1_a'),drop:false}:undefined;const driver={...createFishingDriver(s,stop),search:(pass:number,guard:()=>boolean)=>searchNativeCatherbyFishing(s,method,pass,()=>stop()||guard())};const result=await runStagedFishing(driver,{method,amount:n,cap,maxAttempts:Math.max(10,n*3),progressTicks:Math.min(300,cap),xpRate:j.xpRate??25,knife});const tail=method==='bigNet'?bigNetSnapshot(state()!):undefined,at=state()!.player!,tick=s.tick();await s.sdk.sendWalk(at.worldX,at.worldZ);await waitTicks(s,1);if(tail){const receipt=()=>bigNetReceipt(tail,bigNetSnapshot(state()!),result.rawXp??0,initialXp,Math.max(1,Math.ceil((s.tick()-tick)/5)),j.xpRate??25);let effect=receipt();if(effect.kind==='pending'){await waitUntil(s,()=>stop()||receipt().kind!=='pending',{timeoutTicks:3});effect=receipt();}if(stop()||effect.kind==='invalid'||effect.kind==='pending')throw Error('big-net cancellation whole-pack/XP effect unobserved');}return r.products.reduce((a,id)=>a+s.sdk.getInventory().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0)-(before.get(id)??0),0);}};
  }
  if(j.family==='stalls'){
   const {stealStall}=await import('../packages/workers/src/gather/thieving');
@@ -146,7 +146,7 @@ export async function shiloFishingSession(raw:Session,j:BankJob,requestStop:()=>
 }
 export type BankBatchPreparation={status:'unknown'}|{status:'ready'|'short'|'no-capacity';generation:number;amount:number;shortfalls:Record<number,number>;missingTools:number[];orderShortfalls?:Record<number,number>};
 export async function runBankProfile(s:Session,j:BankRouteJob,p:BankProfile,requestStop:()=>boolean=()=>false){
- const [{accountOf,getWorld},{depositObserved},{waitTicks,waitUntil},{goTo,sessionWalker,walkPath}]=await Promise.all([import('../packages/core/src/bot'),import('../packages/core/src/deposit'),import('../packages/core/src/ticks'),import('../packages/core/src/walk')]);
+ const [{accountOf,getWorld},{depositObserved,depositPack},{waitTicks,waitUntil},{goTo,sessionWalker,walkPath}]=await Promise.all([import('../packages/core/src/bot'),import('../packages/core/src/deposit'),import('../packages/core/src/ticks'),import('../packages/core/src/walk')]);
  validateBankRouteJob(j);for(const id of [...Object.keys(p.inputs).map(Number),...Object.keys(p.capacityOutputs??{}).map(Number),...p.tools,...p.outputs])if(!objPackIdSet().has(id))throw Error('bank profile native item unknown '+id);
  if([...Object.values(p.inputs),...Object.values(p.capacityOutputs??{})].some(n=>!Number.isSafeInteger(n)||n<1))throw Error('bank profile input count invalid');
  for(const tile of [p.bank,p.site])if(![tile.x,tile.z,tile.level].every(Number.isSafeInteger)||tile.level<0||tile.level>3||tile.x<0||tile.x>16383||tile.z<0||tile.z>16383)throw Error('bank profile tile invalid');
@@ -160,13 +160,60 @@ export async function runBankProfile(s:Session,j:BankRouteJob,p:BankProfile,requ
  const returningStop=()=>dead()||s.tick()-start>=j.cap;
  const observedBank=()=>{const at=s.sdk.getState()?.player;return !dead()&&!!at&&at.level===p.bank.level&&Math.max(Math.abs(at.worldX-p.bank.x),Math.abs(at.worldZ-p.bank.z))<=3;};
  const selfBanked=['inventory','wine','bones'].includes(j.family);
+ const fastDirect=hasFastBankDirect(s)&&(typeof(s.client as {collectBotState?:unknown}|undefined)?.collectBotState==='function'||(s as {directBurst?:boolean}).directBurst===true);
+ const bankWait=(pred:()=>boolean,timeoutTicks:number)=>waitUntil(s,pred,{timeoutTicks});
+ let cachedWalker:ReturnType<typeof sessionWalker>|undefined;
  let completed=0,trips=0,banked:Record<number,number>={},failure='',atBank=observedBank(),recoveryDeferred=false,preparation:BankBatchPreparation|undefined=selfBanked?undefined:{status:'unknown'};
  // Failed cooks and bad wine consume inputs without XP. The estimate starts the order; only the observed base
  // level ends a training job. Replacement units remain bounded by owned stock, the stop checks and the tick cap.
  const targetMet=()=>{if(j.targetLevel===undefined)return completed>=j.target;const base=s.sdk.getSkill('Cooking')?.baseLevel;if(!Number.isSafeInteger(base)||base!<1||base!>99)throw Error('bank job Cooking base level unknown');return base!>=j.targetLevel;};
- const travel=async(to:Tile,returning=false)=>{atBank=observedBank();const check=returning?returningStop:stop;if(check())throw Error('bank job stopped before travel');const atStart=s.sdk.getState()?.player,tol=bankTravelTolerance(j.family,to===p.site);if(atStart&&atStart.level===to.level&&Math.max(Math.abs(atStart.worldX-to.x),Math.abs(atStart.worldZ-to.z))<=tol)return;const controller=new AbortController(),off=s.onTick(()=>{if(check())controller.abort('bank job travel bound');});try{const from=s.sdk.getState()?.player,remaining=Math.max(1,j.cap-(s.tick()-start));const result=from&&from.level===to.level&&Math.max(Math.abs(from.worldX-to.x),Math.abs(from.worldZ-to.z))<=128?await walkPath(await sessionWalker(s),[{...to,tol}],{stop:check}):await goTo(s,await getWorld(),to,accountOf(s),{signal:controller.signal,legTimeoutTicks:Math.min(120,remaining),maxRetriesPerLeg:1});if(!result.ok)throw Error('bank job route '+result.detail);const at=s.sdk.getState()?.player;atBank=!!at&&at.level===p.bank.level&&Math.max(Math.abs(at.worldX-p.bank.x),Math.abs(at.worldZ-p.bank.z))<=3;}finally{off();atBank=observedBank();}};
- const open=async()=>{if(returningStop())throw Error('bank job bank budget exhausted');if(s.sdk.getState()?.bank.isOpen&&s.bankObservation?.())return;await s.sdk.sendCloseModal();await waitUntil(s,()=>!s.sdk.getState()?.interface.isOpen&&!s.sdk.getState()?.dialog.isOpen,{timeoutTicks:8});const g=s.bankObservation?.()?.generation??-1;const result=await s.bot.openBank();if(!result.success||!await waitUntil(s,()=>!!s.sdk.getState()?.bank.isOpen&&(s.bankObservation?.()?.generation??-1)>g,{timeoutTicks:12}))throw Error('bank job fresh bank unavailable');};
- const secure=async(credit:boolean)=>{await open();for(const id of related){const item=inv().find(i=>i.id===id);if(item){const n=await depositObserved(s,item);if(credit&&p.outputs.includes(id))banked[id]=(banked[id]??0)+n;}}};
+ const travel=async(to:Tile,returning=false)=>{atBank=observedBank();const check=returning?returningStop:stop;if(check())throw Error('bank job stopped before travel');const atStart=s.sdk.getState()?.player,tol=bankTravelTolerance(j.family,to===p.site);if(atStart&&atStart.level===to.level&&Math.max(Math.abs(atStart.worldX-to.x),Math.abs(atStart.worldZ-to.z))<=tol)return;const controller=new AbortController(),off=s.onTick(()=>{if(check())controller.abort('bank job travel bound');});try{const from=s.sdk.getState()?.player,remaining=Math.max(1,j.cap-(s.tick()-start));const result=from&&from.level===to.level&&Math.max(Math.abs(from.worldX-to.x),Math.abs(from.worldZ-to.z))<=128?await walkPath(await(cachedWalker??=sessionWalker(s)),[{...to,tol}],{stop:check}):await goTo(s,await getWorld(),to,accountOf(s),{signal:controller.signal,legTimeoutTicks:Math.min(120,remaining),maxRetriesPerLeg:1});if(!result.ok)throw Error('bank job route '+result.detail);const at=s.sdk.getState()?.player;atBank=!!at&&at.level===p.bank.level&&Math.max(Math.abs(at.worldX-p.bank.x),Math.abs(at.worldZ-p.bank.z))<=3;}finally{off();atBank=observedBank();}};
+ const open=async()=>{
+  if(returningStop())throw Error('bank job bank budget exhausted');
+  const st0=s.sdk.getState();
+  if(st0?.bank?.isOpen&&s.bankObservation?.())return;
+  if(st0?.interface?.isOpen||st0?.dialog?.isOpen||st0?.modalOpen){
+   await s.sdk.sendCloseModal();
+   await waitUntil(s,()=>!s.sdk.getState()?.interface?.isOpen&&!s.sdk.getState()?.dialog?.isOpen,{timeoutTicks:8});
+  }
+  const g=s.bankObservation?.()?.generation??-1;
+  if(typeof s.sdk.sendInteractLoc==='function'){
+   const booth=(s.sdk.getState()?.nearbyLocs??[]).filter(l=>/bank (booth|chest)/i.test(l.name)&&l.distance<=3&&l.reachable!==false).sort((a,b)=>a.distance-b.distance).find(l=>l.optionsWithIndex?.some(o=>/^bank$/i.test(o.text)||/use.quickly/i.test(o.text)));
+   const op=booth?.optionsWithIndex.find(o=>/use.quickly/i.test(o.text))??booth?.optionsWithIndex.find(o=>/^bank$/i.test(o.text));
+   if(booth&&op){
+    const r=await s.sdk.sendInteractLoc(booth.x,booth.z,booth.id,op.opIndex);
+    if(r.success&&await waitUntil(s,()=>!!s.sdk.getState()?.bank?.isOpen&&(s.bankObservation?.()?.generation??-1)>g,{timeoutTicks:8}))return;
+   }
+  }
+  const result=await s.bot.openBank();
+  if(!result.success||!await waitUntil(s,()=>!!s.sdk.getState()?.bank?.isOpen&&(s.bankObservation?.()?.generation??-1)>g,{timeoutTicks:12}))throw Error('bank job fresh bank unavailable');
+ };
+ const secure=async(credit:boolean)=>{
+  await open();
+  const toDeposit=[...related].filter(id=>inv().some(i=>i.id===id));
+  if(!toDeposit.length)return;
+  if(fastDirect){
+   const beforeCounts=new Map(toDeposit.map(id=>[id,count(id)]));
+   if(toDeposit.length>=2){
+    await depositPack(s,item=>!related.has(item.id));
+    for(const id of toDeposit){const n=(beforeCounts.get(id)??0)-count(id);if(credit&&p.outputs.includes(id))banked[id]=(banked[id]??0)+n;}
+    return;
+   }
+   const singleId=toDeposit[0]!;
+   if(singleId!==995){
+    const item=inv().find(i=>i.id===singleId)!;
+    const before=beforeCounts.get(singleId)!,obs0=s.bankObservation?.(),gen0=obs0?.generation??-1,bankBefore=bankCount(singleId);
+    const res=await depositBatchFast(s,[{id:singleId,amount:-1}],bankWait,{timeoutTicks:10,requireObservation:true});
+    const obs1=s.bankObservation?.();
+    if(res.ok&&count(singleId)===0&&obs1&&obs1.generation>gen0&&bankCount(singleId)===bankBefore+before){
+     console.log('DEPOSIT_RECEIPT '+JSON.stringify({account:s.name,itemId:singleId,name:item.name,amount:before,packBefore:before,packAfter:0,bankBefore,bankAfter:bankBefore+before,generationBefore:gen0,generationAfter:obs1.generation,at:obs1.at,tick:s.tick(),sdkSuccess:true}));
+     if(credit&&p.outputs.includes(singleId))banked[singleId]=(banked[singleId]??0)+before;
+     return;
+    }
+   }
+  }
+  for(const id of toDeposit){const item=inv().find(i=>i.id===id);if(item){const n=await depositObserved(s,item);if(credit&&p.outputs.includes(id))banked[id]=(banked[id]??0)+n;}}
+ };
  try{
   if(!first||hp0<1)throw Error('bank job initial state missing');await travel(p.bank);await secure(false);
   while(!targetMet()){
@@ -183,15 +230,53 @@ export async function runBankProfile(s:Session,j:BankRouteJob,p:BankProfile,requ
    preparation={status:schedule.ready?'ready':'short',generation:observation.generation,amount,shortfalls:schedule.shortfalls,missingTools:schedule.missingTools,orderShortfalls:order.shortfalls};
    if(!schedule.ready)throw Error('bank job stock short '+JSON.stringify({inputs:schedule.shortfalls,tools:schedule.missingTools}));
    const withdrawals=new Map<number,number>();for(const id of new Set(p.tools))withdrawals.set(id,count(id)?0:1);for(const[id,n]of Object.entries(p.inputs))withdrawals.set(Number(id),(withdrawals.get(Number(id))??0)+n*amount);
-   for(const [id,n]of withdrawals){
-    if(!n)continue;if(stop())throw Error('bank job stopped before withdrawal');const row=s.sdk.getState()?.bank.items.find(i=>i.id===id);if(!row||bankCount(id)-n<(Object.hasOwn(p.inputs,id)?j.reserve??0:0))throw Error('bank job stock short '+id);const before=count(id),stored=bankCount(id),g=s.bankObservation!()!.generation;await s.bot.withdrawItem(row,n,{asNote:false});if(!await waitUntil(s,()=>count(id)===before+n&&bankCount(id)===stored-n&&(s.bankObservation?.()?.generation??-1)>g,{timeoutTicks:10}))throw Error('bank job withdrawal does not reconcile '+id);
+   const todo=[...withdrawals].filter(([,n])=>n>0);
+   if(fastDirect&&todo.length){
+    if(stop())throw Error('bank job stopped before withdrawal');
+    const beforeState=todo.map(([id,n])=>{const row=s.sdk.getState()?.bank.items.find(i=>i.id===id);if(!row||bankCount(id)-n<(Object.hasOwn(p.inputs,id)?j.reserve??0:0))throw Error('bank job stock short '+id);return{id,n,before:count(id),stored:bankCount(id)};});
+    const gen0=s.bankObservation!()!.generation;
+    let remFree=freeSlots;
+    const reqs=beforeState.map((entry,idx)=>{
+     const isStack=stackable(entry.id);
+     const isLast=idx===beforeState.length-1;
+     const useAll=isLast&&!isStack&&entry.n===remFree&&remFree>0&&entry.stored>=entry.n;
+     remFree=Math.max(0,remFree-(isStack?(entry.before>0?0:1):entry.n));
+     return{id:entry.id,amount:useAll?-1:entry.n};
+    });
+    const wRes=await withdrawBatchFast(s,reqs,bankWait,{timeoutTicks:10,requireObservation:true,asNote:false});
+    const reconciled=()=>beforeState.every(e=>count(e.id)===e.before+e.n&&bankCount(e.id)===e.stored-e.n)&&(s.bankObservation?.()?.generation??-1)>gen0;
+    if(!wRes.ok||(!reconciled()&&!await waitUntil(s,reconciled,{timeoutTicks:6}))){
+     const failed=beforeState.find(e=>count(e.id)!==e.before+e.n||bankCount(e.id)!==e.stored-e.n);
+     throw Error('bank job withdrawal does not reconcile '+(failed?.id??todo[0]![0]));
+    }
+   }else{
+    for(const [id,n]of todo){
+     if(stop())throw Error('bank job stopped before withdrawal');const row=s.sdk.getState()?.bank.items.find(i=>i.id===id);if(!row||bankCount(id)-n<(Object.hasOwn(p.inputs,id)?j.reserve??0:0))throw Error('bank job stock short '+id);const before=count(id),stored=bankCount(id),g=s.bankObservation!()!.generation;await s.bot.withdrawItem(row,n,{asNote:false});if(!await waitUntil(s,()=>count(id)===before+n&&bankCount(id)===stored-n&&(s.bankObservation?.()?.generation??-1)>g,{timeoutTicks:10}))throw Error('bank job withdrawal does not reconcile '+id);
+    }
    }
-   await s.bot.closeBank();if(!await waitUntil(s,()=>!s.sdk.getState()?.bank.isOpen,{timeoutTicks:8}))throw Error('bank job bank remains open');
+   const playerNow=s.sdk.getState()?.player,siteTol=bankTravelTolerance(j.family,true),siteDist=playerNow?Math.max(Math.abs(playerNow.worldX-p.site.x),Math.abs(playerNow.worldZ-p.site.z)):Infinity;
+   // MoveClickHandler.ts:31 closes the bank interface on tick 1 of walking to site; close explicitly when stationary or running prepare().
+   const willWalkToSite=!p.prepare&&!!playerNow&&playerNow.level===p.site.level&&siteDist>siteTol&&siteDist<=128;
+   if(!willWalkToSite){await s.bot.closeBank();if(!await waitUntil(s,()=>!s.sdk.getState()?.bank.isOpen,{timeoutTicks:8}))throw Error('bank job bank remains open');}
    await p.prepare?.(stop);await travel(p.site);console.log("BANK_JOB_PHASE "+JSON.stringify({phase:"produce",family:j.family,amount,tick:s.tick()-start,position:s.sdk.getState()?.player&&[s.sdk.getState()!.player!.worldX,s.sdk.getState()!.player!.worldZ]}));const actual=await p.run(amount,j.cap-j.returnTicks-(s.tick()-start),stop);completed+=actual??amount;trips++;
-   // Native spell/production handlers can retain a delay after publishing output.
-   await waitTicks(s,3);await travel(p.bank,true);await secure(true);
+   // Cooking (cooking.rs2:172) runs p_delay(1) before inv_add and fishing uses %action_delay; other spell/production handlers can retain post-output delay.
+   if(!['cooking','fishing','village-fishing'].includes(j.family))await waitTicks(s,3);
+   let returnedDirect=false;
+   if(fastDirect&&!selfBanked&&!p.deferBankRecovery&&typeof s.sdk.sendInteractLoc==='function'){
+    const g0=s.bankObservation?.()?.generation??-1;
+    const booth=(s.sdk.getState()?.nearbyLocs??[])
+     .filter(l=>/bank (booth|chest)/i.test(l.name)&&l.reachable===true&&l.distance<=12&&Math.max(Math.abs(l.x-p.bank.x),Math.abs(l.z-p.bank.z))<=3&&l.optionsWithIndex?.some(o=>/^bank$/i.test(o.text)||/use.quickly/i.test(o.text)))
+     .sort((a,b)=>(Math.abs(a.x-p.site.x)+Math.abs(a.z-p.site.z))-(Math.abs(b.x-p.site.x)+Math.abs(b.z-p.site.z)))[0];
+    const op=booth?.optionsWithIndex.find(o=>/use.quickly/i.test(o.text))??booth?.optionsWithIndex.find(o=>/^bank$/i.test(o.text));
+    if(booth&&op){
+     const r=await s.sdk.sendInteractLoc(booth.x,booth.z,booth.id,op.opIndex);
+     returnedDirect=!!r.success&&await waitUntil(s,()=>returningStop()||(!!s.sdk.getState()?.bank?.isOpen&&(s.bankObservation?.()?.generation??-1)>g0),{timeoutTicks:Math.min(24,Math.max(12,Math.ceil(booth.distance)*2+6))})&&!!s.sdk.getState()?.bank?.isOpen&&(s.bankObservation?.()?.generation??-1)>g0;
+    }
+   }
+   if(!returnedDirect)await travel(p.bank,true);
+   await secure(true);
   }
- }catch(error){failure=String(error);try{recoveryDeferred=p.deferBankRecovery?.()??false;}catch(decision){recoveryDeferred=true;failure+='; recovery decision '+String(decision);}try{if(!dead()&&!recoveryDeferred){for(const item of inv())if(!protectedPack.has(item.id))related.add(item.id);await s.sdk.sendCloseModal();await travel(p.bank,true);await secure(true);}}catch(recovery){failure+='; return '+String(recovery);}}
+ }catch(error){failure=String(error);try{recoveryDeferred=p.deferBankRecovery?.()??false;}catch(decision){recoveryDeferred=true;failure+='; recovery decision '+String(decision);}try{if(!dead()&&!recoveryDeferred){for(const item of inv())if(!protectedPack.has(item.id))related.add(item.id);const stErr=s.sdk.getState();if(stErr?.interface?.isOpen||stErr?.dialog?.isOpen||stErr?.modalOpen)await s.sdk.sendCloseModal();await travel(p.bank,true);await secure(true);}}catch(recovery){failure+='; return '+String(recovery);}}
  finally{if(!dead()&&!recoveryDeferred)await s.bot.closeBank();}
  atBank=observedBank();
  if([...protectedPack].some(([id,n])=>count(id)!==n))failure+='; protected stock changed';

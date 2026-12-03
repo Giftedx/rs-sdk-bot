@@ -140,3 +140,149 @@ test('cooked food still in the pack at the stop counts once', async () => {
         expect(r.total).toBe(1);
     } finally { clearInterval(timer); }
 });
+
+test('runCookFood opens eastern Catherby booth (2811,3442), walk-closes bank, clicks reachable range directly without sendCloseModal, and fast-deposits', async () => {
+    const { cookSharks } = await import('../src/bank-artisan/cooking');
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const player = { worldX: 2816, worldZ: 3443, level: 0 };
+    const inventory: { slot: number; id: number; name: string; count: number }[] = [];
+    const bankItems: { slot: number; id: number; name: string; count: number }[] = [
+        { slot: 0, id: 335, name: 'Raw trout', count: 2 },
+    ];
+    let bankOpen = false;
+    let openBankFallbackCalls = 0;
+    let closeInterfaceCalls = 0;
+    let closeModalCalls = 0;
+    const locClicks: { x: number; z: number; id: number; op: number }[] = [];
+    const directActions: any[] = [];
+    const rangeUses: { slot: number; x: number; z: number; id: number }[] = [];
+
+    const booths = [
+        { id: 2213, name: 'Bank booth', x: 2807, z: 3442, distance: 9, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+        { id: 2213, name: 'Bank booth', x: 2811, z: 3442, distance: 5, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+    ];
+    const rangeLoc = { id: 2728, name: 'Range', x: 2817, z: 3444, distance: 6, reachable: true, optionsWithIndex: [] };
+
+    const s: any = {
+        name: 'FastCookFixture',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        client: { collectBotState: () => ({}) },
+        direct: async (a: any) => {
+            directActions.push(a);
+            if (a.type === 'bankWithdraw') {
+                const row = bankItems.find(b => b.slot === a.slot);
+                if (row && row.count > 0) {
+                    const take = a.amount === -1 ? Math.min(row.count, 28 - inventory.length) : Math.min(row.count, a.amount);
+                    row.count -= take;
+                    for (let i = 0; i < take; i++) inventory.push({ slot: inventory.length, id: row.id, name: row.name, count: 1 });
+                }
+            } else if (a.type === 'bankDeposit') {
+                const item = inventory.find(i => i.slot === a.slot);
+                if (item) {
+                    const id = item.id;
+                    for (let i = inventory.length - 1; i >= 0; i--) {
+                        if (inventory[i]!.id === id) inventory.splice(i, 1);
+                    }
+                }
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player,
+                inventory,
+                bank: { isOpen: bankOpen, items: bankOpen ? bankItems.filter(b => b.count > 0) : [] },
+                dialog: { isOpen: false, options: [], isWaiting: false },
+                interface: { isOpen: false },
+                nearbyLocs: [...booths, rangeLoc],
+                gameMessages: [],
+            }),
+            getSkill: (name: string) => (name === 'Cooking' ? { level: 99, baseLevel: 99 } : undefined),
+            getInventory: () => inventory,
+            getDialog: () => ({ isOpen: false, options: [], isWaiting: false }),
+            findNearbyLoc: () => rangeLoc,
+            sendCloseModal: async () => { closeModalCalls++; return { success: true }; },
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locClicks.push({ x, z, id, op });
+                player.worldX = x;
+                player.worldZ = z - 1;
+                bankOpen = true;
+                return { success: true };
+            },
+            sendUseItemOnLoc: async (slot: number, x: number, z: number, id: number) => {
+                // MoveClickHandler/OpLocUHandler closes bank on server synchronously.
+                bankOpen = false;
+                player.worldX = 2816;
+                player.worldZ = 3443;
+                rangeUses.push({ slot, x, z, id });
+                const item = inventory.find(i => i.slot === slot);
+                if (item) Object.assign(item, { id: 333, name: 'Trout' });
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => { openBankFallbackCalls++; bankOpen = true; return { success: true }; },
+            closeInterface: async () => { closeInterfaceCalls++; bankOpen = false; return { success: true }; },
+            depositItem: async () => ({ success: true }),
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const r = await runCookFood(s, 'trout', 500, () => false, 2);
+        expect(r.ok).toBe(true);
+        expect(r.cookedTotal).toBe(2);
+        // Opened easternmost booth (2811, 3442) directly with Use-quickly (op 2), never fell back to bot.openBank().
+        expect(openBankFallbackCalls).toBe(0);
+        expect(locClicks.length).toBeGreaterThanOrEqual(2);
+        expect(locClicks.every(c => c.x === 2811 && c.z === 3442 && c.op === 2)).toBe(true);
+        // Never called sendCloseModal before cooking; only closed interface on final exit (not between bank and range).
+        expect(closeModalCalls).toBe(0);
+        expect(closeInterfaceCalls).toBe(1);
+        expect(rangeUses).toHaveLength(2);
+        expect(directActions.some(a => a.type === 'bankDeposit')).toBe(true);
+
+        // cookSharks also skips sendCloseModal and waits for rawCount < last despite an open level-up dialog.
+        const sharkInv: { slot: number; id: number; name: string; count: number }[] = [
+            { slot: 0, id: 383, name: 'Raw shark', count: 1 },
+        ];
+        let sharkCloseCalls = 0;
+        let sharkUses = 0;
+        let sharkDialogOpen = true;
+        const sharkSession: any = {
+            name: 'SharkCookFixture',
+            tick: () => tick,
+            onTick: s.onTick,
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 2816, worldZ: 3443, level: 0 },
+                    inventory: sharkInv,
+                    dialog: { isOpen: sharkDialogOpen, options: [], isWaiting: false },
+                    nearbyLocs: [rangeLoc],
+                }),
+                getInventory: () => sharkInv,
+                getSkill: (name: string) => (name === 'Cooking' ? { level: 99, baseLevel: 99 } : undefined),
+                sendCloseModal: async () => { sharkCloseCalls++; return { success: true }; },
+                sendUseItemOnLoc: async (slot: number) => {
+                    sharkUses++;
+                    const target = sharkInv.find(i => i.slot === slot)!;
+                    const finishAt = tick + 2;
+                    const off = sharkSession.onTick(() => {
+                        if (tick >= finishAt) {
+                            Object.assign(target, { id: 385, name: 'Shark' });
+                            sharkDialogOpen = false;
+                            off();
+                        }
+                    });
+                    return { success: true };
+                },
+            },
+        };
+        const sr = await cookSharks(sharkSession, () => false);
+        expect(sr).toEqual({ raw: 1, cooked: 1, burnt: 0 });
+        expect(sharkCloseCalls).toBe(0);
+        expect(sharkUses).toBe(1);
+    } finally { clearInterval(timer); }
+});
