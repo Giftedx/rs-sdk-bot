@@ -52,5 +52,6 @@
  "provisional": "a clone has no wait before an eat, our bench account attacks in the tick of its weapon change, and our bench account logs in first; each would move these numbers",
  "argumentsNote": "The bench cases pass no other argument of scripts/pk-squad.ts, so each ran at its default in scripts/pk-squad.ts: MARCH=1, PULL=1, PICKUP=1, RESCUE=1, FOLLOW=0, and TRIPS at its default. TARGETS and POST are the defaults of the script too; a bench case names its clone accounts as the targets.",
  "cloneModes": "base: each clone walks out at 33 Hitpoints, Ligma has 17 sharks; retreat: walks out at 40; stand: never walks out; lean: Ligma has 6 sharks; full: Ligma has 28. A squad case gives the three clones one option set.",
- "antipoison": "five of ours with a potion on the first two members, on one or on none: 9 of 9 kills and no death in each row (seeds 1, 2, 3), at 16 to 30 Hitpoints a kill"
+ "antipoison": "five of ours with a potion on the first two members, on one or on none: 9 of 9 kills and no death in each row (seeds 1, 2, 3), at 16 to 30 Hitpoints a kill",
+ "boosts": "the three boosts (super attack, super strength, ranging) in place of three sharks: four of ours with focus fire kill 48 of 48 at 42 Hitpoints a kill against 37 at 55 without, and 41 against 28 with the guard on (seeds 1 to 16; research/gang-clones.md \"The kit under focus fire\")"
 }

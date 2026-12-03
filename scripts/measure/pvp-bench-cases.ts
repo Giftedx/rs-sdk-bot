@@ -730,6 +730,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       };
       return { ...c, companions: c.companions!.map((comp, i) => (i < 3 ? comp : { ...comp, presetConfig: { ...comp.presetConfig!, bank: kitBank(comp.presetConfig!) } })) };
     })(),
+    // The parts of the tribrid kit on the chain-bind kit: rune arrows in place of the iron ones, and the three boosts of
+    // the tribrid pack (super attack, super strength, ranging) in place of three sharks.
+    ...([
+      ['runearrow', (cfg: SaveConfig): SaveConfig => ({ ...cfg, equipment: cfg.equipment?.map(e => (e.id === IRON_ARROW ? { ...e, id: 892 } : e)) })],
+      ['boost', (cfg: SaveConfig): SaveConfig => { let n = 0; const inv = cfg.inventory!.filter(i => !(i.id === SHARK && n++ < 3)); return { ...cfg, inventory: [...inv, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] }; }],
+    ] as const).map(([tag, change]) => withPack(cloneSquad(`extra:clone-squad-4-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 4, change)),
     // One skulled member: the guard on for members 0-2 and off for member 3, that no gang account hits.
     cloneSquad('extra:clone-squad-4-chainbind-oneskull-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_SKULLED=3', 'SQUAD_ORDER=goondelf,sugma,ligma']),
     cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),

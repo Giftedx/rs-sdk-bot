@@ -526,6 +526,30 @@ trip in the 8 minutes (`trips=4`), the trip of the pack it logged in with, so th
 bank holds sharks, and a second trip would take sharks. The sharks with the guard off kill 17 of 24 here and 22 of 24 in
 the table above, on the same seeds and settings: one cell of 8 seeds moves by about 5 kills between runs.
 
+**The kit under focus fire.** Four of ours, the guard off and the Goondelf order, seeds 1 to 16 (48 gang lives), at
+`--seed-jobs 4`; no death of ours in any row. Each kit fixture has 99 in each combat skill:
+
+| Case `extra:clone-squad-4-<kit>-x1` | Dead | Hitpoints a kill | Food eaten | Ammo used |
+|---|---|---|---|---|
+| `dhide` (tribrid-snare-dhide: black dragonhide, rune kiteshield, rune arrows, 3 boosts, 2 prayer potions) | 48 | 24 | 79 | 786 rune arrows |
+| `chainbind-boost` (super attack, super strength, ranging in place of 3 sharks) | 48 | 42 | 108 | 1624 iron arrows |
+| `chainbind-runearrow` (rune arrows in place of iron) | 41 | 34 | 69 | 1369 rune arrows |
+| `rune` (live-walker-iron-snare-rune-nopot) | 39 | 53 | 97 | 1824 iron arrows |
+| `chainbind` (live-walker-iron-rune-chain-bind) | 37 | 55 | 98 | 1936 iron arrows |
+| `chainbare` | 35 | 70 | 116 | 1722 iron arrows |
+
+The fight loop drinks a boost in a gap between two attacks when the stat is at its base (`fight.ts`, the potion choice
+with `now + 3 <= nextAttack`), so a drink costs no attack. A boost in the pack also turns on `ELITE_SQUAD_OPTS`
+(`squadEliteDefaults`); those options with no potion (`SQUAD_OPTS`, the chain-bind kit) kill 39 of 48 at 66 Hitpoints a
+kill, so the potions, not the options, make the gain. With the guard on, the boosts kill 41 of 48 at 80 Hitpoints a kill
+against 28 at 143 without (seeds 1 to 16). At shop values (`itemCostOf`: super attack 225, super strength 275, ranging
+360, a rune arrow 400, an iron arrow 3) the three boosts cost 860 a pack, and the rune arrows of the `runearrow` row
+about 13,000 coins a kill. The boosts are the cheap gain; the rune arrows are the dear one. A death with a skull loses
+128,273 coins of the chain-bind kit (192,273 less the dragon dagger it keeps) and 233,335 of the tribrid kit.
+
+This is a squad of four against the clones, where the boosts pay. The one-on-one cost table of
+[pvp-fight-loop](pvp-fight-loop.md) ("The cost of a kill") is a lone hunter against `ganker-live`, where they do not.
+
 **The repeat cycle.** `SQUAD_GANG_REPEAT=<n>` brings each gang account back n times after a death or a walk out: after a
 death it re-kits at the Draynor bank (a PvP death respawns at 1 Hitpoint, death.rs2, and the walk refuses the route from
 Lumbridge to Edgeville at 1 Hitpoint with no food), a bank trip at Edgeville restocks the pack it started with, and it walks

@@ -1446,7 +1446,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
 - **Rune armour is the largest cut.** Full rune loses 97 HP a kill where adamant body and legs lose 142 to 146: about
   2 sharks less a kill. NPC shops sell the rune platebody (Oziach, `runeplateshop`, Dragon Slayer) and platelegs
   (`runiteshop`), but no rune full helm (smithing only: `smithing_rune4`); the adamant helm is `helmetshop`.
-- **The antipoison pays; the boosts do not.** Without an antipoison our account loses about 45 HP more a kill (8
+- **The antipoison pays; the boosts do not** (a lone hunter; in a squad of four the boosts pay: [gang-clones](gang-clones.md), "The kit under focus fire"). Without an antipoison our account loses about 45 HP more a kill (8
   meetings a row). The boosts save nothing over 16 meetings (146 HP a kill without, 142 with), and they are the one
   supply that no shop sells (super attack, strength and defence are herblore only); the regular antipoison is sold
   by `junglestore`.
