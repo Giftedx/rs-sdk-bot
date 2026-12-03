@@ -218,6 +218,24 @@ The bench cases:
 | `extra:clone-3v3-walkin-x1`, `extra:clone-4v3-walkin-x1` | The squad from the Edgeville bank to the multi-way post, the clones hunting it, each clone on its own one of ours |
 | `extra:clone-cycle-solo-x1` | 30 game minutes of one account: kill, pick up, bank trip, return |
 
+## The live check
+
+One hour of the public world feed, read only (no login): `scripts/measure/pk-gang-collect.ts 1` on the three names and a
+full roster each minute for 61 minutes, 59 roster frames, 1,044 to 1,071 players online. The files are in
+`.practice/live-check/` of the checkout that ran it; `pk-gang-drift.ts feed` and `pk-rival-feed.ts digest` read them.
+
+| Claim | Evidence | Gap |
+|---|---|---|
+| All 49 gang accounts were online in every frame, at combat 125 or 126. Only Goondelf, Ligma and Sugma entered the Wilderness; about 30 others stood on 3476,9495 to 3476,9501 (an underground tile) and most of the rest near 3260 to 3310, 3110 to 3230. | 59 roster frames | What the other 46 do there. |
+| No Bennett or anti-gang account entered the Wilderness. The 49 `bennettsw` accounts (total level 1,881, 145 quest points, combat 126) stood near 2640 to 2670, 3280 to 3312; about 21 anti-gang accounts (combat 122 to 124) near 2816 to 2860, 3424 to 3446. | 59 roster frames; `research/hiscores-live.json` | One hour. |
+| The three stood on the post 3078,3640 in 39.7%, 39.7% and 38.6% of the frames, against 64% to 68% in the record (`DRIFT` for Goondelf and Sugma). They left as a group of three, running 2 tiles a tick, and went down to Wilderness 46. | `pk-gang-drift.ts feed`: 899 frames each | The hunts of one player (below) may be the cause. |
+| 56 fights in the hour, 451 attacks, 80 specials (18%; Ligma 22.8% against 13.3% in the record, a `DRIFT`), 392 of 399 attack intervals of 4 ticks, 3 players killed, no gang death, no eat (lowest Hitpoints 81). The highest hit was 22 with no protect prayer and 12 through one. | `pk-rival-feed.ts digest` | None. |
+| 36 of the 56 fights were on one player with a rune pickaxe, chased between Wilderness 46 and 10 again and again. | The digest | Whether it mined the runite rocks there. |
+| Against a team of four in one kit (rune full helm, chainbody and platelegs, an adamant scimitar or a dragon longsword) the three split, one on each of three players, on the multi-way tile 3039,3699 for about 210 ticks, each with Protect from Melee; the team left with no death. | The digest; the tiles of the samples | One meeting. The pile-on of the record (`group.pileOn`) was on players alone. |
+
+Combat levels, worn sets, attack timing and the highest hits match the record. The bench cases of the gang hold the post,
+the kit and the timing; the more time off the post and the more specials of Ligma are not in the clones.
+
 ## Fidelity
 
 The engine of a clone case serves the world feed (`WORLD_FEED=true`). `scripts/pk-gang.ts` writes the feed beside
