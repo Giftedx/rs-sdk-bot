@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796294458871-1",
  "account": "bonetopick",
  "partner": "ballbag",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "aae1e0d0-851b-4a2b-8c19-6e3cc71abcff",
- "count": 0,
- "ok": false,
- "at": 1796295292057,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796295358442,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796295354475
+ },
+ "logout": {
+  "attemptId": "1796295292066-0000023700-0000000001",
+  "at": 1796295358429,
+  "sha256": "7ea75eaad63342727f201c6da2c30131b4cbdb2acad1292b4d2b937258994440"
+ },
+ "screen": true
 }

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796294458871-1",
  "account": "ballbag",
  "partner": "bonetopick",
@@ -10,8 +10,18 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "d1265c93-28a4-44d5-9a59-2348fe2dcc47",
- "count": 0,
+ "count": 1,
  "ok": false,
- "at": 1796295287396,
- "detail": "trade claimed"
+ "at": 1796295359240,
+ "detail": "Error: order window ended during work",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "logout": {
+  "attemptId": "1796295287406-0000030768-0000000001",
+  "at": 1796295359228,
+  "sha256": "b710c56857bee42a384ce1501beb4c047ecfdda07d723b044cb367ae1fa1f5a2"
+ },
+ "screen": true
 }
