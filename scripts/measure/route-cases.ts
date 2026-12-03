@@ -5,6 +5,7 @@
 import type { BenchCase } from './bench-case-types';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
+import { checkDukeStart } from './ironman-duke-proof';
 
 export type RouteSegment = {
   id: string;
@@ -66,11 +67,13 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
-    COOK_SEGMENT,
+    // Sheep Shearer follows, so Cook picks the ground shears at the mill and banks the starter kit at Draynor before
+    // the hand-in, and ends in the kitchen (rev 289 has no Lumbridge castle bank).
+    { ...COOK_SEGMENT, args: [...COOK_SEGMENT.args, 'COOK_ROUTE_BANK_FIRST=1'], goal: "Cook's Assistant complete, ingredients gathered solo; shears picked and starter kit banked for Sheep Shearer" },
     {
-      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--bank-starter-kit'],
+      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--kit-banked'],
       pass: s => /^RESULT ok ironman-sheep /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2,
-      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked or held',
+      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked',
     },
   ],
 };
@@ -82,11 +85,23 @@ const IRONMAN_THREE_QUEST_OPENING: Route = {
   segments: [...IRONMAN_SWEEP1_PREFIX.segments, { ...FRESH_GHOST_SEGMENT, checkSaves: checkOpeningGhost }],
 };
 
+const IRONMAN_DUKE_START: Route = {
+  name: 'ironman-duke-start',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [IRONMAN_STRICT.segments[0]!, {
+    id: 'duke', script: 'scripts/generated/quest-runemysteries.ts', args: ['--duke-checkpoint'],
+    pass: s => /^RESULT ok ironman-duke\b/m.test(s), checkSaves: checkDukeStart,
+    timeoutMs: 180_000, goal: 'earn the Air talisman from Duke Horacio without completing Rune Mysteries',
+  }],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
   [IRONMAN_GHOST_FRESH.name]: IRONMAN_GHOST_FRESH,
   [IRONMAN_THREE_QUEST_OPENING.name]: IRONMAN_THREE_QUEST_OPENING,
+  [IRONMAN_DUKE_START.name]: IRONMAN_DUKE_START,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;

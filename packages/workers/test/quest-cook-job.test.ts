@@ -160,6 +160,55 @@ test('actual owner retains both children, checks observed effects and settles on
  }
 });
 
+test('bank-first route picks the shears, banks the kit at Draynor and ends in the kitchen',async()=>{
+ for(const outcome of ['','onion']){
+  let colour=0xf80000,generation=1,xp=0;
+  const client={ingame:true,varServ:{101:0},ifType:()=>({colour})};setEquipmentObserved(client,true);
+  const state:any={player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3222},
+   inventory:[{id:1925,count:1},{id:1931,count:1},{id:315,count:1},{id:590,count:1},{id:882,count:25}],equipment:[],
+   groundItems:[{id:1735,x:3152,z:3306}]};
+  let bank:any[]=[];
+  const s:any={name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+   sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false})},
+   bankObservation:()=>({generation,items:bank,at:1}),
+   direct:async(m:any)=>{expect(m).toMatchObject({type:'pickupItem',x:3152,z:3306,itemId:1735});state.inventory.push({id:1735,count:1});state.groundItems=[];return {success:true};},
+   bot:{openBank:async()=>{generation++;return{success:true};},closeBank:async()=>({success:true})}};
+  const open=spyOn(owner,'openBot').mockResolvedValue(s);
+  const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+  const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+   expect(options?.stayAtFarm).toBe(true);
+   state.inventory=[{id:1944,count:1},{id:1927,count:1},{id:1933,count:1},{id:315,count:1},{id:590,count:1},{id:882,count:25}];
+   Object.assign(state.player,{worldX:3165,worldZ:3307});
+   return {ok:true,ticks:1,pack:state.inventory};
+  });
+  const deposit=spyOn(cookJobRuntime,'depositPack').mockImplementation(async(_s,keep)=>{
+   const out=state.inventory.filter((i:any)=>!keep!(i));state.inventory=state.inventory.filter((i:any)=>keep!(i));bank=[...bank,...out];generation++;return out.length;
+  });
+  const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
+   colour=0x00f800;client.varServ[101]=1;xp=7500;state.inventory=state.inventory.filter((i:any)=>![1944,1927,1933].includes(i.id));
+   Object.assign(state.player,{worldX:3208,worldZ:3214});
+   return {ok:true as const,detail:'observed'};
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const walk=spyOn(walking,'walkPath').mockImplementation(async(_w,points:any)=>{Object.assign(state.player,{worldX:points[0].x,worldZ:points[0].z});return {ok:true,ticks:1,detail:'arrived'} as any;});
+  const planned:any[]=[];
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>{planned.push(to);return {cost:1,legs:[{kind:'walk',to}]} as any;});
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});return {ok:true,ticks:1,detail:'arrived'} as any;});
+  const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+  try{
+   const result=await runQuestCookJob('helper1',2400,undefined,true,outcome==='onion',true);
+   expect(result.ok).toBe(outcome==='');
+   if(outcome===''){
+    expect(planned).toEqual([{x:3092,z:3243,level:0},{x:3207,z:3218,level:0}]);
+    expect(state.inventory.map((i:any)=>i.id).sort()).toEqual([1735,315]);
+    expect(result.checks).toMatchObject({gained:true,assets:true,bank:true});
+    expect(result.after?.position).toEqual({x:3208,z:3214,level:0});
+   }
+   if(outcome==='onion')expect(gather).not.toHaveBeenCalled();
+  }finally{for(const spy of [open,starter,gather,deposit,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+ }
+});
+
 test('Cook caller requires the bounded starter before quest entry or acquisition',async()=>{
  const state:any={player:{name:'helper1',hp:10,lifeId:1,respawnCount:0,level:0,worldX:3094,worldZ:3106},inventory:[],equipment:[]};
  const s:any={name:'helper1',tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),sdk:{getState:()=>state},bot:{skipTutorial:async()=>{throw Error('legacy tutorial path');}}};
