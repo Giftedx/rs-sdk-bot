@@ -5,7 +5,8 @@ import * as ticks from '../../core/src/ticks';
 import {BotActions} from '../../../vendor/rs-sdk/sdk/actions';
 import {firemakingOptions,firemakingPreflight,xpForLevel,levelForXp,logShortfall,lineTiles,nextFreeTile,rowStart,packWant,
  tinderboxPlan,tinderboxUnitMax,runFiremaking,freeRouteAccount,routeDebits,entryBudget,BURN_ROWS,DRAYNOR_BANK,TINDERBOX,
- firemakingSite,CATHERBY_SITE,DRAYNOR_SITE,LOGS,progressiveFiremakingLog,progressiveStockLog} from '../src/bank-artisan/firemaking';
+ firemakingSite,CATHERBY_SITE,DRAYNOR_SITE,LOGS,progressiveFiremakingLog,progressiveStockLog,
+ planInstantWithdraw,targetLogLimit,bestLineStart} from '../src/bank-artisan/firemaking';
 import type {Leg} from '../../core/src/world';
 import type {Travel} from '../../core/src/travel';
 
@@ -376,4 +377,193 @@ test('finite maxLogs/target/logs-exhausted exits after the final pack log withou
     expect(progExhausted.result).toMatchObject({ ok: false, stop: 'logs-exhausted', logsBurnt: 1, bankTrips: 1 });
     expect(progExhausted.burns).toEqual([LOGS.willow.id]);
     expect(progExhausted.ops.filter(o => o === 'openBank')).toHaveLength(1);
+});
+
+test('planInstantWithdraw decomposes exact bank withdrawals into <= maxPackets instant presets without Withdraw-X', () => {
+    // Exact preset amounts prefer 1/5/10 over Withdraw-All (-1), even when draining the bank count.
+    expect(planInstantWithdraw(0, 1, 1, 28, 5)).toEqual([{ slot: 0, amount: 1 }]);
+    expect(planInstantWithdraw(2, 10, 10, 27, 5)).toEqual([{ slot: 2, amount: 10 }]);
+    // Non-preset exact bank count or exact free-slot fill collapses to one Withdraw-All (-1) packet.
+    expect(planInstantWithdraw(2, 2, 2, 27, 5)).toEqual([{ slot: 2, amount: -1 }]);
+    expect(planInstantWithdraw(2, 3, 3, 27, 5)).toEqual([{ slot: 2, amount: -1 }]);
+    expect(planInstantWithdraw(2, 27, 5000, 27, 5)).toEqual([{ slot: 2, amount: -1 }]);
+    // Stackables use Withdraw-All only when draining the full bank stack, not on free-slot equality.
+    expect(planInstantWithdraw(0, 27, 500, 27, 4, true)).toBeNull();
+    expect(planInstantWithdraw(0, 500, 500, 27, 5, true)).toEqual([{ slot: 0, amount: -1 }]);
+    // Multi-packet preset decompositions stay within maxPackets.
+    expect(planInstantWithdraw(5, 2, 5074, 23, 4)).toEqual([{ slot: 5, amount: 1 }, { slot: 5, amount: 1 }]);
+    expect(planInstantWithdraw(5, 3, 100, 27, 5)).toEqual([{ slot: 5, amount: 1 }, { slot: 5, amount: 1 }, { slot: 5, amount: 1 }]);
+    expect(planInstantWithdraw(5, 7, 100, 27, 5)).toEqual([{ slot: 5, amount: 5 }, { slot: 5, amount: 1 }, { slot: 5, amount: 1 }]);
+    expect(planInstantWithdraw(5, 26, 100, 27, 5)).toEqual([{ slot: 5, amount: 10 }, { slot: 5, amount: 10 }, { slot: 5, amount: 5 }, { slot: 5, amount: 1 }]);
+    // Exceeding maxPackets returns null so the caller falls back cleanly.
+    expect(planInstantWithdraw(5, 19, 100, 27, 5)).toBeNull();
+    expect(planInstantWithdraw(5, 2, 100, 27, 1)).toBeNull();
+    expect(planInstantWithdraw(5, 0, 100, 27, 5)).toBeNull();
+});
+
+test('targetLogLimit bounds withdrawals from observed server XP rate without under-withdrawing fractional tiers', () => {
+    expect(targetLogLimit(20, 2000, LOGS.oak.id, 0)).toBe(Infinity);
+    // 25x server: normal -> 1000 XP, oak -> 1500 XP, magic -> 7595 XP.
+    expect(targetLogLimit(20, 2000, LOGS.oak.id, 25)).toBe(1);
+    expect(targetLogLimit(76, 191037, LOGS.magic.id, 25)).toBe(2);
+    expect(targetLogLimit(76, 206227, LOGS.magic.id, 25)).toBe(0);
+    // 1x server: normal -> 40 XP.
+    expect(targetLogLimit(2, 40, LOGS.normal.id, 1)).toBe(1);
+    // Yew (2025 tenths) floors to 5062 XP/log at 25x so rounding never under-withdraws.
+    expect(targetLogLimit(61, xpForLevel(61) - 5063, LOGS.yew.id, 25)).toBe(2);
+});
+
+test('bestLineStart picks the closest contiguous free burn run for single-trip and returning batches', () => {
+    const catherby = lineTiles(CATHERBY_SITE.rows);
+    const cathPick = bestLineStart(catherby, { x: 2807, z: 3441 }, CATHERBY_SITE.bank, 2, false, () => false);
+    expect(catherby[cathPick]).toEqual({ x: 2809, z: 3436, row: 1 });
+
+    const draynor = lineTiles(DRAYNOR_SITE.rows);
+    const lowTrip1 = bestLineStart(draynor, { x: 3092, z: 3243 }, DRAYNOR_SITE.bank, 2, true, () => false);
+    expect(draynor[lowTrip1]!.z).toBe(3248);
+    expect(Math.abs(draynor[lowTrip1]!.x - DRAYNOR_SITE.bank.x)).toBeLessThanOrEqual(2);
+
+    // When Row 0 around the bank holds fires from Trip 1, Trip 2 picks an adjacent Row 0 tile or nearby Row 1 tile.
+    const row0Fires = new Set(Array.from({ length: 10 }, (_, j) => `${3097 - j},3248`));
+    const highTrip2 = bestLineStart(draynor, { x: 3092, z: 3245 }, DRAYNOR_SITE.bank, 2, false, t => row0Fires.has(`${t.x},${t.z}`));
+    expect(draynor[highTrip2]).toEqual({ x: 3092, z: 3250, row: 1 });
+
+    // Full 27-log pack still selects the 27-tile Row 0 run.
+    const fullPack = bestLineStart(draynor, { x: 3092, z: 3243 }, DRAYNOR_SITE.bank, 27, true, () => false);
+    expect(fullPack).toBe(0);
+
+    // Fully blocked rows return -1 so the caller falls back to rowStart.
+    expect(bestLineStart(draynor, { x: 3092, z: 3243 }, DRAYNOR_SITE.bank, 2, false, () => true)).toBe(-1);
+});
+
+test('direct runFiremaking batches tinderbox + logs in one tick, skips walk-closed closeBank, prefers orthogonal booth, and avoids leftover trip-3', async () => {
+    let tick = 1;
+    let generation = 1;
+    let open = false;
+    const directLog: string[] = [];
+    const closeBankCalls: number[] = [];
+    const withdrawItemCalls: number[] = [];
+    const player = { worldX: 3092, worldZ: 3243, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
+    const skill = { name: 'Firemaking', level: 1, baseLevel: 1, experience: 0 };
+    const health = { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 };
+    const bank: { slot: number; id: number; name: string; count: number }[] = [
+        { slot: 0, id: TINDERBOX, name: 'Tinderbox', count: 1 },
+        { slot: 1, id: LOGS.normal.id, name: 'Logs', count: 2 },
+        { slot: 2, id: LOGS.oak.id, name: 'Oak logs', count: 3 },
+    ];
+    const inv: { slot: number; id: number; name: string; count: number }[] = [];
+    const booths = [
+        { id: 2213, name: 'Bank booth', x: 3091, z: 3242, distance: 1, optionsWithIndex: [{ text: 'Use', opIndex: 1 }, { text: 'Use-quickly', opIndex: 2 }] },
+        { id: 2213, name: 'Bank booth', x: 3091, z: 3243, distance: 1, optionsWithIndex: [{ text: 'Use', opIndex: 1 }, { text: 'Use-quickly', opIndex: 2 }] },
+        { id: 2213, name: 'Bank booth', x: 3091, z: 3245, distance: 2, optionsWithIndex: [{ text: 'Use', opIndex: 1 }, { text: 'Use-quickly', opIndex: 2 }] },
+    ];
+    let pendingBurn: { id: number; doneTick: number } | null = null;
+    const state = () => ({
+        player,
+        inventory: inv,
+        equipment: [],
+        skills: [skill, health],
+        gameMessages: [],
+        nearbyLocs: booths,
+        bank: { isOpen: open, noteMode: false, items: open ? bank : [] },
+        dialog: { isOpen: false },
+        interface: { isOpen: open },
+    });
+    const advance = () => {
+        tick++;
+        if (pendingBurn && tick >= pendingBurn.doneTick) {
+            const id = pendingBurn.id;
+            pendingBurn = null;
+            skill.experience += id === LOGS.normal.id ? 1000 : 1500;
+            skill.baseLevel = skill.level = levelForXp(skill.experience);
+            player.worldX -= 1;
+        }
+    };
+    const client = { collectBotState: () => ({}), executeBotAction: async () => ({ success: true }), membersAccount: true };
+    const s: any = {
+        name: 'fm-direct-cadence',
+        client,
+        tick: () => tick,
+        onTick: () => () => {},
+        ended: new Promise(() => {}),
+        bankObservation: () => (open ? { generation, at: tick, items: bank.filter(b => b.count > 0) } : null),
+        direct: async (action: any) => {
+            directLog.push(`${tick}:${action.type}:${action.slot ?? `${action.x},${action.z}`}:${action.amount ?? action.optionIndex ?? ''}`);
+            if (action.type === 'interactLoc' && action.locId === 2213 && action.optionIndex === 2) {
+                player.worldX = action.x + 1;
+                player.worldZ = action.z;
+                open = true;
+                generation++;
+                return { success: true };
+            }
+            if (action.type === 'bankWithdraw') {
+                const row = bank[action.slot];
+                if (!open || !row || row.count <= 0) return { success: false };
+                const free = 28 - inv.length;
+                const amt = action.amount === -1 ? Math.min(row.count, free) : Math.min(action.amount, row.count, free);
+                row.count -= amt;
+                for (let k = 0; k < amt; k++) inv.push({ slot: inv.length, id: row.id, name: row.name, count: 1 });
+                generation++;
+                return { success: true };
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: state,
+            getInventory: () => inv,
+            getSkill: (n: string) => (n === 'Firemaking' ? skill : health),
+            getSkillXp: (n: string) => (n === 'Firemaking' ? skill.experience : health.experience),
+            sendUseItemOnItem: async (_a: number, b: number) => {
+                const idx = inv.findIndex(i => i.slot === b);
+                if (idx < 0) return { success: false };
+                const [removed] = inv.splice(idx, 1);
+                pendingBurn = { id: removed!.id, doneTick: tick + 4 };
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => { open = true; generation++; return { success: true }; },
+            closeBank: async () => { closeBankCalls.push(tick); open = false; return { success: true }; },
+            withdrawItem: async () => { withdrawItemCalls.push(tick); return { success: false }; },
+        },
+    };
+    const spies = [
+        spyOn(BotActions.prototype, 'openBank').mockImplementation(s.bot.openBank),
+        spyOn(BotActions.prototype, 'closeBank').mockImplementation(s.bot.closeBank),
+        spyOn(BotActions.prototype, 'withdrawItem').mockImplementation(s.bot.withdrawItem),
+        spyOn(ticks, 'waitTicks').mockImplementation(async () => { advance(); }),
+        spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+            for (let i = 0; i < 6; i++) {
+                if (pred(undefined)) return true;
+                advance();
+            }
+            return false;
+        }),
+        spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+        spyOn(walking, 'walkPath').mockImplementation(async (_d, points) => {
+            // MoveClickHandler clears the bank modal synchronously on the walk tick.
+            open = false;
+            const p = points.at(-1)!;
+            player.worldX = p.x;
+            player.worldZ = p.z;
+            advance();
+            return { ok: true, ticks: 1 } as any;
+        }),
+    ];
+    try {
+        const r = await runFiremaking(s, firemakingOptions({ TARGET_LEVEL: '20', PROGRESSIVE: 'stock', TOOL_BUDGET: '0' }));
+        expect(r).toMatchObject({ ok: true, stop: 'target', logsBurnt: 3, xpGained: 3500, bankTrips: 2, tinderbox: { source: 'bank', spent: 0 } });
+        // Trip 1 opens the orthogonally adjacent booth (3091,3243) rather than the diagonal (3091,3242).
+        expect(directLog[0]).toBe('1:interactLoc:3091,3243:2');
+        // Tinderbox (slot 0, x1) and normal logs (slot 1, x-1 all) batch on the same tick with zero Withdraw-X fallback.
+        expect(directLog[1]).toBe('1:bankWithdraw:0:1');
+        expect(directLog[2]).toBe('1:bankWithdraw:1:-1');
+        expect(withdrawItemCalls).toEqual([]);
+        // Walk closes the bank on every trip, and Trip 2 withdraws exactly 1 oak log leaving 0 leftovers and 0 closeBank waits.
+        expect(closeBankCalls).toEqual([]);
+        expect(bank.find(b => b.id === LOGS.oak.id)!.count).toBe(2);
+        expect(directLog.filter(l => l.includes('bankWithdraw:2:'))).toHaveLength(1);
+    } finally {
+        for (const spy of spies) spy.mockRestore();
+    }
 });
