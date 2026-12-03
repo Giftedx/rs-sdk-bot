@@ -1511,6 +1511,14 @@ seed 2 / seed 3. `prayerOut` is the tick at which our prayer points reached 0.
   ring, so the ring changes nothing there. Seeds 1 and 3 differ from their runs with no ring (cause not found), so 3 seeds
   cannot separate a ring from this spread. The log holds no game message, so it does not say whether the ring ever fired.
   Not kept.
+- **Rings in the tribrid duel.** `tribrid-recoil` and `tribrid-life` (the tribrid with the ring) against `tribrid`, both
+  sides `champion`, pairs 1 to 7 of `extra:spar-duel-<kit>-x8` at level 5 (`--set SPAR_A=champion --set SPAR_B=champion`),
+  seeds 1 to 4. Recoil: 13 wins, 14 losses, 1 draw, net -2.4 to +7.9 for each 100 ticks; no gain. Life: 10 wins, 5
+  losses, 13 draws, net -6.4 to +2.4; the draws are escapes at 10% of the Hitpoints (`escapes=1` to `4` a batch), so the
+  ring keeps the kit in most fights that would end in a death and gives up some wins. Evidence:
+  `.practice/pk-spar/ring-champ.log`, `duelside.py` (30 to 49 s a run). Gap: 3 of the 8 batches report `fail`
+  with 8 valid fights: a child of the batch exits with a non-zero code, cause not traced; whether a hunter wants the
+  ring is a trade of kills for kits that the duel score does not price.
 - **Prayer.** `live-walker-iron` carries no prayer potion, so its prayer ends at 0 in every meeting. The pilot takes up to 3
   prayer potions from its bank (`live-pilot.ts`), and the kit `live-walker-iron-pray` carries 3 in place of the defence
   potion and 2 sharks. With it:
