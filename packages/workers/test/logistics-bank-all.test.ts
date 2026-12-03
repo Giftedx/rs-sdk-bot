@@ -27,3 +27,22 @@ test('bank-all is a walk role of aio-logistics and resolves to a step', () => {
     const step = resolveLogisticsStep('bank-all', []);
     expect(step.args[0]).toBe('bank-all');
 });
+
+test('bank-all treats only search timeouts as a reason to walk a hub leg', async () => {
+    const { searchTimedOut } = await import('../src/logistics/bank-all');
+    expect(searchTimedOut({ ok: false, reason: 'precondition', detail: 'no route (search over 15000 ms) to 3185,3436,0' })).toBe(true);
+    expect(searchTimedOut({ ok: false, reason: 'timeout', detail: 'route-service timeout (25063 ms)' })).toBe(true);
+    expect(searchTimedOut({ ok: false, reason: 'precondition', detail: 'no route to 3185,3436,0' })).toBe(false);
+    expect(searchTimedOut({ ok: true })).toBe(false);
+});
+
+test('bank-all picks the nearest hub that cuts the walk to Varrock West', async () => {
+    const { nextHub, BANK_ALL_DEFAULT } = await import('../src/logistics/bank-all');
+    // From Ardougne market the nearest cutting hub is Catherby (149 tiles), then Falador West, then Falador East.
+    expect(nextHub({ x: 2665, z: 3292, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 2809, z: 3441, level: 0 });
+    expect(nextHub({ x: 2809, z: 3441, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 2946, z: 3368, level: 0 });
+    expect(nextHub({ x: 2946, z: 3368, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 3013, z: 3355, level: 0 });
+    // Next to the target, or on another floor, no hub cuts the walk.
+    expect(nextHub({ x: 3180, z: 3430, level: 0 }, BANK_ALL_DEFAULT)).toBeNull();
+    expect(nextHub({ x: 2665, z: 3292, level: 1 }, BANK_ALL_DEFAULT)).toBeNull();
+});

@@ -34,6 +34,29 @@ export function nearTile(p: { worldX: number; worldZ: number; level: number } | 
     return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= reach;
 }
 
+// Ground-floor hub banks a long walk can stop at. Under host load a cross-map route search can run past its budget
+// (`no route (search over N ms)`) or the route service can time out, while shorter legs still plan.
+export const BANK_ALL_HUBS: readonly Tile[] = [
+    { x: 3185, z: 3436, level: 0 }, { x: 3253, z: 3420, level: 0 }, { x: 3092, z: 3243, level: 0 }, { x: 3094, z: 3491, level: 0 },
+    { x: 2946, z: 3368, level: 0 }, { x: 3013, z: 3355, level: 0 }, { x: 3222, z: 3218, level: 0 }, { x: 3269, z: 3167, level: 0 },
+    { x: 2809, z: 3441, level: 0 }, { x: 2727, z: 3492, level: 0 }, { x: 2618, z: 3332, level: 0 }, { x: 2655, z: 3283, level: 0 },
+];
+export const BANK_ALL_LEGS = 4;
+const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// A walk that failed because the search ran out of time, not because the map has no route.
+export function searchTimedOut(r: { ok: boolean; reason?: string; detail?: string }): boolean {
+    return !r.ok && (r.reason === 'timeout' || /^no route \(search over \d+ ms\)/.test(r.detail ?? ''));
+}
+
+// The next leg: the hub nearest to `here` among hubs at least 40 tiles nearer the target than `here` and nearer to
+// `here` than the target is. Null when no hub cuts the walk.
+export function nextHub(here: Tile, target: Tile, hubs: readonly Tile[] = BANK_ALL_HUBS): Tile | null {
+    const left = far(here, target);
+    const cuts = hubs.filter(h => h.level === here.level && far(h, target) <= left - 40 && far(here, h) < left && far(here, h) > BANK_ALL_REACH);
+    return cuts.sort((a, b) => far(here, a) - far(here, b))[0] ?? null;
+}
+
 // Sum of each item id across rows: the totals that a move into the bank must keep.
 export function totals(rows: readonly Row[]): Map<number, number> {
     const out = new Map<number, number>();
@@ -55,7 +78,19 @@ export async function runBankAll(
     if (!await waitUntil(s, () => !!player(), { timeoutTicks: 20 })) return fail('player state unknown');
 
     if (!nearTile(player(), target)) {
-        const walk = await walkTarget(s, target, false);
+        const tile = (): Tile | null => { const p = player(); return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
+        let walk: { ok: boolean; reason?: string; detail?: string } = await walkTarget(s, target, false);
+        // A search that ran out of time walks a nearer hub leg first, then searches again from there.
+        for (let leg = 1; !walk.ok && searchTimedOut(walk) && leg <= BANK_ALL_LEGS; leg++) {
+            if (options.stop?.()) return fail('stop requested');
+            const here = tile(), hub = here ? nextHub(here, target) : null;
+            log(`BANK_ALL_LEG ${JSON.stringify({ leg, from: here, hub, after: walk.detail ?? walk.reason })}`);
+            if (hub) {
+                const step = await walkTarget(s, hub, false);
+                if (!step.ok && !searchTimedOut(step)) { walk = step; break; }
+            }
+            walk = await walkTarget(s, target, false);
+        }
         const p = player();
         if (!walk.ok || !nearTile(p, target)) return fail(`walk failed: ${JSON.stringify(walk)} at=${p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown'}`);
         result.walked = true;
