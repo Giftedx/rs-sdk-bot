@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796298076093,
+ "at": 1796298117097,
  "jobs": [
   {
    "account": "Balls",
@@ -60,20 +60,20 @@
     "3000"
    ],
    "env": {
-    "ITEM_ID": "560",
-    "ITEMS": "Death rune",
-    "MAX_ITEMS": "65",
+    "ITEM_ID": "562",
+    "ITEMS": "Chaos rune",
+    "MAX_ITEMS": "154",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
-    "NO_BUY_TICKS": "3",
+    "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "65"
+    "DEMAND_ID": "campaign:haggis:item:562",
+    "BATCH_UNITS": "154"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:560",
+   "goal": "campaign:haggis:item:562",
    "role": "auto"
   },
   {
@@ -87,14 +87,14 @@
    "env": {
     "ITEM_ID": "560",
     "ITEMS": "Death rune",
-    "MAX_ITEMS": "3",
+    "MAX_ITEMS": "2",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "3",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
     "DEMAND_ID": "campaign:haggis:item:560",
-    "BATCH_UNITS": "3"
+    "BATCH_UNITS": "2"
    },
    "enabled": true,
    "repeat": false,
@@ -142,6 +142,27 @@
    "role": "army"
   },
   {
+   "account": "oreelse",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "magic",
+    "items",
+    "enchant:strung_ruby_amulet",
+    "-",
+    "2",
+    "1200"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1725",
+    "BATCH_UNITS": "2",
+    "STALL_TICKS": "224"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1725",
+   "role": "army"
+  },
+  {
    "account": "woodpecker",
    "script": "scripts/chain.ts",
    "args": [
@@ -157,29 +178,39 @@
    "role": "army"
   },
   {
-   "account": "tacklebox",
-   "script": "scripts/aio-market.ts",
+   "account": "pocketpool",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
+    "herblore",
+    "potions"
    ],
    "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "154",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "154"
+    "TRAIN_SKILL": "Herblore",
+    "TARGET_LEVEL": "50",
+    "TARGET_COUNT": "14",
+    "CAP": "1000",
+    "STALL_TICKS": "200"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:562",
-   "role": "helper"
+   "goal": "campaign:haggis:item:103",
+   "role": "army"
+  },
+  {
+   "account": "mmtha0205",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:mmtha0205:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:mmtha0205:druid",
+   "role": "army"
   },
   {
    "account": "hocuspokeus",
@@ -226,49 +257,67 @@
    "role": "army"
   },
   {
-   "account": "mmtha0205",
-   "script": "scripts/aio-skiller.ts",
+   "account": "tacklebox",
+   "script": "scripts/aio-market.ts",
    "args": [
-    "smithing",
-    "smelt",
-    "1500",
-    "steel"
+    "shop-buy",
+    "archeryshop2",
+    "3000"
    ],
    "env": {
-    "BAR_TYPE": "steel",
-    "MAX_MAKE": "11",
-    "ORE_RESERVE": "0",
-    "DEMAND_ID": "campaign:haggis:item:2353",
-    "BATCH_UNITS": "11",
-    "STALL_TICKS": "280"
+    "ITEM_ID": "43",
+    "ITEMS": "Adamant arrowtips",
+    "MAX_ITEMS": "63",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:43",
+    "BATCH_UNITS": "63"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:2353",
-   "role": "army"
+   "goal": "campaign:haggis:item:43",
+   "role": "helper"
   },
   {
-   "account": "spitroaster",
-   "script": "scripts/aio-fighter.ts",
+   "account": "quickhandjob",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "chicken"
+    "woodcutting",
+    "yews"
    ],
    "env": {
-    "TRAIN_BANK": "draynor",
-    "TRAIN_SKILL": "Strength",
-    "TARGET_LEVEL": "90",
-    "TRAIN_COMBAT": "13",
+    "TREE": "magic",
+    "REGION": "seers",
+    "WOOD_GROVE": "native-processing",
     "CAP": "3000",
-    "DEMAND_ID": "goal:pk_army:spitroaster",
-    "BATCH_UNITS": "250"
+    "DEMAND_ID": "campaign:haggis:item:1513",
+    "BATCH_UNITS": "39"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:spitroaster",
-   "role": "auto",
+   "goal": "campaign:haggis:item:1513",
+   "role": "army",
    "resources": [
-    "chickens"
+    "seers-magic-trees"
    ]
+  },
+  {
+   "account": "swordswallow",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
+    "scripts/ranged-train.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:swordswallow BATCH_UNITS=250 --"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:swordswallow",
+   "role": "army"
   },
   {
    "account": "chaosinpants",
@@ -309,19 +358,27 @@
    "role": "auto"
   },
   {
-   "account": "swordswallow",
-   "script": "scripts/chain.ts",
+   "account": "spitroaster",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=60 -- thieving knights",
-    "scripts/ranged-train.ts TRAIN_SKILL=Ranged TARGET_LEVEL=90 DEMAND_ID=goal:pk_army:swordswallow BATCH_UNITS=250 --"
+    "chicken"
    ],
    "env": {
-    "ROUNDS": "1"
+    "TRAIN_BANK": "draynor",
+    "TRAIN_SKILL": "Strength",
+    "TARGET_LEVEL": "90",
+    "TRAIN_COMBAT": "13",
+    "CAP": "3000",
+    "DEMAND_ID": "goal:pk_army:spitroaster",
+    "BATCH_UNITS": "250"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pk_army:swordswallow",
-   "role": "army"
+   "goal": "goal:pk_army:spitroaster",
+   "role": "auto",
+   "resources": [
+    "chickens"
+   ]
   },
   {
    "account": "nockitoff",
@@ -337,29 +394,6 @@
    "repeat": false,
    "goal": "goal:pk_army:nockitoff",
    "role": "auto"
-  },
-  {
-   "account": "quickhandjob",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "woodcutting",
-    "yews"
-   ],
-   "env": {
-    "TREE": "magic",
-    "REGION": "seers",
-    "WOOD_GROVE": "native-processing",
-    "CAP": "3000",
-    "DEMAND_ID": "campaign:haggis:item:1513",
-    "BATCH_UNITS": "69"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1513",
-   "role": "army",
-   "resources": [
-    "seers-magic-trees"
-   ]
   }
  ],
  "army": [
@@ -387,9 +421,7 @@
   "mineyourbiz",
   "mmthv2350",
   "moneyshot",
-  "oreelse",
   "pickpockdick",
-  "pocketpool",
   "pocketpython",
   "pocketrocket",
   "sausagefest",

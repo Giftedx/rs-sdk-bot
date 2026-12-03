@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796297816618-1",
  "account": "sporranbulge",
  "partner": "pocketpython",
@@ -10,8 +10,22 @@
  "item": "Iron ore",
  "requested": 31,
  "claim": "65548b92-802d-4a04-9def-116b175fe679",
- "count": 0,
- "ok": false,
- "at": 1796298075204,
- "detail": "trade claimed"
+ "count": 31,
+ "ok": true,
+ "at": 1796298111919,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 31
+ },
+ "bank": {
+  "count": 31,
+  "at": 1796298111156
+ },
+ "logout": {
+  "attemptId": "1796298075212-0000018768-0000000001",
+  "at": 1796298111904,
+  "sha256": "3c8ffe370fd8d3aa1ef51ee275be960e2a59a49ba97f79bf11c4f079feea619f"
+ },
+ "screen": true
 }

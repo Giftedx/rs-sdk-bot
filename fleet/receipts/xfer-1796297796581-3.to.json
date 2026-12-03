@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796297796581-3",
+ "account": "deeppockets",
+ "partner": "meatntwoveg",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "ceacb6c7-48ca-42ba-80fa-bf7b269fce1f",
+ "count": 0,
+ "ok": false,
+ "at": 1796298105936,
+ "detail": "trade claimed"
+}
