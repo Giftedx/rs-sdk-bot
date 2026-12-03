@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796297796581-3",
  "account": "deeppockets",
  "partner": "meatntwoveg",
@@ -12,6 +12,16 @@
  "claim": "ceacb6c7-48ca-42ba-80fa-bf7b269fce1f",
  "count": 0,
  "ok": false,
- "at": 1796298105936,
- "detail": "trade claimed"
+ "at": 1796298151961,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 0,
+  "after": 0
+ },
+ "logout": {
+  "attemptId": "1796298105947-0000029660-0000000001",
+  "at": 1796298151951,
+  "sha256": "9d8ea3ba5d86824bf20957e8835f31ad7853b4eeac0e273df207d8ea9206fd71"
+ },
+ "screen": true
 }

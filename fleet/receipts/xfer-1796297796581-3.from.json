@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796297796581-3",
  "account": "meatntwoveg",
  "partner": "deeppockets",
@@ -12,6 +12,16 @@
  "claim": "749fe6ce-cfbc-41fa-ab40-40ca1ce4bb95",
  "count": 0,
  "ok": false,
- "at": 1796298035037,
- "detail": "trade claimed"
+ "at": 1796298151922,
+ "detail": "Error: transfer requires reconciliation: declined: Other player declined trade.",
+ "inventory": {
+  "before": 1097,
+  "after": 1097
+ },
+ "logout": {
+  "attemptId": "1796298035046-0000025404-0000000001",
+  "at": 1796298151910,
+  "sha256": "b9d6bbeb7588c6f278571b3e8c123c5583d58e07067a958dbed7255102ed5682"
+ },
+ "screen": true
 }
