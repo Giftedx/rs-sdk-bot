@@ -469,3 +469,218 @@ test('talk stops retrying immediately once ok() becomes true without spurious po
   clearInterval(timer);
  }
 });
+
+test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport coords when castable', () => {
+ const root = resolve(import.meta.dir, '../..');
+ const bot = pathToFileURL(resolve(root, 'packages/core/src/bot.ts')).href;
+ const walk = pathToFileURL(resolve(root, 'packages/core/src/walk.ts')).href;
+ const sweep = pathToFileURL(resolve(root, 'packages/workers/src/quest/sweep.ts')).href;
+ const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
+ const code = `import { mock } from 'bun:test';
+ import assert from 'node:assert/strict';
+ const botUrl = ${JSON.stringify(bot)}, walkUrl = ${JSON.stringify(walk)}, sweepUrl = ${JSON.stringify(sweep)}, libraryUrl = ${JSON.stringify(library)};
+ const [actualBot, actualWalk, actualSweep] = await Promise.all([import(botUrl), import(walkUrl), import(sweepUrl)]);
+ let tick = 0;
+ const callbacks = new Set();
+ const step = () => { tick++; for (const cb of callbacks) cb(); };
+ let player = { lifeId: 1, respawnCount: 0, worldX: 3109, worldZ: 3167, level: 0 };
+ let inventory = [];
+ let magicLevel = 1, magicXp = 0;
+ let walkFarMode = 'ok';
+ const walkFarTargets = [];
+ const walkPathCalls = [];
+ const directActions = [];
+ mock.module(botUrl, () => ({ ...actualBot, getWorld: async () => ({}) }));
+ mock.module(sweepUrl, () => ({
+  ...actualSweep,
+  walkFar: async (_s, _w, to) => {
+   walkFarTargets.push(to);
+   if (walkFarMode === 'ok') {
+    player = { ...player, worldX: to.x - 1, worldZ: to.z, level: to.level };
+    return { ok: true };
+   }
+   return { ok: false, reason: 'forced' };
+  },
+ }));
+ mock.module(walkUrl, () => ({
+  ...actualWalk,
+  sessionWalker: async () => ({}),
+  walkPath: async (_w, points) => {
+   walkPathCalls.push(points);
+   const goal = points[points.length - 1];
+   player = { ...player, worldX: goal.x, worldZ: goal.z, level: 0 };
+   return { ok: true, next: points.length, ticks: 1 };
+  },
+ }));
+ const { openQuest } = await import(libraryUrl);
+ const session = {
+  name: 'TeleportTestBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: cb => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    player,
+    inventory,
+    skills: [{ name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 }, { name: 'Magic', level: magicLevel, baseLevel: magicLevel, experience: magicXp }],
+    nearbyNpcs: [],
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => inventory,
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false }),
+   getSkill: name => name === 'Magic' ? { level: magicLevel, baseLevel: magicLevel } : { level: 10, baseLevel: 10 },
+   getSkillXp: name => name === 'Magic' ? magicXp : 0,
+  },
+  direct: async action => {
+   directActions.push(action);
+   if (action?.type === 'clickComponent' && action.componentId !== 151) {
+    player = { ...player, worldX: 3221, worldZ: 3218, level: 0 };
+    magicXp += 41;
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(step, 1);
+ try {
+  const q = await openQuest({ session, burst: false, lumbridgeOk: true });
+  // Case A: !canCast with walkTo routes walkFar to walkTo and accepts arrival at walkTo.
+  await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { walkTo: { x: 3246, z: 3193 } });
+  assert.deepEqual(walkFarTargets, [{ x: 3246, z: 3193, level: 0 }]);
+  assert.deepEqual(walkPathCalls, []);
+
+  // Case B: !canCast with walkTo falls back to walk() with walkTo when walkFar fails.
+  player = { ...player, worldX: 3109, worldZ: 3167, level: 0 };
+  walkFarMode = 'fail';
+  await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { walkTo: { x: 3246, z: 3193 } });
+  assert.deepEqual(walkPathCalls, [[{ x: 3246, z: 3193, tol: 4 }]]);
+
+  // Case C: !canCast without walkTo defaults to teleport coordinates.
+  player = { ...player, worldX: 3109, worldZ: 3167, level: 0 };
+  walkFarMode = 'ok';
+  walkFarTargets.length = 0;
+  walkPathCalls.length = 0;
+  await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+  assert.deepEqual(walkFarTargets, [{ x: 3221, z: 3218, level: 0 }]);
+  assert.deepEqual(walkPathCalls, []);
+
+  // Case D: canCast ignores walkTo, casts the spell, and lands on teleport coordinates.
+  player = { ...player, worldX: 3120, worldZ: 9567, level: 0 };
+  magicLevel = 31;
+  inventory = [{ id: 563, count: 1, slot: 0 }, { id: 556, count: 3, slot: 1 }, { id: 557, count: 1, slot: 2 }];
+  walkFarTargets.length = 0;
+  directActions.length = 0;
+  await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { walkTo: { x: 3246, z: 3193 } });
+  assert.deepEqual(walkFarTargets, []);
+  assert.equal(directActions.length, 1);
+  assert.equal(player.worldX, 3221);
+  assert.equal(player.worldZ, 3218);
+  await q.dispose();
+  console.log('TELEPORT_WALKTO_VERIFIED');
+ } finally {
+  clearInterval(timer);
+ }`;
+ const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
+ const out = result.stdout.toString();
+ expect(out).toContain('QUEST_TELEPORT_WALK {"label":"lumbridge teleport","to":{"x":3246,"z":3193},"ok":true');
+ expect(out).toContain('QUEST_TELEPORT {"label":"lumbridge teleport","comp":"magic:lumbridge_teleport"');
+ expect(out).toContain('"to":{"x":3221,"z":3218}');
+ expect(out).toContain('TELEPORT_WALKTO_VERIFIED');
+});
+
+test('talk skips the 3-tick local NPC wait when far from home and keeps it when near home', () => {
+ const root = resolve(import.meta.dir, '../..');
+ const walk = pathToFileURL(resolve(root, 'packages/core/src/walk.ts')).href;
+ const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
+ const code = `import { mock } from 'bun:test';
+ import assert from 'node:assert/strict';
+ const walkUrl = ${JSON.stringify(walk)}, libraryUrl = ${JSON.stringify(library)};
+ const actualWalk = await import(walkUrl);
+ let tick = 0;
+ const callbacks = new Set();
+ const step = () => { tick++; for (const cb of callbacks) cb(); };
+ let player = { lifeId: 1, respawnCount: 0, worldX: 3188, worldZ: 3273, level: 0 };
+ let nearbyNpcs = [];
+ let walkCalls = 0;
+ let walkStartTick = -1;
+ mock.module(walkUrl, () => ({
+  ...actualWalk,
+  sessionWalker: async () => ({}),
+  walkPath: async (_w, points) => {
+   walkCalls++;
+   walkStartTick = tick;
+   const goal = points[points.length - 1];
+   player = { ...player, worldX: goal.x, worldZ: goal.z, level: 0 };
+   nearbyNpcs = [{ index: 1, name: 'Father Aereck', x: goal.x, z: goal.z, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+   return { ok: true, next: points.length, ticks: 1 };
+  },
+ }));
+ const { openQuest } = await import(libraryUrl);
+ let talked = false;
+ const session = {
+  name: 'TalkWaitTestBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: cb => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    player,
+    inventory: [],
+    nearbyNpcs,
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false }),
+   getSkill: () => ({ level: 10, baseLevel: 10 }),
+   getSkillXp: () => 0,
+  },
+  direct: async action => {
+   if (action?.type === 'interactNpc') talked = true;
+   return { success: true };
+  },
+ };
+ const bootTimer = setInterval(step, 1);
+ const q = await openQuest({ session, burst: false });
+ clearInterval(bootTimer);
+ try {
+  // Far from home (>15 tiles): walks immediately on the current tick without waiting 3 ticks.
+  const farStartTick = tick;
+  await q.talk('aereck', /^father aereck$/i, [], () => talked, { x: 3244, z: 3206 }, 15);
+  assert.equal(walkCalls, 1);
+  assert.equal(walkStartTick, farStartTick);
+  assert.equal(tick, farStartTick);
+
+  // Near home (<=15 tiles): waits for a delayed local NPC spawn instead of walking.
+  player = { ...player, worldX: 3246, worldZ: 3193, level: 0 };
+  nearbyNpcs = [];
+  walkCalls = 0;
+  talked = false;
+  const nearStartTick = tick;
+  const nearTimer = setInterval(() => {
+   if (tick + 1 === nearStartTick + 2) {
+    nearbyNpcs = [{ index: 2, name: 'Restless ghost', x: 3249, z: 3194, distance: 3, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+   }
+   step();
+  }, 1);
+  try {
+   await q.talk('ghost', /^restless ghost$/i, [], () => talked, { x: 3249, z: 3194 }, 15);
+  } finally {
+   clearInterval(nearTimer);
+  }
+  assert.equal(walkCalls, 0);
+  assert.equal(tick, nearStartTick + 2);
+  await q.dispose();
+  console.log('TALK_WAIT_GUARD_VERIFIED');
+ } finally {
+  clearInterval(bootTimer);
+ }`;
+ const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
+ expect(result.stdout.toString()).toContain('TALK_WAIT_GUARD_VERIFIED');
+});
