@@ -492,14 +492,18 @@ mode). With the guard on, the three orders gave the same picks (the `SQUAD picks
 `extra:clone-squad-4-chainbind-focus-x1` is the guard off with the Goondelf order: seeds 1 to 4 killed 10 of 12 at 54
 Hitpoints a kill with no death of ours, in about a minute of wall time.
 
+Five of ours (`extra:clone-squad-5-chainbind-x1`, seeds 1 to 8, the same settings): the guard on kills 15 of 24 at 131
+Hitpoints a kill (6, 958; 9, 1005); the guard off with the Goondelf order kills 21 of 24 at 38 (10, 391; 11, 419); no
+death of ours. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
+commit of the winner (f728a7be) has no guard, and the guard is the default from f8104d8f.
+
 `SQUAD_METRICS` holds `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
 the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
 deaths, about 32 arrows and 14 runes a kill.
 
 **Gap.** The guard is a live rule of the squad script, and turning it off puts a skull on each member: a death of ours then
 drops the kit but 1 item. No member died in 40 runs with the guard off. The live gang's answer to a skulled squad, and a
-live gang that does not split one account onto each of ours, are not measured. Five of ours with focus fire are not
-measured. The live default stays `NEVER_SKULL=1` until the owner chooses.
+live gang that does not split one account onto each of ours, are not measured. The live default stays `NEVER_SKULL=1` until the owner chooses.
 
 ## The first live squad run
 
