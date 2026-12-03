@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "reconcile",
  "id": "xfer-1796298329144-1",
  "account": "spitroaster",
  "partner": "tacklebox",
@@ -12,6 +12,16 @@
  "claim": "223f4dde-4171-4e70-b4a4-cee5f81bac09",
  "count": 0,
  "ok": false,
- "at": 1796298686780,
- "detail": "trade claimed"
+ "at": 1796298731122,
+ "detail": "Error: transfer requires reconciliation: want_not_met: Partner's final offer does not satisfy requirements - declined",
+ "inventory": {
+  "before": 27,
+  "after": 27
+ },
+ "logout": {
+  "attemptId": "1796298686789-0000032464-0000000001",
+  "at": 1796298731110,
+  "sha256": "635832cc1083d28a82fdda33c707ce4e622b7a204f43c521a06d160de79cc6eb"
+ },
+ "screen": true
 }
