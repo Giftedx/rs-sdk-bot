@@ -2950,11 +2950,13 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     86 of the 208 casts read as no outcome, and the loop took them as holds. A read of the graphic's start cycle
     (`spotanimLastCycle` on the client player) resolves 190 of 211 casts: 40 hold, 150 splash (79%). On the snare kit
     against the runner (`extra:spar-escape-tribrid-snare-x12`, `SPAR_A=champion`, seeds 1 to 6) that read catches
-    10 runners of 72 against 15 without it (per seed −1, −1, 0, −3, −1, +1; t −1.5), so the loop keeps the id read.
+    10 runners of 72 against 15 without it (per seed −1, −1, 0, −3, −1, +1; t −1.5). Any change of behaviour redraws
+    every pair of the batch (finding 89), so that difference is within the noise; the loop keeps the id read, the
+    simpler of two reads that catch alike.
     Evidence: `.practice/pk-spar/kitetrace/` (`dist.py`, `rate.py`), `.practice/pk-spar/spotcycle/ab.log` and
     `ab2.log`. A wait after a read splash before the next freeze (an option tried and removed: 3 ticks, −3.59 at
-    n 22, t −0.95; 6 ticks, −11.51 at n 11, t −1.5; same case, `--against base`) does not win either. Gap: why the
-    read that misses repeat splashes catches more.
+    n 22, t −0.95; 6 ticks, −11.51 at n 11, t −1.5; same case, `--against base`) does not win either. Gap: whether the read
+    of repeat splashes changes catches at all needs more seeds than six batches.
 89. **The pairs of a batch share the engine's draws, so a candidate's change to one pair moves all the others.**
     Claim: on one seed a batch with unchanged options repeats to the last digit, and a change of behaviour in one pair
     gives every other pair a new draw. In `extra:spar-vs-builds-x8` (side A `tribrid-dragon-sara-sharks` on
