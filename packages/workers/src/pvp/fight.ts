@@ -1047,7 +1047,7 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
     const holdPrayers = () => { prayer.held ??= holdSessionPrayer(s.sdk); };
     // A gang or peace account (pk-names.ts) gets no first hit in any worker: the never-skull gate holds the attack until
     // it attacks this account.
-    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true } : o;
+    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true, skullHeldOk: true } : o;
     try { return await fightLoop(s, targetName, opts, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
 }
 
@@ -1098,6 +1098,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     // When caller supplies an authoritative external `provokedBy` guard (squad/gang/team/hunt), do NOT run a separate unsynchronized local guard.
     const skullGuard = o.neverSkull && !o.provokedBy ? createNeverSkullGuard({ selfName: s.name }) : null;
     let skullSeenEvent = 0, neverSkullLogged = false, unexpectedSkullHandled = false;
+    // The skull seen before this fight's first attack (null until the client shows one); see FightOptions.skullHeldOk.
+    let skullBefore: boolean | null = null;
     // Our skull and what a death would cost with it, logged at the start and at each change (the attacker takes a skull).
     let lastSkull: boolean | null | undefined;
     // The skull, the items and the Protect Item varp (%prayer8) of the last tick that we were alive, for the death line
@@ -1149,7 +1151,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 isAttackAnim: isCombatAttackAnim,
             });
         }
-        if (o.neverSkull && skullNow === true && !unexpectedSkullHandled) {
+        if (skullBefore === null && skullNow !== null && !hasAttacked) skullBefore = skullNow;
+        if (o.neverSkull && skullNow === true && !unexpectedSkullHandled && !(o.skullHeldOk && skullBefore === true)) {
             unexpectedSkullHandled = true;
             result.unexpectedSkull = true;
             const risk = deathRisk([...state.inventory, ...state.equipment], itemCostOf, true, true);
