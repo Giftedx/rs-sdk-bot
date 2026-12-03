@@ -219,6 +219,10 @@ export function selectMiningRock(s: BotWorldState, p: MiningProfile): NearbyLoc 
 }
 
 const miningXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Mining')?.experience ?? 0;
+const miningLevel = (s: BotWorldState) => {
+    const k = s.skills.find(sk => sk.name === 'Mining');
+    return k?.baseLevel ?? k?.level ?? 0;
+};
 const miningHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
 const miningStock = (s: BotWorldState) => {
     const result: Record<number, number> = {};
@@ -328,7 +332,11 @@ export async function runAtSiteMining(
             () => {
                 const s = state();
                 effect = miningEffect(p, before, s);
-                return !!effect || !s.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level);
+                return (
+                    !!effect ||
+                    (d.tick() > beforeTick && (!!s.dialog?.isOpen || !!s.interface?.isOpen)) ||
+                    !s.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level)
+                );
             },
             Math.min(40, o.idleTicks - (d.tick() - progress), o.cap - (d.tick() - start)),
         );
@@ -355,11 +363,14 @@ export async function runAtSiteMining(
         if (!after.nearbyLocs.some(l => l.id === target.id && l.x === target.x && l.z === target.z && l.level === target.level)) {
             active = undefined;
         }
+        if (after.dialog?.isOpen || after.interface?.isOpen) {
+            active = undefined;
+        }
         if (made < o.maximum) {
-            if (after.dialog?.isOpen || after.interface?.isOpen) {
-                if (!d.clearModal) throw Error('mining modal blocks action');
-                await d.clearModal();
-                active = undefined;
+            if (!(after.dialog?.isOpen || after.interface?.isOpen) && effect?.kind === 'ore' && miningLevel(after) > miningLevel(before)) {
+                // stat_advance queues [advancestat,mining] for the next tick's processQueues, which opens a modal that
+                // blocks an OPLOC1 sent on the same tick. Yield 1 tick so the top-of-loop clearModal + mine clears it.
+                await d.step();
             } else if (!effect && active !== undefined && d.tick() === beforeTick) {
                 await d.step();
             }

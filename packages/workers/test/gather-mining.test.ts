@@ -1428,6 +1428,63 @@ test('runAtSiteMining skips post-ore step delay when no dialog is open and clear
     expect(mineTicks).toEqual([0, 2, 4]);
 });
 
+test('runAtSiteMining yields 1 tick on Mining level-up for queued advancestat modal and breaks wait on mid-swing dialogs', async () => {
+    const profile = runiteProfile();
+    const rockA = miningState().nearbyLocs[0]!;
+    let current = { ...miningState(), nearbyLocs: [rockA] };
+    let tick = 0;
+    let steps = 0;
+    let clears = 0;
+    let pendingLevelUp = false;
+    let waitCalls = 0;
+    const mineTicks: number[] = [];
+    const d: MiningDriver = {
+        state: () => current,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => {
+            mineTicks.push(tick);
+            return true;
+        },
+        step: async () => {
+            steps++;
+            tick++;
+            if (pendingLevelUp) {
+                pendingLevelUp = false;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+            }
+        },
+        clearModal: async () => {
+            clears++;
+            current = { ...current, dialog: { isOpen: false, options: [], isWaiting: false } };
+        },
+        wait: async testFn => {
+            waitCalls++;
+            if (waitCalls === 2) {
+                // Unexpected mid-swing dialog breaks wait immediately on next tick instead of timing out.
+                tick += 1;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+                return testFn();
+            }
+            tick += 2;
+            current = structuredClone(current);
+            current.inventory.push({ id: profile.products[0]!, count: 1, slot: current.inventory.length } as any);
+            current.skills[0]!.experience += 125;
+            if (waitCalls === 1) {
+                current.skills[0]!.level += 1;
+                pendingLevelUp = true;
+            }
+            return testFn();
+        },
+    };
+    const r = await runAtSiteMining(d, profile, { maximum: 3, cap: 100, idleTicks: 50 });
+    expect(r).toMatchObject({ made: 3, attempts: 4 });
+    // Only the level-up ore (ore 1) steps 1 tick; non-level-up ore 2 does 0 steps.
+    expect(steps).toBe(1);
+    expect(clears).toBe(2);
+    expect(mineTicks).toEqual([0, 3, 4, 6]);
+});
+
 test('equipUsablePickaxeInPack equips higher carried pickaxe only when Attack meets wield level', async () => {
     const eq: any[] = [];
     const lowSession = {
