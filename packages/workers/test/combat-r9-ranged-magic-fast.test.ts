@@ -6,8 +6,12 @@ import {
     COOKED_KARAMBWAN_ID,
     KARAMBWAN_INPUT_DELAY,
     POTION_INPUT_DELAY,
+    clearPendingPostDelayAction,
+    getDelayedUntilInputTick,
     isInputDelayed,
     opHeldInputDelayTicks,
+    recordOpHeldInputDelay,
+    schedulePostDelayAction,
 } from '../../core/src/sustain';
 import {
     BLUE_DRAGON,
@@ -16,6 +20,7 @@ import {
     attackNpcNonBlocking,
     combatMagicRecipe,
     createCombatAlch,
+    createCombatLoot,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
     equipBatchFastOrBot,
@@ -562,7 +567,7 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
     });
 
     describe('Rank 5: Combat Magic 5t/cast, Teleport 4t/cast, Low Alch 3t/cast & High Alch 5t/cast', () => {
-        test('runNpcMagic runs at exact 5t/cast with 0 trailing wait on final cast', async () => {
+        test('runNpcMagic runs at exact 5t/cast and honors stop() during the 4t post-cast settle window', async () => {
             const clock = makeTickClock(0);
             let xp = 0;
             const inv = [{ id: 556, count: 10, slot: 0 }, { id: 558, count: 10, slot: 1 }];
@@ -602,7 +607,17 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
             try {
                 const one = await runNpcMagic(s, nativeNpcSpell('wind_strike'), { npc: 41, casts: 1, cap: 30 });
                 expect(one.ok).toBe(true);
-                expect(one.ticks).toBe(1);
+                expect(one.ticks).toBe(5);
+
+                // Caller stop() raised during the 4t post-cast settle window must yield ok: false with blank failure (TBWT Monkey contract).
+                let stopped = false;
+                const stopBase = clock.tick();
+                const offStop = clock.onTick(() => {
+                    if (clock.tick() >= stopBase + 3) stopped = true;
+                });
+                const interrupted = await runNpcMagic(s, nativeNpcSpell('wind_strike'), { npc: 41, casts: 1, cap: 30, stop: () => stopped });
+                offStop();
+                expect(interrupted).toMatchObject({ ok: false, casts: 1, failure: '' });
 
                 castTicks.length = 0;
                 const three = await runNpcMagic(s, nativeNpcSpell('wind_strike'), { npc: 41, casts: 3, cap: 50 });
@@ -1161,6 +1176,375 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
                 expect(closes).toBe(1);
                 expect(new Set(withdrawTicks).size).toBe(1);
                 expect(new Set(equipTicks).size).toBe(1);
+            } finally {
+                clearInterval(timer);
+            }
+        });
+    });
+
+    describe('Regressions: Ranged Camp Single-Combat Admission, Retreat Re-Attack Cancellation & Post-Alch Delay Gating', () => {
+        test('runRangedCamp retries campCombatRefusal across the 8-tick single-combat window and settles on the earliest legal tick', async () => {
+            const clock = makeTickClock(0);
+            let style = 0;
+            let autoRetaliate = true;
+            let rangedXp = 1000;
+            let obsId = 0;
+            const gameMessages: any[] = [];
+            const attackTicks: number[] = [];
+            const player = { name: 'BlueDrag', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false };
+            const dragon: any = {
+                id: BLUE_DRAGON.npc,
+                index: 12,
+                name: 'Blue dragon',
+                x: 2897,
+                z: 9797,
+                tileX: 2897,
+                tileZ: 9797,
+                distance: 5,
+                reachable: true,
+                inCombat: false,
+                targetIndex: -1,
+                hp: 105,
+                maxHp: 105,
+                animId: -1,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+            };
+            const eq: any[] = [
+                { id: BLUE_DRAGON.weapon, count: 1, slot: 3 },
+                { id: BLUE_DRAGON.shield, count: 1, slot: 5 },
+                { id: BLUE_DRAGON.ammo, count: 500, slot: 13 },
+            ];
+            const inv: any[] = [];
+            const ground: any[] = [];
+            let acceptedAt = -1;
+
+            const s: any = {
+                client: {
+                    selfSlot: 1,
+                    objType: (id: number) => ({ cost: id === 536 ? 10 : 50, stackable: false }),
+                },
+                tick: clock.tick,
+                onTick: clock.onTick,
+                ended: new Promise(() => {}),
+                direct: async (a: any) => {
+                    if (a.type === 'clickComponent' && (a.componentId === 150 || a.componentId === 151)) {
+                        const nextVal = a.componentId === 150;
+                        const t = clock.tick() + 1;
+                        const off = clock.onTick(() => {
+                            if (clock.tick() >= t) {
+                                autoRetaliate = nextVal;
+                                off();
+                            }
+                        });
+                    }
+                    return { success: true };
+                },
+                sdk: {
+                    getState: () => ({
+                        player: { ...player },
+                        nearbyPlayers: [],
+                        nearbyNpcs: [{ ...dragon }],
+                        groundItems: ground.map(g => ({ ...g })),
+                        gameMessages: [...gameMessages],
+                        autoRetaliateEnabled: autoRetaliate,
+                        combatStyle: { currentStyle: style, known: true, weaponName: 'Crossbow', styles: [] },
+                        inventory: inv.map(i => ({ ...i })),
+                        equipment: eq.map(e => ({ ...e })),
+                        skills: [
+                            { name: 'Hitpoints', level: 99, baseLevel: 99, experience: 13_034_431 },
+                            { name: 'Ranged', level: 99, baseLevel: 99, experience: rangedXp },
+                        ],
+                    }),
+                    getInventory: () => inv,
+                    getEquipment: () => eq,
+                    getGroundItems: () => ground,
+                    getSkill: (n: string) => ({ level: 99, baseLevel: 99, experience: n === 'Ranged' ? rangedXp : 13_034_431 }),
+                    getSkillXp: (n: string) => (n === 'Ranged' ? rangedXp : 0),
+                    sendSetCombatStyle: async (idx: number) => {
+                        const t = clock.tick() + 1;
+                        const off = clock.onTick(() => {
+                            if (clock.tick() >= t) {
+                                style = idx;
+                                off();
+                            }
+                        });
+                        return { success: true };
+                    },
+                    sendInteractNpc: async () => {
+                        const now = clock.tick();
+                        attackTicks.push(now);
+                        // Simulate player_combat.rs2:118 single-way lock (%lastcombat = 0 -> blocked while map_clock < 8).
+                        if (now < 8) {
+                            const refuseAt = now + 1;
+                            const off = clock.onTick(() => {
+                                if (clock.tick() >= refuseAt) {
+                                    obsId++;
+                                    gameMessages.push({
+                                        type: 0,
+                                        sender: '',
+                                        fromSelf: false,
+                                        observationId: obsId,
+                                        tick: clock.tick(),
+                                        text: "I'm already under attack!",
+                                    });
+                                    off();
+                                }
+                            });
+                            return { success: true };
+                        }
+                        acceptedAt = now;
+                        const hitAt = now + 1;
+                        const off = clock.onTick(() => {
+                            if (clock.tick() >= hitAt) {
+                                eq.find(e => e.slot === 13)!.count -= 1;
+                                rangedXp += 420;
+                                dragon.hp = 0;
+                                dragon.animId = BLUE_DRAGON.deathAnim;
+                                ground.push(
+                                    { id: 536, count: 1, x: dragon.tileX, z: dragon.tileZ, distance: 0 },
+                                    { id: 1751, count: 1, x: dragon.tileX, z: dragon.tileZ, distance: 0 },
+                                );
+                                off();
+                            }
+                        });
+                        return { success: true };
+                    },
+                    sendPickup: async (x: number, z: number, id: number) => {
+                        player.worldX = x;
+                        player.worldZ = z;
+                        const idx = ground.findIndex(g => g.id === id && g.x === x && g.z === z);
+                        if (idx >= 0) {
+                            ground.splice(idx, 1);
+                            inv.push({ id, count: 1, slot: inv.length });
+                        }
+                        return { success: true };
+                    },
+                },
+            };
+
+            const timer = setInterval(() => clock.advance(1), 1);
+            try {
+                const res = await runRangedCamp(s, BLUE_DRAGON, { cap: 200, returnSafe: false });
+                expect(res.failure).toBe('');
+                expect(res.ok).toBe(true);
+                expect(res.credited).toBe(true);
+                expect(style).toBe(1);
+                // Must have retried through the 8-tick single-combat refusal window instead of aborting after 2 attempts at tick 7.
+                expect(attackTicks.length).toBeGreaterThanOrEqual(3);
+                expect(acceptedAt).toBeGreaterThanOrEqual(8);
+                expect(acceptedAt).toBeLessThanOrEqual(11);
+            } finally {
+                clearInterval(timer);
+            }
+        });
+
+        test('deferred re-attacks cancel immediately on Wilderness retreat guard, prayerFlicker.tick(false), and explicit clear', async () => {
+            const clock = makeTickClock(20);
+            const dispatched: { tick: number; action: any }[] = [];
+            let retreat = false;
+            let dragonHp = 50;
+            const s: any = {
+                tick: clock.tick,
+                onTick: clock.onTick,
+                ended: new Promise(() => {}),
+                direct: async (a: any) => {
+                    dispatched.push({ tick: clock.tick(), action: a });
+                    return { success: true };
+                },
+                sdk: {
+                    getState: () => ({
+                        player: { isDead: false, combat: { targetType: 'npc', targetIndex: 5 } },
+                        skills: [
+                            { name: 'Hitpoints', level: 25, baseLevel: 70 },
+                            { name: 'Strength', level: 70, baseLevel: 70 },
+                        ],
+                        inventory: [
+                            { id: COOKED_KARAMBWAN_ID, count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+                            { id: 2440, count: 1, slot: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                        ],
+                        nearbyNpcs: [{ id: 941, index: 5, hp: dragonHp }],
+                        prayers: { prayerPoints: 50, prayerLevel: 43, activePrayers: Array(15).fill(false) },
+                    }),
+                    getPrayerState: () => ({ prayerPoints: 50, prayerLevel: 43, activePrayers: Array(15).fill(false) }),
+                },
+                bot: {},
+            };
+
+            // 1. Karambwan bite schedules re-attack for T+4 (tick 24), then retreat triggers on tick 22 -> must NEVER fire.
+            await sustainCombatTick(s, {
+                foodIds: [COOKED_KARAMBWAN_ID],
+                eatAt: 40,
+                reAttack: { npcIndex: 5, optionIndex: 2 },
+                canReAttack: () => !retreat,
+                allowNormalFood: false,
+            });
+            expect(dispatched.filter(d => d.action.type === 'interactNpc').length).toBe(0);
+            clock.advance(2); // tick 22
+            retreat = true;
+            clock.advance(3); // tick 25 (past T+4 = 24)
+            expect(dispatched.filter(d => d.action.type === 'interactNpc').length).toBe(0);
+
+            // 2. Boost potion schedules re-attack for T+3 (tick 28), then prayerFlicker.tick(false) cancels it even when externally managed.
+            retreat = false;
+            const prevGuard = process.env.PRAYER_GUARD;
+            process.env.PRAYER_GUARD = '0';
+            try {
+                const flicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t' });
+                expect(flicker.isManagedExternally()).toBe(true);
+                await weaveCooldownTick(s, {
+                    target: { npcIndex: 5, optionIndex: 2 },
+                    canReAttack: () => !retreat,
+                    allowBoostPotions: true,
+                });
+                clock.advance(1); // tick 26
+                await flicker.tick(false);
+                clock.advance(3); // tick 29 (past T+3 = 28)
+                expect(dispatched.filter(d => d.action.type === 'interactNpc').length).toBe(0);
+            } finally {
+                if (prevGuard === undefined) delete process.env.PRAYER_GUARD;
+                else process.env.PRAYER_GUARD = prevGuard;
+            }
+
+            // 3. Explicit clearPendingPostDelayAction cancels a manually scheduled action before unlock tick.
+            recordOpHeldInputDelay(s, clock.tick(), 3);
+            schedulePostDelayAction(s, clock.tick() + 3, { type: 'interactNpc', npcIndex: 5, optionIndex: 2, reason: 'SDK' });
+            clearPendingPostDelayAction(s);
+            clock.advance(4);
+            expect(dispatched.filter(d => d.action.type === 'interactNpc').length).toBe(0);
+
+            // 4. Target dying (hp === 0) before unlock tick cancels deferred re-attack even without a custom callback.
+            dragonHp = 50;
+            await sustainCombatTick(s, {
+                foodIds: [COOKED_KARAMBWAN_ID],
+                eatAt: 40,
+                reAttack: { npcIndex: 5, optionIndex: 2 },
+                allowNormalFood: false,
+            });
+            clock.advance(1);
+            dragonHp = 0;
+            clock.advance(4);
+            expect(dispatched.filter(d => d.action.type === 'interactNpc').length).toBe(0);
+        });
+
+        test('createCombatLoot waits out remaining alchemy p_delay before dispatching subsequent pickup or telegrab', async () => {
+            const clock = makeTickClock(0);
+            const pickupTicks: number[] = [];
+            const telegrabTicks: number[] = [];
+            const pack: any[] = [
+                { id: 995, count: 50, slot: 0 },
+                { id: 561, count: 5, slot: 1 },
+                { id: 556, count: 5, slot: 2 },
+                { id: 563, count: 5, slot: 3 },
+            ];
+            const gear = [{ id: 1387, count: 1, slot: 3 }];
+            const skills = [
+                { name: 'Magic', level: 99, baseLevel: 99, experience: 100 },
+                { name: 'Hitpoints', level: 99, baseLevel: 99, experience: 100 },
+            ];
+            const drop1: any = { id: 225, name: 'Limpwurt root', count: 1, x: 3185, z: 3436, reachable: true };
+            const drop2: any = { id: 526, name: 'Bones', count: 1, x: 3185, z: 3436, reachable: true };
+            const drop3: any = { id: 526, name: 'Bones', count: 1, x: 3187, z: 3436, reachable: false };
+            const ground: any[] = [drop1, drop2, drop3];
+            const client: any = {
+                executeBotAction: () => ({ success: true }),
+                membersAccount: 1,
+                selfSlot: 1,
+                objType: (id: number) => ({ stackable: [556, 561, 563, 995].includes(id) }),
+            };
+            setEquipmentObserved(client, true);
+            const s: any = {
+                name: 'LootDelay',
+                client,
+                lifecycle: { account: 'LootDelay', server: 'localhost:19081' },
+                tick: clock.tick,
+                onTick: clock.onTick,
+                ended: new Promise(() => {}),
+                bot: {
+                    dismissBlockingUI: async () => {},
+                    pickupItem: async (item: any) => {
+                        pickupTicks.push(clock.tick());
+                        const idx = ground.findIndex(g => g === item);
+                        if (idx >= 0) ground.splice(idx, 1);
+                        pack.push({ id: item.id, count: item.count, slot: pack.length });
+                        return { success: true };
+                    },
+                },
+                direct: async (a: any) => {
+                    const tExec = clock.tick() + 1;
+                    const off = clock.onTick(() => {
+                        if (clock.tick() >= tExec) {
+                            const row = pack.find(r => r.slot === a.slot);
+                            if (row) pack.splice(pack.indexOf(row), 1);
+                            pack.find(r => r.id === 561)!.count--;
+                            pack[0]!.count += 4;
+                            skills[0]!.experience += 65;
+                            off();
+                        }
+                    });
+                    return { success: true };
+                },
+                sdk: {
+                    config: { browserLaunchUrl: 'http://localhost:19083/client' },
+                    getState: () => ({
+                        player: { name: 'LootDelay', lifeId: 1, respawnCount: 0, isDead: false, worldX: 3185, worldZ: 3436, level: 0, combat: { targetType: 'none' } },
+                        skills,
+                        equipment: gear,
+                        groundItems: ground,
+                        nearbyPlayers: [],
+                        nearbyNpcs: [],
+                    }),
+                    getInventory: () => pack,
+                    getEquipment: () => gear,
+                    getStateAge: () => 0,
+                    getSkill: (n: string) => skills.find(k => k.name === n),
+                    getSkillXp: (n: string) => skills.find(k => k.name === n)?.experience ?? 0,
+                    sendSpellOnGroundItem: async (x: number, z: number, id: number) => {
+                        telegrabTicks.push(clock.tick());
+                        pack.find(r => r.id === 556)!.count--;
+                        pack.find(r => r.id === 563)!.count--;
+                        const idx = ground.findIndex(g => g.id === id && g.x === x && g.z === z);
+                        if (idx >= 0) ground.splice(idx, 1);
+                        pack.push({ id, count: 1, slot: pack.length });
+                        skills[0]!.experience += 43;
+                        return { success: true };
+                    },
+                },
+            };
+
+            const alchPolicy = prepareCombatAlch({
+                actor: 'LootDelay',
+                server: 'localhost:19081',
+                quotes: { origin: 'http://localhost:19083', observedAt: Date.now(), prices: { 225: { price: 1, lastTradeAt: 1 }, 561: { price: 1, lastTradeAt: 1 }, 554: { price: 1, lastTradeAt: 1 } } },
+                ids: [225],
+                blacklist: [],
+                maximum: 2,
+                cap: 100,
+                hpFloor: 70,
+                minimumProfit: 0,
+                reserves: { 561: 1 },
+                xpMultiplier: 1,
+            });
+            const loot = createCombatLoot(s, { maximum: 2, cap: 100, xpMultiplier: 1 }, alchPolicy);
+            const timer = setInterval(() => clock.advance(1), 1);
+            try {
+                const r1 = await loot.pickup(drop1);
+                expect(r1).toMatchObject({ success: true, alched: 1 });
+                const unlockAfterAlch = getDelayedUntilInputTick(s);
+                expect(isInputDelayed(s)).toBe(true);
+
+                // Second pickup immediately after alch MUST wait until unlockAfterAlch before calling s.bot.pickupItem.
+                const r2 = await loot.pickup(drop2);
+                expect(r2.success).toBe(true);
+                expect(pickupTicks.length).toBe(2);
+                expect(pickupTicks[1]!).toBeGreaterThanOrEqual(unlockAfterAlch);
+
+                // Unreachable telegrab immediately after an active p_delay MUST also wait until unlocked.
+                const unlockBeforeTelegrab = recordOpHeldInputDelay(s, clock.tick(), 4);
+                const r3 = await loot.pickup(drop3);
+                expect(r3.success).toBe(true);
+                expect(r3.telegrab).toBe(true);
+                expect(telegrabTicks.length).toBe(1);
+                expect(telegrabTicks[0]!).toBeGreaterThanOrEqual(unlockBeforeTelegrab);
             } finally {
                 clearInterval(timer);
             }

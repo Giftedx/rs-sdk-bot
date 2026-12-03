@@ -19,6 +19,7 @@ import {
     TickInputBudget,
     attackNpcNonBlocking,
     canUseFastBankDirect,
+    clearPendingPostDelayAction,
     combatLootPriority,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
@@ -1884,6 +1885,7 @@ export async function runGiants(
                     await prayerFlicker.tick(true, ours ? targetRef : undefined, giantBudget);
                     await weaveCooldownTick(s, {
                         target: targetRef,
+                        canReAttack: () => !over() && !gone && !dry && !released && !hungry,
                         tracker: swingTracker,
                         budget: giantBudget,
                         allowBury: bury,
@@ -1899,6 +1901,7 @@ export async function runGiants(
                 if (s.tick() - lastProgress >= (o.noProgress ?? 200)) throw Error(`no ${label} progress: target/loot timeout`);
                 await waitTicks(s, 1);
             }
+            clearPendingPostDelayAction(s);
             if (over()) break;
             if (dry || released || hungry) continue;
             if (bury) await buryOwn(x, z, fresh(BONES));
@@ -2534,11 +2537,13 @@ async function engageGenericCombatTarget(
         if (active) idleTicks = 0;
         else if (engaged || ((npc?.distance ?? 99) <= 2 && s.tick() - began >= 2) || s.tick() - began >= 15) idleTicks++;
 
+        const canReAttackMonster = () => !ctx.over() && !ctx.stopCheck() && !dead && !leaveFight;
         if (hasComboKarambwan(s.sdk.getInventory())) {
             await sustainCombatTick(s, {
                 foodIds: PLAIN_FOOD,
                 eatAt: defaultEatAt(ctx.maxHp() || 10),
                 reAttack: attackRef,
+                canReAttack: canReAttackMonster,
                 tracker: ctx.swingTracker,
                 budget,
                 allowNormalFood: false,
@@ -2556,6 +2561,7 @@ async function engageGenericCombatTarget(
             await ctx.prayerFlicker.tick(true, attackRef, budget);
             await weaveCooldownTick(s, {
                 target: attackRef,
+                canReAttack: canReAttackMonster,
                 tracker: ctx.swingTracker,
                 budget,
                 allowBury: ctx.allowBury,
@@ -2569,12 +2575,16 @@ async function engageGenericCombatTarget(
         const danger = ctx.admissionGuard?.tick(s.tick());
         if (danger) {
             const end = ctx.admissionGuard!.left(danger);
-            if (end) throw Error(end);
+            if (end) {
+                clearPendingPostDelayAction(s);
+                throw Error(end);
+            }
             leaveFight = true;
             break;
         }
         await waitTicks(s, 1);
     }
+    clearPendingPostDelayAction(s);
     return { dead, leaveFight };
 }
 

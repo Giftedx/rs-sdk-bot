@@ -368,8 +368,10 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
                 if (!r.ok) throw Error('NPC teleport combo ' + r.stop);
             }
             console.log('NPC_MAGIC_CAST ' + JSON.stringify({ casts, combos, target: target.index, spell: spell.name, tick: s.tick() }));
-            // player_magic.rs2:188 sets %action_delay = map_clock + 5; dispatching at castTick + 4 executes at castTick + 5 (exact 5t/cast).
-            if (casts < o.casts && !over() && s.tick() < castTick + 4) {
+            // player_magic.rs2:188 sets %action_delay = map_clock + 5 and queues projectile impact/retaliate
+            // via npc_queue(..., duration / 30 + 1); settling to castTick + 4 honors stop/hit settlement on
+            // single-cast callers (e.g. TBWT Monkey) and exact 5t/cast dispatch cadence on multi-cast runs.
+            if (!over() && s.tick() < castTick + 4) {
                 const remainingWait = Math.min(castTick + 4 - s.tick(), Math.max(1, o.cap - (s.tick() - start)));
                 await waitUntil(s, () => over() || s.tick() >= castTick + 4, { timeoutTicks: remainingWait });
             }

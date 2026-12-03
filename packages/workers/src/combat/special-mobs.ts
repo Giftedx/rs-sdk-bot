@@ -38,6 +38,7 @@ import {
     TickInputBudget,
     canUseFastBankDirect,
     canUseFastEquipDirect,
+    clearPendingPostDelayAction,
     createCombatSwingTracker,
     depositFastOrBot,
     equipBatchFastOrBot,
@@ -1610,11 +1611,13 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
             const fireOp = current ? findAttackOp(current) : undefined;
             const fireRef = current && fireOp !== undefined ? { npcIndex: current.index, optionIndex: fireOp } : undefined;
             const fireBudget = new TickInputBudget(() => s.tick());
+            const canReAttackFire = () => !ended && !died && !o.stop?.() && !death;
             if (current && !death && hasComboKarambwan(inv()) && hp() <= 40) {
                 await sustainCombatTick(s, {
                     foodIds: [FIRE_FOOD, COOKED_KARAMBWAN_ID],
                     eatAt: 40,
                     reAttack: fireRef,
+                    canReAttack: canReAttackFire,
                     tracker: fireSwing,
                     budget: fireBudget,
                     allowNormalFood: false,
@@ -1632,6 +1635,7 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
             } else if (current && !death) {
                 await weaveCooldownTick(s, {
                     target: fireRef,
+                    canReAttack: canReAttackFire,
                     tracker: fireSwing,
                     budget: fireBudget,
                     allowBoostPotions: true,
@@ -1644,6 +1648,7 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
             await waitTicks(s, 1);
         }
         } finally {
+            clearPendingPostDelayAction(s);
             fireSwing.dispose();
         }
         if (creditedKills !== 1) throw new Error('no complete hero corpse');

@@ -85,32 +85,42 @@ export function clearPendingPostDelayAction(s:object):void{
 }
 
 // Schedules a one-shot action (typically OpNpc reAttack) on the exact unlock tick after a p_delay item or
-// target-overwriting OpObj pickup, so it is never silently dropped in the same tick.
+// target-overwriting OpObj pickup, so it is never silently dropped in the same tick. Re-evaluates `canDispatch`
+// every tick and cancels immediately when the combat encounter ends or a retreat begins.
 export function schedulePostDelayAction(
- s:{tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;direct(action:any):Promise<any>;ended?:Promise<any>},
+ s:{tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;direct(action:any):Promise<any>;ended?:Promise<any>;sdk?:{getState?:()=>any}},
  unlockTick:number,
  action:{type:string;[k:string]:unknown},
+ canDispatch?:()=>boolean,
 ):boolean{
  if(typeof s.tick!=='function'||typeof s.onTick!=='function')return false;
  const st=getOrCreateDelayState(s);
  clearPendingPostDelayAction(s);
  const targetTick=Math.max(unlockTick,st.delayedUntilInputTick);
  let active=true;
- const off=s.onTick(()=>{
-  if(!active)return;
-  const now=s.tick!();
-  const effectiveDue=Math.max(targetTick,st.delayedUntilInputTick);
-  if(now<effectiveDue)return;
-  active=false;
-  off();
-  if(st.pending?.cancel===cancel)st.pending=undefined;
-  void s.direct({...action}).catch(()=>undefined);
- });
+ let off:()=>void=()=>{};
  const cancel=()=>{
   if(!active)return;
   active=false;
   off();
+  if(st.pending?.cancel===cancel)st.pending=undefined;
  };
+ off=s.onTick(()=>{
+  if(!active)return;
+  if(canDispatch&&!canDispatch()){
+   cancel();
+   return;
+  }
+  const now=s.tick!();
+  const effectiveDue=Math.max(targetTick,st.delayedUntilInputTick);
+  if(now<effectiveDue)return;
+  if(s.sdk?.getState?.()?.player?.isDead){
+   cancel();
+   return;
+  }
+  cancel();
+  void s.direct({...action}).catch(()=>undefined);
+ });
  st.pending={dueTick:targetTick,action:{...action},cancel};
  void s.ended?.then(cancel);
  return true;
@@ -303,10 +313,11 @@ export function selectComboFood(state:any,policy:ComboFoodPolicy):SelectedComboF
 // be silently dropped while player.delayed is true) and is instead scheduled for the exact unlock tick T+4.
 // Normal fish/cakes execute 0 p_delay, so single normal food still co-dispatches attack on tick T.
 export async function comboEat(
- s:{direct(action:any):Promise<{success?:boolean;message?:string}>;tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;ended?:Promise<any>},
+ s:{direct(action:any):Promise<{success?:boolean;message?:string}>;tick?:()=>number;onTick?:(cb:()=>void)=>()=>void;ended?:Promise<any>;sdk?:{getState?:()=>any}},
  state:any,
  policy:ComboFoodPolicy,
  attack?:{type:string;[k:string]:unknown},
+ canReAttack?:()=>boolean,
 ):Promise<{dispatched:boolean;combo:boolean;items:number[];totalHeal:number}>{
  const now=typeof s.tick==='function'?s.tick():undefined;
  if(now!==undefined&&isInputDelayed(s,now))return {dispatched:false,combo:false,items:[],totalHeal:0};
@@ -319,7 +330,7 @@ export async function comboEat(
   const delayTicks=opHeldInputDelayTicks(pair.combo.item.id,'food');
   if(now!==undefined&&delayTicks>0){
    const unlockTick=recordOpHeldInputDelay(s,now,delayTicks);
-   if(attack)schedulePostDelayAction(s,unlockTick,attack);
+   if(attack)schedulePostDelayAction(s,unlockTick,attack,canReAttack);
   }
   await Promise.all(actions.map(a=>s.direct(a)));
   return {dispatched:true,combo:true,items:[pair.primary.item.id,pair.combo.item.id],totalHeal:pair.totalHeal};
@@ -330,7 +341,7 @@ export async function comboEat(
  if(delayTicks>0){
   if(now!==undefined){
    const unlockTick=recordOpHeldInputDelay(s,now,delayTicks);
-   if(attack)schedulePostDelayAction(s,unlockTick,attack);
+   if(attack)schedulePostDelayAction(s,unlockTick,attack,canReAttack);
   }
   await s.direct({type:'useInventoryItem',slot:single.item.slot,optionIndex:single.opIndex,reason:'SDK'});
   return {dispatched:true,combo:false,items:[single.item.id],totalHeal:single.definition.heal};

@@ -160,15 +160,24 @@ export async function attackNpcNonBlocking(
         return { success: false, engaged: false, reason: 'unavailable' };
     }
 
-    const st0 = s.sdk.getState();
     const opIndex = findAttackOp(target);
     if (opIndex === undefined) {
         return { success: false, engaged: false, reason: 'no_attack_option' };
+    }
+    if (typeof s.tick === 'function' && typeof s.onTick === 'function' && isInputDelayed(s)) {
+        const unlock = getDelayedUntilInputTick(s);
+        await waitUntil(s as TickSource, () => !!opts.stop?.() || s.tick() >= unlock, {
+            timeoutTicks: Math.max(1, unlock - s.tick()),
+        });
+        if (opts.stop?.()) {
+            return { success: false, engaged: false, reason: 'stopped' };
+        }
     }
     if (opts.budget && !opts.budget.consume(1)) {
         return { success: false, engaged: false, reason: 'input_cap' };
     }
 
+    const st0 = s.sdk.getState();
     const startTick = s.tick();
     const xpBefore = opts.xp?.() ?? 0;
     const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
@@ -337,6 +346,17 @@ export function hasComboKarambwan(inventory: readonly { id: number; count: numbe
     return inventory.some(i => i.id === COOKED_KARAMBWAN_ID && i.count > 0);
 }
 
+function isDeferredNpcAttackValid(s: CombatSession, npcIndex: number, canReAttack?: () => boolean): boolean {
+    if (canReAttack && !canReAttack()) return false;
+    const st = s.sdk?.getState?.();
+    if (st?.player?.isDead) return false;
+    if (st?.nearbyNpcs?.length) {
+        const npc = st.nearbyNpcs.find((n: any) => n.index === npcIndex);
+        if (!npc || (npc.hp !== null && npc.hp !== undefined && npc.hp <= 0)) return false;
+    }
+    return true;
+}
+
 /**
  * Eats on cooldown ticks where safe (deferring 1 tick when a swing is imminent and HP is non-urgent),
  * using karambwan or `comboEat` when karambwans are carried. Normal fish/cakes have 0 `p_delay` so
@@ -350,6 +370,7 @@ export async function sustainCombatTick(
         urgentAt?: number;
         reserved?: Readonly<Record<number, number>>;
         reAttack?: { npcIndex: number; optionIndex: number };
+        canReAttack?: () => boolean;
         tracker?: SwingTracker;
         budget?: TickInputBudget;
         allowNormalFood?: boolean;
@@ -381,6 +402,9 @@ export async function sustainCombatTick(
     const attackAction = opts.reAttack
         ? { type: 'interactNpc', npcIndex: opts.reAttack.npcIndex, optionIndex: opts.reAttack.optionIndex, reason: 'SDK' }
         : undefined;
+    const reAttackGuard = opts.reAttack
+        ? () => isDeferredNpcAttackValid(s, opts.reAttack!.npcIndex, opts.canReAttack)
+        : undefined;
 
     if (karambwan) {
         const missing = maxHp - hp;
@@ -396,7 +420,7 @@ export async function sustainCombatTick(
                     comboAt: opts.eatAt,
                     reserved: opts.reserved,
                 };
-                const res = await comboEat(s as any, state, policy, attackAction);
+                const res = await comboEat(s as any, state, policy, attackAction, reAttackGuard);
                 const actualSpent = res.dispatched ? res.items.length : 0;
                 if (opts.budget && actualSpent < needInputs) {
                     opts.budget.refund(needInputs - actualSpent);
@@ -410,7 +434,7 @@ export async function sustainCombatTick(
         if (soloKaram) {
             if (!opts.budget || opts.budget.consume(1)) {
                 const unlockTick = recordOpHeldInputDelay(s, now, KARAMBWAN_INPUT_DELAY);
-                if (attackAction) schedulePostDelayAction(s, unlockTick, attackAction);
+                if (attackAction) schedulePostDelayAction(s, unlockTick, attackAction, reAttackGuard);
                 await s.direct({ type: 'useInventoryItem', slot: soloKaram.item.slot, optionIndex: soloKaram.opIndex, reason: 'SDK' });
                 return { ate: true, combo: false, items: [soloKaram.item.id], totalHeal: soloKaram.definition.heal, deferred: false };
             }
@@ -554,6 +578,7 @@ export function createPvmPrayerFlicker(
         reAttack?: { npcIndex: number; optionIndex: number },
         budget = new TickInputBudget(() => s.tick()),
     ): Promise<void> => {
+        if (!combatActive) clearPendingPostDelayAction(s);
         if (managedExternally() || opts.paused?.()) return;
         const st = s.sdk.getState();
         if (!st || st.dialog?.isOpen || st.modalOpen) return;
@@ -642,6 +667,7 @@ export function createPvmPrayerFlicker(
     };
 
     const stop = async (): Promise<void> => {
+        clearPendingPostDelayAction(s);
         if (managedExternally() || !owned.size) {
             releaseHold();
             return;
@@ -686,6 +712,7 @@ export async function weaveCooldownTick(
     s: CombatSession,
     opts: {
         target?: { index?: number; npcIndex?: number; optionIndex: number };
+        canReAttack?: () => boolean;
         tracker?: SwingTracker;
         budget?: TickInputBudget;
         allowBury?: boolean;
@@ -719,6 +746,9 @@ export async function weaveCooldownTick(
     const reAttackAction = opts.target && targetNpcIndex !== undefined
         ? { type: 'interactNpc', npcIndex: targetNpcIndex, optionIndex: opts.target.optionIndex, reason: 'SDK' }
         : undefined;
+    const reAttackGuard = targetNpcIndex !== undefined
+        ? () => isDeferredNpcAttackValid(s, targetNpcIndex, opts.canReAttack)
+        : undefined;
 
     // 1. Boost potions: consume_effects.rs2:125 runs p_delay(1) (blocks T..T+2, unlocks T+3).
     // Never co-dispatch OpNpc on tick T; schedule reAttack automatically for T+3.
@@ -740,7 +770,7 @@ export async function weaveCooldownTick(
             if (!budget.consume(1)) return { acted: false, reattacked: false };
             if (opts.cooldownState) opts.cooldownState.lastPotTick = now;
             const unlockTick = recordOpHeldInputDelay(s, now, POTION_INPUT_DELAY);
-            if (reAttackAction) schedulePostDelayAction(s, unlockTick, reAttackAction);
+            if (reAttackAction) schedulePostDelayAction(s, unlockTick, reAttackAction, reAttackGuard);
             await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: drinkOp.opIndex, reason: 'SDK' });
             opts.onBoosted?.();
             return { acted: true, kind: 'boost', reattacked: false };
@@ -758,7 +788,7 @@ export async function weaveCooldownTick(
             if (!budget.consume(1)) return { acted: false, reattacked: false };
             if (opts.cooldownState) opts.cooldownState.lastBuryTick = now;
             const unlockTick = recordOpHeldInputDelay(s, now, BONE_BURY_INPUT_DELAY);
-            if (reAttackAction) schedulePostDelayAction(s, unlockTick, reAttackAction);
+            if (reAttackAction) schedulePostDelayAction(s, unlockTick, reAttackAction, reAttackGuard);
             await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: buryOp.opIndex, reason: 'SDK' });
             opts.onBuried?.();
             return { acted: true, kind: 'bury', reattacked: false };
@@ -778,7 +808,7 @@ export async function weaveCooldownTick(
         });
         if (item) {
             if (!budget.consume(1)) return { acted: false, reattacked: false };
-            if (reAttackAction) schedulePostDelayAction(s, now + 1, reAttackAction);
+            if (reAttackAction) schedulePostDelayAction(s, now + 1, reAttackAction, reAttackGuard);
             await s.direct({ type: 'pickupItem', x: item.x, z: item.z, itemId: item.id, reason: 'SDK' });
             opts.onLooted?.(item);
             return { acted: true, kind: 'loot', reattacked: false };
@@ -968,6 +998,13 @@ export async function pickupFastOrBot(
     item: Pick<GroundItem, 'id' | 'x' | 'z'> & Partial<GroundItem>,
     opts: { timeoutTicks?: number; stop?: () => boolean } = {},
 ): Promise<{ success: boolean; gained: number }> {
+    if (typeof s.tick === 'function' && typeof s.onTick === 'function' && isInputDelayed(s)) {
+        const unlock = getDelayedUntilInputTick(s);
+        await waitUntil(s as TickSource, () => !!opts.stop?.() || s.tick() >= unlock, {
+            timeoutTicks: Math.max(1, unlock - s.tick()),
+        });
+        if (opts.stop?.()) return { success: false, gained: 0 };
+    }
     const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const before = countInv(item.id);
     if (!canUseFastPickupDirect(s)) {
