@@ -382,7 +382,14 @@ any other case.
   Ours chase the lowest bar across the field while the gang's pairs keep hitting them: the focus runs log 11,396 to
   14,944 target stops a run against 5,099 to 9,200 for pairs at escape 30. Evidence: `.practice/pk-spar/pickstats.sh`
   over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: the stop counts of pairs come from the escape-30 runs, not
-  matched runs.
+  matched runs. The single-way post is the tile: the same 20 of ours meet the 49 at 3150,3570 in multi-way combat
+  (`extra:team-20v49-gang-stack-multi-x1`). With the champion's outnumbered rule (`escapeOutnumbered: 2`,
+  `scripts/pk-champion.json`) all of ours teleport out at full health in 12 to 18 ticks: seeds 1 to 4 are 4 losses
+  with no gang deaths and 1 of ours dead in all. With the rule off (`--set 'SPAR_A_OPTS={"escapeOutnumbered":null}'`)
+  all 20 of ours die in 177 to 233 ticks for 0 to 3 gang deaths a run. The rule saves the kits; the live hunt and roam
+  set it to 2 (`hunt.ts`, `roam.ts`). Evidence: `.practice/pk-spar/stack20-multi.log` and
+  `stack20-multi-stay.log` (20 to 84 s a run). Gap: a multi-way tile with a choke that limits how many of the 49 reach
+  ours is not measured.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the

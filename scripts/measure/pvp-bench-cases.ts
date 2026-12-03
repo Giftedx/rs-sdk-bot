@@ -553,6 +553,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-20v49-gang-stack-rune-pile-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=low', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     // The 20 rung on 22 sharks with no bow and no antipoison (the meetings that are not wins end on food).
     teamCase('extra:team-20v49-gang-stack-food22-x1', 'live-walker-iron-snare-rune-nopot-food22', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung on a multi-way tile south-east of the post (the post at GANG_STACK is single-way).
+    teamCase('extra:team-20v49-gang-stack-multi-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3150, z: 3570 }, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     ...([24, 25] as const).map(n => teamBait3Plus1Case(`extra:team-${n}v49-gang-bait-3plus1-x1`, n, 49, GANG_STACK)),
     teamCase('extra:team-4v3-gang-skull-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
     ...([1, 2, 4] as const).flatMap(n => [
