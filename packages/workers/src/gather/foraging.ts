@@ -9,6 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import {
@@ -247,6 +248,13 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
     const startingBalls = balls();
     const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
     if (!wheel) throw Error('missing spinning wheel');
+    const craftXp = (): number | undefined => s.sdk.getSkill?.('Crafting')?.experience;
+    const startingXp = craftXp();
+    // Whole XP for each ball spun so far in this call; unknown until the first ball.
+    const xpPerBall = (): number | undefined => {
+        const made = balls() - startingBalls, xp = craftXp();
+        return made > 0 && xp !== undefined && startingXp !== undefined && xp > startingXp ? (xp - startingXp) / made : undefined;
+    };
 
     const continuePage = () => {
         const dialog = s.sdk.getDialog();
@@ -288,15 +296,21 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
         const option = makeX();
         if (!option) throw Error('wool Make X menu disappeared');
         let raw = wool(), product = balls();
-        if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('wool Make X refused');
+        // Make 10 (8872) starts the queue on the click itself; Make X waits one more tick for the count prompt. A
+        // level-up stops either batch, so Make 10 is taken when the wool or the next level-up ends the batch by ten.
+        const make10 = s.sdk.getDialog()?.options.find(o => o.componentId === 8872);
+        const tenFits = !!make10 && (raw <= 10 || ballsToLevel(craftXp(), xpPerBall()) <= 9);
+        let batch = tenFits ? Math.min(10, raw) : raw;
+        if (!(await s.sdk.sendClickDialog(tenFits ? make10!.index : option.index)).success) throw Error('wool Make X refused');
         if (stopped()) break;
-        if (!(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
+        if (!tenFits && !(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
 
-        while (raw > 0 && !stopped()) {
+        while (raw > 0 && batch > 0 && !stopped()) {
             const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
             if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
+            batch -= raw - nextRaw;
             raw = nextRaw;
             product = nextProduct;
             // Closing a level-up clears the queue. Resume with the wool still in the pack.
@@ -306,6 +320,17 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
     await clearLevelUp();
     return balls() - startingBalls;
 }
+
+// Balls left until the next level-up at `perBall` XP each; Infinity when either is unknown or at level 99.
+export function ballsToLevel(xp: number | undefined, perBall: number | undefined): number {
+    if (xp === undefined || perBall === undefined || !(perBall > 0)) return Infinity;
+    const level = levelForXp(xp);
+    return level >= 99 ? Infinity : Math.ceil((xpForLevel(level + 1) - xp) / perBall);
+}
+
+// Inside the fences of Fred's sheep pen, which hold all 16 woolly sheep spawns (maps m49_50, m49_51, m50_50, m50_51).
+export const inSheepPen = (p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean =>
+    !!p && p.level === 0 && p.worldX >= 3193 && p.worldX <= 3212 && p.worldZ >= 3257 && p.worldZ <= 3275;
 
 export async function runWool(
     s: Session,
@@ -373,7 +398,8 @@ export async function runWool(
                 await walk(x!, z!);
             }
         }
-        await walk(3200, 3270, 0);
+        await enterPenOverStile();
+        if (!inSheepPen(s.sdk.getState()?.player)) await walk(3200, 3270, 0);
         let misses = 0;
         while (gathered < target && inv().length < 28 && !over()) {
             const sheep = s.sdk.getState()?.nearbyNpcs.filter(n => n.id === 43).sort((a, b) => a.distance - b.distance)[0];
@@ -429,7 +455,30 @@ export async function runWool(
             }
         }
     };
+    // The stile on the north fence of Fred's pen (loc 993, knowledge/shortcuts.json). A ground walk to the pen
+    // from the north takes the gate on the south-east corner instead (seed 8: 20 ticks from 3202,3281 to the first
+    // sheep). The stile takes the bot in at 3197,3275.
+    const enterPenOverStile = async () => {
+        const p = s.sdk.getState()?.player;
+        if (!p || p.level !== 0 || p.worldZ < 3277 || p.worldX < 3150 || p.worldX > 3215) return;
+        await walk(3197, 3278);
+        const stile = s.sdk.getState()?.nearbyLocs.find(l => l.id === 993 && l.x === 3197 && l.z === 3276);
+        const op = (stile as { optionsWithIndex?: { text: string; opIndex: number }[] } | undefined)?.optionsWithIndex?.find(o => /^climb-over$/i.test(o.text))?.opIndex;
+        if (!stile || op === undefined || over()) return;
+        if (!(await s.sdk.sendInteractLoc(stile.x, stile.z, stile.id, op)).success) return;
+        await waitUntil(s, () => over() || inSheepPen(s.sdk.getState()?.player), { timeoutTicks: 10 });
+    };
+    // The ground path into Lumbridge Castle through the east double door (3217,3218), door 1536 (3215,3211) and door
+    // 1530 (3208,3211) to the stairs room. A route to the stairs from the east led the bot round the outside of the
+    // stairs room's south wall first (seed 8: 16 ticks from 3224,3216 back to the east door).
+    const enterCastleStairs = async () => {
+        const p = s.sdk.getState()?.player;
+        if (!p || p.level !== 0 || p.worldX < 3218 || p.worldZ < 3205 || p.worldZ > 3300 || over()) return;
+        const r = await walkPath(await sessionWalker(s), [{ x: 3216, z: 3218, tol: 0 }, { x: 3215, z: 3211, tol: 0 }, { x: 3206, z: 3209, tol: 0 }], { stop: over });
+        if (!r.ok) console.log(`WALK castle stairs room: ${r.detail}`);
+    };
     const spin = async () => {
+        await enterCastleStairs();
         await walk(3209, 3213, 1);
         if (opts.questBalls !== undefined) spun += await spinQuestWool(s, over);
         else await spinSingles();

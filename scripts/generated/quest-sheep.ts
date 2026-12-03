@@ -24,7 +24,8 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     await q.converse([], () => questDone, 60);
     q.milestone(21);
     off();
-    await q.waitUntil(() => !q.has(WOOL), 3);
+    // sheep_complete takes the last ball in the same script as the completion (quest_sheep.rs2), so the pack is
+    // final when questDone is seen; balls kept for later quests stay.
     return { ok: questDone, woolLeft: q.cnt(WOOL) };
 }
 
