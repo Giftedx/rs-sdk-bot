@@ -119,11 +119,12 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried', tic
                         if (!at(TICK_IRON_SIDE) && !at(TICK_TREE_SIDE)) await walk(TICK_IRON_SIDE);
                         const t0 = session.tick();
                         await session.sdk.sendInteractLoc(tree.x, tree.z, tree.id, chop.opIndex);
-                        const reached = await waitUntilTicks(() => at(TICK_TREE_SIDE), 3);
+                        // An interaction runs the tick after the player arrives (trace of run 47061571754: arrival
+                        // `ran=false`, next tick `ran=true`). The chop moves at t0 + 1 and runs at t0 + 2, setting the
+                        // delay to t0 + 5; the swing moves at t0 + 3, starts at t0 + 4 and rolls at t0 + 5.
+                        const reached = await waitUntilTicks(() => session.tick() >= t0 + 2, 3) && at(TICK_TREE_SIDE);
                         await session.sdk.sendInteractLoc(iron.x, iron.z, iron.id, mine.opIndex);
-                        // The chop runs one tick after it is sent and sets the delay to that tick + 3, so the roll's ore
-                        // shows at t0 + 4 (traced hits took 4 ticks). A miss is known then: the next cycle starts at once.
-                        const got = await waitUntilTicks(() => held() > previous || session.tick() >= t0 + 4, 5) && held() > previous;
+                        const got = await waitUntilTicks(() => held() > previous || session.tick() >= t0 + 5, 6) && held() > previous;
                         console.log(`TICK_IRON ${JSON.stringify({ t0, reached, ticks: session.tick() - t0, got })}`);
                         if (held() > previous) { previous = held(); lastProgress = session.tick(); }
                         continue;
