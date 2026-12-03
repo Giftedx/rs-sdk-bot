@@ -1922,7 +1922,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const skip = new Map<string, number>();
     let enteredWilderness = false;
     let curInterlopers = new Set<string>();
-    let inFight = false, inRescue = false;
+    let inFight = false, inRescue = false, heldOut = false;
     const rescueOpts = {
         protect: () => (o.threats?.act ? protectOf(o.threats.step(s.tick()).actions, s.name) : null),
         protectItem: () => o.options.protectItem !== false && ownSkull(s.client) === true,
@@ -1940,9 +1940,15 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         eatBelow: 76,
         comboBelow: 55,
     });
+    // A rescue that starts outside the Wilderness returns on the tick it began; the wait keeps a caller that loops on it from spinning in one tick.
     const runRescue = async () => {
         inRescue = true;
-        try { return await locs.withLocs(() => rescue(s, o.log, o.stopped, false, rescueOpts)); }
+        const began = s.tick();
+        try {
+            const out = await locs.withLocs(() => rescue(s, o.log, o.stopped, false, rescueOpts));
+            if (s.tick() === began && !o.stopped()) await nextTick(s);
+            return out;
+        }
         finally { inRescue = false; }
     };
     const splitFor = (
@@ -2166,6 +2172,14 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const threat = o.threats?.step(now);
             const protect = threat && o.threats!.act ? protectOf(threat.actions, s.name) : null;
             const threatRetreat = threat && o.threats!.act ? effectiveRetreat(threat.actions, p) : null;
+            if (threatRetreat && wildernessLevel(p.worldZ) === 0) {
+                // Out of the Wilderness there is nothing to retreat from: the member holds there until the radar clears.
+                if (!heldOut) o.log(`[${s.name}] SQUAD threat hold out of the Wilderness: ${threatRetreat}`);
+                heldOut = true;
+                if (!await nextTick(s)) break;
+                continue;
+            }
+            heldOut = false;
             if (threatRetreat) {
                 o.threats!.acted(now);
                 o.log(`[${s.name}] SQUAD threat retreat: ${threatRetreat}`);

@@ -19,7 +19,7 @@ import { loadOwners } from '../../../core/src/fleet';
 import { isLocalServer } from '../../../core/src/localserver';
 import { PVP_DEATH_LIMITS, pvpDeathRefusal, recordPvpDeath } from '../../../core/src/pvp-deaths';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { attackable, bestFood, rewearStart, castableFreeze, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, isWeaponItem, ITEMS, nextTick, observePlayer, packGain, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
+import { attackable, bestFood, rewearStart, castableFreeze, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, isWeaponItem, ITEMS, nextTick, observePlayer, ownSkull, packGain, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
 import { armourDefence } from './pk-read';
 import { assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
 import type { ItemCount, ItemRequirement, RequirementResolution } from '../../../core/src/item-requirements';
@@ -128,8 +128,10 @@ export function planFood(have: (id: number) => number, want: number): ItemCount[
     return out;
 }
 
-async function walk(s: Session, to: { x: number; z: number }, stop: () => boolean, maxTicks = 400) {
-    return walkPath(await sessionWalker(s), [{ ...to, tol: 2 }], { maxTicks, idleMs: 9000, stop });
+// `noHarm`: the walk takes no harm verdict (walk/session.ts dangerAsync answers clear with no `danger`); the live hunter detours stay.
+async function walk(s: Session, to: { x: number; z: number }, stop: () => boolean, maxTicks = 400, noHarm = false) {
+    const w = await sessionWalker(s);
+    return walkPath(noHarm ? { ...w, danger: undefined } : w, [{ ...to, tol: 2 }], { maxTicks, idleMs: 9000, stop });
 }
 
 // One of each boost the fight loop drinks, in any dose.
@@ -382,7 +384,11 @@ export async function rekitAfterDeath(s: Session, o: { lifeBefore: number | unde
     if (o.recordOnly) return end('death limit');
     // Food in the pack first (a kept item can be food): the walk to the bank is long at 1 Hitpoints.
     await eatUp(s, o.stop);
-    const back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900);
+    let back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900);
+    // At 1 Hitpoints with no food the harm check refuses any walk past a monster. An unskulled account keeps its three most valuable
+    // items on a death, so with three items or fewer held and worn a second death loses nothing: the walk goes without the check.
+    const heldCount = s.sdk.getInventory().length + (s.sdk.getEquipment?.() ?? []).length;
+    if (!back.ok && /^walk danger/.test(back.detail ?? '') && heldCount <= 3 && ownSkull(s.client) !== true) back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900, true);
     if (!back.ok) return end('walk to the bank ' + JSON.stringify(back).slice(0, 160));
     if (!(await ensureBankOpenFast(s as any)).ok) return end('bank did not open');
     const take = async (id: number, count: number) => {
