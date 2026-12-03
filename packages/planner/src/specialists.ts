@@ -99,6 +99,8 @@ export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly Specialis
     supply(1319, 'Rune 2h sword', 1, stage),
     supply(1725, 'Amulet of strength', 1, stage),
     supply(2434, 'Prayer potion(4)', 2, stage),
+    supply(2436, 'Super attack(4)', 1, stage),
+    supply(2440, 'Super strength(4)', 1, stage),
     supply(2552, 'Ring of dueling(8)', 1, stage),
 ];
 

@@ -397,6 +397,10 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(HITPOINTS_PVP_SPECIALIST_KIT).toEqual(MELEE_PVP_CORE_KIT);
         expect(kitSlotTotal(HITPOINTS_PVP_SPECIALIST_KIT)).toBe(23);
         expect(HITPOINTS_PVP_SPECIALIST_KIT.some(k => k.id === 3016)).toBe(false);
+        const { MELEE_PVP_SPECIALIST_SUPPLIES } = await import('../packages/planner/src/specialists');
+        const sup = MELEE_PVP_SPECIALIST_SUPPLIES('Attack');
+        expect(sup.some(s => s.itemId === 2436 && s.count === 1)).toBe(true);
+        expect(sup.some(s => s.itemId === 2440 && s.count === 1)).toBe(true);
 
         expect(planTankFoodWithdrawals([{ id: 391, count: 50 }], 27)).toEqual([
             { id: 391, name: 'Manta ray', count: 27 },

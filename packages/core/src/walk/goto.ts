@@ -453,7 +453,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     if (!first.ok && first.offPlan && (opts.offPlanReplans ?? 0) < 1) {
         const q = s.sdk.getState()?.player;
         console.log(`WALK_REPLAN_OFF_PLAN ${JSON.stringify({ from, to, at: q ? { x: q.worldX, z: q.worldZ, level: q.level } : null, failed: first.detail })}`);
-        const again = await goTo(s, world, to, acct, { ...opts, offPlanReplans: (opts.offPlanReplans ?? 0) + 1 });
+        const again = await goTo(s, world, to, acct, { ...opts, offPlanReplans: (opts.offPlanReplans ?? 0) + 1, precomputedPlan: undefined });
         return { ...again, ticks: s.tick() - started };
     }
     // A spell leg that failed (the runes gone, a cast the server did not take) is not tried again: the route is planned
