@@ -198,6 +198,32 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3013, z: 3355, level: 0 }, varps: { 63: 6, 101: 1, 281: 1000 }, skills: { Runecraft: 99, Hitpoints: 99, Defence: 99 }, bank: [{ id: 1436, count: 4 }, { id: 1446, count: 1 }, { id: 995, count: 42 }] },
       pass: s => ok(s) && /"consumed":3/.test(s) && /"crafted":9/.test(s) && /"bankEssence":1/.test(s) && /"altar":"body"/.test(s) && /"xp":562/.test(s) && /"xpBalanced":true/.test(s) && /LOGOUT logged-out/.test(s),
     }),
+    ...[
+      { key: 'extra:rune-supply-fire-return', ring: 2560, essence: 52 },
+      { key: 'extra:rune-supply-fire-last-charge', ring: 2566, essence: 26 },
+    ].map(({ key, ring, essence }) => skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=fire', `ESSENCE_TARGET=${essence}`, 'CAP=2000'], {
+      key,
+      presetConfig: {
+        position: { x: 3269, z: 3167, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 50, Hitpoints: 99, Defence: 99 },
+        bank: [{ id: 1436, count: essence }, { id: 1442, count: 1 }, { id: ring, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        const actions = [...s.matchAll(/^RUNE_BANK_ACTION (.+)$/gm)].map(match => JSON.parse(match[1]!));
+        const portalExits = actions.filter(a => a.action === 'exit-fire' && a.phase === 'start').length;
+        const castleWarsLandings = actions.filter(a => a.action === 'dueling-tele-2' && a.phase === 'end'
+          && Math.max(Math.abs(a.position.x - 2440), Math.abs(a.position.z - 3090)) <= 12 && a.position.level === 0).length;
+        const observedReturn = ring === 2566 ? portalExits === 1 && castleWarsLandings === 0
+          : portalExits === 0 && castleWarsLandings === 2;
+        return r.ok === true && r.altar === 'fire' && r.consumed === essence && r.crafted === essence * 2
+          && r.xp === essence * 175 && r.xpBalanced === true && r.bankEssence === 0
+          && r.ledger.runes[554].after === essence * 2 && r.held.runes === 0 && observedReturn;
+      },
+    })),
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=1500'], { presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 31 }, inventory: [{ id: 333, count: 1 }, { id: 333, count: 1 }, { id: 333, count: 1 }, { id: 1351, count: 1 }], bank: [{ id: 556, count: 25 }, { id: 557, count: 4 }, { id: 563, count: 5 }, { id: 995, count: 14911 }, { id: 1511, count: 5 }] } }),
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=2500'], {
       key: 'extra:magic-order-from-falador-east', timeoutMs: 600_000,

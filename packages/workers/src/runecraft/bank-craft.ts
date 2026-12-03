@@ -4,7 +4,7 @@ import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../..
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
-import { waitUntil } from '../../../core/src/ticks';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { interactionApproach, type Tile } from '../../../core/src/world';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
@@ -288,6 +288,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const tripResults: { altar: string; level: number; consumed: number; crafted: number; xp: number }[] = [];
     let chosen: RuneAltar | undefined;
     let fireDueling = false;
+    const fireDuelingEnabled = process.env.FIRE_DUELING !== '0';
     const forcedAltar = forced !== undefined ? ALL_ALTARS_BY_NAME.get(forced) : undefined;
     const activeAltars = forcedAltar && !RUNE_ALTARS.includes(forcedAltar) ? [forcedAltar] : RUNE_ALTARS;
     const countAny = (ids: readonly number[]) => ids.reduce((n, id) => n + count(id), 0);
@@ -299,20 +300,28 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const p = pos();
         if (!ring || !p) return false;
         if (p.level === dest.level && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 24) return true;
+        const destination = choice === 1 ? /^Al Kharid Duel Arena\.?$/i : /^Castle Wars Arena\.?$/i;
+        const menuReady = () => {
+            const dialog = state()?.dialog;
+            return dialog?.isOpen === true && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
+        };
         await action(`dueling-tele-${choice}`, async () => {
+            await s.bot.dismissBlockingUI();
+            check();
+            if (state()?.dialog?.isOpen) return;
             const op = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
             const res = typeof s.direct === 'function'
                 ? await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: op, reason: 'SDK' })
                 : await s.sdk.sendUseItem(ring.slot, op);
             if ((res as { success?: boolean })?.success === false) return;
-            if (await waitUntil(s, () => stop() || !!state()?.dialog?.isOpen, { timeoutTicks: 6 }) && !stop()) {
-                await s.sdk.sendClickDialog(choice - 1);
-                await waitUntil(
-                    s,
-                    () => stop() || (!!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12),
-                    { timeoutTicks: 10 },
-                );
-            }
+            if (!await waitUntil(s, () => stop() || menuReady(), { timeoutTicks: 6 }) || stop()) return;
+            const clicked = await s.sdk.clickDialogByText(destination);
+            if (clicked.success) await waitUntil(
+                s,
+                () => stop() || (!!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12),
+                { timeoutTicks: 10 },
+            );
+            if (!stop() && menuReady()) await s.sdk.sendCloseModal();
         });
         check();
         return !!pos() && pos()!.level === dest.level && Math.max(Math.abs(pos()!.worldX - dest.x), Math.abs(pos()!.worldZ - dest.z)) <= 12;
@@ -548,6 +557,19 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (!outside()) throw Error(`${a.name} exit stopped`);
     };
+    const returnFromAltar = async (a: RuneAltar, justCrafted: boolean) => {
+        if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
+            // The craft receipt precedes the RuneScript p_delay(3). A ring rub inside that delay is ignored.
+            if (justCrafted && countAny(RING_OF_DUELING_IDS) > 0) {
+                await waitTicks(s, 4);
+                check();
+            }
+            fireDueling = await rubDuelingRing(2, CASTLE_WARS_TELE);
+            if (fireDueling) return;
+            if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+        }
+        await exit(a);
+    };
     const xpBalanced = () => {
         let expected = 0;
         for (let i = 0; i < tripResults.length; i++) {
@@ -591,8 +613,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const requested = forced === undefined || resumed.name === forced;
             const bounded = !production || count(ESSENCE) <= essenceTarget!;
             const accessible = forced === undefined || (currentLevel() >= resumed.level && count(resumed.talisman) > 0);
-            if (count(ESSENCE) > 0 && requested && bounded && accessible) await craft(resumed);
-            await exit(resumed);
+            const craftOnResume = count(ESSENCE) > 0 && requested && bounded && accessible;
+            if (craftOnResume) await craft(resumed);
+            await returnFromAltar(resumed, craftOnResume);
         }
         if (forced === 'cosmic' && !inZanarisCosmic(pos())) {
             stage = 'zanaris-entry';
@@ -622,12 +645,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         while (true) {
             check();
             stage = 'bank';
-            if ((forced === 'fire' || chosen?.name === 'fire') && process.env.FIRE_DUELING !== '0' && countAny(RING_OF_DUELING_IDS) > 0) {
+            if (!resumed && trips === 0 && forced === 'fire' && fireDuelingEnabled) {
                 const here = pos();
-                if (here && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) > 25) {
-                    fireDueling = true;
-                    await rubDuelingRing(2, CASTLE_WARS_TELE);
-                }
+                const nearBank = here?.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
+                fireDueling = nearBank || await rubDuelingRing(2, CASTLE_WARS_TELE);
             }
             await travel(bankSpot());
             await open();
@@ -647,7 +668,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const owned = new Set([...inv(), ...(s.bankObservation?.()?.items ?? [])].filter(i => i.count > 0).map(i => i.id));
             const selection = chooseRuneAltar(forced === undefined ? level() : currentLevel(), owned, forced);
             chosen = selection.altar;
-            fireDueling = chosen?.name === 'fire' && process.env.FIRE_DUELING !== '0' && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
+            fireDueling = chosen?.name === 'fire' && fireDuelingEnabled && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
             for (const name of selection.wanted) console.log(`TALISMAN_WANTED ${name}`);
             await secure();
             if (chosen?.name === 'law') {
@@ -686,7 +707,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await enter(chosen);
             check();
             await craft(chosen);
-            await exit(chosen);
+            await returnFromAltar(chosen, true);
             trips++;
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: chosen.name, level: level(), consumed, crafted }));
         }
