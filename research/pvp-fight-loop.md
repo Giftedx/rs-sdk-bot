@@ -331,7 +331,14 @@ any other case.
   run under 5 (seed 1, two at once): `extra:team-25v49-gang-stack-rune-x1` (74 accounts) 252 s,
   `extra:team-24v49-gang-bait-3plus1-x1` 247 s, `extra:spar-x16` 50 s, `extra:roam-field` 45 s,
   `extra:spar-head-tank-dragon-x14` 44 s, `extra:squad-2-gang-trips-altar-x1` 32 s, `extra:clone-4v3-walkin-x1` 21 s,
-  `extra:army-deep-x5` 10 s; the 8-pair batches take 16 to 28 s. Evidence: `.practice/pk-spar/timing.log`.
+  `extra:army-deep-x5` 10 s; the 8-pair batches take 16 to 28 s. One case of each other family (seed 7, alone):
+  `extra:army-route-defend-deep-x5` 100 s, `extra:clone-cycle-solo-x1` 55 s, `extra:threat-team5-off-x1` 51 s,
+  `extra:attack-team5-pile-six-x1` 49 s, `extra:clone-run1-x1` 44 s, `extra:spar-rivals-hybrid-x12` 43 s,
+  `extra:gang-live-check-noescape-recoil-x1` 41 s, `extra:clone-bis-deep21-team5-4-x1` 38 s,
+  `extra:threat-ranger-fof-p04s99-x1` 31 s, `extra:clone-threat3-bis-rune-x1` 28 s, `extra:team-3v3-gang-rune-multi-x2`
+  27 s, `extra:hunt-death-rekit` 27 s, `extra:clone-tribrid-scattered-follow-x1` 20 s, `extra:kite-chase-mage-x4` 19 s,
+  `extra:clone-squad-5-chainbind-axe-spec1-special-x1` 18 s, `extra:team-4v1-runner-multi-x2` 12 s. Evidence:
+  `.practice/pk-spar/timing.log`, `.practice/pk-spar/timing2.log`.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the

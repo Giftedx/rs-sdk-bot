@@ -5,7 +5,10 @@ import { isLocalServer } from '../localserver';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
 // FAR_WALK tiles (ledger.ts stalled) before a session counts as stalled and stops (STALL_TICKS=0: never).
-export const STALL_TICKS = Number(process.env.STALL_TICKS ?? 900);
+// Read when a session opens, not at import: a runner that sets STALL_TICKS from its KEY=value arguments (pvp/modes.ts)
+// does so after this module has loaded.
+export const stallTicksNow = () => Number(process.env.STALL_TICKS ?? 900);
+export const STALL_TICKS = stallTicksNow();
 export const repoRoot = resolve(import.meta.dir, '..', '..', '..', '..');
 
 export type LifeFields = { isDead?: boolean; respawnCount?: number; lifeId?: number } | undefined;
