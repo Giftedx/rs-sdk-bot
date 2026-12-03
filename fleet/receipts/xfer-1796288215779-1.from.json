@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796288215779-1",
+ "account": "backdoorman",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 500,
+ "claim": "7dd9909f-cd78-4b14-bf1a-b379aefcab0c",
+ "count": 500,
+ "ok": true,
+ "at": 1796289094716,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 500,
+  "after": 0
+ },
+ "bank": {
+  "count": 500,
+  "at": 1796289090331
+ },
+ "logout": {
+  "attemptId": "1796289034247-0000005452-0000000001",
+  "at": 1796289094703,
+  "sha256": "f5afc4f9f0be67030a8f9f888d0fad8a376629827c68c64e6c489eb3f525b2fc"
+ },
+ "screen": true
+}
