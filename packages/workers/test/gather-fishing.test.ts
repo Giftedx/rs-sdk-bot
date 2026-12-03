@@ -3189,3 +3189,289 @@ test('runBankedKarambwanFishing uses fast direct booth open, batched withdraw/de
         clearInterval(timer);
     }
 });
+
+test('runFishcook credits partial depositItemsBatchFast cooked trout before falling back when full bank rejects another item', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const inv: any[] = [
+        { id: 309, name: 'Fly fishing rod', count: 1, slot: 0, optionsWithIndex: [] },
+        { id: 314, name: 'Feather', count: 2, slot: 1, optionsWithIndex: [] },
+        { id: KNIFE, name: 'Knife', count: 1, slot: 2, optionsWithIndex: [] },
+        { id: NORMAL_LOGS, name: 'Logs', count: 1, slot: 3, optionsWithIndex: [] },
+    ];
+    // Existing Trout stack accepts deposits; bank is full for any new item kind (Burnt fish 343).
+    const bank: any[] = [{ id: 333, name: 'Trout', count: 5, slot: 0 }];
+    let bankOpen = false;
+    let bankGen = 1;
+    let cookCalls = 0;
+    const fallbackDeposits: string[] = [];
+    const player = { worldX: 3092, worldZ: 3243, level: 0, hp: 30, maxHp: 30, lifeId: 1, respawnCount: 0, animId: -1, combatLevel: 30 };
+    const s: any = {
+        name: 'FishcookPartial',
+        directBurst: true,
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        ended: new Promise(() => {}),
+        bankObservation: () => ({ generation: bankGen, at: Date.now(), items: bank.map((b, idx) => ({ ...b, slot: idx })) }),
+        sdk: {
+            getState: () => ({
+                player: { ...player },
+                inventory: inv.map(i => ({ ...i })),
+                bank: { isOpen: bankOpen, items: bank.map((b, idx) => ({ ...b, slot: idx })) },
+                dialog: { isOpen: false },
+                interface: { isOpen: false },
+                nearbyNpcs: [
+                    { index: 7, id: 329, name: 'Fishing spot', x: 3238, z: 3251, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Lure', opIndex: 1 }] },
+                ],
+                nearbyLocs: [
+                    { id: 2724, name: 'Fireplace', x: 3214, z: 3249, level: 0, distance: 1, reachable: true, options: [], optionsWithIndex: [] },
+                    { id: 2213, name: 'Bank booth', x: 3092, z: 3245, level: 0, distance: 2, reachable: true, options: ['Use-quickly'], optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                ],
+                groundItems: [],
+                nearbyPlayers: [],
+            }),
+            getInventory: () => inv.map(i => ({ ...i })),
+            getDialog: () => ({ isOpen: false }),
+            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? 30 : 99, baseLevel: name === 'Hitpoints' ? 30 : 99, experience: 13_034_431 }),
+            getSkillXp: () => 13_034_431,
+            findBankItem: (re: RegExp) => bank.find(b => re.test(b.name)),
+            sendInteractLoc: async () => {
+                bankOpen = true;
+                bankGen++;
+                return { success: true };
+            },
+            sendWalk: async (x: number, z: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                return { success: true };
+            },
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+        },
+        bot: {
+            openBank: async () => {
+                bankOpen = true;
+                bankGen++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                bankOpen = false;
+                return { success: true };
+            },
+            depositItem: async (target: any) => {
+                const label = target instanceof RegExp ? target.source : String(target?.name ?? target);
+                fallbackDeposits.push(label);
+                return { success: false, message: 'bank full' };
+            },
+        },
+        direct: async (a: any) => {
+            if (a.type === 'interactNpc' && a.npcIndex === 7) {
+                inv.push({ id: 335, name: 'Raw trout', count: 1, slot: inv.length, optionsWithIndex: [] });
+                inv.push({ id: 335, name: 'Raw trout', count: 1, slot: inv.length, optionsWithIndex: [] });
+            } else if (a.type === 'closeModal') {
+                bankOpen = false;
+            } else if (a.type === 'useItemOnLoc') {
+                const raw = inv.find(i => i.slot === a.itemSlot);
+                if (raw) {
+                    cookCalls++;
+                    if (cookCalls === 1) {
+                        raw.id = 343;
+                        raw.name = 'Burnt fish';
+                        raw.optionsWithIndex = [];
+                    } else {
+                        raw.id = 333;
+                        raw.name = 'Trout';
+                        raw.optionsWithIndex = [{ text: 'Eat', opIndex: 1 }];
+                    }
+                }
+            } else if (a.type === 'bankDeposit') {
+                const row = inv.find(i => i.slot === a.slot);
+                // Existing stack (Trout 333) succeeds; new item kind (Burnt fish 343) is rejected by full bank.
+                if (row && row.id === 333) {
+                    const count = inv.filter(i => i.id === 333).reduce((n, i) => n + i.count, 0);
+                    for (let i = inv.length - 1; i >= 0; i--) if (inv[i].id === 333) inv.splice(i, 1);
+                    inv.forEach((it, idx) => { it.slot = idx; });
+                    bank.find(b => b.id === 333)!.count += count;
+                    bankGen++;
+                }
+            }
+            return { success: true };
+        },
+    };
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_deps, points) => {
+        const end = points.at(-1)!;
+        player.worldX = end.x;
+        player.worldZ = end.z;
+        return { ok: true, next: points.length, ticks: 1, still: 0, clicks: 1, repaths: 0, doors: 0, detail: 'mock' };
+    });
+    try {
+        const out = await runFishcook(
+            s,
+            normalizeGatherConfig({ skill: 'fishing', method: 'fishcook', env: { FOOD_TARGET: '1', TICKS: '200' } }),
+            () => false,
+        );
+        // Finite job must NOT fail with 'finite cooked deposit unresolved'; deposited Trout was credited to banked & newBankKinds.
+        expect(out.ok).toBe(true);
+        expect(out.detail).toContain('bankedTrout=1');
+        expect(out.detail).toContain('banked=1');
+        expect(bank.find(b => b.id === 333)!.count).toBe(6);
+        // Fallback only retried the rejected Burnt fish, never the already-deposited Trout.
+        expect(fallbackDeposits.some(d => /burnt fish/i.test(d))).toBe(true);
+        expect(fallbackDeposits.some(d => /trout/i.test(d))).toBe(false);
+    } finally {
+        walkSpy.mockRestore();
+        clearInterval(timer);
+    }
+});
+
+test('supplySharks.store credits partial depositItemsBatchFast sharks before retrying remaining rejected items', async () => {
+    let atSpot = false;
+    const f = sharkFixture({ tool: false, hit: () => atSpot });
+    let generation = 1;
+    let bankOpen = false;
+    // Bank already holds Sharks (385), Harpoon (311), Salmon (329).
+    const bank: any[] = [
+        { id: 311, name: 'Harpoon', count: 1, slot: 0 },
+        { id: 329, name: 'Salmon', count: 10, slot: 1 },
+        { id: 385, name: 'Shark', count: 10, slot: 2 },
+    ];
+    const fallbackDeposits: number[] = [];
+    const st = f.s.sdk.getState()!;
+    st.player!.worldX = 2811;
+    st.player!.worldZ = 3441;
+    st.nearbyNpcs[0]!.z = 3430;
+    st.inventory = f.items();
+    st.equipment = [];
+    st.bank = { isOpen: false, items: bank, noteMode: false };
+    st.nearbyLocs = [
+        { id: 2213, name: 'Bank booth', x: 2811, z: 3442, level: 0, distance: 1, reachable: true, options: ['Use-quickly'], optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+    ];
+    const syncBank = () => {
+        st.bank = { isOpen: bankOpen, items: bank.map((b, idx) => ({ ...b, slot: idx })), noteMode: false };
+    };
+    const depositIdIntoBank = (id: number, name: string) => {
+        const n = f.items().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+        if (n <= 0) return 0;
+        for (let i = f.items().length - 1; i >= 0; i--) if (f.items()[i].id === id) f.items().splice(i, 1);
+        f.items().forEach((it, idx) => { it.slot = idx; });
+        const existing = bank.find(b => b.id === id);
+        if (existing) existing.count += n;
+        else bank.push({ id, name, count: n, slot: bank.length });
+        generation++;
+        syncBank();
+        return n;
+    };
+    (f.s as any).directBurst = true;
+    (f.s.sdk as any).getSkill = (name: string) => ({ level: name === 'Hitpoints' ? 75 : 99, baseLevel: name === 'Hitpoints' ? 75 : 99 });
+    (f.s.sdk as any).getEquipment = () => [];
+    (f.s.sdk as any).sendInteractLoc = async () => {
+        bankOpen = true;
+        generation++;
+        syncBank();
+        return { success: true };
+    };
+    (f.s as any).bankObservation = () => ({ generation, at: Date.now(), items: bank.map(i => ({ ...i })) });
+    (f.s as any).direct = async (a: any) => {
+        if (a.type === 'closeModal') {
+            bankOpen = false;
+            syncBank();
+        } else if (a.type === 'bankWithdraw') {
+            const row = st.bank.items.find((i: any) => i.slot === a.slot);
+            if (row) {
+                const real = bank.find(b => b.id === row.id)!;
+                const take = a.amount === -1 ? real.count : Math.min(a.amount, real.count);
+                real.count -= take;
+                for (let k = 0; k < take; k++) f.items().push({ id: real.id, name: real.name, count: 1, slot: f.items().length });
+                generation++;
+                syncBank();
+            }
+        } else if (a.type === 'bankDeposit') {
+            const invRow = f.items().find((i: any) => i.slot === a.slot);
+            // Partial batch failure: existing Shark stack (385) deposits cleanly, new Burnt shark (387) is rejected in batch.
+            if (invRow && invRow.id === 385) {
+                depositIdIntoBank(385, 'Shark');
+            }
+        }
+        return { success: true };
+    };
+    (f.s as any).bot = {
+        openBank: async () => {
+            bankOpen = true;
+            generation++;
+            syncBank();
+            return { success: true };
+        },
+        closeInterface: async () => {
+            bankOpen = false;
+            syncBank();
+        },
+        depositItem: async (item: any) => {
+            fallbackDeposits.push(item.id);
+            depositIdIntoBank(item.id, item.name);
+            return { success: true };
+        },
+    };
+    const walker = async (): Promise<PathDeps> => ({
+        tick: f.s.tick,
+        onTick: f.s.onTick,
+        pos: () => ({ x: st.player!.worldX, z: st.player!.worldZ, level: 0 }),
+        walk: (x, z) => {
+            bankOpen = false;
+            syncBank();
+            st.player!.worldX = x;
+            st.player!.worldZ = z;
+            atSpot = x === 2845 && z === 3431;
+        },
+        interactLoc: () => {},
+        locs: () => [],
+        plan: (_level, _from, to) => [{ x: to.x, z: to.z }],
+    });
+    const cookSharks = async () => {
+        const rawSlots = f.items().filter(i => i.id === 383);
+        let cooked = 0;
+        let burnt = 0;
+        for (let idx = 0; idx < rawSlots.length; idx++) {
+            const row = rawSlots[idx]!;
+            if (idx === 0) {
+                row.id = 385;
+                row.name = 'Shark';
+                cooked++;
+            } else {
+                row.id = 387;
+                row.name = 'Burnt shark';
+                burnt++;
+            }
+        }
+        return { raw: 0, cooked, burnt };
+    };
+    try {
+        await captureFishing(async () => {
+            const r = await supplySharks(f.s, {
+                target: 2,
+                maxTicks: 400,
+                consumer: 'staging',
+                rawOnly: false,
+                knife: false,
+                cookSharks,
+                walker,
+            });
+            // Shark (385) deposited in the partial batch MUST be credited to r.banked before fallback deposits Burnt shark (387).
+            expect(r.ok).toBe(true);
+            expect(r.banked).toBe(2);
+            expect(r.assets).toBe(true);
+            expect(bank.find(b => b.id === 385)!.count).toBe(12);
+            expect(bank.find(b => b.id === 387)!.count).toBe(1);
+            expect(fallbackDeposits).toContain(387);
+            expect(fallbackDeposits).not.toContain(385);
+        });
+    } finally {
+        f.stop();
+    }
+});
+

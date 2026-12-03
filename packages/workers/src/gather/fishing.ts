@@ -2015,20 +2015,45 @@ export async function supplySharks(s: Session, o: SharkOptions) {
                     snap.map(x => ({ id: x.item.id, amount: -1, name: x.item.name })),
                     { stop, timeoutTicks: 10 },
                 );
-                const reconciled = () =>
-                    (observe()?.generation ?? 0) > gen &&
-                    snap.every(
-                        x =>
-                            held(x.item.id) === 0 &&
-                            observe()!.items.filter(row => row.id === x.item.id).reduce((n, row) => n + row.count, 0) === x.bankBefore + x.packBefore,
+                const bankCountOf = (obs: ReturnType<typeof observe>, id: number) =>
+                    obs ? obs.items.filter(row => row.id === id).reduce((n, row) => n + row.count, 0) : -1;
+                const confirmedDelta = (x: (typeof snap)[number]) => {
+                    const packDelta = x.packBefore - held(x.item.id);
+                    if (packDelta <= 0) return 0;
+                    const cur = observe();
+                    if (!cur || cur.generation <= gen) return 0;
+                    return bankCountOf(cur, x.item.id) - x.bankBefore === packDelta ? packDelta : 0;
+                };
+                const changedSettled = () => {
+                    const changed = snap.filter(x => held(x.item.id) < x.packBefore);
+                    if (changed.length === 0) return true;
+                    const cur = observe();
+                    return (
+                        !!cur &&
+                        cur.generation > gen &&
+                        changed.every(x => bankCountOf(cur, x.item.id) - x.bankBefore === x.packBefore - held(x.item.id))
                     );
-                if (depRes.ok && (reconciled() || (await waitUntil(s, () => stop() || reconciled(), { timeoutTicks: 6 }))) && reconciled()) {
-                    if (count) {
-                        const credited = snap.find(x => x.item.id === creditId);
-                        if (credited) r.banked += credited.packBefore;
-                    }
-                    return;
+                };
+                const allReconciled = () => snap.every(x => held(x.item.id) === 0 && confirmedDelta(x) === x.packBefore);
+                if (depRes.ok) {
+                    if (!allReconciled()) await waitUntil(s, () => stop() || allReconciled(), { timeoutTicks: 6 });
+                } else if (snap.some(x => held(x.item.id) < x.packBefore) && !changedSettled()) {
+                    await waitUntil(s, () => stop() || changedSettled(), { timeoutTicks: 6 });
                 }
+                if (count) {
+                    const creditSnap = snap.find(x => x.item.id === creditId);
+                    if (creditSnap) {
+                        const packDelta = creditSnap.packBefore - held(creditId);
+                        if (packDelta > 0) {
+                            const credited = confirmedDelta(creditSnap);
+                            if (credited !== packDelta) {
+                                throw Error(`shark batch deposit reconciliation mismatch for item ${creditId}`);
+                            }
+                            r.banked += credited;
+                        }
+                    }
+                }
+                if (allReconciled()) return;
             }
         }
         for (const item of [...new Map(inv().map(i => [i.id, i])).values()]) {
@@ -3678,38 +3703,59 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             if (fastDirect && depEntries.length > 0) {
                 const countId = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
                 const obs0 = s.bankObservation?.();
-                const gen0 = obs0?.generation ?? -1;
-                const snap = depEntries.map(item => ({
-                    item,
-                    cooked: COOKED.test(item.name),
-                    before: countId(item.id),
-                    bankBefore: obs0 ? obs0.items.filter(x => x.id === item.id).reduce((n, x) => n + x.count, 0) : undefined,
-                }));
-                const depRes = await depositItemsBatchFast(
-                    s,
-                    snap.map(x => ({ id: x.item.id, amount: -1, name: x.item.name })),
-                    { stop: over, timeoutTicks: 6 },
-                );
-                const reconciled = () =>
-                    snap.every(x => countId(x.item.id) === 0) &&
-                    (!FINITE ||
-                        !obs0 ||
-                        ((s.bankObservation?.()?.generation ?? -1) > gen0 &&
-                            snap.every(
-                                x =>
-                                    !x.cooked ||
-                                    (s.bankObservation?.()?.items.filter(row => row.id === x.item.id).reduce((n, row) => n + row.count, 0) ?? -1) ===
-                                        (x.bankBefore ?? 0) + x.before,
-                            )));
-                if (depRes.ok && (reconciled() || (await waitUntil(s, () => over() || reconciled(), { timeoutTicks: 6 }))) && reconciled()) {
+                if (!FINITE || obs0) {
+                    const gen0 = obs0?.generation ?? -1;
+                    const snap = depEntries.map(item => ({
+                        item,
+                        cooked: COOKED.test(item.name),
+                        before: countId(item.id),
+                        bankBefore: obs0 ? obs0.items.filter(x => x.id === item.id).reduce((n, x) => n + x.count, 0) : undefined,
+                    }));
+                    const depRes = await depositItemsBatchFast(
+                        s,
+                        snap.map(x => ({ id: x.item.id, amount: -1, name: x.item.name })),
+                        { stop: over, timeoutTicks: 6 },
+                    );
+                    const bankCountOf = (obs: ReturnType<NonNullable<typeof s.bankObservation>>, id: number) =>
+                        obs ? obs.items.filter(row => row.id === id).reduce((n, row) => n + row.count, 0) : -1;
+                    const confirmedDelta = (x: (typeof snap)[number]) => {
+                        const packDelta = x.before - countId(x.item.id);
+                        if (packDelta <= 0) return 0;
+                        if (obs0) {
+                            const cur = s.bankObservation?.();
+                            if (!cur || cur.generation <= gen0) return 0;
+                            return bankCountOf(cur, x.item.id) - (x.bankBefore ?? 0) === packDelta ? packDelta : 0;
+                        }
+                        return packDelta;
+                    };
+                    const changedSettled = () => {
+                        const changed = snap.filter(x => countId(x.item.id) < x.before);
+                        if (changed.length === 0) return true;
+                        if (!obs0) return true;
+                        const cur = s.bankObservation?.();
+                        return (
+                            !!cur &&
+                            cur.generation > gen0 &&
+                            changed.every(x => !x.cooked || bankCountOf(cur, x.item.id) - (x.bankBefore ?? 0) === x.before - countId(x.item.id))
+                        );
+                    };
+                    const allReconciled = () =>
+                        snap.every(x => countId(x.item.id) === 0 && (!x.cooked || confirmedDelta(x) === x.before));
+                    if (depRes.ok) {
+                        if (!allReconciled()) await waitUntil(s, () => over() || allReconciled(), { timeoutTicks: 6 });
+                    } else if (snap.some(x => countId(x.item.id) < x.before) && !changedSettled()) {
+                        await waitUntil(s, () => over() || changedSettled(), { timeoutTicks: 6 });
+                    }
                     for (const x of snap) {
-                        if (x.cooked) {
-                            banked += x.before;
-                            if (x.item.id === 333) newBankKinds.trout += x.before;
-                            if (x.item.id === 329) newBankKinds.salmon += x.before;
+                        if (!x.cooked) continue;
+                        const credited = confirmedDelta(x);
+                        if (credited > 0) {
+                            banked += credited;
+                            if (x.item.id === 333) newBankKinds.trout += credited;
+                            if (x.item.id === 329) newBankKinds.salmon += credited;
                         }
                     }
-                    batchDone = true;
+                    if (allReconciled()) batchDone = true;
                 }
             }
             if (!batchDone) {
@@ -3974,13 +4020,16 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             if (FINITE && !o.success) end(false, 'finite bank unavailable');
             if (o.success) {
                 const cleanupItems = [...new Map(inv().filter(i => !KEEP_FLY.test(i.name)).map(i => [i.id, i])).values()];
+                let cleanupDone = cleanupItems.length === 0;
                 if (fastDirect && cleanupItems.length > 0) {
-                    await depositItemsBatchFast(
+                    const depRes = await depositItemsBatchFast(
                         s,
                         cleanupItems.map(item => ({ id: item.id, amount: -1, name: item.name })),
                         { stop: over, timeoutTicks: 6 },
                     );
-                } else {
+                    cleanupDone = depRes.ok && !inv().some(i => !KEEP_FLY.test(i.name));
+                }
+                if (!cleanupDone) {
                     for (const item of [...new Set(inv().filter(i => !KEEP_FLY.test(i.name)).map(i => i.name as string))]) {
                         await s.bot.depositItem(new RegExp(`^${item}$`, 'i'), -1);
                     }
@@ -4431,20 +4480,24 @@ export async function runBankedKarambwanFishing(
             await travel(bankSpot, 'bank');
             await openBank();
             const primaryBeforeDeposit = held(primaryId);
-            await depositFiltered(keepSet);
-            if (method === 'karambwanji') {
-                // Also deposit any pre-existing karambwanji before starting a fresh trip.
-                const heldBait = inv().find(i => i.id === 3150);
-                if (heldBait) {
-                    if (fastDirect) {
-                        const depRes = await depositItemsBatchFast(s, [{ id: 3150, amount: -1 }], { stop: over, timeoutTicks: 10 });
-                        if (!depRes.ok || held(3150) > 0) await depositObserved(s, heldBait);
-                    } else {
-                        await depositObserved(s, heldBait);
+            try {
+                await depositFiltered(keepSet);
+                if (method === 'karambwanji') {
+                    // Also deposit any pre-existing karambwanji before starting a fresh trip.
+                    const heldBait = inv().find(i => i.id === 3150);
+                    if (heldBait) {
+                        if (fastDirect) {
+                            await depositItemsBatchFast(s, [{ id: 3150, amount: -1 }], { stop: over, timeoutTicks: 10 });
+                            const remainingBait = inv().find(i => i.id === 3150);
+                            if (remainingBait) await depositObserved(s, remainingBait);
+                        } else {
+                            await depositObserved(s, heldBait);
+                        }
                     }
                 }
+            } finally {
+                banked += Math.max(0, primaryBeforeDeposit - held(primaryId));
             }
-            banked += Math.max(0, primaryBeforeDeposit - held(primaryId));
             if (banked >= target || over()) {
                 await closeBank();
                 break;
@@ -4529,9 +4582,11 @@ export async function runBankedKarambwanFishing(
             await travel(bankSpot, 'bank');
             await openBank();
             const beforeBank = held(primaryId);
-            await depositFiltered(postTripRetainSet);
-            const deposited = Math.max(0, beforeBank - held(primaryId));
-            banked += deposited;
+            try {
+                await depositFiltered(postTripRetainSet);
+            } finally {
+                banked += Math.max(0, beforeBank - held(primaryId));
+            }
             trips++;
             await closeBank();
         }
