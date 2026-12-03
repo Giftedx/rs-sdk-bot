@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796272455823-1",
  "account": "bigpackage",
  "partner": "bowbeforeme",
@@ -12,6 +12,16 @@
  "claim": "f065798c-3a85-4895-a21e-fbd2f2b5dd54",
  "count": 0,
  "ok": false,
- "at": 1796272623991,
- "detail": "trade claimed"
+ "at": 1796272751423,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 44,
+  "at": 1796272749049
+ },
+ "logout": {
+  "attemptId": "1796272624002-0000018236-0000000001",
+  "at": 1796272751384,
+  "sha256": "93f0d94952325b99e83099763ee710b7283d12c08f38781e117d12b8d3ade82b"
+ },
+ "screen": false
 }
