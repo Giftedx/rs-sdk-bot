@@ -1,0 +1,31 @@
+{
+  "id": "xfer-1796274426750-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "shaftsinker",
+  "item": "Water talisman",
+  "count": 1,
+  "itemId": 1444,
+  "extra": [
+    {
+      "item": "Shortbow",
+      "count": 1,
+      "itemId": 841
+    }
+  ],
+  "start": 1796274426750,
+  "end": 1796275326750,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
