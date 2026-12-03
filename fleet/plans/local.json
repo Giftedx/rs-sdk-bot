@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796311961686,
+ "at": 1796312600381,
  "jobs": [
   {
    "account": "Balls",
@@ -31,7 +31,7 @@
    "role": "pvp"
   },
   {
-   "account": "Shaftsinker",
+   "account": "ChaosInPants",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
