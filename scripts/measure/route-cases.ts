@@ -33,13 +33,17 @@ const cookJobOk = (s: string) => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.te
 // Strict solo Ironman: one account, no trades, no helper or giver accounts, no Grand Exchange; shops, ground items and
 // its own gathering only. The order follows Sweep 1 of docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md
 // as far as self-supplied workers exist (issue #1704 lists the rest).
+const COOK_SEGMENT: RouteSegment = { id: 'cook', script: 'scripts/aio-quester.ts', args: ['cook-job', 'CAP=3000', 'COOK_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Cook's Assistant complete, ingredients gathered solo" };
+
 export const IRONMAN_STRICT: Route = {
   name: 'ironman-strict',
   start: 'new-account',
   rules: 'solo: no trades, no helper accounts, no Grand Exchange',
   segments: [
     { id: 'start', script: 'scripts/route/strict-start.ts', args: [], pass: ok, timeoutMs: 120_000, goal: 'tutorial skipped; the account stands where the skip lands' },
-    { id: 'cook', script: 'scripts/aio-quester.ts', args: ['cook-job', 'CAP=3000', 'COOK_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Cook's Assistant complete, ingredients gathered solo" },
+    // Witch's Potion follows, so Cook picks its onion at Fred's farm on the walk to Draynor (the Rimmington field is
+    // off the Port Sarim tour).
+    { ...COOK_SEGMENT, args: [...COOK_SEGMENT.args, 'COOK_ROUTE_ONION=1'], goal: "Cook's Assistant complete, ingredients gathered solo; one onion picked for Witch's Potion" },
     { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000', 'HETTY_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo" },
   ],
 };
@@ -61,7 +65,8 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   start: IRONMAN_STRICT.start,
   rules: IRONMAN_STRICT.rules,
   segments: [
-    ...IRONMAN_STRICT.segments.slice(0, 2),
+    IRONMAN_STRICT.segments[0]!,
+    COOK_SEGMENT,
     {
       id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--bank-starter-kit'],
       pass: s => /^RESULT ok ironman-sheep /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2,

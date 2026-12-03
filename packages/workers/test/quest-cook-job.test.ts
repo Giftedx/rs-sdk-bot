@@ -97,6 +97,13 @@ test('observed completion needs credit, reward, health, exact kit costs and reta
  ])expect(Object.values(cookJobChecks(before,snapshot({...after,...change}))).every(Boolean)).toBe(false);
  expect(cookJobChecks(snapshot({quest:'complete'}),after).entry).toBe(false);
 });
+test('a route onion is one gained item; without the gain list it breaks retained assets',()=>{
+ const withOnion=snapshot({...after,pack:[...after.pack,{id:1957,count:1}]});
+ expect(Object.values(cookJobChecks(before,withOnion,true,[1957])).every(Boolean)).toBe(true);
+ expect(cookJobChecks(before,withOnion).assets).toBe(false);
+ expect(cookJobChecks(before,after,true,[1957]).gained).toBe(false);
+ expect(cookJobChecks(before,snapshot({...after,pack:[...after.pack,{id:1957,count:2}]}),true,[1957]).gained).toBe(false);
+});
 test('owned ingredients and surplus are used once; no new acquisition is claimed',()=>{
  const stocked=snapshot({pack:[{id:1944,count:2},{id:1927,count:1},{id:1933,count:1}],bank:[]});
  expect(Object.values(cookJobChecks(stocked,snapshot({...after,bank:[{id:1944,count:1}]}))).every(Boolean)).toBe(true);
