@@ -2104,6 +2104,11 @@ export async function runEssenceGatherer(
             },
         });
     };
+    const BEST_PICKAXE = PICKAXES[0]!;
+    const needsPickCheck = () =>
+        miningLevel() < 41 ||
+        !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
+        inv().some(i => PICKAXES.includes(i.id));
     const bankLoad = async () => {
         cleanupDeadline = s.tick() + 300;
         try {
@@ -2113,7 +2118,9 @@ export async function runEssenceGatherer(
             }
             if (inv().some(i => !PICKAXES.includes(i.id))) await depositEssence();
             if (over() || essenceCount() > 0) throw Error('no essence progress: final load not banked');
-            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) await action('check-pickaxe', checkPickaxe);
+            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck()) {
+                await action('check-pickaxe', checkPickaxe);
+            }
             active();
         } finally {
             cleanupDeadline = undefined;

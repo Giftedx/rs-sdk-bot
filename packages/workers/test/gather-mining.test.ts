@@ -334,6 +334,189 @@ test('cancellation after a matched bank credit preserves that receipt and does n
     expect(equips).toBe(0);
 });
 
+function pickCheckBankModel(opts: { wornId: number; mining: number; attack: number; bankPicks?: number[]; invPicks?: number[]; ess?: number }) {
+    let tick = 0;
+    let generation = 1;
+    let openCalls = 0;
+    let closeCalls = 0;
+    let equips = 0;
+    let withdraws = 0;
+    const bank: any[] = [
+        { id: 1436, name: 'Rune essence', count: 50, slot: 0 },
+        ...(opts.bankPicks ?? []).map((id, idx) => ({ id, name: id === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: idx + 1 })),
+    ];
+    const ess = opts.ess ?? 27;
+    const inventory: any[] = [
+        ...(opts.invPicks ?? []).map((id, idx) => ({ id, name: id === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: idx })),
+        ...Array.from({ length: ess }, (_, idx) => ({ id: 1436, name: 'Rune essence', count: 1, slot: (opts.invPicks?.length ?? 0) + idx })),
+    ];
+    const equipment: any[] = opts.wornId > 0 ? [{ id: opts.wornId, name: opts.wornId === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: 3 }] : [];
+    const state: any = {
+        player: { worldX: 3253, worldZ: 3420, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        inventory,
+        bank: { isOpen: false, items: [] },
+        skills: [
+            { name: 'Mining', level: opts.mining, baseLevel: opts.mining },
+            { name: 'Attack', level: opts.attack, baseLevel: opts.attack },
+            { name: 'Hitpoints', level: 99, baseLevel: 99 },
+        ],
+    };
+    const timer = setInterval(() => {
+        tick++;
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        bankObservation: () => (state.bank.isOpen ? { generation, at: tick, items: bank } : null),
+        sdk: {
+            getState: () => state,
+            getInventory: () => inventory,
+            getEquipment: () => equipment,
+            getSkill: (name: string) => {
+                if (name === 'Mining') return { level: opts.mining, baseLevel: opts.mining };
+                if (name === 'Attack') return { level: opts.attack, baseLevel: opts.attack };
+                return { level: 99, baseLevel: 99 };
+            },
+            getSkillXp: () => 0,
+        },
+        bot: {
+            dismissBlockingUI: async () => {},
+            openBank: async () => {
+                openCalls++;
+                state.bank.isOpen = true;
+                state.bank.items = bank;
+                generation++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                closeCalls++;
+                state.bank.isOpen = false;
+                state.bank.items = [];
+                tick++;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const count = inventory.filter(i => i.id === item.id).reduce((n, i) => n + i.count, 0);
+                for (let i = inventory.length - 1; i >= 0; i--) {
+                    if (inventory[i].id === item.id) inventory.splice(i, 1);
+                }
+                const row = bank.find(b => b.id === item.id);
+                if (row) row.count += count;
+                else bank.push({ id: item.id, name: item.name, count, slot: bank.length });
+                generation++;
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                withdraws++;
+                item.count -= n;
+                inventory.push({ id: item.id, name: item.name, count: n, slot: inventory.length });
+                generation++;
+                return { success: true };
+            },
+            equipItem: async (item: any) => {
+                equips++;
+                state.bank.isOpen = false;
+                const old = equipment.pop();
+                const idx = inventory.indexOf(item);
+                if (idx >= 0) inventory.splice(idx, 1);
+                equipment.push({ ...item, slot: 3 });
+                if (old) inventory.push({ ...old, slot: 0 });
+                return { success: true };
+            },
+        },
+    };
+    return { s, openCalls: () => openCalls, closeCalls: () => closeCalls, equips: () => equips, withdraws: () => withdraws, done: () => clearInterval(timer) };
+}
+
+test('bankLoad skips redundant pickaxe bank open when Rune pickaxe is already wielded at Mining >= 41', async () => {
+    // maxTrips: 2 ensures trips < maxTrips after trip 1 so needsPickCheck() is genuinely reached.
+    const f = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, bankPicks: [1265], ess: 28 });
+    try {
+        let exitedToWalk = false;
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            exitedToWalk = true;
+            throw Error('stop after first bankLoad');
+        });
+        try {
+            const r = await runEssenceGatherer(f.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => exitedToWalk });
+            expect(r.totalBanked).toBe(28);
+            expect(exitedToWalk).toBe(true);
+            expect(f.openCalls()).toBe(1);
+            expect(f.closeCalls()).toBe(1);
+            expect(f.equips()).toBe(0);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        f.done();
+    }
+
+    // Even with Rune pickaxe wielded at Mining >= 41, a leftover inventory pickaxe still triggers checkPickaxe to deposit it.
+    const extraInv = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, invPicks: [1265], ess: 27 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        let depositedPick = false;
+        const origDeposit = extraInv.s.bot.depositItem;
+        extraInv.s.bot.depositItem = async (item: any) => {
+            if (item.id === 1265) depositedPick = true;
+            return origDeposit(item);
+        };
+        try {
+            await runEssenceGatherer(extraInv.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => depositedPick && extraInv.closeCalls() >= 2 });
+            expect(depositedPick).toBe(true);
+            expect(extraInv.openCalls()).toBe(2);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        extraInv.done();
+    }
+});
+
+test('bankLoad runs checkPickaxe after deposit when an upgrade is needed or when Mining < 41 with Rune pickaxe worn', async () => {
+    const low = pickCheckBankModel({ wornId: 1265, mining: 61, attack: 40, bankPicks: [1275], ess: 28 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        try {
+            const r = await runEssenceGatherer(low.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => low.equips() > 0 && low.closeCalls() >= 2 });
+            expect(r.totalBanked).toBe(28);
+            expect(low.equips()).toBe(1);
+            expect(low.withdraws()).toBe(1);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        low.done();
+    }
+
+    const underMin = pickCheckBankModel({ wornId: 1275, mining: 30, attack: 40, bankPicks: [1269], ess: 28 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        let checkedAfterDeposit = false;
+        const origWithdraw = underMin.s.bot.withdrawItem;
+        underMin.s.bot.withdrawItem = async (item: any, n: number) => {
+            checkedAfterDeposit = true;
+            return origWithdraw(item, n);
+        };
+        try {
+            await runEssenceGatherer(underMin.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => checkedAfterDeposit });
+            expect(checkedAfterDeposit).toBe(true);
+            expect(underMin.openCalls()).toBe(2);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        underMin.done();
+    }
+});
+
 function ownedPickBank(mode: 'observed' | 'stale-withdraw' | 'no-wield' | 'stop-after-withdraw', mining = 99, attack = 99) {
     let tick = 0;
     let generation = 1;
