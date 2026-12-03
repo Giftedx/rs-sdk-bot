@@ -41,12 +41,15 @@ test('Step 0 and restock use direct bank booth open, fast batch transfers, 1 kep
     expect(source).toContain('decomposeInstantBankAmounts(');
 });
 
-test('pickpocket detects fail message immediately and Step 3 skips optional axe equip', () => {
+test('pickpocket detects fail message immediately, stays above hp-floor, and Step 3 skips optional axe equip', () => {
     expect(source).toContain('You fail to pick');
+    expect(source).toContain('hp() >= 4');
     expect(source).not.toContain('s.bot.equipItem(want.re)');
 });
 
-test('bury cycle verifies the tree is still standing at T+2 before clicking', () => {
+test('choose skips unreachable trees, returns to anchor when drifted, and bury T+2 checks standing(cur)', () => {
+    expect(source).toContain('if (l.reachable === false) continue;');
+    expect(source).toContain('cheb(site.anchor, pAt) > 14');
     const buryBlock = source.slice(source.indexOf('} else if (b) {'));
     expect(buryBlock).toContain('standing(cur)');
 });

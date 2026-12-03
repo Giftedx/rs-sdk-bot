@@ -416,6 +416,7 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
             let activeTree: { id: number; x: number; z: number } | undefined;
             while (safe() && level() < EDGEVILLE_TARGET && pack().length < 28) {
                 const stNow = s.sdk.getState();
+                if (stNow?.dialog?.isOpen && !stNow?.modalOpen) activeTree = undefined;
                 const locs = stNow?.nearbyLocs ?? [];
                 const sameActive = activeTree
                     ? locs.find(
@@ -446,9 +447,10 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                             activeTree = undefined;
                             continue;
                         }
+                        const hadDialog = !!stNow?.dialog?.isOpen;
                         if (!sameActive) {
-                            // Direct OPLOC1 clears chatbox level-up dialogs synchronously (OpLocHandler.clearPendingAction)
-                            // and lets woodcut.rs2:191 auto-chain across standing oak logs without re-clicking.
+                            // Direct OPLOC1 clears chatbox level-up dialogs synchronously on the next server tick
+                            // (OpLocHandler.clearPendingAction) and lets woodcut.rs2:191 auto-chain across standing oak logs.
                             const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, action.opIndex);
                             if (!sent.success) {
                                 activeTree = undefined;
@@ -458,18 +460,20 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                             activeTree = { id: tree.id, x: tree.x, z: tree.z };
                         }
                         let idleStreak = 0;
-                        let lastTick = s.tick();
+                        const waitStart = s.tick();
+                        let lastTick = waitStart;
                         let prevX = pos()?.worldX;
                         let prevZ = pos()?.worldZ;
                         await waitUntil(
                             s,
                             st => {
+                                const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
                                 if (
                                     !safe()
                                     || level() >= EDGEVILLE_TARGET
                                     || pack().length >= 28
                                     || held(OAK_LOGS) > before
-                                    || !!st?.dialog?.isOpen
+                                    || freshDialog
                                     || !!st?.modalOpen
                                 ) {
                                     return true;
@@ -500,7 +504,9 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                         if (gain > 0) {
                             gathered += gain;
                             lastGain = s.tick();
-                            if (!oakStanding(s.sdk.getState()?.nearbyLocs, tree)) activeTree = undefined;
+                            if (!oakStanding(s.sdk.getState()?.nearbyLocs, tree) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                                activeTree = undefined;
+                            }
                         } else if (s.sdk.getState()?.modalOpen) {
                             await s.bot.dismissBlockingUI();
                             activeTree = undefined;
@@ -1661,6 +1667,7 @@ export async function runDraynorOak(
         while (held(OAK_LOGS) < o.maximum && !over()) {
             if (s.tick() - lastProgress >= (o.noProgress ?? 180)) throw new Error('no wood progress: bounded oak output wait');
             const stNow = st();
+            if (stNow?.dialog?.isOpen && !stNow?.modalOpen) activeTree = undefined;
             const locs = stNow?.nearbyLocs;
             const autoChainable = typeof stNow?.player?.animId === 'number';
             const sameActive =
@@ -1700,21 +1707,22 @@ export async function runDraynorOak(
                 activeTree = undefined;
                 await dismissOakModal();
                 if (st()?.modalOpen) continue;
-            } else if (stNow?.dialog?.isOpen) {
-                activeTree = undefined;
             }
+            const hadDialog = !!st()?.dialog?.isOpen;
             if (!sameActive) {
                 await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op.opIndex);
                 if (autoChainable) activeTree = { id: tree.id, x: tree.x, z: tree.z };
             }
             let idleStreak = 0;
-            let lastTick = s.tick();
+            const waitStart = s.tick();
+            let lastTick = waitStart;
             let prevX = st()?.player?.worldX;
             let prevZ = st()?.player?.worldZ;
             await waitUntil(
                 s,
                 cur => {
-                    if (over() || (held(OAK_LOGS) > before && xp() > beforeXp) || !!cur?.dialog?.isOpen || !!cur?.modalOpen) return true;
+                    const freshDialog = !!cur?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                    if (over() || (held(OAK_LOGS) > before && xp() > beforeXp) || freshDialog || !!cur?.modalOpen) return true;
                     if (!oakAlive(cur?.nearbyLocs, tree!)) {
                         activeTree = undefined;
                         return true;
@@ -1741,7 +1749,7 @@ export async function runDraynorOak(
             );
             if (held(OAK_LOGS) > before && xp() > beforeXp) {
                 lastProgress = s.tick();
-                if (!oakAlive(st()?.nearbyLocs, tree)) activeTree = undefined;
+                if (!oakAlive(st()?.nearbyLocs, tree) || st()?.dialog?.isOpen || st()?.modalOpen) activeTree = undefined;
             } else if (st()?.modalOpen) {
                 await dismissOakModal();
                 activeTree = undefined;
@@ -2436,6 +2444,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                             && l.z === tree.z
                             && l.optionsWithIndex.some(o => CHOP_DOWN_OP_RE.test(o.text)),
                     );
+                const hadDialog = !!s.sdk.getState()?.dialog?.isOpen;
                 let sentOk = true;
                 if (!sameActive || !autoChainable) {
                     const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
@@ -2444,16 +2453,18 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 }
                 if (sentOk) {
                     let idleStreak = 0;
-                    let lastTick = s.tick();
+                    const waitStart = s.tick();
+                    let lastTick = waitStart;
                     let prevX = pos()?.worldX;
                     let prevZ = pos()?.worldZ;
                     await waitUntil(
                         s,
                         st => {
+                            const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
                             if (
                                 over()
                                 || (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp)
-                                || !!st?.dialog?.isOpen
+                                || freshDialog
                                 || !!st?.modalOpen
                             ) {
                                 return true;
@@ -2486,7 +2497,9 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 if (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp) {
                     chops = banked + heldLogs();
                     progressTick = s.tick();
-                    if (!treeAlive(s.sdk.getState()?.nearbyLocs)) activeTree = undefined;
+                    if (!treeAlive(s.sdk.getState()?.nearbyLocs) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                        activeTree = undefined;
+                    }
                 } else if (s.sdk.getState()?.modalOpen) {
                     await dismissModal();
                     activeTree = undefined;
@@ -2520,6 +2533,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     await waitTicks(s, 1);
                     continue;
                 }
+                const hadDialog = !!s.sdk.getState()?.dialog?.isOpen;
                 if (!sameActive) {
                     const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
                     if (!sent.success) {
@@ -2531,7 +2545,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     activeTree = { id: tree.id, x: tree.x, z: tree.z };
                 }
                 let idleStreak = 0;
-                let lastTick = s.tick();
+                const waitStart = s.tick();
+                let lastTick = waitStart;
                 let prevX = pos()?.worldX;
                 let prevZ = pos()?.worldZ;
                 // Woodcutting rolls run every 4 ticks with brief animId=-1 gaps between swings; require 6 idle ticks before reset.
@@ -2547,7 +2562,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 await waitUntil(
                     s,
                     st => {
-                        if (over() || heldLogs() > before || freeSpace() === 0 || !!st?.dialog?.isOpen || !!st?.modalOpen) return true;
+                        const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                        if (over() || heldLogs() > before || freeSpace() === 0 || freshDialog || !!st?.modalOpen) return true;
                         if (!treeAlive(st?.nearbyLocs)) {
                             activeTree = undefined;
                             return true;
@@ -2573,7 +2589,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 if (heldLogs() > before) {
                     chops = banked + heldLogs();
                     progressTick = s.tick();
-                    if (!treeAlive(s.sdk.getState()?.nearbyLocs)) {
+                    if (!treeAlive(s.sdk.getState()?.nearbyLocs) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
                         activeTree = undefined;
                     }
                 } else if (s.sdk.getState()?.modalOpen) {

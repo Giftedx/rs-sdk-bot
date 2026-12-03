@@ -292,14 +292,14 @@ try {
     }
 
     // ---- Step 1: coins from Lumbridge men, one direct click every 2 ticks, only while the axe the coins buy is
-    // better than the axe held. A fail costs 1 HP, so the bot only tries at HP 3 or more. Goal: 200 (steel) while
-    // the HP left can pay for it, else 56 (iron). Steel is in reach when coins + 9 x (HP - 2) >= 200.
+    // better than the axe held. A fail costs 1 HP, and hp-floor stops at HP 2 (2x maxHit=1), so stop at HP 4 so a
+    // failed attempt lands at HP 3. Goal: 200 (steel) while the HP left can pay for it, else 56 (iron).
     const SHOP: { name: Axe; re: RegExp; cost: number }[] = [{ name: 'iron', re: /^iron axe$/i, cost: 56 }, { name: 'steel', re: /^steel axe$/i, cost: 200 }];
-    const goal = () => (coins() + 9 * Math.max(0, hp() - 2) >= 200 ? 200 : 56);
+    const goal = () => (coins() + 9 * Math.max(0, hp() - 3) >= 200 ? 200 : 56);
     const buys = (c: number) => [...SHOP].reverse().find(a => c >= a.cost) ?? null;
     const better = (c: number) => tier(SHOP.find(a => a.cost === c)!.name) > tier(axeHeld());
     const th0 = now();
-    for (let i = 0; i < 400 && better(goal()) && coins() < goal() && hp() >= 3 && !died && now() - th0 < 500 && left() > 0; i++) {
+    for (let i = 0; i < 400 && better(goal()) && coins() < goal() && hp() >= 4 && !died && now() - th0 < 500 && left() > 0; i++) {
         if (st()?.modalOpen) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
             await waitTicks(s, 1);
@@ -330,7 +330,7 @@ try {
         await waitUntil(
             s,
             () => died || left() <= 0 || coins() > coins0 || sawFail() || sawStun() || hp() < hp0,
-            { timeoutTicks: 4 },
+            { timeoutTicks: 3 },
         );
         if (sawFail() || sawStun() || hp() < hp0) {
             stuns++;
@@ -422,6 +422,7 @@ try {
         const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
         let best: any = null, bestScore = 0;
         for (const l of (st()?.nearbyLocs ?? []) as any[]) {
+            if (l.reachable === false) continue;
             const t = typeOf(l);
             if (!t || lvl() < t.level || !inSite(l)) continue;
             if ((banned.get(key(l)) ?? 0) > now()) continue;
@@ -723,10 +724,11 @@ try {
         }
         if (!cur) {
             const t = choose();
-            // Away from the main spot, a tree kind better than the best in view sends the bot back to the main spot,
-            // which holds the site's best trees.
+            // Away from the main spot (either via spot switch or drifting toward secondary trees), a tree kind better
+            // than the best in view sends the bot back to the main spot, which holds the site's best trees.
+            const pAt = pos();
             const unlocked = Math.max(...TREES.filter(k => k.level <= lvl()).map(k => k.level));
-            if (spot !== 0 && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
+            if ((spot !== 0 || (pAt && cheb(site.anchor, pAt) > 14)) && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
                 spot = 0;
                 await walk(site.anchor.x, site.anchor.z, 2);
                 continue;
@@ -805,7 +807,7 @@ try {
                 if (next && pNow && besideTree(next, pNow)) {
                     cur = next;
                     kinds[cur.kind] = (kinds[cur.kind] ?? 0) + 1;
-                    if (s.sdk.getDialog()?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
+                    if (st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
                     await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
                     cycles++;
                     buryCycles++;
@@ -816,7 +818,7 @@ try {
                     buryCycles++;
                 }
             } else {
-                if (s.sdk.getDialog()?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
+                if (st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
                 await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
                 cycles++;
                 buryCycles++;

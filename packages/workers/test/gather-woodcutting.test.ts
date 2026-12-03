@@ -2104,3 +2104,156 @@ test('runWcLoop recognizes east and north cardinal perimeter tiles of a 2x2 tree
         clearInterval(timer);
     }
 });
+
+test('runEdgevilleWoodcut sends at most one OPLOC1 per tick when a chatbox level-up dialog clears on the next server tick', async () => {
+    let tick = 0;
+    let gen = 1;
+    let bankOpen = false;
+    let wcLevel = 15;
+    let wcXp = 0;
+    let chopping = false;
+    let dialogOpen = false;
+    let clearDialogNextTick = false;
+    let clicksOnSameTick = 0;
+    let maxClicksPerTick = 0;
+    let lastClickTick = -1;
+    let totalOakClicks = 0;
+    const pos = { worldX: 3094, worldZ: 3491, level: 0, hp: 52, isDead: false, animId: -1 };
+    const inv: any[] = [];
+    const bank: any[] = [
+        { slot: 0, id: 1351, name: 'Bronze axe', count: 1 },
+        { slot: 1, id: 1521, name: 'Oak logs', count: 5 },
+    ];
+    const oak = { id: 1281, name: 'Oak', x: 3126, z: 3437, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const booth = {
+        id: 2213,
+        name: 'Bank booth',
+        x: 3095,
+        z: 3491,
+        distance: 1,
+        reachable: true,
+        optionsWithIndex: [
+            { text: 'Use', opIndex: 1 },
+            { text: 'Use-quickly', opIndex: 2 },
+        ],
+    };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        if (clearDialogNextTick) {
+            clearDialogNextTick = false;
+            dialogOpen = false;
+        }
+        if (chopping && !dialogOpen && inv.length < 28 && wcLevel < 36) {
+            pos.animId = 879;
+            inv.push({ id: 1521, name: 'Oak logs', count: 1, slot: inv.length });
+            wcXp += 937;
+            wcLevel = Math.min(36, wcLevel + 7);
+            // Mirror server chatbox level-up: dialog.isOpen=true, modalOpen=false, and p_oploc(3) stops auto-chaining.
+            dialogOpen = true;
+            chopping = false;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+
+    const s: any = {
+        name: 'EdgeChatboxLevelUp',
+        client: { executeBotAction: () => {} },
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        direct: async (act: any) => {
+            if (act.type === 'bankWithdraw') {
+                const row = bank.find(r => r.slot === act.slot);
+                if (row && row.count > 0) {
+                    row.count -= 1;
+                    if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                    inv.push({ id: row.id, name: row.name, count: 1, slot: inv.length });
+                    gen++;
+                }
+            } else if (act.type === 'bankDeposit') {
+                const item = inv.find(i => i.slot === act.slot);
+                if (item) {
+                    const id = item.id;
+                    const name = item.name;
+                    let total = 0;
+                    for (let i = inv.length - 1; i >= 0; i--) {
+                        if (inv[i]!.id === id) {
+                            total += inv[i]!.count;
+                            inv.splice(i, 1);
+                        }
+                    }
+                    const row = bank.find(r => r.id === id);
+                    if (row) row.count += total;
+                    else bank.push({ slot: bank.length, id, name, count: total });
+                    gen++;
+                }
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: pos,
+                inventory: inv,
+                equipment: [],
+                bank: { isOpen: bankOpen, items: bank },
+                nearbyLocs: pos.worldZ > 3480 ? [booth] : [oak],
+                dialog: { isOpen: dialogOpen, options: [] },
+                modalOpen: false,
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkill: (name: string) => (name === 'Woodcutting' ? { level: wcLevel, baseLevel: wcLevel } : { level: 52, baseLevel: 52 }),
+            getSkillXp: (name: string) => (name === 'Woodcutting' ? wcXp : 0),
+            sendInteractLoc: async (_x: number, _z: number, locId: number) => {
+                if (locId === 2213) {
+                    bankOpen = true;
+                    gen++;
+                    return { success: true };
+                }
+                totalOakClicks++;
+                if (tick === lastClickTick) clicksOnSameTick++;
+                else {
+                    lastClickTick = tick;
+                    clicksOnSameTick = 1;
+                }
+                maxClicksPerTick = Math.max(maxClicksPerTick, clicksOnSameTick);
+                // Server clears dialog on the NEXT tick, not synchronously on the click tick.
+                if (dialogOpen) clearDialogNextTick = true;
+                chopping = true;
+                pos.animId = 879;
+                return { success: true };
+            },
+        },
+        bot: {
+            dismissBlockingUI: async () => ({ success: true }),
+            openBank: async () => ({ success: false }),
+            closeBank: async () => ({ success: true }),
+            withdrawItem: async () => ({ success: false }),
+            depositItem: async () => ({ success: false }),
+        },
+    };
+
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w: any, targets: readonly { x: number; z: number }[]) => {
+        bankOpen = false;
+        const t = targets.at(-1);
+        if (t) {
+            pos.worldX = t.x;
+            pos.worldZ = t.z;
+        }
+        return { ok: true } as any;
+    });
+    try {
+        const res = await runEdgevilleWoodcut(s as Session, () => false);
+        expect(res.ok).toBe(true);
+        expect(res.level).toBe(36);
+        expect(maxClicksPerTick).toBe(1);
+        expect(totalOakClicks).toBe(3);
+    } finally {
+        clearInterval(timer);
+        walkSpy.mockRestore();
+    }
+});
