@@ -259,43 +259,39 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             throw Error('wool spinning level-up did not close');
         }
     };
-    const makeX = () => {
-        const dialog = s.sdk.getDialog();
-        if (!dialog?.isOpen || !dialog.options.some(o => o.componentId === 8874 && /wool$/i.test(o.text))) return;
-        return dialog.options.find(o => o.componentId === 8871);
-    };
-
+    // One use of wool on the wheel spins one ball at once (spinning.rs2 [oplocu,_spinning_wheel] -> craft_spinning), then
+    // holds the player for p_delay(2). A use sent inside the hold is refused, so the next use goes out SPIN_HOLD ticks
+    // after the ball and a refused one is sent again. Make X instead queues the balls (weakqueue), and every Crafting
+    // level-up clears that queue (Player.executeScript on resume, closeModal), which cost a wheel, menu and count restart
+    // per level.
+    let misses = 0;
     while (wool() > 0 && !stopped()) {
-        await clearLevelUp();
-        if (stopped()) break;
-        if (s.sdk.getDialog()?.isOpen) throw Error('unexpected dialogue before wool spinning');
-        const opened = await s.bot.interactLoc(wheel, 'Spin');
-        if (!opened.success) throw Error(`wool wheel refused: ${opened.message}`);
-        if (!await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) {
-            throw Error(`wool Make X menu unobserved: ${JSON.stringify(s.sdk.getDialog()?.options ?? [])}`);
+        if (s.sdk.getDialog()?.isOpen) {
+            if (!continuePage()) throw Error('unexpected dialogue before wool spinning');
+            // The close and the use go out in one tick: the close runs first, then the use.
+            if (!(await s.sdk.sendCloseModal()).success) throw Error('wool spinning level-up close refused');
         }
+        const raw = wool(), product = balls();
+        const item = (s.sdk.getState()?.inventory ?? []).find((i: { name?: string }) => /^wool$/i.test(i.name ?? '')) as { slot: number } | undefined;
+        if (!item) throw Error('wool slot unobserved');
+        if (!(await s.sdk.sendUseItemOnLoc(item.slot, wheel.x, wheel.z, wheel.id)).success) throw Error('wool wheel use refused');
+        const made = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product, { timeoutTicks: SPIN_REPLY_TICKS });
         if (stopped()) break;
-        const option = makeX();
-        if (!option) throw Error('wool Make X menu disappeared');
-        let raw = wool(), product = balls();
-        if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('wool Make X refused');
-        if (stopped()) break;
-        if (!(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
-
-        while (raw > 0 && !stopped()) {
-            const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
-            if (stopped()) break;
-            const nextRaw = wool(), nextProduct = balls();
-            if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
-            raw = nextRaw;
-            product = nextProduct;
-            // Closing a level-up clears the queue. Resume with the wool still in the pack.
-            if (continuePage()) break;
+        if (!made) {
+            if (++misses > SPIN_MISSES) throw Error('wool spinning made no progress');
+            continue;
         }
+        misses = 0;
+        if (raw - wool() !== 1 || balls() - product !== 1) throw Error('wool conversion unobserved');
+        const ball = s.tick();
+        await waitUntil(s, () => stopped() || s.tick() >= ball + SPIN_HOLD, { timeoutTicks: SPIN_HOLD + 1 });
     }
     await clearLevelUp();
     return balls() - startingBalls;
 }
+const SPIN_HOLD = 2;
+const SPIN_REPLY_TICKS = 2;
+const SPIN_MISSES = 6;
 
 export async function runWool(
     s: Session,
