@@ -53,7 +53,11 @@ function validTrip(gems: { id: number; count: number }[] = []) {
         smithingRaw: 65_172_530 + 281_000,
         pack: [],
         bank: [{ id: 2357, count: 20 }, ...gems],
-        vars: { 20: 96, 134: 20, 166: 2, 168: 2, 169: 2, 173: 1, 275: 4294967295, 277: 4294967295, 281: 1000, 300: 1000, 367: 4294967295 },
+        vars: {
+            4: 0xffffffff, 9: 0xffffffff, 13: 0xffffffff, 16: 0xffffffff, 20: 96, 28: 0xffffffff, 64: 0xffffffff,
+            134: 20, 166: 2, 168: 2, 169: 2, 173: 1, 181: 0xffffffff, 209: 0xffffffff, 275: 0xffffffff, 277: 0xffffffff,
+            281: 1000, 300: 1000, 367: 0xffffffff,
+        },
     });
     before.vars[281] = 1000;
     return { before, mined, after };

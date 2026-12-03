@@ -17,9 +17,11 @@ const RUNE_PICKAXE = 1275, GOLDSMITH_GAUNTLETS = 776;
 export const INCIDENTAL_GEMS = [1623, 1621, 1619, 1617] as const;
 const GEM_SET = new Set<number>(INCIDENTAL_GEMS);
 const HITPOINTS = 3, SMITHING = 13, MINING = 14;
-// Engine-initialized first-login defaults (options 166/168/169, run 173, logout 134, follower/dragonresist/sa_energy/cutscene
-// 275/277/300/367) and area music unlock bitmasks (musicmulti_1..9: 20..25, 298, 311, 346).
-const TRANSIENT_VARPS = new Set([20, 21, 22, 23, 24, 25, 134, 166, 168, 169, 173, 275, 277, 298, 300, 311, 346, 367]);
+// Unset typed coord/obj/loc permanent varps initialize to -1 (0xffffffff) in PlayerLoading;
+// client options (166/168/169), run toggle (173), logout clock (134), special-attack init (300),
+// and area music unlock bitmasks (musicmulti_1..9: 20..25, 298, 311, 346) update during normal play.
+const NULL_VARP = 0xffffffff;
+const TRANSIENT_VARPS = new Set([20, 21, 22, 23, 24, 25, 134, 166, 168, 169, 173, 298, 300, 311, 346]);
 const BATCH = 20;
 const MINE_XP = 32_500, MINE_RAW_XP = MINE_XP * 10;
 const SMELT_XP = 28_100, SMELT_RAW_XP = SMELT_XP * 10;
@@ -35,7 +37,7 @@ const rawXp = (save: PracticeSave, skillIndex: number) => save.skills[skillIndex
 
 function stableVarps(save: PracticeSave) {
     return Object.entries(save.vars)
-        .filter(([id, value]) => value !== 0 && !TRANSIENT_VARPS.has(Number(id)))
+        .filter(([id, value]) => value !== 0 && value !== NULL_VARP && !TRANSIENT_VARPS.has(Number(id)))
         .sort(([a], [b]) => Number(a) - Number(b));
 }
 
