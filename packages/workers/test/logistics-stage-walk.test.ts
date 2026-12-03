@@ -1082,7 +1082,13 @@ test('ferry fallbacks cover Taverley, east-to-Ardougne, Kandarin banks, Zanaris,
         expect(await walkWithFerryFallback(from, to, walk, sail, () => coins, async need => { calls.push('fare ' + need); coins = need; return { ok: true, ticks: 4 }; })).toEqual({ ok: true, ticks: 9 });
         calls.length = 0; coins = 0;
         const empty: Outcome = { ok: false, reason: 'precondition', detail: 'ferry needs 60 coins and the bank holds 12', ticks: 3 };
+        // No fare and no land route: the fare refusal stands, after one full-budget land search.
         expect(await walkWithFerryFallback(from, to, walk, sail, () => coins, async () => empty)).toEqual(empty);
+        expect(calls).toEqual(['3185,3436']);
+        // No fare but a land route: the walk goes by land (Pocketpython, 0 coins, at Ardougne North).
+        const land = async (): Promise<Outcome> => ({ ok: true, ticks: 7 });
+        expect(await walkWithFerryFallback(from, to, land, sail, () => coins, async () => empty)).toEqual({ ok: true, ticks: 10 });
+        calls.length = 0;
         expect(await walkWithFerryFallback(from, to, walk, sail, () => coins, async () => ({ ok: true, ticks: 2 }))).toMatchObject({ ok: false, detail: 'eastbound ferry needs 60 coins in the pack' });
         calls.length = 0; coins = 60;
         expect(await walkWithFerryFallback(from, to, async ({ x, z }) => { calls.push(x + ',' + z); return { ok: true, ticks: 7 }; }, sail, () => coins, async () => { calls.push('fare'); return { ok: true, ticks: 1 }; })).toEqual({ ok: true, ticks: 7 });
