@@ -111,7 +111,7 @@ test('actual owner retains both children, checks observed effects and settles on
   const state:any={player:{name:'helper1',hp:49,lifeId:0,respawnCount:0,level:0,worldX:checkpoint?3222:3092,worldZ:3242},
    inventory:[{id:1925,count:1},{id:1931,count:1},{id:379,count:3}],equipment:[]};
   let bank: any[]=[{id:995,count:123}];if(failure==='missing')state.inventory=state.inventory.filter((i:any)=>i.id!==1925);
-  const s:any={name:'helper1',server:'localhost:8888',client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  const s:any={name:'helper1',lifecycle:{domain:'practice'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
    sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false})},
    bankObservation:()=>({generation,items:bank,at:1}),
    bot:{openBank:async()=>{expect(checkpoint).toBe(false);generation++;return{success:true};},closeBank:async()=>({success:failure!=='close'})}};

@@ -2,7 +2,6 @@
 import { openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import type { Session } from '../../../core/src/inprocess';
-import { isLocalServer } from '../../../core/src/localserver';
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
@@ -221,7 +220,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         console.log('QUEST_COOK_JOB_OBSERVED_ENTRY ' + JSON.stringify(entry));
         const held = (id: number) => sum(entry.pack, id) > 0;
         const fromPack = entry.position.x > 3150 && (held(1927) || held(1925)) && (held(1933) || held(1931)) && entry.pack.length <= 26;
-        if (routeCheckpoint && (!isLocalServer(s.server) || !fromPack)) throw Error('Cook route checkpoint needs a practice session with both containers in the pack');
+        if (routeCheckpoint && (s.lifecycle?.domain !== 'practice' || !fromPack)) throw Error('Cook route checkpoint needs a practice session with both containers in the pack');
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
             fromPack,
             stop: () => ended || dead,
