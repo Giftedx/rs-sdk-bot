@@ -37,10 +37,6 @@ export function questSweepElenaPreset():SaveConfig{
 export const DORIC_ORES=[{id:434,count:6},{id:436,count:4},{id:440,count:2}],PICKAXES=[1265,1267,1269,1271,1273,1275];
 export const MINING_GEM_BYPRODUCTS=[1617,1619,1621,1623] as const;
 export const IMP_BEADS=[1470,1472,1474,1476];
-export const SHEEP_BANK_STAGE_PRESET: SaveConfig = {
- position: { x: 2459, z: 3385, level: 0 }, skills: { Hitpoints: 10 },
- bank: [{ id: 1759, count: 20 }], inventory: [{ id: 995, count: 362 }, { id: 1351, count: 1 }],
-};
 export const QUEST_SWEEP_PROOF_CASE_IDS=['scorpion-barcrawl','scorpion-ranged-barcrawl','scorpion-complete-refusal','ball-worn-kit','ball-missing-gloves','bank-stage','doric-self-supply','doric-no-cash','retained-ghost','banked-ghost','fishing-stage','clock-stage','ernest-fortress','vampire-started','totem-started-cakes','hunt-crowded','rj-pirate-letter','rj-pirate-started','elena-heckel-dust','blackknight-finish','imp-surplus-beads','fluffs-yard-exit'] as const;
 // Magicwanda's failed entry: Gertrude's Cat with the kitten given (%fluffs 5, varp 180), Magic 1, on the tile inside the
 // lumber yard where the walk ran out (3296,3497,0). Gertrude adds a chocolate cake 1897 and a stew 2003; the kitten is a
