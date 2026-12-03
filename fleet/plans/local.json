@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796283904436,
+ "at": 1796284079553,
  "jobs": [
   {
    "account": "Balls",
@@ -53,23 +53,18 @@
   },
   {
    "account": "nockitoff",
-   "script": "scripts/aio-skiller.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "mining",
-    "ore"
+    "scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:440 BATCH_UNITS=27 MAX_ORE=27 -- mining ore"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:440",
-    "BATCH_UNITS": "27",
-    "MAX_ORE": "27"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:440",
-   "role": "auto",
-   "resources": [
-    "varrock-se-mine"
-   ]
+   "role": "auto"
   },
   {
    "account": "oreelse",
