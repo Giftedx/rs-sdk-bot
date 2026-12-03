@@ -359,8 +359,12 @@ any other case.
   picking the lowest health bar under team focus coordination (`extra:team-20v49-gang-stack-rune-low-x1`,
   `SPAR_A_PICK=low`), seeds 1 to 4 are 4 losses with all of ours out of the fight at 850 to 1148 ticks, 5 to 14 gang
   deaths a run and 3 of ours dead, against pairs' 3 wins and a draw with 29 to 38 gang deaths a run. Evidence:
-  `.practice/pk-spar/stack20-low.log`. Gap: one run for each rung but 20; why focus fire kills fewer (the tick cost of
-  re-targeting a runner, or the gang's piles on an unpaired member of ours) is not measured.
+  `.practice/pk-spar/stack20-low.log`. Why: under focus fire ours take 8791 to 9418 damage a run (mean 9202) against
+  pairs' 4250 to 6940 (mean 5820), and 20 or 21 teleports a run take every one of ours out before the gang breaks.
+  Ours chase the lowest bar across the field while the gang's pairs keep hitting them: the focus runs log 11,396 to
+  14,944 target stops a run against 5,099 to 9,200 for pairs at escape 30. Evidence: `.practice/pk-spar/pickstats.sh`
+  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: one run for each rung but 20; the stop counts of pairs come
+  from the escape-30 runs, not matched runs.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
