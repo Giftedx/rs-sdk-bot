@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { mkdirSync, rmSync } from 'node:fs';
 import { hostedEntrySource, rewriteScript, runHost } from '../src/host';
 import type { Session } from '../src/inprocess';
+import { restoreHostGlobalsAfterAll } from './host-globals';
+
+restoreHostGlobalsAfterAll();
 
 test('host finish cancels pending SDK helpers for only that worker', async () => {
     const evidence: Record<string, any> = {};

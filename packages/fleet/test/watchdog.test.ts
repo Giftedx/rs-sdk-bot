@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,15 @@ const scratch = () => {
 
 afterEach(() => {
     while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+// A pass runs session recovery only on the local fleet side (watchdog.ts reads FLEET_SIDE). These cases test the PC
+// watchdog, so they pin that side instead of inheriting it from the session that runs them (a cloud side sets it).
+const fleetSide = process.env.FLEET_SIDE;
+beforeAll(() => { process.env.FLEET_SIDE = 'local'; });
+afterAll(() => {
+    if (fleetSide === undefined) delete process.env.FLEET_SIDE;
+    else process.env.FLEET_SIDE = fleetSide;
 });
 
 describe('fleet watchdog', () => {
