@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796271574726,
+ "at": 1796271770493,
  "jobs": [
   {
    "account": "Balls",
@@ -94,27 +94,18 @@
   },
   {
    "account": "bowbeforeme",
-   "script": "scripts/aio-market.ts",
+   "script": "scripts/chain.ts",
    "args": [
-    "shop-buy",
-    "ranging_guild_bowshop",
-    "3000"
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-market.ts ORDER_KEY=brain-315-12-p7 ITEM_ID=315 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=7 -- ge-buy",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
    ],
    "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "70",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "70"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:44",
+   "goal": "mission:mission:pk-squad:item:1333",
    "role": "army"
   },
   {
@@ -367,6 +358,22 @@
    "role": "army"
   },
   {
+   "account": "fingersmith",
+   "script": "scripts/aio-quester.ts",
+   "args": [
+    "sweep",
+    "druid"
+   ],
+   "env": {
+    "DEMAND_ID": "goal:pvp_unlock:fingersmith:druid",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pvp_unlock:fingersmith:druid",
+   "role": "army"
+  },
+  {
    "account": "shaftsinker",
    "script": "scripts/aio-fighter.ts",
    "args": [
@@ -386,35 +393,33 @@
    ]
   },
   {
-   "account": "fingersmith",
-   "script": "scripts/aio-quester.ts",
+   "account": "bonetopick",
+   "script": "scripts/chain.ts",
    "args": [
-    "sweep",
-    "druid"
+    "scripts/aio-market.ts ITEM_ID=1973 \"ITEMS=Chocolate bar\" MAX_ITEMS=1 STOCK_TARGET=1 COIN_RESERVE=1000 FLOAT=20000 NO_BUY_TICKS=100 STOP_AT_TARGET=1 FILL_ORDER=1 BANK_PACK=1 -- shop-buy wydinstore 3000",
+    "scripts/aio-skiller.ts MAX_MAKE=1 CAP=1000 MEMBERS=1 DEMAND_ID=campaign:haggis:item:1975 BATCH_UNITS=1 ORDER_MODE=best-effort STALL_TICKS=150 -- crafting inventory grind:chocolate_bar"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:fingersmith:druid",
-    "BATCH_UNITS": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:fingersmith:druid",
-   "role": "army"
+   "goal": "campaign:haggis:item:1975",
+   "role": "auto"
   },
   {
-   "account": "bonetopick",
-   "script": "scripts/aio-quester.ts",
+   "account": "nockitoff",
+   "script": "scripts/chain.ts",
    "args": [
-    "sweep",
-    "barcrawl"
+    "scripts/aio-skiller.ts MODE=shafts CAP=5230 TARGET_COUNT=523 PRODUCT_TARGET=635 MAX_MAKE=25 STALL_TICKS=150 -- fletching shafts",
+    "scripts/aio-skiller.ts MODE=headless SHAFT_RESERVE=100 FEATHER_RESERVE=100 DEMAND_ID=campaign:haggis:item:53 BATCH_UNITS=535 MAX_MAKE=540 STALL_TICKS=150 -- fletching arrows"
    ],
    "env": {
-    "DEMAND_ID": "goal:quest_board:barcrawl",
-    "BATCH_UNITS": "1"
+    "ROUNDS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:quest_board:barcrawl",
+   "goal": "campaign:haggis:item:53",
    "role": "auto"
   },
   {
@@ -430,21 +435,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "goal:pk_army:chaosinpants",
-   "role": "auto"
-  },
-  {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts MODE=shafts CAP=1480 TARGET_COUNT=148 PRODUCT_TARGET=260 MAX_MAKE=10 STALL_TICKS=150 -- fletching shafts",
-    "scripts/aio-skiller.ts MODE=headless SHAFT_RESERVE=100 FEATHER_RESERVE=100 DEMAND_ID=campaign:haggis:item:53 BATCH_UNITS=160 MAX_MAKE=165 STALL_TICKS=150 -- fletching arrows"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:53",
    "role": "auto"
   }
  ],
