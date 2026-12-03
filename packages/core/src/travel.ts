@@ -66,6 +66,28 @@ export const RIVER_LOG_TRAVEL: readonly Travel[] = [
     riverLog(ground(2906, 3049), ground(2907, 3049), ground(2910, 3049), ground(2909, 3059)),
 ];
 
+// The Waterfall Quest raft lands the player on Hudon's island; the rope route goes on to the dead-tree island and the
+// ledge. No walkable tile or knowledge row leaves these three pockets, so an account left there (live: 7 accounts at
+// 2512,3476-3477, "no route" to every target) needs a scripted exit. Each one ends at ^waterfall_fail_coord
+// 0_39_53_31_21 (2527,3413; quest_waterfall.constant:11) on the river bank:
+// - Hudon's island: "Swim to" on the rock (crossing_rock_waterfall_quest 1996, maps/m39_54 at 2512,3468), allowed in
+//   inzone(0_39_54_14_20, 0_39_54_18_25) north of the rock, no item, no damage (quest_waterfall.rs2:187-210).
+// - The dead-tree island: "Climb" on overhanging_tree1 (2020 at 2512,3465) slips the player over the falls for a
+//   fixed 8 damage (quest_waterfall.rs2:244-252).
+// - The ledge: "Get in" on the barrel (2022 at 2512,3463), no damage (quest_waterfall.rs2:291-296).
+// The client may not list a loc in the river, so each op names its loc id and tile (unlisted).
+const WATERFALL_BANK = ground(2527, 3413);
+const waterfallExit = (loc: string, id: number, from: Tile, at: Tile, damage: number): Travel => ({
+    id: `loc:${loc}@${at.x},${at.z},${at.level}>${WATERFALL_BANK.x},${WATERFALL_BANK.z}`, kind: 'passage', name: `${loc} op1`,
+    from, to: WATERFALL_BANK, ...(damage > 0 ? { slipDamage: { percent: 0, plus: damage } } : {}), coins: 0, needs: [], runes: [],
+    run: { how: 'loc', loc, op: 1, option: null, id, at, unlisted: true }, cost: 10,
+});
+export const WATERFALL_ISLAND_TRAVEL: readonly Travel[] = [
+    waterfallExit('crossing_rock_waterfall_quest', 1996, ground(2512, 3477), ground(2512, 3468), 0),
+    waterfallExit('overhanging_tree1_waterfall_quest', 2020, ground(2513, 3468), ground(2512, 3465), 8),
+    waterfallExit('barrel_waterfall_quest', 2022, ground(2511, 3463), ground(2512, 3463), 0),
+];
+
 // Unconditional push-wall passages (`secretdoor2`, id 1586, quests/quest_ikov/scripts/ikov_dungeon.rs2:1:
 // `[oploc1,secretdoor2] ~open_and_close_door2(inactivesecretdoor2, ~check_axis_locactive(coord), coffin_open)`).
 // Named "Wall" with op1 "Push", so the door mask leaves them as solid walls; the Temple of Ikov placement at
