@@ -247,7 +247,8 @@ export async function gatherQuestItems(
     key: string,
     start: Save | null,
     cap: number,
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean } = {},
+    // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst).
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -603,7 +604,7 @@ export async function gatherQuestItems(
                 }
             }
             await closeBank();
-        } else if ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275)) {
+        } else if (!(fromPack && options.stayAtFarm) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
             // A planned leg from the farm to the castle crosses the stile at 3197,3276, a travel leg that walk() refuses.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
             const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;

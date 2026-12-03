@@ -34,6 +34,20 @@ function starterAssets(save: PracticeSave) {
     return Object.fromEntries(counts);
 }
 
+// --kit-banked: the Cook segment (COOK_ROUTE_BANK_FIRST) banked the starter kit at Draynor, picked the ground shears
+// and ended in the Lumbridge castle kitchen. The pack holds only the shears, the food and the axe.
+const KITCHEN = { x0: 3205, x1: 3212, z0: 3212, z1: 3216, level: 0 };
+const KIT_PACK = new Set([SHEARS, 2309, 315, 1351]);
+export function requireKitchenEntry(save: PracticeSave) {
+    const p = save.position;
+    assert.ok(p.level === KITCHEN.level && p.x >= KITCHEN.x0 && p.x <= KITCHEN.x1 && p.z >= KITCHEN.z0 && p.z <= KITCHEN.z1, `Cook checkpoint in the Lumbridge kitchen (${p.x},${p.z},${p.level})`);
+    assert.equal(save.vars[29], 2, 'Cook quest completion');
+    assert.equal(amount(save, SHEARS, PACK), 1, 'shears held from the Cook segment');
+    assert.ok(pack(save).every(item => KIT_PACK.has(item.id)), 'pack holds only shears, food and axe');
+    assert.ok(28 - pack(save).length >= BALLS, 'pack room for the wool');
+    assert.ok((save.inventories[BANK] ?? []).length > 0, 'starter kit banked');
+}
+
 function requireFreshWoolEntry(save: PracticeSave) {
     assert.equal(owned(save, WOOL) + owned(save, BALL), 0, 'entry wool or balls already owned');
     assert.equal(save.vars[SHEEP] ?? 0, 0, 'entry quest already started');
@@ -89,7 +103,7 @@ async function newSave(path: string, stamp: number, ready: (save: PracticeSave) 
     return saved.save;
 }
 
-async function prove(name: string, path: string, bankStarterKit: boolean) {
+async function prove(name: string, path: string, bankStarterKit: boolean, kitBanked = false) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture account required');
     assert.equal(basename(path).toLowerCase(), `${name.toLowerCase()}.sav`, 'same-account fixture required');
@@ -102,6 +116,7 @@ async function prove(name: string, path: string, bankStarterKit: boolean) {
         assert.deepEqual(before.position, { x: 3092, z: 3243, level: 0 }, 'Cook checkpoint at Draynor bank');
         assert.equal(before.vars[29], 2, 'Cook quest completion');
     }
+    if (kitBanked) requireKitchenEntry(before);
     const beforeStamp = statSync(path).mtimeMs;
     const gather = await openBot(name);
     const production = await (async () => {
@@ -140,10 +155,10 @@ async function prove(name: string, path: string, bankStarterKit: boolean) {
 if (import.meta.main) {
     const [name, path, mode, ...extra] = process.argv.slice(2);
     try {
-        if (!name || !path || (mode && mode !== '--bank-starter-kit') || extra.length) {
-            throw Error('usage: ironman-sheep-proof <bench-account> <save> [--bank-starter-kit]');
+        if (!name || !path || (mode && mode !== '--bank-starter-kit' && mode !== '--kit-banked') || extra.length) {
+            throw Error('usage: ironman-sheep-proof <bench-account> <save> [--bank-starter-kit|--kit-banked]');
         }
-        await prove(name, path, mode === '--bank-starter-kit');
+        await prove(name, path, mode === '--bank-starter-kit', mode === '--kit-banked');
     } catch (err) {
         console.error(`RESULT fail ironman-sheep ${String(err)}`);
         process.exitCode = 1;
