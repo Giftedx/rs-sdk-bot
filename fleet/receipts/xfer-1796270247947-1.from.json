@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796270247947-1",
  "account": "swordswallow",
  "partner": "wandwaver",
@@ -12,6 +12,12 @@
  "claim": "8aa9e092-00cc-4172-bea2-313031341a76",
  "count": 0,
  "ok": false,
- "at": 1796271000682,
- "detail": "trade claimed"
+ "at": 1796271150780,
+ "detail": "Error: order window ended during work",
+ "logout": {
+  "attemptId": "1796271000691-0000030312-0000000001",
+  "at": 1796271150749,
+  "sha256": "7c862f755ce3ee848597d91c78ed1d3a34d48c306977add494d4e13b3cc77fa8"
+ },
+ "screen": false
 }
