@@ -418,33 +418,40 @@ test('explicit RUNE_ALTAR=cosmic validates pinned Zanaris ruins, Cosmic altar, a
 });
 
 function productionCase(config: {
-    inside?: 'air' | 'body'; altar?: 'air' | 'body'; heldEssence?: number; bankEssence?: number; target?: number;
-    currentLevel?: number; xp?: number | null; rate?: number; airTalisman?: boolean;
+    inside?: 'air' | 'body' | 'fire'; altar?: 'air' | 'body' | 'fire'; heldEssence?: number; bankEssence?: number; target?: number;
+    currentLevel?: number; xp?: number | null; rate?: number; airTalisman?: boolean; duelRing?: boolean; rejectTeleport?: boolean;
 } = {}) {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     const config=${JSON.stringify(config)},actions=[],withdrawals=[],recipes=[];
     let inventory=[],stored=new Map([[1436,config.bankEssence??40],[1438,config.airTalisman===false?0:1],[1446,1],[995,42],[556,3],[559,7]]),generation=1;
     let xp=config.xp===null?undefined:config.xp??200000000,currentLevel=config.currentLevel??99;
-    const player={worldX:config.inside==='body'?2523:config.inside==='air'?2841:3013,worldZ:config.inside?4830:3355,level:0};
+    const fire=config.inside==='fire';
+    const player={worldX:fire?2576:config.inside==='body'?2523:config.inside==='air'?2841:3013,worldZ:fire?4848:config.inside?4830:3355,level:0};
     const held=id=>inventory.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
     const slots=()=>inventory.forEach((i,slot)=>i.slot=slot);
     const add=(id,n)=>{if(id===1436)for(let i=0;i<n;i++)inventory.push({id,count:1});else{const item=inventory.find(i=>i.id===id);if(item)item.count+=n;else inventory.push({id,count:n});}slots();};
     add(1436,config.heldEssence??0);
-    if(config.inside&&config.airTalisman!==false){const talisman=config.altar==='body'?1446:1438;stored.set(talisman,0);add(talisman,1);}
+    if(config.inside&&config.airTalisman!==false){const talisman=fire?1442:config.altar==='body'?1446:1438;stored.set(talisman,0);add(talisman,1);}
+    if(config.duelRing)add(2566,1);
     const items=()=>[...stored].filter(([,count])=>count>0).map(([id,count])=>({id,count}));
-    const st={player,bank:{isOpen:false,get items(){return items();}},get inventory(){return inventory;},nearbyLocs:[{id:2470,x:2523,z:4837,level:0,optionsWithIndex:[{opIndex:1,text:'Use'}]}]};
+    const st={player,dialog:{isOpen:false},bank:{isOpen:false,get items(){return items();}},get inventory(){return inventory;},
+     nearbyLocs:[{id:fire?2469:2470,x:fire?2576:2523,z:fire?4850:4837,level:0,optionsWithIndex:[{opIndex:1,text:'Use'}]}]};
     const deposit=async(_s,item)=>{const n=held(item.id);inventory=inventory.filter(i=>i.id!==item.id);stored.set(item.id,(stored.get(item.id)??0)+n);generation++;slots();return n;};
     const craft=async()=>{
-     const altar=player.worldX===2841?'air':'body',n=held(1436);recipes.push({altar,n});
-     inventory=inventory.filter(i=>i.id!==1436);add(altar==='air'?556:559,n*(Math.floor(currentLevel/(altar==='air'?11:46))+1));
-     xp=Math.min(200000000,xp+n*(altar==='air'?5:7.5)*(config.rate??25));return {success:true};
+     const altar=fire?'fire':player.worldX===2841?'air':'body',n=held(1436);recipes.push({altar,n});
+     inventory=inventory.filter(i=>i.id!==1436);add(fire?554:altar==='air'?556:559,n*(Math.floor(currentLevel/(fire?35:altar==='air'?11:46))+1));
+     xp=Math.min(200000000,xp+n*(fire?7:altar==='air'?5:7.5)*(config.rate??25));return {success:true};
     };
     const s={name:'finite-rune-fixture',tick:()=>0,ended:new Promise(()=>{}),onTick:()=>()=>{},bankObservation:()=>({generation,items:items()}),
      sdk:{getState:()=>st,getInventory:()=>inventory,getSkill:()=>({baseLevel:99,level:currentLevel}),getSkillXp:()=>xp===undefined?undefined:Math.floor(xp),
       findNearbyLoc:()=>({id:2478,name:'Altar'}),findPath:()=>({success:true,reachedDestination:true}),
-      sendInteractLoc:async()=>{actions.push('exit-body');player.worldX=3050;player.worldZ=3442;return {success:true};}},
-     bot:{openBank:async()=>{actions.push('open-bank');st.bank.isOpen=true;generation++;return {success:true};},
+      sendUseItem:async()=>{st.dialog.isOpen=true;return {success:true};},
+      sendClickDialog:async index=>{if(index!==1)throw Error('expected Castle Wars');actions.push('teleport-castle-wars');st.dialog.isOpen=false;
+       if(config.rejectTeleport)return {success:false};
+       inventory=inventory.filter(i=>i.id!==2566);slots();player.worldX=2440;player.worldZ=3090;return {success:true};},
+      sendInteractLoc:async()=>{actions.push(fire?'exit-fire':'exit-body');player.worldX=fire?3310:3050;player.worldZ=fire?3252:3442;return {success:true};}},
+     bot:{openBank:async()=>{actions.push(fire?'open-bank:'+player.worldX:'open-bank');st.bank.isOpen=true;generation++;return {success:true};},
       closeBank:async()=>{actions.push('close-bank');st.bank.isOpen=false;return {success:true};},
       withdrawItem:async(item,n)=>{withdrawals.push({id:item.id,n});stored.set(item.id,stored.get(item.id)-n);add(item.id,n);generation++;return {success:true};},
       dismissBlockingUI:async()=>{},interactLoc:craft,
@@ -488,6 +495,22 @@ test('odd body production accepts both native hidden phases while conserving exa
         expect(r.recipes).toEqual([{ altar: 'body', n: 3 }]);
         expect(r.result.ledger.runes[559]).toEqual({ before: 7, after: 16, crafted: 9 });
     }
+});
+test('a resumed Fire Altar batch uses its last ring charge to bank at Castle Wars', () => {
+    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true });
+    expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
+    expect(r.result.ledger.runes[554]).toEqual({ before: 0, crafted: 9, after: 9 });
+    expect(r.actions).toEqual(['teleport-castle-wars', 'open-bank:2443', 'close-bank']);
+});
+test('a resumed Fire Altar batch without a ring uses the portal and banks at Al Kharid', () => {
+    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458 });
+    expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
+    expect(r.actions).toEqual(['exit-fire', 'open-bank:3269', 'close-bank']);
+});
+test('an unobserved Castle Wars return exits through the Fire portal and banks at Al Kharid', () => {
+    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, rejectTeleport: true });
+    expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
+    expect(r.actions).toEqual(['teleport-castle-wars', 'exit-fire', 'open-bank:3269', 'close-bank']);
 });
 test('a resumed wrong altar exits with its essence intact and crafts only the requested rune', () => {
     const r = productionCase({ inside: 'body', heldEssence: 3, target: 2 });

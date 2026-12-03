@@ -288,6 +288,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const tripResults: { altar: string; level: number; consumed: number; crafted: number; xp: number }[] = [];
     let chosen: RuneAltar | undefined;
     let fireDueling = false;
+    const fireDuelingEnabled = process.env.FIRE_DUELING !== '0';
     const forcedAltar = forced !== undefined ? ALL_ALTARS_BY_NAME.get(forced) : undefined;
     const activeAltars = forcedAltar && !RUNE_ALTARS.includes(forcedAltar) ? [forcedAltar] : RUNE_ALTARS;
     const countAny = (ids: readonly number[]) => ids.reduce((n, id) => n + count(id), 0);
@@ -548,6 +549,14 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (!outside()) throw Error(`${a.name} exit stopped`);
     };
+    const returnFromAltar = async (a: RuneAltar) => {
+        if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
+            fireDueling = await rubDuelingRing(2, CASTLE_WARS_TELE);
+            if (fireDueling) return;
+            if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+        }
+        await exit(a);
+    };
     const xpBalanced = () => {
         let expected = 0;
         for (let i = 0; i < tripResults.length; i++) {
@@ -592,7 +601,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const bounded = !production || count(ESSENCE) <= essenceTarget!;
             const accessible = forced === undefined || (currentLevel() >= resumed.level && count(resumed.talisman) > 0);
             if (count(ESSENCE) > 0 && requested && bounded && accessible) await craft(resumed);
-            await exit(resumed);
+            await returnFromAltar(resumed);
         }
         if (forced === 'cosmic' && !inZanarisCosmic(pos())) {
             stage = 'zanaris-entry';
@@ -622,12 +631,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         while (true) {
             check();
             stage = 'bank';
-            if ((forced === 'fire' || chosen?.name === 'fire') && process.env.FIRE_DUELING !== '0' && countAny(RING_OF_DUELING_IDS) > 0) {
+            if (!resumed && trips === 0 && forced === 'fire' && fireDuelingEnabled) {
                 const here = pos();
-                if (here && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) > 25) {
-                    fireDueling = true;
-                    await rubDuelingRing(2, CASTLE_WARS_TELE);
-                }
+                const nearBank = here?.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
+                fireDueling = nearBank || await rubDuelingRing(2, CASTLE_WARS_TELE);
             }
             await travel(bankSpot());
             await open();
@@ -647,7 +654,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const owned = new Set([...inv(), ...(s.bankObservation?.()?.items ?? [])].filter(i => i.count > 0).map(i => i.id));
             const selection = chooseRuneAltar(forced === undefined ? level() : currentLevel(), owned, forced);
             chosen = selection.altar;
-            fireDueling = chosen?.name === 'fire' && process.env.FIRE_DUELING !== '0' && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
+            fireDueling = chosen?.name === 'fire' && fireDuelingEnabled && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
             for (const name of selection.wanted) console.log(`TALISMAN_WANTED ${name}`);
             await secure();
             if (chosen?.name === 'law') {
@@ -686,7 +693,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await enter(chosen);
             check();
             await craft(chosen);
-            await exit(chosen);
+            await returnFromAltar(chosen);
             trips++;
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: chosen.name, level: level(), consumed, crafted }));
         }
