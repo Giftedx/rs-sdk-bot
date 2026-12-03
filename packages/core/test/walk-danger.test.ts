@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import {
-    cornerTiles, huntersNear, isMulti, npcReach, pack, planAroundHarm, routeDanger, routeHarmKeep, routeHarmSet, runTiles, walkExposure, walkProfile,
-    foodHealOf, hunts, loadHunters, walkFloorLine, walkThreats, walkVerdict, type WalkThreat,
+    cornerTiles, cornersOf, guardRoute, harmSpawns, harmThreats, huntersNear, isMulti, npcReach, pack, planAroundHarm, routeDanger, routeHarmKeep,
+    routeHarmSet, runTiles, setDangerDoorAt, walkExposure, walkProfile, foodHealOf, hunts, loadHunters, walkFloorLine, walkThreats, walkVerdict,
+    type WalkThreat,
 } from '../src/danger';
 import { floorLine } from '../src/hp-floor';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
@@ -208,6 +209,40 @@ test('a route search that avoids harm closes the White Wolf Mountain squares and
     expect(keep.key).toContain('2840,3497');
     expect(huntersNear(126, 0, { minX: 3200, maxX: 3240, minZ: 3200, maxZ: 3240 })).toBe(false); // Lumbridge
 });
+
+test('a safe route search names the zones that make a walk unsafe, worst first, until the rest is clear', () => {
+    const p = walkProfile({ skills: { hitpoints: 10, defence: 1 }, counts: {} } as any);
+    const zone = (id: number, x: number, damage: number, maxHit: number) => ({ id, name: `N${id}`, x, z: 100, level: 0, tiles: 10, damage, maxHit });
+    // Two guards (3.2 each, max hit 3) and two spiders (0.7, max hit 1): closing the guards leaves 1.4 damage, clear.
+    const e = { tiles: 40, damage: 7.8, maxHit: 3, burst: 6, zones: [zone(917, 1, 3.2, 3), zone(917, 2, 3.2, 3), zone(59, 3, 0.7, 1), zone(59, 4, 0.7, 1)] };
+    expect(harmSpawns(p, e)).toEqual([{ id: 917, x: 1, z: 100, level: 0 }, { id: 917, x: 2, z: 100, level: 0 }]);
+    // Nothing leaves the rest clear: every zone is named, each spawn once.
+    const all = harmSpawns(p, { ...e, damage: 40, zones: [zone(1, 1, 20, 9), zone(1, 1, 10, 9), zone(2, 2, 10, 9)] });
+    expect(all).toEqual([{ id: 1, x: 1, z: 100, level: 0 }, { id: 2, x: 2, z: 100, level: 0 }]);
+    const list = [threat({ id: 917, x: 1, z: 100 }), threat({ id: 917, x: 2, z: 100 }), threat({ id: 59, x: 3, z: 100 })];
+    expect(harmThreats(true, list)).toEqual({ list, key: 'all' });
+    const named = harmThreats([{ id: 917, x: 2, z: 100, level: 0 }, { id: 917, x: 1, z: 100, level: 0 }], list);
+    expect(named.list).toEqual(list.slice(0, 2));
+    expect(named.key).toBe('0,1,100,917;0,2,100,917');
+});
+
+test('Lumbridge to Draynor bank: closing every hunter shuts the castle grounds in; closing the named jail guards leaves a way', () => {
+    pf.initPathfinding();
+    setDangerDoorAt(pf.getDoorAt);
+    const from = { x: 3222, z: 3218, level: 0 }, to = { x: 3092, z: 3243, level: 0 };
+    const acct = { skills: { attack: 1, strength: 1, defence: 1, hitpoints: 10 }, varps: {}, items: [], counts: {} };
+    const p = walkProfile(acct, { energy: 100 });
+    const spawns = harmSpawns(p, walkExposure(p, 0, cornerTiles(from, pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)), { reach: npcReach(grid, pf.getDoorAt) }));
+    expect(spawns.length).toBeGreaterThan(0);
+    expect(spawns.every(s => s.id === 917)).toBe(true); // Jail guard
+    const end = (avoidHarm: true | typeof spawns) => {
+        const c = guardRoute(grid, { ...acct, avoidHarm }, [from, to], () => cornersOf(pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)));
+        const last = c?.[c.length - 1];
+        return last ? Math.max(Math.abs(last.x - to.x), Math.abs(last.z - to.z)) : Infinity;
+    };
+    expect(end(true)).toBeGreaterThan(1);
+    expect(end(spawns)).toBe(0);
+}, 120_000);
 
 test('a walk past the Falador-Port Sarim highwaymen goes round them through the SDK findPath', async () => {
     pf.initPathfinding();

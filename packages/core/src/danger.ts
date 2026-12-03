@@ -9,6 +9,6 @@ export { activeDanger, closedOf, pack, unpack, withDanger, withOpened } from './
 export { DISTANT_HIT_RANGE, WIDE_DANGER_SQUARE, dangerSet, dangerTiles, escapeTiles, guardRoute, guardWalk, setDangerDoorAt } from './danger/guard';
 export type { ExposureOptions, NpcReach, RouteDanger, RouteLegLike, WalkExposure, WalkProfile, WalkThreat, WalkVerdict } from './danger/exposure';
 export {
-    cornerTiles, cornersOf, dangerSummary, foodHealOf, harmSet, huntersNear, isMulti, npcReach, planAroundHarm, routeDanger, routeExposure,
+    cornerTiles, cornersOf, dangerSummary, foodHealOf, harmSet, harmSpawns, harmThreats, huntersNear, isMulti, npcReach, planAroundHarm, routeDanger, routeExposure,
     routeHarmKeep, routeHarmSet, runTiles, stateWalkProfile, walkExposure, walkFloorLine, walkProfile, walkThreats, walkVerdict,
 } from './danger/exposure';
