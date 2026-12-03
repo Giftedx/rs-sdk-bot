@@ -1790,8 +1790,10 @@ Each lever of a meeting, with what is measured. A lever with no result is a test
   - Single-way or multi-way: single-way only. Measured on the post tile and on one tile at the edge.
   - The edge of the Wilderness north of Edgeville (level 1 to 3, single-way, bank 25 tiles south at (3092, 3496)): one
     step south ends every attack, and the bank gives food that the gang does not get back. Measured above.
-  - A tile that a melee attacker cannot stand beside (all four side tiles blocked, a clear line for the bow): not
-    searched in the map. One such tile makes the gang harmless.
+  - A tile that a melee attacker cannot reach from beside does not exist for a walking account. A melee hit needs a
+    side tile with no wall between (`RectangleBoundary.ts`). A straight step comes from a side tile across an open
+    edge. A diagonal step needs both side tiles on its way passable and the target tile open on those two edges
+    (`StepValidator.ts` `isBlockedSouthWest`), so either of them is a tile to hit from.
   - The lines at level 20 (teleport spells) and 30 (glory): the post is under both.
 - **The time.** One or two of the three are away at times (the Chaos Temple altar, the Monastery, the tile at
   (2934, 3516)), and the world feed shows where each one is. A meeting with one or two of them is `SPAR_GANG=1` or
