@@ -22,7 +22,9 @@ import {
     equipUsablePickaxeInPack,
     escortInterceptDecision,
     essencePickWieldLevel,
+    essenceRockFootprintDist,
     essenceTeleportProblem,
+    findVarrockBankBooth,
     firstRoll,
     groundLootEffect,
     inPerfectMine,
@@ -2336,4 +2338,170 @@ test('assessGodSpellReadiness, resolveMageArenaWorkflow, and wildernessAgilityEs
             foodCount: 8,
         }),
     ).toMatchObject({ action: 'continue', threat: null });
+});
+
+test('essenceRockFootprintDist measures 5x5 rock footprint and findVarrockBankBooth picks optimal booth', () => {
+    const swRock = { x: 2927, z: 4814 };
+    // Interior and adjacent perimeter are 0 and 1 even though corner distance is > 1.
+    expect(essenceRockFootprintDist(swRock, { worldX: 2929, worldZ: 4816 })).toBe(0);
+    expect(essenceRockFootprintDist(swRock, { worldX: 2926, worldZ: 4818 })).toBe(1);
+    expect(essenceRockFootprintDist(swRock, { worldX: 2924, worldZ: 4819 })).toBe(3);
+
+    const booths = [
+        { id: 2213, name: 'Bank booth', x: 3252, z: 3419, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3253, z: 3419, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3254, z: 3419, level: 0, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3256, z: 3419, level: 0, distance: 5, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] },
+    ] as unknown as NearbyLoc[];
+
+    // Inside bank: cardinal (3253,3419) beats diagonal (3252,3419) on tie-break at distance 1.
+    expect(findVarrockBankBooth(booths, { worldX: 3253, worldZ: 3420, level: 0 })?.loc.x).toBe(3253);
+
+    // Outside bank north archway: prefers doorway-aligned booths (3253/3254) and ignores Use-only/unreachable booths.
+    const outsideBooths = [
+        { id: 2213, name: 'Bank booth', x: 3256, z: 3419, level: 0, distance: 4, reachable: true, optionsWithIndex: [{ opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3254, z: 3419, level: 0, distance: 7, reachable: true, optionsWithIndex: [{ opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3253, z: 3419, level: 0, distance: 8, reachable: false, optionsWithIndex: [{ opIndex: 2, text: 'Use-quickly' }] },
+    ] as unknown as NearbyLoc[];
+    expect(findVarrockBankBooth(outsideBooths, { worldX: 3259, worldZ: 3426, level: 0 })?.loc.x).toBe(3254);
+    expect(findVarrockBankBooth([{ ...booths[3]!, distance: 1 }] as unknown as NearbyLoc[], { worldX: 3256, worldZ: 3420 })).toBeUndefined();
+});
+
+test('mineEssenceBatch supports skipInitialClick and suppresses mid-run re-clicks while moving', async () => {
+    let tick = 0;
+    let held = 0;
+    let clicks = 0;
+    let worldX = 2914;
+    let worldZ = 4830;
+    const listeners = new Set<() => void>();
+    const s: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        sdk: { getState: () => ({ player: { worldX, worldZ, level: 0 }, dialog: { isOpen: false }, modalOpen: false }) },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (tick <= 14) worldX++;
+        if (tick === 16) held = 1;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await mineEssenceBatch(s, {
+            count: () => held,
+            full: () => held >= 1,
+            stop: () => false,
+            busy: () => false,
+            skipInitialClick: true,
+            click: async () => {
+                clicks++;
+                return { success: true };
+            },
+            gain: () => {},
+        });
+        expect(clicks).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('direct essence session directly exits portal, opens Varrock booth cardinally, and avoids redundant shop-bank closes', async () => {
+    let tick = 0;
+    let generation = 1;
+    let directOpens = 0;
+    let botOpens = 0;
+    let botCloses = 0;
+    let exitClicks = 0;
+    const listeners = new Set<() => void>();
+    const state: any = {
+        player: { worldX: 2926, worldZ: 4818, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        bank: { isOpen: false, items: [{ id: 1436, name: 'Rune essence', count: 0, slot: 0 }] },
+        dialog: { isOpen: false, options: [] },
+        interface: { isOpen: false },
+        modalOpen: false,
+        get nearbyLocs() {
+            if (state.player.worldZ > 4800) {
+                return [{ id: 2492, name: 'Portal', x: 2933, z: 4815, level: 0, distance: 7, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] }];
+            }
+            return [
+                { id: 2213, name: 'Bank booth', x: 3252, z: 3419, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+                { id: 2213, name: 'Bank booth', x: 3253, z: 3419, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+            ];
+        },
+        skills: [{ name: 'Mining', level: 61, baseLevel: 61 }, { name: 'Attack', level: 40, baseLevel: 40 }, { name: 'Hitpoints', level: 99, baseLevel: 99 }],
+    };
+    const inv: any[] = Array.from({ length: 26 }, (_, slot) => ({ id: 1436, name: 'Rune essence', count: 1, slot }));
+    const eq: any[] = [{ id: 1275, name: 'Rune pickaxe', count: 1, slot: 3 }];
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        client: { collectBotState: () => {} },
+        bankObservation: () => (state.bank.isOpen ? { generation, at: tick, items: state.bank.items } : null),
+        direct: async (act: any) => {
+            if (act.type === 'closeModal') state.bank.isOpen = false;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (name: string) => state.skills.find((k: any) => k.name === name) ?? { level: 1, baseLevel: 1 },
+            getSkillXp: () => 0,
+            getDialog: () => null,
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                if (id === 2492) {
+                    exitClicks++;
+                    state.player = { ...state.player, worldX: 3253, worldZ: 3401 };
+                    return { success: true, data: { routed: true } };
+                }
+                if (id === 2213) {
+                    directOpens++;
+                    expect(x).toBe(3253);
+                    expect(z).toBe(3419);
+                    expect(op).toBe(2);
+                    state.player = { ...state.player, worldX: 3253, worldZ: 3420 };
+                    state.bank.isOpen = true;
+                    generation++;
+                    return { success: true, data: { routed: true } };
+                }
+                return { success: false };
+            },
+        },
+        bot: {
+            dismissBlockingUI: async () => {},
+            openBank: async () => { botOpens++; return { success: true }; },
+            closeBank: async () => { botCloses++; state.bank.isOpen = false; return { success: true }; },
+            depositItem: async () => {
+                inv.length = 0;
+                state.bank.items[0].count += 26;
+                generation++;
+                return { success: true };
+            },
+        },
+    };
+    const walkPathSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts) => {
+        const g = pts.at(-1)!;
+        state.player = { ...state.player, worldX: g.x, worldZ: g.z };
+        return { ok: true } as any;
+    });
+    const walkerSpy = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    try {
+        const r = await runEssenceGatherer(s, { cap: 100, bankAt: 26, maxTrips: 1 });
+        expect(r).toMatchObject({ ok: true, totalBanked: 26, trips: 1, held: 0 });
+        expect(exitClicks).toBe(1);
+        expect(directOpens).toBe(1);
+        expect(botOpens).toBe(0);
+        expect(botCloses).toBe(1);
+    } finally {
+        clearInterval(timer);
+        walkPathSpy.mockRestore();
+        walkerSpy.mockRestore();
+    }
 });

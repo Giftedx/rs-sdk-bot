@@ -112,7 +112,7 @@ import {
     type RuneBankLedger,
 } from '../src/runecraft';
 import * as altarActions from '../src/runecraft/air';
-import { pickDirectBankOption, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
+import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -2676,7 +2676,8 @@ test('selectRuinApproachTile picks nearest adjacent ruin edge (including Mind ea
     expect(selectRuinApproachTile(mind, { worldX: 3094, worldZ: 3491, level: 0 })).toEqual({ x: 2984, z: 3513, level: 0 });
     expect(selectRuinApproachTile(mind, { worldX: 2980, worldZ: 3512, level: 0 })).toEqual({ x: 2981, z: 3512, level: 0 });
     expect(selectRuinApproachTile(fire, { worldX: 3313, worldZ: 3234, level: 0 })).toEqual({ x: 3313, z: 3253, level: 0 });
-    expect(selectRuinApproachTile(body, { worldX: 3094, worldZ: 3491, level: 0 })).toEqual({ x: 3054, z: 3447, level: 0 });
+    expect(selectRuinApproachTile(body, { worldX: 3094, worldZ: 3491, level: 0 })).toEqual({ x: 3052, z: 3443, level: 0 });
+    expect(selectRuinApproachTile(body, { worldX: 3055, worldZ: 3444, level: 0 })).toEqual({ x: 3055, z: 3444, level: 0 });
     expect(selectRuinApproachTile(fire, { worldX: 3313, worldZ: 3234, level: 1 })).toEqual(runeAltarStaging(fire));
 });
 
@@ -3147,4 +3148,104 @@ test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround
     } finally {
         clearInterval(timer);
     }
+});
+
+test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt aborts goTo on booth range', async () => {
+    const bankLocs = [
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3168, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3167, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3166, level: 0, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] },
+    ];
+    const picked = pickNearestDirectBankLoc(bankLocs, { x: 3269, z: 3167, level: 0 }, { worldX: 3269, worldZ: 3167, level: 0 });
+    expect(picked?.loc.z).toBe(3167);
+    expect(picked?.op.opIndex).toBe(2);
+    expect(pickNearestDirectBankLoc(bankLocs, { x: 3269, z: 3167, level: 0 }, { worldX: 3269, worldZ: 3152, level: 0 })).toBeUndefined();
+
+    // Early-abort goTo into tryDirectOpenBank when a bank booth enters 14-tile range, plus Cosmic direct altar/portal dispatch.
+    const cosmicCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=300000;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    let inv=[];
+    const bank=new Map([[1454,1],[1436,10],[564,0]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:3173,worldZ:9501,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const zanarisBank={id:2213,name:'Bank booth',x:3152,z:9579,level:0,distance:10,reachable:true,optionsWithIndex:[{opIndex:2,text:'Use-quickly'}]};
+    const cosmicRuin={id:2458,x:3175,z:9496,level:0,distance:3,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const st={
+      player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ<9000)return [];
+        if(Math.max(Math.abs(player.worldX-3152),Math.abs(player.worldZ-9578))<=14)return [zanarisBank];
+        return [cosmicRuin];
+      },
+      equipment:[{id:772,slot:3,count:1}],
+    };
+    let goToAborted=0,walkPathCalls=0,directAltars=0,directPortals=0;
+    const timer=setInterval(bump,1);
+    const s={
+      name:'cosmic-fast-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      client:{collectBotState:()=>{}},
+      direct:async act=>{
+        if(act.type==='bankDeposit'){
+          const it=inv.find(x=>x.slot===act.slot);
+          if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}
+        }else if(act.type==='bankWithdraw'){
+          const row=bankRows().find(r=>r.slot===act.slot);
+          if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}
+        }else if(act.type==='closeModal'){st.bank.isOpen=false;generation++;}
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:59,level:59}),getSkillXp:()=>xp,
+        findNearbyLoc:()=>undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        sendInteractLoc:async(_x,_z,id)=>{
+          if(id===zanarisBank.id){player.worldX=3152;player.worldZ=9578;st.bank.isOpen=true;generation++;return {success:true,data:{routed:true}};}
+          if(id===2484){directAltars++;const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:564,count:n*2});xp+=Math.floor(n*8*25);slots();return {success:true,data:{routed:true}};}
+          if(id===2471){directPortals++;player.worldX=3173;player.worldZ=9501;return {success:true,data:{routed:true}};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async()=>{player.worldX=2162;player.worldZ=4833;return {success:true,data:{routed:true}};},
+      },
+      bot:{openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{}},
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async()=>0},
+      'packages/core/src/walk':{
+        goTo:async(_s,_w,to,_a,opts)=>{
+          st.bank.isOpen=false;
+          player.worldX=to.x+5;player.worldZ=to.z-8;
+          await new Promise(r=>setTimeout(r,5));
+          if(opts?.signal?.aborted){goToAborted++;return {ok:false,detail:'aborted'};}
+          player.worldX=to.x;player.worldZ=to.z;return {ok:true};
+        },
+        walkPath:async()=>{walkPathCalls++;return {ok:true};},
+        sessionWalker:async()=>({}),
+      },
+      'packages/core/src/world':{interactionApproach:async()=>({x:3175,z:9499,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'cosmic',essenceTarget:10});
+      process.stdout.write(JSON.stringify({result,goToAborted,walkPathCalls,directAltars,directPortals}));
+    }finally{clearInterval(timer);}
+    `;
+    const out = Bun.spawnSync([process.execPath, '-e', cosmicCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (out.exitCode !== 0) throw Error(out.stderr.toString());
+    const parsed = JSON.parse(out.stdout.toString());
+    expect(parsed.result).toMatchObject({ ok: true, altar: 'cosmic', consumed: 10, crafted: 20, xp: 2000, xpBalanced: true });
+    expect(parsed.goToAborted).toBe(3);
+    expect(parsed.walkPathCalls).toBe(0);
+    expect(parsed.directAltars).toBe(1);
+    expect(parsed.directPortals).toBe(1);
 });
