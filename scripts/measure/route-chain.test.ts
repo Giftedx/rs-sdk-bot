@@ -17,6 +17,10 @@ describe('route chain', () => {
     expect(cacheKey('a', 'x')).toBe(cacheKey('a', 'x'));
     expect(cacheKey('a', 'x')).not.toBe(cacheKey('b', 'x'));
     expect(cacheKey('a', 'x')).not.toBe(cacheKey('a', 'y'));
+    expect(cacheKey('a', 'x', ['SIM_EAGER_READ=0'])).not.toBe(cacheKey('a', 'x'));
+    expect(cacheKey('a', 'x', ['B=1', 'A=2'])).toBe(cacheKey('a', 'x', ['A=2', 'B=1']));
+    expect(cacheKey('a', 'x', ['A=1', 'A=2'])).not.toBe(cacheKey('a', 'x', ['A=2', 'A=1']));
+    expect(cacheKey('a', 'x', ['A=1', 'A=2'])).toBe(cacheKey('a', 'x', ['A=2']));
   });
   test('each segment of each route is a known bench case with a unique key', () => {
     const cases = routeCases();
