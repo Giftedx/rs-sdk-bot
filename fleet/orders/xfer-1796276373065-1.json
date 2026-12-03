@@ -1,22 +1,22 @@
 {
-  "id": "xfer-1796189238122-1",
+  "id": "xfer-1796276373065-1",
   "server": "rs-sdk-demo.fly.dev",
-  "from": "nockitoff",
+  "from": "mightyrod",
   "to": "masterbaiter",
   "item": "Rune scimitar",
   "count": 1,
   "itemId": 1333,
-  "start": 1796189238122,
-  "end": 1796190138122,
+  "start": 1796276373065,
+  "end": 1796277273065,
   "meet": [
     {
-      "x": 3183,
-      "z": 3440,
+      "x": 2618,
+      "z": 3333,
       "level": 0
     },
     {
-      "x": 3182,
-      "z": 3440,
+      "x": 2617,
+      "z": 3333,
       "level": 0
     }
   ],

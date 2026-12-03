@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796276134920-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "bowbeforeme",
+  "to": "shaftsinker",
+  "item": "Rune arrow",
+  "count": 688,
+  "itemId": 892,
+  "extra": [
+    {
+      "item": "Magic shortbow",
+      "count": 1,
+      "itemId": 861
+    },
+    {
+      "item": "Iron arrow",
+      "count": 12,
+      "itemId": 884
+    }
+  ],
+  "start": 1796276134920,
+  "end": 1796277034920,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
