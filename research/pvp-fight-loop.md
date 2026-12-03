@@ -258,10 +258,12 @@ sharks and a glory, seeds 1 to 4, 32 chases each, pair 0 included for every kit)
 
 On the Saradomin-cape base the runner chase is even (pairs 1 to 7, seeds 1 to 4): with the boosts 11 kills of 28, net
 +12.2; with 3 sharks in their place 11 of 28, net +21.6. The hunt's pack (`restock` in `hunt-kits.ts`) takes no boost in
-place of a shark unless `HUNT_BOOSTS=1`.
+place of a shark unless `HUNT_BOOSTS=1`. The live pilot buys no super set (`superPots: false` in
+`buildPilotRestockInput`, `scripts/pk-live/live-pilot.ts`), and its staging withdraws prayer potions, super restores and
+antipoison only. The roam (`huntOnce` in `roam.ts`) has no pack of its own: `bankTrip` in `wild-rules.ts` refills the
+start pack that the caller staged.
 
-Gap: 6 spars for each melee row; the live pilot still buys a super set (`superPots` in `wild-rules.ts`), and the roam's
-pack (`huntOnce`) is not traced for boosts; boosts in a
+Gap: 6 spars for each melee row; boosts in a
 squad (the gang squad's boost pack, research/gang-clones.md) are a different fight and not measured here; when in a
 fight the boost side falls behind is not traced.
 
