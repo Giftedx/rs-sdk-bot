@@ -1,0 +1,115 @@
+// Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
+// Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
+import { resolve } from 'node:path';
+import { defaultHiscoresPath, type Mode } from './haggis';
+import {
+    guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    rankOptimizationLevers, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
+} from './ironman-model';
+
+const fmt = (n: number | null) => (n === null ? '-' : n.toLocaleString('en-US'));
+const signed = (n: number | null) => (n === null ? '-' : `${n > 0 ? '+' : ''}${n.toLocaleString('en-US')}`);
+const rankStr = (p: ProjectedRank) => (p.rank === null ? '>21' : `#${p.rank}`);
+
+function summarize(name: string, r: IronmanScheduleResult) {
+    return {
+        name,
+        mode: r.mode,
+        overallFinish: r.overallFinish,
+        qpFinish: r.qpFinish,
+        boardTickSum: r.boardTickSum,
+        skillTickSum: r.skillTickSum,
+        top21Count: r.top21Count,
+        top10Count: r.top10Count,
+        top5Count: r.top5Count,
+        rank1Count: r.rank1Count,
+        rankSum: r.rankSum,
+        travelTicks: r.travelTicks,
+        absorbedTicks: r.absorbedTicks,
+    };
+}
+
+if (import.meta.main) {
+    const args = process.argv.slice(2);
+    const modeArg = args.find(a => a.startsWith('--mode='))?.slice('--mode='.length);
+    const mode: Mode = modeArg === 'floor' ? 'floor' : 'realistic';
+    const snapArg = args.find(a => !a.startsWith('--'));
+    const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
+
+    const activities = loadIronmanActivities();
+    const snapshot = loadFullHiscoreBoards(snapPath);
+    const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
+    const optimized = optimizeIronmanSchedule(activities, snapshot, mode);
+    const levers = rankOptimizationLevers(optimized, 15);
+
+    if (args.includes('--json')) {
+        console.log(JSON.stringify({
+            snapshot: snapPath,
+            takenAt: snapshot.takenAt,
+            mode,
+            guide: summarize('guide-static', guide),
+            optimized: summarize('multi-board-optimized', optimized),
+            boards: optimized.boards.map((b, i) => ({
+                id: b.id,
+                guideFinish: guide.boards[i]!.finish,
+                guideRank: guide.boards[i]!.projection.rank,
+                optimizedFinish: b.finish,
+                optimizedRank: b.projection.rank,
+                delta: b.finish !== null && guide.boards[i]!.finish !== null ? b.finish - guide.boards[i]!.finish! : null,
+                top1: b.projection.leaderTicks,
+                top21: b.projection.top21Ticks,
+            })),
+            order: optimized.order,
+            levers,
+        }, null, 2));
+        process.exit(0);
+    }
+
+    const tickSumDelta = optimized.boardTickSum - guide.boardTickSum;
+    console.log(`# Strict Solo Ironman Multi-Board Optimizer (${mode} mode)`);
+    console.log(`Snapshot: ${snapPath} (taken ${snapshot.takenAt})`);
+    console.log('');
+    console.log('| Metric | Guide Static | Multi-Board Optimized | Delta |');
+    console.log('|---|---:|---:|---:|');
+    console.log(`| 21-Board Tick Sum (∑ T_b) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signed(tickSumDelta)}** |`);
+    console.log(`| 19-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signed(optimized.skillTickSum - guide.skillTickSum)} |`);
+    console.log(`| Overall (1,881) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signed((optimized.overallFinish ?? 0) - (guide.overallFinish ?? 0))} |`);
+    console.log(`| Quest Points (145 QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signed((optimized.qpFinish ?? 0) - (guide.qpFinish ?? 0))} |`);
+    console.log(`| Boards in Top 21 | ${guide.top21Count} / 21 | **${optimized.top21Count} / 21** | ${signed(optimized.top21Count - guide.top21Count)} |`);
+    console.log(`| Rank Sum (lower = higher ranks) | ${guide.rankSum} | **${optimized.rankSum}** | ${signed(optimized.rankSum - guide.rankSum)} |`);
+    console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
+    console.log('');
+    console.log('## All 21 Clocked Hiscore Boards');
+    console.log('');
+    console.log('| Board | #1 | #10 | #21 | Guide Finish (Rank) | Optimized Finish (Rank) | Delta |');
+    console.log('|---|---:|---:|---:|---|---|---:|');
+    for (let i = 0; i < optimized.boards.length; i++) {
+        const ob = optimized.boards[i]!;
+        const gb = guide.boards[i]!;
+        const delta = ob.finish !== null && gb.finish !== null ? ob.finish - gb.finish : null;
+        console.log(`| ${ob.label} | ${fmt(ob.projection.leaderTicks)} | ${fmt(ob.projection.top10Ticks)} | ${fmt(ob.projection.top21Ticks)} | ${fmt(gb.finish)} (${rankStr(gb.projection)}) | **${fmt(ob.finish)} (${rankStr(ob.projection)})** | ${signed(delta)} |`);
+    }
+
+    if (args.includes('--order')) {
+        console.log('\n## Optimized Execution Order\n');
+        console.log('| # | Id | Place | Start | End | Ticks | Travel | Abs | Downstream Boards | Milestones |');
+        console.log('|---:|---|---|---:|---:|---:|---:|---:|---:|---|');
+        optimized.order.forEach((step, idx) => {
+            const tags = [
+                ...step.skillsCompletedHere.map(s => `${s}=99`),
+                ...(step.completedOverallHere ? ['OVERALL'] : []),
+                ...(step.completedQpHere ? ['145QP'] : []),
+            ].join(', ') || '-';
+            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${step.downstreamBoards} | ${tags} |`);
+        });
+    }
+
+    if (args.includes('--levers')) {
+        console.log('\n## Top Engineering Levers Ranked by 21-Board Leverage\n');
+        console.log('| Rank | Activity | Window | Foreground Ticks | Downstream Boards | 10% Speedup -> Board-Ticks Saved |');
+        console.log('|---:|---|---|---:|---:|---:|');
+        levers.forEach((lv, idx) => {
+            console.log(`| ${idx + 1} | ${lv.id} | ${fmt(lv.start)}-${fmt(lv.end)} | ${fmt(lv.foregroundTicks)} | ${lv.downstreamBoards} | ${fmt(lv.boardTicksSaved10Pct)} |`);
+        });
+    }
+}
