@@ -978,12 +978,14 @@ export type SquadStats = { name: string; fights: number; pulls: number; kills: n
     deaths: number; rekits: number;
     killTicks?: number; minHp?: number; sharksEaten?: number; karamEaten?: number; freezesCast?: number; freezesLanded?: number; escapes?: number;
     // Arrows (the ammo slot) and runes that went down in the Wilderness, a tick against the tick before (squadUse).
-    ammoUsed?: number; runesUsed?: number };
+    ammoUsed?: number; runesUsed?: number;
+    // Every eat, of any food (sharks, karambwans, lobsters).
+    foodEaten?: number };
 
 export type SquadMetrics = {
     accounts: number; kills: number; deaths: number; taken: number; trips: number;
     avgKillTicks: number | null; minHp: number | null; sharksEaten: number; karamEaten: number;
-    freezesCast: number; freezesLanded: number; escapes: number; ammoUsed: number; runesUsed: number;
+    freezesCast: number; freezesLanded: number; escapes: number; ammoUsed: number; runesUsed: number; foodEaten: number;
 };
 
 /** Aggregates per-member SquadStats into one structured run summary for SQUAD_METRICS logging. */
@@ -1006,6 +1008,7 @@ export function squadMetrics(results: readonly SquadStats[]): SquadMetrics {
         escapes: sum(r => r.escapes ?? 0),
         ammoUsed: sum(r => r.ammoUsed ?? 0),
         runesUsed: sum(r => r.runesUsed ?? 0),
+        foodEaten: sum(r => r.foodEaten ?? 0),
     };
 }
 
@@ -1600,12 +1603,13 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const locs = o.locs ?? PASSTHROUGH_LOCS;
     let life0 = st?.player?.lifeId, lastTile: { x: number; z: number } | null = null, prevHp = 0, damagedAt = -100;
     let killTicks = 0, minHp: number | undefined = st?.player?.hp, sharksEaten = 0, karamEaten = 0, freezesCast = 0, freezesLanded = 0, escapes = 0;
-    let ammoUsed = 0, runesUsed = 0, carriedAt: { ammo: number; runes: number; wild: boolean } | null = null;
+    let foodEaten = 0, ammoUsed = 0, runesUsed = 0, carriedAt: { ammo: number; runes: number; wild: boolean } | null = null;
     const countEat = (slot: number, opIndex: number) => {
         const item = s.sdk.getInventory?.().find(i => i.slot === slot);
         if (!item) return;
         const op = item.optionsWithIndex?.find(x => x.opIndex === opIndex);
         if (!op || !/^eat$/i.test(op.text)) return;
+        foodEaten++;
         if (item.id === ITEMS.shark) sharksEaten++;
         else if (item.id === ITEMS.karambwan) karamEaten++;
     };
@@ -2461,7 +2465,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     stats.killTicks = killTicks;
     if (minHp !== undefined) stats.minHp = minHp;
     stats.sharksEaten = sharksEaten;
-    stats.ammoUsed = ammoUsed; stats.runesUsed = runesUsed;
+    stats.ammoUsed = ammoUsed; stats.runesUsed = runesUsed; stats.foodEaten = foodEaten;
     stats.karamEaten = karamEaten;
     stats.freezesCast = freezesCast;
     stats.freezesLanded = freezesLanded;

@@ -453,7 +453,7 @@ death of ours, at 16 to 21 Hitpoints a kill (22 to 28 times 1.35) and 16.5 kills
 
 Not measured:
 
-- Lobsters: `squad-<n>-chainbind-lobster` ends with no fight. The bank trip of the squad takes sharks only.
+- Lobsters on a second bank trip: the bench bank holds sharks only ("Lobsters" below).
 - A style rule for each gang account. The squad script has one option set.
 - The repeat cycle of 30 minutes: a dead clone does not come back.
 - A hold on the Monastery side of the gang's walk: the clones make no walk to the Monastery.
@@ -510,7 +510,23 @@ With the guard on, a fourth and a fifth account add nothing: the gang hits three
 The cheapest squad with the guard on is three. Focus fire gains with each account. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
 commit of the winner (f728a7be) has no guard, and the guard is the default from f8104d8f.
 
-`SQUAD_METRICS` holds `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
+**Lobsters.** `extra:clone-squad-4-chainbind-lobster-x1` is the same case with lobsters in place of the sharks of the
+pack. Seeds 1 to 8, four of ours, gang accounts dead of 24, food eaten (`foodEaten` of `SQUAD_METRICS`), and the food
+coins a kill at `itemCostOf` (shark 300, lobster 150); no death of ours:
+
+| Food, guard | Dead | Food eaten | Food a kill | Coins a kill |
+|---|---|---|---|---|
+| sharks, guard on | 12 | 107 | 8.9 | 2675 |
+| lobsters, guard on | 12 | 156 | 13.0 | 1950 |
+| sharks, guard off, Goondelf order | 17 | 56 | 3.3 | 988 |
+| lobsters, guard off, Goondelf order | 20 | 66 | 3.3 | 495 |
+
+Lobsters kill as many with no death of ours, at half to three quarters of the food coins. Each account makes one bank
+trip in the 8 minutes (`trips=4`), the trip of the pack it logged in with, so the runs fight on lobsters only; the bench
+bank holds sharks, and a second trip would take sharks. The sharks with the guard off kill 17 of 24 here and 22 of 24 in
+the table above, on the same seeds and settings: one cell of 8 seeds moves by about 5 kills between runs.
+
+`SQUAD_METRICS` holds `foodEaten` (every eat), `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
 the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
 deaths, about 32 arrows and 14 runes a kill.
 

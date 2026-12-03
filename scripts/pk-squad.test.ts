@@ -1008,6 +1008,7 @@ test('hold tracks sharks/karambwans eaten, minHp, freeze hit rate, escapes, and 
             escapes: 1,
             ammoUsed: 0,
             runesUsed: 0,
+            foodEaten: 2,
         });
     } finally { for (const mock of mocks) mock.mockRestore(); }
 });
