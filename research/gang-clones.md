@@ -492,9 +492,17 @@ mode). With the guard on, the three orders gave the same picks (the `SQUAD picks
 `extra:clone-squad-4-chainbind-focus-x1` is the guard off with the Goondelf order: seeds 1 to 4 killed 10 of 12 at 54
 Hitpoints a kill with no death of ours, in about a minute of wall time.
 
-Five of ours (`extra:clone-squad-5-chainbind-x1`, seeds 1 to 8, the same settings): the guard on kills 15 of 24 at 131
-Hitpoints a kill (6, 958; 9, 1005); the guard off with the Goondelf order kills 21 of 24 at 38 (10, 391; 11, 419); no
-death of ours. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
+Squad size, seeds 1 to 8, the same settings (`extra:clone-squad-<n>-chainbind-x1`). Gang accounts dead of 24 and
+Hitpoints a kill; no death of ours:
+
+| Ours | Guard on | Guard off, Goondelf order |
+|---|---|---|
+| 3 | 14, 141 (9, 882; 5, 1093) | 17, 84 (9, 791; 8, 643) |
+| 4 | 14, 127 (6, 864; 8, 920) | 22, 41 (10, 519; 12, 376) |
+| 5 | 15, 131 (6, 958; 9, 1005) | 21, 38 (10, 391; 11, 419) |
+
+With the guard on, a fourth and a fifth account add nothing: the gang hits three of ours, and the others have no fight.
+The cheapest squad with the guard on is three. Focus fire gains with each account. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
 commit of the winner (f728a7be) has no guard, and the guard is the default from f8104d8f.
 
 `SQUAD_METRICS` holds `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
