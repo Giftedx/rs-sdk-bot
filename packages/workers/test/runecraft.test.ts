@@ -425,7 +425,7 @@ function productionCase(config: {
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     const config=${JSON.stringify(config)},actions=[],withdrawals=[],recipes=[];
     let inventory=[],stored=new Map([[1436,config.bankEssence??40],[1438,config.airTalisman===false?0:1],[1446,1],[995,42],[556,3],[559,7]]),generation=1;
-    let xp=config.xp===null?undefined:config.xp??200000000,currentLevel=config.currentLevel??99;
+    let xp=config.xp===null?undefined:config.xp??200000000,currentLevel=config.currentLevel??99,tick=0,rubAfter=0;
     const fire=config.inside==='fire';
     const player={worldX:fire?2576:config.inside==='body'?2523:config.inside==='air'?2841:3013,worldZ:fire?4848:config.inside?4830:3355,level:0};
     const held=id=>inventory.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
@@ -442,6 +442,7 @@ function productionCase(config: {
      const altar=fire?'fire':player.worldX===2841?'air':'body',n=held(1436);recipes.push({altar,n});
      inventory=inventory.filter(i=>i.id!==1436);add(fire?554:altar==='air'?556:559,n*(Math.floor(currentLevel/(fire?35:altar==='air'?11:46))+1));
      xp=Math.min(200000000,xp+n*(fire?7:altar==='air'?5:7.5)*(config.rate??25));
+     if(fire)rubAfter=tick+4;
      if(config.levelUp)st.dialog={isOpen:true,options:[{index:1,text:'Click here to continue'}]};
      return {success:true};
     };
@@ -451,11 +452,11 @@ function productionCase(config: {
      if(config.rejectTeleport)return {success:false};
      inventory=inventory.filter(i=>i.id!==2566);slots();player.worldX=2440;player.worldZ=3090;return {success:true};
     };
-    const s={name:'finite-rune-fixture',tick:()=>0,ended:new Promise(()=>{}),onTick:()=>()=>{},bankObservation:()=>({generation,items:items()}),
+    const s={name:'finite-rune-fixture',tick:()=>tick,ended:new Promise(()=>{}),onTick:()=>()=>{},bankObservation:()=>({generation,items:items()}),
      sdk:{getState:()=>st,getInventory:()=>inventory,getSkill:()=>({baseLevel:99,level:currentLevel}),getSkillXp:()=>xp===undefined?undefined:Math.floor(xp),
       findNearbyLoc:()=>({id:2478,name:'Altar'}),findPath:()=>({success:true,reachedDestination:true}),
       sendUseItem:async()=>{
-       if(st.dialog.isOpen)return {success:false};
+       if(st.dialog.isOpen||tick<rubAfter)return {success:false};
        st.dialog={isOpen:true,options:[{index:1,text:'Al Kharid Duel Arena.'},{index:2,text:'Castle Wars Arena.'}]};
        return {success:true};
       },
@@ -469,7 +470,7 @@ function productionCase(config: {
       walkTo:async(x,z)=>{player.worldX=x;player.worldZ=z;return {success:true};}}};
     const modules={
      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false},
-     'packages/core/src/ticks':{waitTicks:async()=>{},waitUntil:async(_s,p)=>p()},
+     'packages/core/src/ticks':{waitTicks:async(_s,n)=>{tick+=n;},waitUntil:async(_s,p)=>p()},
      'packages/core/src/walk':{goTo:async(_s,_w,to)=>{player.worldX=to.x;player.worldZ=to.z;return {ok:true};},walkPath:async()=>({ok:true}),sessionWalker:async()=>({})},
      'packages/core/src/deposit':{depositObserved:deposit},
      'packages/core/src/world':{interactionApproach:async()=>({})},

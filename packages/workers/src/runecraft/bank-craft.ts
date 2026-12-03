@@ -4,7 +4,7 @@ import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../..
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
-import { waitUntil } from '../../../core/src/ticks';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { interactionApproach, type Tile } from '../../../core/src/world';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
@@ -557,8 +557,13 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (!outside()) throw Error(`${a.name} exit stopped`);
     };
-    const returnFromAltar = async (a: RuneAltar) => {
+    const returnFromAltar = async (a: RuneAltar, justCrafted: boolean) => {
         if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
+            // The craft receipt precedes the RuneScript p_delay(3). A ring rub inside that delay is ignored.
+            if (justCrafted && countAny(RING_OF_DUELING_IDS) > 0) {
+                await waitTicks(s, 4);
+                check();
+            }
             fireDueling = await rubDuelingRing(2, CASTLE_WARS_TELE);
             if (fireDueling) return;
             if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
@@ -608,8 +613,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const requested = forced === undefined || resumed.name === forced;
             const bounded = !production || count(ESSENCE) <= essenceTarget!;
             const accessible = forced === undefined || (currentLevel() >= resumed.level && count(resumed.talisman) > 0);
-            if (count(ESSENCE) > 0 && requested && bounded && accessible) await craft(resumed);
-            await returnFromAltar(resumed);
+            const craftOnResume = count(ESSENCE) > 0 && requested && bounded && accessible;
+            if (craftOnResume) await craft(resumed);
+            await returnFromAltar(resumed, craftOnResume);
         }
         if (forced === 'cosmic' && !inZanarisCosmic(pos())) {
             stage = 'zanaris-entry';
@@ -701,7 +707,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await enter(chosen);
             check();
             await craft(chosen);
-            await returnFromAltar(chosen);
+            await returnFromAltar(chosen, true);
             trips++;
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: chosen.name, level: level(), consumed, crafted }));
         }
