@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796266745476-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "nockitoff",
+  "to": "quickhandjob",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "start": 1796266745476,
+  "end": 1796267645476,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

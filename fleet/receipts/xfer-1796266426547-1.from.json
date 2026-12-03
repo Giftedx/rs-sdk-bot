@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796266426547-1",
  "account": "billionaire",
  "partner": "ballspinner",
@@ -10,8 +10,22 @@
  "item": "Herb",
  "requested": 10,
  "claim": "0f3dc3ba-67c5-49e5-b7a9-164f61290233",
- "count": 0,
- "ok": false,
- "at": 1796266687916,
- "detail": "trade claimed"
+ "count": 10,
+ "ok": true,
+ "at": 1796266765641,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796266714879
+ },
+ "logout": {
+  "attemptId": "1796266687925-0000031160-0000000001",
+  "at": 1796266765626,
+  "sha256": "3eda1bffdf913330e9489e897c7a262ed3b1a57fbf860e18953e80d2e1d9a888"
+ },
+ "screen": true
 }
