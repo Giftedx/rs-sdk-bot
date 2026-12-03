@@ -186,8 +186,8 @@ describe('WorkerModule logistics contract and dispatch', () => {
         expect(LOGISTICS_OPERATIONS).toEqual(['trade', 'hub_bank', 'stage', 'walk', 'recover', 'inspect']);
     });
 
-    test('LOGISTICS_ROLES covers all 29 roles and resolveLogisticsStep maps aliases and env overrides', () => {
-        expect(LOGISTICS_ROLES).toHaveLength(29);
+    test('LOGISTICS_ROLES covers all 30 roles and resolveLogisticsStep maps aliases and env overrides', () => {
+        expect(LOGISTICS_ROLES).toHaveLength(30);
         for (const spec of LOGISTICS_ROLES) {
             expect(spec.script).toBe('scripts/aio-logistics.ts');
             expect(LOGISTICS_OPERATIONS).toContain(spec.operation);

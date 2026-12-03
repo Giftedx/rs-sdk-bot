@@ -246,7 +246,12 @@ export async function cookHettyMeat(s: Session, observe: Observe) {
             const held = cnt(from);
             const cooked = cnt(2142);
             const burnt = cnt(2146);
-            await s.bot.useItemOnLoc(item, range);
+            if (typeof s.sdk.sendUseItemOnLoc === 'function' && item.slot !== undefined) {
+                const sent = await s.sdk.sendUseItemOnLoc(item.slot, range.x, range.z, range.id);
+                if (!sent.success) await s.bot.useItemOnLoc(item, range);
+            } else {
+                await s.bot.useItemOnLoc(item, range);
+            }
             await observe(() => cnt(from) === held - 1 && (cnt(2146) === burnt + 1 || (from === 2132 && cnt(2142) === cooked + 1)), `meat conversion ${from}`, 24);
             transitions.push({ from, to: cnt(2146) === burnt + 1 ? 2146 : 2142 });
         }
@@ -354,19 +359,36 @@ export async function gatherQuestItems(
         { x: 3180, z: 3258 },
         { x: 3218, z: 3256 },
     ];
+    const pickOnion = async () => {
+        const onion = s.sdk.findNearbyLoc(/^onion$/i);
+        if (!onion) throw Error('Hetty onion missing');
+        const held = cnt(1957);
+        if (typeof s.sdk.sendInteractLoc === 'function') {
+            const sent = await s.sdk.sendInteractLoc(onion.x, onion.z, onion.id, 2);
+            if (!sent.success) await s.bot.interactLoc(onion, 2);
+        } else {
+            await s.bot.interactLoc(onion, 2);
+        }
+        await observe(() => cnt(1957) === held + 1, 'onion pick');
+    };
     const bank = async () => {
         if (s.sdk.getState()?.player?.level !== 0) await walk(3166, 3304, 0);
-        if ((s.sdk.getState()?.player?.worldX ?? 0) > 3150) {
-            // One planned leg first: from the Ghost coffin (ironman-guide) it is 191 planner tiles against 326 through
-            // the corridor. The corridor stays for starts whose planned leg crosses a refused travel leg (a stile).
+        const fromEast = (s.sdk.getState()?.player?.worldX ?? 0) > 3150;
+        const bankTile = fromEast ? { x: 3092, z: 3245 } : { x: 3092, z: 3243 };
+        if (fromEast) {
+            // One planned leg first to the open north booth (3091,3245 is loc 2213); the corridor stays for starts
+            // whose planned leg crosses a refused travel leg (a stile).
             try {
-                await walk(3092, 3243);
+                await walk(bankTile.x, bankTile.z);
             } catch (error) {
                 if (!refusedBeforeWalking(error)) throw error;
                 for (const p of [...corridor].reverse()) await walk(p.x, p.z);
             }
         }
-        await walk(3092, 3243);
+        const cur = s.sdk.getState()?.player;
+        if (!fromEast || !cur || cur.level !== 0 || Math.max(Math.abs(cur.worldX - bankTile.x), Math.abs(cur.worldZ - bankTile.z)) > 1) {
+            await walk(bankTile.x, bankTile.z);
+        }
         const generation = s.bankObservation?.()?.generation ?? 0;
         if (!(await s.bot.openBank()).success) throw Error('bank refused');
         await observe(() => (s.bankObservation?.()?.generation ?? 0) > generation, 'bank observation');
@@ -614,10 +636,7 @@ export async function gatherQuestItems(
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
                 await walk(2950, 3255);
-                const onion = s.sdk.findNearbyLoc(/^onion$/i);
-                if (!onion) throw Error('Hetty onion missing');
-                await s.bot.interactLoc(onion, 2);
-                await observe(() => cnt(1957) === 1, 'onion pick');
+                await pickOnion();
             }
             if (!cnt(2146)) {
                 // Inside tile directly west of Rimmington range (2970,3209); avoids landing outside the x=2971 brick wall.

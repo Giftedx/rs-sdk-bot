@@ -36,9 +36,10 @@ export async function eatBeforeWalk(s: Walker, line: number, stop: () => boolean
 const legsOf = (t: TripPlan) => [...t.legs, ...(t.bank?.then ?? [])];
 
 // `replan` plans the trip for an account (goTo's plan: off thread, with the bank stock). The safe route is the plan for
-// the account with avoidHarm set (danger/guard.ts guardRoute closes the harm ground).
+// the account with avoidHarm naming the zones that make the open route unsafe (danger/exposure.ts harmSpawns;
+// danger/guard.ts guardRoute closes their squares).
 export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, r: TripPlan, replan: (a: Account) => Promise<TripPlan | null>): Promise<RouteHarm> {
-    const { dangerSummary, guardWalk, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, setDangerDoorAt, stateWalkProfile } = await import('../danger');
+    const { dangerSummary, guardWalk, harmSpawns, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, setDangerDoorAt, stateWalkProfile } = await import('../danger');
     const st = s.sdk.getState();
     const p = stateWalkProfile(acct, st?.player, st?.prayers);
     // No hunter of this account near any walk leg: nothing to price, and no path search.
@@ -73,7 +74,7 @@ export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, 
     const open = { cost: r.cost, exposure: await measureExposure(legsOf(r)) };
     let d = routeDanger(p, open);
     if (d.action === 'clear') return { action: 'clear', plan: r };
-    const safePlan = await replan({ ...acct, avoidHarm: true });
+    const safePlan = await replan({ ...acct, avoidHarm: harmSpawns(p, open.exposure) });
     const safe = safePlan ? { cost: safePlan.cost, exposure: await measureExposure(legsOf(safePlan)) } : null;
     d = routeDanger(p, open, safe);
     const summary = dangerSummary(d.exposure, d.verdict);

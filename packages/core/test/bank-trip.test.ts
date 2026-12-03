@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {planBankTripSchedule,withdrawBatchFast} from '../src/bank-trip';
+import {BANK_BATCH_MAX,decomposeBankPresets,depositBatchFast,planBankTripSchedule,withdrawBatchFast} from '../src/bank-trip';
 import {certId} from '../src/content-facts';
 
 test('bank schedule reserves a retained tool separately from consumed copies of the same item',()=>{
@@ -40,4 +40,193 @@ test('withdrawBatchFast matches cert ID inventory delta when asNote is true',asy
  const res=await withdrawBatchFast(s,[{id:bankItem,amount:5}],async pred=>pred(),{asNote:true});
  expect(res).toMatchObject({ok:true,withdrawn:{[bankItem]:5}});
  expect(actions.length).toBe(1);
+});
+
+function makeBankHarness(opts:{
+ bank:{slot:number;id:number;count:number}[];
+ inv?:{slot:number;id:number;count:number}[];
+ noteMode?:boolean;
+ stackable?:ReadonlySet<number>;
+}){
+ let tick=0;
+ let noteMode=opts.noteMode??false;
+ const bank=opts.bank.map(b=>({...b}));
+ const inv:(({slot:number;id:number;count:number})|null)[]=Array(28).fill(null);
+ for(const it of opts.inv??[])inv[it.slot]={...it};
+ const stackable=opts.stackable??new Set<number>();
+ const inbox:any[]=[];
+ const dispatched:{tick:number;action:any}[]=[];
+ const listeners=new Set<()=>void>();
+ const activeInv=()=>inv.filter((x):x is {slot:number;id:number;count:number}=>x!==null&&x.count>0);
+ const putInv=(id:number,count:number)=>{
+  const effId=noteMode&&certId(id)!==id?certId(id):id;
+  if(stackable.has(effId)||effId!==id){
+   const ex=inv.find(r=>r?.id===effId);
+   if(ex){ex.count+=count;return;}
+   const free=inv.findIndex(r=>r===null);
+   if(free>=0)inv[free]={slot:free,id:effId,count};
+   return;
+  }
+  for(let k=0;k<count;k++){
+   const free=inv.findIndex(r=>r===null);
+   if(free===-1)break;
+   inv[free]={slot:free,id:effId,count:1};
+  }
+ };
+ const s={
+  tick:()=>tick,
+  sdk:{getState:()=>({bank:{isOpen:true,noteMode,items:bank.map(b=>({...b}))},inventory:activeInv()})},
+  onTick:(cb:()=>void)=>{listeners.add(cb);return()=>{listeners.delete(cb);};},
+  direct:async(a:any)=>{inbox.push(a);return{success:true};},
+ };
+ const flushTick=()=>{
+  tick++;
+  for(const a of inbox.splice(0,BANK_BATCH_MAX)){
+   dispatched.push({tick,action:a});
+   if(a.type==='clickComponent'){
+    if(a.componentId===5386)noteMode=true;
+    else if(a.componentId===5387)noteMode=false;
+   }else if(a.type==='bankWithdraw'){
+    const row=bank.find(b=>b.slot===a.slot);
+    if(row&&row.count>0){
+     const free=inv.filter(r=>r===null).length;
+     const isStack=stackable.has(row.id)||(noteMode&&certId(row.id)!==row.id);
+     let want=a.amount===-1?(isStack?row.count:free):a.amount;
+     want=Math.min(want,row.count);
+     if(!isStack)want=Math.min(want,free);
+     if(want>0){row.count-=want;putInv(row.id,want);}
+    }
+   }else if(a.type==='bankDeposit'){
+    // Mirrors InvButtonHandler.ts:44 (must exist at targeted slot) and Inventory.ts:152-177 (deletes lowest slot upward).
+    const targeted=inv[a.slot];
+    if(!targeted||targeted.count<=0)continue;
+    const id=targeted.id;
+    let rem=a.amount===-1?Number.MAX_SAFE_INTEGER:a.amount;
+    let moved=0;
+    for(let slot=0;slot<inv.length&&rem>0;slot++){
+     const cur=inv[slot];
+     if(!cur||cur.id!==id)continue;
+     const take=Math.min(rem,cur.count);
+     cur.count-=take;rem-=take;moved+=take;
+     if(cur.count<=0)inv[slot]=null;
+    }
+    if(moved>0){
+     const row=bank.find(b=>b.id===id);
+     if(row)row.count+=moved;
+     else bank.push({slot:bank.length,id,count:moved});
+    }
+   }
+  }
+  for(const cb of [...listeners])cb();
+ };
+ const waitUntilFn=(pred:()=>boolean,limit:number)=>new Promise<boolean>(resolve=>{
+  if(pred())return resolve(true);
+  let seen=0;
+  const off=s.onTick(()=>{
+   seen++;
+   if(pred()){off();resolve(true);}
+   else if(seen>=limit){off();resolve(false);}
+  });
+ });
+ const drive=async<T>(p:Promise<T>,maxTicks=10):Promise<T>=>{
+  let done=false;
+  const w=p.finally(()=>{done=true;});
+  for(let k=0;k<maxTicks&&!done;k++){
+   for(let m=0;m<4;m++)await Promise.resolve();
+   if(!done)flushTick();
+  }
+  return w;
+ };
+ return {s,bank,activeInv,dispatched,getNoteMode:()=>noteMode,waitUntilFn,drive};
+}
+
+test('decomposeBankPresets greedily splits into [10,5,1] within cap and rejects >cap',()=>{
+ expect(decomposeBankPresets(-1)).toEqual([-1]);
+ expect(decomposeBankPresets(3)).toEqual([1,1,1]);
+ expect(decomposeBankPresets(14)).toEqual([10,1,1,1,1]);
+ expect(decomposeBankPresets(18)).toEqual([10,5,1,1,1]);
+ expect(decomposeBankPresets(27)).toEqual([10,10,5,1,1]);
+ expect(decomposeBankPresets(19)).toBeNull();
+ expect(decomposeBankPresets(24)).toBeNull();
+ expect(decomposeBankPresets(14,4)).toBeNull();
+});
+
+test('withdrawBatchFast batches duplicate same-ID presets in 1 tick, sums expected deltas, and stops after -1',async()=>{
+ const h=makeBankHarness({bank:[{slot:0,id:385,count:8}]});
+ const res=await h.drive(withdrawBatchFast(h.s,[{id:385,amount:5},{id:385,amount:5}],h.waitUntilFn));
+ expect(res).toEqual({ok:true,withdrawn:{385:8},ticks:1});
+ expect(h.dispatched.map(d=>d.action.amount)).toEqual([5,5]);
+ expect(new Set(h.dispatched.map(d=>d.tick)).size).toBe(1);
+
+ const h2=makeBankHarness({bank:[{slot:0,id:385,count:10},{slot:1,id:379,count:10}]});
+ const res2=await h2.drive(withdrawBatchFast(h2.s,[{id:385,amount:-1},{id:385,amount:1}],h2.waitUntilFn));
+ // First batch empties slot 0 with -1; second batch observes depleted bank slot and returns missing: 385.
+ expect(res2.ok).toBe(false);
+ expect(res2.missing).toBe(385);
+ expect(res2.withdrawn[385]).toBe(10);
+ expect(h2.dispatched.map(d=>d.action.amount)).toEqual([-1]);
+});
+
+test('withdrawBatchFast decomposes <=5-packet amounts, uses -1 when >=bankCount, and falls back to Withdraw-X >5',async()=>{
+ // 14 out of 100 -> [10,1,1,1,1] in 1 tick with no double-counting.
+ const h1=makeBankHarness({bank:[{slot:0,id:99,count:100}]});
+ const r1=await h1.drive(withdrawBatchFast(h1.s,[{id:99,amount:14}],h1.waitUntilFn));
+ expect(r1).toEqual({ok:true,withdrawn:{99:14},ticks:1});
+ expect(h1.dispatched.map(d=>d.action.amount)).toEqual([10,1,1,1,1]);
+
+ // 14 out of 14 -> single -1 packet in 1 tick.
+ const h2=makeBankHarness({bank:[{slot:0,id:99,count:14}]});
+ const r2=await h2.drive(withdrawBatchFast(h2.s,[{id:99,amount:14}],h2.waitUntilFn));
+ expect(r2).toEqual({ok:true,withdrawn:{99:14},ticks:1});
+ expect(h2.dispatched.map(d=>d.action.amount)).toEqual([-1]);
+
+ // 19 out of 100 -> >5 packets, falls back to Withdraw-X (amount: 19).
+ const h3=makeBankHarness({bank:[{slot:0,id:99,count:100}]});
+ const r3=await h3.drive(withdrawBatchFast(h3.s,[{id:99,amount:19}],h3.waitUntilFn));
+ expect(r3).toEqual({ok:true,withdrawn:{99:19},ticks:1});
+ expect(h3.dispatched.map(d=>d.action.amount)).toEqual([19]);
+});
+
+test('withdrawBatchFast merges noteMode toggle into batch #1 ahead of up to 4 withdraw packets',async()=>{
+ // Toggle noteMode true->false + 4 instant packets all in 1 tick!
+ const h1=makeBankHarness({
+  noteMode:true,
+  bank:[{slot:0,id:385,count:50},{slot:1,id:379,count:50},{slot:2,id:556,count:50},{slot:3,id:554,count:50}],
+ });
+ const r1=await h1.drive(withdrawBatchFast(h1.s,[
+  {id:385,amount:1},{id:379,amount:5},{id:556,amount:10},{id:554,amount:1},
+ ],h1.waitUntilFn,{asNote:false}));
+ expect(r1).toEqual({ok:true,withdrawn:{385:1,379:5,556:10,554:1},ticks:1});
+ expect(h1.getNoteMode()).toBe(false);
+ expect(h1.dispatched.map(d=>d.action.type)).toEqual(['clickComponent','bankWithdraw','bankWithdraw','bankWithdraw','bankWithdraw']);
+ expect(h1.dispatched[0]!.action.componentId).toBe(5387);
+ expect(new Set(h1.dispatched.map(d=>d.tick)).size).toBe(1);
+
+ // Toggle noteMode false->true + 14 -> batch #1 [5386, 10, 1, 1, 1], batch #2 [1] (2 ticks, zero Withdraw-X).
+ const h2=makeBankHarness({noteMode:false,bank:[{slot:0,id:385,count:100}]});
+ const r2=await h2.drive(withdrawBatchFast(h2.s,[{id:385,amount:14}],h2.waitUntilFn,{asNote:true}));
+ expect(r2).toEqual({ok:true,withdrawn:{385:14},ticks:2});
+ expect(h2.getNoteMode()).toBe(true);
+ expect(h2.dispatched[0]!.action).toMatchObject({type:'clickComponent',componentId:5386});
+ expect(h2.dispatched.slice(1).map(d=>d.action.amount)).toEqual([10,1,1,1,1]);
+});
+
+test('depositBatchFast targets highest occupied slot for partial [10,5,1] deposits and uses -1 when >=owned',async()=>{
+ // 10 unstackable sharks in slots 0..9; deposit 7 -> [5,1,1] all targeting slot 9 (survives Inventory.remove deleting 0..6!).
+ const inv10=Array.from({length:10},(_,slot)=>({slot,id:385,count:1}));
+ const h1=makeBankHarness({bank:[],inv:inv10});
+ const r1=await h1.drive(depositBatchFast(h1.s,[{id:385,amount:7}],h1.waitUntilFn));
+ expect(r1).toEqual({ok:true,deposited:{385:7},ticks:1});
+ expect(h1.activeInv().map(i=>i.slot)).toEqual([7,8,9]);
+ expect(h1.dispatched.map(d=>({slot:d.action.slot,amount:d.action.amount}))).toEqual([
+  {slot:9,amount:5},{slot:9,amount:1},{slot:9,amount:1},
+ ]);
+
+ // amount >= totalOwned -> single -1 packet.
+ const inv4=Array.from({length:4},(_,slot)=>({slot,id:385,count:1}));
+ const h2=makeBankHarness({bank:[],inv:inv4});
+ const r2=await h2.drive(depositBatchFast(h2.s,[{id:385,amount:4}],h2.waitUntilFn));
+ expect(r2).toEqual({ok:true,deposited:{385:4},ticks:1});
+ expect(h2.activeInv().length).toBe(0);
+ expect(h2.dispatched.map(d=>({slot:d.action.slot,amount:d.action.amount}))).toEqual([{slot:3,amount:-1}]);
 });

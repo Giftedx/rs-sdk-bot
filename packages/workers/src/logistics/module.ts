@@ -731,6 +731,13 @@ export async function runLogisticsRole(
                 detail = `relocate-knight ${r.profile} ticks=${r.ticks} preserved=${r.preserved} xpPreserved=${r.xpPreserved} died=${r.died} failure=${r.failure}`;
                 break;
             }
+            case 'bank-all': {
+                const { parseBankAllTarget, runBankAll } = await import('./bank-all');
+                const r = await runBankAll(s, parseBankAllTarget(args, mergedEnv), { stop: isStopped(account) });
+                ok = r.ok;
+                detail = r.detail;
+                break;
+            }
             case 'arrive-draynor': {
                 const { runArriveDraynor } = await import('./walk');
                 const r = await runArriveDraynor(s);
@@ -931,6 +938,11 @@ export async function runLogisticsWorkerSession(sessionCore: SessionCore, cfg: L
                     const r = await relocateKnight(s, sessionCore.name, { stop: isStopped });
                     ok = r.ok;
                     summary = r.failure;
+                } else if (role === 'bank-all') {
+                    const { parseBankAllTarget, runBankAll } = await import('./bank-all');
+                    const r = await runBankAll(s, target ?? parseBankAllTarget(args, env), { stop: isStopped });
+                    ok = r.ok;
+                    summary = r.detail;
                 } else if (role === 'arrive-draynor') {
                     const { runArriveDraynor } = await import('./walk');
                     const r = await runArriveDraynor(s);

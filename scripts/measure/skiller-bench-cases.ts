@@ -427,6 +427,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'logistics:recover-trapped', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['recover-trapped', '600', '--target=3092,3243,0'],
       presetConfig: { position: { x: 3205, z: 3209, level: 1 } },
       pass: s => ok(s) && /RECOVER_TRAPPED .*"ok":true/.test(s) && s.includes('LOGOUT logged-out') },
+    // Draynor bank to Varrock West: the pack and both worn items end in the bank, and the bank read shows them.
+    { key: 'logistics:bank-all', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['bank-all'], timeoutMs: 300_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1163, count: 1, slot: 0 }], inventory: [{ id: 995, count: 250 }, { id: 379, count: 1 }, { id: 379, count: 1 }], bank: [{ id: 995, count: 100 }] },
+      pass: s => ok(s) && /BANK_ALL .*"ok":true/.test(s) && /"wornRemoved":2/.test(s) && /BANK \[.*"id":1333/.test(s) && /BANK \[.*"id":1163/.test(s) && s.includes('LOGOUT logged-out') },
     { key: 'logistics:inspect', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['inspect', '--require-bank'],
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 995, count: 100 }] },
       pass: s => ok(s) && /INSPECT /.test(s) && /BANK_OBSERVED /.test(s) && s.includes('LOGOUT logged-out') },
@@ -598,6 +602,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...agilityFixturePreset(PRESETS.agility_gnome_1!), position: { x: 2542, z: 3170, level: 0 }, varps: { 111: 9 }, skills: { Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Mining: 99, Woodcutting: 99, Firemaking: 99 } } },
     { key: 'extra:walk-coal-log', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2572', '3464', '0'], pass: ok, presetConfig: { position: { x: 2602, z: 3476, level: 0 }, skills: { Agility: 25, Hitpoints: 43, Prayer: 99, Magic: 74, Attack: 99 } } },
     { key: 'extra:walk-out-of-doric', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3014', '3356', '0'], pass: ok, presetConfig: { position: { x: 2952, z: 3453, level: 0 } } },
+    // Hudon's island (Waterfall Quest) has no walkable exit: the walk swims off by the rock to 2527,3413 (WATERFALL_ISLAND_TRAVEL).
+    { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,

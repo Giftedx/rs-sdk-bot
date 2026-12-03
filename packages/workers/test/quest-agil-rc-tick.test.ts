@@ -487,6 +487,7 @@ describe('runecraft parameterized item transfer and batched carrier banking', ()
                 invItems,
                 depCount: directActions.filter(a => a.type === 'bankDeposit').length,
                 wdCount: directActions.filter(a => a.type === 'bankWithdraw').length,
+                wdAmounts: directActions.filter(a => a.type === 'bankWithdraw').map(a => a.amount),
             }));
         } finally { clearInterval(timer); }
         `;
@@ -496,8 +497,9 @@ describe('runecraft parameterized item transfer and batched carrier banking', ()
         expect(out.afterDeposit['1446']).toBe(1);
         expect(out.afterDeposit['559']).toBe(54);
         expect(out.depCount).toBe(2);
-        expect(out.wdCount).toBe(1);
-        expect(out.invItems.find((i: any) => i.id === 1436)?.count).toBe(27);
+        expect(out.wdCount).toBe(5);
+        expect(out.wdAmounts).toEqual([10, 10, 5, 1, 1]);
+        expect(out.invItems.filter((i: any) => i.id === 1436).reduce((n: number, i: any) => n + i.count, 0)).toBe(27);
         expect(typeof withdrawCarrier).toBe('function');
     });
 });
