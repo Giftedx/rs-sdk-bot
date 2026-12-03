@@ -23,7 +23,7 @@ import {
 } from '../../core/src/practice-paths';
 import { PVP_DEATH_SCHEMA, type PvpDeath } from '../../core/src/pvp-deaths';
 import { readShopShelves } from '../../core/src/shop-shelf';
-import { domainOf, readLatestAttemptReceipt, readLogoutProof, type AttemptReceipt, type LogoutProof } from '../../core/src/session-lifecycle';
+import { accountDir, domainOf, readLatestAttemptReceipt, readLogoutProof, type AttemptReceipt, type LogoutProof } from '../../core/src/session-lifecycle';
 import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { readJsonStatCached } from './json-cache';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
@@ -1082,19 +1082,51 @@ function readGeEscrowByAccount(root: string, server: string): Record<string, num
     return out;
 }
 
+type LifecycleRead = { proof: LogoutProof; latestAttempt?: AttemptReceipt };
+// The logout proof and the latest attempt of an account depend only on the files of its lifecycle folder: the
+// latest pointer, the names in attempts/ and the attempt that the pointer names. A Brain cycle reads them for each
+// account, so each result is kept with a stamp of those files (size and modification time; an added, removed or
+// replaced attempt changes the folder time too). The stamp is always taken before the read, so a write during the read
+// gives a stamp older than the value, and the next cycle reads again: a kept value is never older than its files.
+const lifecycleReads = new Map<string, { attemptId?: string; stamp?: string; value: LifecycleRead | null }>();
+function statPart(path: string): string {
+    try { const s = statSync(path); return `${s.size}:${s.mtimeMs}`; } catch { return '-'; }
+}
+function lifecycleStamp(dir: string, attemptId: string | undefined): string {
+    return [statPart(join(dir, 'latest.json')), statPart(join(dir, 'attempts')), attemptId ? statPart(join(dir, 'attempts', `${attemptId}.json`)) : ''].join('|');
+}
+function readLifecycleAt(name: string, server: string, lcRoot: string): LifecycleRead | null {
+    let dir: string;
+    try { dir = accountDir(name, server, lcRoot); } catch { dir = ''; }
+    const key = dir ? `${lcRoot}\0${name.toLowerCase()}\0${server}` : '';
+    const hit = key ? lifecycleReads.get(key) : undefined;
+    const stamp = key ? lifecycleStamp(dir, hit?.attemptId) : '';
+    if (hit && hit.stamp === stamp) return hit.value;
+    const proof = readLogoutProof(name, server, { root: lcRoot });
+    let value: LifecycleRead | null = null;
+    if (proof.state !== 'none') {
+        const latest = readLatestAttemptReceipt(name, server, { root: lcRoot });
+        value = { proof, latestAttempt: latest?.receipt };
+    }
+    if (key) {
+        const attemptId = 'attemptId' in proof ? proof.attemptId : undefined;
+        // The stamp covers the attempt that the last result named. When the pointer moved to another attempt, the
+        // next cycle stamps the new attempt before it reads, and keeps that result.
+        lifecycleReads.set(key, { attemptId, stamp: attemptId === hit?.attemptId || !attemptId ? stamp : undefined, value });
+    }
+    return value;
+}
+
 function inferLogoutProofAndLatestAttempt(
     name: string,
     server: string,
     lcIndexes: readonly LifecycleRootIndex[],
-): { proof: LogoutProof; latestAttempt?: AttemptReceipt } {
+): LifecycleRead {
     const acctKey = name.toLowerCase().replace(/ /g, '_');
     for (const { lcRoot, accountKeys } of lcIndexes) {
         if (!accountKeys.has(acctKey)) continue;
-        const proof = readLogoutProof(name, server, { root: lcRoot });
-        if (proof.state !== 'none') {
-            const latest = readLatestAttemptReceipt(name, server, { root: lcRoot });
-            return { proof, latestAttempt: latest?.receipt };
-        }
+        const read = readLifecycleAt(name, server, lcRoot);
+        if (read) return read;
     }
     return { proof: { state: 'none', account: name, server, domain: isLocalServer(server) ? 'practice' : 'live' } };
 }
