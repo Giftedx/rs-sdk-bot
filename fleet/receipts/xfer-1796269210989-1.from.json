@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796269210989-1",
  "account": "pocketrocket",
  "partner": "masterbaiter",
@@ -10,20 +10,50 @@
  "item": "Raw shark",
  "requested": 47,
  "claim": "6070d6be-7510-469a-a8ae-ff71f4e4517a",
- "count": 0,
- "ok": false,
- "at": 1796269664032,
- "detail": "trade claimed",
+ "count": 47,
+ "ok": true,
+ "at": 1796269753131,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Law rune",
    "requested": 64,
-   "count": 0
+   "count": 64,
+   "inventory": {
+    "before": 64,
+    "after": 0
+   },
+   "bank": {
+    "count": 64,
+    "at": 1796269674768
+   }
   },
   {
    "item": "Air rune",
    "requested": 1041,
-   "count": 0
+   "count": 1041,
+   "inventory": {
+    "before": 1041,
+    "after": 0
+   },
+   "bank": {
+    "count": 1041,
+    "at": 1796269675561
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 47,
+  "after": 0
+ },
+ "bank": {
+  "count": 47,
+  "at": 1796269673579
+ },
+ "logout": {
+  "attemptId": "1796269664045-0000020448-0000000001",
+  "at": 1796269753107,
+  "sha256": "fcd10bb31eb592cb2f801454dc52ffb0d6cc03b3f5259cc811007048059a385b"
+ },
+ "screen": true
 }
