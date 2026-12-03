@@ -1,7 +1,7 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
-import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { BankObservation, Session } from '../../../core/src/inprocess';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../../core/src/player-save';
@@ -248,7 +248,8 @@ export async function gatherQuestItems(
     start: Save | null,
     cap: number,
     // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst).
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean } = {},
+    // retainPackId: the Hetty bank visit keeps this one tool in the pack (the strict route carries its pickaxe to Rimmington).
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -413,13 +414,22 @@ export async function gatherQuestItems(
             await bank();
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
-            const surplusIds = [...new Set(inv().map((i) => i.id))];
+            const retained = key === 'hetty' ? options.retainPackId : undefined;
+            const packIds = [...new Set(inv().map((i) => i.id))];
+            const surplusIds = packIds.filter((id) => id !== retained);
             if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
-                const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
-                if (!res.ok) throw Error('deposit surplus batch failed');
-                await observe(() => inv().length === 0 && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
+                // Keep the original batch boundaries when one tool stays in the pack.
+                const batches = retained === undefined ? [surplusIds] : Array.from(
+                    { length: Math.ceil(packIds.length / BANK_BATCH_MAX) },
+                    (_, i) => packIds.slice(i * BANK_BATCH_MAX, (i + 1) * BANK_BATCH_MAX).filter((id) => id !== retained),
+                );
+                for (const batch of batches) {
+                    const res = await depositBatchFast(s, batch.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                    if (!res.ok) throw Error('deposit surplus batch failed');
+                }
+                await observe(() => inv().every((item) => item.id === retained) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
             } else {
                 for (const id of surplusIds) {
                     check();

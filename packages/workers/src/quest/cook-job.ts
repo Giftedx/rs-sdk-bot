@@ -2,6 +2,7 @@
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositPack } from '../../../core/src/deposit';
+import { BRONZE_PICKAXE } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -461,8 +462,9 @@ export function hettyJobChecks(
 
 // routeCheckpoint ends a practice route segment at Hetty's house: the strict Ironman route goes on to Rimmington,
 // the Hobgoblin Peninsula and Falador after Witch's Potion, so the walk back to Draynor is not on the route.
-export async function runQuestHettyJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false) {
+export async function runQuestHettyJob(name: string, cap: number, existingSession?: Session, routeCheckpoint: boolean | 'carry-pickaxe' = false) {
     parseCookJobArgs([name, 'hetty'], String(cap));
+    const carryPickaxe = routeCheckpoint === 'carry-pickaxe';
     const completeHetty = await cookJobRuntime.completeHetty();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
     const s = existingSession ?? (await openBot(name));
@@ -533,9 +535,11 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
         if (entry.quest === 'complete') throw Error('quest already complete');
         if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');
+        if (carryPickaxe && sum(entry.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty carry checkpoint needs one bronze pickaxe in the entry pack');
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
         gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
+            retainPackId: carryPickaxe ? BRONZE_PICKAXE : undefined,
             onBank: (bank) => {
                 before = { ...entry, bank: bank.items.map((i) => ({ id: i.id, count: i.count })), bankGeneration: bank.generation };
                 console.log('QUEST_HETTY_ENTRY ' + JSON.stringify(before));
@@ -543,6 +547,7 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         });
         guard();
         if (!gather.ok || !before) throw Error('Hetty gather incomplete');
+        if (carryPickaxe && sum(gather.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty gather did not retain the bronze pickaxe');
         const walk = await walkPlanned(s, { x: 2968, z: 3206, tol: 1 }, { deadline: workDeadline, stop: stopped });
         guard();
         if (!walk.ok) throw Error('Hetty approach: ' + walk.detail);
@@ -551,6 +556,7 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (routeCheckpoint) {
             if (!lastBank || lastBank.generation < before.bankGeneration) throw Error('Hetty route checkpoint: gather bank observation missing');
             after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: lastBank.items, bankGeneration: lastBank.generation };
+            if (carryPickaxe && sum(after.pack, BRONZE_PICKAXE) !== 1) throw Error('Hetty checkpoint did not retain the bronze pickaxe');
             checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? [], false);
         } else {
             const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
