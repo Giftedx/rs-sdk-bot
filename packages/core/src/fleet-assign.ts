@@ -24,7 +24,7 @@ export type OwnerRow = { side: string; server: string; home?: string; reservatio
 export type ClaimRow = { phase: 'held' | 'released'; kind?: string; side: string; at: number } | null;
 // A side's card (fleet/sides/<side>.json) and its newest lease renewal.
 export type SideView = { seen?: number | null; capacity?: number; paused?: string[]; died?: string[]; stopped?: boolean };
-export type Move = { account: string; from: string; to: string; home: string | null };
+export type Move = { account: string; from: string; to: string; home: string | null; reservation?: string };
 
 export function exempt(name: string): boolean {
     const n = name.toLowerCase();

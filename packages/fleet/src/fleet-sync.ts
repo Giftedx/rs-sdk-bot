@@ -850,19 +850,23 @@ export function planAdoptionFromState(v: {
     const pausedOnSide = (n: string, s: string) =>
         !!v.sides[s]?.stopped
         || [...(v.sides[s]?.paused ?? []), ...(v.sides[s]?.died ?? [])].some(p => p.toLowerCase() === n.toLowerCase());
+    // A provisioning reservation stays on an owner row after the account's first login. A released claim shows that a
+    // session logged in and out after provisioning, so the reservation no longer guards a lost push; the move names it
+    // and applyMoves lands the move only while the row still holds it.
     const extraSalvage = Object.keys(v.owners)
         .filter(n => {
             if (planned.has(n)) return false;
             const o = v.owners[n]!;
-            if (o.side === v.side || o.reservation || exempt(n) || pausedOnSide(n, o.side) || !isDeadSide(o.side)) return false;
+            if (o.side === v.side || exempt(n) || pausedOnSide(n, o.side) || !isDeadSide(o.side)) return false;
             const c = salvagedClaims.get(n.toLowerCase());
             if (c === null || c?.phase === 'held') return false;
+            if (o.reservation && c?.phase !== 'released') return false;
             return v.canLogin(n);
         })
         .sort((a, b) => Number(v.owners[b]!.home === v.side) - Number(v.owners[a]!.home === v.side) || a.localeCompare(b))
         .map(n => {
             const o = v.owners[n]!, home = o.home ?? o.side;
-            return { account: n, from: o.side, to: v.side, home: home === v.side ? null : home };
+            return { account: n, from: o.side, to: v.side, home: home === v.side ? null : home, ...(o.reservation ? { reservation: o.reservation } : {}) };
         });
     return [...moves, ...extraSalvage];
 }
