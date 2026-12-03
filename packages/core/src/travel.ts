@@ -67,8 +67,8 @@ export const RIVER_LOG_TRAVEL: readonly Travel[] = [
 ];
 
 // The Waterfall Quest raft lands the player on Hudon's island; the rope route goes on to the dead-tree island and the
-// ledge. No walkable tile or knowledge row leaves these three pockets, so an account left there (live: 7 accounts at
-// 2512,3476-3477, "no route" to every target) needs a scripted exit. Each one ends at ^waterfall_fail_coord
+// ledge. No walkable tile or knowledge row leaves these three pockets, so an account there needs a scripted exit to
+// reach any target. Each one ends at ^waterfall_fail_coord
 // 0_39_53_31_21 (2527,3413; quest_waterfall.constant:11) on the river bank:
 // - Hudon's island: "Swim to" on the rock (crossing_rock_waterfall_quest 1996, maps/m39_54 at 2512,3468), allowed in
 //   inzone(0_39_54_14_20, 0_39_54_18_25) north of the rock, no item, no damage (quest_waterfall.rs2:187-210).

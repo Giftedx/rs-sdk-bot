@@ -20,8 +20,8 @@ test('the three Waterfall pocket exits op their loc by id and tile and land on t
     expect(WATERFALL_ISLAND_TRAVEL.every(t => t.needs.length === 0 && t.coins === 0 && t.to.x === 2527 && t.to.z === 3413)).toBe(true);
 });
 
-// Live: OreElse, mmtha0205, Dipstick, Shaftmaker and three more stood at 2512,3476-3477 with "no route to 2809,3441,0"
-// and "no route to 2522,3494,0" after a Waterfall run without a rope stopped on Hudon's island.
+// No walkable tile joins Hudon's island (2510-2514, 3476-3481), the dead-tree island or the ledge to the mainland, so
+// each route from them starts with its pocket exit.
 test('the walker plans off Hudon\'s island, the dead-tree island and the ledge', async () => {
     const world = createWorld({ pathLength: await rsPathLength() });
     const acct: Account = { skills: { attack: 40, strength: 40, defence: 40, hitpoints: 40 }, varps: {}, items: [], counts: {}, coins: 0 };
