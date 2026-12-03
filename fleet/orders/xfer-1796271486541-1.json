@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796271486541-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "spitroaster",
+  "item": "Adamant pickaxe",
+  "count": 1,
+  "itemId": 1271,
+  "start": 1796271486541,
+  "end": 1796272386541,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
