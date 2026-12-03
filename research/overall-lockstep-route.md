@@ -6,14 +6,14 @@ Proof level: lockstep practice and engine/RuneScript code reads. Live server adm
 
 ## 1. Route totals and benchmarks
 
-- **`Route R6-Max` (`allMaxed: true`, `hpDeficit: 0`):** **`21,310t`** realistic (`20,043 fg + 1,267 travel`, `4,712` relogs, `1,222,191` Hitpoints XP) / **`21,003t`** floor (`19,736 fg + 1,267 travel`, `4,686` relogs); conditions: `SIM_LOCKSTEP=1`, `29` realistic (`27` floor) Trawler helpers, guard-boxed Spice Stall at `(2658, 3299)`; evidence: `research/overall-lockstep-summary.json`; gap: live latency (`+0.5t` to `+2.0t` per relog) and Spice Stall `166t` offline respawn wall-clock.
-- **`Route R6-Practical` (`allMaxed: true`, `hpDeficit: 0`):** **`23,020t`** realistic (`21,753 fg + 1,267 travel`, `4,192` relogs) / **`22,567t`** floor (`21,300 fg + 1,267 travel`, `4,166` relogs); conditions: caps Trawler at `20` helpers (`575t` 3t fly-fishing top-off) and uses Ardougne Knights relog-on-fail (`1,793t` real) instead of single-stall `166t` offline waits; evidence: `research/overall-lockstep-summary.json`; gap: same live latency sensitivity.
+- **`Route R6-Max` (`allMaxed: true`, `hpDeficit: 0`):** **`21,167t`** realistic (`19,900 fg + 1,267 travel`, `4,712` relogs, `1,222,191` Hitpoints XP) / **`20,876t`** floor (`19,609 fg + 1,267 travel`, `4,686` relogs); conditions: `SIM_LOCKSTEP=1`, `29` realistic (`27` floor) Trawler helpers, guard-boxed Spice Stall at `(2658, 3299)`; evidence: `research/overall-lockstep-summary.json`; gap: live latency (`+0.5t` to `+2.0t` per relog) and Spice Stall `166t` offline respawn wall-clock.
+- **`Route R6-Practical` (`allMaxed: true`, `hpDeficit: 0`):** **`22,877t`** realistic (`21,610 fg + 1,267 travel`, `4,192` relogs) / **`22,440t`** floor (`21,173 fg + 1,267 travel`, `4,166` relogs); conditions: caps Trawler at `20` helpers (`575t` 3t fly-fishing top-off) and uses Ardougne Knights relog-on-fail (`1,793t` real) instead of single-stall `166t` offline waits; evidence: `research/overall-lockstep-summary.json`; gap: same live latency sensitivity.
 
 | Reference | Baseline / Record | Half Target | `Route R6-Max` Real | Delta vs Half |
 |---|---:|---:|---:|---:|
-| Live #1 (`bennettmax`, `research/hiscores-live.json`) | `26,889t` | `13,445t` | `21,310t` | `+7,865t` (`+5,579t` faster than live #1) |
-| Planner baseline (`packages/planner/src/haggis-boards.json`) | `25,849t` real / `25,262t` floor | `12,925t` / `12,631t` | `21,310t` / `21,003t` | `+8,385t` real / `+8,372t` floor |
-| Round 2 lockstep baseline | `26,623t` real / `25,441t` floor | `13,312t` / `12,721t` | `21,310t` / `21,003t` | `+7,998t` (`-5,313t` cut) |
+| Live #1 (`bennettmax`, `research/hiscores-live.json`) | `26,889t` | `13,445t` | `21,167t` | `+7,722t` (`+5,722t` faster than live #1) |
+| Planner baseline (`packages/planner/src/haggis-boards.json`) | `25,706t` real / `25,135t` floor | `12,853t` / `12,568t` | `21,167t` / `20,876t` | `+8,314t` real / `+8,308t` floor |
+| Round 2 lockstep baseline | `26,623t` real / `25,441t` floor | `13,312t` / `12,721t` | `21,167t` / `20,876t` | `+7,855t` (`-5,456t` cut) |
 
 ## 2. Verified lockstep breakthroughs
 
@@ -32,26 +32,26 @@ Proof level: lockstep practice and engine/RuneScript code reads. Live server adm
 | 3 | `trade-start` | `air-ruins -> air-ruins (same)` | 0 | 12 | 0 | `208..220` | `MEASURED` |
 | 4 | `fletch` | `air-ruins -> air-ruins (same)` | 0 | 0 | 0 | `220..220` | `MEASURED` |
 | 5 | `runecraft-nature` | `air-ruins -> nature-ruins (teleport:glory-karamja)` | 164 | 1,292 | 0 | `384..1,676` | `MEASURED` |
-| 6 | `woodcut-prayer` | `nature-ruins -> draynor-willows (teleport:glory-draynor)` | 23 | 3,329 | 0 | `1,699..5,028` | `MEASURED` |
-| 7 | `druid` | `draynor-willows -> kaqemeex (teleport:glory-edgeville)` | 141 | 177 | 0 | `5,169..5,346` | `MEASURED` |
-| 8 | `doric` | `kaqemeex -> doric (path)` | 30 | 18 | 0 | `5,376..5,394` | `MEASURED` |
-| 9 | `smith-anvil` | `doric -> varrock-west-anvil (teleport:glory-edgeville)` | 91 | 992 | 0 | `5,485..6,477` | `MEASURED` |
-| 10 | `herb-tail` | `varrock-west-anvil -> bank:varrock-west-bank:0 (path)` | 11 | 93 | 0 | `6,488..6,581` | `MEASURED` |
-| 11 | `mine` | `bank:varrock-west-bank:0 -> ardougne-zoo (teleport:dueling-castle-wars)` | 152 | 3,507 | 0 | `6,733..10,240` | `MEASURED` |
-| 12 | `rival-fight-arena` | `ardougne-zoo -> lady-servil (path)` | 26 | 526 | 0 | `10,266..10,792` | `MEASURED` |
-| 13 | `thieve` | `lady-servil -> ardougne-spice-stall (estimate)` | 62 | 1,041 | 462 | `10,854..11,895` | `MEASURED` |
-| 14 | `rival-seaslug` | `ardougne-market -> caroline (path)` | 30 | 348 | 0 | `11,925..12,273` | `MEASURED` |
-| 15 | `fish-pre-boat` | `caroline -> caroline (same)` | 0 | 144 | 0 | `12,273..12,417` | `MEASURED` |
-| 16 | `trawler-4in1` | `caroline -> trawler-pier (estimate)` | 82 | 1,076 | 0 | `12,499..13,575` | `MEASURED` |
-| 17 | `relog-wine` | `trawler-pier -> trawler-pier (same)` | 0 | 8 | 1 | `13,575..13,583` | `MEASURED` |
-| 18 | `agility-brimhaven` | `trawler-pier -> brimhaven-arena (teleport:glory-karamja)` | 73 | 3,476 | 613 | `13,656..17,132` | `MDP-CALIBRATED` |
-| 19 | `imp-catcher` | `brimhaven-arena -> wizard-tower (teleport:glory-draynor)` | 51 | 9 | 0 | `17,183..17,192` | `MEASURED` |
-| 20 | `magic-44-50` | `wizard-tower -> bank:draynor-bank:0 (teleport:glory-draynor)` | 15 | 26 | 0 | `17,207..17,233` | `SCALED` |
-| 21 | `relog-str` | `bank:draynor-bank:0 -> multiway-relog` | 174 | 925 | 835 | `17,407..18,332` | `MEASURED` |
-| 22 | `relog-atk` | `multiway-relog -> multiway-relog (same)` | 0 | 475 | 475 | `18,332..18,807` | `MEASURED` |
-| 23 | `relog-def` | `multiway-relog -> multiway-relog (same)` | 0 | 671 | 671 | `18,807..19,478` | `MEASURED` |
-| 24 | `relog-rng` | `multiway-relog -> multiway-relog (same)` | 0 | 1,285 | 1,168 | `19,478..20,763` | `MEASURED` |
-| 25 | `relog-magic-curses` | `multiway-relog -> multiway-relog (same)` | 0 | 547 | 487 | `20,763..21,310` | `MEASURED` |
+| 6 | `woodcut-prayer` | `nature-ruins -> draynor-willows (teleport:glory-draynor)` | 23 | 3,186 | 0 | `1,699..4,885` | `MEASURED` |
+| 7 | `druid` | `draynor-willows -> kaqemeex (teleport:glory-edgeville)` | 141 | 177 | 0 | `5,026..5,203` | `MEASURED` |
+| 8 | `doric` | `kaqemeex -> doric (path)` | 30 | 18 | 0 | `5,233..5,251` | `MEASURED` |
+| 9 | `smith-anvil` | `doric -> varrock-west-anvil (teleport:glory-edgeville)` | 91 | 992 | 0 | `5,342..6,334` | `MEASURED` |
+| 10 | `herb-tail` | `varrock-west-anvil -> bank:varrock-west-bank:0 (path)` | 11 | 93 | 0 | `6,345..6,438` | `MEASURED` |
+| 11 | `mine` | `bank:varrock-west-bank:0 -> ardougne-zoo (teleport:dueling-castle-wars)` | 152 | 3,507 | 0 | `6,590..10,097` | `MEASURED` |
+| 12 | `rival-fight-arena` | `ardougne-zoo -> lady-servil (path)` | 26 | 526 | 0 | `10,123..10,649` | `MEASURED` |
+| 13 | `thieve` | `lady-servil -> ardougne-spice-stall (estimate)` | 62 | 1,041 | 462 | `10,711..11,752` | `MEASURED` |
+| 14 | `rival-seaslug` | `ardougne-market -> caroline (path)` | 30 | 348 | 0 | `11,782..12,130` | `MEASURED` |
+| 15 | `fish-pre-boat` | `caroline -> caroline (same)` | 0 | 144 | 0 | `12,130..12,274` | `MEASURED` |
+| 16 | `trawler-4in1` | `caroline -> trawler-pier (estimate)` | 82 | 1,076 | 0 | `12,356..13,432` | `MEASURED` |
+| 17 | `relog-wine` | `trawler-pier -> trawler-pier (same)` | 0 | 8 | 1 | `13,432..13,440` | `MEASURED` |
+| 18 | `agility-brimhaven` | `trawler-pier -> brimhaven-arena (teleport:glory-karamja)` | 73 | 3,476 | 613 | `13,513..16,989` | `MDP-CALIBRATED` |
+| 19 | `imp-catcher` | `brimhaven-arena -> wizard-tower (teleport:glory-draynor)` | 51 | 9 | 0 | `17,040..17,049` | `MEASURED` |
+| 20 | `magic-44-50` | `wizard-tower -> bank:draynor-bank:0 (teleport:glory-draynor)` | 15 | 26 | 0 | `17,064..17,090` | `SCALED` |
+| 21 | `relog-str` | `bank:draynor-bank:0 -> multiway-relog` | 174 | 925 | 835 | `17,264..18,189` | `MEASURED` |
+| 22 | `relog-atk` | `multiway-relog -> multiway-relog (same)` | 0 | 475 | 475 | `18,189..18,664` | `MEASURED` |
+| 23 | `relog-def` | `multiway-relog -> multiway-relog (same)` | 0 | 671 | 671 | `18,664..19,335` | `MEASURED` |
+| 24 | `relog-rng` | `multiway-relog -> multiway-relog (same)` | 0 | 1,285 | 1,168 | `19,335..20,620` | `MEASURED` |
+| 25 | `relog-magic-curses` | `multiway-relog -> multiway-relog (same)` | 0 | 547 | 487 | `20,620..21,167` | `MEASURED` |
 
 ## 4. Relog latency sensitivity
 
@@ -59,10 +59,10 @@ Each `+1t` added to relog latency shifts total route cost across all `4,712` (`R
 
 | Extra / Relog | `R6-Max` Real | `R6-Practical` Real | `R6-Max` + Knights | Margin vs Live `26,889t` (`R6-Max`) |
 |---|---:|---:|---:|---:|
-| `+0.0t` | `21,310` (`4,712` relogs) | `23,020` (`4,192` relogs) | `22,063` (`4,340` relogs) | `+5,579t` |
-| `+0.5t` | `23,666` (`4,712` relogs) | `25,116` (`4,192` relogs) | `24,233` (`4,340` relogs) | `+3,223t` |
-| `+1.0t` | `26,022` (`4,712` relogs) | `27,212` (`4,192` relogs) | `26,403` (`4,340` relogs) | `+867t` |
-| `+2.0t` | `30,734` (`4,712` relogs) | `31,404` (`4,192` relogs) | `30,743` (`4,340` relogs) | `-3,845t` |
+| `+0.0t` | `21,167` (`4,712` relogs) | `22,877` (`4,192` relogs) | `21,920` (`4,340` relogs) | `+5,722t` |
+| `+0.5t` | `23,523` (`4,712` relogs) | `24,973` (`4,192` relogs) | `24,090` (`4,340` relogs) | `+3,366t` |
+| `+1.0t` | `25,879` (`4,712` relogs) | `27,069` (`4,192` relogs) | `26,260` (`4,340` relogs) | `+1,010t` |
+| `+2.0t` | `30,591` (`4,712` relogs) | `31,261` (`4,192` relogs) | `30,600` (`4,340` relogs) | `-3,702t` |
 
 ## 5. Per-skill rev-289 engine lower bounds
 
@@ -74,7 +74,7 @@ Each `+1t` added to relog latency shifts total route cost across all `4,712` (`R
 | Hitpoints | `0` | Passive `1.33x/4` side-XP during Atk/Str/Def/Rng (`1,222,191 > 998,458`) |
 | Ranged | `1,096` | `C/skill_combat/scripts/pvp/pvp_ranged.rs2` + 1t relog BiS MLB (`879 -> 1,046 XP/t`) |
 | Magic | `540` | 1t Stun (`1,968.75 XP/t` = `31,500 XP` / `16t`) vs Mage Arena + Charge (`5/t` cap, `E/network/game/client/ClientGameProtCategory.ts:6`) |
-| Prayer | `0` | Absorbed in Draynor 3t WC + bone-givers (`3,223/3,329t`; `bury_bone.rs2` `p_delay(0)`) |
+| Prayer | `0` | Absorbed in Draynor 3t WC + bone-givers (`3,096/3,186t`; `bury_bone.rs2` `p_delay(0)`) |
 | Firemaking | `0` | Absorbed inside `1,047t` Trawler Boat (`642/667t` @ `4t/log` `firemaking.rs2`) |
 | Crafting | `0` | Absorbed inside `1,047t` Trawler Boat (`5/t` `USER_EVENT` cap, `ClientGameProtCategory.ts:6`) |
 | Herblore | `71` | `druid` (`177t`) + `153-175t` inside Trawler Boat + `71-93t` post-boat tail |
@@ -83,18 +83,18 @@ Each `+1t` added to relog latency shifts total route cost across all `4,712` (`R
 | Smithing | `991` | `C/skill_smithing/scripts/smithing/smithing.rs2:272,286` (`p_delay(1)+p_delay(2)` = `25t/5` plates + `7-8t` burst trade) |
 | Runecraft | `1,292` | `C/skill_runecraft/scripts/runecraft.rs2:99` `p_delay(3)` (`4t` lock at `E/engine/World.ts:888`) + `4t` `tickTransfer` = `8.00 t/pack` |
 | Mining | `3,500` | `C/skill_mining/scripts/mining.rs2` `get_ore_fast`: rune pickaxe `mining_rate,2` (`C/skill_mining/configs/pickaxes.obj`) makes click + 2t delay + roll a 3t cycle per ore; iron `rock_successchance,96,350` is 100% at 99, so the cap is `35 x 25 / 3 = 291.7 XP/t` (`3,423t` to 99); Zoo measures `276.0 XP/t` |
-| Woodcutting | `3,223` | `C/skill_woodcutting/scripts/woodcut.rs2`: fixed `%action_delay = map_clock + 3`, a roll fires at once when `%action_delay = map_clock`, so knife + log then a tree click gives a 3t roll (natural chopping 4t); rune axe has no level gate; Draynor 3t + bones covers WC + Prayer |
+| Woodcutting | `3,096` | `C/skill_woodcutting/scripts/woodcut.rs2`: fixed `%action_delay = map_clock + 3`, a roll fires at once when `%action_delay = map_clock`, so knife + log then a tree click gives a 3t roll (natural chopping 4t); rune axe has no level gate; Draynor 3t + bones covers WC + Prayer |
 | Thieving | `894` | `C/skill_thieving/scripts/thieving.rs2:70` `p_delay(0)` + `E/engine/World.ts:1008` = `2t/steal` (Spice Stall `1,012.5 XP/t`) |
 | Agility | `3,476` | `C/minigames/game_agilityarena/scripts/agilityarena_clerk.rs2:78-86` global pillar switch every `98t` (shared `.vars`), one ticket per switch (`agilityarena.rs2:64`); tickets give `92%` of the XP (`agilityarena_tickettrader.rs2`: 100 tickets = `700,000` XP at `xpRate 25`); the route logs in before each switch and aborts in `2t` playtime when the new pillar is far, so the `98t` wait costs no hiscore clock; `m43_149.jm2` MDP |
 | Fishing | `1,563` | `trawler_control.rs2` `1,076t` boat + Sea Slug (`344t`) + `74->78` 3t fly (`143t`) |
 
-**Halving bound.** Claim: no single-account route reaches half of the planner baseline (`12,925t` realistic of `25,849t`). Conditions: one character trains one skill at a time; the absorbed skills (Hitpoints, Prayer, Firemaking, Crafting, Fletching) already count `0t`. Evidence: the floors above sum to `18,686t` (`engineHardLowerBounds`, `research/overall-lockstep-summary.json`); Mining, Agility and Woodcutting alone give `10,199t`, and adding Fishing and Runecraft gives `13,054t`. With R6-Max travel (`1,267t`) the floor line is `19,953t`, `7,028t` above half. Gap: none known for the bound; the Woodcutting floor still counts `ownedSwap` bone trades (`195t`, next finding), which the tick-driven trade halves.
+**Halving bound.** Claim: no single-account route reaches half of the planner baseline (`12,853t` realistic of `25,706t`). Conditions: one character trains one skill at a time; the absorbed skills (Hitpoints, Prayer, Firemaking, Crafting, Fletching) already count `0t`. Evidence: the floors above sum to `18,559t` (`engineHardLowerBounds`, `research/overall-lockstep-summary.json`); Mining, Agility and Woodcutting alone give `10,072t`, and adding Fishing and Runecraft gives `12,927t`. With R6-Max travel (`1,267t`) the floor line is `19,826t`, `6,973t` above half. Gap: none known for the bound; the Woodcutting floor counts tick-driven bone trades (about `100t`, next finding).
 
 **Mining floor alternatives.** Claim: iron at 3t is the best Mining method and no 2t cycle is available. Conditions: level 99, rune pickaxe, `stat_random` out of `256`. Evidence: per-swing expected XP at 99 is iron `35` (`350/256` caps at 100%), limestone `26.5`, coal `19.5` (`100/256` of `50`), gem rock `17.8`, mithril `15.6` (`C/skill_mining/configs/mine.dbrow`); a first swing rolls at once only when `%action_delay = map_clock` (`mining.rs2` `mining_firstswing`), and the only scripts that set `%action_delay` to `map_clock + 1` are oven firing (`C/skill_crafting/scripts/pottery/pottery.rs2:152`) and iron smelting (`C/skill_smithing/scripts/smelting/smelting.rs2:205`), which need an oven or furnace rather than a rock. Gap: none known.
 
-**Woodcutting and Agility floors against server code.** Claim: the Agility floor matches the code; the Woodcutting floor is the code ideal plus trade, walk and roll luck. Conditions: rune axe from level 1, every roll on the 3t cycle, `stat_random` with the engine formula (`E/engine/script/handlers/PlayerOps.ts` `STAT_RANDOM`, boosted level clamped to 99) and the `2^(L/10)` curve; lockstep, `extra:woodcut-givers-block5`, XP rate 25. Evidence: integrating the best tree per level gives `2,893t` (`964` rolls) to 99 (normal trees to 25, oaks to 72, willows from 73) and `2,895t` with oaks from 15. The bench at seeds 7, 8 and 9 takes `3,186`, `3,382` and `3,440t` (`RESULT` line of `bun run bench '^extra:woodcut-givers-block5$' --seed <n>`, run with `FLEET_SIDE=local` from a cloud side; a hosted run of the same seeds took `3,367`, `3,321` and `3,339t`, so a seed does not repeat). Its chop cycles run at `3.00t` a roll (`2,904t`/`967`, `3,022t`/`1,005`, `3,108t`/`1,035`): the tree moves after a fall (`63`-`69` quick moves), the log drops and all `555` bone burials fit inside the cycles and cost nothing. The ticks outside the cycles are `282`, `360` and `332`: trades `195`, `193`, `197` (24 trades of 7-9t), walks `45`, `103`, `66` and tree approaches `42`, `64`, `69`. The roll count is `964` expected against `967`-`1,035` measured, so roll luck spans about `200t` between seeds. Agility tickets are capped at one per global `98t` switch; the round 3 probe measured `observedSwitchPeriod 98` and the round 6 probe measured `2t` aborts in playtime, which is what the MDP uses (`research/overall-lockstep-probes/round3-skills.json`, `round6-verified.json`). The tick-driven trade cuts the trades to `102`, `102` and `99t` (each hand-over `4t`, plus the drops that make room) and the block to `3,093`, `3,246` and `3,234t` ([AIO bench](aio-bench.md)). Gap: the model's Woodcutting row still uses the `ownedSwap` figures (`3,223` / `3,329t`); 9 arena obstacle edges still use estimates (section 2).
+**Woodcutting and Agility floors against server code.** Claim: the Agility floor matches the code; the Woodcutting floor is the code ideal plus trade, walk and roll luck. Conditions: rune axe from level 1, every roll on the 3t cycle, `stat_random` with the engine formula (`E/engine/script/handlers/PlayerOps.ts` `STAT_RANDOM`, boosted level clamped to 99) and the `2^(L/10)` curve; lockstep, `extra:woodcut-givers-block5`, XP rate 25. Evidence: integrating the best tree per level gives `2,893t` (`964` rolls) to 99 (normal trees to 25, oaks to 72, willows from 73) and `2,895t` with oaks from 15. The bench at seeds 7, 8 and 9 takes `3,186`, `3,382` and `3,440t` (`RESULT` line of `bun run bench '^extra:woodcut-givers-block5$' --seed <n>`, run with `FLEET_SIDE=local` from a cloud side; a hosted run of the same seeds took `3,367`, `3,321` and `3,339t`, so a seed does not repeat). Its chop cycles run at `3.00t` a roll (`2,904t`/`967`, `3,022t`/`1,005`, `3,108t`/`1,035`): the tree moves after a fall (`63`-`69` quick moves), the log drops and all `555` bone burials fit inside the cycles and cost nothing. The ticks outside the cycles are `282`, `360` and `332`: trades `195`, `193`, `197` (24 trades of 7-9t), walks `45`, `103`, `66` and tree approaches `42`, `64`, `69`. The roll count is `964` expected against `967`-`1,035` measured, so roll luck spans about `200t` between seeds. Agility tickets are capped at one per global `98t` switch; the round 3 probe measured `observedSwitchPeriod 98` and the round 6 probe measured `2t` aborts in playtime, which is what the MDP uses (`research/overall-lockstep-probes/round3-skills.json`, `round6-verified.json`). The tick-driven trade cuts the trades to `102`, `102` and `99t` (each hand-over `4t`, plus the drops that make room) and the block to `3,093`, `3,246` and `3,234t` ([AIO bench](aio-bench.md)). The model's Woodcutting row uses the hosted tick-trade runs: `3,096`, `3,249` and `3,213t` at seeds 7, 8 and 9, floor `3,096t`, realistic `3,186t` (`packages/planner/src/haggis-boards.json` `woodcut-givers`). Gap: 2 of 4 hosted runs with two seeds on one runner (`--seed-jobs 2`) on the merged code failed one seed after `1,051` client ticks with one session, and the failure text was not read; 9 arena obstacle edges still use estimates (section 2).
 
-**R6-Max headroom above the floors.** Claim: R6-Max (`21,310t`) sits `1,357t` above the floor line (`19,953t`, floors plus R6-Max travel); trimming steps toward their floors and cutting travel can lower it toward `18,686t` plus travel, not to `12,925t`. Evidence (R6-Max realistic vs floor): Fight Arena `526t` (the Attack floor counts it separately), Ranged `1,285t` vs `1,096t`, Thieving `1,041t` vs `894t`, Druidic Ritual `177t` vs the `71t` Herblore floor, Woodcutting `3,329t` vs `3,223t`; travel (`1,267t`) is a separate lever that lowers the floor line itself. Gap: each cut is unmeasured, and the Fight Arena share of the Attack floor is not separated in `engineHardLowerBounds`.
+**R6-Max headroom above the floors.** Claim: R6-Max (`21,167t`) sits `1,341t` above the floor line (`19,826t`, floors plus R6-Max travel); trimming steps toward their floors and cutting travel can lower it toward `18,559t` plus travel, not to `12,853t`. Evidence (R6-Max realistic vs floor): Fight Arena `526t` (the Attack floor counts it separately), Ranged `1,285t` vs `1,096t`, Thieving `1,041t` vs `894t`, Druidic Ritual `177t` vs the `71t` Herblore floor, Woodcutting `3,186t` vs `3,096t`; travel (`1,267t`) is a separate lever that lowers the floor line itself. Gap: each cut is unmeasured, and the Fight Arena share of the Attack floor is not separated in `engineHardLowerBounds`.
 
 ## 6. Bounded, gated, and non-viable mechanisms
 

@@ -2099,16 +2099,16 @@
      "lever": "woodcut-givers",
      "set": {
       "ticks": {
-       "floor": 3223,
-       "realistic": 3329,
+       "floor": 3096,
+       "realistic": 3186,
        "evidence": "MEASURED",
-       "source": "research/aio-bench.md \"Bones from a giver at the trees\": extra:woodcut-givers-block5 at seeds 7, 8, 9 = 3,431, 3,223, 3,334 ticks (mean 3,329) covering Woodcutting 1->99 and burying 600 dragon bones"
+       "source": "research/aio-bench.md \"Bones from a giver at the trees\": extra:woodcut-givers-block5 with the tick-driven giver trade (tickTransfer, 4 ticks a pack) on hosted runners at seeds 7, 8, 9 = 3,096, 3,249, 3,213 ticks (mean 3,186) covering Woodcutting 1->99 and Prayer 1->99 (555 dragon bones buried)"
       },
       "deadTicks": {
        "floor": 1260,
        "realistic": 1260,
        "evidence": "MEASURED",
-       "source": "research/aio-bench.md: extra:woodcut-givers-block5 absorbs all 1,260 ticks of dragon bone burial inside the 3,223 / 3,329 total ticks"
+       "source": "research/aio-bench.md: extra:woodcut-givers-block5 absorbs all 1,260 ticks of dragon bone burial inside the 3,096 / 3,186 total ticks"
       }
      }
     }
