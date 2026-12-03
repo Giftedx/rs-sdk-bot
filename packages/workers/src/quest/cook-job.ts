@@ -47,7 +47,7 @@ const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
 
-export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot) {
+export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const changed = new Set([...ingredients, 1925, 1931, 1947]);
     const equipment = (s: CookJobSnapshot) => JSON.stringify([...s.equipment].sort((a, b) => a.slot - b.slot));
@@ -66,7 +66,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot) {
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         equipment: equipment(before) === equipment(after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
-        bank: after.bankGeneration > before.bankGeneration,
+        ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
 }
 
@@ -125,7 +125,7 @@ export function observeCookJobSnapshot(s: Session, requireBank = true, key = 'co
     };
 }
 
-export async function runQuestCookJob(name: string, cap: number, existingSession?: Session) {
+export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -220,6 +220,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         console.log('QUEST_COOK_JOB_OBSERVED_ENTRY ' + JSON.stringify(entry));
         const held = (id: number) => sum(entry.pack, id) > 0;
         const fromPack = entry.position.x > 3150 && (held(1927) || held(1925)) && (held(1933) || held(1931)) && entry.pack.length <= 26;
+        if (routeCheckpoint && (s.lifecycle?.domain !== 'practice' || !fromPack)) throw Error('Cook route checkpoint needs a practice session with both containers in the pack');
         gather = await cookJobRuntime.gatherQuestItems(s, 'cook', null, deadline - s.tick(), {
             fromPack,
             stop: () => ended || dead,
@@ -276,18 +277,24 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             { x: 3217, z: 3220, tol: 1 },
             ...questSpec('cook').bank,
         ]);
-        const generation = s.bankObservation?.()?.generation ?? 0;
-        if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12))) {
-            throw Error('Cook final bank unobserved');
-        }
-        after = observeCookJobSnapshot(s);
-        if (!before) {
-            before = { ...entry, bank: [], bankGeneration: -1 };
-            checks = cookJobChecks(before, { ...after, bank: [] });
+        if (routeCheckpoint) {
+            before = { ...entry, bank: [], bankGeneration: 0 };
+            after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
+            checks = cookJobChecks(before, after, false);
         } else {
-            checks = cookJobChecks(before, after);
+            const generation = s.bankObservation?.()?.generation ?? 0;
+            if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12))) {
+                throw Error('Cook final bank unobserved');
+            }
+            after = observeCookJobSnapshot(s);
+            if (!before) {
+                before = { ...entry, bank: [], bankGeneration: -1 };
+                checks = cookJobChecks(before, { ...after, bank: [] });
+            } else {
+                checks = cookJobChecks(before, after);
+            }
+            if (!(await s.bot.closeBank()).success) throw Error('Cook final bank close refused');
         }
-        if (!(await s.bot.closeBank()).success) throw Error('Cook final bank close refused');
         guard();
         if (!Object.values(checks).every(Boolean)) throw Error('Cook final checks failed');
         detail = 'Cook complete; observed QP, Cooking XP, input costs and retained assets';
