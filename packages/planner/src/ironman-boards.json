@@ -77,9 +77,9 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 1950, "realistic": 2450 },
+      "ticks": { "floor": 2903, "realistic": 2988 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md (Romeo & Juliet 256t, Arrav 237t, Ernest/Demon/Prince Ali/Clock Tower 426t solo walks)"
+      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured."
     },
     {
       "id": "witchs-potion",
@@ -104,9 +104,9 @@
       "qp": 1,
       "xp": { "mining": 32500 },
       "lump": true,
-      "ticks": { "floor": 180, "realistic": 260 },
+      "ticks": { "floor": 363, "realistic": 541 },
       "evidence": "ESTIMATE",
-      "source": "scripts/generated/quest-doric.ts (18t turn-in) + solo Rimmington clay/copper/iron gather"
+      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)"
     },
     {
       "id": "pickaxe-upgrade",
@@ -385,9 +385,9 @@
       "minLevel": { "magic": 14, "mining": 40, "herblore": 14, "thieving": 15, "agility": 25 },
       "xp": { "magic": 382500 },
       "lump": true,
-      "ticks": { "floor": 1900, "realistic": 2400 },
+      "ticks": { "floor": 1977, "realistic": 2400 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md Watchtower XL estimate + solo relic/skavid caves"
+      "source": "research/quest-points-board.md Watchtower XL estimate + solo relic/skavid caves; the kit bench quester:quest:itwatchtower took 2009/2115/1977t (hosted runs 44865391541, 44865699954; haggis-boards.json), so the floor is its best seed"
     },
     {
       "id": "biohazard",
@@ -668,9 +668,9 @@
       "minLevel": { "magic": 56, "mining": 52, "agility": 50, "crafting": 50, "smithing": 50, "strength": 50, "thieving": 50, "woodcutting": 50, "herblore": 45, "prayer": 42 },
       "xp": { "prayer": 573750, "herblore": 191250 },
       "lump": true,
-      "ticks": { "floor": 2600, "realistic": 3300 },
+      "ticks": { "floor": 4085, "realistic": 4528 },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L457 & L568 + quest_legends.rs2"
+      "source": "kit bench quester:quest:legends 4528/4122/4085t (hosted runs 44865391541, 44865699954; haggis-boards.json; helper kits B and C, every skill 99): a lower bound for strict, which gathers its own kit (not measured)"
     },
     {
       "id": "smith-magic-varrock",
