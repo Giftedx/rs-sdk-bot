@@ -547,6 +547,14 @@ against 28 at 143 without (seeds 1 to 16). At shop values (`itemCostOf`: super a
 about 13,000 coins a kill. The boosts are the cheap gain; the rune arrows are the dear one. A death with a skull loses
 128,273 coins of the chain-bind kit (192,273 less the dragon dagger it keeps) and 233,335 of the tribrid kit.
 
+The guard and the boosts together, the chain-bind kit, seeds 1 to 16 (dead of 48, Hitpoints a kill):
+
+| Guard | No boost | Three boosts |
+|---|---|---|
+| on (default) | 28, 143 | 41, 80 |
+| off for member 3 (`SQUAD_SKULLED=3`) | 20 of 24, 90 (seeds 1 to 8) | 46, 71 |
+| off | 37, 55 | 48, 42 |
+
 This is a squad of four against the clones, where the boosts pay. The one-on-one cost table of
 [pvp-fight-loop](pvp-fight-loop.md) ("The cost of a kill") is a lone hunter against `ganker-live`, where they do not.
 
