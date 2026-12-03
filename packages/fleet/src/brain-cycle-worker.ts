@@ -12,7 +12,7 @@ import {
 import { noOpRunsFile, NoOpRunGuard } from '../../core/src/noop-runs';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import { cachedReleaseFor, workerEntries } from '../../core/src/worker-release';
-import { runBrainCycle } from './brain-runtime';
+import { phaseTimer, runBrainCycle } from './brain-runtime';
 import { dispatchAccountPlan } from './worker-dispatch';
 import { InfraCircuitBreaker } from './infra-circuit-breaker';
 import { releasePauseWaitMs } from './swarm-stop';
@@ -42,7 +42,26 @@ function getCatalog(knowledgeRoot: string): ActivityCatalog {
     return cat;
 }
 
+export interface BrainCycleSample {
+    readonly totalMs: number;
+    readonly phaseMs: Readonly<Record<string, number>>;
+}
+export const BRAIN_STATS_EVERY = 20;
+// One log line for a window of cycles: the spread of the cycle wall times, and the mean wall time of each phase.
+export function brainStatsLine(samples: readonly BrainCycleSample[]): string {
+    const totals = samples.map(s => s.totalMs).sort((a, b) => a - b);
+    const at = (q: number) => Math.round(totals[Math.min(totals.length - 1, Math.floor(q * totals.length))] ?? 0);
+    const sums = new Map<string, number>();
+    for (const s of samples) for (const [k, v] of Object.entries(s.phaseMs)) sums.set(k, (sums.get(k) ?? 0) + v);
+    const phases = [...sums].map(([k, v]) => `${k}=${Math.round(v / samples.length)}`).join(' ');
+    return `SWARM brain stats n=${samples.length} p50=${at(0.5)}ms p95=${at(0.95)}ms max=${at(1)}ms mean ${phases}`;
+}
+const brainSamples: BrainCycleSample[] = [];
+
 export function executeBrainWorkerRequest(req: BrainWorkerRequest): BrainWorkerResponse {
+    const phaseMs: Record<string, number> = {};
+    const phase = phaseTimer(phaseMs);
+    const startedAt = performance.now();
     try {
         const knowledgeRoot = existsSync(join(req.root, 'knowledge', 'items.json')) ? req.root : repoRoot;
         const catalog = getCatalog(knowledgeRoot);
@@ -59,6 +78,7 @@ export function executeBrainWorkerRequest(req: BrainWorkerRequest): BrainWorkerR
         const activeMap = new Map<string, AccountActiveJob>(req.activeAccounts);
         const prewarmedMap = new Map<string, string>(req.prewarmedReleases);
         const noOpGuard = new NoOpRunGuard(noOpRunsFile(liveRoot(req.root)));
+        phase('setup');
 
         const statusAge = (a: string): number => req.statusSnapshots[a.toLowerCase()]?.ageMs ?? Infinity;
         const statusStarted = (a: string): number | undefined => req.statusSnapshots[a.toLowerCase()]?.startedAt;
@@ -137,14 +157,22 @@ export function executeBrainWorkerRequest(req: BrainWorkerRequest): BrainWorkerR
                 const key = entries.join('\0');
                 return prewarmedMap.get(key) ?? cachedReleaseFor(entries, req.root, { ttlMs: 5_000, now: req.now });
             },
+            phaseMs,
         });
+        // runBrainCycle adds its own phases; this mark only moves the timer past them.
+        phase('cycle');
+        delete phaseMs.cycle;
+        const result = trimBrainResult(rawBrain);
+        phase('trim');
+        brainSamples.push({ totalMs: performance.now() - startedAt, phaseMs });
+        if (brainSamples.length >= BRAIN_STATS_EVERY) console.log(brainStatsLine(brainSamples.splice(0)));
 
         return {
             seq: req.seq,
             ok: true,
             nowMs: req.now,
             planMtime: req.planMtime,
-            result: trimBrainResult(rawBrain),
+            result,
             clearedDeaths,
             outcomeStateModified: rawBrain.appliedCommands.length > 0 || rawBrain.fleetState.quarantinedDefects.length > 0,
         };
