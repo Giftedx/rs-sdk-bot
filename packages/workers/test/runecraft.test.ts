@@ -112,7 +112,7 @@ import {
     type RuneBankLedger,
 } from '../src/runecraft';
 import * as altarActions from '../src/runecraft/air';
-import { planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
+import { pickDirectBankOption, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -2669,7 +2669,7 @@ test('runRuneBankCraft executes fast bank-turnaround packets in exact FIFO order
     const bodyRuin={id:2457,x:3052,z:3444,level:0,distance:4,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
     const altarLoc={id:2483,name:'Altar',x:2523,z:4840,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
     const portalLoc={id:2470,x:2523,z:4837,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Use'}]};
-    const bankLoc={id:2213,name:'Bank booth',x:3095,z:3491,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+    const bankLoc={id:2213,name:'Bank booth',x:3095,z:3491,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'},{opIndex:2,text:'Use-quickly'}]};
     const st={
       player,
       dialog:{isOpen:false,options:[]},
@@ -2684,7 +2684,7 @@ test('runRuneBankCraft executes fast bank-turnaround packets in exact FIFO order
       },
       equipment:[],
     };
-    const directLog=[];
+    const directLog=[];const bankOps=[];
     const timer=setInterval(()=>bump(),1);
     const s={
       name:'fast-rc-fixture',tick:()=>tick,ended:new Promise(()=>{}),
@@ -2714,8 +2714,8 @@ test('runRuneBankCraft executes fast bank-turnaround packets in exact FIFO order
         findNearbyLoc:re=>re.test('Altar')?altarLoc:undefined,
         findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
         sendCloseModal:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
-        sendInteractLoc:async(x,z,id)=>{
-          if(id===bankLoc.id){st.bank.isOpen=true;generation++;return {success:true};}
+        sendInteractLoc:async(x,z,id,op)=>{
+          if(id===bankLoc.id){bankOps.push(op);st.bank.isOpen=true;generation++;return {success:true};}
           if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:559,count:n*3});xp+=Math.floor(n*7.5*25);slots();return {success:true};}
           if(id===portalLoc.id){player.worldX=3050;player.worldZ=3442;return {success:true};}
           return {success:false};
@@ -2746,7 +2746,7 @@ test('runRuneBankCraft executes fast bank-turnaround packets in exact FIFO order
     const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
     try{
       const result=await runRuneBankCraft(s,99,{altar:'body',essenceTarget:27});
-      process.stdout.write(JSON.stringify({result,directLog,bodyBank:bank.get(559),essBank:bank.get(1436)}));
+      process.stdout.write(JSON.stringify({result,directLog,bankOps,bodyBank:bank.get(559),essBank:bank.get(1436)}));
     }finally{clearInterval(timer);}
     `;
     const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
@@ -2755,7 +2755,67 @@ test('runRuneBankCraft executes fast bank-turnaround packets in exact FIFO order
     expect(out.result).toMatchObject({ ok: true, altar: 'body', consumed: 27, crafted: 81, xp: 5062, xpBalanced: true, bankEssence: 0 });
     expect(out.bodyBank).toBe(5 + 12 + 81);
     expect(out.essBank).toBe(0);
+    expect(out.bankOps.length).toBeGreaterThanOrEqual(1);
+    expect(out.bankOps.every((op: number) => op === 2)).toBe(true);
     expect(out.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankDeposit', 'bankWithdraw', 'bankWithdraw', 'closeModal']);
     expect(out.directLog.slice(0, 4).map((d: any) => d.amount)).toEqual([-1, 1, -1, undefined]);
     expect(new Set(out.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
+});
+
+test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround before altar entry', async () => {
+    expect(pickDirectBankOption({
+        name: 'Bank booth',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }, { text: 'Use-quickly', opIndex: 2 }],
+    })).toEqual({ text: 'Use-quickly', opIndex: 2 });
+    expect(pickDirectBankOption({
+        name: 'Bank booth',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+    })).toBeUndefined();
+    expect(pickDirectBankOption({
+        name: 'Bank chest',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+    })).toEqual({ text: 'Use', opIndex: 1 });
+
+    let tick = 0, stopped = false, altarClicks = 0, bankOp = 0, generation = 1;
+    const listeners = new Set<() => void>();
+    const bankLoc = { id: 2213, name: 'Bank booth', x: 3095, z: 3491, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] };
+    const st: any = {
+        player: { worldX: 3094, worldZ: 3491, level: 0, isDead: false, lifeId: 1, respawnCount: 0 },
+        dialog: { isOpen: false, options: [] },
+        interface: { isOpen: false, interfaceId: -1 },
+        modalOpen: false,
+        bank: { isOpen: false, noteMode: false, items: [{ slot: 0, id: 1446, count: 1 }, { slot: 1, id: 1436, count: 27 }] },
+        inventory: [],
+        nearbyLocs: [bankLoc],
+        equipment: [],
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const s: any = {
+        name: 'stop-turnaround-fixture', tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => st.bank.isOpen ? { generation, items: st.bank.items } : null,
+        direct: async (act: any) => {
+            if (act.type === 'closeModal') stopped = true;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => st, getInventory: () => st.inventory, getSkill: () => ({ baseLevel: 99, level: 99 }), getSkillXp: () => 100000,
+            findNearbyLoc: () => undefined,
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+            sendCloseModal: async () => { st.bank.isOpen = false; generation++; return { success: true }; },
+            sendInteractLoc: async (_x: number, _z: number, _id: number, op: number) => { bankOp = op; st.bank.isOpen = true; generation++; return { success: true }; },
+            sendUseItemOnLoc: async () => { altarClicks++; return { success: true }; },
+        },
+        bot: { openBank: async () => ({ success: true }), closeBank: async () => ({ success: true }), dismissBlockingUI: async () => {} },
+    };
+    try {
+        const { runRuneBankCraft } = await import('../src/runecraft/bank-craft');
+        const res = await runRuneBankCraft(s, 99, { altar: 'body', essenceTarget: 27, stop: () => stopped });
+        expect(res.ok).toBe(false);
+        expect('failure' in res ? res.failure : '').toContain('stopped');
+        expect(altarClicks).toBe(0);
+        expect(bankOp).toBe(2);
+    } finally {
+        clearInterval(timer);
+    }
 });

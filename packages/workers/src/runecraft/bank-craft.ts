@@ -276,6 +276,16 @@ export function selectRuinApproachTile(
     return best ?? runeAltarStaging(a);
 }
 
+/** Pick direct-open bank option, preferring Bank / Use-quickly over booth Use (Use starts Banker chat). */
+export function pickDirectBankOption(
+    loc: { name: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+): { text: string; opIndex: number } | undefined {
+    const opts = loc.optionsWithIndex ?? [];
+    return opts.find(o => /^bank$/i.test(o.text))
+        ?? opts.find(o => /use.quickly/i.test(o.text))
+        ?? (/^bank chest$/i.test(loc.name) ? opts.find(o => /^use$/i.test(o.text)) : undefined);
+}
+
 export async function unequipAndDepositEntranaContraband(
     s: Session,
     opts: {
@@ -380,16 +390,19 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             return dialog?.isOpen === true && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
         };
         await action(`dueling-tele-${choice}`, async () => {
+            check();
             const stBefore = state();
+            // Full interfaces/modals require explicit dismissal; a 1-option chatbox dialog (e.g. level-up) is
+            // cleared on the same tick by OpHeldHandler.clearPendingAction(), while multi-option choices abort.
             const needsExplicitDismiss = !hasFastBank
                 || !!stBefore?.bank?.isOpen
                 || !!stBefore?.interface?.isOpen
-                || (stBefore?.dialog?.options?.length ?? 0) > 1;
+                || !!stBefore?.modalOpen;
             if (needsExplicitDismiss) {
                 await s.bot.dismissBlockingUI();
                 check();
-                if (state()?.dialog?.isOpen) return;
             }
+            if ((!hasFastBank && state()?.dialog?.isOpen) || state()?.interface?.isOpen || state()?.modalOpen || (state()?.dialog?.options?.length ?? 0) > 1) return;
             const op = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
             const res = typeof s.direct === 'function'
                 ? await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: op, reason: 'SDK' })
@@ -462,12 +475,12 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     && l.level === targetBank.level
                     && Math.max(Math.abs(l.x - targetBank.x), Math.abs(l.z - targetBank.z)) <= 2
                     && l.reachable !== false
-                    && l.optionsWithIndex?.some(o => /^(use|bank)$/i.test(o.text)),
+                    && pickDirectBankOption(l) !== undefined,
                 )
                 .sort((a, b) => a.distance - b.distance)[0];
-            const op = bankLoc?.optionsWithIndex?.find(o => /^(use|bank)$/i.test(o.text));
+            const op = bankLoc ? pickDirectBankOption(bankLoc) : undefined;
             if (bankLoc && op) {
-                if (state()?.dialog?.isOpen || state()?.interface?.isOpen) {
+                if (state()?.dialog?.isOpen || state()?.interface?.isOpen || state()?.modalOpen) {
                     await s.bot.dismissBlockingUI();
                     check();
                 }
@@ -475,11 +488,12 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 const openedDirect = await action('open-bank', async () => {
                     const reply = await s.sdk.sendInteractLoc(bankLoc.x, bankLoc.z, bankLoc.id, op.opIndex);
                     if (!reply.success) return false;
-                    return waitUntil(
+                    await waitUntil(
                         s,
-                        () => stop() || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
+                        () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
                         { timeoutTicks: 15 },
                     );
+                    return !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation;
                 });
                 check();
                 if (openedDirect) return;
@@ -568,7 +582,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (!altar) throw Error(`${a.name} craft altar unobserved`);
             if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
                 const craftOp = altar.optionsWithIndex?.find(o => /craft/i.test(o.text))?.opIndex ?? 1;
-                await action(`craft-${a.name}`, () => s.sdk.sendInteractLoc(altar!.x, altar!.z, altar!.id, craftOp));
+                const reply = await action(`craft-${a.name}`, () => s.sdk.sendInteractLoc(altar!.x, altar!.z, altar!.id, craftOp));
+                if (!reply.success) throw Error(`${a.name} craft action refused`);
             } else {
                 await action(`craft-${a.name}`, () => s.bot.interactLoc(altar, /craft/i));
             }
@@ -699,6 +714,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         if (!outside()) throw Error(`${a.name} exit stopped`);
     };
     const travelAndEnter = async (a: RuneAltar) => {
+        check();
         if (!hasFastBank || a.name === 'air' || a.name === 'mind') {
             await travel(runeAltarStaging(a));
             await enter(a);
@@ -722,11 +738,13 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             }
             check();
         }
-        if (visibleRuin() && !state()?.modalOpen && !state()?.interface?.isOpen) {
+        if (visibleRuin() && !state()?.dialog?.isOpen && !state()?.modalOpen && !state()?.interface?.isOpen) {
             const talisman = inv().find(i => i.id === a.talisman);
             if (talisman) {
-                await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
-                await waitUntil(s, () => stop() || insideRuneAltar(a, pos()), { timeoutTicks: 22 });
+                const reply = await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
+                if (reply.success) {
+                    await waitUntil(s, () => stop() || insideRuneAltar(a, pos()), { timeoutTicks: 22 });
+                }
                 check();
                 if (insideRuneAltar(a, pos())) return;
             }
@@ -748,7 +766,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (fireDueling) return;
             if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
         }
-        if (hasFastBank && a.name !== 'air' && delayLeft > 0 && !waitedDelay) {
+        if (hasFastBank && delayLeft > 0 && !waitedDelay) {
             await waitTicks(s, delayLeft);
             check();
         }
@@ -930,6 +948,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                                     && !state()?.bank?.isOpen,
                                 12,
                             );
+                            check();
                             if (!settled) throw Error(`bank turnaround unobserved for ${chosenAltar.name}`);
                         });
                         burstCompleted = true;
