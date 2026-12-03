@@ -122,7 +122,7 @@ export async function runCookingBatch(
             if (!raw) throw Error('staged cooking input exhausted');
             const snapshot = cookSnapshot(before);
             if (r.additional !== undefined && before.inventory.length >= 28) throw Error('cooking needs space for returned container');
-            if (before.dialog?.isOpen || before.interface?.isOpen || before.modalOpen) await d.close();
+            if (before.interface?.isOpen || before.modalOpen) await d.close();
             if (!await d.heat(raw.slot, o.heat, r)) throw Error('cooking heat action refused');
             let effect: ReturnType<typeof cookingEffect> = null;
             if (!await d.wait(() => !!(effect = cookingEffect(r, snapshot, cookSnapshot(state()))), Math.min(12, o.cap - (d.tick() - start)))) {
@@ -164,7 +164,12 @@ export async function runSessionCookingBatch(
             state: () => s.sdk.getState(),
             tick: () => s.tick(),
             stop: isStopped,
-            close: async () => { await s.sdk.sendCloseModal(); },
+            close: async () => {
+                const st = s.sdk.getState();
+                if (st?.dialog?.isOpen || st?.interface?.isOpen || st?.modalOpen) {
+                    await s.sdk.sendCloseModal();
+                }
+            },
             heat: async (slot, kind, r) => {
                 if (isStopped() || s.tick() - start >= cap) return false;
                 const before = s.sdk.getState()!;
@@ -218,15 +223,13 @@ export async function cookSharks(s: Session, stop: () => boolean) {
         if (stop()) throw Error('shark cooking budget/health stop');
         if (s.tick() - progress >= 40) throw Error('shark cooking no progress');
         const st = s.sdk.getState();
-        if (st?.dialog?.isOpen) {
-            await s.sdk.sendCloseModal?.();
-        }
-        const range = st?.nearbyLocs.find(l => /^(range|cooking range)$/i.test(l.name) && l.x === 2817 && l.z === 3443)
+        const range = st?.nearbyLocs.find(l => /^(range|cooking range)$/i.test(l.name) && l.x === 2817 && (l.z === 3443 || l.z === 3444))
             ?? st?.nearbyLocs.find(l => /^(range|cooking range)$/i.test(l.name) && Math.max(Math.abs(l.x - 2816), Math.abs(l.z - 3443)) <= 2);
         if (!range) throw Error('Catherby range unobserved');
         const raw = s.sdk.getInventory().find(i => i.id === 383)!;
+        // OpLocUHandler.ts:68 calls clearPendingAction()->closeModal() synchronously; wait directly on raw debit.
         await s.sdk.sendUseItemOnLoc(raw.slot, range.x, range.z, range.id);
-        await waitUntil(s, () => stop() || counts().raw < last || !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 10 });
+        await waitUntil(s, () => stop() || counts().raw < last, { timeoutTicks: 10 });
         if (counts().raw < last) {
             last = counts().raw;
             progress = s.tick();
@@ -281,7 +284,8 @@ export const cookedFoodPattern = (food: string) => new RegExp(`^${escapeName(foo
 export const foodDepositPattern = (food: string) => new RegExp(`^(?:${escapeName(foodNames(food).cooked)}|burnt .+)$`, 'i');
 
 const CATHERBY_RANGE = { x: 2816, z: 3443 };
-const CATHERBY_BANK = { x: 2809, z: 3441 };
+const CATHERBY_BANK = { x: 2811, z: 3441 };
+const CATHERBY_BOOTH = { x: 2811, z: 3442 };
 
 export async function runCookFood(
     s: Session,
@@ -336,16 +340,82 @@ export async function runCookFood(
         }
     };
 
-    const bank = async (): Promise<'ok' | 'empty' | 'failed'> => {
+    const findCatherbyBooth = () => {
+        const locs = s.sdk.getState()?.nearbyLocs ?? [];
+        const booths = locs.filter(
+            l =>
+                /bank (booth|chest)/i.test(l.name) &&
+                l.reachable !== false &&
+                l.distance <= 12 &&
+                l.optionsWithIndex?.some(o => /^bank$/i.test(o.text) || /use.quickly/i.test(o.text)),
+        );
+        if (!booths.length) return undefined;
+        return (
+            booths.find(l => l.x === CATHERBY_BOOTH.x && l.z === CATHERBY_BOOTH.z) ??
+            booths.sort((a, b) => a.distance - b.distance)[0]
+        );
+    };
+
+    const openBankFast = async (): Promise<boolean> => {
+        if (s.sdk.getState()?.bank?.isOpen) return true;
+        if (typeof s.sdk.sendInteractLoc === 'function') {
+            const booth = findCatherbyBooth();
+            const op =
+                booth?.optionsWithIndex.find(o => /use.quickly/i.test(o.text)) ??
+                booth?.optionsWithIndex.find(o => /^bank$/i.test(o.text));
+            if (booth && op) {
+                const res = await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, op.opIndex);
+                if (
+                    res.success &&
+                    (await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, {
+                        timeoutTicks: Math.min(24, Math.max(12, Math.ceil(booth.distance) * 2 + 6)),
+                    })) &&
+                    s.sdk.getState()?.bank?.isOpen
+                ) {
+                    return true;
+                }
+            }
+        }
         await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2);
+        if (typeof s.sdk.sendInteractLoc === 'function') {
+            const booth = findCatherbyBooth();
+            const op =
+                booth?.optionsWithIndex.find(o => /use.quickly/i.test(o.text)) ??
+                booth?.optionsWithIndex.find(o => /^bank$/i.test(o.text));
+            if (booth && op && booth.distance <= 3) {
+                const res = await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, op.opIndex);
+                if (
+                    res.success &&
+                    (await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 })) &&
+                    s.sdk.getState()?.bank?.isOpen
+                ) {
+                    return true;
+                }
+            }
+        }
         if (hasDirectChannel(s)) {
             await dismissDialogs(s, over);
             const openRes = await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 5 });
             if (!openRes.ok) {
                 console.log(`WARN openBank failed: ${openRes.message}`);
-                await waitTicks(s, 1);
-                return 'failed';
+                return false;
             }
+            return true;
+        }
+        const b = await s.bot.openBank();
+        if (!b.success) {
+            console.log(`WARN openBank failed: ${b.message}`);
+            return false;
+        }
+        return true;
+    };
+
+    const bank = async (): Promise<'ok' | 'empty' | 'failed'> => {
+        if (!(await openBankFast())) {
+            await waitTicks(s, 1);
+            return 'failed';
+        }
+        if (hasDirectChannel(s)) {
             const depIds = [...new Set(s.sdk.getInventory().filter(i => !rawRe.test(i.name)).map(i => i.id))];
             if (depIds.length) {
                 await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
@@ -364,14 +434,9 @@ export async function runCookFood(
                 );
             }
             bankTrips++;
-            await s.bot.closeInterface();
+            // MoveClickHandler.ts:31 / OpLocUHandler.ts:68 close the bank on tick 1 when heading to range; close explicitly only when empty.
+            if (empty) await s.bot.closeInterface();
             return empty ? 'empty' : 'ok';
-        }
-        const b = await s.bot.openBank();
-        if (!b.success) {
-            console.log(`WARN openBank failed: ${b.message}`);
-            await waitTicks(s, 1);
-            return 'failed';
         }
         const seenClutter = new Set<number>();
         for (const item of [...s.sdk.getInventory()]) {
@@ -386,7 +451,7 @@ export async function runCookFood(
         const wantWithdraw = Number.isFinite(maximum) ? Math.min(free, Math.max(1, maximum - cookedTotal)) : free;
         if (!empty && wantWithdraw > 0) await s.bot.withdrawItem(rawRe, wantWithdraw);
         bankTrips++;
-        await s.bot.closeInterface();
+        if (empty) await s.bot.closeInterface();
         return empty ? 'empty' : 'ok';
     };
 
@@ -411,29 +476,38 @@ export async function runCookFood(
         }
         const p = pos();
         if (!p) { await waitTicks(s, 1); continue; }
-        if (Math.max(Math.abs(p.worldX - CATHERBY_RANGE.x), Math.abs(p.worldZ - CATHERBY_RANGE.z)) > 2) {
-            await walk(CATHERBY_RANGE.x, CATHERBY_RANGE.z, 1);
-            continue;
+        let range = s.sdk.findNearbyLoc(/range|oven/i);
+        const nearRange = Math.max(Math.abs(p.worldX - CATHERBY_RANGE.x), Math.abs(p.worldZ - CATHERBY_RANGE.z)) <= 2;
+        const canDirectRange =
+            !nearRange &&
+            !!range &&
+            range.reachable === true &&
+            (range.distance ?? 99) <= 10;
+        if (!nearRange && !canDirectRange) {
+            await walk(CATHERBY_RANGE.x, CATHERBY_RANGE.z, 2);
+            range = s.sdk.findNearbyLoc(/range|oven/i);
         }
-        const range = s.sdk.findNearbyLoc(/range|oven/i);
         if (!range) {
             await waitTicks(s, 1);
             continue;
         }
         const rawItem = s.sdk.getInventory().find(i => rawRe.test(i.name));
         if (!rawItem) continue;
-        if (s.sdk.getState()?.dialog?.isOpen && cookLevelRefusal(s.sdk.getState(), 0) === null) {
-            await s.sdk.sendCloseModal?.();
-        }
+        // OpLocUHandler.ts:68 calls clearPendingAction()->closeModal() synchronously; skip redundant sendCloseModal().
         const rawBefore = rawCount();
         const before = cookedCount();
         const sentTick = s.tick();
-        await s.sdk.sendUseItemOnLoc(rawItem.slot, range.x, range.z, range.id);
+        const useRes = await s.sdk.sendUseItemOnLoc(rawItem.slot, range.x, range.z, range.id);
+        if (!useRes?.success && canDirectRange) {
+            await walk(CATHERBY_RANGE.x, CATHERBY_RANGE.z, 2);
+            continue;
+        }
+        const cookTimeout = canDirectRange ? Math.max(18, Math.min(30, Math.ceil(range.distance ?? 6) * 3 + 4)) : 10;
         if (karambwanChoice) {
             await waitUntil(
                 s,
                 () => over() || !!s.sdk.getState()?.dialog?.isOpen || rawCount() < rawBefore || cookedCount() > before || cookLevelRefusal(s.sdk.getState(), sentTick) !== null,
-                { timeoutTicks: 6 },
+                { timeoutTicks: cookTimeout },
             );
             const dlg = s.sdk.getState()?.dialog;
             if (dlg?.isOpen && cookLevelRefusal(s.sdk.getState(), sentTick) === null && !over()) {
@@ -443,7 +517,7 @@ export async function runCookFood(
         await waitUntil(
             s,
             () => over() || rawCount() < rawBefore || cookedCount() > before || rawCount() === 0 || cookLevelRefusal(s.sdk.getState(), sentTick) !== null,
-            { timeoutTicks: 10 },
+            { timeoutTicks: cookTimeout },
         );
         const gained = cookedCount() - before;
         if (gained > 0) cookedTotal += gained;
@@ -454,13 +528,19 @@ export async function runCookFood(
         }
     }
     if (bankTrips > 0 && !failure && !over() && countItems(s, foodDepositPattern(FOOD_TYPE)) > 0) {
-        if (await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2)) {
-            const b = await s.bot.openBank();
-            if (b.success) {
+        if (await openBankFast()) {
+            if (hasDirectChannel(s)) {
+                const depIds = [...new Set(s.sdk.getInventory().filter(i => foodDepositPattern(FOOD_TYPE).test(i.name)).map(i => i.id))];
+                if (depIds.length) {
+                    await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
+                }
+            } else {
                 await s.bot.depositItem(foodDepositPattern(FOOD_TYPE), -1);
-                await s.bot.closeInterface();
             }
+            await s.bot.closeInterface();
         }
+    } else if (!over() && s.sdk.getState()?.bank?.isOpen) {
+        await s.bot.closeInterface();
     }
 
     // cookedTotal already holds the cooked food still in the pack.
@@ -545,10 +625,11 @@ export async function runCookStock(
     let lastBank: StockItem[] = [];
     let failure = '';
 
+    let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
     const walk = async (points: { x: number; z: number; tol: number }[]) => {
         const t = s.tick();
         try {
-            const r = await walkPath(await sessionWalker(s), points, { stop: over });
+            const r = await walkPath(await (cachedWalker ??= sessionWalker(s)), points, { stop: over });
             if (!r.ok) throw new Error(`walk ${r.detail}`);
         } finally {
             walkTicks += s.tick() - t;
@@ -666,8 +747,8 @@ export async function runCookStock(
             } else {
                 for (const choice of choices) await s.bot.withdrawItem(exactItem(choice.name), choice.amount, { asNote: false });
             }
-            await s.bot.closeBank();
             if (rawCount() === 0) throw new Error('withdraw made no progress');
+            // MoveClickHandler.ts:31 closes the bank interface on tick 1 of walking to fire.
             await walk(toFire);
             let stall = 0;
             let previous = rawCount();
@@ -681,12 +762,13 @@ export async function runCookStock(
                 if (!locTarget) throw new Error(`missing fireplace2724 at ${fire.x},${fire.z}`);
                 const raw = inv().find(i => RAW_STOCK_RE.test(i.name) && (s.sdk.getSkill('Cooking')?.level ?? 1) >= RAW_LEVEL[i.name.toLowerCase()]!);
                 if (!raw) throw new Error('no eligible raw in inventory');
-                if (s.sdk.getDialog()?.isOpen || st()?.interface?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                // OpLocUHandler.ts:68 calls clearPendingAction()->closeModal() synchronously; wait directly on raw debit.
+                const sentTick = s.tick();
                 await s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: locTarget.x, z: locTarget.z, locId: locTarget.id, reason: 'SDK' });
-                await waitTicks(s, 1);
+                await waitUntil(s, () => over() || rawCount() < previous || !!randomEventsOf(s)?.busy(), { timeoutTicks: 6 });
                 const current = rawCount();
                 processed += Math.max(0, previous - current);
-                stall = current < previous ? 0 : stall + 1;
+                stall = current < previous ? 0 : stall + Math.max(1, s.tick() - sentTick);
                 previous = current;
             }
             cookTicks += s.tick() - t;
