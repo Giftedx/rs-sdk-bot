@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796288215779-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "backdoorman",
+  "to": "dropmyload",
+  "item": "Coins",
+  "count": 500,
+  "itemId": 995,
+  "start": 1796288215779,
+  "end": 1796289115779,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
