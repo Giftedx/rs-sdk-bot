@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796281008101-1",
+ "account": "tacklebox",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "e7c877f5-ae68-4073-94e2-830cfdb10f1c",
+ "count": 0,
+ "ok": false,
+ "at": 1796281908592,
+ "detail": "Error: order window ended during work",
+ "logout": {
+  "attemptId": "1796281875098-0000031496-0000000001",
+  "at": 1796281908578,
+  "sha256": "61f6e09c0c1d05b603fdd35cfffac5f143692b26c53d05ae554eeb38c1eac9c7"
+ },
+ "screen": false
+}

@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796281547088-1",
+ "account": "wellhung",
+ "partner": "fingerblastr",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harpoon",
+ "requested": 1,
+ "claim": "e24dc736-480d-4b23-b490-6bb125fe5cc8",
+ "count": 0,
+ "ok": false,
+ "at": 1796281885035,
+ "detail": "trade claimed"
+}
