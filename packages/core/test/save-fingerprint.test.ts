@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createSaveData } from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import { parsePracticeSave, saveClock, saveFingerprint } from '../src/player-save';
+import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../src/player-save';
 
 // The CRC covers every byte but the last four (player-save.ts checked).
 function withPlaytime(raw: Uint8Array, playtime: number): Uint8Array {
@@ -28,5 +28,11 @@ describe('save fingerprint', () => {
         expect(fp(createSaveData({ ...base, position: { x: 3222, z: 3219, level: 0 } }))).not.toBe(a);
         expect(fp(createSaveData({ ...base, bank: [{ id: 995, count: 26 }] }))).not.toBe(a);
         expect(fp(createSaveData({ ...base, skills: { Cooking: 2 } }))).not.toBe(a);
+    });
+    test('a rebased clock keeps the state and a valid CRC', () => {
+        const raw = createSaveData(base);
+        const moved = withSavePlaytime(raw, 873);
+        expect(saveClock(moved).playtime).toBe(873);
+        expect(fp(moved)).toBe(fp(raw));
     });
 });

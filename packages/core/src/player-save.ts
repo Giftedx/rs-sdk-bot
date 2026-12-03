@@ -95,6 +95,14 @@ export function saveClock(raw: Uint8Array): { energy: number; playtime: number }
     return { energy: b.readUInt16BE(22), playtime: b.readUInt32BE(24) };
 }
 
+// The save with its logged-in tick count set to playtime and its CRC made again.
+export function withSavePlaytime(raw: Uint8Array, playtime: number): Uint8Array {
+    const b = Buffer.from(checked(Buffer.from(raw)));
+    b.writeUInt32BE(playtime >>> 0, 24);
+    b.writeUInt32BE(Bun.hash.crc32(b.subarray(0, -4)) >>> 0, b.length - 4);
+    return b;
+}
+
 // The game state of a save as one hash: position, run energy, exact XP and current level of every skill, every saved
 // varp and every inventory slot. Playtime, appearance, login time and the millisecond clocks are left out, so two
 // saves that reached the same state by different paths, or at different times, hash the same.
