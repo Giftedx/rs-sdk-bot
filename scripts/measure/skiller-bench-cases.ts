@@ -795,5 +795,30 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
         && new RegExp(`^RESULT ok ironman-gold \\{"mode":"${mode}","ore":20,"bars":20,"miningXp":32500,"smithingXp":28100,`, 'm').test(s),
     })),
+    ...(['stationary', 'weave'] as const).map((mode): BenchCase => ({
+      key: `extra:ironman-superheat-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/measure/ironman-superheat-proof.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['{save}', '--mode', mode],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 2852, z: 2955, level: 0 },
+        skills: { Runecraft: 44, Magic: 91, Smithing: 92, Hitpoints: 99, Defence: 99, Prayer: 99 },
+        varps: { 63: 6, 101: 3, 116: 15 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [],
+        bank: [
+          { id: 1436, count: 13 },
+          { id: 1462, count: 1 },
+          { id: 440, count: 10 },
+          { id: 563, count: 1 },
+          { id: 556, count: 3 },
+          { id: 995, count: 42 },
+        ],
+      },
+      pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
+        && new RegExp(`^RESULT ok ironman-superheat \\{"mode":"${mode}","essenceUsed":10,"natureCrafted":10,"ironOre":10,"ironBars":10,"runecraftXp":2250,"magicXp":14125,"smithingXp":3125,`, 'm').test(s),
+    })),
   ];
 }
