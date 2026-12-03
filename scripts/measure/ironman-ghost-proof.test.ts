@@ -70,6 +70,18 @@ describe('fresh Ghost route', () => {
         const missingCrafting = structuredClone(inherited);
         missingCrafting.skills[12]!.rawExperience--;
         expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');
+
+        const guide = ROUTES['ironman-guide']!;
+        const guideGhost = guide.segments.find(segment => segment.id === 'ghost')!;
+        expect(guideGhost.args).toEqual(['--onion-first']);
+        const withOnion = structuredClone(completed);
+        withOnion.inventories[93]!.push({ id: 1957, count: 1, slot: 10 });
+        const onionLog = `GHOST_ONION 12\n${log}`;
+        expect(() => guideGhost.checkSaves!(inherited, withOnion, onionLog)).not.toThrow();
+        expect(() => guideGhost.checkSaves!(inherited, completed, onionLog)).toThrow('one onion picked');
+        expect(() => guideGhost.checkSaves!(inherited, withOnion, log)).toThrow('onion pick witness');
+        expect(() => check(inherited, withOnion, log)).toThrow('inherited pack');
+
         completed.vars[179] = 0;
         expect(() => check(inherited, completed, log)).toThrow('Cook and Sheep exit flags');
     });
