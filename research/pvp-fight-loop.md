@@ -351,7 +351,11 @@ any other case.
   (seed 4, 7-11, 2 of ours dead) and lose one 9-17 at 995 ticks when all of ours left the fight (seed 7); 22 of ours
   win 14-0 at 1045 ticks; 24 and 25 win 11-0 and 13-0. Evidence: `.practice/pk-spar/timing3.log`,
   `.practice/pk-spar/timing4.log`, `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
-  Gap: one run for each rung but 20; the cause of the seed-7 walk-off.
+  The seed-7 loss: all 9 of ours left alive teleported out at 42 to 58 Hitpoints (the gang-hunter escape point is 60),
+  and the team scorer gives the meeting to the side with members still active. A lower escape point does not win
+  more of the rung: on seeds 1 to 4, escape at 60 wins 3 and draws 1 with 2 of ours dead in all; at 40, 2 wins, a
+  draw and a loss with 15 dead; at 30, 2 wins, a draw and a loss with 20 dead (`--set SPAR_A_OPTS={"escapeAt":n}`).
+  Evidence: `.practice/pk-spar/stack20-escape.log`. Gap: one run for each rung but 20.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
