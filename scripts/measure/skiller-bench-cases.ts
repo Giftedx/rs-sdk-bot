@@ -748,6 +748,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { ...levelsBeforeRoute('pure-hally'), Thieving: 1 } } },
     { key: 'extra:agility-68-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '68', 'AGI_POTION=0', 'AGI_MAX_TICKS=6000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...agilityFixturePreset(PRESETS.agility_gnome_1!), skills: { ...levelsBeforeRoute('pure-hally'), Agility: 60 } } },
+    { key: 'extra:agility-barbarian-order', script: 'scripts/aio-skiller.ts', preset: 'agility_barbarian_35',
+      scriptArgs: ['agility', 'order', 'barbarian', '45', '--save={save}', 'AGI_POTION=0', 'AGI_MAX_LAPS=15', 'AGI_MAX_TICKS=1200', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'],
+      pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...agilityFixturePreset(PRESETS.agility_barbarian_35!), varps: { ...agilityFixturePreset(PRESETS.agility_barbarian_35!).varps, 77: 2 } } },
+    { key: 'extra:agility-wilderness-order', script: 'scripts/aio-skiller.ts', preset: 'agility_wilderness_76',
+      scriptArgs: ['agility', 'order', 'wilderness', '82', 'AGI_POTION=0', 'AGI_MAX_LAPS=15', 'AGI_MAX_TICKS=1200', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'],
+      pass: ok, timeoutMs: 600_000,
+      presetConfig: agilityFixturePreset(PRESETS.agility_wilderness_76!) },
     ...buildSameJobCases(),
     ...(['east', 'west'] as const).flatMap(way => (['', '-ground'] as const).map(mode => {
       const [at, to] = way === 'east' ? [{ x: 3222, z: 3218 }, ['3269', '3167', '0']] : [{ x: 3269, z: 3167 }, ['3222', '3218', '0']];
