@@ -4,6 +4,9 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { botWrapper, hostedEntrySource, hostedOpenOptions, rewriteScript, runHost } from '../src/host';
 import type {Session} from '../src/inprocess';
+import { restoreHostGlobalsAfterAll } from './host-globals';
+
+restoreHostGlobalsAfterAll();
 
 test('unexpected session end uses the hosted finisher even with a separate custom stop callback',async()=>{
     const calls:string[]=[];

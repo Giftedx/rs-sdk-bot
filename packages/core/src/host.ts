@@ -158,11 +158,13 @@ function installEnvProxy(): void {
 }
 
 function install(out: (line: string) => void, guard: boolean): void {
+    // The globals mark this process as a host for status.ts, session-lifecycle.ts, route-query.ts and shop-shelf.ts.
+    // They are set on every run, so a test file that removes them on exit leaves later runs in its process working.
+    (globalThis as any).__rsBotHost = registry;
+    (globalThis as any).__rsBotHostCurrent = currentHostInstance;
     if (installed) return;
     installed = true;
     installEnvProxy();
-    (globalThis as any).__rsBotHost = registry;
-    (globalThis as any).__rsBotHostCurrent = currentHostInstance;
     Bun.plugin({
         name: 'rs-bot-host',
         setup(build) {

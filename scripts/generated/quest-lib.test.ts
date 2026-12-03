@@ -431,7 +431,10 @@ test('talk stops retrying immediately once ok() becomes true without spurious po
   await q.talk('enclave guard', /enclave guard/i, [], () => conditionMet, { x: 2588, z: 9410 }, 15);
   expect(interacted).toBe(1);
 
-  let waitConditionMet = false;
+  // The guard answers on the game tick after the click, as the server does. talk() gives up on a still player only
+  // after three ticks, so the answer always lands first; a wall-clock timer would race the 1 ms tick interval.
+  let clickTick = -1;
+  const waitConditionMet = () => clickTick >= 0 && tick > clickTick;
   let doorOpens = 0;
   const waitSession: any = {
    ...session,
@@ -453,12 +456,12 @@ test('talk stops retrying immediately once ok() becomes true without spurious po
    },
    direct: async (a: any) => {
     if (a.type === 'interactLoc') doorOpens++;
-    if (a.type === 'interactNpc') setTimeout(() => { waitConditionMet = true; }, 3);
+    if (a.type === 'interactNpc' && clickTick < 0) clickTick = tick;
     return { success: true };
    },
   };
   const qWait = await openQuest({ session: waitSession, burst: false });
-  await qWait.talk('enclave guard', /enclave guard/i, [], () => waitConditionMet, { x: 2588, z: 9410 }, 15);
+  await qWait.talk('enclave guard', /enclave guard/i, [], waitConditionMet, { x: 2588, z: 9410 }, 15);
   expect(doorOpens).toBe(0);
   await qWait.dispose();
   await q.dispose();
