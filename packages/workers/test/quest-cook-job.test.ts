@@ -202,11 +202,12 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
   let colour:number|undefined,generation=1,magic=0,settlements=0;const calls:string[]=[];
   const client={ingame:true,varServ:{101:0},ifType:()=>colour===undefined?undefined:{colour}};setEquipmentObserved(client,true);
   const state:any={player:{name:failure==='identity'?'other1':'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3094,worldZ:3106},inventory:[],equipment:[]};
-  let bank:any[]=[];
-  const s:any={name:'helper1',lifecycle:{domain:failure==='live'?'live':'practice'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  let bank:any[]=[],bankOpen=true;const ticks:(()=>void)[]=[];
+  // The session observes the bank only while it is open.
+  const s:any={name:'helper1',lifecycle:{domain:failure==='live'?'live':'practice'},client,tick:()=>0,onTick:(f:()=>void)=>{ticks.push(f);return()=>{};},ended:new Promise(()=>{}),
    sdk:{getState:()=>state,getSkillXp:(skill:string)=>skill==='Magic'?magic:0,getDialog:()=>({isOpen:false})},
-   bankObservation:()=>({generation,items:bank,at:1}),
-   bot:{openBank:async()=>{expect(checkpoint).toBe(false);generation++;return{success:true};},closeBank:async()=>({success:true})}};
+   bankObservation:()=>bankOpen?{generation,items:bank,at:1}:null,
+   bot:{openBank:async()=>{expect(checkpoint).toBe(false);bankOpen=true;generation++;return{success:true};},closeBank:async()=>{bankOpen=false;return{success:true};}}};
   const open=spyOn(owner,'openBot').mockResolvedValue(s);
   const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async(_s,stop)=>{
    calls.push('starter');expect(stop?.()).toBe(false);
@@ -216,6 +217,7 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
   const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,key,start,_cap,options)=>{
    calls.push('gather');expect(key).toBe('hetty');expect(start).toBeNull();options?.onBank?.(s.bankObservation());
    state.inventory=[...state.inventory,{id:1957,count:1},{id:221,count:1},{id:2146,count:1}];bank=[{id:995,count:21}];generation++;
+   for(const f of ticks)f();bankOpen=false;
    return {ok:true,ticks:1,pack:state.inventory,purchases:[{id:221,coins:3},{id:2132,coins:1}]} as any;
   });
   let completeCalled=0;

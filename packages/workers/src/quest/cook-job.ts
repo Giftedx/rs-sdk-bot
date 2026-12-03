@@ -422,6 +422,15 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         return ended || (!!p && (p.isDead || (life !== undefined && p.lifeId !== life) || (respawns !== undefined && p.respawnCount !== respawns)));
     };
     const stopped = () => unsafe() || s.tick() >= workDeadline;
+    // The bank changes only while it is open, and the session observes it only while it is open. The route
+    // checkpoint keeps the last observation from the gather's bank visit in place of a final bank visit.
+    let lastBank: { generation: number; items: Item[] } | undefined;
+    const offBank = routeCheckpoint
+        ? s.onTick(() => {
+              const b = s.bankObservation?.();
+              if (b) lastBank = { generation: b.generation, items: b.items.map((i) => ({ id: i.id, count: i.count })) };
+          })
+        : () => {};
     const guard = () => {
         if (ended) throw Error('Hetty job session ended');
         if (unsafe()) throw Error('Hetty job death');
@@ -475,9 +484,8 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         quest = await completeHetty(s, workDeadline - s.tick(), stopped);
         guard();
         if (routeCheckpoint) {
-            // The bank changes only while it is open, so the last bank observation from the gather still holds.
-            if (!s.bankObservation?.()) throw Error('Hetty route checkpoint: bank observation missing');
-            after = observeCookJobSnapshot(s, false, 'hetty');
+            if (!lastBank || lastBank.generation < before.bankGeneration) throw Error('Hetty route checkpoint: gather bank observation missing');
+            after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: lastBank.items, bankGeneration: lastBank.generation };
             checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? [], false);
         } else {
             const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
@@ -517,6 +525,7 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
             }
         }
     }
+    offBank();
     let logout = false;
     const settled = existingSession
         ? true
