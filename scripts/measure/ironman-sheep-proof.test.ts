@@ -110,11 +110,11 @@ test('kit-banked entry needs the kitchen checkpoint, held shears, room for the w
     expect(() => requireKitchenEntry(noCook)).toThrow('Cook quest completion');
 });
 
-function mockSheepQuest(startWool: number, delayedFinalDebit = false) {
+function mockSheepQuest(startWool: number) {
     let wool = startWool;
     let completeMsgs = 0;
     let tickCb: (() => void) | undefined;
-    let waitTicksUsed = 0;
+    let waitCalls = 0;
     let fred2FirstDebitOk = false;
 
     const q = {
@@ -138,39 +138,31 @@ function mockSheepQuest(startWool: number, delayedFinalDebit = false) {
             }
         },
         async converse(_pats: RegExp[], ok: () => boolean) {
-            wool -= delayedFinalDebit ? 18 : 19;
+            wool -= 19;
             completeMsgs = 1;
             tickCb?.();
             expect(ok()).toBe(true);
             return true;
         },
-        async waitUntil(pred: () => boolean, ticks: number) {
-            for (let t = 0; t < ticks; t++) {
-                if (pred()) return true;
-                waitTicksUsed++;
-                if (delayedFinalDebit && wool > Math.max(0, startWool - 20)) wool -= 1;
-            }
-            return pred();
+        async waitUntil() {
+            waitCalls++;
+            return true;
         },
     };
     return {
         q: q as unknown as Parameters<typeof runSheepShearer>[0],
-        stats: () => ({ waitTicksUsed, fred2FirstDebitOk }),
+        stats: () => ({ waitCalls, fred2FirstDebitOk }),
     };
 }
 
-test('runSheepShearer skips the 3-tick tail wait when >20 balls are carried and 20 are debited', async () => {
-    const f = mockSheepQuest(24);
-    const result = await runSheepShearer(f.q);
-    expect(result).toEqual({ ok: true, woolLeft: 4 });
-    expect(f.stats()).toEqual({ waitTicksUsed: 0, fred2FirstDebitOk: true });
-});
+test('runSheepShearer exits fred 2 on the first debited ball with no post-completion wait for 24-ball and 20-ball packs', async () => {
+    const f24 = mockSheepQuest(24);
+    expect(await runSheepShearer(f24.q)).toEqual({ ok: true, woolLeft: 4 });
+    expect(f24.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
 
-test('runSheepShearer still waits for the final debit when 20 balls are carried', async () => {
-    const f = mockSheepQuest(20, true);
-    const result = await runSheepShearer(f.q);
-    expect(result).toEqual({ ok: true, woolLeft: 0 });
-    expect(f.stats()).toEqual({ waitTicksUsed: 1, fred2FirstDebitOk: true });
+    const f20 = mockSheepQuest(20);
+    expect(await runSheepShearer(f20.q)).toEqual({ ok: true, woolLeft: 0 });
+    expect(f20.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
 });
 
 test('withQuestScriptId binds quest-sheep talk plans and restores prior state on return or throw', async () => {

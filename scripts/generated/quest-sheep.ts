@@ -13,7 +13,6 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const fred = /^fred the farmer$/i;
     const startWool = q.cnt(WOOL);
-    const afterDebit = Math.max(0, startWool - 20);
 
     // 1. "I'm looking for a quest.", "Yes okay. I can do that." sets 1 (fred_yes_okay).
     await q.talk('fred 1', fred, [/looking for a quest/i, /yes okay/i], () => q.sawText(/see you when you have some wool/i), FRED);
@@ -26,7 +25,8 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     await q.converse([], () => questDone, 60);
     q.milestone(21);
     off();
-    await q.waitUntil(() => q.cnt(WOOL) <= afterDebit, 3);
+    // sheep_complete takes the last ball in the same script as the completion (quest_sheep.rs2), so the pack is
+    // final when questDone is seen; balls kept for later quests stay.
     return { ok: questDone, woolLeft: q.cnt(WOOL) };
 }
 

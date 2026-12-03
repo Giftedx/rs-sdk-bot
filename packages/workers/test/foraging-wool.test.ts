@@ -1,26 +1,20 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../core/src/inprocess';
-import { spinQuestWool } from '../src/gather/foraging';
+import { xpForLevel } from '../../core/src/xp-curve';
+import { ballsToLevel, inSheepPen, spinQuestWool } from '../src/gather/foraging';
 
-function spinningWheel({
-    loseOutput = false,
-    interrupt = false,
-    spinOption = false,
-    withMake10 = false,
-    initialWool = 3,
-    craftingLevel = 1,
-    craftingXp = 0,
-} = {}) {
+function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
     const ballItem = { name: 'Ball of wool', count: 1 };
     const makeX = { componentId: 8871, index: 4, text: 'Make X' };
     const make10 = { componentId: 8872, index: 3, text: 'Make 10' };
+    const clicks: number[] = [];
     const wheel = { id: 2644, x: 3209, z: 3213, ...(spinOption ? { optionsWithIndex: [{ text: 'Spin', opIndex: 2 }] } : {}) };
     const sameTick: { close: number; click: number }[] = [];
-    const dialogClicks: number[] = [];
     let closedAt = -1;
-    let wool = initialWool;
+    let wool = startWool;
     let balls = 2;
+    let xp = startXp;
     let pending = 0;
     let tick = 0;
     let menu = false;
@@ -35,11 +29,13 @@ function spinningWheel({
             const step = () => {
                 if (!active) return;
                 tick++;
+                if (pending && wool === 0) pending = 0;
                 if (pending && tick % 2 === 0) {
                     pending--;
                     wool--;
+                    xp += xpPerBall;
                     if (!loseOutput) balls++;
-                    if (interrupt && wool === 2) {
+                    if (interrupt && wool === interruptAt) {
                         pending = 0;
                         levelUp = true;
                     }
@@ -60,7 +56,7 @@ function spinningWheel({
         },
         sdk: {
             findNearbyLoc: () => wheel,
-            getSkill: (name: string) => name === 'Crafting' ? { name: 'Crafting', level: craftingLevel, baseLevel: craftingLevel, experience: craftingXp } : undefined,
+            getSkill: (name: string) => name === 'Crafting' && xpPerBall ? { name, level: 1, baseLevel: 1, experience: xp } : undefined,
             getState: () => ({ inventory: [
                 ...Array.from({ length: wool }, () => rawItem),
                 ...Array.from({ length: balls }, () => ballItem),
@@ -68,23 +64,17 @@ function spinningWheel({
             getDialog: () => levelUp ? {
                 isOpen: true, pageId: 'crafting-level', options: [{ index: 9, text: 'Click here to continue' }],
             } : menu ? {
-                isOpen: true, options: [
-                    makeX,
-                    ...(withMake10 ? [make10] : []),
-                    { componentId: 8874, index: 1, text: '\\n\\n\\n\\nWool' },
-                    { componentId: 8875, index: 8, text: 'Make X' },
-                ],
+                isOpen: true, options: [makeX, ...(make10Option ? [make10] : []), { componentId: 8874, index: 1, text: '\\n\\n\\n\\nWool' }, { componentId: 8875, index: 8, text: 'Make X' }],
             } : null,
             async sendClickDialog(index: number) {
                 if (levelUp) return { success: false };
-                dialogClicks.push(index);
-                if (withMake10 && index === make10.index) {
-                    menu = false;
-                    pending = Math.min(wool, 10);
+                clicks.push(index);
+                menu = false;
+                if (index === make10.index && make10Option) {
+                    pending = 10;
                     return { success: true };
                 }
                 expect(index).toBe(makeX.index);
-                menu = false;
                 prompt = true;
                 return { success: true };
             },
@@ -109,7 +99,7 @@ function spinningWheel({
             },
         },
     } as unknown as Session;
-    return { session, submissions, dialogClicks, sameTick, supplies: () => ({ wool, balls }) };
+    return { session, submissions, sameTick, clicks, make10, makeX, supplies: () => ({ wool, balls }) };
 }
 
 test('quest wool submits one wool batch and counts only the new balls', async () => {
@@ -138,18 +128,40 @@ test('after a level-up the close and the wheel click go out in the same tick', a
     expect(f.sameTick[0]!.click).toBe(f.sameTick[0]!.close);
 });
 
-test('quest wool uses Make 10 without count dialog when a level-up falls within 10 balls and reopens if 10 finish without leveling', async () => {
-    const f = spinningWheel({ withMake10: true, initialWool: 12, craftingLevel: 1, craftingXp: 0 });
-    expect(await spinQuestWool(f.session, () => false)).toBe(12);
-    expect(f.dialogClicks).toEqual([3, 3]);
+test('ten wool or fewer start with Make 10 and no count prompt', async () => {
+    const f = spinningWheel({ make10Option: true });
+    expect(await spinQuestWool(f.session, () => false)).toBe(3);
+    expect(f.clicks).toEqual([f.make10.index]);
     expect(f.submissions).toEqual([]);
-    expect(f.supplies()).toEqual({ wool: 0, balls: 14 });
 });
 
-test('quest wool falls back to Make X when >10 wool remain and Crafting will not level within 10 balls', async () => {
-    const f = spinningWheel({ withMake10: true, initialWool: 12, craftingLevel: 99, craftingXp: 13_034_431 });
-    expect(await spinQuestWool(f.session, () => false)).toBe(12);
-    expect(f.dialogClicks).toEqual([4]);
-    expect(f.submissions).toEqual([12]);
-    expect(f.supplies()).toEqual({ wool: 0, balls: 14 });
+test('more than ten wool with no level-up in view keeps one Make X batch', async () => {
+    const f = spinningWheel({ make10Option: true, startWool: 24 });
+    expect(await spinQuestWool(f.session, () => false)).toBe(24);
+    expect(f.clicks).toEqual([f.makeX.index]);
+    expect(f.submissions).toEqual([24]);
+});
+
+test('a level-up due within nine balls restarts with Make 10', async () => {
+    const f = spinningWheel({ make10Option: true, startWool: 24, interrupt: true, interruptAt: 20, xpPerBall: 62.5, startXp: xpForLevel(51) - 750, spinOption: true });
+    expect(await spinQuestWool(f.session, () => false)).toBe(24);
+    // 4 balls give 250 XP, so 8 balls remain to level 51: Make 10. Ten more balls leave 10 wool: Make 10 again.
+    expect(f.clicks).toEqual([f.makeX.index, f.make10.index, f.make10.index]);
+    expect(f.submissions).toEqual([24]);
+    expect(f.supplies()).toEqual({ wool: 0, balls: 26 });
+});
+
+test('balls to the next level use the server curve', () => {
+    expect(ballsToLevel(undefined, 62.5)).toBe(Infinity);
+    expect(ballsToLevel(1000, undefined)).toBe(Infinity);
+    expect(ballsToLevel(xpForLevel(51) - 500, 62.5)).toBe(8);
+    expect(ballsToLevel(xpForLevel(51) - 501, 62.5)).toBe(9);
+    expect(ballsToLevel(xpForLevel(99), 62.5)).toBe(Infinity);
+});
+
+test('the sheep pen holds the stile landing and not the ground outside its fences', () => {
+    expect(inSheepPen({ worldX: 3197, worldZ: 3275, level: 0 })).toBe(true);
+    expect(inSheepPen({ worldX: 3197, worldZ: 3278, level: 0 })).toBe(false);
+    expect(inSheepPen({ worldX: 3213, worldZ: 3266, level: 0 })).toBe(false);
+    expect(inSheepPen({ worldX: 3200, worldZ: 3270, level: 1 })).toBe(false);
 });
