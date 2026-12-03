@@ -630,6 +630,23 @@ of ours in any run.
 Under the guard the single-way post kills 1.7 times as many as the multi-way post that the gang piles on, at a third of the
 Hitpoints a kill. The multi-way post of `squad-candidate.json` was ranked with the guard off.
 
+The kit and the size on the single-way post 3078,3640, guard on, no death of ours (cases `extra:clone-squad-<n>-<kit>-x1`
+with `POST=3078,3640 ALLOW_SINGLE=1`, and `extra:clone-squad-4-chainbind-boost-arrow-single-x1`):
+
+| Squad | Seeds | Dead of the possible | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|---|
+| 4, chain-bind | 1 to 8 | 21 of 24 | 108 | 5.3 |
+| 4, chain-bind, rune arrows | 1 to 8 | 22 of 24 | 85 | 4.1 |
+| 4, chain-bind, boosts | 1 to 16 | 45 of 48 | 69 | 3.6 |
+| 4, chain-bind, boosts and rune arrows | 1 to 16 | 46 of 48 | 60 | 3.2 |
+| 4, tribrid dragonhide (its pack holds the boosts) | 1 to 8 | 23 of 24 | 68 | 3.7 |
+| 3, chain-bind | 1 to 8 | 16 of 24 | 136 | 6.7 |
+| 5, chain-bind | 1 to 8 | 17 of 24 | 129 | 6.4 |
+
+Four is the size: on the single-way post the game puts one gang account on each of three members, and a fifth member gets
+no fight. The boosts carry the gain; the dragonhide kit adds nothing to them. The rune arrows on top of the boosts give 48
+and 71 Hitpoints a kill on two batches of 8 seeds, so their gain is inside the spread.
+
 **Gap.** The pile-on clones keep member 0 as their prey to the end; the live gang's choice of a new player when its prey
 runs or dies is `unknown` (`targets.rankByDistanceFromPostOfTheFirstTarget`, 24 trips). A live single-way post leaves the
 gang's other attacks to land on other players near the post.

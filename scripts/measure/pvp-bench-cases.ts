@@ -742,8 +742,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...([
       ['pile', ['SQUAD_GANG_PREY=0']],
       ['single', ['POST=3078,3640', 'ALLOW_SINGLE=1']],
+      ['arrow-single', ['POST=3078,3640', 'ALLOW_SINGLE=1']],
     ] as const).map(([tag, extra]) => withPack(cloneSquad(`extra:clone-squad-4-chainbind-boost-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', ...extra]), 4,
-      (cfg: SaveConfig): SaveConfig => { let n = 0; const inv = cfg.inventory!.filter(i => !(i.id === SHARK && n++ < 3)); return { ...cfg, inventory: [...inv, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] }; })),
+      (cfg: SaveConfig): SaveConfig => { let n = 0; const inv = cfg.inventory!.filter(i => !(i.id === SHARK && n++ < 3));
+        // `arrow-single`: rune arrows in place of the iron ones as well.
+        const equipment = tag.startsWith('arrow') ? cfg.equipment?.map(e => (e.id === IRON_ARROW ? { ...e, id: 892 } : e)) : cfg.equipment;
+        return { ...cfg, equipment, inventory: [...inv, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] }; })),
     // One skulled member: the guard on for members 0-2 and off for member 3, that no gang account hits.
     cloneSquad('extra:clone-squad-4-chainbind-oneskull-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_SKULLED=3', 'SQUAD_ORDER=goondelf,sugma,ligma']),
     cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),

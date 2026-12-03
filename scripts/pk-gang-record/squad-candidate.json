@@ -5,7 +5,8 @@
  "members": {
   "count": 5,
   "kitRule": "gang-chain-bind (scripts/squad-ready.ts): the bench kit live-walker-iron-rune-chain-bind",
-  "note": "Four of ours kill 87 of 90 with no death of ours. Three of ours kill 14 of 18 and one account of ours died: do not send three. No bow on any member of four: 7 of 9 kills at 91 Hitpoints a kill; two members with no bow: 9 of 9 at 35. So three strung bows or more."
+  "note": "Four of ours kill 87 of 90 with no death of ours. Three of ours kill 14 of 18 and one account of ours died: do not send three. No bow on any member of four: 7 of 9 kills at 91 Hitpoints a kill; two members with no bow: 9 of 9 at 35. So three strung bows or more.",
+  "underTheGuard": "four of ours on the single-way post: chain-bind with the three boosts 45 of 48 kills at 69 Hitpoints a kill, 3.6 sharks a kill (seeds 1 to 16); without the boosts 21 of 24 at 108; three of ours 16 of 24 at 136, five 17 of 24 at 129 (research/gang-clones.md \"The post under the guard\")"
  },
  "arguments": [
   "POST=3078,3640",
