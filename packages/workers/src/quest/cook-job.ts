@@ -83,10 +83,11 @@ const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
 
 // gained: items the job picks for a later quest; each must rise by the number of times it is listed. worn: items the job gains and wears
-// for a later quest; each must be worn once after and absent before.
-export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = []) {
+// for a later quest; each must be worn once after and absent before. eaten: food ids that may only go down (the HP floor
+// eats them when a monster hits the account).
+export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
-    const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained]);
+    const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten]);
     const equipment = (s: CookJobSnapshot) =>
         JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id)).sort((a, b) => a.slot - b.slot));
     const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
@@ -104,6 +105,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         grain: assets(after, 1947) >= Math.max(0, assets(before, 1947) - 1) && assets(after, 1947) <= Math.max(1, assets(before, 1947)),
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         gained: gained.every((id) => assets(after, id) === assets(before, id) + gained.filter((g) => g === id).length),
+        eaten: eaten.every((id) => assets(after, id) <= assets(before, id)),
         equipment: equipment(before) === equipment(after) && wornOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
@@ -187,6 +189,10 @@ const WEST_FIRST_KEEP = new Set([...BANK_FIRST_KEEP, 1925, 1931]);
 const PEN_STILE = { id: 993, x: 3197, z: 3276 };
 const PEN_STILE_NORTH = { x: 3197, z: 3278, tol: 0 };
 const PEN_WOOL = 8;
+// Two young dark wizards spawn at 3084-3085,3236-3238, beside the Draynor bank door (seed 9: HP_FLOOR eat
+// by=Dark_wizard#174). The west-first job accepts starter food that the HP floor ate; a detour to the north side
+// costs 65 planner tiles.
+const STARTER_FOOD = [315, 2309];
 const WOOL = 1737;
 
 export async function runQuestCookJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false, routeOnion = false, routeBankFirst = false, routeUrhney = false, routeWestFirst = false) {
@@ -462,7 +468,7 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
         if (kitBank) {
             before = { ...entry, bank: kitBank.before, bankGeneration: kitBank.generationBefore };
             after = { ...observeCookJobSnapshot(s, false), bank: kitBank.after, bankGeneration: kitBank.generationAfter };
-            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])], routeUrhney ? [GHOST_AMULET] : []);
+            checks = cookJobChecks(before, after, true, [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])], routeUrhney ? [GHOST_AMULET] : [], westFirst ? STARTER_FOOD : []);
         } else if (routeCheckpoint) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
