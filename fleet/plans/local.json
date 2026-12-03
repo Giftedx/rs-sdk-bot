@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796306227641,
+ "at": 1796306885670,
  "jobs": [
   {
    "account": "Balls",
@@ -44,36 +44,6 @@
    "repeat": false,
    "goal": "goal:supply_chain:377",
    "role": "army"
-  },
-  {
-   "account": "nabtheknob",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "swordinhand",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
   }
  ],
  "army": [
@@ -110,6 +80,7 @@
   "quickhandjob",
   "sausagefest",
   "sporrandip",
+  "swordinhand",
   "thefullmonty",
   "woodpecker",
   "yewfirst"
