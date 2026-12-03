@@ -512,6 +512,10 @@ export async function gatherQuestItems(
                         }
                     }
                 }
+                // A retained tool an earlier segment banked (the Cook bank-first stop banks the starter kit on the
+                // guide-order route) comes back out in the same batch.
+                const retained = options.retainPackId;
+                if (retained !== undefined && cnt(retained) === 0 && total(s.bankObservation?.()?.items, retained) > 0) reqs.push({ id: retained, amount: 1 });
                 const hasMeat = cnt(2146) > 0 || cnt(2142) > 0 || cnt(2132) > 0 || reqs.some((x) => x.id === 2146 || x.id === 2142 || x.id === 2132);
                 const hasEye = cnt(221) > 0 || reqs.some((x) => x.id === 221);
                 const budget = (!hasMeat ? 1 : 0) + (!hasEye ? 3 : 0);

@@ -107,15 +107,31 @@ const IRONMAN_THREE_QUEST_OPENING: Route = {
   ],
 };
 
+const DUKE_SEGMENT: RouteSegment = {
+  id: 'duke', script: 'scripts/generated/quest-runemysteries.ts', args: ['--duke-checkpoint'],
+  pass: s => /^RESULT ok ironman-duke\b/m.test(s), checkSaves: checkDukeStart,
+  timeoutMs: 180_000, goal: 'earn the Air talisman from Duke Horacio without completing Rune Mysteries',
+};
+
 const IRONMAN_DUKE_START: Route = {
   name: 'ironman-duke-start',
   start: IRONMAN_STRICT.start,
   rules: IRONMAN_STRICT.rules,
-  segments: [IRONMAN_STRICT.segments[0]!, {
-    id: 'duke', script: 'scripts/generated/quest-runemysteries.ts', args: ['--duke-checkpoint'],
-    pass: s => /^RESULT ok ironman-duke\b/m.test(s), checkSaves: checkDukeStart,
-    timeoutMs: 180_000, goal: 'earn the Air talisman from Duke Horacio without completing Rune Mysteries',
-  }],
+  segments: [IRONMAN_STRICT.segments[0]!, DUKE_SEGMENT],
+};
+
+// The strict solo route in Master Guide order, as far as self-supplied workers exist: Sweep 1 (Duke Horacio's talisman,
+// Father Aereck, Cook's Assistant with Urhney's amulet, Sheep Shearer, The Restless Ghost), then Sweep 3's Witch's Potion
+// and Rimmington mining. Witch's Potion takes the pickaxe Cook's bank-first stop banked back out at Draynor.
+const IRONMAN_GUIDE: Route = {
+  name: 'ironman-guide',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    IRONMAN_STRICT.segments[0]!, DUKE_SEGMENT,
+    ...IRONMAN_THREE_QUEST_OPENING.segments.slice(1),
+    IRONMAN_STRICT.segments[2]!, IRONMAN_STRICT.segments[3]!,
+  ],
 };
 
 export const ROUTES: Readonly<Record<string, Route>> = {
@@ -124,6 +140,7 @@ export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_GHOST_FRESH.name]: IRONMAN_GHOST_FRESH,
   [IRONMAN_THREE_QUEST_OPENING.name]: IRONMAN_THREE_QUEST_OPENING,
   [IRONMAN_DUKE_START.name]: IRONMAN_DUKE_START,
+  [IRONMAN_GUIDE.name]: IRONMAN_GUIDE,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
