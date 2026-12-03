@@ -23,6 +23,9 @@ test('Duke route checks that the starter save earns just one carried talisman', 
     staged.inventories[95]!.push({ slot: 1, id: 1438, count: 1 });
     expect(() => check(staged, after, log)).toThrow('entry quest items');
     expect(() => check(before, after, '')).toThrow('confirmed logout');
+    after.vars[172] = 1;
+    expect(() => check(before, after, log)).toThrow('unrelated varps');
+    delete after.vars[172];
     after.inventories[93]!.shift();
     expect(() => check(before, after, log)).toThrow('inherited assets');
 });

@@ -19,7 +19,7 @@ const ITEM = { talisman: 1438, pack: 290, notes: 291 };   // research_notes is n
 
 export async function runRuneMysteries(s:Session,options:{cap?:number;stop?:()=>boolean;food?:number[];eatAt?:number;dukeCheckpoint?:boolean}={}) {
 if (options.dukeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Duke checkpoint needs a practice session');
-const q = await openQuest({ session:s, cap:options.cap??4000, stop:options.stop, food:options.food??[379], eatAt:options.eatAt??40, lumbridgeOk: true, burst: true });
+const q = await openQuest({ session:s, cap:options.cap??4000, stop:options.stop, food:options.food??[379], eatAt:options.eatAt??40, lumbridgeOk: true, burst: true, preserveAutoRetaliate: options.dukeCheckpoint });
 try {
     const questState=()=>questFlags((q.s as any).client)?.find(f=>f.name==='Rune Mysteries Quest')?.state??'unknown';
     await waitUntil(q.s,()=>questState()!=='unknown',{timeoutTicks:15});

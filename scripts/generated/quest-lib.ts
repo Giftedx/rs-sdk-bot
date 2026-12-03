@@ -468,7 +468,7 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
 // lumbridgeOk: the script teleports to Lumbridge, so a jump there is not a death (respawn and life id still count).
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
 // and end() log them out too.
-export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean } = {}) {
+export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -571,7 +571,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const msgCount = tally.count;
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
-    await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
+    if (!opts.preserveAutoRetaliate) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
     const xp0: Record<string, number> = Object.fromEntries(SKILLS.map(k => [k, xp(k)]));
     const p0 = pos();
     const life0 = p0?.lifeId;
