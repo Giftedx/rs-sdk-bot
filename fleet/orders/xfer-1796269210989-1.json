@@ -1,0 +1,36 @@
+{
+  "id": "xfer-1796269210989-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "pocketrocket",
+  "to": "masterbaiter",
+  "item": "Raw shark",
+  "count": 47,
+  "itemId": 383,
+  "extra": [
+    {
+      "item": "Law rune",
+      "count": 64,
+      "itemId": 563
+    },
+    {
+      "item": "Air rune",
+      "count": 1041,
+      "itemId": 556
+    }
+  ],
+  "start": 1796269210989,
+  "end": 1796270110989,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
