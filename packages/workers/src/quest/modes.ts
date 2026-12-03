@@ -320,7 +320,9 @@ export async function dispatchQuesterCli(
             case 'cook-job': {
                 const { parseCookJobArgs, runQuestCookJob, runQuestHettyJob } = await import('./cook-job');
                 const parsed = parseCookJobArgs([account, ...subArgs], mergedEnv.CAP ?? (subArgs[0] === 'hetty' ? '6000' : '2400'));
-                const result = 'quest' in parsed ? await runQuestHettyJob(parsed.name, parsed.cap) : await runQuestCookJob(parsed.name, parsed.cap);
+                const result = 'quest' in parsed
+                    ? await runQuestHettyJob(parsed.name, parsed.cap)
+                    : await runQuestCookJob(parsed.name, parsed.cap, undefined, mergedEnv.COOK_ROUTE_CHECKPOINT === '1');
                 console.log('QUEST_COOK_JOB_RESULT ' + JSON.stringify(result));
                 return result.ok ? 0 : 1;
             }

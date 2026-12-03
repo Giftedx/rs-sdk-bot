@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, repoSlug } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, readRouteLog, repoSlug } from './hosted-route';
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
@@ -22,5 +22,18 @@ describe('hosted route', () => {
     expect(r.segments.map(s => s.id)).toEqual(['start']);
     expect(r.result?.ticks).toBe(467);
     expect(formatSeeds([{ seed: 7, conclusion: 'success', ...r }])).toContain('total');
+  });
+  test('collects route records when gh api rejects terminal escapes in the job log', () => {
+    const log = [
+      'route-chain ironman-strict s7\tRun the route chain\t2026-12-03T03:42:03.7202541Z ROUTE_CHAIN_SEGMENT {"seed":7,"i":2,"id":"hetty","ok":true,"cached":false,"ticks":401,"ledger":null,"result":"RESULT ok Hetty complete"}',
+      'route-chain ironman-strict s7\tRun the route chain\t2026-12-03T03:42:03.7205530Z ROUTE_CHAIN_RESULT {"route":"ironman-strict","seed":7,"ok":true,"segments":3,"of":3,"ticks":868,"partialTicks":868,"cached":0,"wallMs":24498,"failed":null}',
+    ].join('\r\n');
+    const row = readRouteLog('Giftedx/rs-sdk-bot', '47029537487', 143990691287, args => {
+      if (args[0] === 'api') throw new Error('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
+      expect(args).toEqual(['run', 'view', '47029537487', '--repo', 'Giftedx/rs-sdk-bot', '--job', '143990691287', '--log']);
+      return log;
+    });
+    expect(row.segments.map(s => [s.id, s.ticks])).toEqual([['hetty', 401]]);
+    expect(row.result?.ticks).toBe(868);
   });
 });

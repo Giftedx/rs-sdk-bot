@@ -1,6 +1,5 @@
 // Run a route chain (scripts/measure/route-chain.ts) on GitHub-hosted runners, one runner per seed, and print each
-// seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed. Uses only
-// the REST API through `gh api`.
+// seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed.
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--run <id>] [--no-wait]
@@ -28,7 +27,7 @@ export function isRouteRun(jobNames: string[], route: string): boolean {
   return jobNames.some(n => n.startsWith(`route-chain ${route} s`));
 }
 
-// The ROUTE_CHAIN lines of a job log; each log line starts with a timestamp.
+// The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
 export function parseRouteLog(log: string): { segments: Segment[]; result?: Result } {
   const segments: Segment[] = [];
   let result: Result | undefined;
@@ -42,6 +41,11 @@ export function parseRouteLog(log: string): { segments: Segment[]; result?: Resu
     } catch { /* a cut line */ }
   }
   return { segments, result };
+}
+
+export function readRouteLog(repo: string, run: string, job: number, runGh = gh): ReturnType<typeof parseRouteLog> {
+  // The raw API response can contain terminal escapes that gh api refuses to print.
+  return parseRouteLog(runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
 }
 
 export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: Result; conclusion: string }[]): string {
@@ -91,10 +95,13 @@ if (import.meta.main) {
   const jobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs
     .filter(j => j.name.startsWith('route-chain '));
   const rows = jobs.map(j => {
-    let log = '';
-    try { log = gh(['api', `repos/${repo}/actions/jobs/${j.id}/logs`]); } catch (e) { log = String(e); }
     const seed = Number(/ s(\d+)$/.exec(j.name)?.[1] ?? NaN);
-    return { seed, conclusion: j.conclusion ?? '?', ...parseRouteLog(log) };
+    const row = { seed, conclusion: j.conclusion ?? '?' };
+    try { return { ...row, ...readRouteLog(repo, run, j.id) }; }
+    catch (e) {
+      console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
+      return { ...row, segments: [], result: undefined };
+    }
   }).sort((a, b) => a.seed - b.seed);
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
