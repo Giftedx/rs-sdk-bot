@@ -915,7 +915,8 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
             }),
             sendInteractNpc: async () => {
                 calls++;
-                if (tick < stunUntil) return { success: true }; // Rev-289 pickpocket.rs2: if (%stunned > map_clock) return;
+                const serverTick = tick + 1; // Client OpNpc dispatched at tick executes on server map_clock = tick + 1.
+                if (serverTick < stunUntil) return { success: true }; // Rev-289 pickpocket.rs2: if (%stunned > map_clock) return;
                 if (calls === 1) {
                     lastAttempt = tick;
                     pendingFailAt = tick;
@@ -961,8 +962,9 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
         expect(res.failures).toBe(1);
         expect(res.successes).toBe(1);
         expect(damageAt - lastAttempt).toBe(3);
-        expect(secondAttempt - damageAt).toBe(profile.stunTicks);
-        expect(secondAttempt - lastAttempt).toBe(3 + profile.stunTicks);
+        expect(secondAttempt - damageAt).toBe(profile.stunTicks - 1);
+        expect(secondAttempt + 1 - damageAt).toBe(profile.stunTicks);
+        expect(secondAttempt - lastAttempt).toBe(3 + profile.stunTicks - 1);
     } finally {
         clearInterval(timer);
     }

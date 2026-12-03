@@ -244,6 +244,16 @@ export function selectPickpocketTarget<T extends {
     };
 }
 
+export function pickNearestStallTile<T extends { readonly x: number; readonly z: number }>(
+    choices: readonly T[],
+    px: number,
+    pz: number,
+): T | undefined {
+    if (choices.length === 0) return undefined;
+    const sorted = [...choices].sort((a, b) => chebDist(a, { x: px, z: pz }) - chebDist(b, { x: px, z: pz }));
+    return sorted.find(c => c.x === px && c.z === pz) ?? sorted[0];
+}
+
 export function isArdougneResumeState(
     pos: { worldX: number; worldZ: number; level: number } | null | undefined,
     hasFood: boolean,
@@ -433,10 +443,11 @@ export async function runArdougneStunRelogThieving(opts: {
         }
 
         // Eat only when HP <= stunDamage so 11-HP Pineapple pizza halves heal efficiently without wasting food.
+        // OpHeld1 heals synchronously in processClientsIn() before OpNpc/OpLoc runs in processPlayers(), so proceed on the same tick.
         const minSafeHp = tier.stunDamage;
         if (st.player.hp <= minSafeHp) {
-            await eatAnyFood(main);
-            if ((main.sdk.getState()?.player?.hp ?? 0) <= minSafeHp) {
+            const ate = await eatAnyFood(main);
+            if (!ate) {
                 stallCooldownUntil = 0;
                 await waitTicks(main, 1);
                 continue;
@@ -461,11 +472,15 @@ export async function runArdougneStunRelogThieving(opts: {
                         .map(([dx, dz]: readonly [number, number]) => ({ loc, x: loc.x + dx, z: loc.z + dz }))
                         .filter(c => (!ctx.pf || ctx.pf.isTileWalkable(plane, c.x, c.z)) && !ctx.stallWatched(recipe, { worldX: c.x, worldZ: c.z, level: plane }, st.nearbyNpcs, sight)),
                 );
-                const pickTile = choices.find(c => c.x === px && c.z === pz) ?? choices[0];
+                const pickTile = pickNearestStallTile(choices, px, pz);
                 if (pickTile) {
                     if (pickTile.x !== px || pickTile.z !== pz) {
+                        const beforeWalkTick = main.tick();
                         await walkWaypointsSafe(main, [[pickTile.x, pickTile.z, 0]], () => opts.isStopped() || elapsedNow() >= opts.cap);
-                    } else if (main.tick() - lastPickTick >= 3) {
+                        if (main.tick() === beforeWalkTick) await waitTicks(main, 1);
+                        continue;
+                    }
+                    if (main.tick() - lastPickTick >= 3) {
                         const op = pickTile.loc.optionsWithIndex.find((o: { text: string; opIndex: number }) => /^steal/i.test(o.text));
                         if (op) {
                             lastPickTick = main.tick();

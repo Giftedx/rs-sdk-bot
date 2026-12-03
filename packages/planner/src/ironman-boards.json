@@ -731,10 +731,10 @@
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 330.6, "realistic": 285, "evidence": "MEASURED", "source": "Master Guide L549/L606 & haggis-boards.json woodcut (330.6 XP/t floor, ~5.1t/log w/ banking)" }
+        "xpPerTick": { "floor": 332, "realistic": 296, "evidence": "MEASURED", "source": "PR #1768 cold bench: woodcut-givers-block5 3,003t (332 XP/t floor); extra:woodcut-bury-block5 3,489t mean / 3,374t best (296 XP/t realistic)" }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L606"
+      "source": "PR #1768 cold bench"
     },
     {
       "id": "fm-willows",
@@ -764,11 +764,11 @@
       "train": {
         "skill": "thieving",
         "toLevel": 99,
-        "xpPerTick": { "floor": 230, "realistic": 162, "evidence": "MEASURED", "source": "haggis-boards.json thieve live 161.8 XP/t realistic (6169t), capped strictly at 99" }
+        "xpPerTick": { "floor": 722, "realistic": 550, "evidence": "MEASURED", "source": "PR #1757 cold bench: skiller:thieving:knights 722 XP/t Lv99 floor (knights-stable 777.5 XP/t); 550 XP/t Lv55->99 realistic over fail curve" }
       },
       "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 5/t Fletching & 2t Prayer" },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json thieve + Master Guide L559"
+      "source": "PR #1757 cold bench"
     },
     {
       "id": "fletch-arrows",
@@ -865,10 +865,10 @@
       "train": {
         "skill": "fishing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 215, "realistic": 182.5, "evidence": "MEASURED", "source": "haggis-boards.json fish & Master Guide L550 (3t fly fishing 182.5 XP/t)" }
+        "xpPerTick": { "floor": 374.5, "realistic": 310, "evidence": "MEASURED", "source": "PR #1766 cold bench: extra:fishing-lumbridge-fly-74-99 2,196t (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo realistic" }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L550 & L616"
+      "source": "PR #1766 cold bench"
     },
     {
       "id": "cook-catherby",
@@ -881,10 +881,10 @@
       "train": {
         "skill": "cooking",
         "toLevel": 99,
-        "xpPerTick": { "floor": 1150, "realistic": 950, "evidence": "CODE-READ", "source": "Master Guide L561/L616 Catherby Range Trout/Salmon 4.02t/fish" }
+        "xpPerTick": { "floor": 667, "realistic": 550, "evidence": "MEASURED", "source": "cooking_generic.dbrow Trout 1,750 XP / Salmon 2,250 XP (25x); PR #1769 extra:same-cook-bankjob 321t/84 trout (3.00t/fish + 14t bank = 3.50t/fish steady -> 667 XP/t 50/50 floor, 550 XP/t realistic)" }
       },
-      "evidence": "CODE-READ",
-      "source": "Master Guide L616"
+      "evidence": "MEASURED",
+      "source": "cooking_generic.dbrow + PR #1769 cold bench"
     },
     {
       "id": "magic-cleanup",
@@ -913,10 +913,10 @@
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 29.2, "realistic": 26.2, "evidence": "MEASURED", "source": "Master Guide L621-625 & PR #1705/#1709/#1736 (28-ess auto-mine + Fire/Body Altars)" }
+        "xpPerTick": { "floor": 32.5, "realistic": 30.7, "evidence": "MEASURED", "source": "PR #1749/#1765 cold bench: extra:rune-supply-fire-return 92.7t/2 trips (46.3t/trip) + ~102t essence = 148.3t per 4,550 XP (32.5 floor / 30.7 XP/t realistic)" }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L618-626 & PR #1736"
+      "source": "PR #1749/#1765 cold bench"
     }
   ]
 }
