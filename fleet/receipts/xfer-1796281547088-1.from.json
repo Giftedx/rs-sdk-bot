@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796281547088-1",
  "account": "wellhung",
  "partner": "fingerblastr",
@@ -10,8 +10,22 @@
  "item": "Harpoon",
  "requested": 1,
  "claim": "e24dc736-480d-4b23-b490-6bb125fe5cc8",
- "count": 0,
- "ok": false,
- "at": 1796281885035,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796281978983,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796281941823
+ },
+ "logout": {
+  "attemptId": "1796281885044-0000033576-0000000001",
+  "at": 1796281978970,
+  "sha256": "9207a8b7b4f71a9ae6492a4485605dfab59ca5c3f35d42af0ac196aba922edaa"
+ },
+ "screen": true
 }
