@@ -7,7 +7,7 @@
 // clusters are on Karamja (the boat fare) and west of Ardougne (the walk crosses White Wolf Mountain, which the route
 // danger check refuses at combat 3), so the account walks a loop of the single imp spawns nearest to it on the
 // mainland, outside the Wilderness and Al Kharid's toll gate, and kills every free imp it sees.
-// Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 6000 ticks).
+// Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 16000 ticks: hosted run 47181172245 made 31-39 kills in 6,000).
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { killSpawns, nearest, outsideWilderness } from '../../packages/core/src/gather/sources';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -26,10 +26,12 @@ const SEE = 20;
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
-    const cap = Number(process.env.CAP ?? 6000);
+    const cap = Number(process.env.CAP ?? 16000);
     const s = await openBot(account);
     try {
         const t0 = s.tick();
+        const COMBAT = ['Attack', 'Strength', 'Defence', 'Hitpoints'];
+        const xp0 = COMBAT.map(k => s.sdk.getSkill(k)?.experience ?? 0);
         const st = () => s.sdk.getState() as any;
         const here = () => { const p = st()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
         const held = (id: number) => (s.sdk.getInventory() ?? []).filter((i: any) => i.id === id).reduce((n: number, i: any) => n + i.count, 0);
@@ -81,7 +83,7 @@ if (import.meta.main) {
             await waitUntil(s, () => !!lyingBead(), { timeoutTicks: 2 });
         }
         const have = BEADS.map(held);
-        const skills = ['Attack', 'Strength', 'Defence', 'Hitpoints'].map(k => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}`).join(',');
+        const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
         const ok = have.every(n => n >= 1);
         await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
