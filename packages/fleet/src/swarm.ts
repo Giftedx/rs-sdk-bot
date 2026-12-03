@@ -1688,12 +1688,15 @@ export function resolvedOrphanEnds(
 // code. Trades end within their order window, a host run ends per account, a standing job is not drained, and a
 // recovery or a protected account is never stopped here. Runs of other controllers and manual runs are not the
 // swarm's, so they are left as they are.
+// `trade` comes from the job's script. An aio-logistics job can run a brain mission instead of a trade; the live
+// update reads the run's own work entry and lists such a run in the mark's `others`, so a listed run is drained.
 export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[] };
 export function drainStopAccounts(pending: PendingUpdate | null, now: number, runs: readonly DrainRun[], busy: readonly string[]): string[] {
     if (!pending || now - (pending.since ?? pending.at) < DRAIN_STOP_MS) return [];
-    const skip = new Set(busy.map(b => b.toLowerCase())), out: string[] = [];
+    const skip = new Set(busy.map(b => b.toLowerCase())), nonTrade = new Set((pending.others ?? []).map(o => o.toLowerCase())), out: string[] = [];
     for (const r of runs) {
-        if (r.host || r.standing || r.trade || !r.drained.length) continue;
+        const trade = r.trade && !r.accounts.some(a => nonTrade.has(a.toLowerCase()));
+        if (r.host || r.standing || trade || !r.drained.length) continue;
         if (r.accounts.some(a => PROTECTED_ACCOUNTS.includes(a.toLowerCase()) || skip.has(a.toLowerCase()))) continue;
         out.push(...r.accounts);
     }
