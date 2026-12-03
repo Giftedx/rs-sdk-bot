@@ -2,7 +2,7 @@ import {test,expect} from 'bun:test';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,isWorkerReleaseHold,standingPeer,crashResidue,LOST_SESSION_DROP_MS,PEER_STALE_MS,forgetReleaseMemory} from '../src/worker-release';
+import {linkParses,sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,isWorkerReleaseHold,standingPeer,crashResidue,LOST_SESSION_DROP_MS,PEER_STALE_MS,forgetReleaseMemory} from '../src/worker-release';
 test('the actual runtime source tree keeps controller tooling outside its import boundary',()=>{
  expect(()=>workerSourceRevision(resolve(import.meta.dir,'../../..'))).not.toThrow();
 });
@@ -408,6 +408,31 @@ test('the whole-tree proof revision scans the imports of a file once for its byt
   const repaired=scans();expect(repaired.scanned).toBe(0);
   writeFileSync(join(root,'.practice/cache/release/source-scan.json'),'{');forgetSourceScans();
   expect(scans()).toEqual({value:repaired.value,scanned:2});
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('the release closure parses a file once for its bytes and checks its paths on disk at each call',()=>{
+ const root=fixture(),entry=['scripts/worker.ts'],worker=join(root,'scripts/worker.ts'),original=readFileSync(worker,'utf8');
+ const parse=()=>{const before=linkParses.count,files=releaseFiles(entry,root);return{files,parsed:linkParses.count-before};};
+ try{
+  const first=parse();expect(first.parsed).toBeGreaterThan(0);
+  // The disk store answers the next call (and the next process), with the same files.
+  expect(parse()).toEqual({files:first.files,parsed:0});
+  // Changed bytes parse again: the edited file, and the file its new import reaches.
+  writeFileSync(worker,original+"export * from './other.js';\n");
+  const added=parse();expect(added.parsed).toBe(2);expect(added.files).toContain('scripts/other.ts');
+  // The first bytes are still in the store.
+  writeFileSync(worker,original);
+  expect(parse()).toEqual({files:first.files,parsed:0});
+  // A stored parse still checks the disk: a literal path that a later file creates enters the release.
+  writeFileSync(worker,original+"export const later=join(import.meta.dir,'..','knowledge','later.json');\n");
+  expect(parse().files).not.toContain('knowledge/later.json');
+  writeFileSync(join(root,'knowledge/later.json'),'[]');
+  expect(parse()).toEqual({files:expect.arrayContaining(['knowledge/later.json']),parsed:0});
+  // A damaged store is no store.
+  writeFileSync(worker,original);
+  writeFileSync(join(root,'.practice/cache/release/links.json'),'{');
+  const repaired=parse();expect(repaired.files).toEqual(first.files);expect(repaired.parsed).toBeGreaterThan(0);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
