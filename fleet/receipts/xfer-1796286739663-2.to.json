@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796286739663-2",
+ "account": "pocketpython",
+ "partner": "chaosinpants",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "6f057e80-5129-4631-b03b-e5919b38056f",
+ "count": 0,
+ "ok": false,
+ "at": 1796286772502,
+ "detail": "trade claimed"
+}
