@@ -112,6 +112,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s)
         && /^LEDGER .*\bxpGain=3750\b/m.test(s),
     },
+    // Strict Imp Catcher after Waterfall (+343,750 Attack and Strength: Attack 83, Strength 83): a non-lethal hit
+    // teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so one-hit kills keep the imps in place. The camp of
+    // three imps south-west of Falador, the starter bronze sword and shield, then the quest sweep's hand-in.
+    { key: 'extra:ironman-imp-str83', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
+      scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp', 'scripts/aio-quester.ts sweep imp'],
+      presetConfig: { position: { x: 3015, z: 3312, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 30, Prayer: 47 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
