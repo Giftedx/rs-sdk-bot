@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parsePracticeSave, saveClock, saveFingerprint } from '../../packages/core/src/player-save';
+import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { ROUTES, segmentKey, type Route } from './route-cases';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -50,8 +50,9 @@ export function parseLedgers(log: string): Ledger | null {
   return sum;
 }
 
-export function cacheKey(caseHash: string, startFingerprint: string): string {
-  return createHash('sha256').update(`${caseHash}\0${startFingerprint}`).digest('hex').slice(0, 32);
+// The --set values are part of the key: the bench case hash sees them only when the bench itself parses --set.
+export function cacheKey(caseHash: string, startFingerprint: string, sets: readonly string[] = []): string {
+  return createHash('sha256').update(`${caseHash}\0${startFingerprint}\0${[...sets].sort().join('\0')}`).digest('hex').slice(0, 32);
 }
 
 const fingerprintOf = (path: string) => {
@@ -84,7 +85,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     if (!c) throw new Error(`no bench case ${key}`);
     const from = fingerprintOf(start);
     const caseHash = computeCaseHash(c);
-    const entry = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint));
+    const entry = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
     const name = `${String(i).padStart(2, '0')}-${seg.id}`;
     const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`);
     const t0 = Date.now();
@@ -94,7 +95,9 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     const hit = stored && (i < first || (opts.cache && !opts.verify && !opts.from));
     if (hit) {
       const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
-      copyFileSync(join(entry, 'end.sav'), endSave);
+      // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
+      // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
+      writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
       if (existsSync(join(entry, 'worker.log'))) copyFileSync(join(entry, 'worker.log'), log);
       row = { ...cached, i, cached: true, startPlaytime: from.playtime, endPlaytime: from.playtime + (cached.ticks ?? 0), wallMs: Date.now() - t0 };
     } else {
