@@ -1549,5 +1549,128 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
                 clearInterval(timer);
             }
         });
+
+        test('runCombatOwnedLoadout equips worn stackable ammunition before withdrawing overlapping pack reserve', async () => {
+            const clock = makeTickClock(0);
+            let open = false;
+            let generation = 1;
+            const inv: any[] = [];
+            const eq: any[] = [];
+            const bank: any[] = [
+                { id: 841, count: 1, slot: 0, name: 'Shortbow' },
+                { id: 884, count: 200, slot: 1, name: 'Iron arrow' },
+                { id: 379, count: 5, slot: 2, name: 'Lobster' },
+            ];
+            const wearSlotFor: Record<number, number> = { 841: 3, 884: 13 };
+            const stackableIds = new Set([884]);
+            const client: any = {
+                membersAccount: 1,
+                executeBotAction: () => ({ success: true }),
+                objType: (id: number) => ({ stackable: stackableIds.has(id), certtemplate: -1, certlink: -1 }),
+            };
+            setEquipmentObserved(client, true);
+
+            const botProto = {
+                openBank: async () => {
+                    open = true;
+                    generation++;
+                    return { success: true };
+                },
+                depositItem: async () => ({ success: true }),
+                withdrawItem: async () => ({ success: true }),
+                equipItem: async () => ({ success: true }),
+                unequipItem: async () => ({ success: true }),
+            };
+            const s: any = {
+                name: 'OverlapAmmo',
+                client,
+                tick: clock.tick,
+                onTick: clock.onTick,
+                ended: new Promise(() => {}),
+                bankObservation: () => (open ? { generation, items: bank.map(i => ({ ...i })), at: clock.tick() } : null),
+                bot: Object.create(botProto),
+                direct: async (a: any) => {
+                    if (a.type === 'bankWithdraw') {
+                        const row = bank.find(b => b.slot === a.slot);
+                        if (row) {
+                            const take = a.amount === -1 ? row.count : Math.min(row.count, a.amount);
+                            row.count -= take;
+                            if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                            if (stackableIds.has(row.id)) {
+                                // Real RS2 merges stackable withdrawals into a single inventory stack.
+                                const existing = inv.find(i => i.id === row.id);
+                                if (existing) existing.count += take;
+                                else inv.push({ id: row.id, count: take, slot: inv.length, name: row.name, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                            } else {
+                                for (let k = 0; k < take; k++) {
+                                    inv.push({ id: row.id, count: 1, slot: inv.length, name: row.name, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                                }
+                            }
+                            generation++;
+                        }
+                    } else if (a.type === 'useInventoryItem') {
+                        const row = inv.find(i => i.slot === a.slot);
+                        if (row) {
+                            // Equipping a stackable inventory slot moves the ENTIRE stack into the quiver.
+                            inv.splice(inv.indexOf(row), 1);
+                            eq.push({ id: row.id, count: row.count, slot: wearSlotFor[row.id] ?? 3, name: row.name });
+                        }
+                    }
+                    return { success: true };
+                },
+                sdk: {
+                    getStateAge: () => 0,
+                    getInventory: () => inv,
+                    getEquipment: () => eq,
+                    getSkill: () => ({ level: 60, baseLevel: 60 }),
+                    getState: () => ({
+                        player: { worldX: 3185, worldZ: 3436, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+                        inventory: inv,
+                        equipment: eq,
+                        skills: [{ name: 'Ranged', level: 60, experience: 1000, baseLevel: 60 }],
+                        autoRetaliateEnabled: false,
+                        prayers: { activePrayers: Array(15).fill(false) },
+                        combatStyle: {
+                            known: true,
+                            currentStyle: 0,
+                            tabInterfaceId: eq.some(i => i.slot === 3) ? nativeCombatKitItem(eq.find(i => i.slot === 3)!.id).styleTab : componentId('combat_unarmed'),
+                            styles: [{ index: 0 }, { index: 1 }, { index: 2 }],
+                        },
+                        bank: { isOpen: open, items: bank, noteMode: false },
+                    }),
+                    sendCloseModal: async () => {
+                        open = false;
+                        return { success: true };
+                    },
+                    sendClickComponent: async () => ({ success: true }),
+                    sendSetCombatStyle: async () => ({ success: true }),
+                },
+            };
+
+            const timer = setInterval(() => clock.advance(1), 1);
+            try {
+                const res = await runCombatOwnedLoadout(s, {
+                    bank: { x: 3185, z: 3436, level: 0 },
+                    wear: [
+                        { id: 841, count: 1, slot: 3 },
+                        { id: 884, count: 100, slot: 13 },
+                    ],
+                    pack: [
+                        { id: 884, count: 50 },
+                        { id: 379, count: 1 },
+                    ],
+                    cap: 200,
+                    maximumMoves: 64,
+                });
+                expect(res.failure).toBe('');
+                expect(res.ok).toBe(true);
+                expect(eq.find(e => e.slot === 13)).toMatchObject({ id: 884, count: 100 });
+                expect(inv.find(i => i.id === 884)).toMatchObject({ id: 884, count: 50 });
+                expect(inv.find(i => i.id === 379)).toMatchObject({ id: 379, count: 1 });
+                expect(bank.find(b => b.id === 884)?.count).toBe(50);
+            } finally {
+                clearInterval(timer);
+            }
+        });
     });
 });

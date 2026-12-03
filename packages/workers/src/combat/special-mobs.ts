@@ -309,7 +309,7 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
     let recovered = false;
     let noOp = false;
     let initialNote: boolean | undefined;
-    let bankModeRestored = false;
+    let bankModeRestored: boolean = false;
     void s.ended?.then(() => {
         ended = true;
     });
@@ -613,11 +613,20 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
                 const t = client.objType(i.id);
                 return n + (t?.stackable ? 1 : i.count);
             }, 0);
+            const missingWearIds = new Set(missingWear.map(w => w.id));
             const unnotedPack = j.pack.filter(r => !nativeCombatKitItem(r.id).noted);
             const notedPack = j.pack.filter(r => nativeCombatKitItem(r.id).noted);
-            if (wearSlots + slots <= 28) {
+            // Keep any unnoted pack item sharing an ID with `missingWear` (e.g., stackable ammo in both `wear` and `pack`)
+            // out of the pre-equip withdrawal so equipping never consumes the pack reserve or fails exact worn-count checks.
+            const deferredUnnotedPack = unnotedPack.filter(r => missingWearIds.has(r.id));
+            const preEquipUnnotedPack = unnotedPack.filter(r => !missingWearIds.has(r.id));
+            const preEquipUnnotedSlots = preEquipUnnotedPack.reduce((n, i) => {
+                const t = client.objType(i.id);
+                return n + (t?.stackable ? 1 : i.count);
+            }, 0);
+            if (wearSlots + slots <= 28 && deferredUnnotedPack.length === 0) {
                 // Single-trip batch: withdraw all worn+pack items, verify conservation & note mode, close ONCE, batch-equip 5/t.
-                await withdrawUnnotedBatch([...missingWear.map(r => ({ id: r.id, count: r.count })), ...unnotedPack]);
+                await withdrawUnnotedBatch([...missingWear.map(r => ({ id: r.id, count: r.count })), ...preEquipUnnotedPack]);
                 for (const row of notedPack) await withdraw(row.id, row.count);
                 await restoreBankNoteMode();
                 balancedAtBank = conserved();
@@ -625,13 +634,18 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
                 if (missingWear.length > 0) await equipRowsClosed(missingWear);
                 await restoreStyle(false, false);
             } else {
-                // Overflow pack (wear + pack > 28): 1 batch for wear, close+equip, 1 reopen for pack.
-                await withdrawUnnotedBatch(missingWear.map(r => ({ id: r.id, count: r.count })));
+                // Two-pass batch (overflow pack > 28, or pack reserve shares an ID with missingWear):
+                // equip wear with exact counts before withdrawing deferred/overflow pack items.
+                const canPreWithdraw = wearSlots + preEquipUnnotedSlots <= 28;
+                await withdrawUnnotedBatch([
+                    ...missingWear.map(r => ({ id: r.id, count: r.count })),
+                    ...(canPreWithdraw ? preEquipUnnotedPack : []),
+                ]);
                 await equipRowsClosed(missingWear);
                 await restoreStyle(false, false);
                 await open();
                 if (!conserved()) throw Error('owned loadout equip bank conservation failed');
-                await withdrawUnnotedBatch(unnotedPack);
+                await withdrawUnnotedBatch(canPreWithdraw ? deferredUnnotedPack : unnotedPack);
                 for (const row of notedPack) await withdraw(row.id, row.count);
                 await restoreBankNoteMode();
                 balancedAtBank = conserved();
@@ -680,14 +694,16 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
     } catch (e) {
         failure ||= String(e);
     }
+    const restoredBankMode = Boolean(bankModeRestored);
+    const ok: boolean = !failure && !uncertain && balanced && exactPack && exactWear && controlsPreserved && restoredBankMode;
     return {
-        ok: !failure && !uncertain && balanced && exactPack && exactWear && controlsPreserved && bankModeRestored,
+        ok,
         failure,
         exactPack,
         exactWear,
         balanced,
         controlsPreserved,
-        bankModeRestored,
+        bankModeRestored: restoredBankMode,
         noOp,
         recovered,
         recoveryDeferred: uncertain,
