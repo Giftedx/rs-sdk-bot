@@ -1,0 +1,51 @@
+{
+  "id": "xfer-1796275532460-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "deeppockets",
+  "to": "quickhandjob",
+  "item": "Herb",
+  "count": 2,
+  "itemId": 207,
+  "extra": [
+    {
+      "item": "Air rune",
+      "count": 93,
+      "itemId": 556
+    },
+    {
+      "item": "Law rune",
+      "count": 12,
+      "itemId": 563
+    },
+    {
+      "item": "Chaos rune",
+      "count": 1,
+      "itemId": 562
+    },
+    {
+      "item": "Lobster",
+      "count": 1,
+      "itemId": 379
+    },
+    {
+      "item": "Logs",
+      "count": 6,
+      "itemId": 1511
+    }
+  ],
+  "start": 1796275532460,
+  "end": 1796276432460,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

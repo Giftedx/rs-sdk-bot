@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796275970777-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "woodenstaff",
+  "item": "Mithril pickaxe",
+  "count": 1,
+  "itemId": 1273,
+  "start": 1796275970777,
+  "end": 1796276870777,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
