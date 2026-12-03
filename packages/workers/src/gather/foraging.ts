@@ -381,8 +381,11 @@ export function pickWoollySheep<T extends SheepCandidate>(
     npcs: readonly T[] | undefined,
     escapedAt: ReadonlyMap<number, number>,
     tick: number,
+    opts: { insideOnly?: boolean } = {},
 ): T | undefined {
-    const woolly = (npcs ?? []).filter(n => n.id === 43);
+    const woolly = (npcs ?? []).filter(
+        n => n.id === 43 && (!opts.insideOnly || n.x === undefined || n.z === undefined || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })),
+    );
     if (woolly.length === 0) return undefined;
     const reachable = woolly.filter(n => n.reachable !== false);
     const pool = reachable.length > 0 ? reachable : woolly;
@@ -467,7 +470,10 @@ export async function runWool(
         if (!inSheepPen(s.sdk.getState()?.player)) await walk(SHEEP_PEN_GATE_ENTRY.x, SHEEP_PEN_GATE_ENTRY.z, 0);
         let misses = 0;
         while (gathered < target && inv().length < 28 && !over()) {
-            const sheep = pickWoollySheep(s.sdk.getState()?.nearbyNpcs, escapedAt, s.tick());
+            const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
+            const stayInside = target - gathered > 1
+                && npcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+            const sheep = pickWoollySheep(npcs, escapedAt, s.tick(), { insideOnly: stayInside });
             const shears = inv().find(i => /^shears$/i.test(i.name));
             if (!shears) throw new Error('missing shears');
             if (!sheep) {
@@ -478,10 +484,10 @@ export async function runWool(
                 // shear_sheep.rs2) and wanders meanwhile. Stay inside the pen beside the earliest regrowing in-pen
                 // sheep so an open-gate wanderer does not pull the bot outside the fence when multiple wool remain.
                 const woolly = () => {
-                    const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
-                    const stayInside = target - gathered > 1
-                        && npcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
-                    return npcs.some(n => n.id === 43 && (!stayInside || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })));
+                    const curNpcs = s.sdk.getState()?.nearbyNpcs ?? [];
+                    const keepInside = target - gathered > 1
+                        && curNpcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+                    return curNpcs.some(n => n.id === 43 && (!keepInside || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })));
                 };
                 const deadline = s.tick() + 120;
                 let clickedAt = -Infinity;
@@ -551,7 +557,7 @@ export async function runWool(
                 const escaped = (s.sdk.getState()?.gameMessages ?? []).some(
                     (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away/i.test(m.text),
                 );
-                if (escaped) escapedAt.set(sheep.index, s.tick());
+                if (escaped || still >= 2) escapedAt.set(sheep.index, s.tick());
                 if (++misses > 20) {
                     throw new Error('shearing made no progress');
                 }

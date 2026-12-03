@@ -366,6 +366,8 @@ test('pickWoollySheep prefers woolly sheep inside Fred pen over wanderers outsid
     ];
     expect(pickWoollySheep(mixed, escapedAt, 150)?.index).toBe(2);
     expect(pickWoollySheep([mixed[0]!], escapedAt, 150)?.index).toBe(1);
+    expect(pickWoollySheep([mixed[0]!], escapedAt, 150, { insideOnly: true })).toBeUndefined();
+    expect(pickWoollySheep(mixed, escapedAt, 150, { insideOnly: true })?.index).toBe(2);
 });
 
 test('spinQuestWool uses OPLOCU on a single wool and waits through p_delay(2) so level-up closes cleanly', async () => {
