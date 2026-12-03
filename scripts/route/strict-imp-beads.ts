@@ -9,7 +9,7 @@
 // mainland, outside the Wilderness and Al Kharid's toll gate, and kills every free imp it sees.
 // Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 24000 ticks: hosted run 47182186000 took 9,368 and 13,156 ticks at seeds 9 and 8, and seed 7 held 2 beads at 16,042).
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
-import { killSpawns, nearest, outsideWilderness } from '../../packages/core/src/gather/sources';
+import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 
@@ -44,7 +44,9 @@ if (import.meta.main) {
             await waitUntil(s, () => worn().includes(id), { timeoutTicks: 5 });
         }
         const world = await getWorld();
-        const loop = nearest(outsideWilderness(killSpawns(BEADS[0]!)).filter(t => t.x < AL_KHARID_X), here()).slice(0, LOOP_SIZE);
+        const at = here(), dist = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z));
+        const loop = outsideWilderness(killSpawns(BEADS[0]!)).filter(t => t.x < AL_KHARID_X && t.level === at.level)
+            .sort((a, b) => dist(a) - dist(b)).slice(0, LOOP_SIZE);
         console.log(`STRICT_IMP_LOOP ${JSON.stringify(loop.map(t => [t.x, t.z]))}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
         let kills = 0, fights = 0, walks = 0, stop = 0;
