@@ -617,6 +617,10 @@ for each 100 ticks.
   pure reaches a combat 126 account only at Wilderness level 46 to 51 or deeper; at the case's first tile (level 5)
   no pair could attack. Evidence: `.practice/pk-spar/vsbuilds/` (`base.log` at level 5, `deep.log`).
   The kit fights from side A; the largest side tilt a login timing gave (+22, above) is under the smallest row.
+  With the builds on `champion` as well (both sides read prayers and mix styles) the kit still wins 28 of 28 (seeds 1
+  to 4): `pure-dds-msb` +246.6, `pure-hally` +237.8, `pure-pray` +184.7, `range-tank` +112.2, `rune-pure` +110.6,
+  `zerker` +63.9, `dragon` +49.1. The two combat 96 builds gain most from the profile (`dragon` +97.5 on `snap`).
+  Evidence: `.practice/pk-spar/vsbuilds/champion.log`.
   No fight option beats the champion here (`pk-spar-climb.ts --case extra:spar-vs-builds-x8 --against snap`, each
   sample the candidate less the champion in the same pair, pairs 1 to 7, 2 or 3 batches): `specBelow` 0.3 to 1
   -5.0 to -16.7 (t -0.52 to -1.51), `bowBurst` 0.45 to 0.8 -6.7 to -9.6, `standOff` 2 +1.6 (t 0.21) and 5 -4.2,
