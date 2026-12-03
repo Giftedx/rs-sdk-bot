@@ -785,7 +785,7 @@
       "evidence": "MEASURED",
       "source": "Master Guide L616",
       "setupTicks": { "floor": 90, "realistic": 160, "evidence": "ESTIMATE", "source": "Master Guide L616 fletching sweep (Trees -> Hickton -> Ranging Guild -> Port Sarim Gerrant): 4 region legs at 18/32t plus 4 shop buys; not measured" },
-      "coins": { "cost": 45600, "source": "the 4,687.5 XP/t floor is 75 arrows a tick at 62.5 XP, the iron arrow (arrows.dbrow experience 25 x 25), plus 25 XP for each headless arrow: Fletching 99 is about 11,400 arrows, 2-coin feathers and 2-coin iron arrowheads (.obj costs) = 45,600 coins; shafts are cut from the account's own logs. An estimate, not measured" }
+      "coins": { "cost": 45600, "source": "the 4,687.5 XP/t floor is 75 arrows a tick at 62.5 XP, the iron arrow (arrows.dbrow experience 25 x 25), plus 25 XP for each headless arrow: Fletching 99 is about 11,400 arrows, 2-coin feathers and 2-coin iron arrowheads (.obj costs) = 45,600 coins; shafts are cut from the account's own logs. A base-price floor, not measured: shop prices rise as stock falls (tools/market-snapshot.ts shopUnit, up to 6x), iron arrowtips stock 2,180 across four shops at +450 an hour each, and 3,585 feathers cost 30,935 coins (research/supply-costs.md:175-176), so a shop-bought Fletching 99 costs more and waits for restocks" }
     },
     {
       "id": "ranged-dragons",
