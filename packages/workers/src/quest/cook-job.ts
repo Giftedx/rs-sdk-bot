@@ -441,19 +441,42 @@ export async function runQuestCookJob(name: string, cap: number, existingSession
             const wool = () => sum(pack(), WOOL);
             const start = wool();
             let misses = 0;
+            // As runWool's shear loop (foraging.ts): an escape ends the wait at once and rests that sheep 4 ticks, and two
+            // still ticks away from the sheep end it too (a pen tree or bush snags the server's straight-line chase).
+            const escapedAt = new Map<number, number>();
             while (wool() - start < PEN_WOOL) {
                 guard();
                 const shears = pack().find((i) => i.id === SHEARS_SPAWN.id);
                 if (!shears) throw Error('Cook pen shears missing');
-                const sheep = (s.sdk.getState()?.nearbyNpcs ?? [])
+                const woolly = (s.sdk.getState()?.nearbyNpcs ?? [])
                     .filter((n) => n.id === 43 && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }))
-                    .sort((a, b) => a.distance - b.distance)[0];
+                    .sort((a, b) => a.distance - b.distance);
+                const sheep = woolly.find((n) => s.tick() - (escapedAt.get(n.index) ?? -Infinity) > 4) ?? woolly[0];
                 if (!sheep) throw Error('Cook pen: no woolly sheep');
                 const before = wool();
+                const messageTick = s.sdk.getState()?.gameMessages.at(-1)?.tick ?? -1;
+                const escaped = () => (s.sdk.getState()?.gameMessages ?? []).some((m) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text));
                 await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
-                const done = () => wool() > before || !(s.sdk.getState()?.nearbyNpcs ?? []).some((n) => n.index === sheep.index && n.id === 43);
+                let last = s.sdk.getState()?.player, lastTick = s.tick(), still = 0;
+                const done = () => {
+                    if (wool() > before || escaped()) return true;
+                    const cur = (s.sdk.getState()?.nearbyNpcs ?? []).find((n) => n.index === sheep.index && n.id === 43);
+                    if (!cur) return true;
+                    if (s.tick() !== lastTick) {
+                        lastTick = s.tick();
+                        const p = s.sdk.getState()?.player;
+                        if (p && cur.distance > 1 && last && p.worldX === last.worldX && p.worldZ === last.worldZ) {
+                            if (++still >= 2) return true;
+                        } else still = 0;
+                        last = p;
+                    }
+                    return false;
+                };
                 await wait(done, Math.max(12, sheep.distance * 2 + 4));
-                if (wool() === before && ++misses > 20) throw Error('Cook pen shearing made no progress');
+                if (wool() === before) {
+                    if (escaped() || still >= 2) escapedAt.set(sheep.index, s.tick());
+                    if (++misses > 20) throw Error('Cook pen shearing made no progress');
+                }
             }
             console.log(`MILESTONE cook-pen ${s.tick()} wool=${wool() - start}`);
         };
