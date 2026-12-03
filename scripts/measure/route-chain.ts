@@ -128,6 +128,8 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
         writeFileSync(join(entry, 'row.json'), JSON.stringify(row, null, 1));
       }
     }
+    // A hosted job log keeps stdout only: the reason of a failed segment goes there.
+    if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
     rows.push(row);
     console.log(`ROUTE_CHAIN_SEGMENT ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
     if (!row.ok) break;

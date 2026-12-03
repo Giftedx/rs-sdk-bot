@@ -360,9 +360,12 @@ export async function runBenchCase(
           const exitCode = await proc.exited;
           opts.tracker?.done(proc);
           clearTimeout(timer);
-          if (opts.endSave && seenMains.has(name)) saved = await keepEndSave(name, opts.endSave, startPlaytime);
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
+          if (opts.endSave && seenMains.has(name)) {
+            try { saved = await keepEndSave(name, opts.endSave, startPlaytime); }
+            catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
+          }
           return { stdout: out + err, exitCode };
         } finally {
           for (const file of caseJobFiles) rmSync(file, { force: true });
