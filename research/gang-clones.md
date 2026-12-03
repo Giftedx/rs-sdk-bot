@@ -647,6 +647,11 @@ Four is the size: on the single-way post the game puts one gang account on each 
 no fight. The boosts carry the gain; the dragonhide kit adds nothing to them. The rune arrows on top of the boosts give 48
 and 71 Hitpoints a kill on two batches of 8 seeds, so their gain is inside the spread.
 
+The fight options of the boost squad on the single-way post (the pack's boost turns on `ELITE_SQUAD_OPTS`; each row
+changes one key, seeds 1 to 8, Hitpoints a kill): eat at 70: 65; eat at 90: 63 (114 sharks against 82); freeze only to flee:
+55; special below 45%: 60; no offensive prayer flick: 72; the defaults: 68. On seeds 9 to 16 freeze only to flee gives 72 and
+special below 45% gives 83 against 68 for the defaults, so no key beats the defaults.
+
 **Gap.** The pile-on clones keep member 0 as their prey to the end; the live gang's choice of a new player when its prey
 runs or dies is `unknown` (`targets.rankByDistanceFromPostOfTheFirstTarget`, 24 trips). A live single-way post leaves the
 gang's other attacks to land on other players near the post.
