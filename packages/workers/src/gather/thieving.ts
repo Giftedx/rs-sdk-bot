@@ -205,6 +205,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     }
     const start = s.tick();
     const initial = read();
+    const multiplexActive = !!(o.multiplex || process.env.THIEVING_MULTIPLEX === '1');
+    const initialBuryIds = new Set(inv().filter(i => i.optionsWithIndex?.some(op => /^bury$/i.test(op.text))).map(i => i.id));
     let ended = false;
     let successes = 0;
     let failures = 0;
@@ -226,9 +228,11 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
         (await waitUntil(s, () => over() || predicate(), { timeoutTicks: Math.min(n, Math.max(1, o.cap - (s.tick() - start))) })) &&
         !over() &&
         predicate();
-    const rest = async (n: number) => {
-        for (let i = 0; i < n && !over(); i++) await waitTicks(s, 1);
+    const waitExactTick = async (targetTick: number) => {
+        const rem = targetTick - s.tick();
+        if (rem > 0) await wait(() => over() || s.tick() >= targetTick, rem);
     };
+    let lastEatTick = -100;
     const cursor = () => Math.max(-1, ...(st()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
     try {
         while (successes < o.successes && attempts < o.attempts && !over()) {
@@ -237,26 +241,34 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 throw Error('pickpocket site/combat changed');
             }
             if (hp() <= o.eatAt && o.food && (read().items[o.food] ?? 0) > o.foodReserve) {
-                await s.bot.dismissBlockingUI();
-                if (over()) break;
-                const item = inv().find(i => i.id === o.food);
-                const b = read();
-                const option = item?.optionsWithIndex.find(v => /^(eat|drink)$/i.test(v.text));
-                if (!item || !option) throw Error('whole food Eat option absent');
-                if (
-                    !(await s.sdk.sendUseItem(item.slot, option.opIndex)).success ||
-                    !(await wait(() => hp() > b.hp && (read().items[o.food] ?? 0) === (b.items[o.food] ?? 0) - 1, 8))
-                ) {
-                    throw Error('food debit/heal missing');
+                const eatReady = s.tick() >= lastEatTick + 3;
+                if (!eatReady && hp() <= o.hpFloor + p.damage) {
+                    await waitExactTick(lastEatTick + 3);
+                    if (over()) break;
                 }
-                const a = read();
-                const keys = new Set([...Object.keys(b.items), ...Object.keys(a.items)].map(Number));
-                if ([...keys].some(id => (a.items[id] ?? 0) - (b.items[id] ?? 0) !== (id === o.food ? -1 : 0)) || a.xp !== b.xp) {
-                    throw Error('food changed unrelated assets');
+                if (s.tick() >= lastEatTick + 3) {
+                    await s.bot.dismissBlockingUI();
+                    if (over()) break;
+                    const item = inv().find(i => i.id === o.food);
+                    const b = read();
+                    const option = item?.optionsWithIndex.find(v => /^(eat|drink)$/i.test(v.text));
+                    if (!item || !option) throw Error('whole food Eat option absent');
+                    if (
+                        !(await s.sdk.sendUseItem(item.slot, option.opIndex)).success ||
+                        !(await wait(() => hp() > b.hp && (read().items[o.food] ?? 0) === (b.items[o.food] ?? 0) - 1, 8))
+                    ) {
+                        throw Error('food debit/heal missing');
+                    }
+                    const a = read();
+                    const keys = new Set([...Object.keys(b.items), ...Object.keys(a.items)].map(Number));
+                    if ([...keys].some(id => (a.items[id] ?? 0) - (b.items[id] ?? 0) !== (id === o.food ? -1 : 0)) || a.xp !== b.xp) {
+                        throw Error('food changed unrelated assets');
+                    }
+                    eaten++;
+                    lastEatTick = s.tick();
+                    // Rev 289 eating sets %eat_delay (3t) and combat %action_delay (+3t) but does not block OpNpc pickpocketing.
+                    if (hp() <= o.hpFloor + p.damage) continue;
                 }
-                eaten++;
-                await rest(3);
-                continue;
             }
             if (hp() <= o.hpFloor + p.damage) {
                 stop = 'health/food';
@@ -303,10 +315,6 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
             }
             const effect = pocketEffect(p, b, read(), e, o.xpRate);
-            const waitExactTick = async (targetTick: number) => {
-                const rem = targetTick - s.tick();
-                if (rem > 0) await wait(() => over() || s.tick() >= targetTick, rem);
-            };
             if (effect === 'success') {
                 successes++;
                 noProgress = 0;
@@ -317,11 +325,12 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                     stop = 'no useful progress';
                     break;
                 }
-                const stunUntil = stunDamageTick + p.stunTicks;
-                if (o.multiplex || process.env.THIEVING_MULTIPLEX === '1') {
-                    while (!over() && s.tick() < stunUntil) {
+                // Stun clears on server tick D + stunTicks, so client wake tick D + stunTicks - 1 dispatches OpNpc on D + stunTicks.
+                const readyTick = stunDamageTick + p.stunTicks - 1;
+                if (multiplexActive) {
+                    while (!over() && s.tick() < readyTick) {
                         const act = await runStunMultiplexAction(s, {
-                            stunUntil,
+                            stunUntil: readyTick,
                             hp,
                             eatAt: () => o.eatAt,
                             hasFood: () => (read().items[o.food] ?? 0) > o.foodReserve,
@@ -330,6 +339,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                                 const option = item?.optionsWithIndex.find(v => /^(eat|drink)$/i.test(v.text));
                                 if (item && option && (await s.sdk.sendUseItem(item.slot, option.opIndex)).success) {
                                     eaten++;
+                                    lastEatTick = s.tick();
                                     await waitTicks(s, 1);
                                 }
                             },
@@ -339,7 +349,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                         if (act === 'none') break;
                     }
                 }
-                await waitExactTick(stunUntil);
+                await waitExactTick(readyTick);
             } else if (effect === 'none') {
                 if (++noProgress >= Math.min(3, o.maxNoProgress)) {
                     stop = 'no effect';
@@ -362,7 +372,12 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     const final = read();
     const allowed = new Set([...p.loot.map(i => i.id), o.food]);
     const all = new Set([...Object.keys(initial.items), ...Object.keys(final.items)].map(Number));
-    const kitPreserved = [...all].every(id => allowed.has(id) || (final.items[id] ?? 0) === (initial.items[id] ?? 0));
+    const kitPreserved = [...all].every(
+        id =>
+            allowed.has(id) ||
+            (multiplexActive && (isStunMultiplexSupply({ id }) || initialBuryIds.has(id))) ||
+            (final.items[id] ?? 0) === (initial.items[id] ?? 0),
+    );
     const loot = Object.fromEntries(p.loot.map(i => [i.id, (final.items[i.id] ?? 0) - (initial.items[i.id] ?? 0) + (i.id === o.food ? eaten : 0)]));
     return {
         ok: !failure && !over() && successes === o.successes && kitPreserved,
@@ -2523,6 +2538,22 @@ export async function runStunMultiplexAction(
     return 'none';
 }
 
+export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | undefined {
+    if (cfg.target?.level !== undefined) {
+        if (!Number.isSafeInteger(cfg.target.level) || cfg.target.level < 1 || cfg.target.level > 99) {
+            throw Error('TARGET_LEVEL must be 1..99');
+        }
+        return cfg.target.level;
+    }
+    const raw = resolveSetting(cfg, 'TARGET_LEVEL')?.trim();
+    if (!raw) return undefined;
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < 1 || n > 99) {
+        throw Error('TARGET_LEVEL must be 1..99');
+    }
+    return n;
+}
+
 export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
     const spotArg = cfg.spot ?? resolveSetting(cfg, 'KNIGHT_SPOT') ?? '';
     const spotMatch = spotArg.match(/^(\d+),(\d+)$/);
@@ -2532,6 +2563,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const knightRefuge: Tile | null = refugeMatch ? { x: Number(refugeMatch[1]), z: Number(refugeMatch[2]) } : null;
     const FOOD_ONLY_TRADE = resolveSetting(cfg, 'FOOD_ONLY_TRADE') === '1';
     const TICKS = cfg.target?.capTicks ?? Number(resolveSetting(cfg, 'TICKS') ?? resolveSetting(cfg, 'CAP') ?? 9000);
+    const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
     const BANK_AT = Number(resolveSetting(cfg, 'BANK_AT') ?? 25000);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
@@ -2539,6 +2571,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const PICK_TICKS = Number(resolveSetting(cfg, 'PICK_TICKS') ?? 2);
     const foodWake = resolveSetting(cfg, 'CURIER_FOOD_WAKE') === '1';
     const farmServer = FOOD_FROM ? serverFromEnv(readFileSync(resolveBotEnvPath(s.name, ROOT), 'utf8')) : '';
+    const thievingBaseLevel = () => s.sdk.getSkill('Thieving')?.baseLevel ?? s.sdk.getSkill('Thieving')?.level ?? 0;
+    const targetReached = () => TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL;
 
     console.log(`KNIGHT_SPOT ${knightSpot.x},${knightSpot.z}`);
     await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
@@ -2841,7 +2875,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         return lastTradeOk;
     };
 
-    const stunMuxStop = () => died || stop() || now() >= TICKS || stopFilePresent();
+    const stunMuxStop = () => died || stop() || now() >= TICKS || stopFilePresent() || targetReached();
     const stepStun = async (): Promise<boolean> => {
         const stunUntilTick = tracker.readyTick();
         if (stunMuxEnabled) {
@@ -3217,12 +3251,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         console.log(
             `GOLDFARM ticks=${TICKS} pickTicks=${PICK_TICKS} eatAt=${eatAt()} maxHp=${maxHp()} bigFood=${bigFood()} notes=${notes().length} coins=${coins0} foodFrom=${FOOD_FROM || '-'}`,
         );
-        if (bigFood() < 2 || notes().length > 0) {
+        if (!targetReached() && (bigFood() < 2 || notes().length > 0)) {
             await refill();
             if (bigFood() === 0 && bankEmpty && FOOD_FROM) await foodByTrade();
         }
         let nextMark = 1000;
-        while (now() < TICKS && !died && !ended && !stop()) {
+        while (now() < TICKS && !died && !ended && !stop() && !targetReached()) {
             if (stopFilePresent()) end(false, 'stop file');
             if (now() >= nextMark) {
                 console.log(
@@ -3305,7 +3339,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 refugeWindow.none = 0;
             }
         }
-        return end(!died && !ended && !stop(), died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : 'ticks');
+        return end(
+            !died && !ended && !stop(),
+            died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : targetReached() ? 'target-level' : 'ticks',
+        );
     } catch (e) {
         if (e instanceof GoldfarmEnd) {
             return {
@@ -3363,10 +3400,13 @@ export async function runGoldfarmStableSession(
     stop: () => boolean,
 ): Promise<GatherOutcome & { formatFinish?: (finalOk: boolean) => string }> {
     const TICKS = cfg.target?.capTicks ?? Number(resolveSetting(cfg, 'TICKS') ?? resolveSetting(cfg, 'CAP') ?? 9000);
+    const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
     const BANK_AT = Number(resolveSetting(cfg, 'BANK_AT') ?? 25000);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const FUND_COURIER = resolveSetting(cfg, 'FUND_COURIER')?.trim() || '';
-    const farmServer = serverFromEnv(readFileSync(resolveBotEnvPath(s.name, ROOT), 'utf8'));
+    const farmServer = FOOD_FROM || FUND_COURIER ? serverFromEnv(readFileSync(resolveBotEnvPath(s.name, ROOT), 'utf8')) : '';
+    const thievingBaseLevel = () => s.sdk.getSkill('Thieving')?.baseLevel ?? s.sdk.getSkill('Thieving')?.level ?? 0;
+    const targetReached = () => TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL;
 
     if (!(await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 40 }))) {
         throw Error('no goldfarm progress: entry state deadline');
@@ -3612,7 +3652,7 @@ export async function runGoldfarmStableSession(
     };
 
     const replenishFood = () => replenishFarmFood(refill, foodCount, quickCourierCheck);
-    const stunMuxStop = () => stoppingPicks || died || stop() || stopFilePresent();
+    const stunMuxStop = () => stoppingPicks || died || stop() || stopFilePresent() || targetReached();
     const stepStun = async (): Promise<boolean> => {
         const stunUntilTick = tracker.readyTick();
         if (stunMuxEnabled) {
@@ -3897,13 +3937,13 @@ export async function runGoldfarmStableSession(
         if (startProblem) return await finalize(false, startProblem);
         lastPickTick = s.tick();
         const hasJunk = () => inv().some(isJunkItem);
-        if (hasJunk() || foodCount() < 2 || notes().length > 0) {
+        if (!targetReached() && (hasJunk() || foodCount() < 2 || notes().length > 0)) {
             await refill();
             if (foodCount() < 2) await replenishFood();
         }
         let nextMark = 1000;
         let foodWaitingSince: number | undefined;
-        while (now() < TICKS && !died && !stoppingPicks && !stop()) {
+        while (now() < TICKS && !died && !stoppingPicks && !stop() && !targetReached()) {
             if (stopFilePresent()) return await finalize(false, 'stop file');
             if (now() >= nextMark) {
                 console.log(
@@ -4023,7 +4063,7 @@ export async function runGoldfarmStableSession(
             }
             await steal();
         }
-        return await finalize(!died && !stop(), died ? 'died' : stop() ? 'stopped' : 'ticks');
+        return await finalize(!died && !stop(), died ? 'died' : stop() ? 'stopped' : targetReached() ? 'target-level' : 'ticks');
     } catch (e) {
         return await finalize(false, String(e), true);
     } finally {

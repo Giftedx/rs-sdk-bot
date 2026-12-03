@@ -72,7 +72,14 @@ import {
     type FishMethod,
     type VillageOrder,
 } from '../src/gather';
-import { catherbyFishLevelCheck, runCatherbyGatherFish } from '../src/gather/fishing';
+import {
+    SHARK_BANK,
+    catherbyFishLevelCheck,
+    karambwanReloadAndAttemptEffect,
+    runBankedKarambwanFishing,
+    runCatherbyGatherFish,
+    runFishcook,
+} from '../src/gather/fishing';
 import { normalizeGatherConfig } from '../src/gather/types';
 
 function fishcookAccount(bankCoins = 25, coins = 0, rod = false) {
@@ -736,7 +743,7 @@ test('karambwan finite job reloads each consumed single bait and limits missed a
             return testFn();
         },
     };
-    expect(await runStagedFishing(d, { ...fishOptions, method: 'karambwan', amount: 1 })).toEqual({ caught: 1, baitUsed: 1, attempts: 1, ticks: 2 });
+    expect(await runStagedFishing(d, { ...fishOptions, method: 'karambwan', amount: 1 })).toEqual({ caught: 1, baitUsed: 1, attempts: 1, ticks: 1 });
 });
 
 test('stops, missing bait and no progress do not run forever', async () => {
@@ -2282,7 +2289,7 @@ test('ensureCatherbyFishingTool buys missing Lobster pot from Harry when funded 
             stop: () => false,
         });
         expect(r).toEqual({ ok: true, bought: true, coinsSpent: 20 });
-        expect(walks).toEqual(['2834,3445', '2809,3441']);
+        expect(walks).toEqual(['2834,3445', '2811,3441']);
         expect(inv.map(i => i.id)).toEqual([301]);
         expect(bank.find(i => i.id === 995)?.count).toBe(180);
     } finally {
@@ -2510,9 +2517,9 @@ test('supplySharks walks Catherby beach starts (2845,3430) to Catherby Bank befo
     });
     try {
         // Fails later on 'missing owned travel food' after exhausting Salmon wait — the assertion is that openBank was called AT Catherby Bank, not on the beach!
-        bank.splice(1, 1); // Remove travel food so it stops cleanly right after opening bank at 2809,3441
+        bank.splice(1, 1); // Remove travel food so it stops cleanly right after opening bank at 2811,3441
         const r = await supplySharks(f.s, { target: 25, maxTicks: 100, consumer: 'staging', walker });
-        expect(openedAt).toEqual({ x: 2809, z: 3441 });
+        expect(openedAt).toEqual({ x: 2811, z: 3441 });
         expect(r.failure).not.toContain('fresh shark bank unavailable');
     } finally {
         f.stop();
@@ -2524,4 +2531,661 @@ test('catherbyFishLevelCheck enforces Fishing 35 for harpoon and 40 for lobster 
     expect(catherbyFishLevelCheck('harpoon', 35)).toEqual({ ok: true });
     expect(catherbyFishLevelCheck('cage', 39).ok).toBe(false);
     expect(catherbyFishLevelCheck('cage', 40)).toEqual({ ok: true });
+});
+
+test('village cooking hits 3.00t/fish with zero post-cook step sleep and 1-tick post-fishing settle', async () => {
+    const a = villageActor();
+    let cookStepWaits = 0;
+    let closeModalCalls = 0;
+    const origClose = a.s.sdk.sendCloseModal;
+    a.s.sdk.sendCloseModal = async () => {
+        closeModalCalls++;
+        return origClose();
+    };
+    let walkTick = -1;
+    let moveTick = -1;
+    a.s.sdk.sendWalk = async () => {
+        walkTick = a.s.tick();
+        return { success: true };
+    };
+    const r = await a.run(() =>
+        runVillageFishing(a.s, { ...villageOrder, target: 2, batch: 2, mode: 'COOK_AND_BANK' }, () => false, {
+            walk: async (_s, to) => {
+                moveTick = a.s.tick();
+                a.state.player.worldX = to.x;
+                a.state.player.worldZ = to.z;
+            },
+            runCookingBatch: async (d, recipe, opts) => {
+                const t0 = d.tick();
+                await d.step();
+                cookStepWaits = d.tick() - t0;
+                await d.close();
+                // Cook both fish directly via d.heat to verify zero idle step delay.
+                for (let k = 0; k < opts.maximum; k++) {
+                    const raw = d.state()!.inventory.find((i: any) => i.id === recipe.raw)!;
+                    await d.heat(raw.slot, opts.heat, recipe);
+                    await d.step();
+                }
+                return {
+                    processed: opts.maximum,
+                    cooked: opts.maximum,
+                    burnt: 0,
+                    products: { [recipe.products[0]!]: opts.maximum },
+                    xp: opts.maximum * recipe.xp * 25 / 10,
+                    ticks: d.tick() - t0,
+                };
+            },
+            bank: async (_s, j, p, stop) => {
+                await p.prepare?.(stop!);
+                const done = await p.run(2, 100, stop!);
+                return { ok: true, completed: done ?? 2, trips: 1, banked: {}, atBank: true, failure: '-', family: j.family, recipe: j.recipe, recoveryDeferred: false, ticks: 1 };
+            },
+        }),
+    );
+    expect(r.ok).toBe(true);
+    expect(cookStepWaits).toBe(0);
+    expect(closeModalCalls).toBe(0);
+    expect(moveTick - walkTick).toBe(1);
+});
+
+test('catchSharks automatically uses delayed 3t knife reset when knife and normal logs are carried and falls back cleanly without them', async () => {
+    expect(SHARK_BANK).toEqual({ x: 2811, z: 3441 });
+    function sharkKnifeServer(withKnife: boolean) {
+        let tick = 0;
+        let delay = -1;
+        let rolls = 0;
+        let rollTicks: number[] = [];
+        const items: any[] = [
+            { id: 311, count: 1, slot: 0, name: 'Harpoon' },
+            ...(withKnife
+                ? [
+                      { id: KNIFE, count: 1, slot: 1, name: 'Knife' },
+                      { id: NORMAL_LOGS, count: 1, slot: 2, name: 'Logs' },
+                  ]
+                : []),
+        ];
+        let weakFletchAt = -1;
+        let passivePending = -1;
+        let passiveFishing = -1;
+        const messages: any[] = [];
+        let obsId = 0;
+        const say = (text: string) => messages.push({ tick, observationId: ++obsId, type: 0, text });
+        const st: any = {
+            tick: 0,
+            inGame: true,
+            player: { name: 'shark3t', worldX: 2845, worldZ: 3431, level: 0, hp: 99, maxHp: 99, lifeId: 1, animId: -1, spotanimId: -1 },
+            nearbyNpcs: [{ index: 5, id: 322, name: 'Fishing spot', x: 2845, z: 3430, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Net', opIndex: 1 }, { text: 'Harpoon', opIndex: 3 }] }],
+            nearbyLocs: [],
+            gameMessages: messages,
+            dialog: { isOpen: false },
+            inventory: items,
+        };
+        const doRoll = () => {
+            rolls++;
+            rollTicks.push(tick);
+            if (rolls % 2 === 0) items.push({ id: 383, count: 1, slot: items.length, name: 'Raw shark' });
+        };
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => {
+            tick++;
+            st.tick = tick;
+            if (weakFletchAt === tick) {
+                // Weakqueue fired without being cancelled -> consumes log (must never happen!).
+                const idx = items.findIndex(i => i.id === NORMAL_LOGS);
+                if (idx >= 0) items.splice(idx, 1);
+                weakFletchAt = -1;
+            }
+            if (passivePending >= 0) {
+                if (delay === tick + 4) {
+                    say('You start Harpooning fish.');
+                    st.player.animId = 618;
+                    passiveFishing = passivePending;
+                }
+                passivePending = -1;
+            } else if (passiveFishing >= 0) {
+                if (delay < tick) delay = tick + 5;
+                else if (delay === tick) doRoll();
+            }
+            for (const f of [...listeners]) f();
+        }, 1);
+        const s = {
+            name: 'shark3t',
+            tick: () => tick,
+            onTick: (f: () => void) => {
+                listeners.add(f);
+                return () => listeners.delete(f);
+            },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'clickComponent') {
+                    if (delay < tick) delay = tick + 2;
+                    weakFletchAt = delay;
+                } else if (a.type === 'closeModal') {
+                    weakFletchAt = -1;
+                } else if (a.type === 'interactNpc' && a.optionIndex === 3) {
+                    weakFletchAt = -1;
+                    // memberfish.rs2:30-43 @attempt_fish_shark
+                    if (delay < tick) {
+                        delay = tick + 5;
+                        passivePending = a.npcIndex;
+                    } else if (delay === tick) {
+                        doRoll();
+                    }
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => st,
+                getInventory: () => items,
+                getSkill: () => ({ level: 99, baseLevel: 99, experience: 13_034_431 }),
+                sendInteractNpc: async (index: number, op: number) => {
+                    if (op === 3) {
+                        if (delay < tick) {
+                            delay = tick + 5;
+                            passivePending = index;
+                        } else if (delay === tick) {
+                            doRoll();
+                        }
+                    }
+                    return { success: true };
+                },
+            },
+        } as unknown as Session;
+        return { s, stop: () => clearInterval(timer), tick: () => tick, rollTicks, items };
+    }
+
+    const withKnife = sharkKnifeServer(true);
+    let knifeTicks = 0;
+    try {
+        const resKnife = await catchSharks(withKnife.s, 3, () => false, 120);
+        knifeTicks = withKnife.tick();
+        expect(resKnife).toEqual({ caught: 3 });
+        // Normal log must never be consumed during delayed 3t knife reset.
+        expect(withKnife.items.some(i => i.id === NORMAL_LOGS)).toBe(true);
+    } finally {
+        withKnife.stop();
+    }
+    const passive = sharkKnifeServer(false);
+    try {
+        const resPassive = await catchSharks(passive.s, 3, () => false, 120);
+        const passiveTicks = passive.tick();
+        expect(resPassive).toEqual({ caught: 3 });
+        // 3t knife rolls every 3 ticks vs 6t passive rolls (~2.0x catch rate).
+        const knifeDelta = withKnife.rollTicks[1]! - withKnife.rollTicks[0]!;
+        const passiveDelta = passive.rollTicks[1]! - passive.rollTicks[0]!;
+        expect(knifeDelta).toBe(3);
+        expect(passiveDelta).toBe(6);
+        expect(knifeTicks).toBeLessThan(passiveTicks);
+    } finally {
+        passive.stop();
+    }
+});
+
+test('supplySharks uses easternmost Catherby booth (2811, 3442), batches withdraw/deposit including optional knife kit, and reconciles assets', async () => {
+    const f = sharkFixture({ tool: false });
+    let generation = 0;
+    let bankOpen = false;
+    const bank: any[] = [
+        { id: 311, name: 'Harpoon', count: 1, slot: 0 },
+        { id: 329, name: 'Salmon', count: 10, slot: 1 },
+        { id: KNIFE, name: 'Knife', count: 1, slot: 2 },
+        { id: NORMAL_LOGS, name: 'Logs', count: 1, slot: 3 },
+    ];
+    const directCalls: any[] = [];
+    const locClicks: { x: number; z: number; id: number; op: number }[] = [];
+    const st = f.s.sdk.getState()!;
+    st.player!.worldX = 2811;
+    st.player!.worldZ = 3441;
+    st.nearbyNpcs[0]!.z = 3430;
+    st.inventory = f.items();
+    st.equipment = [];
+    st.bank = { isOpen: false, items: bank, noteMode: false };
+    st.nearbyLocs = [
+        { id: 2213, name: 'Bank booth', x: 2809, z: 3442, level: 0, distance: 2, reachable: true, options: ['Use-quickly'], optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+        { id: 2213, name: 'Bank booth', x: 2811, z: 3442, level: 0, distance: 1, reachable: true, options: ['Use-quickly'], optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+    ];
+    const syncBank = () => {
+        st.bank = { isOpen: bankOpen, items: bank.map((b, idx) => ({ ...b, slot: idx })), noteMode: false };
+    };
+    (f.s as any).directBurst = true;
+    (f.s.sdk as any).getSkill = (name: string) => ({ level: name === 'Hitpoints' ? 75 : 99, baseLevel: name === 'Hitpoints' ? 75 : 99 });
+    (f.s.sdk as any).getEquipment = () => [];
+    (f.s.sdk as any).sendInteractLoc = async (x: number, z: number, id: number, op: number) => {
+        locClicks.push({ x, z, id, op });
+        bankOpen = true;
+        generation++;
+        syncBank();
+        return { success: true };
+    };
+    (f.s as any).bankObservation = () => ({ generation, at: Date.now(), items: bank.map(i => ({ ...i })) });
+    (f.s as any).direct = async (a: any) => {
+        directCalls.push(a);
+        if (a.type === 'closeModal') {
+            bankOpen = false;
+            syncBank();
+        } else if (a.type === 'bankWithdraw') {
+            const row = st.bank.items.find((i: any) => i.slot === a.slot);
+            if (row) {
+                const real = bank.find(b => b.id === row.id)!;
+                const take = a.amount === -1 ? real.count : Math.min(a.amount, real.count);
+                real.count -= take;
+                for (let k = 0; k < take; k++) f.items().push({ id: real.id, name: real.name, count: 1, slot: f.items().length });
+                generation++;
+                syncBank();
+            }
+        } else if (a.type === 'bankDeposit') {
+            const invRow = f.items().find((i: any) => i.slot === a.slot);
+            if (invRow) {
+                const id = invRow.id;
+                const name = invRow.name;
+                const n = f.items().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+                for (let i = f.items().length - 1; i >= 0; i--) if (f.items()[i].id === id) f.items().splice(i, 1);
+                f.items().forEach((it, idx) => { it.slot = idx; });
+                const existing = bank.find(b => b.id === id);
+                if (existing) existing.count += n;
+                else bank.push({ id, name, count: n, slot: bank.length });
+                generation++;
+                syncBank();
+            }
+        } else if (a.type === 'interactNpc' && a.optionIndex === 3) {
+            f.items().push({ id: 383, name: 'Raw shark', count: 1, slot: f.items().length });
+        }
+        return { success: true };
+    };
+    (f.s as any).bot = {
+        openBank: async () => {
+            bankOpen = true;
+            generation++;
+            syncBank();
+            return { success: true };
+        },
+        closeInterface: async () => {
+            bankOpen = false;
+            syncBank();
+        },
+    };
+    const walker = async (): Promise<PathDeps> => ({
+        tick: f.s.tick,
+        onTick: f.s.onTick,
+        pos: () => ({ x: st.player!.worldX, z: st.player!.worldZ, level: 0 }),
+        walk: (x, z) => {
+            bankOpen = false; // MoveClickHandler closes bank on tick 1 of walking
+            syncBank();
+            st.player!.worldX = x;
+            st.player!.worldZ = z;
+        },
+        interactLoc: () => {},
+        locs: () => [],
+        plan: (_level, _from, to) => [{ x: to.x, z: to.z }],
+    });
+    try {
+        await captureFishing(async () => {
+            const r = await supplySharks(f.s, {
+                target: 2,
+                maxTicks: 400,
+                consumer: 'staging',
+                rawOnly: true,
+                walker,
+            });
+            expect(r.ok).toBe(true);
+            expect(r.banked).toBe(2);
+            expect(r.assets).toBe(true);
+            // Must click easternmost Catherby booth (2811, 3442), not (2809, 3442).
+            expect(locClicks.length).toBeGreaterThanOrEqual(2);
+            expect(locClicks[0]).toMatchObject({ x: 2811, z: 3442, op: 2 });
+            // Auto-withdrew Knife + Normal logs for 3t shark fishing.
+            expect(f.items().some(i => i.id === KNIFE)).toBe(true);
+            expect(f.items().some(i => i.id === NORMAL_LOGS)).toBe(true);
+            expect(directCalls.some(a => a.type === 'bankWithdraw')).toBe(true);
+            expect(directCalls.some(a => a.type === 'bankDeposit')).toBe(true);
+            // Knife cut + T+1 closeModal ran during catchSharks.
+            expect(directCalls.some(a => a.type === 'useItemOnItem')).toBe(true);
+        });
+    } finally {
+        f.stop();
+    }
+});
+
+test('karambwan dispatches OpHeldU combine strictly before OpNpc interact in the same tick with zero inter-attempt step sleep', async () => {
+    let current = fishState('karambwan', [item(3157), item(3150, 1, 1), item(3150, 1, 2)]);
+    let tick = 0;
+    let stepCalls = 0;
+    const events: { tick: number; kind: 'combine' | 'interact' }[] = [];
+    let resolveAt = -1;
+    const d: FishDriver = {
+        state: () => current,
+        tick: () => tick,
+        stopped: () => false,
+        combine: async () => {
+            events.push({ tick, kind: 'combine' });
+            const remainingBait = current.inventory.filter(i => i.id === 3150).slice(1).map(i => item(i.id, i.count, i.slot));
+            const rawKaram = current.inventory.filter(i => i.id === 3142).map(i => item(i.id, i.count, i.slot));
+            current = fishState('karambwan', [item(3159), ...remainingBait, ...rawKaram], current.skills[0]!.experience);
+            return { success: true };
+        },
+        interact: async () => {
+            events.push({ tick, kind: 'interact' });
+            resolveAt = tick + 6; // p_delay(5) resolves 6 ticks later
+            return { success: true };
+        },
+        step: async () => {
+            stepCalls++;
+            tick++;
+        },
+        wait: async testFn => {
+            while (tick < resolveAt) {
+                tick++;
+                if (tick === resolveAt) {
+                    const remainingBait = current.inventory.filter(i => i.id === 3150).map(i => item(i.id, i.count, i.slot));
+                    const rawKaram = current.inventory.filter(i => i.id === 3142).map(i => item(i.id, i.count, i.slot));
+                    current = fishState(
+                        'karambwan',
+                        [item(3157), ...remainingBait, ...rawKaram, item(3142, 1, 10 + rawKaram.length)],
+                        current.skills[0]!.experience + 105,
+                    );
+                }
+                if (testFn()) return true;
+            }
+            return testFn();
+        },
+    };
+    const res = await runStagedFishing(d, { ...fishOptions, method: 'karambwan', amount: 2, cap: 50 });
+    expect(res).toEqual({ caught: 2, baitUsed: 2, attempts: 2, ticks: 12 });
+    expect(stepCalls).toBe(0);
+    // Attempt 1: combine strictly before interact on tick 0; Attempt 2: combine strictly before interact on tick 6.
+    expect(events).toEqual([
+        { tick: 0, kind: 'combine' },
+        { tick: 0, kind: 'interact' },
+        { tick: 6, kind: 'combine' },
+        { tick: 6, kind: 'interact' },
+    ]);
+    // Verify karambwanReloadAndAttemptEffect reconciliation on catch, miss, and invalid debit.
+    const b = fishState('karambwan', [item(3157), item(3150, 1, 1)]);
+    expect(karambwanReloadAndAttemptEffect(b, fishState('karambwan', [item(3157)]))).toBe(0);
+    expect(karambwanReloadAndAttemptEffect(b, fishState('karambwan', [item(3157), item(3142, 1, 1)], 105))).toBe(1);
+    expect(() => karambwanReloadAndAttemptEffect(b, fishState('karambwan', [item(3157), item(3142, 1, 1)]))).toThrow('reconcile');
+    expect(() => karambwanReloadAndAttemptEffect(b, fishState('karambwan', [item(3157), item(3150, 1, 1)]))).toThrow('reconcile');
+});
+
+test('runFishcook batches 3t knife cycle in one tick with T+1 closeModal, skips redundant cookAll closeModal, and uses fast Draynor banking', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const inv: any[] = [
+        { id: 309, name: 'Fly fishing rod', count: 1, slot: 0, optionsWithIndex: [] },
+        { id: 314, name: 'Feather', count: 100, slot: 1, optionsWithIndex: [] },
+        { id: KNIFE, name: 'Knife', count: 1, slot: 2, optionsWithIndex: [] },
+        { id: NORMAL_LOGS, name: 'Logs', count: 1, slot: 3, optionsWithIndex: [] },
+    ];
+    const bank: any[] = [];
+    let bankOpen = false;
+    let dialogOpen = false;
+    let interfaceOpen = false;
+    const player = { worldX: 3239, worldZ: 3251, level: 0, hp: 30, maxHp: 30, lifeId: 1, respawnCount: 0, animId: -1, combatLevel: 30 };
+    const directLog: { tick: number; type: string; [k: string]: any }[] = [];
+    const locClicks: { x: number; z: number; id: number; op: number }[] = [];
+    let cookStarted = false;
+    const s: any = {
+        name: 'FishcookUnit',
+        directBurst: true,
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        ended: new Promise(() => {}),
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                bank: { isOpen: bankOpen, items: bank },
+                dialog: { isOpen: dialogOpen },
+                interface: { isOpen: interfaceOpen },
+                nearbyNpcs: [
+                    { index: 7, id: 329, name: 'Fishing spot', x: 3238, z: 3251, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Lure', opIndex: 1 }] },
+                ],
+                nearbyLocs: [
+                    { id: 2724, name: 'Fireplace', x: 3214, z: 3249, level: 0, distance: 1, reachable: true, optionsWithIndex: [] },
+                    { id: 2213, name: 'Bank booth', x: 3092, z: 3245, level: 0, distance: 2, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                ],
+                groundItems: [],
+                nearbyPlayers: [],
+            }),
+            getInventory: () => inv,
+            getDialog: () => ({ isOpen: dialogOpen }),
+            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? 30 : 99, baseLevel: name === 'Hitpoints' ? 30 : 99, experience: 13_034_431 }),
+            getSkillXp: () => 13_034_431,
+            findBankItem: (re: RegExp) => bank.find(b => re.test(b.name)),
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locClicks.push({ x, z, id, op });
+                bankOpen = true;
+                return { success: true };
+            },
+            sendWalk: async (x: number, z: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                return { success: true };
+            },
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+        },
+        bot: {
+            openBank: async () => {
+                bankOpen = true;
+                return { success: true };
+            },
+            closeBank: async () => {
+                bankOpen = false;
+                return { success: true };
+            },
+            depositItem: async () => ({ success: true }),
+        },
+        direct: async (a: any) => {
+            directLog.push({ tick, ...a });
+            if (a.type === 'interactNpc' && a.npcIndex === 7) {
+                inv.push({ id: 335, name: 'Raw trout', count: 1, slot: inv.length, optionsWithIndex: [] });
+                dialogOpen = true; // Simulate Fishing level-up modal opening on catch!
+            } else if (a.type === 'closeModal') {
+                dialogOpen = false;
+                interfaceOpen = false;
+                bankOpen = false;
+            } else if (a.type === 'useItemOnLoc') {
+                cookStarted = true;
+                dialogOpen = false; // OpLocU clears dialog synchronously on server!
+                const raw = inv.find(i => i.slot === a.itemSlot);
+                if (raw) {
+                    raw.id = 333;
+                    raw.name = 'Trout';
+                    raw.optionsWithIndex = [{ text: 'Eat', opIndex: 1 }];
+                }
+                dialogOpen = true; // Simulate Cooking level-up dialog on cook!
+            } else if (a.type === 'bankDeposit') {
+                const row = inv.find(i => i.slot === a.slot);
+                if (row) {
+                    const id = row.id;
+                    const name = row.name;
+                    const count = inv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                    for (let i = inv.length - 1; i >= 0; i--) if (inv[i].id === id) inv.splice(i, 1);
+                    inv.forEach((it, idx) => { it.slot = idx; });
+                    bank.push({ id, name, count });
+                }
+            }
+            return { success: true };
+        },
+    };
+    const origWalk = walking.walkPath;
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_deps, points) => {
+        const end = points.at(-1)!;
+        player.worldX = end.x;
+        player.worldZ = end.z;
+        if (end.x === 3215 && end.z === 3249) dialogOpen = true; // Force open dialog entering cookAll!
+        return { ok: true, next: points.length, ticks: 1, still: 0, clicks: 1, repaths: 0, doors: 0, detail: 'mock' };
+    });
+    try {
+        const out = await runFishcook(
+            s,
+            normalizeGatherConfig({ skill: 'fishing', method: 'fishcook', env: { MAX_CATCHES: '1', TICKS: '200' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        // 3t knife cycle dispatched useItemOnItem + clickComponent + interactNpc on the SAME tick T, then closeModal on tick T+1.
+        const cutEv = directLog.find(e => e.type === 'useItemOnItem')!;
+        const compEv = directLog.find(e => e.type === 'clickComponent')!;
+        const npcEv = directLog.find(e => e.type === 'interactNpc')!;
+        expect(cutEv).toBeDefined();
+        expect(compEv.tick).toBe(cutEv.tick);
+        expect(npcEv.tick).toBe(cutEv.tick);
+        const t1Close = directLog.find(e => e.type === 'closeModal' && e.tick === cutEv.tick + 1);
+        expect(t1Close).toBeDefined();
+        // cookAll dispatched useItemOnLoc WITHOUT sending a redundant closeModal immediately before it.
+        expect(cookStarted).toBe(true);
+        const cookIdx = directLog.findIndex(e => e.type === 'useItemOnLoc');
+        expect(cookIdx).toBeGreaterThan(0);
+        expect(directLog[cookIdx - 1]!.type === 'closeModal' && directLog[cookIdx - 1]!.tick === directLog[cookIdx]!.tick).toBe(false);
+        // Draynor bankTrip used direct booth interactLoc, batch bankDeposit, and direct closeModal.
+        expect(locClicks.some(c => c.x === 3092 && c.z === 3245)).toBe(true);
+        expect(directLog.some(e => e.type === 'bankDeposit')).toBe(true);
+    } finally {
+        walkSpy.mockRestore();
+        void origWalk;
+        clearInterval(timer);
+    }
+});
+
+test('runBankedKarambwanFishing uses fast direct booth open, batched withdraw/deposit, and direct closeModal', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const inv: any[] = [];
+    const bank: any[] = [
+        { id: 3157, name: 'Karambwan vessel', count: 1, slot: 0 },
+        { id: 3150, name: 'Raw karambwanji', count: 10, slot: 1 },
+    ];
+    let bankOpen = false;
+    let xp = 500_000;
+    const player = { worldX: 2852, worldZ: 2955, level: 0, hp: 99, maxHp: 99, lifeId: 1, respawnCount: 0, isDead: false };
+    const directCalls: any[] = [];
+    const locClicks: any[] = [];
+    const spotId = fishSpotIds('karambwan')[0]!;
+    const s: any = {
+        name: 'KaramFast',
+        directBurst: true,
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        ended: new Promise(() => {}),
+        sdk: {
+            getState: () => ({
+                player: { ...player },
+                inventory: inv.map(i => ({ ...i })),
+                bank: { isOpen: bankOpen, items: bank.map((b, idx) => ({ ...b, slot: idx })), noteMode: false },
+                dialog: { isOpen: false },
+                skills: [
+                    { name: 'Fishing', level: 80, baseLevel: 80, experience: xp },
+                    { name: 'Hitpoints', level: 99, baseLevel: 99, experience: 13_034_431 },
+                ],
+                quests: [{ name: 'Shilo Village', state: 'complete' }],
+                nearbyLocs: [
+                    { id: 2213, name: 'Bank booth', x: 2852, z: 2954, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                ],
+                nearbyNpcs: [
+                    { index: 12, id: spotId, name: 'Fishing spot', x: 2901, z: 3114, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Fish', opIndex: 1 }] },
+                ],
+            }),
+            getInventory: () => inv.map(i => ({ ...i })),
+            getSkill: (name: string) => ({ level: name === 'Fishing' ? 80 : 99, baseLevel: name === 'Fishing' ? 80 : 99, experience: xp }),
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locClicks.push({ x, z, id, op });
+                bankOpen = true;
+                return { success: true };
+            },
+            sendUseItemOnItem: async () => {
+                const vIdx = inv.findIndex(i => i.id === 3157);
+                const bIdx = inv.findIndex(i => i.id === 3150);
+                if (vIdx >= 0 && bIdx >= 0) {
+                    inv.splice(Math.max(vIdx, bIdx), 1);
+                    inv.splice(Math.min(vIdx, bIdx), 1);
+                    inv.push({ id: 3159, name: 'Karambwan vessel', count: 1, slot: inv.length });
+                    inv.forEach((it, idx) => { it.slot = idx; });
+                }
+                return { success: true };
+            },
+            sendInteractNpc: async () => {
+                const lIdx = inv.findIndex(i => i.id === 3159);
+                if (lIdx >= 0) {
+                    inv.splice(lIdx, 1);
+                    inv.push({ id: 3157, name: 'Karambwan vessel', count: 1, slot: inv.length });
+                    inv.push({ id: 3142, name: 'Raw karambwan', count: 1, slot: inv.length });
+                    inv.forEach((it, idx) => { it.slot = idx; });
+                    xp += 105 * 25;
+                }
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            withdrawItem: async () => ({ success: false }),
+            depositItem: async () => ({ success: false }),
+        },
+        direct: async (a: any) => {
+            directCalls.push(a);
+            if (a.type === 'closeModal') {
+                bankOpen = false;
+            } else if (a.type === 'bankWithdraw') {
+                const row = bank[a.slot];
+                if (row && row.count > 0) {
+                    const take = a.amount === -1 ? Math.min(row.count, 28 - inv.length) : Math.min(a.amount, row.count);
+                    row.count -= take;
+                    for (let k = 0; k < take; k++) inv.push({ id: row.id, name: row.name, count: 1, slot: inv.length });
+                }
+            } else if (a.type === 'bankDeposit') {
+                const row = inv.find(i => i.slot === a.slot);
+                if (row) {
+                    const id = row.id;
+                    const n = inv.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+                    for (let i = inv.length - 1; i >= 0; i--) if (inv[i].id === id) inv.splice(i, 1);
+                    inv.forEach((it, idx) => { it.slot = idx; });
+                    const existing = bank.find(b => b.id === id);
+                    if (existing) existing.count += n;
+                    else bank.push({ id, name: row.name, count: n, slot: bank.length });
+                }
+            }
+            return { success: true };
+        },
+    };
+    try {
+        const out = await runBankedKarambwanFishing(
+            s,
+            'karambwan',
+            normalizeGatherConfig({
+                skill: 'fishing',
+                method: 'karambwan',
+                target: { count: 2, capTicks: 200 },
+                deps: {
+                    walkTargetPersist: async (_sess, to) => {
+                        player.worldX = to.x;
+                        player.worldZ = to.z;
+                        return { ok: true };
+                    },
+                },
+            }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect((out.summary as any).banked).toBe(2);
+        expect(locClicks.length).toBeGreaterThanOrEqual(2);
+        expect(directCalls.some(a => a.type === 'bankWithdraw')).toBe(true);
+        expect(directCalls.some(a => a.type === 'bankDeposit')).toBe(true);
+        expect(directCalls.some(a => a.type === 'closeModal')).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
 });

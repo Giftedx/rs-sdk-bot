@@ -1,10 +1,11 @@
 // Consolidated unit tests for thieving gathering: blood chest, goldfarm knights, stable knights, pickpocketing, nature chest, and stalls.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { settle } from '../../core/src/bot';
 import { setEquipmentObserved } from '../../core/src/container-observation';
 import type { Session } from '../../core/src/inprocess';
+import * as walking from '../../core/src/walk';
 import { walkPath, type PathDeps } from '../../core/src/walk';
 import { isNoProgressFailure } from '../../practice/src/supervise';
 import { classify } from '../../practice/src/supervise-host';
@@ -100,6 +101,12 @@ import {
     type PickpocketTrip,
     type PocketOptions,
 } from '../src/gather';
+import {
+    parseGoldfarmTargetLevel,
+    runGoldfarmKnights,
+    runGoldfarmStableSession,
+} from '../src/gather/thieving';
+import { normalizeGatherConfig } from '../src/gather/types';
 
 // --- Blood chest (formerly blood-chest.test.ts) ---
 const bloodOpts = { maxLoots: 2, cap: 2000, idleTicks: 700, bankEvery: 50 };
@@ -1539,7 +1546,7 @@ for (const initialHp of [30, 12]) {
                         messages.push({ text: `You fail to pick the ${p.pocket}.`, tick, observationId: ++revision });
                         lastAttempt = tick;
                     } else {
-                        expect(tick - lastAttempt).toBeGreaterThanOrEqual(p.stunTicks);
+                        expect(tick - lastAttempt).toBeGreaterThanOrEqual(p.stunTicks - 1);
                         xp += p.xp;
                         coins += 3;
                         messages.push({ text: `You pick the ${p.pocket}.`, tick, observationId: ++revision });
@@ -2450,4 +2457,323 @@ test('createPickpocketTickTracker tracks stuns, multi-bite cake eats without dou
     tracker.noteDirectEatConsumed(65, preUnseenGen);
     expect(tracker.eatGeneration()).toBe(preUnseenGen + 1);
     expect(tracker.actionDelay()).toBe(76);
+});
+
+test('runPickpockets wakes at D + stunTicks - 1 with zero-slip multiplex alignment', async () => {
+    const p = pocketProfs.find(x => x.name === 'man')!;
+    let tick = 0;
+    let xp = 0;
+    let hp = 30;
+    let coins = 0;
+    let revision = 0;
+    let calls = 0;
+    let failTick = -1;
+    let nextPickTick = -1;
+    let bones = 5;
+    const buryTicks: number[] = [];
+    const messages: any[] = [];
+    const listeners = new Set<() => void>();
+    const pack = () =>
+        [
+            { id: 526, count: bones, slot: 0, optionsWithIndex: [{ text: 'Bury', opIndex: 1 }] },
+            ...(coins > 0 ? [{ id: 995, count: coins, slot: 1, optionsWithIndex: [] }] : []),
+        ].filter(i => i.count > 0);
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        direct: async (a: any) => {
+            if (a.type === 'useInventoryItem' && a.slot === 0 && bones > 0) {
+                buryTicks.push(tick);
+                bones--;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getInventory: pack,
+            getEquipment: () => [],
+            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp : 99, baseLevel: name === 'Hitpoints' ? 30 : 99 }),
+            getSkillXp: () => xp,
+            getState: () => ({
+                player: { lifeId: 1, worldX: 3200, worldZ: 3200, level: 0, combat: { inCombat: false } },
+                inventory: pack(),
+                gameMessages: messages,
+                nearbyNpcs: [{ id: p.npcs[0], index: 4, distance: 1, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] }],
+            }),
+            sendInteractNpc: async () => {
+                calls++;
+                if (calls === 1) {
+                    failTick = tick;
+                    hp -= p.damage;
+                    messages.push({ text: `You fail to pick the ${p.pocket}.`, tick, observationId: ++revision });
+                } else {
+                    nextPickTick = tick;
+                    xp += p.xp;
+                    coins += 3;
+                    messages.push({ text: `You pick the ${p.pocket}.`, tick, observationId: ++revision });
+                }
+                return { success: true };
+            },
+        },
+        bot: { dismissBlockingUI: async () => {} },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of [...listeners]) f();
+    }, 1);
+    try {
+        const res = await runPickpockets(s, p, { ...pocketOpts, multiplex: true });
+        expect(res.ok).toBe(true);
+        // Wakes on exact D + p.stunTicks - 1 (7 ticks for 8t stun) and never slips past readyTick.
+        expect(nextPickTick - failTick).toBe(p.stunTicks - 1);
+        expect(buryTicks.length).toBeGreaterThanOrEqual(1);
+        // No bury may start with < 2 ticks remaining before readyTick.
+        for (const bt of buryTicks) {
+            expect(failTick + p.stunTicks - 1 - bt).toBeGreaterThanOrEqual(2);
+        }
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runPickpockets eats without a 3-tick post-eat rest and dispatches pickpocket immediately', async () => {
+    const p = pocketProfs.find(x => x.name === 'man')!;
+    let tick = 0;
+    let xp = 0;
+    let hp = 15;
+    let sharks = 2;
+    let coins = 0;
+    let revision = 0;
+    let eatObservedTick = -1;
+    let pickTick = -1;
+    const messages: any[] = [];
+    const listeners = new Set<() => void>();
+    const pack = () =>
+        [
+            ...(sharks > 0 ? [{ id: 385, count: sharks, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }] : []),
+            ...(coins > 0 ? [{ id: 995, count: coins, slot: 1, optionsWithIndex: [] }] : []),
+        ];
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        sdk: {
+            getInventory: pack,
+            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp : 99, baseLevel: 99 }),
+            getSkillXp: () => xp,
+            getState: () => ({
+                player: { lifeId: 1, worldX: 3200, worldZ: 3200, level: 0, combat: { inCombat: false } },
+                inventory: pack(),
+                gameMessages: messages,
+                nearbyNpcs: [{ id: p.npcs[0], index: 4, distance: 1, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] }],
+            }),
+            sendUseItem: async () => {
+                sharks--;
+                hp += 20;
+                eatObservedTick = tick;
+                return { success: true };
+            },
+            sendInteractNpc: async () => {
+                pickTick = tick;
+                xp += p.xp;
+                coins += 3;
+                messages.push({ text: `You pick the ${p.pocket}.`, tick, observationId: ++revision });
+                return { success: true };
+            },
+        },
+        bot: { dismissBlockingUI: async () => {} },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of [...listeners]) f();
+    }, 1);
+    try {
+        const res = await runPickpockets(s, p, { ...pocketOpts, food: 385, eatAt: 20, hpFloor: 10 });
+        expect(res).toMatchObject({ ok: true, eaten: 1, successes: 1 });
+        // Same-tick free eat: pickpocket fires on the exact tick the eat heals with zero 3-tick rest.
+        expect(pickTick - eatObservedTick).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnights and runGoldfarmStableSession at TARGET_LEVEL', async () => {
+    expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights' }))).toBeUndefined();
+    expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 99 } }))).toBe(99);
+    expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TARGET_LEVEL: '85' } }))).toBe(85);
+    expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TARGET_LEVEL: '100' } }))).toThrow('1..99');
+    expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 0 } }))).toThrow('1..99');
+
+    function makeKnightSession(initialLevel: number) {
+        let tick = 0;
+        let thievingLevel = initialLevel;
+        let xp = 200_000;
+        let bankOpen = false;
+        let bankCoins = 0;
+        let bankGen = 1;
+        const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
+        const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => {
+            tick++;
+            for (const f of [...listeners]) f();
+        }, 1);
+        const depositCoins = () => {
+            const idx = inv.findIndex(i => i.id === 995);
+            if (idx >= 0) {
+                bankCoins += inv[idx].count;
+                inv.splice(idx, 1);
+                inv.forEach((it, i) => { it.slot = i; });
+                bankGen++;
+            }
+        };
+        const bankItems = () => (bankCoins > 0 ? [{ id: 995, name: 'Coins', count: bankCoins, slot: 0 }] : []);
+        const s: any = {
+            name: 'TargetLvlBot',
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            bankObservation: () => ({ generation: bankGen, at: Date.now(), items: bankItems() }),
+            onTick: (f: () => void) => {
+                listeners.add(f);
+                return () => listeners.delete(f);
+            },
+            direct: async (a: any) => {
+                if (a?.type === 'interactNpc') {
+                    const coinRow = inv.find(i => i.id === 995);
+                    if (coinRow) coinRow.count += 50;
+                    else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
+                    xp += 2100;
+                    thievingLevel = 99;
+                } else if (a?.type === 'bankDeposit') {
+                    depositCoins();
+                } else if (a?.type === 'interactLoc') {
+                    bankOpen = true;
+                    bankGen++;
+                } else if (a?.type === 'walkTo') {
+                    player.worldX = a.x;
+                    player.worldZ = a.z;
+                } else if (a?.type === 'closeModal') {
+                    bankOpen = false;
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    inGame: true,
+                    player,
+                    inventory: inv.map(i => ({ ...i })),
+                    bank: { isOpen: bankOpen, items: bankItems() },
+                    dialog: { isOpen: false },
+                    gameMessages: [],
+                    nearbyNpcs: [
+                        { index: 2, id: 23, name: 'Knight of Ardougne', x: 2653, z: 3303, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
+                    ],
+                    nearbyLocs: [
+                        { id: 2213, name: 'Bank booth', x: 2656, z: 3283, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                    ],
+                    nearbyPlayers: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getEquipment: () => [],
+                getSkill: (name: string) =>
+                    name === 'Thieving'
+                        ? { level: thievingLevel, baseLevel: thievingLevel, experience: xp }
+                        : { level: 99, baseLevel: 99, experience: 13_034_431 },
+                getSkillXp: () => xp,
+                findBankItem: () => undefined,
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+                sendWalk: async (x: number, z: number) => {
+                    player.worldX = x;
+                    player.worldZ = z;
+                    return { success: true };
+                },
+                sendInteractLoc: async () => {
+                    bankOpen = true;
+                    return { success: true };
+                },
+                sendInteractNpc: async () => {
+                    const coinRow = inv.find(i => i.id === 995);
+                    if (coinRow) coinRow.count += 50;
+                    else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
+                    xp += 2100;
+                    thievingLevel = 99;
+                    return { success: true };
+                },
+            },
+            bot: {
+                walkTo: async (x: number, z: number) => {
+                    player.worldX = x;
+                    player.worldZ = z;
+                    return { success: true };
+                },
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                closeBank: async () => { bankOpen = false; return { success: true }; },
+                depositItem: async () => {
+                    depositCoins();
+                    return { success: true };
+                },
+            },
+        };
+        return { s, player, stop: () => clearInterval(timer), getTicks: () => tick };
+    }
+
+    // 1. runGoldfarmKnights stops immediately when TARGET_LEVEL is already reached without burning the 9000t budget.
+    const k = makeKnightSession(99);
+    try {
+        const out = await runGoldfarmKnights(
+            k.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '9000', TARGET_LEVEL: '99' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(k.getTicks()).toBeLessThan(20);
+    } finally {
+        k.stop();
+    }
+
+    // 2. runGoldfarmKnights stops cleanly after levelling 98 -> 99 mid-run.
+    const kMid = makeKnightSession(98);
+    try {
+        const out = await runGoldfarmKnights(
+            kMid.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '9000', TARGET_LEVEL: '99' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(kMid.getTicks()).toBeLessThan(30);
+    } finally {
+        kMid.stop();
+    }
+
+    // 3. runGoldfarmStableSession stops cleanly when cfg.target.level is reached instead of exhausting TICKS.
+    const stSess = makeKnightSession(98);
+    const walkerSpy = spyOn(walking, 'sessionWalker').mockResolvedValue({
+        walk: () => {},
+        plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to],
+    } as unknown as PathDeps);
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_deps, points) => {
+        const end = points.at(-1)!;
+        stSess.player.worldX = end.x;
+        stSess.player.worldZ = end.z;
+        return { ok: true, next: points.length, ticks: 1, still: 0, clicks: 1, repaths: 0, doors: 0, detail: 'mock' };
+    });
+    try {
+        const out = await runGoldfarmStableSession(
+            stSess.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights-stable', target: { level: 99, capTicks: 9000 } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(stSess.getTicks()).toBeLessThan(50);
+    } finally {
+        walkSpy.mockRestore();
+        walkerSpy.mockRestore();
+        stSess.stop();
+    }
 });

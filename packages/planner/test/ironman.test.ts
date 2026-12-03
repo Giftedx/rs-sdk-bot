@@ -167,3 +167,13 @@ test('rankOptimizationLevers weights early activities with high downstream board
     expect(levers[0]!.downstreamBoards).toBeGreaterThan(10);
     expect(xpForLevel(99)).toBe(XP99);
 });
+
+test('calibrated ironman-boards.json skill rates match cold bench measurements and server XP bounds', () => {
+    const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
+    // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
+    expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
+    expect(byId.get('rc-fire-body')?.train?.xpPerTick).toMatchObject({ floor: 32.5, realistic: 30.7, evidence: 'MEASURED' });
+    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 332, realistic: 296, evidence: 'MEASURED' });
+    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
+    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
+});

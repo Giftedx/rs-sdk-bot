@@ -1,0 +1,172 @@
+import { describe, expect, test } from 'bun:test';
+import type { Session } from '../packages/core/src/inprocess';
+import {
+    pickNearestStallTile,
+    runArdougneStunRelogThieving,
+} from './thieving-specialist';
+import { OBJ_PINEAPPLE_PIZZA } from './gathering-specialist-lib';
+
+describe('thieving-specialist residual optimizations', () => {
+    test('eatAnyFood returning true proceeds immediately with same-tick pickpocket despite stale pre-tick HP', async () => {
+        let tick = 0;
+        let hp = 3; // At Knight stunDamage threshold (minSafeHp = 3)
+        let lvl = 55;
+        let xp = 170_000;
+        let pendingHeal = false;
+        const inv: { id: number; name: string; count: number; slot: number }[] = [
+            { id: OBJ_PINEAPPLE_PIZZA, name: 'Pineapple pizza', count: 1, slot: 0 },
+        ];
+        const actions: { tick: number; type: string }[] = [];
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => {
+            tick++;
+            if (pendingHeal) {
+                hp = 14;
+                pendingHeal = false;
+            }
+            for (const fn of [...listeners]) fn();
+        }, 1);
+
+        const session = {
+            name: 'ThieveEatTest',
+            tick: () => tick,
+            onTick: (fn: () => void) => {
+                listeners.add(fn);
+                return () => listeners.delete(fn);
+            },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                actions.push({ tick, type: a.type });
+                if (a.type === 'useInventoryItem') {
+                    // Server applies heal on the next state publication, so state.player.hp stays stale (<= minSafeHp) on this tick.
+                    inv.splice(0, 1);
+                    pendingHeal = true;
+                } else if (a.type === 'interactNpc') {
+                    xp += 2100;
+                    lvl = 99;
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 2661, worldZ: 3306, level: 0, hp, maxHp: 99 },
+                    inventory: inv,
+                    gameMessages: [],
+                    nearbyLocs: [],
+                    nearbyNpcs: [
+                        {
+                            index: 10,
+                            id: 23,
+                            name: 'Knight of Ardougne',
+                            x: 2661,
+                            z: 3307,
+                            distance: 1,
+                            reachable: true,
+                            optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }],
+                        },
+                    ],
+                }),
+                getInventory: () => inv,
+                getSkill: (name: string) => ({ level: name === 'Thieving' ? lvl : hp, baseLevel: name === 'Thieving' ? lvl : 99 }),
+                getSkillXp: () => xp,
+            },
+            bot: {
+                walkTo: async () => ({ success: true }),
+            },
+        } as unknown as Session;
+
+        try {
+            const res = await runArdougneStunRelogThieving({
+                main: session,
+                cap: 20,
+                goalLevel: 99,
+                relogSession: async cur => cur,
+                isStopped: () => false,
+            });
+            expect(res.ok).toBe(true);
+            const eatAct = actions.find(a => a.type === 'useInventoryItem');
+            const pickAct = actions.find(a => a.type === 'interactNpc');
+            expect(eatAct).toBeDefined();
+            expect(pickAct).toBeDefined();
+            // Same-tick eat + pickpocket: zero post-eat 1-tick stall.
+            expect(pickAct!.tick).toBe(eatAct!.tick);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('out of food at low HP falls back to safe wait without dispatching pickpocket', async () => {
+        let tick = 0;
+        const actions: { tick: number; type: string }[] = [];
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => {
+            tick++;
+            for (const fn of [...listeners]) fn();
+        }, 1);
+
+        const session = {
+            name: 'ThieveNoFoodTest',
+            tick: () => tick,
+            onTick: (fn: () => void) => {
+                listeners.add(fn);
+                return () => listeners.delete(fn);
+            },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                actions.push({ tick, type: a.type });
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 2661, worldZ: 3306, level: 0, hp: 3, maxHp: 99 },
+                    inventory: [],
+                    gameMessages: [],
+                    nearbyLocs: [],
+                    nearbyNpcs: [
+                        {
+                            index: 10,
+                            id: 23,
+                            name: 'Knight of Ardougne',
+                            x: 2661,
+                            z: 3307,
+                            distance: 1,
+                            reachable: true,
+                            optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }],
+                        },
+                    ],
+                }),
+                getInventory: () => [],
+                getSkill: (name: string) => ({ level: name === 'Thieving' ? 55 : 3, baseLevel: name === 'Thieving' ? 55 : 99 }),
+                getSkillXp: () => 170_000,
+            },
+            bot: {
+                walkTo: async () => ({ success: true }),
+            },
+        } as unknown as Session;
+
+        try {
+            const res = await runArdougneStunRelogThieving({
+                main: session,
+                cap: 4,
+                goalLevel: 99,
+                relogSession: async cur => cur,
+                isStopped: () => tick >= 3,
+            });
+            expect(res.ok).toBe(false);
+            expect(actions.filter(a => a.type === 'interactNpc')).toHaveLength(0);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('pickNearestStallTile sorts unwatched tiles by Chebyshev distance and keeps current tile when valid', () => {
+        const choices = [
+            { x: 2670, z: 3315, id: 'far' },
+            { x: 2663, z: 3314, id: 'near' },
+            { x: 2665, z: 3314, id: 'mid' },
+        ];
+        expect(pickNearestStallTile(choices, 2662, 3314)?.id).toBe('near');
+        expect(pickNearestStallTile(choices, 2665, 3314)?.id).toBe('mid');
+        expect(pickNearestStallTile([], 2662, 3314)).toBeUndefined();
+    });
+});
