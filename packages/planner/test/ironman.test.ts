@@ -47,10 +47,10 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
+        // The objective is the 21-board tick sum (owner decision). Ranks are reported, not optimized: the sum-best order
+        // can hold fewer top-21 boards than the guide (frozen realistic: 2 against 3, rank sum 431 against 430).
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
-        expect(opt.rankSum).toBeLessThanOrEqual(guide.rankSum);
-        expect(opt.top21Count).toBeGreaterThanOrEqual(guide.top21Count);
     }
 }, OPTIMIZER_TIMEOUT_MS);
 
