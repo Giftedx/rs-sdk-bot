@@ -10,6 +10,7 @@ import {
     OBJ_PRAYER_POTION_4,
     OBJ_HOLY_SYMBOL,
     planWoodcuttingTotals,
+    selectInlineOakDropSlot,
 } from './woodcutting-specialist';
 import { OBJ_DUELING_8 } from './gathering-specialist-lib';
 import { xpForLevel } from '../packages/planner/src/curve';
@@ -39,5 +40,18 @@ describe('woodcutting specialist hybrid 2t/3t route', () => {
         expect(totals.totalXp).toBeGreaterThanOrEqual(xpForLevel(99));
         expect(BARB_OAK_CENTERS.length).toBe(3);
         expect(BARB_NORMAL_CENTERS.length).toBe(4);
+    });
+
+    test('selectInlineOakDropSlot picks a single oak/willow slot on a full 28-slot inventory to avoid a 1t drop stall', () => {
+        const fakeSess: any = {
+            sdk: {
+                getInventory: () => [
+                    { id: OBJ_LOGS, slot: 0, count: 1 },
+                    { id: OBJ_KNIFE, slot: 1, count: 1 },
+                    ...Array.from({ length: 26 }, (_, i) => ({ id: 1521, slot: i + 2, count: 1 })),
+                ],
+            },
+        };
+        expect(selectInlineOakDropSlot(fakeSess)).toBe(2);
     });
 });

@@ -473,6 +473,15 @@ export const specReasons = (r: { fled: boolean; bursting: boolean; volleying: bo
 // The flee state ends when the flee hold (6 ticks after the last step away) has run out, no freeze holds the target and it stands within 2 tiles of us.
 export const fledEnds = (fled: boolean, gap: number, now: number, fleeingUntil: number, frozenUntil: number) => fled && gap <= 2 && now >= fleeingUntil && now >= frozenUntil;
 
+// Walk target toward a frozen opponent when farther than `leash` tiles so pvp_frozen's 10-tile leash does not break.
+export const leashStep = (
+    at: { x: number; z: number },
+    target: { x: number; z: number } | null | undefined,
+    frozen: boolean,
+    leash: number | undefined,
+): { x: number; z: number } | null =>
+    leash !== undefined && frozen && !!target && cheb(at, target) > leash ? { x: target.x, z: target.z } : null;
+
 // A health bar at 0 (a hit that showed one, and the target has no Hitpoints left): the target is dying. lowHealth is true there, so without this guard a special
 // attack, a freeze or a bind goes into a target that is already dead (run 3: about 40 specials and many binds).
 export const isDying = (seen: Observed | null) => !!seen && seen.totalHealth > 0 && seen.health <= 0;
@@ -1049,6 +1058,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     const feedWatch = killFeed(s.lifecycle?.server);
     let last = -1, nextAttack = start, lastAttackAt = -10, lastWalkTicks = 0, hasAttacked = false, delayedUntil = start;
     let foodReady = Math.max(start, guardFoodReady), karambwanReady = start, potionReady = start;
+    let leashAt = -10;
     let freezeReady = start, frozenUntil = start, freezeCastAt = -10, freezeDur = 0, lastSpot = -1, frozenTile: { x: number; z: number } | null = null, selfFrozenUntil = start;
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
@@ -1615,6 +1625,11 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // would cancel an approach that the server has in hand, so it is sent only while we stand still.
         const ranged = hasStyle(o.kit, 'magic') || hasStyle(o.kit, 'ranged');
         if (o.chaseBelow !== undefined && target) chaseLow = lowHealth(observePlayer(s.client, target.index), o.chaseBelow);
+        const leash = leashStep(at, target, now < frozenUntil, o.freezeLeash);
+        if (leash && now >= selfFrozenUntil && now - leashAt >= 2 && walk(leash.x, leash.z)) {
+            leashAt = now;
+            log(`PK freeze leash: ${cheb(at, target!)} tiles from the frozen target, walking back`);
+        }
         if (o.kiteMelee === undefined && !freezeHolding && (o.chase !== false || chaseLow) && ranged && stoodStill && now >= selfFrozenUntil && now - chaseAt >= 2 && now < nextAttack && now < fleeingUntil + 12) {
             const ahead = o.cutOff !== undefined && now < fleeingUntil;
             const to = target && cheb(at, target) > (ahead ? 1 : 5) ? (ahead ? { x: target.x + heading.x * o.cutOff!, z: target.z + heading.z * o.cutOff! } : { x: target.x, z: target.z })

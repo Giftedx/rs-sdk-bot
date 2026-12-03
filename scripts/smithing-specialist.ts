@@ -233,15 +233,15 @@ async function smithHeldBars(
    if (skillLevel(spec, 'Smithing') >= target) break;
    const nowBars = countItem(spec.sdk.getInventory(), r.bar);
    if (useMake10) {
-    if (nowBars === 0) { delayUntil = spec.tick() + 3; break; }
+    if (nowBars === 0) { delayUntil = spec.tick() + 2; break; }
    } else if (useMake5) {
     const done =
      product === SMITH_PRODUCTS.iron_warhammer
       ? skillLevel(spec, 'Smithing') >= 33 || nowBars < r.bars
       : nowBars < r.bars;
-    if (done) { delayUntil = spec.tick() + 3; break; }
+    if (done) { delayUntil = spec.tick() + 2; break; }
    } else if (nowBars < beforeBars) {
-    delayUntil = spec.tick() + 3;
+    delayUntil = spec.tick() + 2;
     break;
    }
    if (st()?.dialog?.isOpen && !st()?.trade?.isOpen) {

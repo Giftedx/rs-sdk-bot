@@ -496,7 +496,7 @@ const MELEE_WEAPON = /dagger|scimitar|longsword|sword|mace|battleaxe|warhammer|s
 // per-style BiS armour switches (d'hide body/chaps/vambs for ranged; god capes, wizard/zamorak/splitbark robes, magic
 // hats/amulets for magic; tank body/legs/Klank's gauntlets/Fremennik helms for melee when swapping from another style).
 // Weapons always come first in each list so same-tick 5-packet switch+attack never drops the weapon swap.
-export function kitFrom(worn: readonly Item[], carried: readonly Item[], ranged = /bow$/i): Kit {
+export function kitFrom(worn: readonly Item[], carried: readonly Item[], ranged = /(?:bow|knife)$/i): Kit {
     const kit: Kit = {};
     const all = [...worn, ...carried];
     const wornWep = worn.find(i => i.slot === 3 && !ranged.test(i.name) && !/staff/i.test(i.name));

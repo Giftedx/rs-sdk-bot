@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../packages/core/src/logout';
-import { RANGED_ARMOUR_TIERS, companionTankArgs, connectWithRetry, parsePvpSkill, rankTanksForSwing, selectMeleeWeapon, selectRangedKit, styleComponentFor } from './pvp-relog-combat';
+import { RANGED_ARMOUR_TIERS, boostPotionsForSkill, companionTankArgs, connectWithRetry, parsePvpSkill, rankTanksForSwing, selectMeleeWeapon, selectRangedKit, styleComponentFor } from './pvp-relog-combat';
 
 test('companionTankArgs reads the tank role in both argument orders', () => {
     expect(companionTankArgs(['--companion-tank', 'Shaftsinker', 'bigswinger', '0', '6000'])).toEqual(['Shaftsinker', 'bigswinger', '0', '6000']);
@@ -94,4 +94,11 @@ test('connectWithRetry retries transient already-logged-in errors and aborts on 
         () => false,
     )).rejects.toThrow(/Invalid credentials/);
     expect(fatalWaits).toBe(0);
+});
+
+test('boostPotionsForSkill boosts Attack+Strength for Defence training (never Super defence)', () => {
+    expect(boostPotionsForSkill('Defence').map(x => x.skill)).toEqual(['Attack', 'Strength']);
+    expect(boostPotionsForSkill('Attack').map(x => x.skill)).toEqual(['Attack', 'Strength']);
+    expect(boostPotionsForSkill('Strength').map(x => x.skill)).toEqual(['Attack', 'Strength']);
+    expect(boostPotionsForSkill('Ranged').map(x => x.skill)).toEqual(['Ranged']);
 });

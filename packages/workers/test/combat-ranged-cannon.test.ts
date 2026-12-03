@@ -531,7 +531,7 @@ test('a shortbow with only steel arrows at Ranged 5 buys bronze arrows instead o
  expect(chooseRangedDecision({...account,equipment:null},10).selected).toBeNull();
 });
 
-test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and rangedKit evaluates 2t thrown knives', () => {
+test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and rangedKit evaluates 2t thrown knives', async () => {
     expect(shouldCoDispatchReload({ now: 123, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 120, cooldownRemaining: 1 })).toBe(false);
     expect(shouldCoDispatchReload({ now: 124, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 124, cooldownRemaining: 0 })).toBe(false);
     expect(shouldCoDispatchReload({ now: 124, lastLoad: 100, interval: 24, empty: false, lastSwingTick: 123, cooldownRemaining: 2 })).toBe(true);
@@ -547,4 +547,7 @@ test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and
         bank: { at: 0, value: { 868: 500, 857: 1, 886: 500 }, generation: 1 },
     } as any);
     expect(kit).toMatchObject({ bow: 868, arrow: 0, thrown: true, interval: 2 });
+    const src = await Bun.file(resolve(import.meta.dir, '..', 'src', 'combat', 'cannon.ts')).text();
+    expect(src).toContain("pots: env.POTS === '1'");
+    expect(src).toContain('boostMargin: o.boostMargin ?? (o.pots ? 10 : undefined)');
 });

@@ -30,7 +30,16 @@ function ensurePackedGameAssets(): void {
     if (res.exitCode !== 0 || !existsSync(packed)) throw Error(`failed packing rs-sdk game assets (exit=${res.exitCode})`);
 }
 
-async function craftAltar(spec: Session, altarId: number, deadlineTick: number): Promise<void> {
+async function craftAltar(spec: Session, altarId: number, deadlineTick: number, preSentCraft = false): Promise<void> {
+    if (preSentCraft && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
+        for (let i = 0; i < 3 && spec.tick() < deadlineTick; i++) {
+            if (spec.sdk.getState()?.dialog?.isOpen) {
+                await spec.direct({ type: 'closeModal', reason: 'SDK' });
+            }
+            await tick(spec, 1);
+        }
+        return;
+    }
     while (spec.tick() < deadlineTick) {
         if (countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) return;
         const st = spec.sdk.getState();
@@ -49,7 +58,7 @@ async function craftAltar(spec: Session, altarId: number, deadlineTick: number):
                 { timeoutTicks: 6 },
             );
             if (crafted && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
-                for (let i = 0; i < 4; i++) {
+                for (let i = 0; i < 3; i++) {
                     if (spec.sdk.getState()?.dialog?.isOpen) {
                         await spec.direct({ type: 'closeModal', reason: 'SDK' });
                     }
@@ -116,12 +125,14 @@ async function measureAltar(
         const xp0 = xp(crafter, 'Runecraft');
         const deadline = t0 + 200;
 
+        const altarLoc = crafter.sdk.findNearbyLoc(/^altar$/i);
         for (let i = 0; i < runners.length; i++) {
             await burstTradeHost(crafter, runners[i]!, {
                 giveIds: [ITEM_IDS.blankrune],
                 deadlineTick: deadline,
+                ...(altarLoc ? { onConfirmSend: () => crafter.direct({ type: 'interactLoc', x: altarLoc.x, z: altarLoc.z, locId: altarLoc.id, optionIndex: 1, reason: 'SDK' }) } : {}),
             });
-            await craftAltar(crafter, altarId, deadline);
+            await craftAltar(crafter, altarId, deadline, Boolean(altarLoc));
         }
 
         const ticks = crafter.tick() - t0;

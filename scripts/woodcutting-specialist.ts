@@ -374,6 +374,10 @@ function droppableWcSlots(s: Session): number[] {
     return slots;
 }
 
+export function selectInlineOakDropSlot(s: Session): number | undefined {
+    return droppableWcSlots(s)[0];
+}
+
 async function dropExcessOaks(s: Session, maxKeep = 22): Promise<boolean> {
     const inv = s.sdk.getInventory();
     if (inv.length < maxKeep) return false;
@@ -761,14 +765,19 @@ if (import.meta.main) {
                 const logSlot = slotOfId(main, OBJ_LOGS);
                 if (knifeSlot !== undefined && logSlot !== undefined && !needNormalLog) {
                     // Flick prayers BEFORE useItemOnItem so if_close never closes skill_multi3; total <= 5 inputs.
+                    let inlineDropSlot: number | undefined;
                     if (main.sdk.getInventory().length >= 28) {
-                        const dropped = await dropExcessOaks(main, 24);
-                        if (dropped) {
-                            await waitTicks(main, 1);
-                            continue;
+                        inlineDropSlot = selectInlineOakDropSlot(main);
+                        if (inlineDropSlot === undefined) {
+                            const dropped = await dropExcessOaks(main, 24);
+                            if (dropped) {
+                                await waitTicks(main, 1);
+                                continue;
+                            }
                         }
                     }
                     await Promise.all([
+                        ...(inlineDropSlot !== undefined ? [main.direct({ type: 'dropItem', slot: inlineDropSlot, reason: 'SDK' })] : []),
                         main.direct({ type: 'useItemOnItem', sourceSlot: knifeSlot, targetSlot: logSlot, reason: 'SDK' }),
                         main.direct({ type: 'clickComponent', componentId: SKILL_MULTI3_MAKE1_A, reason: 'SDK' }),
                         main.direct({ type: 'interactLoc', x: tree.x, z: tree.z, locId: tree.id, optionIndex: chopOp, reason: 'SDK' }),

@@ -3,12 +3,14 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { validateSupplies, type SupplyRequirement } from '../packages/core/src/launch-evidence';
+import { TRADE_CONFIRM_ACCEPT } from '../packages/workers/src/shared/specialist-common';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { observedSupplies } from '../packages/practice/src/specialist-rehearsal';
 import { resolveSkillerStep } from './aio-skiller';
 import { CRAFTING_SUPPLY_BILL } from './crafting-specialist';
 import {
     assertCatalogItems,
+    burstTradeInner,
     goalXp,
     ITEM_IDS,
     parseExternalSuppliers,
@@ -293,4 +295,71 @@ test('multi-supplier runecraft role parsing, cooldown partner selection, and ext
     });
     expect(() => parseSupplierCliArgs(['Holder', 'SteelRod', '--runner=3/3'])).toThrow(/out of bounds/);
     expect(() => parseSupplierCliArgs(['Holder', 'CastMyLoad', '--batch=abc'])).toThrow(/invalid --batch/);
+});
+
+test('burstTradeInner triggers onConfirmSend on main-screen confirm when helper already accepted or trade finishes', async () => {
+    let tick = 10;
+    const specActs: any[] = [];
+    const helperActs: any[] = [];
+    let confirmCalls = 0;
+    let done = false;
+    const mkSession = (name: string, invFn: () => any[], tradeFn: () => any, acts: any[]): any => {
+        const onTick = (cb: () => void) => {
+            const id = setTimeout(() => { tick++; cb(); }, 1);
+            return () => clearTimeout(id);
+        };
+        return {
+            name,
+            tick: () => tick,
+            onTick,
+            sdk: {
+                getInventory: invFn,
+                getTradeState: tradeFn,
+                getNearbyPlayers: () => [{ name: name === 'Spec' ? 'Helper' : 'Spec', index: 1, distance: 1, x: 3000, z: 3001 }],
+                getState: () => ({
+                    inGame: true,
+                    dialog: { isOpen: false },
+                    modalOpen: false,
+                    player: { worldX: 3000, worldZ: 3000, level: 0 },
+                    nearbyPlayers: [{ name: name === 'Spec' ? 'Helper' : 'Spec', index: 1, distance: 1, x: 3000, z: 3001 }],
+                    trade: tradeFn(),
+                    gameMessages: done ? [{ text: 'Accepted trade.', tick, observationId: 1 }] : [],
+                }),
+                onTick,
+            },
+            direct: async (a: any) => {
+                acts.push(a);
+                if (a.componentId === TRADE_CONFIRM_ACCEPT) done = true;
+                return { success: true };
+            },
+        };
+    };
+    const spec = mkSession('Spec', () => [], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: false, myOffer: [] }), specActs);
+    const helper = mkSession('Helper', () => [{ id: 1436, slot: 0, count: 1, optionsWithIndex: [{ text: 'Offer-All', opIndex: 4 }] }], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: true, myOffer: [] }), helperActs);
+    await burstTradeInner(spec, helper, {
+        giveIds: [1436],
+        deadlineTick: 30,
+        onConfirmSend: async () => { confirmCalls++; },
+    });
+    expect(confirmCalls).toBe(1);
+
+    // Without confirmOverlapOnHelper and before helper accepts on main, main-screen confirm does NOT prematurely fire onConfirmSend.
+    tick = 10;
+    done = false;
+    confirmCalls = 0;
+    let helperAccepted = false;
+    const spec2 = mkSession('Spec', () => [], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: false, myOffer: [] }), []);
+    const helper2 = {
+        ...mkSession('Helper', () => [{ id: 1436, slot: 0, count: 1, optionsWithIndex: [{ text: 'Offer-All', opIndex: 4 }] }], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: helperAccepted, myOffer: [] }), []),
+        direct: async (a: any) => {
+            if (a.componentId === TRADE_CONFIRM_ACCEPT) helperAccepted = true;
+            return { success: true };
+        },
+    };
+    await burstTradeInner(spec2, helper2, {
+        giveIds: [1436],
+        deadlineTick: 30,
+        onConfirmSend: async () => { confirmCalls++; },
+    });
+    expect(confirmCalls).toBe(0);
 });

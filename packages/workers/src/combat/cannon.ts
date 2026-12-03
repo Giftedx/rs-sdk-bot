@@ -480,6 +480,8 @@ export type CannonFightOptions = {
     prayer: PrayerName | 'none';
     eatAt?: number;
     special?: boolean;
+    pots?: boolean;
+    boostMargin?: number;
     halt?: () => boolean;
     walk?: Walk;
 };
@@ -808,6 +810,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 tracker: cannonSwing,
                 budget: cannonBudget,
                 allowBoostPotions: true,
+                boostMargin: o.boostMargin ?? (o.pots ? 10 : undefined),
                 allowBury: true,
                 allowLoot: false,
                 cooldownState: cannonCooldown,
@@ -997,6 +1000,7 @@ export async function runCannonCli(bot: string, env: Record<string, string | und
             prayer,
             eatAt: env.EAT_AT === undefined ? undefined : Number(env.EAT_AT),
             special: env.SPECIAL !== '0',
+            pots: env.POTS === '1',
             halt: () => halted,
             walk,
         });

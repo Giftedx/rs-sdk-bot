@@ -423,9 +423,23 @@ test('ranged-live-prep plans local Prayer potion brewing, decanting, and Thessal
 });
 
 test('RANGED_PVP_SPECIALIST_KIT and RANGED_PVP_GLORY_KIT fit <=28 tradeable cataloged slots and parseSpecialistArgs supports pvp modes', async () => {
-    const { RANGED_PVP_GLORY_KIT } = await import('./ranged-specialist');
+    const { RANGED_PVP_GLORY_KIT, ensureRangedPvpGear } = await import('./ranged-specialist');
     expect(kitSlotTotal(RANGED_PVP_SPECIALIST_KIT)).toBe(25);
-    expect(kitSlotTotal(RANGED_PVP_GLORY_KIT)).toBe(15);
+    expect(kitSlotTotal(RANGED_PVP_GLORY_KIT)).toBe(17);
+    expect(RANGED_PVP_GLORY_KIT.find(k => k.id === 2444)?.count).toBe(2);
+    const sent: any[] = [];
+    await ensureRangedPvpGear({
+        sdk: {
+            getSkill: (n: string) => ({ name: n, baseLevel: 40, level: 40, xp: 37_224 }),
+            getInventory: () => [
+                { id: 2444, slot: 5, count: 1, name: 'Ranging potion(4)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                { id: 2444, slot: 6, count: 1, name: 'Ranging potion(4)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+            ],
+            getEquipment: () => [],
+        },
+        direct: async (a: any) => { sent.push(a); return { success: true }; },
+    } as any);
+    expect(sent.some(a => a.type === 'useInventoryItem' && a.slot === 5 && a.optionIndex === 1)).toBe(true);
     expect(RANGED_PVP_SPECIALIST_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 536)).toBe(false);
