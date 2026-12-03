@@ -274,3 +274,21 @@ test('rows are never faster than a kit bench of the same work, which only skips 
     const kitBest: Record<string, number> = { 'qp-free-early': 2903, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
     for (const [id, best] of Object.entries(kitBest)) expect(byId.get(id)!.ticks!.floor).toBeGreaterThanOrEqual(best);
 });
+
+test('coins: a step waits for its cost, quest rewards and knight income pay for it, and the balance never goes negative', () => {
+    const activities = loadIronmanActivities();
+    const byId = new Map(activities.map(a => [a.id, a]));
+    // Fight Arena's Fire Bolts cost more than the strict start and the early free quests hold.
+    expect(byId.get('fight-arena')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
+    for (const mode of ['floor', 'realistic'] as const) {
+        const opt = optimizedFrozen(mode);
+        expect(opt.order.every(s => s.coinsAfter >= 0)).toBe(true);
+        const arena = opt.order.findIndex(s => s.id === 'fight-arena');
+        expect(opt.order[arena - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('fight-arena')!.coins!.cost!);
+    }
+    const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, ticks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE' as const, source: 'test' };
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', qp: MAX_QP, coins: { cost: -1, source: 's' } }])).toThrow(/invalid coins/);
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const buy = { ...base, id: 'buy', qp: MAX_QP, coins: { cost: 10, source: 's' } };
+    expect(() => simulateIronmanSchedule(['buy'], [buy], snapshot, 'realistic')).toThrow(/requires 10 coins \(have 0\)/);
+});

@@ -45,6 +45,9 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
+     *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack). */
+    coins?: { cost?: number; gain?: number; perTick?: number; source: string };
 }
 
 export interface StrictProof {
@@ -102,6 +105,8 @@ export interface PlacedIronmanStep {
     evidence: Evidence;
     /** A strict route chain ran this step from a new account. */
     strict: boolean;
+    /** Coins held after the step. */
+    coinsAfter: number;
     downstreamBoards: number;
 }
 
@@ -243,6 +248,12 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
             }
         }
+        if (a.coins) {
+            const { cost = 0, gain = 0, perTick = 0, source } = a.coins;
+            if (![cost, gain, perTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
+                throw new Error(`Activity ${a.id} has invalid coins ${JSON.stringify(a.coins)}`);
+            }
+        }
     }
     for (const a of list) {
         for (const req of a.requires ?? []) {
@@ -347,9 +358,13 @@ function canExecuteStep(
     done: ReadonlySet<string>,
     xp: Readonly<Record<Skill, number>>,
     qp: number,
+    coins: number,
 ): { ok: true } | { ok: false; reason: string } {
     for (const req of a.requires ?? []) {
         if (!done.has(req)) return { ok: false, reason: `${a.id} requires ${req} first` };
+    }
+    if ((a.coins?.cost ?? 0) > coins) {
+        return { ok: false, reason: `${a.id} requires ${a.coins!.cost} coins (have ${Math.floor(coins)})` };
     }
     if ((a.minQp ?? 0) > qp) {
         return { ok: false, reason: `${a.id} requires ${a.minQp} QP (have ${qp})` };
@@ -471,6 +486,7 @@ function trySimulate(
     const skillFinish: Record<Skill, number | null> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
 
     let qp = 0;
+    let coins = 0;
     let qpFinish: number | null = null;
     let t = 0;
     let currentPlace: string | undefined;
@@ -487,8 +503,9 @@ function trySimulate(
         if (!a) return { ok: false, reason: `Unknown activity id ${id}` };
         if (done.has(id)) return { ok: false, reason: `Duplicate activity id ${id}` };
 
-        const gate = canExecuteStep(a, done, xp, qp);
+        const gate = canExecuteStep(a, done, xp, qp, coins);
         if (!gate.ok) return gate;
+        coins -= a.coins?.cost ?? 0;
 
         const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
 
@@ -561,6 +578,7 @@ function trySimulate(
             ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
             : [];
 
+        coins += (a.coins?.gain ?? 0) + (a.coins?.perTick ?? 0) * workTicks;
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,
@@ -581,6 +599,7 @@ function trySimulate(
             unlocks,
             evidence: stepEvidence(a),
             strict: a.strict !== undefined,
+            coinsAfter: Math.floor(coins),
         };
         rawOrder.push(placed);
         prevStep = placed;
@@ -685,11 +704,12 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     const done = new Set<string>();
     const xp = createStartingXp();
     let qp = 0;
+    let coins = 0;
     let prevId: string | undefined;
     const out: string[] = [];
 
     while (done.size < activities.length) {
-        const eligible = activities.filter(a => !done.has(a.id) && canExecuteStep(a, done, xp, qp).ok);
+        const eligible = activities.filter(a => !done.has(a.id) && canExecuteStep(a, done, xp, qp, coins).ok);
         if (eligible.length === 0) {
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
@@ -698,11 +718,12 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
-        const { gained } = stepDemandAndGain(chosen, xp, mode);
+        const { gained, rawWork, setup } = stepDemandAndGain(chosen, xp, mode);
         done.add(chosen.id);
         out.push(chosen.id);
         prevId = chosen.id;
         qp += chosen.qp ?? 0;
+        coins += -(chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
     return out;
