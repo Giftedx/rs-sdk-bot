@@ -782,8 +782,9 @@ export class OutcomeClassifier {
     // a held swarm end runs once more after its release changes (#1567): the fault count stays (releaseProbe), so the
     // first run that fails the same way on the new release holds the activity again at once, bound to that release.
     // Only a run that meets its target clears the count.
+    // releaseOf gets the release of the hold too, so that a caller can skip a full check while a recent one matches.
     liftChangedReleaseHolds(
-        releaseOf: (entries: readonly string[]) => string | undefined,
+        releaseOf: (entries: readonly string[], heldRelease: string) => string | undefined,
         now = Date.now(),
         entriesOf?: (activityId: string) => readonly string[] | undefined,
     ): DefectRecord[] {
@@ -799,7 +800,7 @@ export class OutcomeClassifier {
             }
             if (!entries?.length) continue;
             let release: string | undefined;
-            try { release = releaseOf(entries); } catch { release = undefined; }
+            try { release = releaseOf(entries, d.workerRelease); } catch { release = undefined; }
             if (!release || release === d.workerRelease) continue;
             const next: DefectRecord = { ...d, quarantined: false, releaseProbe: true, workerEntries: [...entries] };
             this.defects.set(key, next);
