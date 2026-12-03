@@ -670,11 +670,12 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         if (pit() || xp() > stepXp) return;
         if (weave.needsReclick && s.tick() < weave.alchReadyAt) return;
         weave.needsReclick = false;
-        const preTile = preStepStalls < 2 ? stepApproachTile(activeCourse, step, pos()) : null;
+        const candidatePre = stepApproachTile(activeCourse, step, pos());
+        const preTile = candidatePre && (candidatePre.required || preStepStalls < 2) ? candidatePre : null;
         if (preTile) {
             preStepActive = true;
             const reply = await sendWalk(preTile);
-            if (reply?.success === false) {
+            if (reply?.success === false && !preTile.required) {
                 preStepStalls = 2;
                 preStepActive = false;
                 await click(step);

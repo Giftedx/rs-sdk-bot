@@ -523,16 +523,31 @@ describe('B4: OBSTACLE_SETTLE.quietTicks = 1, instant pit fail & Barbarian ledge
         }
     });
 
-    test('Barbarian ledge fall immediately switches to net (2284) without still >= 1 stall or duplicate clicks', async () => {
+    test('Barbarian ledge fall routes east of net 2284 (2539,3546) before climbing and never clicks net from x <= 2538', async () => {
+        const net = COURSES.barbarian.steps[2]!;
+        expect(stepApproachTile('barbarian', net, { worldX: 2534, worldZ: 3545, level: 0 })).toEqual({ x: 2539, z: 3546, required: true });
+        expect(stepApproachTile('barbarian', net, { worldX: 2537, worldZ: 3545, level: 0 })).toEqual({ x: 2539, z: 3546, required: true });
+        expect(stepApproachTile('barbarian', net, { worldX: 2539, worldZ: 3547, level: 0 })).toBeNull();
+        expect(stepApproachTile('barbarian', net, { worldX: 2541, worldZ: 3546, level: 0 })).toBeNull();
+
         let tick = 0;
         let xp = 22406;
         let base = 35;
         const player = { worldX: 2536, worldZ: 3547, level: 1, animId: -1 };
         const gameMessages: { observationId: number; tick: number; text: string }[] = [];
         const callbacks = new Set<() => void>();
-        const sent: { tick: number; locId?: number }[] = [];
+        const sent: { tick: number; type: string; locId?: number; x?: number; z?: number; atX: number }[] = [];
         let fell = false;
         let fallTick = -1;
+        let delayedUntil = -1;
+        let walkStep = -1;
+        // Exact corridor from (2534,3545) around the north side of net 2284 to (2539,3546).
+        const corridor: [number, number][] = [
+            [2536, 3545],
+            [2537, 3547],
+            [2539, 3547],
+            [2539, 3546],
+        ];
 
         const s = {
             name: 'barb-ledge-b4',
@@ -544,11 +559,16 @@ describe('B4: OBSTACLE_SETTLE.quietTicks = 1, instant pit fail & Barbarian ledge
                 getSkillXp: () => xp,
                 getSkill: (name: string) => (name === 'Agility' ? { level: base, baseLevel: base } : { level: 70, baseLevel: 70 }),
             },
-            direct: async (a: { type: string; locId?: number }) => {
-                sent.push({ tick, locId: a.locId });
+            direct: async (a: { type: string; locId?: number; x?: number; z?: number }) => {
+                sent.push({ tick, type: a.type, locId: a.locId, x: a.x, z: a.z, atX: player.worldX });
+                if (tick < delayedUntil) return { success: true };
                 if (a.locId === 2302 && !fell) {
                     fell = true;
+                } else if (a.type === 'walkTo' && a.x === 2539 && a.z === 3546) {
+                    if (walkStep < 0) walkStep = 0;
                 } else if (a.locId === 2284) {
+                    // barbarian_course.rs2:69 silently returns when coordx(coord) <= 2538.
+                    if (player.worldX <= 2538) return { success: true };
                     xp += 187;
                     base = 36;
                     player.level = 1;
@@ -564,11 +584,17 @@ describe('B4: OBSTACLE_SETTLE.quietTicks = 1, instant pit fail & Barbarian ledge
         const timer = setInterval(() => {
             tick++;
             if (fell && fallTick < 0) {
+                // barbarian_course.rs2:92-94: telejump to (2534,3545,0) + trailing p_delay(0) (1 tick).
                 player.level = 0;
                 player.worldX = 2534;
                 player.worldZ = 3545;
                 fallTick = tick;
+                delayedUntil = tick + 1;
                 gameMessages.push({ observationId: 1, tick, text: 'You slip and fall onto the spikes below.' });
+            } else if (walkStep >= 0 && walkStep < corridor.length) {
+                const [nx, nz] = corridor[walkStep++]!;
+                player.worldX = nx;
+                player.worldZ = nz;
             }
             for (const cb of [...callbacks]) cb();
         }, 1);
@@ -577,10 +603,13 @@ describe('B4: OBSTACLE_SETTLE.quietTicks = 1, instant pit fail & Barbarian ledge
             const opts = { ...agilityOptions('barbarian', '36', {}), barcrawl: 2 };
             const r = await runAgility(s as unknown as Session, opts);
             expect(r.falls).toBe(1);
+            // Switches immediately on fallTick to walk around to east side (2539,3546) without still >= 1 stall.
+            const eastWalks = sent.filter(e => e.type === 'walkTo' && e.x === 2539 && e.z === 3546);
+            expect(eastWalks[0]!.tick).toBe(fallTick);
+            // Never dispatches net (2284) while west of the net (x <= 2538).
             const netClicks = sent.filter(e => e.locId === 2284);
-            // Clicks net immediately on the fall landing tick with no duplicate click on the same tick.
             expect(netClicks).toHaveLength(1);
-            expect(netClicks[0]!.tick).toBe(fallTick);
+            expect(netClicks[0]!.atX).toBeGreaterThan(2538);
         } finally {
             clearInterval(timer);
         }

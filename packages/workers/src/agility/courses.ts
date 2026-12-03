@@ -22,7 +22,7 @@ export const COURSES: Record<Course, CourseDefinition> = {
         steps: [
             { name: 'ropeswing', id: 2282, x: 2551, z: 3550, startPos: { x: 2551, z: 3554 } },
             { name: 'log', id: 2294, x: 2550, z: 3546 },
-            { name: 'net', id: 2284, x: 2538, z: 3545 },
+            { name: 'net', id: 2284, x: 2538, z: 3545, approach: { x: 2539, z: 3546 } },
             { name: 'ledge', id: 2302, x: 2535, z: 3547 },
             { name: 'ladder', id: 3205, x: 2532, z: 3545, zero: true },
             { name: 'wall1', id: 1948, x: 2536, z: 3553, approach: { x: 2535, z: 3553 } },
@@ -230,13 +230,17 @@ export function resolveStepTarget(step: Step, p: Pos): { id: number; x: number; 
 
 // Pre-step alignment tile before interactLoc:
 // - Ropeswings: step onto $start_pos so distance(coord, $start_pos) === 0 skips p_delay($delay).
+// - Barbarian net: required walk around to east side (2539, 3546) when west of net (x <= 2538, barbarian_course.rs2:69).
 // - Wilderness pipe / Barbarian wall1: walk toward aligned entry tile until within 1 run tick of direct aligned routing.
-export function stepApproachTile(course: Course, step: Step, p: Pos): { x: number; z: number } | null {
+export function stepApproachTile(course: Course, step: Step, p: Pos): { x: number; z: number; required?: boolean } | null {
     if (p.level !== 0) return null;
     if (step.startPos) {
         return p.worldX === step.startPos.x && p.worldZ === step.startPos.z ? null : step.startPos;
     }
     if (!step.approach) return null;
+    if (course === 'barbarian' && step.name === 'net') {
+        return p.worldX <= step.x ? { ...step.approach, required: true } : null;
+    }
     if (course === 'wilderness' && step.name === 'pipe') {
         if (p.worldZ <= 3937 && p.worldX <= 3004 && Math.max(Math.abs(p.worldX - 3004), Math.abs(p.worldZ - 3937)) <= 2) {
             return null;
