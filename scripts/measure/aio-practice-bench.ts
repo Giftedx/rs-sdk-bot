@@ -236,7 +236,11 @@ const TRACE_DIR = process.env.BENCH_TRACE;
 // and the relative import closures of the bench and worker. The bench closure includes helpers and captured
 // constants used by pass predicates; a function's text alone does not describe its closure. A data file a worker
 // reads at run time (knowledge/, vendor content) is not in the hash: use BENCH_CACHE=0 after such a change.
-const CACHE = FRESH && LOCKSTEP && process.env.BENCH_CACHE !== '0';
+// A chain segment (scripts/measure/route-chain.ts) starts from a save file and keeps its end save: the chain caches
+// its own segments, and a cached bench result would keep no end save.
+const START_SAVE = process.env.BENCH_START_SAVE || undefined;
+const END_SAVE = process.env.BENCH_END_SAVE || undefined;
+const CACHE = FRESH && LOCKSTEP && process.env.BENCH_CACHE !== '0' && !START_SAVE && !END_SAVE;
 const CACHE_DIR = '.practice/sim/aio-bench/cache';
 const WARM_REUSE = FRESH && LOCKSTEP && process.env.BENCH_WARM_REUSE === '1';
 
@@ -358,7 +362,7 @@ async function runCase(
   rivalTicks?: (key: string) => number | undefined,
 ) {
   const { PRESETS } = getPresetsMod();
-  return runBenchCase(c, bot, { enginePort, ackFile, tracker, rivalTicks, runs: RUNS, timeout: TIMEOUT, outputDir: OUTPUT_DIR, presets: PRESETS });
+  return runBenchCase(c, bot, { enginePort, ackFile, tracker, rivalTicks, runs: RUNS, timeout: TIMEOUT, outputDir: OUTPUT_DIR, presets: PRESETS, startSave: START_SAVE, endSave: END_SAVE });
 }
 
 async function main() {
@@ -399,6 +403,7 @@ async function main() {
   // BENCH_SMOKE=1 runs the short smoke set. BENCH_ALL=1 also runs the cases marked `known` (they cannot pass today).
   const smoke = process.env.BENCH_SMOKE === '1' ? new Set(SMOKE_KEYS) : undefined;
   const cases = [...benchCases(), ...FISHING_BENCH_CASES].filter(c => (!ONLY || ONLY.test(c.key)) && (!smoke || smoke.has(c.key)) && (process.env.BENCH_ALL === '1' || !c.known));
+  if ((START_SAVE || END_SAVE) && (cases.length !== 1 || RUNS !== 1)) throw new Error(`BENCH_START_SAVE/BENCH_END_SAVE need exactly one case and one run; the pattern matched ${cases.length}`);
   console.log(`AIO_BENCH start cases=${cases.length} runs=${RUNS} concurrency=${CONCURRENCY} timeoutMs=${TIMEOUT} ${LOCKSTEP ? `lockstep seed=${SEED}` : 'tickMs=150'} xpRate=25`);
   if (LOCKSTEP) process.env.SIM_LOCKSTEP = '1'; // bench bots inherit it and acknowledge each tick
   // A fresh-engine slot owns ports SLOT_PORT+10k .. +3 (and +4 when warm-reuse preload is enabled) and its own market database.

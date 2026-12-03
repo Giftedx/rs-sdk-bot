@@ -88,6 +88,24 @@ export function parsePracticeSave(raw: Uint8Array): PracticeSave {
     };
 }
 
+// Run energy (0-10000) and the server's logged-in tick count (Player.playtime, +1 each tick the account is online),
+// from the save header (Player.save).
+export function saveClock(raw: Uint8Array): { energy: number; playtime: number } {
+    const b = checked(Buffer.from(raw));
+    return { energy: b.readUInt16BE(22), playtime: b.readUInt32BE(24) };
+}
+
+// The game state of a save as one hash: position, run energy, exact XP and current level of every skill, every saved
+// varp and every inventory slot. Playtime, appearance, login time and the millisecond clocks are left out, so two
+// saves that reached the same state by different paths, or at different times, hash the same.
+export function saveFingerprint(save: PracticeSave, energy: number): string {
+    const invs = Object.keys(save.inventories).map(Number).sort((a, b) => a - b)
+        .map(type => [type, save.inventories[type]!.map(i => [i.slot, i.id, i.count])]);
+    const vars = Object.keys(save.vars).map(Number).sort((a, b) => a - b).filter(id => save.vars[id] !== 0).map(id => [id, save.vars[id]]);
+    const state = { p: save.position, e: energy, s: save.skills.map(k => [k.rawExperience, k.level]), v: vars, i: invs };
+    return new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 32);
+}
+
 // Logout acknowledgement can precede the engine's final .sav publication.
 // Wait for the actual required state; a timeout retains the unmatched data.
 export async function waitPracticeSave(

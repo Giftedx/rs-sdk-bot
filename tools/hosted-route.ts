@@ -1,0 +1,94 @@
+// Run a route chain (scripts/measure/route-chain.ts) on GitHub-hosted runners, one runner per seed, and print each
+// seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed. Uses only
+// the REST API through `gh api`.
+//
+// Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
+//          [--run <id>] [--no-wait]
+//   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
+//   --run   collect an earlier run instead of starting one
+import { spawnSync } from 'node:child_process';
+
+type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
+type Result = { seed: number; ok: boolean; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
+
+function gh(args: string[]): string {
+  const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
+  return r.stdout;
+}
+
+export function repoSlug(remote: string): string {
+  const m = /github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/.exec(remote.trim()) ?? /\/git\/([^/]+\/[^/]+?)(?:\.git)?$/.exec(remote.trim());
+  if (!m) throw new Error(`no GitHub repository in remote ${remote}`);
+  return m[1]!;
+}
+
+// The ROUTE_CHAIN lines of a job log; each log line starts with a timestamp.
+export function parseRouteLog(log: string): { segments: Segment[]; result?: Result } {
+  const segments: Segment[] = [];
+  let result: Result | undefined;
+  for (const line of log.split('\n')) {
+    const m = /ROUTE_CHAIN_(SEGMENT|RESULT) (\{.*\})\s*$/.exec(line);
+    if (!m) continue;
+    try {
+      const v = JSON.parse(m[2]!);
+      if (m[1] === 'SEGMENT') segments.push(v as Segment);
+      else result = v as Result;
+    } catch { /* a cut line */ }
+  }
+  return { segments, result };
+}
+
+export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: Result; conclusion: string }[]): string {
+  const ids = [...new Set(rows.flatMap(r => r.segments.map(s => `${String(s.i).padStart(2, '0')}-${s.id}`)))].sort();
+  const head = ['segment', ...rows.map(r => `seed ${r.seed}`)];
+  const body = ids.map(id => [id, ...rows.map(r => {
+    const s = r.segments.find(x => `${String(x.i).padStart(2, '0')}-${x.id}` === id);
+    return !s ? '-' : s.ok ? `${s.ticks}${s.cached ? '*' : ''}` : 'FAIL';
+  })]);
+  body.push(['total', ...rows.map(r => r.result?.ok ? String(r.result.ticks) : r.result ? `stop ${r.result.partialTicks}` : r.conclusion)]);
+  const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
+  const line = (c: string[]) => c.map((x, i) => (i === 0 ? x.padEnd(w[i]!) : x.padStart(w[i]!))).join('  ');
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n') + '\n(* = segment taken from the cache)';
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+  const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
+  const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
+  const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  const route = argv.shift() ?? 'ironman-strict';
+  const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
+  let run = runArg;
+  if (!run) {
+    const since = Date.now() - 5_000;
+    gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
+    for (let i = 0; !run && i < 20; i++) {
+      await Bun.sleep(3_000);
+      const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=5`])) as { workflow_runs: { id: number; created_at: string }[] };
+      run = runs.workflow_runs.find(r => Date.parse(r.created_at) >= since)?.id?.toString();
+    }
+    if (!run) throw new Error('the dispatched run did not appear');
+    console.log(`hosted-route: run ${run} (${route}, seeds ${seeds}, ref ${ref})`);
+    if (noWait) process.exit(0);
+  }
+  for (;;) {
+    const r = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}`])) as { status: string; conclusion: string | null };
+    if (r.status === 'completed') break;
+    await Bun.sleep(30_000);
+  }
+  const jobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs
+    .filter(j => j.name.startsWith('route-chain '));
+  const rows = jobs.map(j => {
+    let log = '';
+    try { log = gh(['api', `repos/${repo}/actions/jobs/${j.id}/logs`]); } catch (e) { log = String(e); }
+    const seed = Number(/ s(\d+)$/.exec(j.name)?.[1] ?? NaN);
+    return { seed, conclusion: j.conclusion ?? '?', ...parseRouteLog(log) };
+  }).sort((a, b) => a.seed - b.seed);
+  console.log(formatSeeds(rows));
+  const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
+  const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
+  console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);
+  process.exit(totals.every(t => t !== null) && totals.length ? 0 : 1);
+}
