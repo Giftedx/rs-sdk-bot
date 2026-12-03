@@ -219,6 +219,10 @@ test('a safe route search names the zones that make a walk unsafe, worst first, 
     // Nothing leaves the rest clear: every zone is named, each spawn once.
     const all = harmSpawns(p, { ...e, damage: 40, zones: [zone(1, 1, 20, 9), zone(1, 1, 10, 9), zone(2, 2, 10, 9)] });
     expect(all).toEqual([{ id: 1, x: 1, z: 100, level: 0 }, { id: 2, x: 2, z: 100, level: 0 }]);
+    // Three multi-combat zones (max hit 3, 1 damage each): with one closed the other two land together (burst 6, floor
+    // line 12 over 10 HP), so two are named.
+    const multi = (x: number) => ({ ...zone(1, x, 1, 3), multi: true });
+    expect(harmSpawns(p, { tiles: 30, damage: 3, maxHit: 3, burst: 9, zones: [multi(1), multi(2), multi(3)] }).map(s => s.x)).toEqual([1, 2]);
     const list = [threat({ id: 917, x: 1, z: 100 }), threat({ id: 917, x: 2, z: 100 }), threat({ id: 59, x: 3, z: 100 })];
     expect(harmThreats(true, list)).toEqual({ list, key: 'all' });
     const named = harmThreats([{ id: 917, x: 2, z: 100, level: 0 }, { id: 917, x: 1, z: 100, level: 0 }], list);

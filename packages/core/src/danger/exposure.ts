@@ -402,7 +402,8 @@ export const TILES_PER_HP = 2;
 export const allowedDetour = (open: number, saved: number, clear: boolean, bound: (n: number) => number) =>
     clear ? Math.min(bound(open), open + Math.ceil(Math.max(0, saved) * TILES_PER_HP)) : bound(open);
 
-export type ExposureZone = { id: number; name: string; x: number; z: number; level: number; tiles: number; damage: number; maxHit: number };
+// `multi`: the zone attacked on a multi-combat tile, where its hits land with those of the other zones in reach.
+export type ExposureZone = { id: number; name: string; x: number; z: number; level: number; tiles: number; damage: number; maxHit: number; multi?: boolean };
 // `burst`: the largest damage one tick of the walk can take: the largest max hit of a tile in a single-combat zone, the
 // sum of the max hits that can attack a tile in a multi-combat zone. 0 or absent: `maxHit`.
 export type WalkExposure = { tiles: number; damage: number; maxHit: number; burst?: number; zones: ExposureZone[] };
@@ -441,9 +442,10 @@ export function walkExposure(p: WalkProfile, level: number, tiles: readonly { x:
     if (!near.length) return NO_EXPOSURE;
     const rate = near.map(t => npcHitChance(t.attackRoll, p.defence, p.defenceBonus ?? 0) * (t.maxHit / 2) / t.attackRate);
     const zones = new Map<WalkThreat, ExposureZone>();
-    const add = (t: WalkThreat, d: number) => {
+    const add = (t: WalkThreat, d: number, many: boolean) => {
         const z = zones.get(t) ?? zones.set(t, { id: t.id, name: t.name, x: t.x, z: t.z, level: t.level, tiles: 0, damage: 0, maxHit: t.maxHit }).get(t)!;
         z.tiles++; z.damage += d;
+        if (many) z.multi = true;
     };
     let inside = 0, damage = 0, maxHit = 0, burst = 0;
     for (let k = 0; k < tiles.length; k++) {
@@ -455,12 +457,12 @@ export function walkExposure(p: WalkProfile, level: number, tiles: readonly { x:
             any = true;
             if (t.maxHit > maxHit) maxHit = t.maxHit;
             sum = many ? sum + t.maxHit : Math.max(sum, t.maxHit);
-            if (many) { const d = rate[i]! * ticks; damage += d; add(t, d); }
+            if (many) { const d = rate[i]! * ticks; damage += d; add(t, d, true); }
             else if (best < 0 || rate[i]! > rate[best]!) best = i;
         }
         if (!any) continue;
         inside++; burst = Math.max(burst, sum);
-        if (best >= 0) { const d = rate[best]! * ticks; damage += d; add(near[best]!, d); }
+        if (best >= 0) { const d = rate[best]! * ticks; damage += d; add(near[best]!, d, false); }
     }
     return { tiles: inside, damage, maxHit, burst, zones: [...zones.values()].sort((a, b) => b.damage - a.damage) };
 }
@@ -587,7 +589,8 @@ export function routeDanger(p: WalkProfile, open: { cost: number; exposure: Walk
 }
 
 // The spawns a route search that avoids harm closes for a walk with this exposure: its zones in order of damage, until
-// the rest of the exposure is clear (walkVerdict, the burst taken as the largest max hit left). Closing every hunter
+// the rest of the exposure is clear (walkVerdict). The burst of the rest is the larger of its largest max hit and the
+// sum of the max hits of its multi-combat zones, which can attack at once. Closing every hunter
 // closes harmless ground too: with the giant spider and rat squares (max hit 1) closed, no way leads out of the
 // Lumbridge castle grounds, and a fresh account has no safe route past the Draynor jail guards.
 export function harmSpawns(p: WalkProfile, e: WalkExposure): HarmSpawn[] {
@@ -597,9 +600,14 @@ export function harmSpawns(p: WalkProfile, e: WalkExposure): HarmSpawn[] {
         const z = e.zones[i]!, k = `${z.level},${z.x},${z.z},${z.id}`;
         rest -= z.damage;
         if (!seen.has(k)) { seen.add(k); out.push({ id: z.id, x: z.x, z: z.z, level: z.level }); }
-        let maxHit = 0;
-        for (let j = i + 1; j < e.zones.length; j++) maxHit = Math.max(maxHit, e.zones[j]!.maxHit);
-        if (walkVerdict(p, { tiles: 0, damage: Math.max(0, rest), maxHit, burst: maxHit, zones: [] }).verdict === 'clear') break;
+        let maxHit = 0, multiHit = 0;
+        const multi = new Set<string>();
+        for (let j = i + 1; j < e.zones.length; j++) {
+            const r = e.zones[j]!, rk = `${r.level},${r.x},${r.z},${r.id}`;
+            maxHit = Math.max(maxHit, r.maxHit);
+            if (r.multi && !seen.has(rk) && !multi.has(rk)) { multi.add(rk); multiHit += r.maxHit; }
+        }
+        if (walkVerdict(p, { tiles: 0, damage: Math.max(0, rest), maxHit, burst: Math.max(maxHit, multiHit), zones: [] }).verdict === 'clear') break;
     }
     return out;
 }
