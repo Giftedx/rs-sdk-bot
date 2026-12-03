@@ -13,7 +13,7 @@ function foodShopFixture(x=3010,reachable=false){
  const s:any={sdk:{getState:()=>state,getDialog:()=>({isOpen:false}),sendInteractNpc:async(...args:number[])=>{
   actions.push(args);state.shop.isOpen=true;return {success:true};
  }},bot:{openShop:()=>{throw Error('automatic door walk forbidden');}}};
- const observe=async(pred:()=>boolean,label:string,ticks?:number)=>{expect(ticks).toBe(24);if(!pred())throw Error(`${label}: effect unobserved`);};
+ const observe=async(pred:()=>boolean,label:string,ticks?:number)=>{expect(ticks).toBe(label==='Hetty food shop open'?8:24);if(!pred())throw Error(`${label}: effect unobserved`);};
  return {s,npc,state,actions,observe};
 }
 test('Hetty refuses the closed employee-room boundary without dispatching Trade or walking',async()=>{
@@ -36,10 +36,21 @@ test('Hetty trades with the reachable public keeper at 3012,3206',async()=>{
 });
 test('Hetty never treats a dispatch acknowledgement as an open shop or acts after stop',async()=>{
  const f=foodShopFixture(3014,true);
- f.s.sdk.sendInteractNpc=async()=>({success:true});
+ let sent=0;
+ f.s.sdk.sendInteractNpc=async()=>{sent++;return {success:true};};
  await expect(openHettyFoodShop(f.s,f.observe,()=>{})).rejects.toThrow('Hetty food shop open');
+ expect(sent).toBe(3);
  await expect(openHettyFoodShop(f.s,f.observe,()=>{throw Error('stopped');})).rejects.toThrow('stopped');
+ expect(sent).toBe(3);
  expect(f.actions).toEqual([]);
+});
+test('Hetty sends Trade again at the keeper\'s current tile when the first one stalls',async()=>{
+ const f=foodShopFixture(3016,true);
+ const sentTo:number[][]=[];
+ f.s.sdk.sendInteractNpc=async(index:number,op:number)=>{sentTo.push([index,op,f.npc.x]);if(sentTo.length===2)f.state.shop.isOpen=true;f.npc.x=3014;return {success:true};};
+ await openHettyFoodShop(f.s,f.observe,()=>{});
+ expect(sentTo).toEqual([[42,3,3016],[42,3,3014]]);
+ expect(f.state.shop.isOpen).toBe(true);
 });
 test('Hetty recipe reuses owned ingredients and needs no Cook containers',()=>{
  expect(itemRecipe('hetty').items).toEqual([1957,221,2146]);
