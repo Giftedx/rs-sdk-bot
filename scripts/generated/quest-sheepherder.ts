@@ -7,44 +7,36 @@
 import { openQuest } from './quest-lib';
 import { loadPathfinding } from '../../packages/core/src/pathcache';
 import { questFlags } from '../../packages/core/src/quest-status';
+import {
+    CARDINAL_DIRS,
+    computePushPath,
+    inGateZone,
+    inPen,
+    pickNextSheepNumber,
+    planHerdingStep,
+    selectBestSheepCopy,
+    shouldFlushPen,
+    tileKey,
+} from '../../packages/workers/src/quest/sheepherder-helpers';
 
 const HALGRIVE = { x: 2617, z: 3299 };
 const ORBON = { x: 2614, z: 3306 };
 const GATE = { id: 167, x: 2594, z: 3361 };                // plaguesheep_gater, east wall of 2594,3361
 const FURNACE = { id: 165, x: 2605, z: 3360 };
-const PROD_AT = { x: 2604, z: 3357 };                       // cattle prod floor spawn inside the pen
 const ITEM = { feed: 279, prod: 278, jacket: 284, trousers: 285 };
 const BONES: Record<number, number> = { 1: 280, 2: 281, 3: 282, 4: 283 };
-const SPAWN: Record<number, { x: number; z: number }> = { 1: { x: 2609, z: 3344 }, 2: { x: 2621, z: 3367 }, 3: { x: 2560, z: 3389 }, 4: { x: 2610, z: 3391 } };
-const inPen = (x: number, z: number) => x >= 2595 && x <= 2609 && z >= 3351 && z <= 3364;
-const inGateZone = (x: number, z: number) => x >= 2592 && x <= 2594 && z >= 3360 && z <= 3363;
+const SPAWN: Record<number, { x: number; z: number }> = {
+    1: { x: 2609, z: 3344 },
+    2: { x: 2621, z: 3367 },
+    3: { x: 2560, z: 3389 },
+    4: { x: 2610, z: 3391 },
+};
 
 await loadPathfinding();
 const rsmod: any = await import('../../vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod-pathfinder.js');
 const can = (x: number, z: number, dx: number, dz: number): boolean => rsmod.canTravel(0, x, z, dx, dz, 1, 0, rsmod.CollisionType.NORMAL);
-// canTravel checks the step, not the start tile: a 2x2 tree (2607,3343) covers 2608,3344, which it passed as a bot tile.
-const open = (x: number, z: number): boolean => !rsmod.isFlagged(x, z, 0, rsmod.CollisionFlag.WALK_BLOCKED);
-const DIRS: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-// A prod moves the sheep one tile away from the bot (diseased_sheep.rs2:81-89). Shortest push path to the gate zone:
-// each step needs the sheep's move and the bot's tile behind it (adjacent, no wall between) to be open.
-const key = (x: number, z: number) => x * 10000 + z;
-function nextPush(sx: number, sz: number, occ: Set<number>, strict = true): [number, number] | null {
-    const first = new Map<number, [number, number] | null>([[key(sx, sz), null]]);
-    const q: Array<[number, number]> = [[sx, sz]];
-    while (q.length) {
-        const [x, z] = q.shift()!;
-        if (inGateZone(x, z)) return first.get(key(x, z)) ?? null;
-        for (const [dx, dz] of DIRS) {
-            const k = key(x + dx, z + dz);
-            if (first.has(k) || !can(x, z, dx, dz) || !can(x - dx, z - dz, dx, dz) || (strict && !open(x - dx, z - dz))) continue;
-            // Another NPC (the 2 other copies of each sheep stand close by) on the bot's tile or the sheep's next tile.
-            if (occ.has(key(x + dx, z + dz)) || occ.has(key(x - dx, z - dz))) continue;
-            first.set(k, first.get(key(x, z)) ?? [dx, dz]);
-            q.push([x + dx, z + dz]);
-        }
-    }
-    return null;
-}
+// Exclude WALK_BLOCKED and ROOF so masked doors never route bots into adjacent buildings.
+const open = (x: number, z: number): boolean => !rsmod.isFlagged(x, z, 0, rsmod.CollisionFlag.WALK_BLOCKED | rsmod.CollisionFlag.ROOF);
 
 const q = await openQuest({ cap: 4000, burst: true });
 try {
@@ -54,7 +46,18 @@ try {
     const z = (): number => q.pos()?.worldZ ?? 0;
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e.id === id);
     const wear = async (id: number): Promise<void> => {
-        await q.step(`wear ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }), () => worn(id), 3, 3);
+        await q.step(`wear ${id}`, () => {
+            const sl = q.slot(id);
+            return sl !== undefined ? q.s.direct({ type: 'useInventoryItem', slot: sl, optionIndex: 2, reason: 'SDK' }) : q.waitTicks(1);
+        }, () => worn(id), 3, 3);
+    };
+    const wearSuit = async (): Promise<void> => {
+        await q.step('wear suit', () => {
+            const s1 = q.slot(ITEM.jacket), s2 = q.slot(ITEM.trousers);
+            if (!worn(ITEM.jacket) && s1 !== undefined) void q.s.direct({ type: 'useInventoryItem', slot: s1, optionIndex: 2, reason: 'SDK' });
+            if (!worn(ITEM.trousers) && s2 !== undefined) void q.s.direct({ type: 'useInventoryItem', slot: s2, optionIndex: 2, reason: 'SDK' });
+            return q.waitTicks(1);
+        }, () => worn(ITEM.jacket) && worn(ITEM.trousers), 3, 3);
     };
     const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
     const pickup = (label: string, id: number) => q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 15, 4);
@@ -62,7 +65,8 @@ try {
     const gateIn = () => q.step('gate in', () => q.opLoc(GATE, 1), () => x() >= 2595, 12, 4);
     const gateOut = () => q.step('gate out', () => q.opLoc(GATE, 1), () => x() <= 2594, 12, 4);
     const banned = new Set<number>();
-    const sheep = (n: number): any => (q.st()?.nearbyNpcs ?? []).filter((m: any) => m.name === `Diseased sheep ${n}` && !banned.has(m.index)).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const sheepCopies = (n: number): any[] => (q.st()?.nearbyNpcs ?? []).filter((m: any) => m.name === `Diseased sheep ${n}` && !inPen(m.x, m.z));
+    const sheepByIdx = (n: number, idx: number): any => (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === idx && m.name === `Diseased sheep ${n}` && !inPen(m.x, m.z));
     const prod = (m: any) => q.s.direct({ type: 'interactNpc', npcIndex: m.index, optionIndex: m.optionsWithIndex?.find((o: any) => /prod/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
 
     const held = (id: number) => q.has(id) || worn(id);
@@ -84,18 +88,17 @@ try {
             }
             q.milestone(1);
         } else {
-            // 1. Halgrive: "What's wrong?", "I can do that for you." gives the poisoned feed and sets 1.
-            await q.talk('halgrive 1', /^councillor halgrive$/i, [/what's wrong/i, /i can do that for you/i], () => q.has(ITEM.feed) && q.sawText(/discoloured wool/i), HALGRIVE, 80);
+            // 1. Halgrive: inv_add(poisoned_feed) + varp=1 fire before the last two dialogue pages (councillor_halgrive.rs2:43-47).
+            await q.talk('halgrive 1', /^councillor halgrive$/i, [/what's wrong/i, /i can do that for you/i], () => q.has(ITEM.feed), HALGRIVE, 80, true);
             q.milestone(1);
         }
         if (!questDone) {
-            // 2. Orbon: "Ok, I'll take it." sells the suit for 100 coins and sets 2; both pieces worn.
+            // 2. Orbon: inv_add(jacket, trousers) + varp=2 fire before the last two pages (doctor_orbon.rs2:53-59); batch-wear both pieces.
             if (!suited()) {
                 await q.walk('to orbon', [{ x: ORBON.x, z: ORBON.z - 1, tol: 2 }]);
-                await q.talk('orbon', /^doctor orbon$/i, [/i'll take it/i], () => q.has(ITEM.jacket) && q.has(ITEM.trousers), ORBON, 40);
+                await q.talk('orbon', /^doctor orbon$/i, [/i'll take it/i], () => q.has(ITEM.jacket) && q.has(ITEM.trousers), ORBON, 40, true);
             }
-            if (!worn(ITEM.jacket)) await wear(ITEM.jacket);
-            if (!worn(ITEM.trousers)) await wear(ITEM.trousers);
+            if (!worn(ITEM.jacket) || !worn(ITEM.trousers)) await wearSuit();
             q.milestone(2);
 
             // 3. The cattle prod lies inside the pen: in, pick it up, out, wield it.
@@ -103,6 +106,7 @@ try {
                 await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
                 await gateIn();
                 await pickup('cattle prod', ITEM.prod);
+                if (!worn(ITEM.prod)) await wear(ITEM.prod);
                 await gateOut();
             }
             if (!worn(ITEM.prod)) await wear(ITEM.prod);
@@ -110,82 +114,194 @@ try {
         }
     }
 
-    // 4. Herd the 4 sheep into the gate zone, nearest first; one more prod there makes the sheep jump the gate. A
-    // burned sheep's bits are set again by its furnace, so a resume herds all four.
+    // 4. Herd the 4 sheep into the gate zone at 2.00 ticks/tile (0-tick p_arrivedelay when stationary + immediate lookahead
+    // pre-step on the tick npc_walk executes), batching pen feeding/incineration before the 150t pen respawn expires.
     const jumps = () => q.msgCount(/obligingly jumps over the gate/i);
-    const left = new Set(questDone ? [] : [1, 2, 3, 4]);
-    while (left.size) {
-        const n = [...left].sort((a, b) => q.cheb(SPAWN[a]!.x, SPAWN[a]!.z) - q.cheb(SPAWN[b]!.x, SPAWN[b]!.z))[0]!;
-        // Sheep 1 grazes south of the pen; the walk round the pen's east side is given as waypoints.
-        // The walks are client-routed dashes: walkPath "opens" the pen gate as a door, and the gate teleports the
-        // suited bot into the pen (one trial stood 224 ticks inside it).
-        const via = n === 1 ? [[2611, 3366], [2613, 3353]] : [];
-        if (!sheep(n) || n === 1) for (const [wx, wz] of [...via, [SPAWN[n]!.x, SPAWN[n]!.z]]) await q.dash(`to sheep ${n}`, wx!, wz!, 3, 40);
+    const left = new Set<number>(questDone ? [] : [1, 2, 3, 4]);
+    const penDeadlines = new Map<number, number>();
+
+    const processPen = async (): Promise<void> => {
+        if (!penDeadlines.size) return;
+        await gateIn();
+        const batch = [...penDeadlines.entries()].sort((a, b) => a[1] - b[1]).map(([n]) => n);
+        const toBurn: number[] = [];
+        for (const n of batch) {
+            const kInPen = () => (q.st()?.nearbyNpcs ?? []).find((o: any) => o.name === `Diseased sheep ${n}` && inPen(o.x, o.z));
+            if (!kInPen()) {
+                console.log(`WARN pen sheep ${n} absent; re-queueing`);
+                penDeadlines.delete(n);
+                left.add(n);
+                continue;
+            }
+            const bones = BONES[n]!;
+            await q.step(`feed ${n}`, () => { const k = kInPen(); return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
+            if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen() || !!ground(bones), 4, true, ['R']);
+            await q.waitUntil(() => !!ground(bones), 6);
+            await pickup(`bones ${n}`, bones);
+            penDeadlines.delete(n);
+            toBurn.push(n);
+        }
+        for (const n of toBurn) {
+            const bones = BONES[n]!;
+            if (!q.has(bones)) continue;
+            const b0 = q.msgCount(/remains burn to dust/i);
+            await q.step(`furnace ${n}`, () => q.useOnLoc(bones, FURNACE), () => !q.has(bones), 10, 4);
+            await q.waitUntil(() => q.msgCount(/remains burn to dust/i) > b0, 6);
+            q.milestone(`burned${n}`);
+        }
+        if (left.size || penDeadlines.size) await gateOut();
+    };
+
+    const pickCopy = (n: number) => {
+        const copies = sheepCopies(n);
+        const occ = new Set<number>((q.st()?.nearbyNpcs ?? []).map((o: any) => tileKey(o.x, o.z)));
+        return selectBestSheepCopy(copies, { x: x(), z: z() }, can, open, occ, banned);
+    };
+
+    while (left.size || penDeadlines.size) {
+        if (shouldFlushPen(penDeadlines, left.size, q.T(), 2, 30)) {
+            await processPen();
+            continue;
+        }
+        const n = pickNextSheepNumber(left);
+        if (n === undefined) break;
+
+        if (!pickCopy(n) || (n === 1 && z() > 3356)) {
+            const via = n === 1 && z() > 3356 ? [[2611, 3366], [2613, 3353]] : [];
+            for (const [wx, wz] of [...via, [SPAWN[n]!.x, SPAWN[n]!.z]]) await q.dash(`to sheep ${n}`, wx!, wz!, 4, 40);
+        }
+
         const j0 = jumps();
-        let pushes = 0, stuck = 0, lastAt = '', noPath = 0, noSheep = 0;
+        let pushes = 0, stuck = 0, lastAt = '', noPath = 0, noSheep = 0, walkFail = 0;
+        let targetIdx: number | null = pickCopy(n)?.copy.index ?? null;
+        let safetyFlush = false;
+
         while (jumps() === j0) {
             await q.guard(`sheep ${n}`);
-            const m = sheep(n);
-            // No copy of the sheep in reach after five searches at its spawn (every copy banned as boxed in, or none in
-            // sight) ends the quest rather than searching for ever.
-            if (!m) { if (++noSheep >= 5) await q.fail(`sheep ${n}: no copy in reach after ${noSheep} searches (${banned.size} banned)`); await q.dash(`find sheep ${n}`, SPAWN[n]!.x, SPAWN[n]!.z, 3, 40); continue; }
+            if (penDeadlines.size > 0 && shouldFlushPen(penDeadlines, left.size, q.T(), 2, 32)) {
+                safetyFlush = true;
+                break;
+            }
+            let m = targetIdx !== null && !banned.has(targetIdx) ? sheepByIdx(n, targetIdx) : undefined;
+            if (!m) {
+                const chosen = pickCopy(n);
+                if (chosen) {
+                    targetIdx = chosen.copy.index;
+                    m = chosen.copy;
+                }
+            }
+            if (!m) {
+                if (++noSheep >= 5) await q.fail(`sheep ${n}: no copy in reach after ${noSheep} searches (${banned.size} banned)`);
+                await q.dash(`find sheep ${n}`, SPAWN[n]!.x, SPAWN[n]!.z, 3, 40);
+                targetIdx = pickCopy(n)?.copy.index ?? null;
+                continue;
+            }
             noSheep = 0;
             const at = `${m.x},${m.z}`;
             stuck = at === lastAt ? stuck + 1 : 0;
             lastAt = at;
-            if (stuck > 60) await q.fail(`sheep ${n} stuck at ${at}`);
+            if (stuck > 60) {
+                console.log(`WARN sheep ${n} copy ${m.index} stuck at ${at}; switching copy`);
+                banned.add(m.index);
+                targetIdx = null;
+                stuck = 0;
+                continue;
+            }
+
             if (inGateZone(m.x, m.z)) {
+                const adjOk = Math.abs(x() - m.x) + Math.abs(z() - m.z) === 1 && !inPen(x(), z()) && can(x(), z(), m.x - x(), m.z - z());
+                if (!adjOk) {
+                    const nb = CARDINAL_DIRS
+                        .map(([dx, dz]) => ({ tx: m.x + dx, tz: m.z + dz, dx, dz }))
+                        .filter(({ tx, tz, dx, dz }) => !inPen(tx, tz) && can(tx, tz, -dx, -dz) && open(tx, tz))
+                        .sort((a, b) => q.cheb(a.tx, a.tz) - q.cheb(b.tx, b.tz))[0];
+                    if (nb) {
+                        await q.s.direct({ type: 'walkTo', x: nb.tx, z: nb.tz, running: true, reason: 'SDK' });
+                        await q.waitUntil(() => (x() === nb.tx && z() === nb.tz) || (() => { const cur = sheepByIdx(n, m.index); return !cur || cur.x !== m.x || cur.z !== m.z; })(), 6);
+                        const cur = sheepByIdx(n, m.index);
+                        if (!cur || cur.x !== m.x || cur.z !== m.z || x() !== nb.tx || z() !== nb.tz) continue;
+                    }
+                }
                 await prod(m);
                 await q.waitUntil(() => jumps() !== j0, 6);
                 continue;
             }
-            const occ = new Set<number>((q.st()?.nearbyNpcs ?? []).filter((o: any) => o.index !== m.index).map((o: any) => key(o.x, o.z)));
-            const d = nextPush(m.x, m.z, occ) ?? nextPush(m.x, m.z, new Set());
-            // A sheep that wandered into a pocket (2594,3357: the pen fence east, a blocked tile south) has no push;
-            // its own wander takes it out, so the bot waits.
-            if (!d) {
-                // 10 tries without a push: another copy of the same sheep (each has 3 spawns) is taken instead.
-                if (++noPath >= 10) { console.log(`NOTE sheep ${n} copy ${m.index} boxed in at ${at}; next copy`); banned.add(m.index); noPath = 0; }
-                await q.waitTicks(3);
+
+            const occ = new Set<number>((q.st()?.nearbyNpcs ?? []).filter((o: any) => o.index !== m.index).map((o: any) => tileKey(o.x, o.z)));
+            const path =
+                computePushPath(m.x, m.z, can, open, occ, true) ??
+                computePushPath(m.x, m.z, can, open, new Set(), true) ??
+                computePushPath(m.x, m.z, can, open, new Set(), false);
+            if (!path || path.length < 2) {
+                if (++noPath >= 8) {
+                    console.log(`NOTE sheep ${n} copy ${m.index} boxed in at ${at}; next copy`);
+                    banned.add(m.index);
+                    targetIdx = null;
+                    noPath = 0;
+                }
+                await q.waitTicks(2);
                 continue;
             }
             noPath = 0;
-            const px = m.x - d![0], pz = m.z - d![1];
-            // On a straight run the bot is 2 tiles behind and the prod's own approach step lands on the push tile.
-            const behind2 = x() === m.x - 2 * d![0] && z() === m.z - 2 * d![1];
-            if (!(x() === px && z() === pz) && !behind2) {
-                await q.s.direct({ type: 'walkTo', x: px, z: pz, running: true, reason: 'SDK' });
-                await q.waitUntil(() => x() === px && z() === pz, 6);
-                if (!(x() === px && z() === pz)) { console.log(`WARN sheep ${n} at ${at}: push tile ${px},${pz} not reached, bot ${x()},${z()} t=${q.T()}`); continue; }
+
+            const step = planHerdingStep(path);
+            const { pushTile, nextPushTile, s0 } = step;
+
+            if (!(x() === pushTile.x && z() === pushTile.z)) {
+                const wr: any = await q.s.direct({ type: 'walkTo', x: pushTile.x, z: pushTile.z, running: true, reason: 'SDK' });
+                if (wr && wr.success === false) {
+                    if (++walkFail >= 3) {
+                        console.log(`WARN sheep ${n} copy ${m.index} walkTo ${pushTile.x},${pushTile.z} rejected; next copy`);
+                        banned.add(m.index);
+                        targetIdx = null;
+                        walkFail = 0;
+                    }
+                    await q.waitTicks(1);
+                    continue;
+                }
+                walkFail = 0;
+                const maxWait = Math.min(8, Math.max(2, Math.ceil(q.cheb(pushTile.x, pushTile.z) / 2) + 2));
+                await q.waitUntil(() => {
+                    const cur = sheepByIdx(n, m.index);
+                    return (x() === pushTile.x && z() === pushTile.z) || !cur || cur.x !== s0.x || cur.z !== s0.z;
+                }, maxWait);
+                const mCheck = sheepByIdx(n, m.index);
+                if (!mCheck || mCheck.x !== s0.x || mCheck.z !== s0.z || x() !== pushTile.x || z() !== pushTile.z) continue;
             }
-            // The sheep wanders (its ai_timer resets the mode every 10-30 ticks, :103-113); a prod after it moved pushes it
-            // the wrong way, so the side is planned again.
-            const m2 = sheep(n);
-            if (!m2 || m2.x !== m.x || m2.z !== m.z) continue;
-            await prod(m);
+
+            const mBefore = sheepByIdx(n, m.index);
+            if (!mBefore || mBefore.x !== s0.x || mBefore.z !== s0.z) continue;
+
+            // Player is already stationary on pushTile -> p_arrivedelay takes 0 ticks; prod queues npc_walk(s1) for tick T+1.
+            await prod(mBefore);
             pushes++;
-            await q.waitUntil(() => { const k = sheep(n); return !k || k.x !== m.x || k.z !== m.z || jumps() !== j0; }, 3);
+            await q.waitTicks(1);
+            if (jumps() !== j0) break;
+
+            const mAfter = sheepByIdx(n, m.index);
+            if (mAfter && mAfter.x === s0.x && mAfter.z === s0.z && x() === pushTile.x && z() === pushTile.z) {
+                // Pre-step in parallel with processNpcs(T+1) moving sheep s0 -> s1 so player lands on nextPushTile for tick T+2.
+                await q.s.direct({ type: 'walkTo', x: nextPushTile.x, z: nextPushTile.z, running: true, reason: 'SDK' });
+                await q.waitTicks(1);
+            } else if (x() !== pushTile.x || z() !== pushTile.z) {
+                await q.waitTicks(1);
+            }
+        }
+
+        if (safetyFlush) {
+            console.log(`NOTE pausing sheep ${n} after ${pushes} prods to flush pen batch before timeout at ${q.T()}`);
+            await processPen();
+            continue;
         }
         console.log(`NOTE sheep ${n} in the pen after ${pushes} prods at ${q.T()}`);
         left.delete(n);
+        penDeadlines.set(n, q.T() + 145);
         q.milestone(`sheep${n}`);
-        // The jumped sheep is a new NPC that lasts 150 ticks (npc_add(..., 150), diseased_sheep.rs2:95), so it is
-        // fed at once: in, the feed (it drops its bones, :139-164), the bones into the furnace, out.
-        await gateIn();
-        const bones = BONES[n]!;
-        await q.step(`feed ${n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Diseased sheep ${n}` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
-        await q.converse([], () => !q.dialogOpen(), 6);
-        await q.waitUntil(() => !!ground(bones), 6);
-        await pickup(`bones ${n}`, bones);
-        await q.step(`furnace ${n}`, () => q.useOnLoc(bones, FURNACE), () => !q.has(bones), 10, 4);
-        await q.waitTicks(3);   // p_delay(3) before the bits are set (sheepherder_furnace.rs2:16-23)
-        await gateOut();
-        q.milestone(`burned${n}`);
     }
 
     // 6. Out, back to Halgrive, who queues the completion.
     if (!questDone) {
-        await gateOut();
+        if (x() >= 2595) await gateOut();
         await q.walk('to halgrive', [{ x: HALGRIVE.x, z: HALGRIVE.z + 1, tol: 2 }]);
         await q.talk('halgrive 2', /^councillor halgrive$/i, [], () => questDone, HALGRIVE, 60, true);
         await q.converse([], () => !q.dialogOpen(), 10);
