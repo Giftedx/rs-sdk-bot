@@ -22,7 +22,7 @@ test('iron loss is an ore debit, not a bar or XP gain; wrong/missing secondary d
 });
 
 function fake(bar='steel',stock=[{id:440,count:3},{id:453,count:6}],losses=0){
- const recipe=smeltRecipe(bar),names:Record<number,string>={2:'Cannonball',4:'Ammo mould',776:'Goldsmith gauntlets',2568:'Ring of forging',1059:'Leather gloves',1635:'Gold ring',444:'Gold ore',2357:'Gold bar',995:'Coins',436:'Copper ore',438:'Tin ore',440:'Iron ore',442:'Silver ore',453:'Coal',2349:'Bronze bar',2353:'Steel bar',2351:'Iron bar',2355:'Silver bar',447:'Mithril ore',2359:'Mithril bar',449:'Adamantite ore',2361:'Adamantite bar',451:'Runite ore',2363:'Runite bar',946:'Knife'};
+ const recipe=smeltRecipe(bar),names:Record<number,string>={2:'Cannonball',4:'Ammo mould',776:'Goldsmith gauntlets',2568:'Ring of forging',1059:'Leather gloves',1635:'Gold ring',1623:'Uncut sapphire',444:'Gold ore',2357:'Gold bar',995:'Coins',436:'Copper ore',438:'Tin ore',440:'Iron ore',442:'Silver ore',453:'Coal',2349:'Bronze bar',2353:'Steel bar',2351:'Iron bar',2355:'Silver bar',447:'Mithril ore',2359:'Mithril bar',449:'Adamantite ore',2361:'Adamantite bar',451:'Runite ore',2363:'Runite bar',946:'Knife'};
  let tick=0,generation=1,xp=0,open=false,held:{id:number;name:string;count:number;slot:number}[]=[{id:946,name:'Knife',count:1,slot:0}];
  const messages:{text:string;tick:number;observationId:number}[]=[];
  const bank=stock.map(i=>({...i,name:names[i.id]!})),listeners=new Set<()=>void>();
@@ -396,4 +396,54 @@ test('a non-superheat smelt whose session loses its client after entry reads no 
   expect(settled).not.toBeInstanceOf(TypeError);
   expect(g.s.client).toBeUndefined();
  }finally{g.stop();}
+});
+
+test('smeltHeldFirst smelts pre-held gold ore before banking bars and incidental gems with zero withdrawals',async()=>{
+ const g=bonusFake('gold');
+ g.wear[0].id=776;
+ g.bank.length=0;
+ g.held().length=0;
+ for(let i=0;i<3;i++)g.held().push({id:444,name:'Gold ore',count:1,slot:i});
+ g.held().push({id:1623,name:'Uncut sapphire',count:1,slot:3});
+ Object.assign(g.s.sdk.getState().player,{worldX:3295,worldZ:3288});
+ const withdrawals:number[]=[];const withdraw=g.s.bot.withdrawItem;
+ g.s.bot.withdrawItem=async(item:{id:number},n:number)=>{withdrawals.push(item.id);return withdraw(item,n);};
+ const visited:number[][]=[];
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'gold',cap:500,maximum:3,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true,depositExtraIds:[1623,1621,1619,1617]},{walk:async(x,z)=>{visited.push([x,z]);return g.walk(x,z);}});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-held',made:3,banked:3,consumedOre:3,bonusRawXp:42150,conserved:true,preserved:true,reserveMet:true,gearRestored:true});
+  expect(withdrawals).toEqual([]);
+  expect(visited).toEqual([[3274,3186],[3269,3167]]);
+  expect(g.calls).toEqual(['smelt','smelt','smelt','bank']);
+  expect(g.held()).toEqual([]);
+  expect(g.bank.find(i=>i.id===2357)?.count).toBe(3);
+  expect(g.bank.find(i=>i.id===1623)?.count).toBe(1);
+ }finally{g.stop();}
+});
+
+test('smeltHeldFirst refills from bank after smelting held ore and falls back when goldsmith gauntlets are unworn',async()=>{
+ const g=bonusFake('gold');
+ g.wear[0].id=776;
+ g.bank.find(i=>i.id===444)!.count=2;
+ g.held().length=0;
+ for(let i=0;i<2;i++)g.held().push({id:444,name:'Gold ore',count:1,slot:i});
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'gold',cap:500,maximum:4,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-held',made:4,banked:4,consumedOre:4,bonusRawXp:56200,conserved:true,gearRestored:true});
+  expect(g.calls).toEqual(['smelt','smelt','bank','smelt','smelt','bank']);
+  expect(g.bank.find(i=>i.id===2357)?.count).toBe(4);
+ }finally{g.stop();}
+
+ const unworn=bonusFake('gold');
+ unworn.held().length=0;
+ unworn.held().push({id:444,name:'Gold ore',count:1,slot:0});
+ try{
+  const r=await runSmeltBatch(unworn.s,{bar:'gold',cap:500,maximum:1,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true},{walk:unworn.walk});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-bank',made:1,banked:1,gearRestored:true});
+  expect(unworn.calls[0]).toBe('bank');
+ }finally{unworn.stop();}
+
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',smeltHeldFirst:'yes' as any})).toThrow();
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},depositExtraIds:[776]})).toThrow();
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',depositExtraIds:[995]})).toThrow();
 });
