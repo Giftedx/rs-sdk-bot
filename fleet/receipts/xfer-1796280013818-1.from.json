@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796280013818-1",
+ "account": "shaftsinker",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "38210aff-dccd-4505-b035-b689e7af768b",
+ "count": 1,
+ "ok": true,
+ "at": 1796280306309,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796280290355
+ },
+ "logout": {
+  "attemptId": "1796280248204-0000032264-0000000001",
+  "at": 1796280306286,
+  "sha256": "5cdf3796b9076f4926715a311e8c06a0f42472d1cf10c0ae399111e8ee5a78e5"
+ },
+ "screen": true
+}

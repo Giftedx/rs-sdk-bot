@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796280054282-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "abracadickra",
+  "to": "fingersmith",
+  "item": "Steel pickaxe",
+  "count": 1,
+  "itemId": 1269,
+  "start": 1796280054282,
+  "end": 1796280954282,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
