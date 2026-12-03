@@ -382,6 +382,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-c3e203f5-632f-4344-a985-113389ab53df"
+  },
+  "HalfInch": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-e00fb6a9-1d5d-4f95-a147-735c6b42b89e"
   }
  }
 }
