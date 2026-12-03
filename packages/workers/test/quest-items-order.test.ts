@@ -2,7 +2,11 @@ import {expect,test,spyOn} from 'bun:test';
 import * as sessionOwner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import * as routePlan from '../../core/src/route-plan';
-import {itemRecipe,itemEntry,itemSaveChecks,runQuestItemsOrder,gatherQuestItems,operateQuestHopper,probeQuestFlourBin,cookHettyMeat,openHettyFoodShop,questItemsRuntime} from '../src/quest/items-order';
+import {itemRecipe,itemEntry,itemSaveChecks,runQuestItemsOrder,gatherQuestItems,operateQuestHopper,probeQuestFlourBin,cookHettyMeat,openHettyFoodShop,questItemsRuntime,refusedBeforeWalking} from '../src/quest/items-order';
+test('only plan refusals before the first step let the bank walk fall back to the corridor',()=>{
+ for(const m of ['route: no funded HP-safe route 3248,3193 -> 3092,3243','route: unsupported route 3166,3306 -> 3092,3243','Hetty route unfunded'])expect(refusedBeforeWalking(Error(m))).toBe(true);
+ for(const m of ['route: leg timeout','walk: budget 100 ticks at 3150,3260','quest items stopped/deadline','unexpected walking coin delta'])expect(refusedBeforeWalking(Error(m))).toBe(false);
+});
 export const fixture=(pack:{id:number;count:number}[]=[],bank:{id:number;count:number}[]=[],vars:Record<number,number>={})=>({version:9,position:{x:3092,z:3247,level:0},skills:[{index:3,level:10,rawExperience:11540,xp:1154}],vars,
  inventories:{93:pack.map((i,slot)=>({...i,slot})),95:bank.map((i,slot)=>({...i,slot}))}});
 const kit=[{id:1925,count:1},{id:1931,count:1}],products=[{id:1944,count:1},{id:1927,count:1},{id:1933,count:1}];

@@ -256,6 +256,10 @@ export async function cookHettyMeat(s: Session, observe: Observe) {
 }
 
 // Helpers never close a session. The entry owns settle and the saved-state check.
+// gatherQuestItems' walk() refuses these plans before the first step, so the caller may try another way.
+export const refusedBeforeWalking = (error: unknown) =>
+    /^Error: (route: no funded HP-safe route|route: unsupported route|Hetty route unfunded)/.test(String(error));
+
 export async function gatherQuestItems(
     s: Session,
     key: string,
@@ -352,7 +356,16 @@ export async function gatherQuestItems(
     ];
     const bank = async () => {
         if (s.sdk.getState()?.player?.level !== 0) await walk(3166, 3304, 0);
-        if ((s.sdk.getState()?.player?.worldX ?? 0) > 3150) for (const p of [...corridor].reverse()) await walk(p.x, p.z);
+        if ((s.sdk.getState()?.player?.worldX ?? 0) > 3150) {
+            // One planned leg first: from the Ghost coffin (ironman-guide) it is 191 planner tiles against 326 through
+            // the corridor. The corridor stays for starts whose planned leg crosses a refused travel leg (a stile).
+            try {
+                await walk(3092, 3243);
+            } catch (error) {
+                if (!refusedBeforeWalking(error)) throw error;
+                for (const p of [...corridor].reverse()) await walk(p.x, p.z);
+            }
+        }
         await walk(3092, 3243);
         const generation = s.bankObservation?.()?.generation ?? 0;
         if (!(await s.bot.openBank()).success) throw Error('bank refused');
