@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796278765203-1",
+ "account": "bowbeforeme",
+ "partner": "abracadickra",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune arrowtips",
+ "requested": 44,
+ "claim": "716283ed-dc78-46d0-bd8d-7f221da8d171",
+ "count": 0,
+ "ok": false,
+ "at": 1796279636710,
+ "detail": "Error: partner_no_show: partner did not arrive within 200 ticks",
+ "logout": {
+  "attemptId": "1796279547202-0000032464-0000000001",
+  "at": 1796279636698,
+  "sha256": "ba5d1760592ac66bf1c7a1915176cd834de5594c34893f2c1992418c8c7873c6"
+ },
+ "screen": false
+}
