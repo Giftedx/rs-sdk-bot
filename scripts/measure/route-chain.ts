@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { readPracticeSave, saveFingerprint } from '../../packages/core/src/player-save';
+import { parsePracticeSave, saveClock, saveFingerprint } from '../../packages/core/src/player-save';
 import { ROUTES, segmentKey, type Route } from './route-cases';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -57,8 +57,8 @@ export function cacheKey(caseHash: string, startFingerprint: string): string {
 const fingerprintOf = (path: string) => {
   const bytes = readFileSync(path);
   if (bytes.length < 2) return { fingerprint: 'new-account', playtime: 0 };
-  const save = readPracticeSave(path);
-  return { fingerprint: saveFingerprint(save), playtime: save.playtime };
+  const clock = saveClock(bytes);
+  return { fingerprint: saveFingerprint(parsePracticeSave(bytes), clock.energy), playtime: clock.playtime };
 };
 
 async function runChain(route: Route, seed: number, opts: { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[] }) {

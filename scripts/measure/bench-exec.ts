@@ -2,12 +2,12 @@
 // Kept separate from aio-bench-cases.ts, presets*.ts, bench-start-check.ts, and bench-budget.ts so
 // benchHarnessHash() only invalidates cached bench rows when execution code changes.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
-import { parsePracticeSave, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
+import { parsePracticeSave, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
 import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
@@ -316,7 +316,7 @@ export async function runBenchCase(
   // An empty start file is a brand-new account: the engine makes one on Tutorial Island (PlayerLoading.load), with no
   // start tile to check and a logged-in clock at 0.
   const startState = start && start.length >= 2 ? parsePracticeSave(start) : undefined;
-  const startPlaytime = start ? startState?.playtime ?? 0 : PRESET_PLAYTIME;
+  const startPlaytime = start ? startState ? saveClock(start).playtime : 0 : PRESET_PLAYTIME;
   const presetName = start ? `start:${c.key}` : c.presetConfig ? `bench:${c.key}` : c.preset;
   if (start) opts.presets[presetName] = (startState ? { position: startState.position } : {}) as SaveConfig;
   else if (c.presetConfig) opts.presets[presetName] = c.presetConfig;
@@ -399,15 +399,17 @@ const PRESET_PLAYTIME = 1000;
 // count has moved past the start and two reads agree. A save that never moved is still copied and marked unsettled.
 async function keepEndSave(name: string, target: string, startPlaytime: number) {
   const path = playerSavePath(name);
-  let last = -1;
-  const w = await waitPracticeSave(path, s => {
-    const same = s.playtime === last;
-    last = s.playtime;
-    return s.playtime > startPlaytime && same;
-  }, { timeoutMs: 15_000, intervalMs: 100 });
+  let last = -1, bytes: Uint8Array | undefined;
+  const w = await waitPracticeSave(path, () => {
+    const playtime = saveClock(bytes!).playtime;
+    const same = playtime === last;
+    last = playtime;
+    return playtime > startPlaytime && same;
+  }, { timeoutMs: 15_000, intervalMs: 100, read: () => { const raw = readFileSync(path); const save = parsePracticeSave(raw); bytes = raw; return save; } });
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(path, target);
-  return { playtime: w.save.playtime, fingerprint: saveFingerprint(w.save), settled: w.matched };
+  writeFileSync(target, bytes!);
+  const clock = saveClock(bytes!);
+  return { playtime: clock.playtime, fingerprint: saveFingerprint(w.save, clock.energy), settled: w.matched };
 }
 
 export const benchSimDir = () => simBenchDir(root);
