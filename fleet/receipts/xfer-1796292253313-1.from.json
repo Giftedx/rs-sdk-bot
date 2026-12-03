@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796292253313-1",
+ "account": "pocketpool",
+ "partner": "bigpackage",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "f940e549-0884-4d35-a1b0-c938ab453775",
+ "count": 10,
+ "ok": true,
+ "at": 1796292298964,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 10,
+  "after": 0
+ },
+ "bank": {
+  "count": 10,
+  "at": 1796292281432
+ },
+ "logout": {
+  "attemptId": "1796292269725-0000019204-0000000001",
+  "at": 1796292298952,
+  "sha256": "cea5d374ddbe6a8abcaa1268c171c4806b682f885c69e77a23e03f7979153ff1"
+ },
+ "screen": true
+}
