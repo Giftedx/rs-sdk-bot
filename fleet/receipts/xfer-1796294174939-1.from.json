@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796294174939-1",
+ "account": "dipstick",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harralander",
+ "requested": 3,
+ "claim": "2376864e-788e-4d06-a096-649f9b1ed9a5",
+ "count": 3,
+ "ok": true,
+ "at": 1796294221693,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 3,
+  "after": 0
+ },
+ "bank": {
+  "count": 3,
+  "at": 1796294210130
+ },
+ "logout": {
+  "attemptId": "1796294185658-0000006440-0000000001",
+  "at": 1796294221682,
+  "sha256": "6a7f9d39bbc9c4e37ed43476813ae0c03fb2de2ff18e68cdbed38cbf85a23820"
+ },
+ "screen": true
+}

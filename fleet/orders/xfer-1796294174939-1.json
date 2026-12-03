@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796294174939-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "dipstick",
+  "to": "pocketpool",
+  "item": "Harralander",
+  "count": 3,
+  "itemId": 255,
+  "start": 1796294174939,
+  "end": 1796295074939,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796293979451-1",
  "account": "bigpackage",
  "partner": "ballbag",
@@ -10,8 +10,22 @@
  "item": "Water talisman",
  "requested": 1,
  "claim": "7493f742-c7d6-4bc2-93ca-b44d030264ea",
- "count": 0,
- "ok": false,
- "at": 1796294072584,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796294104497,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796294103719
+ },
+ "logout": {
+  "attemptId": "1796294072593-0000034424-0000000001",
+  "at": 1796294104480,
+  "sha256": "820f88aee81463583609baade8ae7a72963e5f3863be704801d09ab85f08661b"
+ },
+ "screen": true
 }
