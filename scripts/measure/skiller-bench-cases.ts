@@ -133,6 +133,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:woodcut-bury-block5', timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }], bank: [{ id: 536, count: 600 }] },
     }),
+    // The same block with the steel axe (1353) that Bob's Axes sells, for a strict account before the rune axe:
+    // woodcut.rs2 willow successchance steel 32-100 against rune 56-175, 0.571 of the rune rate at every level.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'PRAYER_TARGET=99', 'WC_SITE=draynor', 'WC_BANK_BONES=1', 'CAP=12000'], {
+      key: 'extra:woodcut-steel-block5', timeoutMs: 1_800_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }], bank: [{ id: 536, count: 600 }] },
+    }),
+    // The strict Ironman row (wc-3t-draynor): from Lumbridge with the starter bronze axe and 250 coins, no bones. The
+    // worker takes the knife spawn, buys the steel axe at Bob's and cuts willows at Draynor to 99.
+    // Attack 60 and Hitpoints 30 stand for the Fight Arena reward the row needs for its coins: at Hitpoints 10 the Draynor
+    // jail guard hit the walker to its floor (hosted run 47182497022, seeds 7 and 9).
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'WC_SITE=draynor', 'CAP=12000'], {
+      key: 'extra:woodcut-steel-strict', timeoutMs: 1_800_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
+      pass: s => ok(s) && /woodcutting=99 /.test(s) && /axe=steel /.test(s),
+    }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },

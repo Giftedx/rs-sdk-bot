@@ -47,10 +47,10 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
+        // The objective is the 21-board tick sum (owner decision). Ranks are reported, not optimized: the sum-best order
+        // can hold fewer top-21 boards than the guide (frozen realistic: 2 against 3, rank sum 431 against 430).
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
-        expect(opt.rankSum).toBeLessThanOrEqual(guide.rankSum);
-        expect(opt.top21Count).toBeGreaterThanOrEqual(guide.top21Count);
     }
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -153,21 +153,21 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     ])).toThrow(/setupTicks without train/);
 });
 
-test('fresh strict start: no early dragon bones, the rune axe is smithed before 3t Draynor, Shilo is quest-gated', () => {
+test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe Fight Arena pays for, Shilo is quest-gated', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    expect(byId.get('wc-3t-draynor')!.requires).toContain('rune-axe-smith');
-    expect(byId.get('rune-axe-smith')).toMatchObject({ requires: ['heroes-quest', 'pickaxe-upgrade'], minLevel: { mining: 85, smithing: 86, magic: 43 } });
+    // The steel axe (200 coins at Bob's) needs coins, which first come from Fight Arena; no rune axe is smithed.
+    expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
+    expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
     expect(byId.get('mine-craft-shilo')!.requires).toContain('shilo-village');
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const ids = optimizedFrozen('realistic').order.map(s => s.id);
-    expect(ids.indexOf('heroes-quest')).toBeLessThan(ids.indexOf('rune-axe-smith'));
-    expect(ids.indexOf('rune-axe-smith')).toBeLessThan(ids.indexOf('wc-3t-draynor'));
+    expect(ids.indexOf('fight-arena')).toBeLessThan(ids.indexOf('wc-3t-draynor'));
     expect(ids.indexOf('shilo-village')).toBeLessThan(ids.indexOf('fish-3t-shilo'));
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -180,7 +180,7 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.deadSteps).toEqual([]);
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
-        expect(audit.unmeasured).toContain('rune-axe-smith');
+        expect(audit.unmeasured).toContain('heroes-quest');
         // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except Runecraft.
         const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
         const lastSkillWork = Math.max(...opt.order.filter(s => s.id !== 'rc-fire-body' && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
@@ -240,7 +240,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
     expect(byId.get('rc-fire-body')?.train?.xpPerTick).toMatchObject({ floor: 32.5, realistic: 30.7, evidence: 'MEASURED' });
-    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 332, realistic: 296, evidence: 'MEASURED' });
+    // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
+    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
 });
