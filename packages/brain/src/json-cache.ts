@@ -8,7 +8,9 @@ interface CachedJsonEntry {
     readonly value: unknown;
 }
 
-const MAX_CACHE_ENTRIES = 64;
+// A Brain cycle reads each account status file (183 in two status folders on the local side) besides the tables.
+// A limit below the files of one cycle evicts each entry before its next read, so no read hits.
+export const MAX_CACHE_ENTRIES = 1024;
 const jsonCache = new Map<string, CachedJsonEntry>();
 
 export function fileStatStamp(filePath: string): string {
@@ -29,10 +31,14 @@ export function readJsonStatCached<T>(filePath: string): T | null {
     }
     const hit = jsonCache.get(resolved);
     if (hit && hit.stamp === stamp) {
+        // The most recently read entry goes last, so the limit evicts the least recently read one.
+        jsonCache.delete(resolved);
+        jsonCache.set(resolved, hit);
         return hit.value as T;
     }
     try {
         const value = JSON.parse(readFileSync(resolved, 'utf8')) as T;
+        jsonCache.delete(resolved);
         if (jsonCache.size >= MAX_CACHE_ENTRIES) {
             const oldestKey = jsonCache.keys().next().value;
             if (oldestKey !== undefined) jsonCache.delete(oldestKey);
