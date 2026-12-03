@@ -185,9 +185,10 @@ Read in the server scripts; each is a knob of the fight loop or a build of `scri
   levels. The loop uses it for a kit that carries the axe (`defaultSpec`, kit `live-walker-iron-rune-chain-bind-axe`
   in `scripts/pk-kits.ts`), in place of the melee special.
 
-Gap: in two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order
-(side A first, then side B first) the kills were 5 to 3 and 3 to 5. The cause of a side's advantage is not found. The
-climber and the ladder put each profile on both sides.
+In two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order (side A
+first, then side B first) the kills were 5 to 3 and 3 to 5. The advantage sits in pair 0, whose side A logs in first
+(finding 87); the climber and the kit matrix leave pair 0 out. Gap: why the first login wins is not traced (the order
+in which the server or the one bench process takes the clients each tick).
 
 ### What each build is worth
 
@@ -2825,9 +2826,16 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     In the first climb on the old bar (seeds from 1, the champion changing as it went) all six other style orders
     lost (t -1.1 to -5.3; magic and ranged with no melee -42.7), no special threshold from 0.3 to 1 moved the net
     (t -0.95 to 0.91), and `offensiveFlick` read +2.47 (t 0.63). A freeze on every chance loses in each form: with the
-    diagonal step, the step-under or alone. `fakieSwitch` read +5.60 (sd 20.17, t 1.92) over 48 more spars on seeds 31
-    to 36 (`--patch`, `--fixed`): over the two sets of 48, mean about +6.1, t about 3.1. The champion takes it
-    (`scripts/pk-champion.json`). Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
+    diagonal step, the step-under or alone.
+
+    Pair 0 of a batch is not a fair pair. Its side A is the batch's own account, which logs in before the other 15,
+    and in the climb that side always plays the candidate (`SPAR_SWAP` swaps pairs 2, 3, 6 and 7). In 6 batches of
+    the `tribrid` mirror (`extra:spar-kit-tribrid-x8`, both sides `champion`) side A of pair 0 won 5 of 5 decided
+    spars at net +27.6; pairs 1 to 7 averaged -2.2. Pair 0 gave the candidate +19.4 (the no-op), +20.5 (`eatAt` 58),
+    +29.1 and +28.2 (`fakieSwitch`, seeds 1 to 6 and 31 to 36) against pairs 1 to 7 at -1.66, +0.26, +3.49 (t 1.30)
+    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0, and
+    the champion does not take it. The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
+    matchup there. Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
     `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
     `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
     prayer points, which a 500-tick spar with four prayer potions does not value.

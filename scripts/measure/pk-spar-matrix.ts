@@ -75,8 +75,10 @@ if (import.meta.main) {
             const row = rows.find(r => r.case === key), at = size.slice(0, k).reduce((n, m) => n + m, 0);
             // A batch that failed only at its end (every fight valid, no halt) counts, as in the climb (readNets).
             if (!row || (!row.ok && readNets(row.result) === null)) { failed++; console.log(`MATRIX_RUN_FAILED seed ${seed} ${key}: ${String(row?.result).slice(0, 200)}`); return; }
-            readList(row.result, 'nets').forEach((n, i) => { nets[at + i] = n; });
-            readList(row.result, 'scores').forEach((n, i) => { scores[at + i] = n; });
+            // Pair 0 of a case is left out: its side A logs in first and wins the mirror (pk-spar-climb.ts). A case puts
+            // a filler matchup there.
+            readList(row.result, 'nets').forEach((n, i) => { if (i) nets[at + i] = n; });
+            readList(row.result, 'scores').forEach((n, i) => { if (i) scores[at + i] = n; });
         });
         if (failed < keys.length) runs.push({ nets, scores });
         if (failed) process.exitCode = 1;

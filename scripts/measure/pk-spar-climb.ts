@@ -110,6 +110,8 @@ if (import.meta.main) {
     // output folder and row file; it needs a bench that reads BENCH_SLOT_BASE and BENCH_OUTPUT_DIR (PR #798). Default
     // 1: one heavy job at a time (AGENTS.md).
     const jobs = Math.max(1, Number(value('--jobs') ?? 1));
+    // Pair 0 is left out: its side A is the batch's own account, which logs in before the others, and in the mirror it
+    // wins 5 of 5 decided spars at net +27.6 (pairs 1 to 7: -2.2); in the climb that side is always the candidate's.
     const sample = async (patch: Profile, seed: number, slot = 0): Promise<number[] | null> => {
         await wait();
         const out = `.practice/pk-spar/climb-run-${slot}.json`;
@@ -120,7 +122,7 @@ if (import.meta.main) {
         const code = await Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--parallel', '1', '--no-keep', '--seed', String(seed), ...Object.entries(set).flatMap(([k, v]) => ['--set', `${k}=${v}`])],
             { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out, BENCH_SLOT_BASE: String(slot * 8), BENCH_OUTPUT_DIR: `.practice/pk-spar/output-${slot}` }, stdout: 'ignore', stderr: 'inherit', windowsHide: true }).exited;
         if (code !== 0 && code !== 1) return null;
-        try { const row = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows[0]; return row ? readNets(row.result, measure) : null; } catch { return null; }
+        try { const row = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows[0]; return row ? readNets(row.result, measure)?.slice(1) ?? null : null; } catch { return null; }
     };
     // The champion's own values for each seed, kept until the champion changes.
     let baseline = new Map<number, number[]>();

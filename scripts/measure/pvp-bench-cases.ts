@@ -484,6 +484,18 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { food: 0 }) }] },
     sparCase('extra:spar-no-slayer', sparFixture(3094, 3555, { noDragonSlayer: true }), sparFixture(3096, 3555, { noDragonSlayer: true })),
     sparMatrix('extra:spar-kits-x8', [['tribrid', 'tribrid'], ['tribrid', 'tribrid-pots'], ['tribrid', 'melee'], ['tribrid', 'ranger'], ['tribrid', 'mage'], ['tribrid', 'tribrid-adamant'], ['tribrid', 'tribrid-mithril'], ['tribrid-pots', 'tribrid-pots']]),
+    // The builds that trade the freeze runes for food (sharks, karambwans, the combo eat) or the staff and wave runes for
+    // food (bow and bind) against the base tribrid; and the builds against a pure melee kit. Pair 0 is a filler: its
+    // side A logs in first and wins the mirror, and the matrix leaves it out (pk-spar-matrix.ts).
+    sparMatrix('extra:spar-kits-food-x8', [['tribrid', 'tribrid'], ['tribrid-food', 'tribrid'], ['tribrid-food', 'tribrid'], ['tribrid-food', 'tribrid'],
+      ['tribrid-combo', 'tribrid'], ['tribrid-combo', 'tribrid'], ['tribrid-kara', 'tribrid'], ['tribrid-kara', 'tribrid']]),
+    sparMatrix('extra:spar-kits-lean-x8', [['tribrid', 'tribrid'], ['tribrid-bowbind', 'tribrid'], ['tribrid-bowbind', 'tribrid'], ['tribrid-bowbind', 'tribrid'],
+      ['tribrid-bowbind-staff', 'tribrid'], ['tribrid-bowbind-staff', 'tribrid'], ['tribrid-lean', 'tribrid'], ['hybrid', 'tribrid']]),
+    // Three boost potions against three more sharks, head to head, on the bow and bind base and on the live kit.
+    sparMatrix('extra:spar-kits-boost-x8', [['tribrid', 'tribrid'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'],
+      ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks']]),
+    sparMatrix('extra:spar-kits-melee-x8', [['melee', 'melee'], ['tribrid', 'melee'], ['tribrid-pots', 'melee'], ['tribrid-food', 'melee'], ['ranger', 'melee'],
+      ['mage', 'melee'], ['tribrid-bowbind', 'melee'], ['tribrid-dragon', 'melee']]),
     ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),
     sparMatrix('extra:spar-league-x8', LEAGUE.map(o => ['tribrid-pots', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
     sparMatrix('extra:spar-duel-hybrid-tank-range-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tank-range', 'hybrid'] : ['hybrid', 'tank-range']) as [string, string]), [], { x: 3125, z: 3790 }),
@@ -785,7 +797,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
         { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }, ...(kit === 'staff' ? [{ id: 1401, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }] : [])] },
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { food: 0 }) }],
     })),
-    ...['tribrid-pots', 'tribrid-snare', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls']
+    ...['tribrid', 'tribrid-food', 'tribrid-bowbind', 'tribrid-bowbind-staff', 'tribrid-pots', 'tribrid-snare', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls']
       .map(kit => sparMatrix(`extra:spar-escape-${kit}-x8`, Array.from({ length: 8 }, () => [kit, 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 })),
     sparMatrix('extra:spar-escape-tribrid-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 }),
     sparMatrix('extra:spar-head-snare-sara-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-snare', 'tribrid-snare-sara'] : ['tribrid-snare-sara', 'tribrid-snare']) as [string, string])),
