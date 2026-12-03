@@ -1,9 +1,10 @@
+// Mines a fixed Rimmington ore batch from a solo Ironman logout save.
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { openBot, serverFromEnv, settle } from '../../packages/core/src/bot';
-import { BRONZE_PICKAXE } from '../../packages/core/src/gather/sources';
+import { BRONZE_PICKAXE } from '../../packages/core/src/gather';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../packages/core/src/player-save';
 import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';

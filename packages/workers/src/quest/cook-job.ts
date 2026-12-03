@@ -1,7 +1,7 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
-import { BRONZE_PICKAXE } from '../../../core/src/gather/sources';
+import { BRONZE_PICKAXE } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
