@@ -253,7 +253,8 @@ export function formatImpact(x: Impact): string {
 // ---------------------------------------------------------------------------------------------------------------------
 // Comparing two runs.
 
-export type SegmentCompare = { route: string; seed: number; segment: string; baseTicks: number | null; headTicks: number | null; baseOk: boolean; headOk: boolean; diff: SaveDiff | null };
+// baseAbsent / headAbsent: the segment is not in that side's route (a segment the change adds or removes).
+export type SegmentCompare = { route: string; seed: number; segment: string; baseTicks: number | null; headTicks: number | null; baseOk: boolean; headOk: boolean; diff: SaveDiff | null; baseAbsent?: boolean; headAbsent?: boolean };
 
 const rowTicks = (r: Record<string, unknown> | null) => (typeof r?.ticks === 'number' ? r.ticks : null);
 const rowOk = (r: Record<string, unknown> | null) => r?.ok === true;
@@ -263,7 +264,10 @@ export function compareSeeds(base: SeedRun, head: SeedRun): SegmentCompare[] {
   return names.map(name => {
     const b = base.segments.find(s => s.name === name) ?? null, h = head.segments.find(s => s.name === name) ?? null;
     const diff = b?.save && h?.save && rowOk(b.row) && rowOk(h.row) ? diffSaves(readSave(b.save), readSave(h.save)) : null;
-    return { route: head.route, seed: head.seed, segment: name, baseTicks: rowTicks(b?.row ?? null), headTicks: rowTicks(h?.row ?? null), baseOk: rowOk(b?.row ?? null), headOk: rowOk(h?.row ?? null), diff };
+    return {
+      route: head.route, seed: head.seed, segment: name, baseTicks: rowTicks(b?.row ?? null), headTicks: rowTicks(h?.row ?? null),
+      baseOk: rowOk(b?.row ?? null), headOk: rowOk(h?.row ?? null), diff, baseAbsent: !b, headAbsent: !h,
+    };
   });
 }
 
@@ -283,7 +287,9 @@ export function formatCompare(rows: SegmentCompare[], missing: readonly string[]
     out.push(['segment'.padEnd(14), ...seeds.map(s => `seed ${s}`.padStart(18))].join(''));
     const cell = (r?: SegmentCompare) => {
       if (!r) return '-';
-      if (!r.headOk) return r.baseOk ? `${r.baseTicks}->FAIL` : 'FAIL both';
+      if (r.headAbsent) return `${r.baseTicks ?? 'FAIL'}->removed`;
+      if (!r.headOk) return r.baseOk ? `${r.baseTicks}->FAIL` : r.baseAbsent ? 'new FAIL' : 'FAIL both';
+      if (r.baseAbsent) return `new ${r.headTicks}`;
       if (!r.baseOk) return `FAIL->${r.headTicks}`;
       const d = (r.headTicks ?? 0) - (r.baseTicks ?? 0);
       return `${r.baseTicks}->${r.headTicks} ${d > 0 ? '+' : ''}${d}${r.diff && outcomeChanged(r.diff) ? ' !' : ''}`;
