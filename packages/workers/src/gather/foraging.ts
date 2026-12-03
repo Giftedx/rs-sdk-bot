@@ -243,7 +243,7 @@ export async function runFlax(s: Session, o: FlaxOptions) {
 // ---------------------------------------------------------------------------
 export async function runWool(
     s: Session,
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps } = {},
+    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -254,6 +254,7 @@ export async function runWool(
     let died = false;
     let gathered = 0;
     let spun = 0;
+    let shears: 'held' | 'ground' | 'shop' = 'held';
     let trips = 0;
     let rawBanked = 0;
     const initial = s.sdk.getState()?.player;
@@ -300,7 +301,95 @@ export async function runWool(
         trips++;
         console.log(`MILESTONE wool bank gathered=${gathered} spun=${spun} rawBanked=${rawBanked} trips=${trips}`);
     };
+    const shear = async (target: number) => {
+        if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
+            for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258]]) {
+                await walk(x!, z!);
+            }
+        }
+        await walk(3200, 3270, 0);
+        let misses = 0;
+        while (gathered < target && inv().length < 28 && !over()) {
+            const sheep = s.sdk.getState()?.nearbyNpcs.filter(n => n.id === 43).sort((a, b) => a.distance - b.distance)[0];
+            const shears = inv().find(i => /^shears$/i.test(i.name));
+            if (!shears) throw new Error('missing shears');
+            if (!sheep) {
+                const woolly = await waitUntil(s, st => st.nearbyNpcs.some((n: { id: number }) => n.id === 43), { timeoutTicks: 120 });
+                if (!woolly) throw new Error('no woolly sheep within 120 ticks');
+                continue;
+            }
+            const before = cnt(/^wool$/i);
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+            }
+            const messageTick = s.sdk.getState()?.gameMessages.at(-1)?.tick ?? -1;
+            await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
+            await waitUntil(
+                s,
+                st =>
+                    cnt(/^wool$/i) > before
+                    || st.gameMessages.some(
+                        (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text),
+                    ),
+                { timeoutTicks: 12 },
+            );
+            const got = cnt(/^wool$/i) > before;
+            if (got) {
+                gathered++;
+                misses = 0;
+            } else if (++misses > 20) {
+                throw new Error('shearing made no progress');
+            }
+        }
+        console.log(`MILESTONE shear t=${s.tick() - t0} gathered=${gathered} held=${cnt(/^wool$/i)}`);
+    };
+    const spin = async () => {
+        await walk(3209, 3213, 1);
+        let failed = 0;
+        while (cnt(/^wool$/i) > 0 && !over()) {
+            const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
+            const wool = inv().find(i => /^wool$/i.test(i.name));
+            if (!wheel || !wool) throw new Error('missing wheel or wool');
+            const before = cnt(/^ball of wool$/i);
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+            }
+            await s.sdk.sendUseItemOnLoc(wool.slot, wheel.x, wheel.z, wheel.id);
+            const made = await waitUntil(s, () => cnt(/^ball of wool$/i) > before, { timeoutTicks: 8 });
+            if (made) {
+                spun++;
+                failed = 0;
+            } else if (++failed > 4) {
+                throw new Error('spinning made no progress');
+            }
+        }
+        console.log(`MILESTONE spin t=${s.tick() - t0} spun=${spun}`);
+    };
+    const stock = () => ({ ticks: s.tick() - t0, gathered, spun, rawBanked, trips, died, shears });
     try {
+        const questBalls = opts.questBalls;
+        if (questBalls !== undefined) {
+            if (!Number.isSafeInteger(questBalls) || questBalls < 1 || questBalls > 27) throw Error('invalid finite wool target');
+            if (cnt(/^(?:ball of )?wool$/i) > 0) throw Error('finite wool order needs an empty wool inventory');
+            const held = cnt(/^shears$/i);
+            if (28 - inv().length < questBalls + (held ? 0 : 1)) throw Error('finite wool target will not fit');
+            if (!held) {
+                // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
+                const x = 3152, z = 3306, itemId = 1735;
+                await walk(x, z);
+                const visible = () => s.sdk.getState()?.groundItems.some(item => item.id === itemId && item.x === x && item.z === z);
+                if (!await waitUntil(s, () => over() || !!visible(), { timeoutTicks: 60 }) || over()) throw Error('ground shears unavailable');
+                await s.direct({ type: 'pickupItem', x, z, itemId, reason: 'SDK' });
+                if (!await waitUntil(s, () => over() || cnt(/^shears$/i) === 1, { timeoutTicks: 20 }) || over()) throw Error('ground shears pickup unobserved');
+                shears = 'ground';
+            }
+            await shear(questBalls);
+            if (gathered !== questBalls) throw Error(`finite wool gathered ${gathered}/${questBalls}`);
+            await spin();
+            if (spun !== questBalls) throw Error(`finite wool spun ${spun}/${questBalls}`);
+            await walk(3190, 3272, 0);
+            return { ok: !over(), ...stock() };
+        }
         if (!inv().some(i => /^shears$/i.test(i.name))) {
             if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
                 for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258], [3218, 3256]]) {
@@ -319,83 +408,17 @@ export async function runWool(
             const buy = await s.bot.buyFromShop(/^shears$/i, 1);
             await s.bot.closeShop();
             if (!buy.success) throw new Error(`shears: ${buy.message}`);
+            shears = 'shop';
         }
         await bank();
         while (!over() && trips < MAX_TRIPS) {
-            if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
-                for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258]]) {
-                    await walk(x!, z!);
-                }
-            }
-            await walk(3200, 3270, 0);
-            let misses = 0;
-            while (inv().length < 28 && !over()) {
-                const sheep = s.sdk.getState()?.nearbyNpcs.filter(n => n.id === 43).sort((a, b) => a.distance - b.distance)[0];
-                const shears = inv().find(i => /^shears$/i.test(i.name));
-                if (!shears) throw new Error('missing shears');
-                if (!sheep) {
-                    const woolly = await waitUntil(s, st => st.nearbyNpcs.some((n: { id: number }) => n.id === 43), { timeoutTicks: 120 });
-                    if (!woolly) throw new Error('no woolly sheep within 120 ticks');
-                    continue;
-                }
-                const before = cnt(/^wool$/i);
-                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
-                    await s.direct({ type: 'closeModal', reason: 'SDK' });
-                }
-                const messageTick = s.sdk.getState()?.gameMessages.at(-1)?.tick ?? -1;
-                await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
-                await waitUntil(
-                    s,
-                    st =>
-                        cnt(/^wool$/i) > before
-                        || st.gameMessages.some(
-                            (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text),
-                        ),
-                    { timeoutTicks: 12 },
-                );
-                const got = cnt(/^wool$/i) > before;
-                if (got) {
-                    gathered++;
-                    misses = 0;
-                } else if (++misses > 20) {
-                    throw new Error('shearing made no progress');
-                }
-            }
-            console.log(`MILESTONE shear t=${s.tick() - t0} gathered=${gathered} held=${cnt(/^wool$/i)}`);
-            if (rawBanked < 25) {
-                await bank();
-                continue;
-            }
-            await walk(3209, 3213, 1);
-            let failed = 0;
-            while (cnt(/^wool$/i) > 0 && !over()) {
-                const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
-                const wool = inv().find(i => /^wool$/i.test(i.name));
-                if (!wheel || !wool) throw new Error('missing wheel or wool');
-                const before = cnt(/^ball of wool$/i);
-                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
-                    await s.direct({ type: 'closeModal', reason: 'SDK' });
-                }
-                await s.sdk.sendUseItemOnLoc(wool.slot, wheel.x, wheel.z, wheel.id);
-                const made = await waitUntil(s, () => cnt(/^ball of wool$/i) > before, { timeoutTicks: 8 });
-                if (made) {
-                    spun++;
-                    failed = 0;
-                } else if (++failed > 4) {
-                    throw new Error('spinning made no progress');
-                }
-            }
-            console.log(`MILESTONE spin t=${s.tick() - t0} spun=${spun}`);
+            await shear(Infinity);
+            if (rawBanked >= 25) await spin();
             await bank();
         }
         return {
             ok: gathered > 0 && spun > 0 && !died && !ended,
-            ticks: s.tick() - t0,
-            gathered,
-            spun,
-            rawBanked,
-            trips,
-            died,
+            ...stock(),
         };
     } finally {
         off();

@@ -87,6 +87,19 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    ...(['ground', 'held'] as const).map((shears): BenchCase => ({
+      key: `extra:ironman-sheep-${shears}`, script: 'scripts/measure/ironman-sheep-proof.ts',
+      preset: 'fresh_lumbridge', scriptArgs: ['{save}'], timeoutMs: 300_000,
+      presetConfig: {
+        position: { x: 3209, z: 3215, level: 0 },
+        varps: { 29: 2, 101: 1 },
+        inventory: [{ id: 995, count: 19 }, { id: 1933, count: 1 }, { id: 2309, count: 1 }, ...(shears === 'held' ? [{ id: 1735, count: 1 }] : [])],
+        equipment: [{ id: 1277, count: 1, slot: 3 }],
+        bank: [{ id: 995, count: 25 }],
+      },
+      pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
+        && s.includes(`RESULT ok ironman-sheep {"gathered":24,"spun":24,"shears":"${shears}","debited":20,"retained":4,"qp":1,"spinXp":1500,"questXp":3750,"coins":60,"varp":22}`),
+    })),
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
