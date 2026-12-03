@@ -41,7 +41,8 @@
       "ticks": { "floor": 465, "realistic": 478 },
       "evidence": "MEASURED",
       "source": "ironman-three-quest-opening 02-sheep hosted lockstep run 47056326196 (465/478/470t)",
-      "strict": { "segment": "ironman-three-quest-opening 02-sheep", "run": "47056326196", "ticks": [465, 478, 470] }
+      "strict": { "segment": "ironman-three-quest-opening 02-sheep", "run": "47056326196", "ticks": [465, 478, 470] },
+      "coins": { "gain": 60, "source": "server quest scripts inv_add(inv, coins, N): quest_sheep 60" }
     },
     {
       "id": "restless-ghost",
@@ -79,7 +80,8 @@
       "lump": true,
       "ticks": { "floor": 2903, "realistic": 2988 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured."
+      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured.",
+      "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
     },
     {
       "id": "witchs-potion",
@@ -106,7 +108,8 @@
       "lump": true,
       "ticks": { "floor": 363, "realistic": 541 },
       "evidence": "ESTIMATE",
-      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)"
+      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)",
+      "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
       "id": "pickaxe-upgrade",
@@ -118,7 +121,8 @@
       "requires": ["dorics-quest"],
       "ticks": { "floor": 40, "realistic": 65 },
       "evidence": "CODE-READ",
-      "source": "mining.rs2:77 & Master Guide Sec 1 BiS pickaxe shop progression (3t/roll vs 8t/roll Bronze)"
+      "source": "mining.rs2:77 & Master Guide Sec 1 BiS pickaxe shop progression (3t/roll vs 8t/roll Bronze)",
+      "coins": { "cost": 500, "source": "the first rung, a steel pickaxe: pickaxes.obj cost 500 (Nurmof pickaxeshop, dwarven_mine.inv:44). Mithril 1,300, adamant 3,200 and rune 32,000 come later and are not modelled" }
     },
     {
       "id": "warchest-rc",
@@ -180,16 +184,17 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
+      "minLevel": { "prayer": 43 },
       "xp": { "attack": 343750, "strength": 343750 },
       "lump": true,
       "ticks": { "floor": 1003, "realistic": 1080 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk"
+      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, .practice/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
       "id": "fight-arena",
       "label": "Fight Arena",
-      "guideOrder": 15,
+      "guideOrder": 17.5,
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
@@ -198,7 +203,8 @@
       "minLevel": { "prayer": 43, "magic": 35 },
       "ticks": { "floor": 488, "realistic": 523 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json rival-fight-arena 488/492/523t"
+      "source": "haggis-boards.json rival-fight-arena 488/492/523t",
+      "coins": { "cost": 2600, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: about 60 Fire Bolts for the ogre, scorpion and Bouncer (60 + 40 + 116 hitpoints, quest_arena.npc; max hit 12) at 1 chaos + 4 fire + 3 air = 43 coins a cast (runes.obj costs 15/4/4; magicshop and runeshop stock them): an estimate, not measured" }
     },
     {
       "id": "tree-gnome-village",
@@ -227,7 +233,8 @@
       "lump": true,
       "ticks": { "floor": 2650, "realistic": 3300 },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (GobDip 119t, Hazeel 267t, Monk 328t, Murder 251t, Obs 451t + solo runs)"
+      "source": "research/quest-points-board.md (GobDip 119t, Hazeel 267t, Monk 328t, Murder 251t, Obs 451t + solo runs)",
+      "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
     {
       "id": "knights-sword",
@@ -387,7 +394,8 @@
       "lump": true,
       "ticks": { "floor": 1977, "realistic": 2400 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md Watchtower XL estimate + solo relic/skavid caves; the kit bench quester:quest:itwatchtower took 2009/2115/1977t (hosted runs 44865391541, 44865699954; haggis-boards.json), so the floor is its best seed"
+      "source": "research/quest-points-board.md Watchtower XL estimate + solo relic/skavid caves; the kit bench quester:quest:itwatchtower took 2009/2115/1977t (hosted runs 44865391541, 44865699954; haggis-boards.json), so the floor is its best seed",
+      "coins": { "gain": 5000, "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000" }
     },
     {
       "id": "biohazard",
@@ -639,7 +647,8 @@
       "lump": true,
       "ticks": { "floor": 3183, "realistic": 3525 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json quests-long Regicide 3183-3205t / PR #1708"
+      "source": "haggis-boards.json quests-long Regicide 3183-3205t / PR #1708",
+      "coins": { "gain": 15000, "source": "server quest scripts inv_add(inv, coins, N): quest_regicide 15,000" }
     },
     {
       "id": "monkey-madness",
@@ -654,7 +663,8 @@
       "lump": true,
       "ticks": { "floor": 4347, "realistic": 4588 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json rival-mm 4347-4588t + Master Guide L567"
+      "source": "haggis-boards.json rival-mm 4347-4588t + Master Guide L567",
+      "coins": { "gain": 10000, "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000" }
     },
     {
       "id": "legends-quest",
@@ -720,7 +730,8 @@
       },
       "evidence": "MEASURED",
       "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2)",
-      "requires": ["fight-arena"]
+      "requires": ["fight-arena"],
+      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" }
     },
     {
       "id": "fm-willows",
@@ -754,7 +765,8 @@
       },
       "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 5/t Fletching & 2t Prayer" },
       "evidence": "MEASURED",
-      "source": "PR #1757 cold bench"
+      "source": "PR #1757 cold bench",
+      "coins": { "perTick": 11.95, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there)" }
     },
     {
       "id": "fletch-arrows",

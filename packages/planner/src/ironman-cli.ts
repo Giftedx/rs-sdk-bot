@@ -115,8 +115,8 @@ if (import.meta.main) {
 
     if (args.includes('--order')) {
         console.log('\n## Optimized Execution Order\n');
-        console.log('| # | Id | Place | Start | End | Ticks | Travel | Abs | Evidence | Feeds | Unlocks | Milestones |');
-        console.log('|---:|---|---|---:|---:|---:|---:|---:|---|---|---|---|');
+        console.log('| # | Id | Place | Start | End | Ticks | Travel | Abs | Coins | Evidence | Feeds | Unlocks | Milestones |');
+        console.log('|---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|');
         optimized.order.forEach((step, idx) => {
             const tags = [
                 ...step.skillsCompletedHere.map(s => `${s}=99`),
@@ -125,7 +125,7 @@ if (import.meta.main) {
             ].join(', ') || '-';
             const feeds = step.feeds.map(b => BOARD_SHORT[b] ?? b).join(' ') || '-';
             const unlocks = step.unlocks.join(' ') || '-';
-            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
+            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${fmt(step.coinsAfter)} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
         });
         if (oa.deadSteps.length > 0) console.log(`\nSteps feeding no board and unlocking nothing: ${oa.deadSteps.join(', ')}`);
         console.log(`\nUnmeasured steps to bench before a live run: ${oa.unmeasured.join(', ') || 'none'}`);
