@@ -17,7 +17,13 @@ import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, walkRo
 import { interactionApproach } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
-import { depositItemsBatchFast, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import {
+    depositItemsBatchFast,
+    hasDirectChannel,
+    tryDirectBankOpen,
+    trySingleTickBankTurnaround,
+    withdrawItemsBatchFast,
+} from './burst';
 import {
     alchCasts,
     bestElementalStaffForRunes,
@@ -829,10 +835,25 @@ export async function stageSpellInputs(
     // (a level-up message) as the bank trip runner does before each open.
     const state = () => s.sdk.getState();
     if ((o.settleTicks ?? 0) > 0) await waitTicks(s, o.settleTicks!);
-    await s.sdk.sendCloseModal();
+    if (!hasDirectChannel(s) || state()?.modalOpen || state()?.dialog?.isOpen || state()?.interface?.isOpen) {
+        await s.sdk.sendCloseModal();
+    }
     const generation = observe()?.generation ?? 0;
-    const opened = await s.bot.openBank().catch((e: unknown) => ({ success: false, message: String(e) }));
-    const fresh = !!opened?.success && await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 15 });
+    const playerPos = state()?.player;
+    const directOpened = hasDirectChannel(s) && playerPos
+        ? await tryDirectBankOpen(s, { x: playerPos.worldX, z: playerPos.worldZ, level: playerPos.level }, {
+            boundsRadius: 14,
+            rangeRadius: 14,
+            stop: o.stop,
+            timeoutTicks: 15,
+        })
+        : false;
+    let fresh = directOpened;
+    let opened: { success?: boolean; message?: string } | undefined;
+    if (!fresh) {
+        opened = await s.bot.openBank().catch((e: unknown) => ({ success: false, message: String(e) }));
+        fresh = !!opened?.success && await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 15 });
+    }
     if (!fresh) {
         const st = state() as { player?: { worldX: number; worldZ: number }; dialog?: unknown; interface?: unknown; nearbyLocs?: { name?: string; distance?: number }[]; gameMessages?: { text: string }[] } | undefined;
         console.log('SPELL_STAGE ' + JSON.stringify({
@@ -848,41 +869,85 @@ export async function stageSpellInputs(
         }));
         return { casts: 0, banked: false };
     }
+    let closedInBurst = false;
+    let n = 0;
     try {
-        for (const id of o.deposit ?? []) {
-            const row = inv().find(i => i.id === id);
-            if (row) await depositObserved(s, row);
-        }
-        const bank = observe()?.items ?? [];
-        const free = Math.max(0, 28 - inv().length);
-        const n = stagedSpellCasts(perCast, maximum, inv(), bank, free, id => spellInputStackable(s.client, id));
-        console.log('SPELL_STAGE ' + JSON.stringify({ opened: true, maximum, casts: n, free, bank: Object.fromEntries(Object.keys(perCast).map(id => [id, stackCount(bank, Number(id))])), tick: s.tick() }));
         if (hasDirectChannel(s)) {
+            const depositIds: number[] = [];
+            for (const id of o.deposit ?? []) {
+                if (inv().some(i => i.id === id)) depositIds.push(id);
+            }
+            const depositSet = new Set(depositIds);
+            const currentInv = inv();
+            const freedSlots = currentInv.filter(i => depositSet.has(i.id)).length;
+            const free = Math.max(0, 28 - currentInv.length + freedSlots);
+            const packAfterDeposit = currentInv.filter(i => !depositSet.has(i.id));
+            const bank = observe()?.items ?? [];
+            n = stagedSpellCasts(perCast, maximum, packAfterDeposit, bank, free, id => spellInputStackable(s.client, id));
+            console.log('SPELL_STAGE ' + JSON.stringify({ opened: true, maximum, casts: n, free, bank: Object.fromEntries(Object.keys(perCast).map(id => [id, stackCount(bank, Number(id))])), tick: s.tick() }));
+            const reqEntries = Object.entries(perCast)
+                .map(([key, each]) => ({ id: Number(key), each, stackable: spellInputStackable(s.client, Number(key)) }))
+                .sort((a, b) => Number(b.stackable) - Number(a.stackable));
+            const nonStackEntries = reqEntries.filter(e => !e.stackable);
+            let remainingFree = free;
             const reqs: { id: number; amount: number; fillAllIfFreeSlotsMatch?: boolean }[] = [];
             const expected = new Map<number, number>();
-            const entries = Object.entries(perCast);
-            for (const [key, each] of entries) {
-                const id = Number(key);
-                const before = stackCount(inv(), id);
-                const want = n * each - before;
+            for (const entry of reqEntries) {
+                const before = stackCount(packAfterDeposit, entry.id);
+                const want = n * entry.each - before;
                 if (want < 1) continue;
-                const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
-                if (!row) throw Error(`spell stage: withdraw ${want}x${id} failed`);
-                expected.set(id, before + want);
-                reqs.push({
-                    id,
-                    amount: want,
-                    fillAllIfFreeSlotsMatch: entries.length === 1 && !spellInputStackable(s.client, id) && want >= free,
-                });
+                const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === entry.id);
+                if (!row) throw Error(`spell stage: withdraw ${want}x${entry.id} failed`);
+                expected.set(entry.id, before + want);
+                if (entry.stackable) {
+                    if (before < 1) remainingFree = Math.max(0, remainingFree - 1);
+                    reqs.push({ id: entry.id, amount: want, fillAllIfFreeSlotsMatch: false });
+                } else {
+                    const fillAll = nonStackEntries.length === 1 && want >= remainingFree;
+                    remainingFree = Math.max(0, remainingFree - want);
+                    reqs.push({ id: entry.id, amount: want, fillAllIfFreeSlotsMatch: fillAll });
+                }
             }
-            if (reqs.length) {
-                const wRes = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 10 });
-                if (!wRes.ok || reqs.some(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0))) {
-                    const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0)) ?? reqs[0]!;
-                    throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
+            const turnaround = depositIds.includes(995)
+                ? 'fallback'
+                : await trySingleTickBankTurnaround(s, {
+                    depositIds,
+                    withdraws: reqs,
+                    closeBank: true,
+                    isStackable: id => spellInputStackable(s.client, id),
+                    stop: o.stop,
+                    timeoutTicks: 10,
+                });
+            if (turnaround === 'ok') {
+                const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0));
+                if (bad) throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
+                closedInBurst = true;
+            } else if (turnaround === 'failed') {
+                const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0)) ?? reqs[0];
+                if (bad) throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
+                throw Error('spell stage: bank turnaround failed');
+            } else {
+                for (const id of depositIds) {
+                    const row = inv().find(i => i.id === id);
+                    if (row) await depositObserved(s, row);
+                }
+                if (reqs.length) {
+                    const wRes = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 10 });
+                    if (!wRes.ok || reqs.some(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0))) {
+                        const bad = reqs.find(r => stackCount(inv(), r.id) < (expected.get(r.id) ?? 0)) ?? reqs[0]!;
+                        throw Error(`spell stage: withdraw ${bad.amount}x${bad.id} failed`);
+                    }
                 }
             }
         } else {
+            for (const id of o.deposit ?? []) {
+                const row = inv().find(i => i.id === id);
+                if (row) await depositObserved(s, row);
+            }
+            const bank = observe()?.items ?? [];
+            const free = Math.max(0, 28 - inv().length);
+            n = stagedSpellCasts(perCast, maximum, inv(), bank, free, id => spellInputStackable(s.client, id));
+            console.log('SPELL_STAGE ' + JSON.stringify({ opened: true, maximum, casts: n, free, bank: Object.fromEntries(Object.keys(perCast).map(id => [id, stackCount(bank, Number(id))])), tick: s.tick() }));
             for (const [key, each] of Object.entries(perCast)) {
                 const id = Number(key);
                 const before = stackCount(inv(), id);
@@ -896,8 +961,15 @@ export async function stageSpellInputs(
         }
         return { casts: n, banked: true };
     } finally {
-        await s.bot.closeBank();
-        await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
+        if (!closedInBurst && s.sdk.getState()?.bank?.isOpen) {
+            if (hasDirectChannel(s)) {
+                const closed = await s.direct({ type: 'closeModal', reason: 'SDK' }) as { success?: boolean } | undefined;
+                if (!closed?.success) await s.bot.closeBank();
+            } else {
+                await s.bot.closeBank();
+            }
+            await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
+        }
     }
 }
 
@@ -934,7 +1006,7 @@ export async function runItemMagicBanked(s: Session, recipe: ItemMagicRecipe, o:
         let held = spellCastsHeld(perCast, counts());
         if (held < 1) {
             stages++;
-            const settleTicks = casts > 0 ? Math.max(3, spellDelay(recipe.name) + 1) : 0;
+            const settleTicks = casts > 0 ? (hasDirectChannel(s) ? spellDelay(recipe.name) + 1 : Math.max(3, spellDelay(recipe.name) + 1)) : 0;
             held = (await stageSpellInputs(s, perCast, o.count - casts, { deposit: [recipe.product], stop: o.stop, settleTicks })).casts;
             if (held < 1) {
                 stop = 'supplies';
@@ -3110,8 +3182,18 @@ export async function stageAlch(
     const observe = s.bankObservation?.bind(s);
     const generation = observe?.()?.generation ?? 0;
     if (!observe) throw new Error('alch stage: fresh bank observation unavailable');
-    if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 20 })) {
-        throw new Error('alch stage: bank did not open');
+    const directOpened = hasDirectChannel(s)
+        ? await tryDirectBankOpen(s, stageBank, {
+            boundsRadius: 6,
+            rangeRadius: 14,
+            stop: o.stop,
+            timeoutTicks: 20,
+        })
+        : false;
+    if (!directOpened) {
+        if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 20 })) {
+            throw new Error('alch stage: bank did not open');
+        }
     }
     const keep = new Set<number>([NATURE, FIRE, o.item, STRIKE.mind, STRIKE.air, ...FIRE_STAVES]);
     if (hasDirectChannel(s)) {

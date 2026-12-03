@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
+import { directLocRouted, pickNearestDirectBankLoc } from '../../../core/src/bank-trip';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -12,10 +13,17 @@ import { elementalRuneCost } from '../../../core/src/magic-data';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
-import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { parseConfigs } from '../../../knowledge/src/config';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
-import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import {
+    depositItemsBatchFast,
+    ensureFreshBankOpen,
+    hasDirectChannel,
+    tryDirectBankOpen,
+    trySingleTickBankTurnaround,
+    withdrawItemsBatchFast,
+} from './burst';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
@@ -615,6 +623,8 @@ export async function runSmeltBatch(
         const p = state()?.player;
         return !!p && p.level === bankSite.level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
     };
+    let cachedWalker: Promise<PathDeps> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
     let travel = false;
     let travelTicks = 0;
     let coinsSpent = 0;
@@ -643,23 +653,27 @@ export async function runSmeltBatch(
             stopRec();
         }
     };
-    const walk = async (x: number, z: number, cleanup = false) => {
+    const walk = async (x: number, z: number, cleanup = false, earlyStop?: () => boolean) => {
         if (!owner.own() || (!cleanup && over())) return false;
+        if (earlyStop?.()) return true;
         if (io) return (await io.walk(x, z)) && near(x, z, route ? 0 : 3);
-        const walker = await sessionWalker(s);
+        const walker = await getWalker();
         const plan = walker.plan;
         const tol = route ? 0 : 1;
         const inside = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) <= tol;
-        walker.plan = (level, from, to) => {
-            const path = plan(level, from, to);
-            if (!inside(path.at(-1) ?? from)) throw Error('smelt incomplete corridor plan');
-            return path;
+        const checkedWalker = {
+            ...walker,
+            plan: (level: number, from: { x: number; z: number }, to: { x: number; z: number }, avoid?: readonly { x: number; z: number }[]) => {
+                const path = plan(level, from, to, avoid);
+                if (!inside(path.at(-1) ?? from)) throw Error('smelt incomplete corridor plan');
+                return path;
+            },
         };
-        const result = await walkPath(walker, [{ x, z, tol }], {
+        const result = await walkPath(checkedWalker, [{ x, z, tol }], {
             maxTicks: Math.min(160, cleanup ? 160 : Math.max(1, o.cap - (s.tick() - start))),
-            stop: () => !owner.own() || ended || died || hpMin < 7 || (!cleanup && (over() || (travel && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpStart))),
+            stop: () => !owner.own() || ended || died || hpMin < 7 || (!cleanup && (over() || (travel && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpStart))) || Boolean(earlyStop?.()),
         });
-        return result.ok && near(x, z);
+        return (result.ok && near(x, z)) || Boolean(earlyStop?.());
     };
     let lastBank: Stock | undefined;
     const bankRows = () => {
@@ -677,12 +691,20 @@ export async function runSmeltBatch(
     const hpStart = hpMin;
     let superheatReadyTick = -1;
     let closingBankTick = -1;
-    const observeBank = async () => {
+    const observeBank = async (cleanup = false, targetBank: SmeltTile = bankSite) => {
         if (hasDirectChannel(s) && superheatReadyTick > s.tick()) {
             await waitTicks(s, superheatReadyTick - s.tick());
         }
         if (closingBankTick === s.tick()) {
             await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+        }
+        if (!io && !shilo && await tryDirectBankOpen(s, targetBank, {
+            boundsRadius: 2,
+            rangeRadius: 14,
+            stop: () => ended || died || (!cleanup && over()),
+            timeoutTicks: 20,
+        })) {
+            return;
         }
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
@@ -951,8 +973,23 @@ export async function runSmeltBatch(
     const superheatSpent = (id: number) => (id === 561 ? superheatCasts : id === 554 ? superheatFire : 0);
     const bank = async (refill: boolean, cleanup = false) => {
         if (shilo) await leaveShilo(cleanup);
-        if (!await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
-        if (!state()?.bank.isOpen || closingBankTick === s.tick()) await observeBank();
+        if (!io && !route && !shilo && hasDirectChannel(s)) {
+            if (!state()?.bank.isOpen || closingBankTick === s.tick()) {
+                if (closingBankTick === s.tick()) await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+                if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 14, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
+                    if (!await walk(bankSite.x, bankSite.z, cleanup, () => !!pickDirectSmithBankLoc(state()?.nearbyLocs, bankSite, state()?.player))) {
+                        throw Error('smelt bank route incomplete');
+                    }
+                    if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 14, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
+                        if (!near(bankSite.x, bankSite.z, 2) && !await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
+                        await observeBank(cleanup);
+                    }
+                }
+            }
+        } else {
+            if (!await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
+            if (!state()?.bank.isOpen || closingBankTick === s.tick()) await observeBank(cleanup);
+        }
         if (!await waitUntil(s, () => !!state()?.bank.isOpen && !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('smelt bank observation unready');
         if (!initial) {
             if (heldFirstStarted) {
@@ -961,6 +998,37 @@ export async function runSmeltBatch(
                 initial = m;
             } else {
                 initial = totals();
+            }
+        }
+        const toolsReadyForTurnaround = (r.tools ?? []).every(id => held(id) > 0);
+        const bonusReadyForTurnaround = !bonus
+            || (bonus.kind === 'goldsmith' && wear().some(i => i.slot === 9 && i.id === 776))
+            || (bonus.kind === 'forging' && ringsUsed > 0 && wear().some(i => i.slot === 12 && i.id === 2568));
+        if (refill && hasDirectChannel(s) && !shilo && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
+            const freedSlots = inv().filter(i => toDeposit.has(i.id)).length;
+            const freeAfterDeposit = Math.max(0, 28 - inv().length + freedSlots);
+            const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, o.maximum - made, reserved).planned;
+            if (batchFast > 0) {
+                const closeAfter = !(superheatMode && canSuperheat());
+                const turn = await trySingleTickBankTurnaround(s, {
+                    depositIds: [...toDeposit],
+                    withdraws: r.ingredients.map(ingredient => ({
+                        id: ingredient.id,
+                        amount: batchFast * ingredient.units,
+                        fillAllIfFreeSlotsMatch: r.ingredients.length === 1,
+                    })),
+                    closeBank: closeAfter,
+                    stop: over,
+                    timeoutTicks: 8,
+                });
+                if (turn === 'ok') {
+                    if (closeAfter) closingBankTick = s.tick();
+                    return batchFast;
+                }
+                if (turn === 'failed') {
+                    const bad = r.ingredients.find(ingredient => held(ingredient.id) !== batchFast * ingredient.units) ?? r.ingredients[0]!;
+                    throw Error('smelt withdrawal unobserved ' + bad.id);
+                }
             }
         }
         if (hasDirectChannel(s)) {
@@ -1073,7 +1141,7 @@ export async function runSmeltBatch(
     try {
         if (entry.fare) {
             travel = true;
-            await observeBank();
+            await observeBank(false, { x: entryBank.x, z: entryBank.z, level: 0 });
             initial = totals();
             if (over() || hpMin < 7) throw Error('smelt entry stopped/low health');
             if ((initial.get(995) ?? 0) < entry.fare) throw Error('smelt entry needs 10 coins for toll');
@@ -1186,7 +1254,20 @@ export async function runSmeltBatch(
                 await enterShilo();
                 if (over()) break;
             }
-            if (!await walk(furnaceStand.x, furnaceStand.z)) throw Error('smelt furnace route incomplete');
+            const visibleAlKharidFurnace = () => (!route && !shilo && !cannon)
+                ? state()?.nearbyLocs?.find(
+                      l =>
+                          l.id === 2781 &&
+                          l.level === 0 &&
+                          l.distance <= 14 &&
+                          l.reachable !== false &&
+                          l.optionsWithIndex.some(op => op.opIndex === 2 && /^smelt$/i.test(op.text)),
+                  )
+                : undefined;
+            const allowDirectFurnace = !io && !route && !shilo && !cannon && hasDirectChannel(s) && typeof s.sdk.sendUseItemOnLoc === 'function';
+            if (!await walk(furnaceStand.x, furnaceStand.z, false, allowDirectFurnace ? () => !!visibleAlKharidFurnace() : undefined)) {
+                throw Error('smelt furnace route incomplete');
+            }
             const smeltMenu = SMELT_MENU_COMPONENTS[o.bar];
             const forceMakeX = process.env.SMELT_MAKEX === '1';
             const hasMakeXApi =
@@ -1197,6 +1278,9 @@ export async function runSmeltBatch(
                 typeof s.sdk.sendInteractLoc === 'function' &&
                 typeof s.sdk.sendClickComponent === 'function';
             while (r.ingredients.every(i => held(i.id) >= i.units) && made < o.maximum && !over()) {
+                const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
+                const mustUseMenu = !smeltSingleOreMatchesBar(o.bar, held(453), s.sdk.getSkill('Smithing')?.level ?? 0);
+                const canMakeX = hasMakeXApi && (forceMakeX || mustUseMenu);
                 const dialog = s.sdk.getDialog();
                 if (dialog?.isOpen) {
                     if (dialog.isWaiting) {
@@ -1205,21 +1289,24 @@ export async function runSmeltBatch(
                     }
                     const option = dialog.options.find(v => /continue/i.test(v.text));
                     if (!option) throw Error('smelt unexpected dialog');
-                    const reply = await s.sdk.sendClickDialog(option.index);
-                    if (!reply.success) throw Error('smelt dialog click refused: ' + JSON.stringify(reply));
-                    if (s.sdk.getDialog()?.isOpen) await waitUntil(s, () => ended || died || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 2 });
-                    continue;
+                    if (hasDirectChannel(s) && !state()?.modalOpen && !state()?.interface?.isOpen && dialog.options.length === 1 && !canMakeX) {
+                        // OpLocUHandler clears level-up continue dialogs via player.clearPendingAction().
+                    } else {
+                        const reply = await s.sdk.sendClickDialog(option.index);
+                        if (!reply.success) throw Error('smelt dialog click refused: ' + JSON.stringify(reply));
+                        if (s.sdk.getDialog()?.isOpen) await waitUntil(s, () => ended || died || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 2 });
+                        continue;
+                    }
                 }
                 localAdmission();
                 cannonAdmission();
-                const furnace = route ? declaredFurnace() : s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
+                const furnace = route
+                    ? declaredFurnace()
+                    : (allowDirectFurnace ? visibleAlKharidFurnace() : undefined) ?? s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
                 const ore = inv().find(i => i.id === r.ingredients[0]!.id);
                 if (!furnace || !ore || (route && !near(furnaceStand.x, furnaceStand.z, 0))) {
                     throw Error('smelt furnace/ore/declared stand missing');
                 }
-                const canMakeBatch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
-                const mustUseMenu = !smeltSingleOreMatchesBar(o.bar, held(453), s.sdk.getSkill('Smithing')?.level ?? 0);
-                const canMakeX = hasMakeXApi && (forceMakeX || mustUseMenu);
                 if (
                     canMakeX &&
                     canMakeBatch >= (mustUseMenu ? 1 : 2) &&
@@ -1301,8 +1388,15 @@ export async function runSmeltBatch(
                 } finally {
                     localPaid = false;
                 }
+                if (allowDirectFurnace && !directLocRouted(sent)) {
+                    uncertainBonus = false;
+                    attempts--;
+                    if (!await walk(furnaceStand.x, furnaceStand.z)) throw Error('smelt furnace route incomplete');
+                    continue;
+                }
+                const moveWait = !cannon && (furnace.distance ?? 1) > 2 ? Math.max(8, Math.ceil((furnace.distance ?? 1) / 2) + 8) : 8;
                 await waitUntil(s, () => ended || died || held(r.ingredients[0]!.id) < count(before, r.ingredients[0]!.id), {
-                    timeoutTicks: cannon ? Math.min(r.receiptTicks!, Math.max(1, bonusDeadline - s.tick())) : 8,
+                    timeoutTicks: cannon ? Math.min(r.receiptTicks!, Math.max(1, bonusDeadline - s.tick())) : moveWait,
                 });
                 await waitUntil(
                     s,
@@ -1626,8 +1720,11 @@ export async function runBronze(
     const protectedKit = new Map<number, number>();
     for (const i of inv()) if (keep.test(i.name)) protectedKit.set(i.id, (protectedKit.get(i.id) ?? 0) + i.count);
     const over = () => owner.stopped() || ended || died || hpMin < 7 || s.tick() - t0 >= options.cap;
-    const walk = async (x: number, z: number, cleanup = false) => {
+    let cachedWalker: Promise<PathDeps> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
+    const walk = async (x: number, z: number, cleanup = false, earlyStop?: () => boolean) => {
         if (!owner.own() || (!cleanup && over())) throw Error('bronze original walk stopped');
+        if (earlyStop?.()) return;
         if (io) {
             if (
                 !(await io.walk(x, z)) ||
@@ -1639,12 +1736,21 @@ export async function runBronze(
             }
             return;
         }
-        const r = await walkPath(await sessionWalker(s), [{ x, z, tol: 2 }], { maxTicks: 80, stop: () => !owner.own() || ended || died || (!cleanup && over()) });
-        if (!r.ok) throw new Error(`bronze walk ${r.detail}`);
+        const r = await walkPath(await getWalker(), [{ x, z, tol: 2 }], { maxTicks: 80, stop: () => !owner.own() || ended || died || (!cleanup && over()) || Boolean(earlyStop?.()) });
+        if (!r.ok && !earlyStop?.()) throw new Error(`bronze walk ${r.detail}`);
     };
-    const open = async () => {
+    const open = async (cleanup = false) => {
+        if (!io && await tryDirectBankOpen(s, { ...BANK_SPOT, level: 0 }, {
+            boundsRadius: 2,
+            rangeRadius: 14,
+            requireObservation: false,
+            stop: () => ended || died || (!cleanup && over()),
+            timeoutTicks: 20,
+        })) {
+            return;
+        }
         if (hasDirectChannel(s)) {
-            if (!(await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 6 })).ok) throw new Error('bronze bank open failed');
+            if (!(await ensureFreshBankOpen(s, { stop: () => ended || died || (!cleanup && over()), timeoutTicks: 6 })).ok) throw new Error('bronze bank open failed');
             return;
         }
         if (!(await s.bot.openBank()).success) throw new Error('bronze bank open failed');
@@ -1707,17 +1813,24 @@ export async function runBronze(
                 if (cnt(inv(), id) !== planned) throw new Error(`bronze partial withdrawal id=${id}`);
             }
         }
-        await s.bot.closeBank();
+        if (hasDirectChannel(s)) {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+        } else {
+            await s.bot.closeBank();
+        }
         await walk(FURNACE_SPOT.x, FURNACE_SPOT.z);
         while (made < planned && !over()) {
             const d = s.sdk.getDialog();
             if (d?.isOpen) {
                 if (d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
-                    await s.sdk.sendClickDialog(d.options[0]!.index);
-                    await waitUntil(s, () => !s.sdk.getDialog()?.isOpen || over(), { timeoutTicks: 2 });
-                    continue;
+                    if (!hasDirectChannel(s) || s.sdk.getState()?.modalOpen || s.sdk.getState()?.interface?.isOpen) {
+                        await s.sdk.sendClickDialog(d.options[0]!.index);
+                        await waitUntil(s, () => !s.sdk.getDialog()?.isOpen || over(), { timeoutTicks: 2 });
+                        continue;
+                    }
+                } else {
+                    throw new Error('unexpected bronze dialog');
                 }
-                throw new Error('unexpected bronze dialog');
             }
             const furnace = s.sdk.findNearbyLoc(/^furnace$/i);
             const ore = inv().find(i => i.id === 436);
@@ -1744,8 +1857,15 @@ export async function runBronze(
             if (!ended && !died && owner.cleanup()) {
                 const d = s.sdk.getDialog();
                 if (d?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-                await walk(BANK_SPOT.x, BANK_SPOT.z, true);
-                await open();
+                if (!io && hasDirectChannel(s)) {
+                    if (!await tryDirectBankOpen(s, { ...BANK_SPOT, level: 0 }, { boundsRadius: 2, rangeRadius: 14, requireObservation: false, stop: () => ended || died, timeoutTicks: 20 })) {
+                        await walk(BANK_SPOT.x, BANK_SPOT.z, true, () => !!pickDirectSmithBankLoc(s.sdk.getState()?.nearbyLocs, { ...BANK_SPOT, level: 0 }, s.sdk.getState()?.player));
+                        await open(true);
+                    }
+                } else {
+                    await walk(BANK_SPOT.x, BANK_SPOT.z, true);
+                    await open(true);
+                }
                 await deposit([436, 438, 2349]);
                 finalCopper = cnt(bankItems(), 436);
                 finalTin = cnt(bankItems(), 438);
@@ -1834,6 +1954,72 @@ export function smithMultiEffect(r: SmithRecipe, before: Stock, after: Stock, xp
     throw Error('smith bar/product/XP mismatch');
 }
 
+export const VARROCK_WEST_NORTH_ANVIL = { x: 3188, z: 3426, level: 0 } as const;
+export const VARROCK_WEST_NORTH_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
+
+export interface NearbyAnvilCandidate {
+    id?: number;
+    name: string;
+    x: number;
+    z: number;
+    level?: number;
+    distance: number;
+    reachable?: boolean;
+}
+
+/** Pick the best reachable anvil near `from`, avoiding Varrock West's partitioned south anvil `(3188,3421)` when a north anvil is available. */
+export function pickNearestAnvilLoc<T extends NearbyAnvilCandidate>(
+    nearbyLocs: readonly T[] | undefined,
+    from?: { worldX: number; worldZ: number; level?: number } | null,
+): T | undefined {
+    const level = from?.level ?? 0;
+    const fx = from?.worldX;
+    const fz = from?.worldZ;
+    const candidates = (nearbyLocs ?? []).filter(
+        l =>
+            (l.id === 2783 || /^anvil$/i.test(l.name)) &&
+            (l.level ?? level) === level &&
+            l.reachable !== false &&
+            l.distance <= 14,
+    );
+    if (!candidates.length) return undefined;
+    const inVarrockWest = !!from && level === 0 && from.worldX >= 3180 && from.worldX <= 3192 && from.worldZ >= 3420 && from.worldZ <= 3448;
+    candidates.sort((a, b) => {
+        if (inVarrockWest) {
+            const northA = a.z >= 3424 ? 0 : 1;
+            const northB = b.z >= 3424 ? 0 : 1;
+            if (northA !== northB) return northA - northB;
+            const prefA = a.x === VARROCK_WEST_NORTH_ANVIL.x && a.z === VARROCK_WEST_NORTH_ANVIL.z ? 0 : 1;
+            const prefB = b.x === VARROCK_WEST_NORTH_ANVIL.x && b.z === VARROCK_WEST_NORTH_ANVIL.z ? 0 : 1;
+            if (prefA !== prefB) return prefA - prefB;
+        }
+        if (a.distance !== b.distance) return a.distance - b.distance;
+        if (fx !== undefined && fz !== undefined) {
+            const manhA = Math.abs(a.x - fx) + Math.abs(a.z - fz);
+            const manhB = Math.abs(b.x - fx) + Math.abs(b.z - fz);
+            if (manhA !== manhB) return manhA - manhB;
+        }
+        return b.z - a.z || a.x - b.x;
+    });
+    return candidates[0];
+}
+
+/** Pick the closest reachable bank booth/chest near `bankSite` keeping stand tiles within tolerance. */
+export function pickDirectSmithBankLoc<
+    T extends { name: string; x: number; z: number; level: number; distance: number; reachable?: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+>(
+    nearbyLocs: readonly T[] | undefined,
+    bankSite: { x: number; z: number; level?: number },
+    from?: { worldX: number; worldZ: number; level?: number } | null,
+): { loc: T; op: { text: string; opIndex: number } } | undefined {
+    return pickNearestDirectBankLoc(
+        nearbyLocs,
+        { x: bankSite.x, z: bankSite.z, level: bankSite.level ?? 0 },
+        from,
+        { boundsRadius: 2, rangeRadius: 14 },
+    );
+}
+
 export async function runSmithBatch(
     s: Session,
     o: { product: number; cap: number; maximum: number; reserve: number; stop?: () => boolean; allowNativeQuestProbe?: boolean },
@@ -1889,6 +2075,18 @@ export async function runSmithBatch(
     let coinsSpent = 0;
     let arrival = false;
     let hammerWithdrawn = false;
+    let smithDelayUntil = -1;
+    let cachedWalker: Promise<PathDeps> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
+    const waitSmithDelay = async (cleanup = false) => {
+        while (s.tick() < smithDelayUntil && !ended && !died && (cleanup || !over())) {
+            const d = s.sdk.getDialog();
+            if (d?.isOpen && !d.isWaiting && (d.options.length === 0 || (d.options.length === 1 && /continue/i.test(d.options[0]!.text)))) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+        }
+    };
     const recover = async (x: number, z: number) => {
         if (over()) return false;
         if (io) return !!io.recover && (await io.recover(x, z)) && near(x, z);
@@ -1908,22 +2106,26 @@ export async function runSmithBatch(
             stopRecovery();
         }
     };
-    const walk = async (x: number, z: number, cleanup = false) => {
+    const walk = async (x: number, z: number, cleanup = false, earlyStop?: () => boolean) => {
+        if (earlyStop?.()) return true;
         if (io) return (await io.walk(x, z)) && near(x, z);
-        const walker = await sessionWalker(s);
+        const walker = await getWalker();
         const plan = walker.plan;
         const tol = 1;
         const inside = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) <= tol;
-        walker.plan = (lvl, from, to) => {
-            const path = plan(lvl, from, to);
-            if (!inside(path.at(-1) ?? from)) throw Error('smith incomplete corridor plan');
-            return path;
+        const checkedWalker = {
+            ...walker,
+            plan: (lvl: number, from: { x: number; z: number }, to: { x: number; z: number }, avoid?: readonly { x: number; z: number }[]) => {
+                const path = plan(lvl, from, to, avoid);
+                if (!inside(path.at(-1) ?? from)) throw Error('smith incomplete corridor plan');
+                return path;
+            },
         };
-        const result = await walkPath(walker, [{ x, z, tol }], {
+        const result = await walkPath(checkedWalker, [{ x, z, tol }], {
             maxTicks: Math.min(160, cleanup ? 160 : Math.max(1, o.cap - (s.tick() - start))),
-            stop: () => ended || died || hpMin < 7 || (!cleanup && over()) || (travel && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpStart),
+            stop: () => ended || died || hpMin < 7 || (!cleanup && over()) || (travel && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpStart) || Boolean(earlyStop?.()),
         });
-        return result.ok && near(x, z);
+        return (result.ok && near(x, z)) || Boolean(earlyStop?.());
     };
     const leg = async (x: number, z: number) => {
         if (over()) throw Error('smith staging stopped');
@@ -1949,15 +2151,58 @@ export async function runSmithBatch(
     };
     let initial: Map<number, number> | undefined;
     let closingBankTick = -1;
-    const openBank = async () => {
+    const openBank = async (cleanup = false, targetBank: { x: number; z: number; level?: number } = { ...SMITH_BANK, level: 0 }) => {
         if (closingBankTick === s.tick()) {
             await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
         }
         if (state()?.bank.isOpen && s.bankObservation?.()) return;
+        if (!io && await tryDirectBankOpen(s, targetBank, {
+            boundsRadius: 2,
+            rangeRadius: 14,
+            stop: () => ended || died || (!cleanup && over()),
+            timeoutTicks: 20,
+        })) {
+            return;
+        }
         const generation = s.bankObservation?.()?.generation ?? -1;
         if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
             throw Error('smith bank observation unready');
         }
+    };
+    const reachAndOpenVarrockWestBank = async (cleanup = false) => {
+        if (hasDirectChannel(s)) await waitSmithDelay(cleanup);
+        if (closingBankTick === s.tick()) {
+            await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
+        }
+        if (!io && hasDirectChannel(s)) {
+            if (state()?.bank.isOpen && s.bankObservation?.()) return;
+            const target = { ...SMITH_BANK, level: 0 };
+            if (await tryDirectBankOpen(s, target, {
+                boundsRadius: 2,
+                rangeRadius: 14,
+                stop: () => ended || died || (!cleanup && over()),
+                timeoutTicks: 20,
+            })) {
+                return;
+            }
+            if (!near(SMITH_BANK.x, SMITH_BANK.z, 2)) {
+                if (!await walk(SMITH_BANK.x, SMITH_BANK.z, cleanup, () => !!pickDirectSmithBankLoc(state()?.nearbyLocs, target, state()?.player))) {
+                    throw Error(cleanup ? 'smith final bank route incomplete' : 'smith bank route incomplete');
+                }
+                if (await tryDirectBankOpen(s, target, {
+                    boundsRadius: 2,
+                    rangeRadius: 14,
+                    stop: () => ended || died || (!cleanup && over()),
+                    timeoutTicks: 20,
+                })) {
+                    return;
+                }
+            }
+        }
+        if (!near(SMITH_BANK.x, SMITH_BANK.z, 2) && !await walk(SMITH_BANK.x, SMITH_BANK.z, cleanup)) {
+            throw Error(cleanup ? 'smith final bank route incomplete' : 'smith bank route incomplete');
+        }
+        await openBank(cleanup, { ...SMITH_BANK, level: 0 });
     };
     const withdraw = async (id: number, amount: number) => {
         const item = state()?.bank.items.find(i => i.id === id);
@@ -2048,7 +2293,8 @@ export async function runSmithBatch(
             throw Error('smith refused: ' + (error as Error).message);
         }
         entry = route.name;
-        await openBank();
+        const bankPos = state()?.player ?? p0;
+        await openBank(false, { x: bankPos.worldX, z: bankPos.worldZ, level: bankPos.level });
         initial = totals();
         await depositMaterial();
         const bars = count(bankRows(), r.bar);
@@ -2101,44 +2347,88 @@ export async function runSmithBatch(
         if (!near(SMITH_BANK.x, SMITH_BANK.z)) throw Error('smith bank arrival unobserved');
         arrival = true;
         while (made < o.maximum && !over()) {
-            if (!near(SMITH_BANK.x, SMITH_BANK.z, 2) && !await walk(SMITH_BANK.x, SMITH_BANK.z)) throw Error('smith bank route incomplete');
-            await openBank();
-            await depositMaterial();
+            await reachAndOpenVarrockWestBank(false);
             const needHammer = !held(HAMMER);
-            const batch = planSmithLoad(r, bankRows(), 28 - inv().length - (needHammer ? 1 : 0), o.maximum - made, o.reserve).planned;
+            const matSlots = inv().filter(i => material.has(i.id)).length;
+            const freeAfterDeposit = Math.max(0, 28 - inv().length + matSlots - (needHammer ? 1 : 0));
+            const batch = planSmithLoad(r, bankRows(), freeAfterDeposit, o.maximum - made, o.reserve).planned;
             if (!batch) {
+                await depositMaterial();
                 stop = 'depleted';
                 break;
             }
             const barAmount = batch * r.bars;
-            if (needHammer && hasDirectChannel(s)) {
-                const hammerItem = state()?.bank.items.find(i => i.id === HAMMER);
-                const barItem = state()?.bank.items.find(i => i.id === r.bar);
-                if (!hammerItem) throw Error('smith withdrawal unobserved ' + HAMMER);
-                if (!barItem) throw Error('smith withdrawal unobserved ' + r.bar);
-                const beforeBars = held(r.bar);
-                const freeAfterHammer = Math.max(0, 28 - inv().length - 1);
-                const res = await withdrawItemsBatchFast(
-                    s,
-                    [
-                        { id: HAMMER, amount: 1, name: hammerItem.name },
-                        { id: r.bar, amount: barAmount, name: barItem.name, fillAllIfFreeSlotsMatch: barAmount >= freeAfterHammer },
-                    ],
-                    { timeoutTicks: 8 },
-                );
-                if (!res.ok || !held(HAMMER) || held(r.bar) !== beforeBars + barAmount) {
+            let closedInTurnaround = false;
+            if (hasDirectChannel(s)) {
+                const withdraws = [
+                    ...(needHammer ? [{ id: HAMMER, amount: 1 }] : []),
+                    { id: r.bar, amount: barAmount, fillAllIfFreeSlotsMatch: true },
+                ];
+                const turn = await trySingleTickBankTurnaround(s, {
+                    depositIds: [...material],
+                    withdraws,
+                    closeBank: true,
+                    stop: over,
+                    timeoutTicks: 8,
+                });
+                if (turn === 'ok') {
+                    if (needHammer) hammerWithdrawn = true;
+                    closingBankTick = s.tick();
+                    closedInTurnaround = true;
+                } else if (turn === 'failed') {
                     throw Error('smith withdrawal unobserved ' + (!held(HAMMER) ? HAMMER : r.bar));
                 }
-                hammerWithdrawn = true;
-            } else {
-                if (needHammer) {
-                    await withdraw(HAMMER, 1);
-                    hammerWithdrawn = true;
-                }
-                await withdraw(r.bar, barAmount);
             }
-            await closeBank(true);
-            if (!await walk(SMITH_ANVIL.x, SMITH_ANVIL.z)) throw Error('smith anvil route incomplete');
+            if (!closedInTurnaround) {
+                await depositMaterial();
+                if (needHammer && hasDirectChannel(s)) {
+                    const hammerItem = state()?.bank.items.find(i => i.id === HAMMER);
+                    const barItem = state()?.bank.items.find(i => i.id === r.bar);
+                    if (!hammerItem) throw Error('smith withdrawal unobserved ' + HAMMER);
+                    if (!barItem) throw Error('smith withdrawal unobserved ' + r.bar);
+                    const beforeBars = held(r.bar);
+                    const freeAfterHammer = Math.max(0, 28 - inv().length - 1);
+                    const res = await withdrawItemsBatchFast(
+                        s,
+                        [
+                            { id: HAMMER, amount: 1, name: hammerItem.name },
+                            { id: r.bar, amount: barAmount, name: barItem.name, fillAllIfFreeSlotsMatch: barAmount >= freeAfterHammer },
+                        ],
+                        { timeoutTicks: 8 },
+                    );
+                    if (!res.ok || !held(HAMMER) || held(r.bar) !== beforeBars + barAmount) {
+                        throw Error('smith withdrawal unobserved ' + (!held(HAMMER) ? HAMMER : r.bar));
+                    }
+                    hammerWithdrawn = true;
+                } else {
+                    if (needHammer) {
+                        await withdraw(HAMMER, 1);
+                        hammerWithdrawn = true;
+                    }
+                    await withdraw(r.bar, barAmount);
+                }
+                await closeBank(true);
+            }
+            if (!io && hasDirectChannel(s) && typeof s.sdk.sendUseItemOnLoc === 'function') {
+                if (state()?.bank.isOpen) {
+                    await waitUntil(s, () => over() || !state()?.bank.isOpen, { timeoutTicks: 3 });
+                }
+                if (!over() && !ifaceOpen()) {
+                    const anvilLoc = pickNearestAnvilLoc(state()?.nearbyLocs, state()?.player) ?? s.sdk.findNearbyLoc(/^anvil$/i);
+                    const targetAnvil = anvilLoc ? { id: anvilLoc.id, x: anvilLoc.x, z: anvilLoc.z } : { id: 2783, x: VARROCK_WEST_NORTH_ANVIL.x, z: VARROCK_WEST_NORTH_ANVIL.z };
+                    const bar = inv().find(i => i.id === r.bar);
+                    if (bar) {
+                        const hadDialogBeforeUse = Boolean(s.sdk.getDialog()?.isOpen);
+                        const sent = await s.sdk.sendUseItemOnLoc(bar.slot, targetAnvil.x, targetAnvil.z, targetAnvil.id);
+                        if (sent?.success && directLocRouted(sent)) {
+                            await waitUntil(s, () => ended || died || ifaceOpen() || (!hadDialogBeforeUse && !!s.sdk.getDialog()?.isOpen) || over(), { timeoutTicks: 20 });
+                        }
+                    }
+                }
+            }
+            if (!ifaceOpen() && !await walk(io ? SMITH_ANVIL.x : VARROCK_WEST_NORTH_ANVIL_STAND.x, io ? SMITH_ANVIL.z : VARROCK_WEST_NORTH_ANVIL_STAND.z)) {
+                throw Error('smith anvil route incomplete');
+            }
             while (held(r.bar) >= r.bars && made < o.maximum && !over()) {
                 const dialog = s.sdk.getDialog();
                 if (dialog?.isOpen) {
@@ -2148,17 +2438,23 @@ export async function runSmithBatch(
                     }
                     const option = dialog.options.find(v => /continue/i.test(v.text));
                     if (!option) throw Error('smith unexpected dialog: ' + (dialog.text ?? ''));
-                    if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('smith dialog click refused');
-                    await waitUntil(s, () => ended || died || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 2 });
-                    continue;
+                    if (hasDirectChannel(s) && !state()?.modalOpen && !ifaceOpen() && dialog.options.length === 1) {
+                        // OpLocUHandler clears level-up continue dialogs via player.clearPendingAction().
+                    } else {
+                        if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('smith dialog click refused');
+                        await waitUntil(s, () => ended || died || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 2 });
+                        continue;
+                    }
                 }
                 attempts++;
                 if (!ifaceOpen()) {
-                    const anvil = s.sdk.findNearbyLoc(/^anvil$/i);
+                    if (hasDirectChannel(s)) await waitSmithDelay();
+                    const anvil = pickNearestAnvilLoc(state()?.nearbyLocs, state()?.player) ?? s.sdk.findNearbyLoc(/^anvil$/i);
                     const bar = inv().find(i => i.id === r.bar);
                     if (!anvil || !bar) throw Error('smith anvil/bar missing');
+                    const hadDialogBeforeUse = Boolean(s.sdk.getDialog()?.isOpen);
                     const sent = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
-                    await waitUntil(s, () => ended || died || ifaceOpen() || !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 12 });
+                    await waitUntil(s, () => ended || died || ifaceOpen() || (!hadDialogBeforeUse && !!s.sdk.getDialog()?.isOpen), { timeoutTicks: 12 });
                     if (!ifaceOpen()) {
                         if (!sent.success || ++misses >= 3) throw Error('no smith progress: anvil interface unopened after bounded attempts');
                         continue;
@@ -2203,6 +2499,7 @@ export async function runSmithBatch(
                     made += batchMade;
                     misses = 0;
                     nativeQuestAdmission = false;
+                    smithDelayUntil = s.tick() + 3;
                 } else if (nativeQuestAdmission) {
                     throw Error('native dart admission refused or unconfirmed; no input retry');
                 } else if (!sent.success || ++misses >= 3) {
@@ -2225,8 +2522,7 @@ export async function runSmithBatch(
                     }
                 }
                 if (arrival) {
-                    if (!await walk(SMITH_BANK.x, SMITH_BANK.z, true)) throw Error('smith final bank route incomplete');
-                    await openBank();
+                    await reachAndOpenVarrockWestBank(true);
                     await depositMaterial(hammerWithdrawn && held(HAMMER) ? [HAMMER] : []);
                 }
             }

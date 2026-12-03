@@ -3,8 +3,10 @@ import {
     BANK_BATCH_MAX,
     decomposeBankPresets,
     depositBatchFast,
+    directLocRouted,
     ensureBankOpen,
     isInstantBankAmount,
+    pickNearestDirectBankLoc,
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
@@ -465,4 +467,173 @@ export async function withdrawItemsBatchFast(
         if (opts.stop?.()) return { ok: false, withdrawn, ticks: s.tick() - start };
     }
     return { ok: true, withdrawn, ticks: s.tick() - start };
+}
+
+export async function tryDirectBankOpen(
+    s: any,
+    targetBank: { x: number; z: number; level?: number },
+    opts: { boundsRadius?: number; rangeRadius?: number; requireObservation?: boolean; stop?: () => boolean; timeoutTicks?: number } = {},
+): Promise<boolean> {
+    if (!hasDirectChannel(s) || typeof s.sdk?.sendInteractLoc !== 'function') return false;
+    const state = () => s.sdk.getState();
+    const requireObs = opts.requireObservation !== false && typeof s.bankObservation === 'function';
+    if (state()?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
+    const directLoc = pickNearestDirectBankLoc<{
+        id: number;
+        name: string;
+        x: number;
+        z: number;
+        level: number;
+        distance: number;
+        reachable?: boolean;
+        optionsWithIndex?: readonly { text: string; opIndex: number }[];
+    }>(
+        state()?.nearbyLocs,
+        { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0 },
+        state()?.player,
+        { boundsRadius: opts.boundsRadius ?? 2, rangeRadius: opts.rangeRadius ?? 14 },
+    );
+    if (!directLoc) return false;
+    const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
+    const reply = await s.sdk.sendInteractLoc(directLoc.loc.x, directLoc.loc.z, directLoc.loc.id, directLoc.op.opIndex);
+    if (!reply?.success || !directLocRouted(reply)) return false;
+    const ready = () =>
+        Boolean(state()?.bank?.isOpen)
+        && (!requireObs || ((s.bankObservation?.()?.generation ?? -1) > genBefore && Boolean(s.bankObservation?.())));
+    await waitUntil(s, () => Boolean(opts.stop?.()) || ready(), { timeoutTicks: opts.timeoutTicks ?? 20 });
+    return ready();
+}
+
+export interface TurnaroundWithdrawReq {
+    id: number;
+    amount: number;
+    fillAllIfFreeSlotsMatch?: boolean;
+}
+
+/** Execute [deposits..., withdraws..., optional closeModal] in one tick when <= BANK_BATCH_MAX instant packets fit. */
+export async function trySingleTickBankTurnaround(
+    s: any,
+    opts: {
+        depositIds: readonly number[];
+        withdraws: readonly TurnaroundWithdrawReq[];
+        closeBank: boolean;
+        isStackable?: (id: number) => boolean;
+        stop?: () => boolean;
+        timeoutTicks?: number;
+    },
+): Promise<'ok' | 'fallback' | 'failed'> {
+    if (!hasDirectChannel(s)) return 'fallback';
+    const st = s.sdk?.getState?.();
+    if (!st?.bank?.isOpen || st.bank.noteMode === true) return 'fallback';
+    const curInv: InvRow[] = st.inventory ?? [];
+    const curBank: BankRow[] = st.bank.items ?? [];
+    const byId = new Map<number, BankRow>();
+    for (let k = 0; k < curBank.length; k++) {
+        const row = curBank[k]!;
+        if (row.count > 0 && !byId.has(row.id)) byId.set(row.id, row);
+    }
+
+    const withdrawTotals = new Map<number, number>();
+    for (const req of opts.withdraws) {
+        if (req.amount > 0) withdrawTotals.set(req.id, (withdrawTotals.get(req.id) ?? 0) + req.amount);
+    }
+
+    const actions: { type: string; [k: string]: unknown }[] = [];
+    const depSet = new Set<number>();
+    const keptOverlap = new Map<number, number>();
+    for (const id of opts.depositIds) {
+        if (depSet.has(id) || keptOverlap.has(id) || id === 995) continue;
+        const row = curInv.find(r => r.id === id && r.count > 0);
+        if (!row) continue;
+        const curHeld = countInvId(curInv, id);
+        const wantTotal = withdrawTotals.get(id);
+        const stack = opts.isStackable?.(id) ?? false;
+        if (wantTotal !== undefined && !stack && curHeld <= wantTotal) {
+            keptOverlap.set(id, curHeld);
+            continue;
+        }
+        depSet.add(id);
+        actions.push({ type: 'bankDeposit', slot: row.slot, amount: -1, reason: 'SDK' });
+    }
+
+    let freedSlots = 0;
+    const heldKept = new Map<number, number>();
+    for (const row of curInv) {
+        if (depSet.has(row.id)) freedSlots++;
+        else if (row.count > 0) heldKept.set(row.id, (heldKept.get(row.id) ?? 0) + row.count);
+    }
+    let remFree = Math.max(0, 28 - curInv.length + freedSlots);
+    const expectedMin = new Map<number, number>();
+    const keptCredit = new Map(keptOverlap);
+
+    for (let i = 0; i < opts.withdraws.length; i++) {
+        const req = opts.withdraws[i]!;
+        if (req.amount <= 0) continue;
+        const beforeKept = heldKept.get(req.id) ?? 0;
+        const credit = Math.min(req.amount, keptCredit.get(req.id) ?? 0);
+        if (credit > 0) keptCredit.set(req.id, (keptCredit.get(req.id) ?? 0) - credit);
+        const netWant = req.amount - credit;
+        if (netWant === 0) {
+            expectedMin.set(req.id, Math.max(expectedMin.get(req.id) ?? 0, beforeKept));
+            continue;
+        }
+        const bankRow = byId.get(req.id);
+        if (!bankRow || bankRow.count < netWant) return 'fallback';
+        const stack = opts.isStackable?.(req.id) ?? false;
+        const slotCost = stack ? (beforeKept > 0 ? 0 : 1) : netWant;
+        if (slotCost > remFree) return 'fallback';
+        let effectiveAmount = netWant;
+        if (!stack && req.fillAllIfFreeSlotsMatch && !isInstantBankAmount(netWant) && netWant === remFree && remFree > 0) {
+            effectiveAmount = -1;
+        } else if (!isInstantBankAmount(netWant) && netWant >= bankRow.count) {
+            effectiveAmount = -1;
+        }
+        const pkts = isInstantBankAmount(effectiveAmount) ? [effectiveAmount] : decomposeBankPresets(effectiveAmount, BANK_BATCH_MAX);
+        if (!pkts) return 'fallback';
+        for (const amt of pkts) {
+            actions.push({ type: 'bankWithdraw', slot: bankRow.slot, amount: amt, reason: 'SDK' });
+        }
+        remFree -= slotCost;
+        heldKept.set(req.id, beforeKept + netWant);
+        expectedMin.set(req.id, (expectedMin.get(req.id) ?? beforeKept) + netWant);
+        byId.set(req.id, { ...bankRow, count: bankRow.count - netWant });
+    }
+
+    if (!opts.closeBank && [...depSet].some(id => expectedMin.has(id))) return 'fallback';
+    if (opts.closeBank) actions.push({ type: 'closeModal', reason: 'SDK' });
+    if (actions.length === 0) return 'ok';
+    if (actions.length > BANK_BATCH_MAX) return 'fallback';
+
+    const depOnlyIds = [...depSet].filter(id => !expectedMin.has(id));
+    await reserveUserEvents(s, actions.length);
+    await Promise.all(actions.map(a => s.direct(a).catch(() => undefined)));
+    const settled = await waitUntil(
+        s,
+        () => {
+            if (opts.stop?.()) return true;
+            const live = s.sdk.getState();
+            if (opts.closeBank && live?.bank?.isOpen) return false;
+            const invAfter = live?.inventory ?? [];
+            for (const id of depOnlyIds) {
+                if (countInvId(invAfter, id) > 0) return false;
+            }
+            for (const [id, min] of expectedMin) {
+                const count = countInvId(invAfter, id);
+                if (depSet.has(id) ? count !== min : count < min) return false;
+            }
+            return true;
+        },
+        { timeoutTicks: opts.timeoutTicks ?? 8 },
+    );
+    if (!settled || opts.stop?.()) return 'failed';
+    const liveAfter = s.sdk.getState();
+    const invAfter = liveAfter?.inventory ?? [];
+    const ok =
+        (!opts.closeBank || !liveAfter?.bank?.isOpen)
+        && depOnlyIds.every(id => countInvId(invAfter, id) === 0)
+        && [...expectedMin].every(([id, min]) => {
+            const count = countInvId(invAfter, id);
+            return depSet.has(id) ? count === min : count >= min;
+        });
+    return ok ? 'ok' : 'failed';
 }
