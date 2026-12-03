@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { npcReachMask, type WalkThreat } from '../src/danger/exposure';
+import { npcReach, type WalkThreat } from '../src/danger';
 
-// The reach mask of a distant threat must equal a plain reference: a flood of the walkable tiles inside the square, then
+// The reach of a distant threat must equal a plain reference: a flood of the walkable tiles inside the square, then
 // every tile within hit range of a walked tile that is walked itself or is in sight and not behind solid rock (the
 // Bresenham rule below, with no memo: >= 2 consecutive rock tiles, or a diagonal step between two rock tiles).
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -67,19 +67,22 @@ function referenceMask(g: ReturnType<typeof fakeGrid>, t: WalkThreat): boolean[]
     return out;
 }
 
-test('npcReachMask of distant threats equals the unmemoized rock and sight rule on random grids, testing each window tile at most once', () => {
+test('npcReach of distant threats equals the unmemoized rock and sight rule on random grids, testing each window tile at most once', () => {
     let probes = 0;
     for (let seed = 1; seed <= 12; seed++) {
         const g = fakeGrid(seed);
         const t: WalkThreat = { id: 99200 + seed, name: 'Thrower', x: 100, z: 100, level: 0, r: 6 + (seed % 5), vislevel: 60, tooStrong: false, distant: true, hitRange: 3 + (seed % 6), maxHit: 5, attackRoll: 100, attackRate: 5 };
         const before = g.probes();
-        const bits = npcReachMask(g.grid as never, () => undefined, () => true)(t)!;
-        probes += g.probes() - before;
-        const want = referenceMask(g, t), side = 2 * t.r + 1;
-        const got = Array.from({ length: side * side }, (_, i) => (bits[i >>> 3]! & (1 << (i & 7))) !== 0);
+        // Not under a danger scope (active false), so the first query floods once and the rest read the kept mask.
+        const reach = npcReach(g.grid as never, () => undefined, () => false);
+        const side = 2 * t.r + 1;
+        const got = Array.from({ length: side * side }, (_, i) => reach(t, t.x - t.r + Math.floor(i / side), t.z - t.r + (i % side)));
+        const used = g.probes() - before;
+        probes += used;
+        const want = referenceMask(g, t);
         expect(got).toEqual(want);
         // Each window tile is tested at most once per flood: two probes (zone allocation and the LOC flag).
-        expect(g.probes() - before).toBeLessThanOrEqual(2 * side * side);
+        expect(used).toBeLessThanOrEqual(2 * side * side);
     }
     expect(probes).toBeGreaterThan(0);
 });
