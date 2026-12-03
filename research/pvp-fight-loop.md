@@ -612,6 +612,10 @@ for each 100 ticks.
   pure reaches a combat 126 account only at Wilderness level 46 to 51 or deeper; at the case's first tile (level 5)
   no pair could attack. Evidence: `.practice/pk-spar/vsbuilds/` (`base.log` at level 5, `deep.log`).
   The kit fights from side A; the largest side tilt a login timing gave (+22, above) is under the smallest row.
+  No fight option beats the champion here (`pk-spar-climb.ts --case extra:spar-vs-builds-x8 --against snap`, each
+  sample the candidate less the champion in the same pair, pairs 1 to 7, 2 or 3 batches): `specBelow` 0.3 to 1
+  -5.0 to -16.7 (t -0.52 to -1.51), `bowBurst` 0.45 to 0.8 -6.7 to -9.6, `standOff` 2 +1.6 (t 0.21) and 5 -4.2,
+  `freeze` `flee` -33.0 (t -2.89) and `true` -27.5 (t -2.24). Evidence: `.practice/pk-spar/climb-builds2.log`.
   Gap: one fight for each matchup and seed; the Defence 60 builds take the longest to kill.
 - **The two-handed sword loses.** `pure-r2h` won 4 of 21. The loop alternates the bow and the 7-tick weapon; a loop
   that keeps the slow weapon for the kill is not measured. The halberd has the same attack time, and its build
