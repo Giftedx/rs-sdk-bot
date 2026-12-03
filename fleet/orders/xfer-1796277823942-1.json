@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796277823942-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "hocuspokeus",
+  "to": "spitroaster",
+  "item": "Coins",
+  "count": 471,
+  "itemId": 995,
+  "start": 1796277823942,
+  "end": 1796278723942,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
