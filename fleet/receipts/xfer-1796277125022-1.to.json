@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796277125022-1",
+ "account": "woodpecker",
+ "partner": "dropmyload",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Harpoon",
+ "requested": 1,
+ "claim": "08377297-fd73-42c0-92f6-42ecd6144b25",
+ "count": 0,
+ "ok": false,
+ "at": 1796277648709,
+ "detail": "trade claimed"
+}

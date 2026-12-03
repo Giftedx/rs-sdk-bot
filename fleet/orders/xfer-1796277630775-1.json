@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796277630775-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "wellhung",
+  "to": "tacklebox",
+  "item": "Lobster",
+  "count": 10,
+  "itemId": 379,
+  "start": 1796277630775,
+  "end": 1796278530775,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

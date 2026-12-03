@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796277197403-1",
+ "account": "bonetopick",
+ "partner": "quickhandjob",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 15,
+ "claim": "45d8c42f-a70c-451d-83cf-f9b48f87cffe",
+ "count": 0,
+ "ok": false,
+ "at": 1796277632151,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 15,
+   "count": 0
+  },
+  {
+   "item": "Staff of fire",
+   "requested": 1,
+   "count": 0
+  },
+  {
+   "item": "Mind rune",
+   "requested": 15,
+   "count": 0
+  }
+ ]
+}

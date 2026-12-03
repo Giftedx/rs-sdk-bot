@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796276982668-1",
+ "account": "pocketpool",
+ "partner": "ballbag",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Copper ore",
+ "requested": 6,
+ "claim": "56add945-dfe1-4591-8534-9db8b2d59edc",
+ "count": 0,
+ "ok": false,
+ "at": 1796277620513,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Tin ore",
+   "requested": 6,
+   "count": 0
+  }
+ ]
+}
