@@ -738,6 +738,13 @@ export async function runLogisticsRole(
                 detail = r.detail;
                 break;
             }
+            case 'ge-clear': {
+                const { runGeClear } = await import('./ge-clear');
+                const r = await runGeClear(s, { stop: isStopped(account) });
+                ok = r.ok;
+                detail = r.detail;
+                break;
+            }
             case 'arrive-draynor': {
                 const { runArriveDraynor } = await import('./walk');
                 const r = await runArriveDraynor(s);
@@ -938,6 +945,11 @@ export async function runLogisticsWorkerSession(sessionCore: SessionCore, cfg: L
                     const r = await relocateKnight(s, sessionCore.name, { stop: isStopped });
                     ok = r.ok;
                     summary = r.failure;
+                } else if (role === 'ge-clear') {
+                    const { runGeClear } = await import('./ge-clear');
+                    const r = await runGeClear(s, { stop: isStopped });
+                    ok = r.ok;
+                    summary = r.detail;
                 } else if (role === 'bank-all') {
                     const { parseBankAllTarget, runBankAll } = await import('./bank-all');
                     const r = await runBankAll(s, target ?? parseBankAllTarget(args, env), { stop: isStopped });

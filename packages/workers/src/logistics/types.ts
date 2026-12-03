@@ -42,6 +42,7 @@ export type LogisticsRole =
     | 'relocate-knight'
     | 'arrive-draynor'
     | 'bank-all'
+    | 'ge-clear'
     | 'restore-prayer'
     | 'cure-poison'
     | 'charge-glory'
@@ -159,6 +160,7 @@ export const LOGISTICS_ROLES: readonly LogisticsRoleSpec[] = [
     { role: 'relocate-knight', operation: 'walk', script: AIO_LOGISTICS_SCRIPT, description: 'Relocate thieving account to Ardougne knight spot' },
     { role: 'arrive-draynor', operation: 'walk', script: AIO_LOGISTICS_SCRIPT, description: 'Walk fresh account safely from Lumbridge to Draynor bank' },
     { role: 'bank-all', operation: 'walk', script: AIO_LOGISTICS_SCRIPT, description: 'Walk to a hub bank (default Varrock West), bank the whole pack and every worn item, and read the bank' },
+    { role: 'ge-clear', operation: 'walk', script: AIO_LOGISTICS_SCRIPT, description: 'Cancel every open Grand Exchange offer, collect all returned coins and items, then bank everything at Varrock West' },
     // Recovery & Maintenance
     { role: 'restore-prayer', operation: 'recover', script: AIO_LOGISTICS_SCRIPT, description: 'Restore drained Prayer points at a nearby altar or an explicit ALTAR=x,z' },
     { role: 'cure-poison', operation: 'recover', script: AIO_LOGISTICS_SCRIPT, description: 'Drink one antipoison from the pack or the nearest bank' },

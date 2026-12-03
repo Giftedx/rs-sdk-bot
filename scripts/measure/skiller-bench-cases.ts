@@ -428,6 +428,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3205, z: 3209, level: 1 } },
       pass: s => ok(s) && /RECOVER_TRAPPED .*"ok":true/.test(s) && s.includes('LOGOUT logged-out') },
     // Draynor bank to Varrock West: the pack and both worn items end in the bank, and the bank read shows them.
+    // At Varrock West with no offers: the GE opens, nothing is left to cancel or collect, and the pack is banked.
+    { key: 'logistics:ge-clear', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['ge-clear'], timeoutMs: 300_000,
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Attack: 60, Defence: 60, Hitpoints: 60 }, inventory: [{ id: 995, count: 250 }, { id: 379, count: 1 }], bank: [{ id: 995, count: 100 }] },
+      pass: s => ok(s) && /GE_OFFERS \[/.test(s) && /GE_CLEAR .*"ok":true/.test(s) && /BANK_ALL .*"ok":true/.test(s) && s.includes('LOGOUT logged-out') },
     { key: 'logistics:bank-all', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['bank-all'], timeoutMs: 300_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1163, count: 1, slot: 0 }], inventory: [{ id: 995, count: 250 }, { id: 379, count: 1 }, { id: 379, count: 1 }], bank: [{ id: 995, count: 100 }] },
       pass: s => ok(s) && /BANK_ALL .*"ok":true/.test(s) && /"wornRemoved":2/.test(s) && /BANK \[.*"id":1333/.test(s) && /BANK \[.*"id":1163/.test(s) && s.includes('LOGOUT logged-out') },
