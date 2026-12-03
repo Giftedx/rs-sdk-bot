@@ -355,7 +355,7 @@ test('travelGateLeg exits immediately on arrival without sleeping 4 blind ticks'
 
 // ---------------- 3. Instant 1-Tick Combo Eating & Sustain ----------------
 
-test('sustain comboEat dispatches shark + karambwan + attack resend in 1 single tick (+38 HP)', async () => {
+test('sustain comboEat dispatches shark + karambwan on tick T and schedules attack on unlock tick T+4 (p_delay(2))', async () => {
     expect(isComboFood(COOKED_KARAMBWAN_ID)).toBe(true);
     expect(isComboFood(385)).toBe(false);
     const state = {
@@ -372,13 +372,47 @@ test('sustain comboEat dispatches shark + karambwan + attack resend in 1 single 
     expect(picked!.combo.item.id).toBe(COOKED_KARAMBWAN_ID);
     expect(picked!.totalHeal).toBe(38);
 
-    const sent: any[] = [];
+    let tick = 10;
+    const listeners = new Set<() => void>();
+    const sent: { tick: number; action: any }[] = [];
     const attack = { type: 'interactPlayer', playerIndex: 5, optionIndex: 2 };
-    const res = await comboEat({ direct: async a => { sent.push(a); return { success: true }; } }, state, policy, attack);
+    const session = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        direct: async (a: any) => {
+            sent.push({ tick, action: a });
+            return { success: true };
+        },
+    };
+    const res = await comboEat(session, state, policy, attack);
     expect(res).toEqual({ dispatched: true, combo: true, items: [385, COOKED_KARAMBWAN_ID], totalHeal: 38 });
+    // Rev 289 karambwan runs p_delay(2): OpPlayer on tick T is dropped, so attack schedules for unlock tick T+4.
     expect(sent).toEqual([
+        { tick: 10, action: { type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'SDK' } },
+        { tick: 10, action: { type: 'useInventoryItem', slot: 1, optionIndex: 1, reason: 'SDK' } },
+    ]);
+    for (let step = 1; step <= 3; step++) {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }
+    expect(sent.length).toBe(2);
+    tick++; // T + 4 = 14: exact unlock tick after karambwan p_delay(2)
+    for (const cb of [...listeners]) cb();
+    expect(sent[2]).toEqual({ tick: 14, action: attack });
+
+    // Normal fish has 0 p_delay: same-tick attack co-dispatch remains immediate.
+    const normalSent: any[] = [];
+    const sharkOnly = {
+        skills: [{ name: 'Hitpoints', level: 40, baseLevel: 99 }],
+        inventory: [{ id: 385, slot: 0, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+    };
+    const resNormal = await comboEat({ direct: async a => { normalSent.push(a); return { success: true }; } }, sharkOnly, policy, attack);
+    expect(resNormal).toEqual({ dispatched: true, combo: false, items: [385], totalHeal: 20 });
+    expect(normalSent).toEqual([
         { type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'SDK' },
-        { type: 'useInventoryItem', slot: 1, optionIndex: 1, reason: 'SDK' },
         attack,
     ]);
 });
@@ -678,49 +712,63 @@ test('depositPack throws when a batched pack debit lacks matching bank credit', 
     expect(await work).toContain('no deposit progress: pack debit/bank credit unobserved');
 });
 
-test('withdrawBatchFast refreshes live bank stock across duplicate-ID batches on partial depletion', async () => {
-    let tick = 0;
-    const bankItems = [{ slot: 0, id: 385, count: 8 }];
-    const inv: { slot: number; id: number; count: number }[] = [];
-    const inbox: any[] = [];
-    const listeners = new Set<() => void>();
-    const s = {
-        tick: () => tick,
-        sdk: { getState: () => ({ bank: { isOpen: true, items: bankItems }, inventory: inv }) },
-        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-        direct: async (a: any) => { inbox.push(a); return { success: true }; },
-    };
-    const flushTick = () => {
-        tick++;
-        for (const a of inbox.splice(0, BANK_BATCH_MAX)) {
-            if (a.type === 'bankWithdraw') {
-                const row = bankItems.find(b => b.slot === a.slot)!;
-                const amt = Math.min(a.amount, row.count);
-                row.count -= amt;
-                if (amt > 0) inv.push({ slot: inv.length, id: row.id, count: amt });
+test('withdrawBatchFast clamps same-ID stock in 1 tick (<=5 pkts) and refreshes live bank stock across >5-packet batches', async () => {
+    const runCase = async (stock: number, reqs: { id: number; amount: number }[], flushes: number) => {
+        let tick = 0;
+        const bankItems = [{ slot: 0, id: 385, count: stock }];
+        const inv: { slot: number; id: number; count: number }[] = [];
+        const inbox: any[] = [];
+        const listeners = new Set<() => void>();
+        const s = {
+            tick: () => tick,
+            sdk: { getState: () => ({ bank: { isOpen: true, items: bankItems }, inventory: inv }) },
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => { inbox.push(a); return { success: true }; },
+        };
+        const flushTick = () => {
+            tick++;
+            for (const a of inbox.splice(0, BANK_BATCH_MAX)) {
+                if (a.type === 'bankWithdraw') {
+                    const row = bankItems.find(b => b.slot === a.slot)!;
+                    const amt = Math.min(a.amount, row.count);
+                    row.count -= amt;
+                    if (amt > 0) inv.push({ slot: inv.length, id: row.id, count: amt });
+                }
             }
-        }
-        for (const cb of [...listeners]) cb();
-    };
-    const waitUntilFn = (pred: () => boolean, limit: number) => new Promise<boolean>(resolve => {
-        if (pred()) return resolve(true);
-        let seen = 0;
-        const off = s.onTick(() => {
-            seen++;
-            if (pred()) { off(); resolve(true); }
-            else if (seen >= limit) { off(); resolve(false); }
+            for (const cb of [...listeners]) cb();
+        };
+        const waitUntilFn = (pred: () => boolean, limit: number) => new Promise<boolean>(resolve => {
+            if (pred()) return resolve(true);
+            let seen = 0;
+            const off = s.onTick(() => {
+                seen++;
+                if (pred()) { off(); resolve(true); }
+                else if (seen >= limit) { off(); resolve(false); }
+            });
         });
-    });
 
-    const work = withdrawBatchFast(s, [{ id: 385, amount: 5 }, { id: 385, amount: 5 }], waitUntilFn);
-    for (let m = 0; m < 4; m++) await Promise.resolve();
-    flushTick(); // Batch 1 withdraws 5 (3 remaining in bank)
-    for (let m = 0; m < 4; m++) await Promise.resolve();
-    flushTick(); // Batch 2 sees live remaining count 3 and settles immediately instead of timing out expecting 5
-    const res = await work;
-    expect(res.ok).toBe(true);
-    expect(res.ticks).toBe(2);
-    expect(res.withdrawn).toEqual({ 385: 8 });
+        const work = withdrawBatchFast(s, reqs, waitUntilFn);
+        for (let f = 0; f < flushes; f++) {
+            for (let m = 0; m < 4; m++) await Promise.resolve();
+            flushTick();
+        }
+        return work;
+    };
+
+    // (a) 2 same-ID preset packets (<=5) settle in 1 tick with remaining bank stock clamped to 8.
+    const oneTick = await runCase(8, [{ id: 385, amount: 5 }, { id: 385, amount: 5 }], 2);
+    expect(oneTick.ok).toBe(true);
+    expect(oneTick.ticks).toBe(1);
+    expect(oneTick.withdrawn).toEqual({ 385: 8 });
+
+    // (b) 6 same-ID preset packets (>5) span 2 ticks; batch 2 sees live remaining count 3 and settles without timeout.
+    const twoTick = await runCase(8, [
+        { id: 385, amount: 1 }, { id: 385, amount: 1 }, { id: 385, amount: 1 },
+        { id: 385, amount: 1 }, { id: 385, amount: 1 }, { id: 385, amount: 5 },
+    ], 2);
+    expect(twoTick.ok).toBe(true);
+    expect(twoTick.ticks).toBe(2);
+    expect(twoTick.withdrawn).toEqual({ 385: 8 });
 });
 
 test('startQuestSustain honors comboAt during eat_delay instead of burning karambwans at eatAt', async () => {

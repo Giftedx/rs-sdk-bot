@@ -11,8 +11,8 @@ import {listAttempts, readLogoutProof, resolveLifecycleRoot, type AttemptReceipt
 
 const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).filter((n: unknown): n is string => typeof n === 'string');
 
-import {SPECIALIST_BOARDS} from './specialist-boards';
-export {SPECIALIST_BOARDS};
+import {isActiveSpecialist, SPECIALIST_BOARDS} from './specialist-boards';
+export {isActiveSpecialist, SPECIALIST_BOARDS};
 const HOUR = 3_600_000;
 const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const FIRST_LOGIN_MS = 600_000;
@@ -82,7 +82,7 @@ function swarmRunsPlan(root:string, ownerMatches:(pid:number, marker:string)=>bo
 export function assertSpecialistLogin(root:string, name:string, now:number, env:Record<string,string|undefined>,
     server=LIVE_SERVER, ownerMatches=processMatches){
     const account=name.toLowerCase();
-    if(!Object.hasOwn(SPECIALIST_BOARDS,account))return;
+    if(!isActiveSpecialist(account))return;
     try{
         const bytes=readFileSync(join(root,specialistTokenPath(account))), ticket=sha(bytes);
         const token=JSON.parse(bytes.toString());

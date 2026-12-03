@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { validateBankRouteJob } from '../../../core/src/bank-trip';
+import { directLocRouted, hasFastBankDirect, pickNearestDirectBankLoc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -1689,16 +1689,64 @@ export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => P
     return { id: candidate.id, worn, preserved: true };
 }
 
+export function essenceRockFootprintDist(
+    rock: { x: number; z: number },
+    p: { worldX: number; worldZ: number } | { x: number; z: number },
+): number {
+    const px = 'worldX' in p ? p.worldX : p.x;
+    const pz = 'worldZ' in p ? p.worldZ : p.z;
+    return Math.max(0, rock.x - px, px - (rock.x + 4), rock.z - pz, pz - (rock.z + 4));
+}
+
+const VARROCK_BANK_CENTER = { x: 3254, z: 3419, level: 0 };
+
+/** Pick the best direct-open Varrock East bank booth within interaction range. */
+export function findVarrockBankBooth(
+    nearbyLocs: readonly NearbyLoc[] | undefined,
+    p?: { worldX: number; worldZ: number; level?: number } | null,
+): { loc: NearbyLoc; opIndex: number } | undefined {
+    const insideBank = !!p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3257 && p.worldZ >= 3420 && p.worldZ <= 3422;
+    const picked = pickNearestDirectBankLoc(
+        nearbyLocs,
+        VARROCK_BANK_CENTER,
+        p ? { worldX: p.worldX, worldZ: p.worldZ, level: p.level } : null,
+        {
+            nameRe: /^bank booth$/i,
+            boundsRadius: 3,
+            rangeRadius: 14,
+            compare: insideBank
+                ? undefined
+                : (a, b) => {
+                      const doorAlignA = Math.min(Math.abs(a.loc.x - 3253), Math.abs(a.loc.x - 3254));
+                      const doorAlignB = Math.min(Math.abs(b.loc.x - 3253), Math.abs(b.loc.x - 3254));
+                      if (doorAlignA !== doorAlignB) return doorAlignA - doorAlignB;
+                      return a.loc.distance - b.loc.distance;
+                  },
+        },
+    );
+    if (!picked) return undefined;
+    if (picked.loc.x < 3250 || picked.loc.x > 3257 || picked.loc.z < 3418 || picked.loc.z > 3420) return undefined;
+    return { loc: picked.loc, opIndex: picked.op.opIndex };
+}
+
 export async function mineEssenceBatch(
     s: Session,
-    o: { count: () => number; full: () => boolean; stop: () => boolean; busy: () => boolean; click: () => Promise<unknown>; gain: (n: number) => void },
+    o: { count: () => number; full: () => boolean; stop: () => boolean; busy: () => boolean; click: () => Promise<unknown>; gain: (n: number) => void; skipInitialClick?: boolean },
 ) {
     let held = o.count();
     let lastOutput = s.tick();
     let lastClick = s.tick();
-    await o.click();
+    let prevX = s.sdk?.getState?.()?.player?.worldX;
+    let prevZ = s.sdk?.getState?.()?.player?.worldZ;
+    if (!o.skipInitialClick) await o.click();
     while (!o.stop() && !o.full()) {
         await waitTicks(s, 1);
+        const curPlayer = s.sdk?.getState?.()?.player;
+        if (curPlayer && (curPlayer.worldX !== prevX || curPlayer.worldZ !== prevZ)) {
+            prevX = curPlayer.worldX;
+            prevZ = curPlayer.worldZ;
+            lastClick = s.tick();
+        }
         const current = o.count();
         if (current > held) {
             o.gain(current - held);
@@ -1831,8 +1879,12 @@ export async function runEssenceGatherer(
         const p = pos();
         return !!p && p.worldX >= 2880 && p.worldX <= 2945 && p.worldZ >= 4800 && p.worldZ <= 4865;
     };
+    const hasFastBank = hasFastBankDirect(s);
+    let cachedWalker: Promise<PathDeps> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
     const failedRouteKeys = new Set<string>();
-    const walk = async (x: number, z: number, tol = 1): Promise<boolean> => {
+    const walk = async (x: number, z: number, tol = 1, earlyStop?: () => boolean): Promise<boolean> => {
+        if (earlyStop?.()) return true;
         const p = pos();
         if (p && dist({ x, z }, p) <= tol) return true;
         if (p && !isInMine() && (p.level !== 0 || dist({ x, z }, p) > 60)) {
@@ -1852,8 +1904,8 @@ export async function runEssenceGatherer(
                 return false;
             }
         }
-        const walker = await sessionWalker(s);
-        const r = await walkPath(walker, [{ x, z, tol }], { stop: over, maxTicks: 120 });
+        const walker = await getWalker();
+        const r = await walkPath(walker, [{ x, z, tol }], { stop: earlyStop ? () => over() || earlyStop() : over, maxTicks: 120 });
         return r.ok;
     };
     const shopGate: ShopRetryGate = {};
@@ -1881,13 +1933,57 @@ export async function runEssenceGatherer(
             );
         }
     };
+    const dismissModalIfOpen = async () => {
+        if (!hasFastBank || st()?.dialog?.isOpen || st()?.interface?.isOpen || st()?.modalOpen) {
+            await action('dismiss-bank-ui', () => s.bot.dismissBlockingUI());
+            active();
+        }
+    };
+    const readyForDirectVarrockBank = () => {
+        const p = pos();
+        return (
+            !!p &&
+            (p.level ?? 0) === 0 &&
+            (p.worldZ >= 3420 || (p.worldZ >= 3418 && dist(ESSENCE_BANK_SPOT, p) <= 8)) &&
+            !!findVarrockBankBooth(st()?.nearbyLocs, p)
+        );
+    };
+    const tryDirectVarrockBankOpen = async (): Promise<boolean> => {
+        const directBooth = findVarrockBankBooth(st()?.nearbyLocs, pos());
+        if (!directBooth) return false;
+        await dismissModalIfOpen();
+        const gen0 = s.bankObservation?.()?.generation ?? 0;
+        const opened = await action('open-bank', async () => {
+            const reply = await s.sdk.sendInteractLoc(directBooth.loc.x, directBooth.loc.z, directBooth.loc.id, directBooth.opIndex);
+            if (!reply.success || !directLocRouted(reply)) return false;
+            await waitUntil(
+                s,
+                () => over() || !!st()?.dialog?.isOpen || (!!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen0),
+                { timeoutTicks: 20 },
+            );
+            return !!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen0;
+        });
+        active();
+        return opened;
+    };
     const openBank = async () => {
         active();
         if (closingBankTick === s.tick()) {
             await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
         }
-        await action('dismiss-bank-ui', () => s.bot.dismissBlockingUI());
-        active();
+        if (st()?.bank.isOpen) {
+            active();
+            return;
+        }
+        if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
+            if (readyForDirectVarrockBank() && (await tryDirectVarrockBankOpen())) return;
+            if (dist(ESSENCE_BANK_SPOT, pos() ?? ESSENCE_BANK_SPOT) > 2) {
+                await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
+                active();
+                if (await tryDirectVarrockBankOpen()) return;
+            }
+        }
+        await dismissModalIfOpen();
         if (!st()?.bank.isOpen) {
             const res = await action('open-bank', () => s.bot.openBank());
             if (!res.success) throw new Error(`openBank failed: ${res.message}`);
@@ -1897,6 +1993,11 @@ export async function runEssenceGatherer(
         }
         active();
     };
+    const canNonBlockingBankClose = () =>
+        hasFastBank &&
+        !over() &&
+        s.tick() - start < o.cap &&
+        (o.maxTrips === undefined || trips < o.maxTrips);
     const depositEssence = async () => {
         await openBank();
         if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 }))) {
@@ -1942,19 +2043,13 @@ export async function runEssenceGatherer(
         if (bankedDelta > 0) trips++;
         console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${bankedDelta} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
         active();
-        const hasDirect =
-            typeof s.direct === 'function' &&
-            typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
         const willWalkToAuburyNext =
-            hasDirect &&
-            !over() &&
-            s.tick() - start < o.cap &&
-            (o.maxTrips === undefined || trips < o.maxTrips) &&
+            canNonBlockingBankClose() &&
             !needsPickCheck() &&
             (!o.allowShopUpgrade || !shouldAttemptShopUpgrade(shopGate, tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]), s.tick()));
         if (willWalkToAuburyNext) {
             closingBankTick = s.tick();
-            await action('close-bank', () => s.direct({ type: 'closeModal', reason: 'SDK' }));
+            await action('close-bank', () => s.direct!({ type: 'closeModal', reason: 'SDK' }));
         } else {
             await action('close-bank', () => s.bot.closeBank());
             if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || st()?.bank.isOpen) {
@@ -1963,11 +2058,16 @@ export async function runEssenceGatherer(
         }
         active();
     };
-    const maybeBuyShopPickaxe = async () => {
+    const maybeBuyShopPickaxe = async (keepOpenForPickCheck = false) => {
         if (!o.allowShopUpgrade || over()) return;
         const tierNow = tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]);
         if (!shouldAttemptShopUpgrade(shopGate, tierNow, s.tick())) return;
-        if (!(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2)) || over()) return;
+        if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
+            await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
+        } else if (!hasFastBank && !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
+            return;
+        }
+        if (over()) return;
         await openBank();
         if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) {
             throw Error('essence shop check bank observation absent');
@@ -2017,6 +2117,7 @@ export async function runEssenceGatherer(
         } else {
             recordShopAttempt(shopGate, tierNow, s.tick(), true);
         }
+        if (hasFastBank && !plan && keepOpenForPickCheck && !over() && st()?.bank?.isOpen) return;
         await action('close-shop-bank', () => s.bot.closeBank());
         await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
     };
@@ -2025,54 +2126,93 @@ export async function runEssenceGatherer(
         active();
         await upgradeOwnedEssencePick(s, { openBank, stop: over });
         active();
+        if (canNonBlockingBankClose()) {
+            closingBankTick = s.tick();
+            await action('close-upgrade-bank', () => s.direct!({ type: 'closeModal', reason: 'SDK' }));
+            return;
+        }
         await action('close-upgrade-bank', () => s.bot.closeBank());
         if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || over() || st()?.bank.isOpen) {
             throw Error('essence pick bank close unobserved');
         }
     };
     const teleportToMine = async () => {
-        await walk(AUBURY_DOOR_ENTRY.x, AUBURY_DOOR_ENTRY.z, 2);
-        await openDoorIfNeeded();
-        let aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
-        if (!aubury) {
+        const findAubury = () => (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+        const reachableAubury = () => {
+            const p = pos();
+            const n = findAubury();
+            if (!n || n.reachable === false) return undefined;
+            const d = n.distance ?? (p ? dist({ x: n.x, z: n.z }, p) : Infinity);
+            return d <= 14 ? n : undefined;
+        };
+        const waitForTeleport = async (aubury: NonNullable<ReturnType<typeof findAubury>>): Promise<'teleported' | 'unrouted' | 'timeout'> => {
+            const opt = aubury.optionsWithIndex.find(o => /teleport/i.test(o.text));
+            const opIndex = opt?.opIndex ?? 3;
+            const cursor = Math.max(-1, ...(st()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
+            const reply = await s.sdk.sendInteractNpc(aubury.index, opIndex);
+            if (reply?.success === false || !directLocRouted(reply)) return 'unrouted';
+            await waitUntil(
+                s,
+                () => {
+                    if (isInMine()) return true;
+                    const d = s.sdk.getDialog();
+                    if (d?.isOpen) {
+                        const optEss = d.options.find(o => /teleport me to the rune essence/i.test(o.text));
+                        void s.sdk.sendClickDialog(optEss ? optEss.index : 0);
+                    }
+                    return isInMine() || over();
+                },
+                { timeoutTicks: 25 },
+            );
+            if (isInMine()) return 'teleported';
+            const problem = essenceTeleportProblem(false, st()?.gameMessages ?? [], cursor);
+            if (/Rune Mysteries quest required/i.test(problem ?? '')) throw new Error(problem!);
+            return 'timeout';
+        };
+        if (hasFastBank) {
+            if (!reachableAubury()) {
+                await walk(AUBURY_DOOR_ENTRY.x, AUBURY_DOOR_ENTRY.z, 2, () => !!reachableAubury());
+            }
+            if (!reachableAubury()) await openDoorIfNeeded();
+            const fastAubury = reachableAubury();
+            if (fastAubury) {
+                const outcome = await waitForTeleport(fastAubury);
+                if (outcome === 'teleported' || over()) return;
+            }
             await walk(AUBURY_INSIDE.x, AUBURY_INSIDE.z, 2);
             await openDoorIfNeeded();
-            aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+        } else {
+            await walk(AUBURY_DOOR_ENTRY.x, AUBURY_DOOR_ENTRY.z, 2);
+            await openDoorIfNeeded();
+        }
+        let aubury = findAubury();
+        if (!aubury && !hasFastBank) {
+            await walk(AUBURY_INSIDE.x, AUBURY_INSIDE.z, 2);
+            await openDoorIfNeeded();
+            aubury = findAubury();
         }
         if (!aubury) {
-            await waitUntil(s, () => !!(st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553), { timeoutTicks: 10 });
-            aubury = (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+            await waitUntil(s, () => over() || !!findAubury(), { timeoutTicks: 10 });
+            aubury = findAubury();
         }
+        if (over()) return;
         if (!aubury) throw new Error('Aubury not found in shop');
-        const opt = aubury.optionsWithIndex.find(o => /teleport/i.test(o.text));
-        const opIndex = opt?.opIndex ?? 3;
-        const cursor = Math.max(-1, ...(st()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
-        await s.sdk.sendInteractNpc(aubury.index, opIndex);
-        await waitUntil(
-            s,
-            () => {
-                if (isInMine()) return true;
-                const d = s.sdk.getDialog();
-                if (d?.isOpen) {
-                    const optEss = d.options.find(o => /teleport me to the rune essence/i.test(o.text));
-                    void s.sdk.sendClickDialog(optEss ? optEss.index : 0);
-                }
-                return isInMine() || over();
-            },
-            { timeoutTicks: 25 },
-        );
-        const problem = essenceTeleportProblem(isInMine(), st()?.gameMessages ?? [], cursor);
-        if (problem) throw new Error(problem);
+        const outcome = await waitForTeleport(aubury);
+        if (outcome === 'teleported' || over()) return;
+        throw new Error('Teleport to essence mine timed out');
     };
     const getClosestRock = () => {
         const p = pos();
         if (!p) return ESSENCE_ROCKS[0]!;
         let best = ESSENCE_ROCKS[0]!;
-        let bestD = Infinity;
+        let bestFootD = Infinity;
+        let bestCornerD = Infinity;
         for (const rock of ESSENCE_ROCKS) {
-            const d = dist(rock, p);
-            if (d < bestD) {
-                bestD = d;
+            const fd = essenceRockFootprintDist(rock, p);
+            const cd = dist(rock, p);
+            if (fd < bestFootD || (fd === bestFootD && cd < bestCornerD)) {
+                bestFootD = fd;
+                bestCornerD = cd;
                 best = rock;
             }
         }
@@ -2092,9 +2232,25 @@ export async function runEssenceGatherer(
         }
         return best;
     };
+    const isExitPortalLoc = (l: NearbyLoc) => l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name);
     const exitMine = async () => {
         if (!isInMine()) return;
         const first = getClosestPortal();
+        if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
+            const nearbyPortal = (st()?.nearbyLocs ?? [])
+                .filter(l => isExitPortalLoc(l) && l.reachable !== false)
+                .sort((a, b) => a.distance - b.distance)[0];
+            const targetX = nearbyPortal?.x ?? first.x;
+            const targetZ = nearbyPortal?.z ?? first.z;
+            const targetId = nearbyPortal?.id ?? 2492;
+            const opIndex = nearbyPortal?.optionsWithIndex?.find(o => /use|enter|exit|step/i.test(o.text))?.opIndex ?? 1;
+            const reply = await s.sdk.sendInteractLoc(targetX, targetZ, targetId, opIndex);
+            if (reply?.success && directLocRouted(reply)) {
+                const exited = await waitUntil(s, () => !isInMine() || over(), { timeoutTicks: 25 });
+                if (exited && !isInMine()) return;
+                if (over()) return;
+            }
+        }
         const rest = EXIT_PORTALS.filter(p => p !== first).sort((a, b) => dist(a, pos() ?? a) - dist(b, pos() ?? b));
         const portals = [first, ...rest];
         for (const targetPortal of portals.slice(0, 2)) {
@@ -2102,33 +2258,24 @@ export async function runEssenceGatherer(
             const walked = await walk(targetPortal.x, targetPortal.z, 5);
             if (!isInMine()) return;
             if (!walked) continue;
-            let portalLoc = (st()?.nearbyLocs ?? []).find(
-                l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
-            );
+            let portalLoc = (st()?.nearbyLocs ?? []).find(l => isExitPortalLoc(l) && dist(targetPortal, l) <= 10);
             if (!portalLoc) {
                 await walk(targetPortal.x, targetPortal.z, 2);
                 if (!isInMine()) return;
-                portalLoc = (st()?.nearbyLocs ?? []).find(
-                    l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
-                );
+                portalLoc = (st()?.nearbyLocs ?? []).find(l => isExitPortalLoc(l) && dist(targetPortal, l) <= 10);
             }
             if (!portalLoc) {
                 await waitUntil(
                     s,
-                    () =>
-                        !isInMine() || !!(st()?.nearbyLocs ?? []).find(
-                            l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
-                        ),
+                    () => !isInMine() || !!(st()?.nearbyLocs ?? []).find(l => isExitPortalLoc(l) && dist(targetPortal, l) <= 10),
                     { timeoutTicks: 15 },
                 );
                 if (!isInMine()) return;
-                portalLoc = (st()?.nearbyLocs ?? []).find(
-                    l => (l.id === 2492 || /blankrunestone_exit_portal|portal/i.test(l.name)) && dist(targetPortal, l) <= 10,
-                );
+                portalLoc = (st()?.nearbyLocs ?? []).find(l => isExitPortalLoc(l) && dist(targetPortal, l) <= 10);
             }
             if (!portalLoc) continue;
             const opt = portalLoc.optionsWithIndex.find(o => /use|enter|exit|step/i.test(o.text));
-            const opIndex = opt?.opIndex ?? 0;
+            const opIndex = opt?.opIndex ?? (hasFastBank ? 1 : 0);
             await s.sdk.sendInteractLoc(portalLoc.x, portalLoc.z, portalLoc.id, opIndex);
             const exited = await waitUntil(s, () => !isInMine() || over(), { timeoutTicks: 25 });
             if (exited && !isInMine()) return;
@@ -2145,38 +2292,68 @@ export async function runEssenceGatherer(
                 l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6 && l.reachable !== false,
             );
         let rockLoc = findRock();
-        if (!rockLoc || dist(targetRock, pos() ?? targetRock) > 10) {
+        let preClicked = false;
+        if (hasFastBank && !rockLoc && typeof s.sdk.sendInteractLoc === 'function') {
+            const directReply = await s.sdk.sendInteractLoc(targetRock.x, targetRock.z, 2491, 1);
+            if (directReply?.success && directLocRouted(directReply)) {
+                preClicked = true;
+            }
+        }
+        if (!preClicked && !rockLoc) {
+            await walk(targetRock.x, targetRock.z, 8, hasFastBank ? () => !!findRock() : undefined);
+            rockLoc = findRock();
+        } else if (!hasFastBank && dist(targetRock, pos() ?? targetRock) > 10) {
             await walk(targetRock.x, targetRock.z, 8);
             rockLoc = findRock();
         }
-        if (!rockLoc) {
+        if (!preClicked && !rockLoc) {
             await walk(targetRock.x, targetRock.z, 2);
             rockLoc = (st()?.nearbyLocs ?? []).find(
                 l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6,
             );
         }
-        if (!rockLoc) throw new Error('Rune essence rock not found in range');
-        const opt = rockLoc.optionsWithIndex.find(o => /mine/i.test(o.text));
-        const opIndex = opt?.opIndex ?? 0;
+        if (!preClicked && !rockLoc) throw new Error('Rune essence rock not found in range');
+        const clickLoc = preClicked
+            ? { x: targetRock.x, z: targetRock.z, id: 2491, opIndex: 1 }
+            : {
+                x: rockLoc!.x,
+                z: rockLoc!.z,
+                id: rockLoc!.id,
+                opIndex: rockLoc!.optionsWithIndex.find(o => /mine/i.test(o.text))?.opIndex ?? (hasFastBank ? 1 : 0),
+            };
         await mineEssenceBatch(s, {
             count: essenceCount,
             full: () => freeSlots() === 0 || essenceCount() >= o.bankAt,
             stop: over,
             busy: () => !!randomEventsOf(s)?.busy(),
-            click: () => s.sdk.sendInteractLoc(rockLoc.x, rockLoc.z, rockLoc.id, opIndex),
+            click: () => s.sdk.sendInteractLoc(clickLoc.x, clickLoc.z, clickLoc.id, clickLoc.opIndex),
             gain: n => {
                 totalMined += n;
             },
+            skipInitialClick: preClicked,
         });
     };
     const bankLoad = async () => {
         cleanupDeadline = s.tick() + 300;
         try {
             if (isInMine()) await exitMine();
-            if (over() || !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
+            const needsDeposit = inv().some(i => !PICKAXES.includes(i.id));
+            const needsBank = needsDeposit || (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck());
+            const p = pos();
+            if (hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
+                await openDoorIfNeeded();
+            }
+            if (hasFastBank) {
+                if (needsBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
+                    await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
+                }
+                if (over() || (needsBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank() && dist(ESSENCE_BANK_SPOT, pos() ?? ESSENCE_BANK_SPOT) > 2)) {
+                    throw Error('no essence progress: final bank route incomplete');
+                }
+            } else if (over() || !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
                 throw Error('no essence progress: final bank route incomplete');
             }
-            if (inv().some(i => !PICKAXES.includes(i.id))) await depositEssence();
+            if (needsDeposit) await depositEssence();
             if (over() || essenceCount() > 0) throw Error('no essence progress: final load not banked');
             if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck()) {
                 await action('check-pickaxe', checkPickaxe);
@@ -2190,7 +2367,7 @@ export async function runEssenceGatherer(
     try {
         console.log(`ESSENCE_START level=${miningLevel()} xp=${miningXpNow()} cap=${o.cap}`);
         const initialTrips = trips;
-        if (!isInMine() && essenceCount() === 0) await maybeBuyShopPickaxe();
+        if (!isInMine() && essenceCount() === 0) await maybeBuyShopPickaxe(needsPickCheck());
         if (!isInMine() || freeSlots() === 0) await action('initial-bank-load', bankLoad);
         while (!over() && (o.maxTrips === undefined || trips - initialTrips < o.maxTrips)) {
             if (freeSlots() === 0 || essenceCount() >= o.bankAt) {

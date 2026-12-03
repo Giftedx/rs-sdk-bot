@@ -36,9 +36,10 @@ export async function eatBeforeWalk(s: Walker, line: number, stop: () => boolean
 const legsOf = (t: TripPlan) => [...t.legs, ...(t.bank?.then ?? [])];
 
 // `replan` plans the trip for an account (goTo's plan: off thread, with the bank stock). The safe route is the plan for
-// the account with avoidHarm set (danger/guard.ts guardRoute closes the harm ground).
+// the account with avoidHarm naming the zones that make the open route unsafe (danger/exposure.ts harmSpawns;
+// danger/guard.ts guardRoute closes their squares).
 export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, r: TripPlan, replan: (a: Account) => Promise<TripPlan | null>): Promise<RouteHarm> {
-    const { dangerSummary, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, stateWalkProfile } = await import('../danger');
+    const { dangerSummary, guardWalk, harmSpawns, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, setDangerDoorAt, stateWalkProfile } = await import('../danger');
     const st = s.sdk.getState();
     const p = stateWalkProfile(acct, st?.player, st?.prayers);
     // No hunter of this account near any walk leg: nothing to price, and no path search.
@@ -52,7 +53,7 @@ export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, 
     let localEnv: { pf: any; grid: any; reach: ReturnType<typeof npcReach> } | null = null;
     const measureExposure = async (legs: ReturnType<typeof legsOf>) => {
         if (offThreadRouteWanted()) {
-            return queryRouteOffThread<import('../danger').WalkExposure>({ kind: 'route-exposure', from, legs, profile: p });
+            return queryRouteOffThread<import('../danger').WalkExposure>({ kind: 'route-exposure', from, legs, profile: p, acct: JSON.parse(JSON.stringify(acct)) });
         }
         if (!localEnv) {
             const [pf, grid] = await Promise.all([
@@ -60,18 +61,20 @@ export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, 
                 import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'),
             ]);
             pf.initPathfinding();
+            setDangerDoorAt(pf.getDoorAt);
             localEnv = { pf, grid, reach: npcReach(grid as any, pf.getDoorAt) };
         }
-        // Price the detoured walk path that walkRoute actually takes (session.ts planAroundHarm), not the bare straight
-        // line through a hunter that a 32-tile detour avoids cleanly.
+        // Price the walk path that walkRoute actually takes (session.ts: planAroundHarm round the account's deadly ground,
+        // guardWalk), not the bare line through a hunter that the walk goes round. The bare path from Lumbridge to the
+        // Draynor bank crosses the jail guards (8.1 expected damage to a fresh account); the walk passes north of the jail.
         const path = (level: number, a: { x: number; z: number }, b: { x: number; z: number }) =>
-            planAroundHarm(localEnv!.grid, p, level, a, b, 32, () => localEnv!.pf.findLongPath(level, a.x, a.z, b.x, b.z, 500), { reach: localEnv!.reach });
+            planAroundHarm(localEnv!.grid, p, level, a, b, 32, () => guardWalk(localEnv!.grid, acct, { ...a, level }, { ...b, level }, 32, () => localEnv!.pf.findLongPath(level, a.x, a.z, b.x, b.z, 500)), { reach: localEnv!.reach });
         return routeExposure(p, from, legs, path, { reach: localEnv.reach });
     };
     const open = { cost: r.cost, exposure: await measureExposure(legsOf(r)) };
     let d = routeDanger(p, open);
     if (d.action === 'clear') return { action: 'clear', plan: r };
-    const safePlan = await replan({ ...acct, avoidHarm: true });
+    const safePlan = await replan({ ...acct, avoidHarm: harmSpawns(p, open.exposure) });
     const safe = safePlan ? { cost: safePlan.cost, exposure: await measureExposure(legsOf(safePlan)) } : null;
     d = routeDanger(p, open, safe);
     const summary = dangerSummary(d.exposure, d.verdict);

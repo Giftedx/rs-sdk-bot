@@ -47,7 +47,7 @@ describe('fresh Ghost route', () => {
         const prefix = ROUTES['ironman-sweep1-prefix']!;
         expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
         expect([opening.segments[0], opening.segments[3]]).toEqual([prefix.segments[0], prefix.segments[2]]);
-        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1']);
+        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1', 'COOK_ROUTE_WEST_FIRST=1']);
         const check = opening.segments[4]!.checkSaves!;
 
         const inherited = structuredClone(entry);
@@ -70,6 +70,18 @@ describe('fresh Ghost route', () => {
         const missingCrafting = structuredClone(inherited);
         missingCrafting.skills[12]!.rawExperience--;
         expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');
+
+        const guide = ROUTES['ironman-guide']!;
+        const guideGhost = guide.segments.find(segment => segment.id === 'ghost')!;
+        expect(guideGhost.args).toEqual(['--onion-first']);
+        const withOnion = structuredClone(completed);
+        withOnion.inventories[93]!.push({ id: 1957, count: 1, slot: 10 });
+        const onionLog = `GHOST_ONION 12\n${log}`;
+        expect(() => guideGhost.checkSaves!(inherited, withOnion, onionLog)).not.toThrow();
+        expect(() => guideGhost.checkSaves!(inherited, completed, onionLog)).toThrow('one onion picked');
+        expect(() => guideGhost.checkSaves!(inherited, withOnion, log)).toThrow('onion pick witness');
+        expect(() => check(inherited, withOnion, log)).toThrow('inherited pack');
+
         completed.vars[179] = 0;
         expect(() => check(inherited, completed, log)).toThrow('Cook and Sheep exit flags');
     });
@@ -86,6 +98,10 @@ describe('fresh Ghost route', () => {
         const extraVar = structuredClone(after);
         extraVar.vars[29] = 1;
         expect(() => checkAereckStart(entry, extraVar, aereckLog)).toThrow('unrelated varps');
+        // Special attack energy refills with time online (guide-order route seed 8: 0 -> 100 during Aereck).
+        const refilled = structuredClone(after);
+        refilled.vars[300] = 100;
+        expect(() => checkAereckStart(entry, refilled, aereckLog)).not.toThrow();
         const amulet = structuredClone(after);
         amulet.inventories[93]!.push({ id: 552, count: 1, slot: 2 });
         expect(() => checkAereckStart(entry, amulet, aereckLog)).toThrow('no quest items');

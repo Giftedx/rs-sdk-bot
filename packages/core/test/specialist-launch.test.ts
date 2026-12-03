@@ -7,7 +7,7 @@ import {missionSignature} from '../src/session-admission';
 import {beginSessionAttempt} from '../src/session-lifecycle';
 import {assertSpecialistLogin, specialistTokenPath} from '../src/specialist-launch';
 
-const parent=resolve(tmpdir()), account='Shaftshooter', server='rs-sdk-demo.fly.dev', runId='task-specialist-proof';
+const parent=resolve(tmpdir()), account='Rocksolid', server='rs-sdk-demo.fly.dev', runId='task-specialist-proof';
 const source='a'.repeat(64), script='scripts/specialist.ts';
 
 function withFixture(check:(f:ReturnType<typeof fixture>)=>void, issuedAt?:number) {
@@ -28,7 +28,7 @@ function fixture(start=Date.now()-10_000){
     savePlan(true);
     const runDir='.practice/live/fleet-runs/'+runId;
     file(runDir+'/owner.json',{runId,pid:process.pid,mission,source});
-    const plan=file('.practice/specialist-launch/shaftshooter.json',{requirements:[]});
+    const plan=file('.practice/specialist-launch/rocksolid.json',{requirements:[]});
     const hiscores=file('.practice/specialist-launch/hiscores.json',{takenAt:start});
     const token={version:2,account:account.toLowerCase(),runId,source,mission,at:start,expiresAt:start+600_000,
         runUntil:start+900_000,bindings:[plan,hiscores]};
@@ -38,13 +38,15 @@ function fixture(start=Date.now()-10_000){
     const authorize=(at=Date.now(),overrides:Partial<typeof env>={},alive=active)=>assertSpecialistLogin(base,account,at,{...env,...overrides},server,alive);
     const attempt=(authorization={ticket:tokenRef.sha256,mission})=>
         beginSessionAttempt({account,server},{root:join(base,'.practice/session-lifecycle'),
-            owner:{pid:process.pid,coordinatorRunId:runId,workerRelease:source,script,role:'ranged',participants:null,specialistAuthorization:authorization}});
+            owner:{pid:process.pid,coordinatorRunId:runId,workerRelease:source,script,role:'defence',participants:null,specialistAuthorization:authorization}});
     return{base,file,jobs:savePlan,runDir,token,tokenRef,hiscores,authorize,attempt,start};
 }
 
 test('first login expires on schedule, but a proved relog uses the same finite original ticket',()=>withFixture(f=>{
     const {start}=f;
     expect(f.authorize()).toBe(f.tokenRef.sha256);
+    // A recycled specialist (it has logged in) is a normal fleet account: no specialist ticket gates its login.
+    expect(assertSpecialistLogin(f.base,'Shaftshooter',Date.now(),{},server)).toBeUndefined();
     expect(()=>f.authorize(undefined,{},()=>false)).toThrow('no longer active');
     expect(()=>f.authorize(start+600_000)).toThrow('first-login authorization expired');
     const first=f.attempt();
@@ -99,16 +101,16 @@ test('owner pause, disabled job and terminal result refuse an otherwise valid re
     f.jobs(false);
     expect(resume).toThrow('mission is no longer active');
     f.jobs(true);
-    f.file('.practice/status/Shaftshooter.json',{server,coordinatorRunId:runId,result:'ok 99'});
+    f.file('.practice/status/Rocksolid.json',{server,coordinatorRunId:runId,result:'ok 99'});
     expect(resume).toThrow('terminal result');
-    f.file('.practice/stop-Shaftshooter','owner pause');
+    f.file('.practice/stop-Rocksolid','owner pause');
     expect(resume).toThrow('owner paused');
 }));
 
 test('active brain fleet-state campaign authorizes specialist login using FLEET_RUN_ID',()=>withFixture(f=>{
     const runId='task-specialist-proof';
     f.file('swarm.json',{maxBots:17,jobs:[]});
-    f.file('.practice/live/fleet-state.json',{schemaVersion:1,emittedAt:Date.now(),side:'local',server,maxBots:17,accounts:{},activeChains:{shaftshooter:{account:'Shaftshooter',steps:[]}},idleReasons:{},goals:[],campaigns:[{id:'c1',account:'Shaftshooter',protectedClock:true,board:'Ranged',requiredSupplies:[],stagingHolder:null,rehearsalProof:null,hiscoreMargin:null,state:'running'}],missions:[],pendingTransfers:[],quarantinedDefects:[]});
+    f.file('.practice/live/fleet-state.json',{schemaVersion:1,emittedAt:Date.now(),side:'local',server,maxBots:17,accounts:{},activeChains:{rocksolid:{account:'Rocksolid',steps:[]}},idleReasons:{},goals:[],campaigns:[{id:'c1',account:'Rocksolid',protectedClock:true,board:'Defence',requiredSupplies:[],stagingHolder:null,rehearsalProof:null,hiscoreMargin:null,state:'running'}],missions:[],pendingTransfers:[],quarantinedDefects:[]});
     expect(f.authorize(undefined,{FLEET_RUN_ID:runId})).toBe(f.tokenRef.sha256);
 }));
 

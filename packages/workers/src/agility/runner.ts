@@ -38,12 +38,13 @@ export async function weaveWhileRunning(
     s: Session,
     step: Pick<Step, 'id' | 'x' | 'z'>,
     weaveState: AgilityWeaveState,
-    opts: { alchIds?: readonly number[]; fletch?: boolean; opIndex?: number } = {},
+    opts: { alchIds?: readonly number[]; fletch?: boolean; opIndex?: number; reassertWalk?: { x: number; z: number } } = {},
 ): Promise<boolean> {
     const st = s.sdk.getState();
     const p = st?.player;
     if (!p || st?.dialog?.isOpen || (p.animId ?? -1) !== -1) return false;
-    const dist = Math.max(Math.abs(p.worldX - step.x), Math.abs(p.worldZ - step.z));
+    const goal = opts.reassertWalk ?? step;
+    const dist = Math.max(Math.abs(p.worldX - goal.x), Math.abs(p.worldZ - goal.z));
     if (dist <= 2) return false;
 
     const inv = s.sdk.getInventory();
@@ -61,8 +62,12 @@ export async function weaveWhileRunning(
             for (let k = 0; k < count; k++) {
                 acts.push(s.direct({ type: 'useItemOnItem', sourceSlot: itemA.slot, targetSlot: itemB.slot, reason: 'SDK' }));
             }
-            // Re-assert obstacle target in the same tick (<= 5 USER_EVENTs total) after clearPendingAction.
-            acts.push(s.direct({ type: 'interactLoc', x: step.x, z: step.z, locId: step.id, optionIndex: opIndex, reason: 'SDK' }));
+            // Re-assert obstacle or pre-step target in the same tick (<= 5 USER_EVENTs total) after clearPendingAction.
+            if (opts.reassertWalk) {
+                acts.push(s.direct({ type: 'walkTo', x: opts.reassertWalk.x, z: opts.reassertWalk.z, running: true, reason: 'SDK' }));
+            } else {
+                acts.push(s.direct({ type: 'interactLoc', x: step.x, z: step.z, locId: step.id, optionIndex: opIndex, reason: 'SDK' }));
+            }
             await Promise.all(acts);
             weaveState.fletches += count;
             return true;
@@ -111,12 +116,17 @@ import {
     OBSTACLE_SETTLE,
     agilityOptions,
     agilityPreflight,
+    brimhavenPlatformZone,
+    courseStarted,
     eatReady,
     inBrimhavenArena,
     inBrimhavenPit,
+    nextWildernessProgress,
     onCourse,
     progressiveCourseForLevel,
+    resolveStepTarget,
     resumeStep,
+    stepApproachTile,
     wildernessStarted,
     type Pos,
 } from './courses';
@@ -271,6 +281,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             actionTrace('modal', {});
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         }
+        const target = resolveStepTarget(step, pos());
         ops++;
         if (!speculative) {
             pending = {
@@ -283,11 +294,13 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 observations: [observation()],
             };
         }
-        actionTrace('dispatch', { step: step.name, locId: step.id, x: step.x, z: step.z, speculative, actionId: pending?.ops ?? null });
-        await s.direct({ type: 'interactLoc', x: step.x, z: step.z, locId: step.id, optionIndex: 1, reason: 'SDK' });
+        actionTrace('dispatch', { step: step.name, locId: target.id, x: target.x, z: target.z, speculative, actionId: pending?.ops ?? null });
+        await s.direct({ type: 'interactLoc', x: target.x, z: target.z, locId: target.id, optionIndex: 1, reason: 'SDK' });
     };
 
-    const settleObstacle = async (sequence: number) => {
+    let inActivePit = () => false;
+
+    const settleObstacle = async (sequence: number, inPit = false) => {
         const p = pending;
         if (!p) return;
         const settleStart = s.tick();
@@ -326,7 +339,12 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 : 0;
             marks.push(v);
             last = v;
-            if (quiet >= OBSTACLE_SETTLE.quietTicks) {
+            // Rev 289 course obstacles award stat_advance with 0 trailing p_delay, and ropeswing pit falls use
+            // agility_instant_fail (agility.rs2:142-145) with 0 p_delay.
+            const instantPitFail = inPit && p.step === 'ropeswing';
+            const xpSettled = v.xp > p.xp && p.step !== 'entry-pipe';
+            const requiredQuiet = instantPitFail || xpSettled ? 0 : OBSTACLE_SETTLE.quietTicks;
+            if (quiet >= requiredQuiet && (requiredQuiet > 0 || v.anim === -1 || !Number.isFinite(v.anim))) {
                 pending = null;
                 console.log('AGILITY_FOOD ' + JSON.stringify({ ...report('settle'), settled: true }));
                 return;
@@ -344,7 +362,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     const health = async (): Promise<void> => {
         live();
         if (!low()) return;
-        await settleObstacle(eats + 1);
+        await settleObstacle(eats + 1, inActivePit());
         live();
         if (!low()) return;
         if (!eatReady(lastEat, s.tick())) {
@@ -467,6 +485,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     const enterPhysicalCourse = async (course: Course) => {
         const C = COURSES[course];
         const pit = () => !!C.pit && pos().level === 0 && Math.abs(pos().worldX - C.pit.x) < 15 && Math.abs(pos().worldZ - C.pit.z) < 20;
+        inActivePit = pit;
         const recoverPit = async () => {
             const deadline = Math.min(end, s.tick() + o.progressTicks);
             await health();
@@ -475,6 +494,8 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 await tick();
             }
             if (pit() || !onCourse(course, pos())) throw Error('pit exit unobserved');
+            // ladders.rs2:154-161 ends in p_telejump with 0 trailing delay.
+            pending = null;
             pitExits++;
             console.log(`AGILITY_RECOVERY pit tick=${s.tick()} at=${pos().worldX},${pos().worldZ}`);
         };
@@ -489,7 +510,11 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             }
             live();
         }
-        if (pit()) await recoverPit();
+        let exitedPit = false;
+        if (pit()) {
+            await recoverPit();
+            exitedPit = true;
+        }
 
         if (needsCourseApproach(course, pos())) {
             if (pos().level !== 0) throw Error('unsupported entry plane');
@@ -613,24 +638,51 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             if (xp() <= gateXp) throw Error('ridge XP effect unobserved');
         }
         if (!onCourse(course, pos())) throw Error('course entry unobserved');
-        return { C, pit, recoverPit };
+        return { C, pit, recoverPit, exitedPit };
     };
 
     const doneGoal = () => (o.stopOnMaxLaps ? laps >= o.maxLaps : base() >= o.target);
-    let { C, pit, recoverPit } = await enterPhysicalCourse(activeCourse);
-    let i = resumeStep(activeCourse, pos());
+    let { C, pit, recoverPit, exitedPit } = await enterPhysicalCourse(activeCourse);
+    // Wilderness pit exit (3005, 3962) walks north to log (i=3), avoiding 0-progress stones and its 15% fall risk.
+    let i = exitedPit && activeCourse === 'wilderness' ? 3 : resumeStep(activeCourse, pos());
+    let wildernessProgress = 0;
     let stepXp = xp();
     let stepStart = s.tick();
     let previous = tile();
     let still = 0;
     let preBlocked = false;
+    let preStepActive = false;
+    let preStepStalls = 0;
     const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
+
+    const sendWalk = async (to: { x: number; z: number }) => {
+        live();
+        if (s.sdk.getState()?.dialog?.isOpen) {
+            ops++;
+            actionTrace('modal', {});
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+        }
+        return (await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' })) as { success?: boolean } | undefined;
+    };
 
     const advance = async (step: Step) => {
         await health();
         if (pit() || xp() > stepXp) return;
         if (weave.needsReclick && s.tick() < weave.alchReadyAt) return;
         weave.needsReclick = false;
+        const candidatePre = stepApproachTile(activeCourse, step, pos());
+        const preTile = candidatePre && (candidatePre.required || preStepStalls < 2) ? candidatePre : null;
+        if (preTile) {
+            preStepActive = true;
+            const reply = await sendWalk(preTile);
+            if (reply?.success === false && !preTile.required) {
+                preStepStalls = 2;
+                preStepActive = false;
+                await click(step);
+            }
+            return;
+        }
+        preStepActive = false;
         await click(step);
     };
     const seen = new Set<string>();
@@ -665,10 +717,14 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         if (low()) await health();
         if (pit()) {
             await recoverPit();
-            i = activeCourse === 'wilderness' ? resumeStep(activeCourse, pos()) : 0;
+            i = activeCourse === 'wilderness' ? 3 : 0;
             stepXp = xp();
             stepStart = s.tick();
+            previous = tile();
+            still = 0;
             preBlocked = false;
+            preStepActive = false;
+            preStepStalls = 0;
             await advance(C.steps[i]!);
             continue;
         }
@@ -678,8 +734,22 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         previous = position;
         const step = C.steps[i]!;
         const gain = xp() - stepXp;
-        const zeroDone = step.zero && (step.name === 'ladder' ? p.level === 0 && p.worldX <= 2533 : p.worldZ <= 3933);
+        // Wilderness rocks end on z <= 3933 while agility_walk's final p_delay(0) is still active (agility.rs2:41):
+        // when progress === 4 wait for the 498.9 XP lap bonus; otherwise require still >= 1 or movement east.
+        const zeroDone = Boolean(step.zero && (
+            step.name === 'ladder'
+                ? p.level === 0 && p.worldX <= 2533
+                : p.worldZ <= 3933 && (
+                    wildernessProgress !== 4
+                        ? (still >= 1 || p.worldX >= 2996)
+                        : (still >= 3 || p.worldX >= 2996)
+                )
+        ));
         if (gain > 0 || zeroDone) {
+            pending = null;
+            if (activeCourse === 'wilderness') {
+                wildernessProgress = nextWildernessProgress(wildernessProgress, step.name);
+            }
             if (i === C.steps.length - 1) {
                 laps++;
                 if (o.stopOnMaxLaps && laps >= o.maxLaps) {
@@ -694,12 +764,16 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 const nextCourse = progressiveCourseForLevel(base(), { barcrawl: o.barcrawl, potion: o.potion });
                 if (nextCourse !== activeCourse) {
                     activeCourse = nextCourse;
-                    ({ C, pit, recoverPit } = await enterPhysicalCourse(activeCourse));
-                    i = resumeStep(activeCourse, pos());
+                    ({ C, pit, recoverPit, exitedPit } = await enterPhysicalCourse(activeCourse));
+                    wildernessProgress = 0;
+                    i = exitedPit && activeCourse === 'wilderness' ? 3 : resumeStep(activeCourse, pos());
                     stepXp = xp();
                     stepStart = s.tick();
+                    previous = tile();
                     still = 0;
                     preBlocked = false;
+                    preStepActive = false;
+                    preStepStalls = 0;
                     await advance(C.steps[i]!);
                     continue;
                 }
@@ -709,19 +783,44 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             stepStart = s.tick();
             still = 0;
             preBlocked = false;
+            preStepActive = false;
+            preStepStalls = 0;
             await advance(C.steps[i]!);
             continue;
         }
-        if (activeCourse === 'barbarian' && i === 3 && p.level === 0 && still >= 1) {
+        if (activeCourse === 'barbarian' && i === 3 && p.level === 0) {
             i = 2;
+            stepXp = xp();
+            stepStart = s.tick();
+            still = 0;
+            preBlocked = false;
+            preStepActive = false;
+            preStepStalls = 0;
             await advance(C.steps[i]!);
+            continue;
         }
         if (s.tick() - stepStart >= o.progressTicks) throw Error(`no observed progress at ${step.name}`);
-        if (activeCourse === 'wilderness' && !preBlocked && wildernessStarted(step.name, p)) {
+        if (preStepActive && !courseStarted(activeCourse, step.name, p)) {
+            const preTile = stepApproachTile(activeCourse, step, p);
+            if (!preTile) {
+                preStepActive = false;
+                await advance(step);
+                continue;
+            }
+            if (still >= 1) {
+                preStepStalls++;
+                await advance(step);
+                continue;
+            }
+        }
+        if (!preBlocked && courseStarted(activeCourse, step.name, p)) {
             if (low()) await health();
             else {
-                if (step.name === 'stones') preBlocked = true;
-                await click(C.steps[(i + 1) % C.steps.length]!, step.name === 'stones');
+                if (activeCourse === 'wilderness' && step.name === 'stones') preBlocked = true;
+                const nextStep = C.steps[(i + 1) % C.steps.length]!;
+                const nextPre = stepApproachTile(activeCourse, nextStep, p);
+                if (nextPre) await sendWalk(nextPre);
+                else await click(nextStep, true);
             }
             continue;
         }
@@ -729,8 +828,10 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             await advance(C.steps[i]!);
             continue;
         }
-        if (o.weave !== false && still === 0 && anim() === -1 && !low() && !(activeCourse === 'wilderness' && wildernessStarted(step.name, p))) {
-            await weaveWhileRunning(s, C.steps[i]!, weave, { alchIds: o.alchIds });
+        if (o.weave !== false && still === 0 && anim() === -1 && !low() && !courseStarted(activeCourse, step.name, p)) {
+            const reassertWalk = preStepActive ? (stepApproachTile(activeCourse, step, p) ?? undefined) : undefined;
+            const target = resolveStepTarget(step, p);
+            await weaveWhileRunning(s, target, weave, { alchIds: o.alchIds, reassertWalk });
         }
         if (still >= 1) await advance(C.steps[i]!);
     }
@@ -825,7 +926,11 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
     let tags = 0;
     let lastTagXp = ctx.xp();
     let stepStart = s.tick();
-    let lastObstacleKey = '';
+    let previousTile = '';
+    let still = 0;
+    let activeObstacle: { key: string; startZone: string } | null = null;
+    let avoidObstacleKey = '';
+    let lastHintKey = '';
     const tickets0 = ticketCount();
     let lastTickets = tickets0;
 
@@ -852,7 +957,13 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
         lastTickets = heldTickets;
 
         const p = ctx.pos();
+        const tileKey = `${p.worldX},${p.worldZ},${p.level}`;
+        still = tileKey === previousTile ? still + 1 : 0;
+        previousTile = tileKey;
+
         if (inBrimhavenPit(p)) {
+            activeObstacle = null;
+            avoidObstacleKey = '';
             const rope = (s.sdk.getState()?.nearbyLocs ?? [])
                 .filter(l => l.id === BRIMHAVEN_ARENA.climbRopeId)
                 .sort((a, b) => a.distance - b.distance)[0];
@@ -868,6 +979,11 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
         if (curXp > lastTagXp) {
             lastTagXp = curXp;
             stepStart = s.tick();
+            if (activeObstacle) {
+                avoidObstacleKey = activeObstacle.key;
+                activeObstacle = null;
+            }
+            still = 0;
             console.log(`AGILITY_PROGRESS level=${ctx.base()} xp=${curXp} tick=${s.tick()} step=brimhaven`);
             if (targetReached()) break;
         }
@@ -875,19 +991,46 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
             throw Error('no observed progress at brimhaven');
         }
 
+        const zone = brimhavenPlatformZone(p);
+        if (activeObstacle && zone !== activeObstacle.startZone) {
+            avoidObstacleKey = activeObstacle.key;
+            activeObstacle = null;
+        }
+
         const client = s.client as { hintType?: number; hintTileX?: number; hintTileZ?: number } | undefined;
         const hintTarget = client?.hintType === 2 && Number.isInteger(client.hintTileX) && Number.isInteger(client.hintTileZ)
             ? { x: client.hintTileX!, z: client.hintTileZ! }
             : undefined;
+        const hintKey = hintTarget ? `${hintTarget.x},${hintTarget.z}` : '';
+        const curAnim = s.sdk.getState()?.player?.animId ?? -1;
+        if (hintKey !== lastHintKey) {
+            lastHintKey = hintKey;
+            if (curAnim === -1) {
+                activeObstacle = null;
+                avoidObstacleKey = '';
+            }
+        }
+
         const locs = s.sdk.getState()?.nearbyLocs ?? [];
         const activePillar = hintTarget
             ? locs.find(l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id) && l.x === hintTarget.x && l.z === hintTarget.z)
             : locs.filter(l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id)).sort((a, b) => a.distance - b.distance)[0];
 
         if (activePillar && activePillar.distance <= 5) {
+            activeObstacle = null;
             await ctx.click({ name: 'brimhaven-pillar', id: activePillar.id, x: activePillar.x, z: activePillar.z });
             await ctx.tick();
             continue;
+        }
+
+        // Hold the active obstacle while running toward it or animating; only switch once idle or after zone/XP advance.
+        if (activeObstacle) {
+            if (still === 0 || curAnim !== -1) {
+                await ctx.tick();
+                continue;
+            }
+            avoidObstacleKey = activeObstacle.key;
+            activeObstacle = null;
         }
 
         const level = ctx.base();
@@ -902,12 +1045,12 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
                 const bScore = hintTarget ? Math.abs(b.x - hintTarget.x) + Math.abs(b.z - hintTarget.z) : b.distance;
                 return aScore - bScore;
             });
-        const picked = candidates.find(l => `${l.id}:${l.x},${l.z}` !== lastObstacleKey) ?? candidates[0];
+        const picked = candidates.find(l => `${l.id}:${l.x},${l.z}` !== avoidObstacleKey) ?? candidates[0];
         if (!picked) {
             await ctx.tick();
             continue;
         }
-        lastObstacleKey = `${picked.id}:${picked.x},${picked.z}`;
+        activeObstacle = { key: `${picked.id}:${picked.x},${picked.z}`, startZone: zone };
         await ctx.click({ name: `brimhaven-${picked.id}`, id: picked.id, x: picked.x, z: picked.z });
         await ctx.tick();
     }

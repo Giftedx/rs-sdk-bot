@@ -6,7 +6,14 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
-import { rechargeCombatAltarIfLow } from './tick-combat';
+import {
+    canUseFastBankDirect,
+    depositFastOrBot,
+    equipBatchFastOrBot,
+    rechargeCombatAltarIfLow,
+    unequipBatchFastOrBot,
+    withdrawFastOrBot,
+} from './tick-combat';
 import type { CombatSession } from './types';
 
 export { combatTeleportAllowed };
@@ -300,7 +307,14 @@ export async function combatTrip(
     };
     const deposit = async () => {
         await open();
-        for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
+        const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        if (!ids.length) return;
+        if (canUseFastBankDirect(s)) {
+            const res = await depositFastOrBot(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 });
+            if (!res.ok) throw Error('combat batch deposit unknown');
+            return;
+        }
+        for (const id of ids) {
             const item = s.sdk.getInventory().find(i => i.id === id);
             if (item) await depositObserved(sess, item);
         }
@@ -364,29 +378,53 @@ export async function combatTrip(
             throw Error('combat needs Prayer43 and 30 points');
         }
         if (kind === 'blue' && (s.sdk.getSkill('Ranged')?.level ?? 0) < 40) throw Error('combat needs Ranged40');
+        const wornKit = kit.filter(i => i.slot !== undefined);
+        const unwantedGear = s.sdk.getEquipment().filter(
+            e => !wornKit.some(w => w.slot === e.slot && w.id === e.id && e.count >= w.count),
+        );
         await deposit();
         await close();
         await setRetaliate(false);
-        for (const i of [...s.sdk.getEquipment()]) {
-            await s.bot.unequipItem(i);
-            if (!(await waitUntil(s, () => !s.sdk.getEquipment().some(e => e.slot === i.slot), { timeoutTicks: 8 }))) throw Error('combat unequip unknown');
+        if (unwantedGear.length > 0) {
+            const okUnequip = await unequipBatchFastOrBot(s, unwantedGear, { timeoutTicks: 8, stop: over });
+            if (!okUnequip) throw Error('combat unequip unknown');
         }
         await deposit();
-        for (const [id, n] of Object.entries(needs)) {
-            if (over()) throw Error('combat staging stopped');
-            await withdrawFireOwned(s, Number(id), n);
+        const alreadyWornCount = (id: number) =>
+            s.sdk.getEquipment().filter(e => e.id === id).reduce((sum, e) => sum + e.count, 0);
+        const withdrawReqs: { id: number; amount: number }[] = [];
+        for (const [idStr, n] of Object.entries(needs)) {
+            const id = Number(idStr);
+            const remaining = Math.max(0, n - alreadyWornCount(id));
+            if (remaining > 0) withdrawReqs.push({ id, amount: remaining });
+        }
+        if (over()) throw Error('combat staging stopped');
+        if (withdrawReqs.length > 0) {
+            if (canUseFastBankDirect(s)) {
+                const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 8 });
+                if (!wRes.ok) throw Error('combat batch withdraw failed ' + (wRes.missing ?? 'unknown'));
+            } else {
+                for (const req of withdrawReqs) {
+                    if (over()) throw Error('combat staging stopped');
+                    await withdrawFireOwned(s, req.id, req.amount);
+                }
+            }
         }
         await close();
-        for (const item of kit.filter(i => i.slot !== undefined)) {
-            const invItem = s.sdk.getInventory().find(i => i.id === item.id);
-            if (!invItem) throw Error('combat kit disappeared');
-            await s.bot.equipItem(invItem);
-            if (
-                !(await waitUntil(s, () => s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count), {
-                    timeoutTicks: 8,
-                }))
-            ) {
-                throw Error('combat equip unknown ' + item.id);
+        const toEquip = wornKit.filter(
+            item => !s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count),
+        );
+        if (toEquip.length > 0) {
+            const stackIds = new Set(toEquip.filter(i => i.slot === 13 || i.count > 1).map(i => i.id));
+            for (const item of toEquip) {
+                if (!s.sdk.getInventory().some(i => i.id === item.id)) throw Error('combat kit disappeared');
+            }
+            const eRes = await equipBatchFastOrBot(s, toEquip.map(i => i.id), { timeoutTicks: 8, stop: over, stackIds });
+            if (!eRes.ok) throw Error('combat equip unknown ' + (eRes.missing[0] ?? ''));
+            for (const item of toEquip) {
+                if (!s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count)) {
+                    throw Error('combat equip unknown ' + item.id);
+                }
             }
         }
         mark('staged');

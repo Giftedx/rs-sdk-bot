@@ -2,7 +2,7 @@
 import type { Account, Tile } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { accountCombatLevel, loadHunters, type Hunter } from './catalog';
-import { npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
+import { harmThreats, npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
 import { hasProtectMelee, isDeadlyWithCombat, meleeOnly } from './threat';
 import { activeDanger, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
 
@@ -130,11 +130,11 @@ export function guardRoute<T>(grid: FloorGrid, acct: Account, keep: readonly Til
     const start = keep[0], out = start ? escapeTiles(acct, start) : [];
     const deadlyKey = out.length ? `${key}|from:${start!.level},${start!.x},${start!.z}` : key;
     if (!acct.avoidHarm) return withDanger(grid, tiles, [...keep, ...out], query, deadlyKey);
-    // A route search for an account that avoids harm (walk/goto.ts, a walk whose verdict is not clear) also closes the
-    // square of each hunter of its combat level (exposure.ts routeHarmSet); the squares of its start and goal stay open.
+    // A route search for an account that avoids harm (walk/harm.ts, a walk whose verdict is not clear) also closes the
+    // square of each hunter it names (exposure.ts harmThreats, routeHarmSet); the squares of its start and goal stay open.
     // The harm scope is the inner one: the route labels and scope keys (world/pathfinding.ts) read the inner key.
-    const combat = accountCombatLevel(acct), harm = routeHarmKeep(combat, keep);
-    return withDanger(grid, tiles, [...keep, ...out], () => withDanger(grid, routeHarmSet(combat), [...keep, ...out, ...harm.tiles], query, `${deadlyKey}|harm:${combat}|${harm.key}`), deadlyKey);
+    const combat = accountCombatLevel(acct), named = harmThreats(acct.avoidHarm), harm = routeHarmKeep(combat, keep, named.list);
+    return withDanger(grid, tiles, [...keep, ...out], () => withDanger(grid, routeHarmSet(combat, named.list), [...keep, ...out, ...harm.tiles], query, `${deadlyKey}|harm:${combat}:${named.key}|${harm.key}`), deadlyKey);
 }
 
 // The danger tiles for a walk from `from` to `to` on one level: the box around both ends plus `pad` tiles.

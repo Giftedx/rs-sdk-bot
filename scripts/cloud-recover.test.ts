@@ -153,7 +153,9 @@ test('the local side takes an end only when the standing retry can no longer cha
 });
 
 test('the accounts that stay offline are never recovery targets', () => {
-    for (const name of ['haggis', 'shaftshooter', 'polevaulter', 'hiltsdeep', 'afknight']) expect(NEVER_RECOVERED).toContain(name);
+    for (const name of ['haggis', 'rocksolid', 'polevaulter', 'tipmyshaft', 'afknight']) expect(NEVER_RECOVERED).toContain(name);
+    // A recycled specialist (it has logged in) and a retired specialist clock are normal fleet accounts and can be recovered.
+    for (const name of ['shaftshooter', 'hiltsdeep', 'justthetip']) expect(NEVER_RECOVERED).not.toContain(name);
 });
 
 test('a submitted recovery that the coordinator has not taken yet holds the next call', () => {

@@ -112,6 +112,7 @@ import {
     type RuneBankLedger,
 } from '../src/runecraft';
 import * as altarActions from '../src/runecraft/air';
+import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -844,16 +845,17 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
             getState: () => state, findNearbyLoc: (pattern: RegExp) => pattern.test('Altar') ? { id: 2478, name: 'Altar' } : portal,
             getInventory: () => [{ id: 1436, name: 'Rune essence', count: essAmt }, { id: 556, name: 'Air rune', count: air }],
             getSkill: () => ({ level: 20 }), getSkillXp: () => xp,
-            sendWalk: async (x: number, z: number) => { calls.push('walk'); expect([x, z]).toEqual([2841, 4829]); if (mode !== 'walk-unobserved') Object.assign(state.player, { worldX: x, worldZ: z }); return { success: true }; },
+            sendWalk: async () => { calls.push('walk'); throw Error('direct portal exit avoids separate pre-walk'); },
             findPath: (x: number, z: number) => ({ success: true, reachedDestination: mode !== 'partial', waypoints: [{ x, z, level: 0 }] }),
             sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
                 calls.push('use'); expect([x, z, id, op]).toEqual([2841, 4828, 2465, 1]);
-                expect(state.player.worldX).toBe(2841); expect(state.player.worldZ).toBe(4829);
+                expect(tick).toBeGreaterThanOrEqual(4);
+                expect(state.player.animId).toBe(-1);
                 dispatch = tick; return { success: mode !== 'refused', message: 'dispatch' };
             },
         },
         bot: {
-            dismissBlockingUI: async () => {}, walkTo: async () => { throw Error('portal approach must use the observed raw walk'); },
+            dismissBlockingUI: async () => {}, walkTo: async () => { throw Error('portal exit uses direct OPLOC auto-path'); },
             interactLoc: async (loc: any) => { if (loc.name === 'Altar') { calls.push('craft'); essAmt = 0; air = 28; xp = 3375; } else { calls.push('old-interact'); dispatch = tick; } return { success: true }; },
         },
     };
@@ -872,10 +874,10 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
     try { await run(s, calls, logs); } finally { console.log = old; clearInterval(timer); expect(callbacks.size).toBe(0); }
 }
 
-test('craft animation does not prove portal use; exact supported approach reaches outside', async () => {
+test('craft animation waits through p_delay(3) and uses direct portal dispatch to reach outside', async () => {
     await airExitModel('arrived', async (s, calls, logs) => {
         await exitAirAltar(s);
-        expect(calls).toEqual(['walk', 'use']);
+        expect(calls).toEqual(['use']);
         expect(logs.some(l => l.includes('"phase":"outside"'))).toBe(true);
         expect(logs.some(l => l.includes('"animId":791'))).toBe(true);
     });
@@ -884,16 +886,16 @@ test('real craft helper followed by stale crafting animation still requires obse
     await airExitModel('arrived', async (s, calls) => {
         expect(await craftAirRunes(s)).toMatchObject({ ok: true, consumed: 1, runes: 2, xp: 125 });
         expect(s.sdk.getState().player.animId).toBe(791);
-        await exitAirAltar(s); expect(calls).toEqual(['craft', 'walk', 'use']);
+        await exitAirAltar(s); expect(calls).toEqual(['craft', 'use']);
     });
 });
 for (const [mode, error] of [['delayed-refusal', 'air portal rejected'], ['refused', 'air portal action refused'],
     ['rejected-op', 'air portal rejected'], ['unresolved', 'air portal exit unobserved'], ['wrong-arrival', 'air portal exit unobserved'],
-    ['partial', 'air portal approach unavailable'], ['walk-unobserved', 'air portal approach unobserved']]) {
+    ['partial', 'air portal approach unavailable']]) {
     test('portal failure is bounded without another unchanged dispatch: ' + mode, async () => {
         await airExitModel(mode!, async (s, calls) => {
             await expect(exitAirAltar(s)).rejects.toThrow(error!);
-            expect(calls.filter(c => c === 'use').length).toBe(mode === 'partial' || mode === 'walk-unobserved' ? 0 : 1);
+            expect(calls.filter(c => c === 'use').length).toBe(mode === 'partial' ? 0 : 1);
         });
     });
 }
@@ -904,22 +906,21 @@ test('cancellation during observed portal wait cleans its observers', async () =
     await airExitModel('unresolved', async (s, calls) => {
         let stopAt = Infinity;
         await expect(exitAirAltar(s, () => { if (calls.includes('use') && stopAt === Infinity) stopAt = s.tick() + 2; return s.tick() >= stopAt; })).rejects.toThrow('air exit stopped');
-        expect(calls).toEqual(['walk', 'use']);
+        expect(calls).toEqual(['use']);
     });
 });
 
-test('idle169/170 cannot settle the queued level-up171 or its rejected approach', async () => {
+test('idle169/170 wait for p_delay(3) at171 and recover if a late level-up modal interrupts portal exit', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     mock.module(resolve('packages/core/src/bot'),()=>({openBot:()=>{},finish:()=>{},countItems:()=>0}));
-    let tick=167,dialog=false,rejected=0,walkAt=-1,dispatchAt=-1,closedAt=-1,levelAt=171;
+    let tick=167,dialog=false,rejected=0,dispatchAt=-1,closedAt=-1,levelAt=171;
     let player={worldX:2843,worldZ:4832,level:0,animId:791};
-    const walks=[],dispatches=[],observations=[];
+    const dispatches=[],observations=[];
     const advance=()=>{tick++;if(tick>=169)player.animId=-1;
-     if(tick===levelAt){dialog=true;rejected++;walkAt=-1;}
-     if(walkAt>=0&&tick>walkAt&&closedAt>=171&&!dialog)
-      player={worldX:2841,worldZ:4829,level:0,animId:-1};
-     if(dispatchAt>=0&&tick>dispatchAt)player={worldX:2983,worldZ:3288,level:0,animId:-1};
+     if(tick===levelAt){dialog=true;rejected++;dispatchAt=-1;}
+     if(dispatchAt>=0&&tick>dispatchAt&&!dialog&&(levelAt!==174||closedAt>=174))
+      player={worldX:2983,worldZ:3288,level:0,animId:-1};
      observations.push({tick,dialog,rejected,player:{...player}});
     };
     mock.module(resolve('packages/core/src/ticks'),()=>({waitUntil:async(_s,p,{timeoutTicks})=>{
@@ -927,20 +928,19 @@ test('idle169/170 cannot settle the queued level-up171 or its rejected approach'
     }}));
     const {exitAirAltar}=await import('./packages/workers/src/runecraft/air');
     const s={tick:()=>tick,onTick:()=>()=>{},sdk:{
-     getState:()=>({player,dialog:{isOpen:dialog},interface:{isOpen:dialog},modalOpen:dialog,
+     getState:()=>({player,dialog:{isOpen:dialog,options:dialog?[{index:1,text:'Continue'}]:[]},interface:{isOpen:dialog},modalOpen:dialog,
       opFeedback:{opRejectedCount:rejected,mapFlagUnsetCount:6+rejected},
       gameMessages:tick>=levelAt?[{text:'Congratulations, you just advanced a runecraft level.',tick:levelAt,observationId:213}]:[]}),
      findNearbyLoc:()=>({id:2465,x:2841,z:4828,optionsWithIndex:[{opIndex:1,text:'Use'}]}),
      findPath:()=>({success:true,reachedDestination:true}),
-     sendWalk:async(x,z)=>{walkAt=tick;walks.push({tick,x,z,closedAt});return {success:true};},
      sendInteractLoc:async()=>{dispatchAt=tick;dispatches.push({tick,dialog,player:{...player}});return {success:true};}},
      bot:{dismissBlockingUI:async()=>{if(dialog){dialog=false;closedAt=tick;}}}};
     const rows=[];
     for(levelAt of [171,174]){
-     tick=167;dialog=false;rejected=0;walkAt=dispatchAt=closedAt=-1;
-     player={worldX:2843,worldZ:4832,level:0,animId:791};walks.length=dispatches.length=observations.length=0;
+     tick=167;dialog=false;rejected=0;dispatchAt=closedAt=-1;
+     player={worldX:2843,worldZ:4832,level:0,animId:791};dispatches.length=observations.length=0;
      await exitAirAltar(s);
-     rows.push({levelAt,walks:[...walks],dispatches:[...dispatches],observations:[...observations],closedAt,player});
+     rows.push({levelAt,dispatches:[...dispatches],observations:[...observations],closedAt,player});
     }
     console.log('LEVEL_RESULT '+JSON.stringify(rows));
     `;
@@ -950,32 +950,27 @@ test('idle169/170 cannot settle the queued level-up171 or its rejected approach'
     for (const row of rows) {
         expect(row.observations.filter((o: { tick: number }) => o.tick === 169 || o.tick === 170).map((o: any) => [o.player.animId, o.dialog])).toEqual([[-1, false], [-1, false]]);
         expect(row.observations.find((o: { tick: number }) => o.tick === row.levelAt)).toMatchObject({ dialog: true, rejected: 1, player: { worldX: 2843, worldZ: 4832 } });
-        expect(row.closedAt).toBe(row.levelAt); expect(row.walks).toHaveLength(row.levelAt === 171 ? 1 : 2);
-        expect(row.walks.at(-1).tick).toBeGreaterThan(row.closedAt);
-        if (row.levelAt === 174) expect(row.walks[0].tick).toBeLessThan(row.closedAt);
-        expect(row.dispatches).toHaveLength(1);
-        expect(row.dispatches[0]).toMatchObject({ dialog: false, player: { worldX: 2841, worldZ: 4829, animId: -1 } });
-        expect(row.dispatches[0].tick).toBeGreaterThan(row.walks.at(-1).tick + 1);
+        expect(row.closedAt).toBe(row.levelAt);
+        expect(row.dispatches).toHaveLength(row.levelAt === 171 ? 1 : 2);
+        expect(row.dispatches[0].tick).toBeGreaterThanOrEqual(171);
+        expect(row.dispatches.at(-1)).toMatchObject({ dialog: false, player: { worldX: 2843, worldZ: 4832, animId: -1 } });
+        expect(row.dispatches.at(-1).tick).toBeGreaterThan(row.closedAt);
         expect(row.player).toMatchObject({ worldX: 2983, worldZ: 3288 });
     }
 }, 40_000);
 
-test('air exit settles the delayed craft and waypoint trace before one portal dispatch', async () => {
+test('air exit settles the delayed craft and blocking modal before one direct portal dispatch', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
-    let tick=171,mode='',walkAt=-1,dispatchAt=-1,closes=0;
+    let tick=171,mode='',dispatchAt=-1,closes=0;
     mock.module(resolve('packages/core/src/bot'),()=>({openBot:()=>{},finish:()=>{},countItems:()=>0}));
-    let player,dialog,faceTicks=0;const walks=[],dispatches=[];
+    let player,dialog;const dispatches=[];
     const portal={id:2465,x:2841,z:4828,optionsWithIndex:[{opIndex:1,text:'Use'}]};
-    const state=()=>({player,dialog:{isOpen:dialog},interface:{isOpen:dialog},gameMessages:
+    const state=()=>({player,dialog:{isOpen:dialog,options:dialog?[{index:1,text:'Continue'}]:[]},interface:{isOpen:dialog},gameMessages:
      mode==='rejected'&&dispatchAt>=0&&tick>dispatchAt?[{text:"I can't reach that!",tick,observationId:tick}]:[]});
     const advance=()=>{tick++;
      if(tick===175)dialog=true;
      if(tick>=177)player.animId=-1;
-     if(walkAt>=0&&tick>walkAt){
-      const dz=mode==='drift'&&faceTicks++===1?4831:4829;
-      player={worldX:dz===4829?2841:2842,worldZ:dz,level:0,animId:-1};
-     }
      if(dispatchAt>=0&&mode!=='rejected'&&mode!=='no-effect'&&tick>dispatchAt)
       player={worldX:2983,worldZ:3288,level:0,animId:-1};
     };
@@ -984,17 +979,15 @@ test('air exit settles the delayed craft and waypoint trace before one portal di
     }}));
     const {exitAirAltar}=await import('./packages/workers/src/runecraft/air');
     const results=[];
-    for(mode of ['trace','drift','rejected','no-effect','stopped']){
-     tick=171;walkAt=dispatchAt=-1;faceTicks=closes=0;walks.length=dispatches.length=0;
+    for(mode of ['trace','rejected','no-effect','stopped']){
+     tick=171;dispatchAt=-1;closes=0;dispatches.length=0;
      player={worldX:2843,worldZ:4832,level:0,animId:791};dialog=false;
      const s={tick:()=>tick,onTick:()=>()=>{},sdk:{getState:state,findNearbyLoc:()=>portal,
       findPath:()=>({success:true,reachedDestination:true}),
-      sendWalk:async(x,z)=>{walks.push({tick,x,z});walkAt=tick;return {success:true};},
       sendInteractLoc:async()=>{dispatchAt=tick;dispatches.push({tick,player:{...player},dialog});return {success:true};}},
-      bot:{dismissBlockingUI:async()=>{if(dialog){closes++;dialog=false;}},
-       walkTo:async()=>{while(tick<177)advance();player={worldX:2841,worldZ:4829,level:0,animId:-1};walkAt=177;return {success:true};}}};
+      bot:{dismissBlockingUI:async()=>{if(dialog){closes++;dialog=false;}}}};
      let error='';try{await exitAirAltar(s,()=>mode==='stopped'&&tick>=176);}catch(e){error=String(e);}
-     results.push({mode,error,closes,walks:[...walks],dispatches:[...dispatches],player});
+     results.push({mode,error,closes,dispatches:[...dispatches],player});
     }
     console.log('TRACE_RESULT '+JSON.stringify(results));
     `;
@@ -1003,16 +996,13 @@ test('air exit settles the delayed craft and waypoint trace before one portal di
     const rows = JSON.parse(child.stdout.split(/\r?\n/).find(l => l.startsWith('TRACE_RESULT '))!.slice(13));
     for (const row of rows) {
         if (row.mode === 'stopped') { expect(row.error).toContain('air exit stopped'); expect(row.dispatches).toHaveLength(0); continue; }
-        expect(row.closes).toBe(1); expect(row.walks).toHaveLength(1);
-        expect(row.walks[0].tick).toBeGreaterThanOrEqual(177);
-        expect(row.walks[0]).toMatchObject({ x: 2841, z: 4829 }); expect(row.dispatches).toHaveLength(1);
-        expect(row.dispatches[0]).toMatchObject({ player: { worldX: 2841, worldZ: 4829, animId: -1 }, dialog: false });
-        expect(row.dispatches[0].tick).toBeGreaterThan(row.walks[0].tick + 1);
+        expect(row.closes).toBe(1); expect(row.dispatches).toHaveLength(1);
+        expect(row.dispatches[0].tick).toBeGreaterThanOrEqual(177);
+        expect(row.dispatches[0]).toMatchObject({ player: { worldX: 2843, worldZ: 4832, animId: -1 }, dialog: false });
         if (row.mode === 'rejected') expect(row.error).toContain('rejected after dispatch; no unchanged retry');
         else if (row.mode === 'no-effect') expect(row.error).toContain('air portal exit unobserved');
         else { expect(row.error).toBe(''); expect(row.player).toMatchObject({ worldX: 2983, worldZ: 3288 }); }
     }
-    expect(rows.find((r: { mode: string }) => r.mode === 'drift').dispatches[0].tick).toBeGreaterThan(rows[0].dispatches[0].tick);
 }, 40_000);
 
 test('finite supply targets include 20 and 50; invalid inputs fail before login', () => {
@@ -2579,4 +2569,772 @@ test('staged and body-measure CLI methods keep a leading number out of the carri
     expect(await runRunecraftCli('body-measure', 'Crafter', helpers, { CAP: '0' }, deps)).toBe(1);
     expect(summaries).toHaveLength(4);
     for (const s of summaries) expect(s).toContain('carrier tick budget must be1..10000');
+});
+
+test('selectEssenceWithdrawAmount and planFastBankTurnaround gate one-tick burst bank turnarounds', () => {
+    expect(selectEssenceWithdrawAmount(27, 100, 27)).toBe(-1);
+    expect(selectEssenceWithdrawAmount(12, 12, 27)).toBe(-1);
+    expect(selectEssenceWithdrawAmount(10, 40, 27)).toBe(10);
+    expect(selectEssenceWithdrawAmount(3, 10, 27)).toBe(3);
+
+    expect(planFastBankTurnaround({
+        depositIds: [554],
+        needTalisman: false,
+        needRing: false,
+        essenceRequested: 26,
+        bankEssence: 100,
+        freeSlotsAfterDeposit: 26,
+        noteMode: false,
+        allowClose: true,
+    })).toEqual({ canBurst: true, essenceAmount: -1, essencePackets: [-1], packetCount: 3 });
+
+    expect(planFastBankTurnaround({
+        depositIds: [],
+        needTalisman: true,
+        needRing: true,
+        essenceRequested: 26,
+        bankEssence: 52,
+        freeSlotsAfterDeposit: 26,
+        noteMode: false,
+        allowClose: true,
+    })).toEqual({ canBurst: true, essenceAmount: -1, essencePackets: [-1], packetCount: 4 });
+
+    // extra:rune-supply-body-odd: 3 of 4 essence decomposes to [1,1,1] + tal + close = 5 pkts (or 4 without close).
+    expect(planFastBankTurnaround({
+        depositIds: [],
+        needTalisman: true,
+        needRing: false,
+        essenceRequested: 3,
+        bankEssence: 4,
+        freeSlotsAfterDeposit: 27,
+        noteMode: false,
+        allowClose: true,
+    })).toEqual({ canBurst: true, essenceAmount: 3, essencePackets: [1, 1, 1], packetCount: 5 });
+
+    expect(planFastBankTurnaround({
+        depositIds: [],
+        needTalisman: true,
+        needRing: false,
+        essenceRequested: 3,
+        bankEssence: 4,
+        freeSlotsAfterDeposit: 27,
+        noteMode: false,
+        allowClose: false,
+    })).toEqual({ canBurst: true, essenceAmount: 3, essencePackets: [1, 1, 1], packetCount: 4 });
+
+    expect(planFastBankTurnaround({
+        depositIds: [554, 995],
+        needTalisman: true,
+        needRing: true,
+        essenceRequested: 26,
+        bankEssence: 52,
+        freeSlotsAfterDeposit: 26,
+        allowClose: true,
+    }).canBurst).toBe(false);
+
+    expect(planFastBankTurnaround({
+        depositIds: [554],
+        needTalisman: false,
+        needRing: false,
+        essenceRequested: 26,
+        bankEssence: 52,
+        freeSlotsAfterDeposit: 26,
+        noteMode: true,
+        allowClose: true,
+    }).canBurst).toBe(false);
+
+    // 4 ess ([1,1,1,1]) + tal (1) + close (1) = 6 > 5 -> cannot burst; 19 ess (>5 pkts) -> cannot burst.
+    expect(planFastBankTurnaround({
+        depositIds: [],
+        needTalisman: true,
+        needRing: false,
+        essenceRequested: 4,
+        bankEssence: 10,
+        freeSlotsAfterDeposit: 27,
+        allowClose: true,
+    }).canBurst).toBe(false);
+
+    expect(planFastBankTurnaround({
+        depositIds: [],
+        needTalisman: false,
+        needRing: false,
+        essenceRequested: 19,
+        bankEssence: 30,
+        freeSlotsAfterDeposit: 27,
+        allowClose: false,
+    }).canBurst).toBe(false);
+});
+
+test('selectRuinApproachTile picks nearest adjacent ruin edge (including Mind east perimeter) and keeps Air fixed staging', () => {
+    const air = RUNE_ALTARS.find(a => a.name === 'air')!;
+    const mind = RUNE_ALTARS.find(a => a.name === 'mind')!;
+    const fire = RUNE_ALTARS.find(a => a.name === 'fire')!;
+    const body = RUNE_ALTARS.find(a => a.name === 'body')!;
+
+    expect(selectRuinApproachTile(air, { worldX: 2985, worldZ: 3290, level: 0 })).toEqual(runeAltarStaging(air));
+    // Mind from Edgeville (3094,3491) chooses east perimeter (2984,3513), safely south of wilderness (z >= 3520).
+    expect(selectRuinApproachTile(mind, { worldX: 3094, worldZ: 3491, level: 0 })).toEqual({ x: 2984, z: 3513, level: 0 });
+    expect(selectRuinApproachTile(mind, { worldX: 2980, worldZ: 3512, level: 0 })).toEqual({ x: 2981, z: 3512, level: 0 });
+    expect(selectRuinApproachTile(fire, { worldX: 3313, worldZ: 3234, level: 0 })).toEqual({ x: 3313, z: 3253, level: 0 });
+    expect(selectRuinApproachTile(body, { worldX: 3094, worldZ: 3491, level: 0 })).toEqual({ x: 3052, z: 3443, level: 0 });
+    expect(selectRuinApproachTile(body, { worldX: 3055, worldZ: 3444, level: 0 })).toEqual({ x: 3055, z: 3444, level: 0 });
+    expect(selectRuinApproachTile(fire, { worldX: 3313, worldZ: 3234, level: 1 })).toEqual(runeAltarStaging(fire));
+});
+
+test('runRuneBankCraft omits closeModal on walk departure, reuses direct return openBankAt, and bursts final deposit+close', async () => {
+    const code = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=100000;
+    const listeners=new Set();
+    const bump=(n=1)=>{for(let i=0;i<n;i++){tick++;for(const cb of [...listeners])cb();}};
+    let inv=[{slot:0,id:559,name:'Body rune',count:12}];
+    const bank=new Map([[1446,1],[1436,27],[559,5]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:3094,worldZ:3491,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const bodyRuin={id:2457,x:3052,z:3444,level:0,distance:4,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const altarLoc={id:2483,name:'Altar',x:2523,z:4840,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
+    const portalLoc={id:2470,x:2523,z:4837,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+    const bankLoc={id:2213,name:'Bank booth',x:3095,z:3491,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'},{opIndex:2,text:'Use-quickly'}]};
+    const st={
+      player,
+      dialog:{isOpen:false,options:[]},
+      interface:{isOpen:false,interfaceId:-1},
+      modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ>4800)return [altarLoc,portalLoc];
+        if(Math.max(Math.abs(player.worldX-3094),Math.abs(player.worldZ-3491))<=6)return [bankLoc];
+        return [bodyRuin];
+      },
+      equipment:[],
+    };
+    const directLog=[];const bankOps=[];let botOpenCalls=0;
+    const timer=setInterval(()=>bump(),1);
+    const s={
+      name:'fast-rc-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      direct:async act=>{
+        directLog.push({tick,type:act.type,slot:act.slot,amount:act.amount});
+        if(act.type==='bankDeposit'){
+          const it=inv.find(x=>x.slot===act.slot);
+          if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}
+        }else if(act.type==='bankWithdraw'){
+          const row=bankRows().find(r=>r.slot===act.slot);
+          if(row){
+            const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);
+            bank.set(row.id,row.count-n);
+            for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});
+            generation++;
+            slots();
+          }
+        }else if(act.type==='closeModal'){
+          st.bank.isOpen=false;generation++;
+        }
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:99,level:99}),getSkillXp:()=>xp,
+        findNearbyLoc:re=>re.test('Altar')?altarLoc:undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        sendCloseModal:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
+        sendInteractLoc:async(x,z,id,op)=>{
+          if(id===bankLoc.id){bankOps.push(op);st.bank.isOpen=true;generation++;return {success:true};}
+          if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:559,count:n*3});xp+=Math.floor(n*7.5*25);slots();return {success:true};}
+          if(id===portalLoc.id){player.worldX=3050;player.worldZ=3442;return {success:true};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async()=>{player.worldX=2523;player.worldZ=4838;return {success:true};},
+      },
+      bot:{
+        openBank:async()=>{botOpenCalls++;st.bank.isOpen=true;generation++;return {success:true};},
+        closeBank:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
+        dismissBlockingUI:async()=>{st.dialog={isOpen:false,options:[]};st.interface={isOpen:false,interfaceId:-1};st.modalOpen=false;},
+        walkTo:async(x,z)=>{st.bank.isOpen=false;player.worldX=x;player.worldZ=z;return {success:true};},
+        interactLoc:async()=>({success:true}),
+        withdrawItem:async()=>({success:true}),
+      },
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async(_s,item)=>{const n=inv.filter(x=>x.id===item.id).reduce((a,b)=>a+b.count,0);inv=inv.filter(x=>x.id!==item.id);bank.set(item.id,(bank.get(item.id)??0)+n);slots();return n;}},
+      'packages/core/src/walk':{
+        goTo:async(_s,_w,to)=>{st.bank.isOpen=false;player.worldX=to.x;player.worldZ=to.z;return {ok:true};},
+        walkPath:async(_s,pts)=>{st.bank.isOpen=false;player.worldX=pts[0].x;player.worldZ=pts[0].z;return {ok:true};},
+        sessionWalker:async()=>({}),
+      },
+      'packages/core/src/world':{interactionApproach:async()=>({x:3054,z:3447,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'body',essenceTarget:27});
+      process.stdout.write(JSON.stringify({result,directLog,bankOps,botOpenCalls,bodyBank:bank.get(559),essBank:bank.get(1436)}));
+    }finally{clearInterval(timer);}
+    `;
+    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (child.exitCode !== 0) throw Error(child.stderr.toString());
+    const out = JSON.parse(child.stdout.toString());
+    expect(out.result).toMatchObject({ ok: true, altar: 'body', consumed: 27, crafted: 81, xp: 5062, xpBalanced: true, bankEssence: 0 });
+    expect(out.bodyBank).toBe(5 + 12 + 81);
+    expect(out.essBank).toBe(0);
+    // Both initial bank open AND return bank open after long walk use direct booth op2 (0 bot.openBank fallbacks).
+    expect(out.bankOps).toEqual([2, 2]);
+    expect(out.botOpenCalls).toBe(0);
+    // Trip 1 walking departure omits closeModal: 3 packets in 1 tick.
+    expect(out.directLog.slice(0, 3).map((d: any) => d.type)).toEqual(['bankDeposit', 'bankWithdraw', 'bankWithdraw']);
+    expect(out.directLog.slice(0, 3).map((d: any) => d.amount)).toEqual([-1, 1, -1]);
+    expect(new Set(out.directLog.slice(0, 3).map((d: any) => d.tick)).size).toBe(1);
+    // Final bank visit bursts bankDeposit + closeModal in 1 tick.
+    expect(out.directLog.slice(3, 5).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
+    expect(new Set(out.directLog.slice(3, 5).map((d: any) => d.tick)).size).toBe(1);
+});
+
+test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire directly from Duel Arena landing, and fast-enters Air/Mind', async () => {
+    // 1. Body odd (3 of 4 essence + talisman = [1, 1, 1, 1] in 1 tick) + final [dep, closeModal] in 1 tick.
+    const bodyOddCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=13_034_431;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    let inv=[];
+    const bank=new Map([[1446,1],[1436,4]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:3094,worldZ:3491,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const bodyRuin={id:2457,x:3052,z:3444,level:0,distance:4,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const altarLoc={id:2483,name:'Altar',x:2523,z:4840,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
+    const portalLoc={id:2470,x:2523,z:4837,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+    const bankLoc={id:2213,name:'Bank booth',x:3095,z:3491,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'},{opIndex:2,text:'Use-quickly'}]};
+    const st={
+      player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ>4800)return [altarLoc,portalLoc];
+        if(Math.max(Math.abs(player.worldX-3094),Math.abs(player.worldZ-3491))<=6)return [bankLoc];
+        return [bodyRuin];
+      },
+      equipment:[],
+    };
+    const directLog=[];
+    const timer=setInterval(bump,1);
+    const s={
+      name:'body-odd-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      direct:async act=>{
+        directLog.push({tick,type:act.type,amount:act.amount});
+        if(act.type==='bankDeposit'){
+          const it=inv.find(x=>x.slot===act.slot);
+          if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}
+        }else if(act.type==='bankWithdraw'){
+          const row=bankRows().find(r=>r.slot===act.slot);
+          if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}
+        }else if(act.type==='closeModal'){st.bank.isOpen=false;generation++;}
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:99,level:99}),getSkillXp:()=>xp,
+        findNearbyLoc:re=>re.test('Altar')?altarLoc:undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        sendCloseModal:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
+        sendInteractLoc:async(_x,_z,id)=>{
+          if(id===bankLoc.id){st.bank.isOpen=true;generation++;return {success:true};}
+          if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:559,count:n*3});xp+=Math.floor(n*7.5*25);slots();return {success:true};}
+          if(id===portalLoc.id){player.worldX=3050;player.worldZ=3442;return {success:true};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async()=>{player.worldX=2523;player.worldZ=4838;return {success:true};},
+      },
+      bot:{openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{}},
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async()=>0},
+      'packages/core/src/walk':{
+        goTo:async(_s,_w,to)=>{st.bank.isOpen=false;player.worldX=to.x;player.worldZ=to.z;return {ok:true};},
+        walkPath:async(_s,pts)=>{st.bank.isOpen=false;player.worldX=pts[0].x;player.worldZ=pts[0].z;return {ok:true};},
+        sessionWalker:async()=>({}),
+      },
+      'packages/core/src/world':{interactionApproach:async()=>({x:3054,z:3447,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'body',essenceTarget:3});
+      process.stdout.write(JSON.stringify({result,directLog,bodyBank:bank.get(559),essBank:bank.get(1436)}));
+    }finally{clearInterval(timer);}
+    `;
+    const bodyOut = Bun.spawnSync([process.execPath, '-e', bodyOddCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (bodyOut.exitCode !== 0) throw Error(bodyOut.stderr.toString());
+    const bodyRes = JSON.parse(bodyOut.stdout.toString());
+    expect(bodyRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 3, crafted: 9, xp: 562, xpBalanced: true, bankEssence: 1 });
+    expect(bodyRes.bodyBank).toBe(9);
+    expect(bodyRes.essBank).toBe(1);
+    // 1-tick turnaround: [tal:1, ess:1, ess:1, ess:1] (4 pkts, no closeModal).
+    expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw']);
+    expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.amount)).toEqual([1, 1, 1, 1]);
+    expect(new Set(bodyRes.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
+    // 1-tick final deposit + closeModal.
+    expect(bodyRes.directLog.slice(4, 6).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
+    expect(new Set(bodyRes.directLog.slice(4, 6).map((d: any) => d.tick)).size).toBe(1);
+
+    // 2. Fire with Ring of Dueling keeps closeModal in turnaround AND dispatches sendUseItemOnLoc directly from Duel Arena (19 tiles > 15-tile nearbyLocs cap) with 0 walkPath calls.
+    const fireCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=101_333;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    let inv=[];
+    const bank=new Map([[1442,1],[2560,1],[1436,26]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:2443,worldZ:3083,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const altarLoc={id:2482,name:'Altar',x:2584,z:4837,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
+    const bankChest={id:4483,name:'Bank chest',x:2444,z:3083,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+    const st={
+      player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ>4800)return [altarLoc];
+        if(Math.max(Math.abs(player.worldX-2443),Math.abs(player.worldZ-3083))<=12)return [bankChest];
+        return []; // Duel Arena landing (3315,3235) is 19 tiles from Fire ruins (3312,3254) -> NOT in nearbyLocs!
+      },
+      equipment:[],
+    };
+    const directLog=[];let walkPathCalls=0;let goToCalls=0;const useOnLocCalls=[];
+    const timer=setInterval(bump,1);
+    const s={
+      name:'fire-direct-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      direct:async act=>{
+        directLog.push({tick,type:act.type,amount:act.amount});
+        if(act.type==='bankDeposit'){
+          const it=inv.find(x=>x.slot===act.slot);
+          if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}
+        }else if(act.type==='bankWithdraw'){
+          const row=bankRows().find(r=>r.slot===act.slot);
+          if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}
+        }else if(act.type==='closeModal'){
+          st.bank.isOpen=false;generation++;
+        }else if(act.type==='useInventoryItem'){
+          if(st.bank.isOpen)return {success:false}; // OpHeldHandler.ts:25 rejects while bank_side open!
+          st.dialog={isOpen:true,isWaiting:false,options:[{index:1,text:'Al Kharid Duel Arena.'},{index:2,text:'Castle Wars Arena.'}]};
+        }
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:50,level:50}),getSkillXp:()=>xp,
+        findNearbyLoc:re=>re.test('Altar')?altarLoc:undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        clickDialogByText:async pat=>{
+          st.dialog={isOpen:false,options:[]};
+          if(pat.test('Al Kharid Duel Arena.')){player.worldX=3315;player.worldZ=3235;}
+          else{player.worldX=2440;player.worldZ=3090;}
+          return {success:true};
+        },
+        sendCloseModal:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
+        sendInteractLoc:async(_x,_z,id)=>{
+          if(id===bankChest.id){st.bank.isOpen=true;generation++;return {success:true};}
+          if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:554,count:n*2});xp+=Math.floor(n*7*25);slots();return {success:true};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,from:{x:player.worldX,z:player.worldZ}});player.worldX=2576;player.worldZ=4848;return {success:true};},
+      },
+      bot:{openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{st.dialog={isOpen:false,options:[]};}},
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async()=>0},
+      'packages/core/src/walk':{
+        goTo:async(_s,_w,to)=>{goToCalls++;player.worldX=to.x;player.worldZ=to.z;return {ok:true};},
+        walkPath:async(_s,pts)=>{walkPathCalls++;player.worldX=pts[0].x;player.worldZ=pts[0].z;return {ok:true};},
+        sessionWalker:async()=>({}),
+      },
+      'packages/core/src/world':{interactionApproach:async()=>({x:3313,z:3253,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'fire',essenceTarget:26});
+      process.stdout.write(JSON.stringify({result,directLog,walkPathCalls,goToCalls,useOnLocCalls,fireBank:bank.get(554)}));
+    }finally{clearInterval(timer);}
+    `;
+    const fireOut = Bun.spawnSync([process.execPath, '-e', fireCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (fireOut.exitCode !== 0) throw Error(fireOut.stderr.toString());
+    const fireRes = JSON.parse(fireOut.stdout.toString());
+    expect(fireRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52, xp: 4550, xpBalanced: true, bankEssence: 0 });
+    expect(fireRes.fireBank).toBe(52);
+    // Ring of Dueling turnaround keeps closeModal in batch!
+    expect(fireRes.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'closeModal']);
+    expect(new Set(fireRes.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
+    // Dispatched sendUseItemOnLoc directly from Duel Arena landing (3315,3235) with ZERO walkPath/goTo calls!
+    expect(fireRes.walkPathCalls).toBe(0);
+    expect(fireRes.goToCalls).toBe(0);
+    expect(fireRes.useOnLocCalls).toHaveLength(1);
+    expect(fireRes.useOnLocCalls[0]).toMatchObject({ x: 3312, z: 3254, locId: 2456, from: { x: 3315, z: 3235 } });
+
+    // 2b. When Duel Arena west gate starts closed (data.routed === false), Fire falls back to walkPath immediately (0 wait ticks).
+    const fireClosedGateCode = fireCode
+        .replace(
+            'if(Math.max(Math.abs(player.worldX-2443),Math.abs(player.worldZ-3083))<=12)return [bankChest];',
+            'if(Math.max(Math.abs(player.worldX-2443),Math.abs(player.worldZ-3083))<=12)return [bankChest]; if(player.worldZ>=3240)return [{id:2456,x:3312,z:3254,level:0,distance:10,reachable:true,name:"Mysterious ruins",optionsWithIndex:[{opIndex:1,text:"Enter"}]}];',
+        )
+        .replace(
+            'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,from:{x:player.worldX,z:player.worldZ}});player.worldX=2576;player.worldZ=4848;return {success:true};},',
+            'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,tick,from:{x:player.worldX,z:player.worldZ}});if(player.worldZ<3240)return {success:true,data:{routed:false}};player.worldX=2576;player.worldZ=4848;return {success:true};},',
+        );
+    const closedOut = Bun.spawnSync([process.execPath, '-e', fireClosedGateCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (closedOut.exitCode !== 0) throw Error(closedOut.stderr.toString());
+    const closedRes = JSON.parse(closedOut.stdout.toString());
+    expect(closedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
+    expect(closedRes.walkPathCalls).toBe(1);
+    expect(closedRes.useOnLocCalls).toHaveLength(2);
+    // Second useItemOnLoc happened immediately after walkPath (did NOT stall 29 ticks waiting on unrouted click).
+    expect(closedRes.useOnLocCalls[1].tick - closedRes.useOnLocCalls[0].tick).toBeLessThan(10);
+
+    // 2c. Visible closed Duel Arena gate (3197/3198 Open) suppresses the 19-tile direct dispatch altogether.
+    const fireVisibleClosedGateCode = fireClosedGateCode.replace(
+        'return []; // Duel Arena landing (3315,3235) is 19 tiles from Fire ruins (3312,3254) -> NOT in nearbyLocs!',
+        'return [{id:3197,x:3312,z:3234,level:0,distance:3,optionsWithIndex:[{opIndex:1,text:"Open"}]}];',
+    );
+    const visibleClosedOut = Bun.spawnSync([process.execPath, '-e', fireVisibleClosedGateCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (visibleClosedOut.exitCode !== 0) throw Error(visibleClosedOut.stderr.toString());
+    const visibleClosedRes = JSON.parse(visibleClosedOut.stdout.toString());
+    expect(visibleClosedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
+    expect(visibleClosedRes.walkPathCalls).toBe(1);
+    expect(visibleClosedRes.useOnLocCalls).toHaveLength(1);
+
+    // 3. Air & Mind under hasFastBank use direct visibleRuin() sendUseItemOnLoc (Air bypasses enterAirAltar; Mind walks to east perimeter 2984,3513).
+    const airMindCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=100000;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    const runAltar = async (altarName, cfg) => {
+      let inv=[];
+      const bank=new Map([[cfg.tal,1],[1436,1]]);
+      const slots=()=>inv.forEach((it,i)=>it.slot=i);
+      const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+      const player={worldX:cfg.bank.x,worldZ:cfg.bank.z,level:0,isDead:false,lifeId:1,respawnCount:0};
+      const bankLoc={id:2213,name:'Bank booth',x:cfg.bank.x,z:cfg.bank.z-1,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:1,text:'Use'},{opIndex:2,text:'Use-quickly'}]};
+      const ruinLoc={id:cfg.ruinId,x:cfg.ruinAt.x,z:cfg.ruinAt.z,level:0,distance:6,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+      const altarLoc={id:cfg.altarId,name:'Altar',x:cfg.inside.x,z:cfg.inside.z,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
+      const portalLoc={id:cfg.portalId,x:cfg.portal.x,z:cfg.portal.z,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+      const st={
+        player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+        bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+        get inventory(){return inv;},
+        get nearbyLocs(){
+          if(player.worldZ>4800)return [altarLoc,portalLoc];
+          if(Math.max(Math.abs(player.worldX-cfg.bank.x),Math.abs(player.worldZ-cfg.bank.z))<=6)return [bankLoc];
+          return [ruinLoc];
+        },
+        equipment:[],
+      };
+      const goToTargets=[];const useOnLocCalls=[];
+      const s={
+        name:altarName+'-fast-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+        onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+        bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+        direct:async act=>{
+          if(act.type==='bankDeposit'){const it=inv.find(x=>x.slot===act.slot);if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}}
+          else if(act.type==='bankWithdraw'){const row=bankRows().find(r=>r.slot===act.slot);if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}}
+          else if(act.type==='closeModal'){st.bank.isOpen=false;generation++;}
+          return {success:true};
+        },
+        sdk:{
+          getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:99,level:99}),getSkillXp:()=>xp,
+          findNearbyLoc:re=>re.test('Altar')?altarLoc:re.test('Portal')?portalLoc:undefined,
+          findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+          sendCloseModal:async()=>{st.bank.isOpen=false;generation++;return {success:true};},
+          sendInteractLoc:async(_x,_z,id)=>{
+            if(id===bankLoc.id){st.bank.isOpen=true;generation++;return {success:true};}
+            if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:cfg.rune,count:n*cfg.mult});xp+=Math.floor(n*cfg.xp*25);slots();return {success:true};}
+            if(id===portalLoc.id){player.worldX=cfg.outside.x;player.worldZ=cfg.outside.z;return {success:true};}
+            return {success:false};
+          },
+          sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({x,z,locId});player.worldX=cfg.inside.x;player.worldZ=cfg.inside.z;return {success:true};},
+        },
+        bot:{openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{}},
+      };
+      const modules={
+        'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+        'packages/core/src/deposit':{depositObserved:async()=>0},
+        'packages/core/src/walk':{
+          goTo:async(_s,_w,to)=>{goToTargets.push(to);st.bank.isOpen=false;player.worldX=to.x;player.worldZ=to.z;return {ok:true};},
+          walkPath:async(_s,pts)=>{st.bank.isOpen=false;player.worldX=pts[0].x;player.worldZ=pts[0].z;return {ok:true};},
+          sessionWalker:async()=>({}),
+        },
+        'packages/core/src/world':{interactionApproach:async()=>({x:cfg.ruinAt.x,z:cfg.ruinAt.z-1,level:0})},
+        'packages/workers/src/runecraft/air':{
+          enterAirAltar:async()=>{throw Error('should not fall back to enterAirAltar when visibleRuin succeeds');},
+          exitAirAltar:async()=>{player.worldX=2983;player.worldZ=3288;},
+          craftAirRunes:async()=>{throw Error('unused in production');},
+        },
+      };
+      for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+      const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+      const result=await runRuneBankCraft(s,99,{altar:altarName,essenceTarget:1});
+      return {result,goToTargets,useOnLocCalls};
+    };
+    const timer=setInterval(bump,1);
+    console.log=()=>{};
+    try{
+      const air=await runAltar('air',{tal:1438,rune:556,mult:10,xp:5,bank:{x:3013,z:3355},ruinId:2452,ruinAt:{x:2984,z:3291},altarId:2478,inside:{x:2841,z:4830},portalId:2465,portal:{x:2841,z:4828},outside:{x:2983,z:3288}});
+      const mind=await runAltar('mind',{tal:1448,rune:558,mult:8,xp:5.5,bank:{x:3094,z:3491},ruinId:2453,ruinAt:{x:2981,z:3513},altarId:2479,inside:{x:2793,z:4829},portalId:2466,portal:{x:2793,z:4828},outside:{x:2980,z:3511}});
+      process.stdout.write(JSON.stringify({air,mind}));
+    }finally{clearInterval(timer);}
+    `;
+    const airMindOut = Bun.spawnSync([process.execPath, '-e', airMindCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (airMindOut.exitCode !== 0) throw Error(airMindOut.stderr.toString());
+    const airMindRes = JSON.parse(airMindOut.stdout.toString());
+    expect(airMindRes.air.result).toMatchObject({ ok: true, altar: 'air', consumed: 1, crafted: 10 });
+    expect(airMindRes.air.useOnLocCalls).toEqual([{ x: 2984, z: 3291, locId: 2452 }]);
+    expect(airMindRes.mind.result).toMatchObject({ ok: true, altar: 'mind', consumed: 1, crafted: 8 });
+    expect(airMindRes.mind.goToTargets[0]).toEqual({ x: 2984, z: 3513, level: 0 });
+    expect(airMindRes.mind.useOnLocCalls).toEqual([{ x: 2981, z: 3513, locId: 2453 }]);
+});
+
+test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround before altar entry', async () => {
+    expect(pickDirectBankOption({
+        name: 'Bank booth',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }, { text: 'Use-quickly', opIndex: 2 }],
+    })).toEqual({ text: 'Use-quickly', opIndex: 2 });
+    expect(pickDirectBankOption({
+        name: 'Bank booth',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+    })).toBeUndefined();
+    expect(pickDirectBankOption({
+        name: 'Bank chest',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+    })).toEqual({ text: 'Use', opIndex: 1 });
+
+    let tick = 0, stopped = false, altarClicks = 0, bankOp = 0, generation = 1;
+    const listeners = new Set<() => void>();
+    const bankLoc = { id: 2213, name: 'Bank booth', x: 3095, z: 3491, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] };
+    const st: any = {
+        player: { worldX: 3094, worldZ: 3491, level: 0, isDead: false, lifeId: 1, respawnCount: 0 },
+        dialog: { isOpen: false, options: [] },
+        interface: { isOpen: false, interfaceId: -1 },
+        modalOpen: false,
+        bank: { isOpen: false, noteMode: false, items: [{ slot: 0, id: 1446, count: 1 }, { slot: 1, id: 1436, count: 27 }] },
+        inventory: [],
+        nearbyLocs: [bankLoc],
+        equipment: [],
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const s: any = {
+        name: 'stop-turnaround-fixture', tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => st.bank.isOpen ? { generation, items: st.bank.items } : null,
+        direct: async (act: any) => {
+            if (act.type === 'bankWithdraw' && act.amount === -1) stopped = true;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => st, getInventory: () => st.inventory, getSkill: () => ({ baseLevel: 99, level: 99 }), getSkillXp: () => 100000,
+            findNearbyLoc: () => undefined,
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+            sendCloseModal: async () => { st.bank.isOpen = false; generation++; return { success: true }; },
+            sendInteractLoc: async (_x: number, _z: number, _id: number, op: number) => { bankOp = op; st.bank.isOpen = true; generation++; return { success: true }; },
+            sendUseItemOnLoc: async () => { altarClicks++; return { success: true }; },
+        },
+        bot: { openBank: async () => ({ success: true }), closeBank: async () => ({ success: true }), dismissBlockingUI: async () => {} },
+    };
+    try {
+        const { runRuneBankCraft } = await import('../src/runecraft/bank-craft');
+        const res = await runRuneBankCraft(s, 99, { altar: 'body', essenceTarget: 27, stop: () => stopped });
+        expect(res.ok).toBe(false);
+        expect('failure' in res ? res.failure : '').toContain('stopped');
+        expect(altarClicks).toBe(0);
+        expect(bankOp).toBe(2);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt aborts goTo on booth range', async () => {
+    const bankLocs = [
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3168, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3167, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
+        { id: 2213, name: 'Bank booth', x: 3268, z: 3166, level: 0, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] },
+    ];
+    const picked = pickNearestDirectBankLoc(bankLocs, { x: 3269, z: 3167, level: 0 }, { worldX: 3269, worldZ: 3167, level: 0 });
+    expect(picked?.loc.z).toBe(3167);
+    expect(picked?.op.opIndex).toBe(2);
+    expect(pickNearestDirectBankLoc(bankLocs, { x: 3269, z: 3167, level: 0 }, { worldX: 3269, worldZ: 3152, level: 0 })).toBeUndefined();
+
+    // Early-abort goTo into tryDirectOpenBank when a bank booth enters 14-tile range, plus Cosmic direct altar/portal dispatch.
+    const cosmicCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=300000;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    let inv=[];
+    const bank=new Map([[1454,1],[1436,10],[564,0]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:3173,worldZ:9501,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const zanarisBank={id:2213,name:'Bank booth',x:3152,z:9579,level:0,distance:10,reachable:true,optionsWithIndex:[{opIndex:2,text:'Use-quickly'}]};
+    const cosmicRuin={id:2458,x:3175,z:9496,level:0,distance:3,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const st={
+      player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ<9000)return [];
+        if(Math.max(Math.abs(player.worldX-3152),Math.abs(player.worldZ-9578))<=14)return [zanarisBank];
+        return [cosmicRuin];
+      },
+      equipment:[{id:772,slot:3,count:1}],
+    };
+    let goToAborted=0,walkPathCalls=0,directAltars=0,directPortals=0;
+    const timer=setInterval(bump,1);
+    const s={
+      name:'cosmic-fast-fixture',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      client:{collectBotState:()=>{}},
+      direct:async act=>{
+        if(act.type==='bankDeposit'){
+          const it=inv.find(x=>x.slot===act.slot);
+          if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}
+        }else if(act.type==='bankWithdraw'){
+          const row=bankRows().find(r=>r.slot===act.slot);
+          if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}
+        }else if(act.type==='closeModal'){st.bank.isOpen=false;generation++;}
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:59,level:59}),getSkillXp:()=>xp,
+        findNearbyLoc:()=>undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        sendInteractLoc:async(_x,_z,id)=>{
+          if(id===zanarisBank.id){player.worldX=3152;player.worldZ=9578;st.bank.isOpen=true;generation++;return {success:true,data:{routed:true}};}
+          if(id===2484){directAltars++;const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:564,count:n*2});xp+=Math.floor(n*8*25);slots();return {success:true,data:{routed:true}};}
+          if(id===2471){directPortals++;player.worldX=3173;player.worldZ=9501;return {success:true,data:{routed:true}};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async()=>{player.worldX=2162;player.worldZ=4833;return {success:true,data:{routed:true}};},
+      },
+      bot:{openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{}},
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async()=>0},
+      'packages/core/src/walk':{
+        goTo:async(_s,_w,to,_a,opts)=>{
+          st.bank.isOpen=false;
+          player.worldX=to.x+5;player.worldZ=to.z-8;
+          await new Promise(r=>setTimeout(r,5));
+          if(opts?.signal?.aborted){goToAborted++;return {ok:false,detail:'aborted'};}
+          player.worldX=to.x;player.worldZ=to.z;return {ok:true};
+        },
+        walkPath:async()=>{walkPathCalls++;return {ok:true};},
+        sessionWalker:async()=>({}),
+      },
+      'packages/core/src/world':{interactionApproach:async()=>({x:3175,z:9499,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'cosmic',essenceTarget:10});
+      process.stdout.write(JSON.stringify({result,goToAborted,walkPathCalls,directAltars,directPortals}));
+    }finally{clearInterval(timer);}
+    `;
+    const out = Bun.spawnSync([process.execPath, '-e', cosmicCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (out.exitCode !== 0) throw Error(out.stderr.toString());
+    const parsed = JSON.parse(out.stdout.toString());
+    expect(parsed.result).toMatchObject({ ok: true, altar: 'cosmic', consumed: 10, crafted: 20, xp: 2000, xpBalanced: true });
+    expect(parsed.goToAborted).toBe(3);
+    expect(parsed.walkPathCalls).toBe(0);
+    expect(parsed.directAltars).toBe(1);
+    expect(parsed.directPortals).toBe(1);
+
+    // Portal data.routed === false falls back immediately to walkTo edge without waiting 25 ticks.
+    const routedFalsePortalCode = `
+    import {mock} from 'bun:test';import {resolve} from 'node:path';
+    let tick=0,generation=1,xp=100000;
+    const listeners=new Set();
+    const bump=()=>{tick++;for(const cb of [...listeners])cb();};
+    let inv=[];
+    const bank=new Map([[1446,1],[1436,27]]);
+    const slots=()=>inv.forEach((it,i)=>it.slot=i);
+    const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
+    const player={worldX:3094,worldZ:3491,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const bodyRuin={id:2457,x:3052,z:3444,level:0,distance:4,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const altarLoc={id:2483,name:'Altar',x:2523,z:4840,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Craft-rune'}]};
+    const portalLoc={id:2470,x:2523,z:4837,level:0,distance:2,optionsWithIndex:[{opIndex:1,text:'Use'}]};
+    const bankLoc={id:2213,name:'Bank booth',x:3094,z:3490,level:0,distance:1,reachable:true,optionsWithIndex:[{opIndex:2,text:'Use-quickly'}]};
+    const st={
+      player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
+      bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
+      get inventory(){return inv;},
+      get nearbyLocs(){
+        if(player.worldZ>4800)return [altarLoc,portalLoc];
+        if(Math.max(Math.abs(player.worldX-3094),Math.abs(player.worldZ-3491))<=6)return [bankLoc];
+        return [bodyRuin];
+      },
+      equipment:[],
+    };
+    const portalTicks=[];let walkToEdgeCalls=0;
+    const timer=setInterval(bump,1);
+    const s={
+      name:'portal-routed-false',tick:()=>tick,ended:new Promise(()=>{}),
+      onTick:cb=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+      bankObservation:()=>st.bank.isOpen?{generation,items:bankRows()}:null,
+      direct:async act=>{
+        if(act.type==='bankDeposit'){const it=inv.find(x=>x.slot===act.slot);if(it){inv=inv.filter(x=>x!==it);bank.set(it.id,(bank.get(it.id)??0)+it.count);generation++;slots();}}
+        else if(act.type==='bankWithdraw'){const row=bankRows().find(r=>r.slot===act.slot);if(row){const n=act.amount===-1?Math.min(row.count,28-inv.length):Math.min(row.count,act.amount);bank.set(row.id,row.count-n);for(let k=0;k<n;k++)inv.push({slot:0,id:row.id,count:1});generation++;slots();}}
+        else if(act.type==='closeModal'){st.bank.isOpen=false;generation++;}
+        return {success:true};
+      },
+      sdk:{
+        getState:()=>st,getInventory:()=>inv,getSkill:()=>({baseLevel:99,level:99}),getSkillXp:()=>xp,
+        findNearbyLoc:re=>re.test('Altar')?altarLoc:undefined,
+        findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
+        sendInteractLoc:async(_x,_z,id)=>{
+          if(id===bankLoc.id){st.bank.isOpen=true;generation++;return {success:true,data:{routed:true}};}
+          if(id===altarLoc.id){const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:559,count:n*3});xp+=Math.floor(n*7.5*25);slots();return {success:true,data:{routed:true}};}
+          if(id===portalLoc.id){portalTicks.push(tick);if(portalTicks.length===1)return {success:true,data:{routed:false}};player.worldX=3050;player.worldZ=3442;return {success:true,data:{routed:true}};}
+          return {success:false};
+        },
+        sendUseItemOnLoc:async()=>{player.worldX=2523;player.worldZ=4838;return {success:true,data:{routed:true}};},
+      },
+      bot:{
+        openBank:async()=>({success:true}),closeBank:async()=>{st.bank.isOpen=false;return {success:true};},dismissBlockingUI:async()=>{},
+        walkTo:async(x,z)=>{walkToEdgeCalls++;player.worldX=x;player.worldZ=z;return {success:true};},
+      },
+    };
+    const modules={
+      'packages/core/src/bot':{openBot:()=>{},finish:()=>{},getWorld:async()=>({}),accountOf:()=>({}),sessionDied:()=>false,countItems:()=>0},
+      'packages/core/src/deposit':{depositObserved:async()=>0},
+      'packages/core/src/walk':{goTo:async(_s,_w,to)=>{st.bank.isOpen=false;player.worldX=to.x;player.worldZ=to.z;return {ok:true};},walkPath:async(_s,pts)=>{st.bank.isOpen=false;player.worldX=pts[0].x;player.worldZ=pts[0].z;return {ok:true};},sessionWalker:async()=>({})},
+      'packages/core/src/world':{interactionApproach:async()=>({x:3054,z:3447,level:0})},
+    };
+    for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
+    console.log=()=>{};
+    const {runRuneBankCraft}=await import('./packages/workers/src/runecraft/bank-craft');
+    try{
+      const result=await runRuneBankCraft(s,99,{altar:'body',essenceTarget:27});
+      process.stdout.write(JSON.stringify({result,portalTicks,walkToEdgeCalls}));
+    }finally{clearInterval(timer);}
+    `;
+    const portalOut = Bun.spawnSync([process.execPath, '-e', routedFalsePortalCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
+    if (portalOut.exitCode !== 0) throw Error(portalOut.stderr.toString());
+    const portalRes = JSON.parse(portalOut.stdout.toString());
+    expect(portalRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 27 });
+    expect(portalRes.walkToEdgeCalls).toBe(1);
+    expect(portalRes.portalTicks).toHaveLength(2);
+    expect(portalRes.portalTicks[1] - portalRes.portalTicks[0]).toBeLessThan(10);
 });

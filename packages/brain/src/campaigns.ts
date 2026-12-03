@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { liveRoot, practiceRoot, repoRoot } from '../../core/src/practice-paths';
-import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { isActiveSpecialist, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import {
     TRICKS,
     boardsFromSnapshot,
@@ -873,7 +873,7 @@ export function loadCampaignManifests(opts: LoadCampaignsOptions = {}): Campaign
     }
 
     if (opts.includeSpecialists !== false) {
-        for (const [account, board] of Object.entries(SPECIALIST_BOARDS)) {
+        for (const [account, board] of Object.entries(SPECIALIST_BOARDS).filter(([a]) => isActiveSpecialist(a))) {
             const c = buildSpecialistCampaign(root, account, board, lookup, snapshots, fsIdx, now);
             const errors = validateCampaign(c);
             if (errors.length > 0) throw new Error(`Invalid specialist campaign (${account}): ${errors.join('; ')}`);

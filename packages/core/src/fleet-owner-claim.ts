@@ -48,15 +48,17 @@ function registryFrom(raw: string): Registry {
     return registry;
 }
 
-export type OwnerMove = {account: string; from: string; to: string; home: string | null};
+// `reservation`: a dead-side salvage of a provisioned account names the reservation it saw (fleet-sync.ts).
+export type OwnerMove = {account: string; from: string; to: string; home: string | null; reservation?: string};
 
-// Applies the moves whose row still names `from` (another side may have moved it first) to a registry copy.
+// Applies the moves whose row still names `from` (another side may have moved it first) to a registry copy. A row
+// with a reservation moves only when the move names that same reservation; the new row drops it.
 export function applyMoves(registry: Registry, moves: readonly OwnerMove[]): OwnerMove[] {
     const applied: OwnerMove[] = [];
     for (const m of moves) {
         const name = Object.keys(registry.accounts).find(k => k.toLowerCase() === m.account.toLowerCase());
         const row = name ? registry.accounts[name] : undefined;
-        if (!name || !row || row.side !== m.from || row.reservation || !SIDE_NAME.test(m.to) || m.to === m.from) continue;
+        if (!name || !row || row.side !== m.from || (row.reservation && row.reservation !== m.reservation) || !SIDE_NAME.test(m.to) || m.to === m.from) continue;
         const next: Owner & {home?: string} = {side: m.to, server: row.server};
         if (m.home && m.home !== m.to) next.home = m.home;
         registry.accounts[name] = next;

@@ -236,15 +236,17 @@ describe('tools/specialist-launch CLI', () => {
             deliveryPath: undefined,
             runId: undefined,
         });
-        expect(parseSpecialistLaunchArgs(['hiltsdeep', '--holder=Quickhandjob', '--launch'])).toMatchObject({
-            account: 'hiltsdeep',
-            holder: 'Quickhandjob',
+        expect(parseSpecialistLaunchArgs(['fullblooded', '--holder=Woodenstaff', '--launch'])).toMatchObject({
+            account: 'fullblooded',
+            holder: 'Woodenstaff',
             dryRun: false,
             launch: true,
         });
         expect(() => parseSpecialistLaunchArgs([])).toThrow(/usage:/);
         expect(() => parseSpecialistLaunchArgs(['NotASpecialist', '--holder', 'YewFirst'])).toThrow(/unknown specialist/);
-        expect(() => parseSpecialistLaunchArgs(['tipmyshaft', '--holder', 'hiltsdeep'])).toThrow(/reserved account/);
+        // A recycled specialist has logged in: it gets no specialist launch.
+        expect(() => parseSpecialistLaunchArgs(['hiltsdeep', '--holder=Quickhandjob', '--launch'])).toThrow(/has logged in and is recycled/);
+        expect(() => parseSpecialistLaunchArgs(['tipmyshaft', '--holder', 'rocksolid'])).toThrow(/reserved account/);
         expect(() => parseSpecialistLaunchArgs(['tipmyshaft', '--bogus'])).toThrow(/unknown flag/);
         expect(() => parseSpecialistLaunchArgs(['tipmyshaft', '--run-id', 'BAD_RUN'])).toThrow(/--run-id/);
     });

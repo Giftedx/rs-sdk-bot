@@ -427,6 +427,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'logistics:recover-trapped', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['recover-trapped', '600', '--target=3092,3243,0'],
       presetConfig: { position: { x: 3205, z: 3209, level: 1 } },
       pass: s => ok(s) && /RECOVER_TRAPPED .*"ok":true/.test(s) && s.includes('LOGOUT logged-out') },
+    // Draynor bank to Varrock West: the pack and both worn items end in the bank, and the bank read shows them.
+    { key: 'logistics:bank-all', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['bank-all'], timeoutMs: 300_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1163, count: 1, slot: 0 }], inventory: [{ id: 995, count: 250 }, { id: 379, count: 1 }, { id: 379, count: 1 }], bank: [{ id: 995, count: 100 }] },
+      pass: s => ok(s) && /BANK_ALL .*"ok":true/.test(s) && /"wornRemoved":2/.test(s) && /BANK \[.*"id":1333/.test(s) && /BANK \[.*"id":1163/.test(s) && s.includes('LOGOUT logged-out') },
     { key: 'logistics:inspect', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['inspect', '--require-bank'],
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 995, count: 100 }] },
       pass: s => ok(s) && /INSPECT /.test(s) && /BANK_OBSERVED /.test(s) && s.includes('LOGOUT logged-out') },
@@ -598,6 +602,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...agilityFixturePreset(PRESETS.agility_gnome_1!), position: { x: 2542, z: 3170, level: 0 }, varps: { 111: 9 }, skills: { Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Mining: 99, Woodcutting: 99, Firemaking: 99 } } },
     { key: 'extra:walk-coal-log', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2572', '3464', '0'], pass: ok, presetConfig: { position: { x: 2602, z: 3476, level: 0 }, skills: { Agility: 25, Hitpoints: 43, Prayer: 99, Magic: 74, Attack: 99 } } },
     { key: 'extra:walk-out-of-doric', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3014', '3356', '0'], pass: ok, presetConfig: { position: { x: 2952, z: 3453, level: 0 } } },
+    // Hudon's island (Waterfall Quest) has no walkable exit: the walk swims off by the rock to 2527,3413 (WATERFALL_ISLAND_TRAVEL).
+    { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
@@ -742,6 +748,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { ...levelsBeforeRoute('pure-hally'), Thieving: 1 } } },
     { key: 'extra:agility-68-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '68', 'AGI_POTION=0', 'AGI_MAX_TICKS=6000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...agilityFixturePreset(PRESETS.agility_gnome_1!), skills: { ...levelsBeforeRoute('pure-hally'), Agility: 60 } } },
+    { key: 'extra:agility-barbarian-order', script: 'scripts/aio-skiller.ts', preset: 'agility_barbarian_35',
+      scriptArgs: ['agility', 'order', 'barbarian', '45', '--save={save}', 'AGI_POTION=0', 'AGI_MAX_LAPS=15', 'AGI_MAX_TICKS=1200', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'],
+      pass: ok, timeoutMs: 600_000,
+      presetConfig: { ...agilityFixturePreset(PRESETS.agility_barbarian_35!), varps: { ...agilityFixturePreset(PRESETS.agility_barbarian_35!).varps, 77: 2 } } },
+    { key: 'extra:agility-wilderness-order', script: 'scripts/aio-skiller.ts', preset: 'agility_wilderness_76',
+      scriptArgs: ['agility', 'order', 'wilderness', '82', 'AGI_POTION=0', 'AGI_MAX_LAPS=15', 'AGI_MAX_TICKS=1200', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'],
+      pass: ok, timeoutMs: 600_000,
+      presetConfig: agilityFixturePreset(PRESETS.agility_wilderness_76!) },
     ...buildSameJobCases(),
     ...(['east', 'west'] as const).flatMap(way => (['', '-ground'] as const).map(mode => {
       const [at, to] = way === 'east' ? [{ x: 3222, z: 3218 }, ['3269', '3167', '0']] : [{ x: 3269, z: 3167 }, ['3222', '3218', '0']];
@@ -794,6 +808,31 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
         && new RegExp(`^RESULT ok ironman-gold \\{"mode":"${mode}","ore":20,"bars":20,"miningXp":32500,"smithingXp":28100,`, 'm').test(s),
+    })),
+    ...(['stationary', 'weave'] as const).map((mode): BenchCase => ({
+      key: `extra:ironman-superheat-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/measure/ironman-superheat-proof.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['{save}', '--mode', mode],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 2852, z: 2955, level: 0 },
+        skills: { Runecraft: 44, Magic: 91, Smithing: 92, Hitpoints: 99, Defence: 99, Prayer: 99 },
+        varps: { 63: 6, 101: 3, 116: 15 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [],
+        bank: [
+          { id: 1436, count: 13 },
+          { id: 1462, count: 1 },
+          { id: 440, count: 10 },
+          { id: 563, count: 1 },
+          { id: 556, count: 3 },
+          { id: 995, count: 42 },
+        ],
+      },
+      pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
+        && new RegExp(`^RESULT ok ironman-superheat \\{"mode":"${mode}","essenceUsed":10,"natureCrafted":10,"ironOre":10,"ironBars":10,"runecraftXp":2250,"magicXp":14125,"smithingXp":3125,`, 'm').test(s),
     })),
   ];
 }

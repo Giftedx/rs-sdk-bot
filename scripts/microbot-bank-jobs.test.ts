@@ -169,3 +169,141 @@ test('paired Lava gates serialize the native three tick shared loc replacement a
  let tick=0,active=0,max=0;const listeners=new Set<()=>void>(),events:{kind:string;tick:number}[]=[],timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1),s:any={sdk:{config:{host:'gate-test',port:1},getState:()=>({})},tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);}};
  try{const run=(id:string)=>lavaGateTurn(s,()=>{},async()=>{active++;max=Math.max(max,active);events.push({kind:id+'start',tick});await new Promise(r=>setTimeout(r,3));active--;events.push({kind:id+'end',tick});return id;});expect(await Promise.all([run('a'),run('b')])).toEqual(['a','b']);expect(max).toBe(1);expect(events[2]!.tick-events[1]!.tick).toBeGreaterThanOrEqual(4);await expect(lavaGateTurn(s,()=>{},async()=>{throw Error('unknown crossing');})).rejects.toThrow('unknown crossing');expect(await run('c')).toBe('c');}finally{clearInterval(timer);}
 });
+
+test('runBankProfile skips idle closeModal, batches direct bank ops with -1 fill, and omits post-trip sleep for cooking',async()=>{
+ let tick=0,generation=1,bankOpen=false,modalCloses=0,botOpenCalls=0,botWithdrawCalls=0,botDepositCalls=0;
+ const listeners=new Set<()=>void>(),directActions:any[]=[],locClicks:any[]=[];
+ const stored=new Map<number,number>([[335,56]]),pack:{id:number;name:string;count:number;slot:number}[]=[];
+ const rows=()=>[...stored].filter(([,c])=>c>0).map(([id,count],slot)=>({id,count,slot,name:id===335?'Raw trout':id===333?'Trout':'item-'+id}));
+ const player={name:'FastBankJob',lifeId:1,level:0,worldX:2811,worldZ:3441};
+ const booth={id:2213,name:'Bank booth',x:2811,z:3442,distance:1,reachable:true,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]};
+ const s:any={
+  name:player.name,directBurst:true,tick:()=>tick,ended:new Promise(()=>{}),
+  onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},
+  bankObservation:()=>bankOpen?{generation,at:Date.now(),items:rows()}:null,
+  client:{objType:()=>({stackable:false})},
+  direct:async(a:any)=>{
+   directActions.push(a);
+   if(a.type==='bankWithdraw'){
+    const row=rows().find(r=>r.slot===a.slot);
+    if(row){
+     const take=a.amount===-1?Math.min(row.count,28-pack.length):Math.min(row.count,a.amount);
+     stored.set(row.id,(stored.get(row.id)??0)-take);
+     for(let i=0;i<take;i++)pack.push({id:row.id,name:row.name,count:1,slot:pack.length});
+     generation++;
+    }
+   }else if(a.type==='bankDeposit'){
+    const item=pack.find(i=>i.slot===a.slot);
+    if(item){
+     const moved=pack.filter(i=>i.id===item.id).reduce((n,i)=>n+i.count,0);
+     stored.set(item.id,(stored.get(item.id)??0)+moved);
+     for(let i=pack.length-1;i>=0;i--)if(pack[i]!.id===item.id)pack.splice(i,1);
+     generation++;
+    }
+   }
+   return{success:true};
+  },
+  sdk:{
+   getInventory:()=>pack,
+   getSkill:()=>({level:99,baseLevel:99}),
+   getState:()=>({player,inventory:pack,bank:{isOpen:bankOpen,items:bankOpen?rows():[]},interface:{isOpen:false},dialog:{isOpen:false},modalOpen:false,nearbyLocs:[booth]}),
+   sendCloseModal:async()=>{modalCloses++;return{success:true};},
+   sendInteractLoc:async(x:number,z:number,id:number,op:number)=>{locClicks.push({x,z,id,op});bankOpen=true;generation++;return{success:true};},
+  },
+  bot:{
+   openBank:async()=>{botOpenCalls++;bankOpen=true;generation++;return{success:true};},
+   closeBank:async()=>{bankOpen=false;return{success:true};},
+   withdrawItem:async()=>{botWithdrawCalls++;return{success:true};},
+   depositItem:async()=>{botDepositCalls++;return{success:true};},
+  },
+ };
+ const bank={x:2811,z:3441,level:0};
+ const p:BankProfile={
+  bank,site:bank,inputs:{335:1},tools:[],outputs:[333],
+  run:async(n)=>{
+   for(let i=0;i<n;i++){
+    const idx=pack.findIndex(it=>it.id===335);
+    pack[idx]={...pack[idx]!,id:333,name:'Trout'};
+   }
+   return n;
+  },
+ };
+ const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+ try{
+  const t0=tick;
+  const r=await runBankProfile(s,{family:'cooking',recipe:'cooking_generic_trout',target:28,batch:28,cap:200,returnTicks:20,members:true},p);
+  expect(r.ok).toBe(true);
+  expect(r.banked[333]).toBe(28);
+  // Idle closeModal skipped; booth opened directly via Use-quickly; direct bankWithdraw used -1 Withdraw-All fill and direct bankDeposit banked Trout.
+  expect(modalCloses).toBe(0);
+  expect(botOpenCalls).toBe(0);
+  expect(botWithdrawCalls).toBe(0);
+  expect(botDepositCalls).toBe(0);
+  expect(locClicks).toEqual([{x:2811,z:3442,id:2213,op:2},{x:2811,z:3442,id:2213,op:2}]);
+  expect(directActions.find(a=>a.type==='bankWithdraw')?.amount).toBe(-1);
+  expect(directActions.some(a=>a.type==='bankDeposit')).toBe(true);
+  // No post-trip waitTicks(s, 3) burned on cooking.
+  expect(tick-t0).toBeLessThan(3);
+ }finally{clearInterval(timer);}
+});
+
+test('banked fishing excludes bigNet from auto-knife while enabling 3t knife reset for cage when knife and logs are carried',async()=>{
+ for(const recipe of['bigNet','cage']as const){
+  let tick=0,generation=1,bankOpen=false,xp=0;
+  const listeners=new Set<()=>void>(),directTypes:string[]=[];
+  const toolId=recipe==='bigNet'?305:301,catchId=recipe==='bigNet'?353:377,catchXp=recipe==='bigNet'?20*25:90*25;
+  const spotId=recipe==='bigNet'?322:321,opIndex=1,opText=recipe==='bigNet'?'Net':'Cage';
+  const itemName=(id:number)=>id===305?'Big fishing net':id===301?'Lobster pot':id===946?'Knife':id===1511?'Logs':id===353?'Raw mackerel':'Raw lobster';
+  const stored=new Map<number,number>(),pack:{id:number;name:string;count:number;slot:number}[]=[
+   {id:toolId,name:itemName(toolId),count:1,slot:0},
+   {id:946,name:itemName(946),count:1,slot:1},
+   {id:1511,name:itemName(1511),count:1,slot:2},
+  ];
+  const rows=()=>[...stored].filter(([,c])=>c>0).map(([id,count],slot)=>({id,count,slot,name:itemName(id)}));
+  const spot={id:spotId,index:4,name:'Fishing spot',x:2840,z:3431,distance:1,reachable:true,options:[opText],optionsWithIndex:[{text:opText,opIndex}]};
+  const player={name:'FishBankJob',lifeId:1,level:0,worldX:2840,worldZ:3432,animId:-1};
+  const catchOne=()=>{pack.push({id:catchId,name:itemName(catchId),count:1,slot:pack.length});xp+=catchXp;};
+  const s:any={
+   name:player.name,tick:()=>tick,ended:new Promise(()=>{}),
+   onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},
+   bankObservation:()=>bankOpen?{generation,at:Date.now(),items:rows()}:null,
+   client:{objType:()=>({stackable:false})},
+   direct:async(a:any)=>{
+    directTypes.push(a.type);
+    if(a.type==='interactNpc')catchOne();
+    return{success:true};
+   },
+   sdk:{
+    getInventory:()=>pack,
+    getSkill:(name:string)=>({level:99,baseLevel:99,experience:name==='Fishing'?xp:0}),
+    getSkillXp:(name:string)=>name==='Fishing'?xp:0,
+    getState:()=>({inGame:true,player,inventory:pack,skills:[{name:'Hitpoints',level:99,baseLevel:99,experience:0},{name:'Fishing',level:99,baseLevel:99,experience:xp}],nearbyNpcs:[spot],bank:{isOpen:bankOpen,items:bankOpen?rows():[]},interface:{isOpen:false},dialog:{isOpen:false,options:[],isWaiting:false},modalOpen:false,nearbyLocs:[]}),
+    sendCloseModal:async()=>({success:true}),
+    sendWalk:async()=>({success:true}),
+    sendInteractNpc:async()=>{catchOne();return{success:true};},
+    sendUseItemOnItem:async()=>({success:true}),
+   },
+   bot:{
+    openBank:async()=>{bankOpen=true;generation++;return{success:true};},
+    closeBank:async()=>{bankOpen=false;return{success:true};},
+    withdrawItem:async(item:{id:number},n:number)=>{stored.set(item.id,(stored.get(item.id)??0)-n);for(let i=0;i<n;i++)pack.push({id:item.id,name:itemName(item.id),count:1,slot:pack.length});generation++;return{success:true};},
+    depositItem:async(item:{id:number})=>{const n=pack.filter(i=>i.id===item.id).reduce((a,i)=>a+i.count,0);stored.set(item.id,(stored.get(item.id)??0)+n);for(let i=pack.length-1;i>=0;i--)if(pack[i]!.id===item.id)pack.splice(i,1);generation++;return{success:true};},
+   },
+  };
+  const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+  try{
+   const tile={x:2840,z:3432,level:0};
+   const r=await runBankJob(s,{family:'fishing',recipe,target:1,batch:1,cap:200,returnTicks:20,members:true,bank:tile,site:tile});
+   expect(r.failure).toBe('-');
+   expect(r.ok).toBe(true);
+   expect(r.banked[catchId]).toBe(1);
+   if(recipe==='bigNet'){
+    expect(directTypes.includes('useItemOnItem')).toBe(false);
+    expect(directTypes.includes('clickComponent')).toBe(false);
+   }else{
+    expect(directTypes).toContain('useItemOnItem');
+    expect(directTypes).toContain('clickComponent');
+   }
+  }finally{clearInterval(timer);}
+ }
+});

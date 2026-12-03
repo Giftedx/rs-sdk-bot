@@ -115,7 +115,9 @@ test('room uses native stackability for one held unit and requires enough room f
 
 test('record runs never loot; one claim per pile across sessions', () => {
     expect(recordRun('Haggis', {})).toBe(true);
-    expect(recordRun('ShaftShooter', {})).toBe(true);
+    expect(recordRun('RockSolid', {})).toBe(true);
+    // A recycled specialist (it has logged in) plays as a fleet account.
+    expect(recordRun('ShaftShooter', {})).toBe(false);
     expect(recordRun('Woodpecker', {})).toBe(false);
     expect(recordRun('Woodpecker', { HAGGIS_RUN: '1' })).toBe(true);
     expect(claimPile('0:1:1:1', 'a', 0)).toBe(true);

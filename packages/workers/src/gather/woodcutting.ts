@@ -1,6 +1,12 @@
 // Consolidated woodcutting module: Seers yews / Draynor oak & normal, Edgeville oaks, Lumbridge supply logs->shafts, and basic chop loop.
 import { existsSync } from 'node:fs';
 import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../../core/src/bot';
+import {
+    depositBatchFast,
+    fastBankWaitUntil,
+    hasFastBankDirect,
+    withdrawBatchFast,
+} from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -37,6 +43,179 @@ import {
     tierBoundaryOf,
 } from './tools';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
+
+// Exact Rev 289 tree footprints (`skill_woodcutting/configs/trees/*.loc`): Oak and Yew are 3x3; Normal, Willow, Maple, Magic are 2x2.
+export function treeFootprintSize(
+    tree: { id?: number; name?: string },
+    client?: { locTypeOf?: (id: number) => { width?: number; length?: number } },
+): { width: number; length: number } {
+    const locType = tree.id !== undefined ? client?.locTypeOf?.(tree.id) : undefined;
+    if (
+        locType
+        && typeof locType.width === 'number'
+        && locType.width > 0
+        && typeof locType.length === 'number'
+        && locType.length > 0
+    ) {
+        return { width: locType.width, length: locType.length };
+    }
+    if (/^(oak|yew)\b/i.test(tree.name ?? '')) return { width: 3, length: 3 };
+    return { width: 2, length: 2 };
+}
+
+/** True when (px, pz) is cardinally adjacent to the tree's true Rev 289 footprint perimeter (not diagonal or inside). */
+export function isBesideTreeLoc(
+    px: number,
+    pz: number,
+    tree: { id?: number; name?: string; x: number; z: number },
+    client?: { locTypeOf?: (id: number) => { width?: number; length?: number } },
+): boolean {
+    const { width: w, length: l } = treeFootprintSize(tree, client);
+    if (px >= tree.x && px < tree.x + w && pz >= tree.z && pz < tree.z + l) return false;
+    const onX = px >= tree.x && px < tree.x + w;
+    const onZ = pz >= tree.z && pz < tree.z + l;
+    return (onX && (pz === tree.z - 1 || pz === tree.z + l)) || (onZ && (px === tree.x - 1 || px === tree.x + w));
+}
+
+/** Exact Chebyshev walk distance from (px, pz) to the nearest cardinal perimeter tile of the tree's footprint (0 when beside). */
+export function treeEdgeDistance(
+    px: number,
+    pz: number,
+    tree: { id?: number; name?: string; x: number; z: number },
+    client?: { locTypeOf?: (id: number) => { width?: number; length?: number } },
+): number {
+    const { width: w, length: l } = treeFootprintSize(tree, client);
+    const dx = px < tree.x ? tree.x - px : px >= tree.x + w ? px - (tree.x + w - 1) : 0;
+    const dz = pz < tree.z ? tree.z - pz : pz >= tree.z + l ? pz - (tree.z + l - 1) : 0;
+    if (dx === 0 && dz === 0) return 0;
+    if (dx === 0) return dz - 1;
+    if (dz === 0) return dx - 1;
+    return Math.min(Math.max(dx, dz - 1), Math.max(dx - 1, dz));
+}
+
+/** Pick direct-open bank option, preferring Bank / Use-quickly (op2) over booth Use (op1 starts Banker chat). */
+export function pickWoodcutBankOption(
+    loc: { name: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+): { text: string; opIndex: number } | undefined {
+    const opts = loc.optionsWithIndex ?? [];
+    return (
+        opts.find(o => /^bank$/i.test(o.text))
+        ?? opts.find(o => /use.quickly/i.test(o.text))
+        ?? (/^bank chest$/i.test(loc.name) ? opts.find(o => /^use$/i.test(o.text)) : undefined)
+    );
+}
+
+/** Decompose a positive count into instant preset bank button amounts (10, 5, 1) to avoid p_countdialog stalls. */
+export function decomposeInstantBankAmounts(amount: number): number[] {
+    let rem = Math.max(0, Math.trunc(amount));
+    const out: number[] = [];
+    for (const step of [10, 5, 1] as const) {
+        while (rem >= step) {
+            out.push(step);
+            rem -= step;
+        }
+    }
+    return out;
+}
+
+function canDirectBank(s: Session): boolean {
+    if (!hasFastBankDirect(s)) return false;
+    const sdk = s.sdk as { sendBankDeposit?: unknown };
+    const client = (s as { client?: { executeBotAction?: unknown } }).client;
+    return typeof sdk?.sendBankDeposit === 'function' || typeof client?.executeBotAction === 'function';
+}
+
+/**
+ * Open the nearest reachable bank booth/chest via direct Use-quickly/Bank OPLOC without dismissBlockingUI() or
+ * intermediate walkTo() stops. Falls back to `s.bot.openBank()` when no booth is in range or direct open stalls.
+ */
+export async function openBankBoothDirect(
+    s: Session,
+    options: {
+        bankTile?: { x: number; z: number; level?: number };
+        maxDist?: number;
+        timeoutTicks?: number;
+        requireObservation?: boolean;
+        reuseOpen?: boolean;
+        stop?: () => boolean;
+        fallback?: boolean;
+    } = {},
+): Promise<boolean> {
+    const stop = options.stop ?? (() => false);
+    const timeoutTicks = options.timeoutTicks ?? 18;
+    const maxDist = options.maxDist ?? 14;
+    const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
+    const st = () => s.sdk.getState();
+    const isReady = (genBefore: number) =>
+        !!st()?.bank?.isOpen && (!requireObs || (s.bankObservation?.()?.generation ?? 0) > genBefore);
+
+    if (options.reuseOpen !== false && st()?.bank?.isOpen) {
+        if (!requireObs || s.bankObservation?.()) return true;
+        const okObs = await waitUntil(s, () => stop() || (!!st()?.bank?.isOpen && !!s.bankObservation?.()), { timeoutTicks });
+        if (okObs && !stop() && st()?.bank?.isOpen) return true;
+    }
+
+    const p = st()?.player;
+    const plane = options.bankTile?.level ?? p?.level ?? 0;
+    const canSendLoc = typeof s.sdk?.sendInteractLoc === 'function' || typeof s.direct === 'function';
+    if (p && canSendLoc && !stop()) {
+        const booth = (st()?.nearbyLocs ?? [])
+            .filter(
+                l =>
+                    /^bank (booth|chest)$/i.test(l.name)
+                    && (l.level === undefined || l.level === plane)
+                    && l.reachable !== false
+                    && Math.max(Math.abs(l.x - p.worldX), Math.abs(l.z - p.worldZ)) <= maxDist
+                    && (!options.bankTile || Math.max(Math.abs(l.x - options.bankTile.x), Math.abs(l.z - options.bankTile.z)) <= 10)
+                    && pickWoodcutBankOption(l) !== undefined,
+            )
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = booth ? pickWoodcutBankOption(booth) : undefined;
+        if (booth && op) {
+            const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? 0) : -1;
+            const msgCursor = Math.max(0, ...(st()?.gameMessages ?? []).map(m => m.observationId ?? 0));
+            const sent =
+                typeof s.sdk?.sendInteractLoc === 'function'
+                    ? (await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, op.opIndex)).success !== false
+                    : (await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op.opIndex, reason: 'SDK' }), true);
+            if (sent) {
+                let prevX = p.worldX;
+                let prevZ = p.worldZ;
+                let lastTick = s.tick();
+                let idleTicks = 0;
+                await waitUntil(
+                    s,
+                    cur => {
+                        if (stop() || isReady(genBefore)) return true;
+                        if ((cur?.gameMessages ?? []).some((m: { observationId?: number; text: string }) => (m.observationId ?? 0) > msgCursor && /can't reach/i.test(m.text))) return true;
+                        const tNow = s.tick();
+                        if (tNow > lastTick) {
+                            lastTick = tNow;
+                            const cp = cur?.player;
+                            const moved = !!cp && (cp.worldX !== prevX || cp.worldZ !== prevZ);
+                            prevX = cp?.worldX ?? prevX;
+                            prevZ = cp?.worldZ ?? prevZ;
+                            if (moved) idleTicks = 0;
+                            else if (++idleTicks >= 3) return true;
+                        }
+                        return false;
+                    },
+                    { timeoutTicks },
+                );
+                if (!stop() && isReady(genBefore)) return true;
+            }
+        }
+    }
+
+    if (options.fallback === false || stop() || typeof s.bot?.openBank !== 'function') return false;
+    const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? 0) : -1;
+    if (!(await s.bot.openBank()).success) return false;
+    if (!requireObs) return !stop();
+    if (!isReady(genBefore)) {
+        await waitUntil(s, () => stop() || isReady(genBefore), { timeoutTicks });
+    }
+    return !stop() && isReady(genBefore);
+}
 
 // ---------------------------------------------------------------------------
 // 1. Edgeville Woodcutting 36 (`woodcutting:edgeville`)
@@ -98,6 +277,7 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
     const eq = () => s.sdk.getEquipment();
     const held = (id: number) => countById(pack(), id);
     const activeAxes = () => countAxes(pack()) + countAxes(eq().filter(e => e.slot === 3));
+    const directBank = canDirectBank(s);
     const atBank = () => {
         const p = pos();
         return Boolean(p?.level === 0 && Math.max(Math.abs(p.worldX - EDGEVILLE_BANK.x), Math.abs(p.worldZ - EDGEVILLE_BANK.z)) <= 3);
@@ -109,8 +289,9 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
     let gathered = 0;
     let banked = 0;
     let failure: string | undefined;
-    const refusedWields = new Set<number>();
     let toolLevels = readSkillLevels(s.sdk);
+    let activeAxeId: number | null = null;
+    let lastBankRows: readonly { id: number; count: number }[] = [];
     const off = s.onTick(() => {
         hpMin = Math.min(hpMin, pos()?.hp ?? 0);
     });
@@ -138,18 +319,26 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
         checkAssert(result.ok && safe(), 'Edgeville route failed: ' + result.detail);
     };
     const openBank = async () => {
-        const generation = s.bankObservation?.()?.generation ?? 0;
         checkAssert(
-            safe() &&
-                atBank() &&
-                (await s.bot.openBank()).success &&
-                (await waitUntil(s, () => (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 12 })),
+            safe()
+                && atBank()
+                && (await openBankBoothDirect(s, {
+                    bankTile: EDGEVILLE_BANK,
+                    requireObservation: true,
+                    timeoutTicks: 14,
+                    stop: () => !safe(),
+                })),
             'Fresh Edgeville bank unavailable',
         );
         const bank = s.bankObservation?.();
         checkAssert(bank, 'Edgeville bank observation unavailable');
+        lastBankRows = bank.items;
         return bank.items;
     };
+    const oakStanding = (locs: readonly NearbyLoc[] | undefined, target: { id: number; x: number; z: number }) =>
+        !!(locs ?? []).some(
+            l => l.id === target.id && l.x === target.x && l.z === target.z && l.optionsWithIndex.some(op => CHOP_OP_RE.test(op.text)),
+        );
     try {
         checkAssert(
             atBank() &&
@@ -165,72 +354,191 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
         const openingBank = await openBank();
         const originalAxes = countAxes(openingBank);
         const originalLogs = countById(openingBank, OAK_LOGS);
+        // Keep the best owned axe in the pack: woodcut.rs2:220-240 uses inventory axes identically without
+        // close/equip/reopen/unequip bank churn.
         const activateBestOwnedAxe = async (bankRows: readonly { id: number; count: number }[]) => {
             const levelsNow = readSkillLevels(s.sdk);
             const rec = selectEdgevilleWoodcutAxe([...bankRows, ...pack(), ...eq().filter(e => e.slot === 3)], levelsNow).current;
             checkAssert(rec, 'No owned woodcutting axe in Edgeville bank');
-            await reconcileBankTool(
-                sessionToolHooks(s, {
-                    openBank,
-                    waitUntil: (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }),
-                    stop: () => !safe(),
-                }),
-                {
-                    targetId: rec.item.id,
-                    canWield: rec.canWield,
-                    toolGroupIds: AXE_IDS,
-                    refusedWields,
-                },
-            );
+            const targetId = rec.item.id;
+            const worsePackAxes = [...new Set(pack().filter(i => AXE_ID_SET.has(i.id) && i.id !== targetId).map(i => i.id))];
+            const hasTarget = held(targetId) > 0 || eq().some(e => e.slot === 3 && e.id === targetId);
+            if (worsePackAxes.length > 0) {
+                if (directBank) {
+                    const dep = await depositBatchFast(
+                        s,
+                        worsePackAxes.map(id => ({ id, amount: -1 })),
+                        fastBankWaitUntil(s),
+                        { timeoutTicks: 10, requireObservation: true },
+                    );
+                    checkAssert(dep.ok, 'Worse axe deposit unconfirmed');
+                } else {
+                    for (const id of worsePackAxes) {
+                        const row = pack().find(i => i.id === id);
+                        if (row) checkAssert((await depositObserved(s, row)) === row.count, 'Worse axe deposit unconfirmed');
+                    }
+                }
+            }
+            if (!hasTarget) {
+                if (directBank) {
+                    const w = await withdrawBatchFast(s, [{ id: targetId, amount: 1 }], fastBankWaitUntil(s), {
+                        timeoutTicks: 10,
+                        requireObservation: true,
+                        asNote: false,
+                    });
+                    checkAssert(w.ok && held(targetId) >= 1, 'Edgeville axe withdrawal unconfirmed');
+                } else {
+                    const bankItem = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === targetId && i.count > 0);
+                    checkAssert(bankItem, 'Owned woodcutting axe slot unavailable');
+                    const genBefore = s.bankObservation?.()?.generation ?? 0;
+                    checkAssert(
+                        (await s.bot.withdrawItem(bankItem, 1, { asNote: false })).success
+                            && (await waitUntil(
+                                s,
+                                () => !safe() || (held(targetId) >= 1 && (s.bankObservation?.()?.generation ?? 0) > genBefore),
+                                { timeoutTicks: 10 },
+                            ))
+                            && held(targetId) >= 1,
+                        'Edgeville axe withdrawal unconfirmed',
+                    );
+                }
+            }
+            activeAxeId = targetId;
             toolLevels = levelsNow;
+            lastBankRows = s.bankObservation?.()?.items ?? bankRows;
         };
         await activateBestOwnedAxe(openingBank);
-        await s.bot.closeBank();
+        if (!directBank) await s.bot.closeBank();
         let stalled = false;
         while (safe() && level() < EDGEVILLE_TARGET && !stalled) {
             await walk(false);
             let lastGain = s.tick();
-            let previous = '';
-            while (safe() && level() < EDGEVILLE_TARGET && pack().length < 27) {
-                await s.bot.dismissBlockingUI();
-                const locs = s.sdk.getState()?.nearbyLocs ?? [];
-                let tree: (typeof locs)[number] | undefined;
-                let fallbackTree: (typeof locs)[number] | undefined;
-                for (let i = 0; i < locs.length; i++) {
-                    const loc = locs[i]!;
-                    if (loc.id !== 1281 || loc.reachable === false) continue;
-                    const key = `${loc.x},${loc.z}`;
-                    if (!EDGEVILLE_OAKS.has(key)) continue;
-                    if (key !== previous) {
+            let activeTree: { id: number; x: number; z: number } | undefined;
+            while (safe() && level() < EDGEVILLE_TARGET && pack().length < 28) {
+                const stNow = s.sdk.getState();
+                if (stNow?.dialog?.isOpen && !stNow?.modalOpen) activeTree = undefined;
+                const locs = stNow?.nearbyLocs ?? [];
+                const sameActive = activeTree
+                    ? locs.find(
+                          loc =>
+                              loc.id === activeTree!.id
+                              && loc.x === activeTree!.x
+                              && loc.z === activeTree!.z
+                              && loc.optionsWithIndex.some(op => CHOP_OP_RE.test(op.text)),
+                      )
+                    : undefined;
+                let tree = sameActive;
+                if (!tree) {
+                    activeTree = undefined;
+                    for (let i = 0; i < locs.length; i++) {
+                        const loc = locs[i]!;
+                        if (loc.id !== 1281 || loc.reachable === false) continue;
+                        if (!EDGEVILLE_OAKS.has(`${loc.x},${loc.z}`)) continue;
+                        if (!loc.optionsWithIndex.some(op => CHOP_OP_RE.test(op.text))) continue;
                         if (!tree || loc.distance < tree.distance) tree = loc;
-                    } else if (!fallbackTree || loc.distance < fallbackTree.distance) {
-                        fallbackTree = loc;
                     }
                 }
-                tree ??= fallbackTree;
                 const action = tree?.optionsWithIndex.find(op => CHOP_OP_RE.test(op.text));
                 if (tree && action) {
                     const before = held(OAK_LOGS);
-                    previous = tree.x + ',' + tree.z;
-                    await s.bot.interactLoc(tree, action.text);
-                    await waitUntil(
-                        s,
-                        st =>
-                            held(OAK_LOGS) > before
-                            || !safe()
-                            || !!st?.dialog?.isOpen
-                            || !!st?.modalOpen
-                            || !(st?.nearbyLocs ?? []).some((l: any) => l.id === tree!.id && l.x === tree!.x && l.z === tree!.z),
-                        { timeoutTicks: 28 },
-                    );
-                    const gain = held(OAK_LOGS) - before;
-                    if (gain > 0) {
-                        gathered += gain;
-                        lastGain = s.tick();
+                    if (typeof s.sdk.sendInteractLoc === 'function') {
+                        if (stNow?.modalOpen) {
+                            await s.bot.dismissBlockingUI();
+                            activeTree = undefined;
+                            continue;
+                        }
+                        const hadDialog = !!stNow?.dialog?.isOpen;
+                        if (!sameActive) {
+                            // Direct OPLOC1 clears chatbox level-up dialogs synchronously on the next server tick
+                            // (OpLocHandler.clearPendingAction) and lets woodcut.rs2:191 auto-chain across standing oak logs.
+                            const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, action.opIndex);
+                            if (!sent.success) {
+                                activeTree = undefined;
+                                await waitTicks(s, 1);
+                                continue;
+                            }
+                            activeTree = { id: tree.id, x: tree.x, z: tree.z };
+                        }
+                        let idleStreak = 0;
+                        const waitStart = s.tick();
+                        let lastTick = waitStart;
+                        let prevX = pos()?.worldX;
+                        let prevZ = pos()?.worldZ;
+                        await waitUntil(
+                            s,
+                            st => {
+                                const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                                if (
+                                    !safe()
+                                    || level() >= EDGEVILLE_TARGET
+                                    || pack().length >= 28
+                                    || held(OAK_LOGS) > before
+                                    || freshDialog
+                                    || !!st?.modalOpen
+                                ) {
+                                    return true;
+                                }
+                                if (!oakStanding(st?.nearbyLocs, tree!)) {
+                                    activeTree = undefined;
+                                    return true;
+                                }
+                                const tNow = s.tick();
+                                if (tNow > lastTick) {
+                                    lastTick = tNow;
+                                    const cur = st?.player;
+                                    const moved = !!cur && (cur.worldX !== prevX || cur.worldZ !== prevZ);
+                                    prevX = cur?.worldX;
+                                    prevZ = cur?.worldZ;
+                                    if ((typeof cur?.animId === 'number' && cur.animId !== -1) || moved) {
+                                        idleStreak = 0;
+                                    } else if (typeof cur?.animId === 'number' && ++idleStreak >= 6) {
+                                        activeTree = undefined;
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            },
+                            { timeoutTicks: 28 },
+                        );
+                        const gain = held(OAK_LOGS) - before;
+                        if (gain > 0) {
+                            gathered += gain;
+                            lastGain = s.tick();
+                            if (!oakStanding(s.sdk.getState()?.nearbyLocs, tree) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                                activeTree = undefined;
+                            }
+                        } else if (s.sdk.getState()?.modalOpen) {
+                            await s.bot.dismissBlockingUI();
+                            activeTree = undefined;
+                        } else if (s.sdk.getState()?.dialog?.isOpen) {
+                            activeTree = undefined;
+                        } else if (!oakStanding(s.sdk.getState()?.nearbyLocs, tree)) {
+                            activeTree = undefined;
+                        }
+                    } else {
+                        await s.bot.dismissBlockingUI();
+                        await s.bot.interactLoc(tree, action.text);
+                        await waitUntil(
+                            s,
+                            st =>
+                                held(OAK_LOGS) > before
+                                || !safe()
+                                || !!st?.dialog?.isOpen
+                                || !!st?.modalOpen
+                                || !oakStanding(st?.nearbyLocs, tree!),
+                            { timeoutTicks: 28 },
+                        );
+                        const gain = held(OAK_LOGS) - before;
+                        if (gain > 0) {
+                            gathered += gain;
+                            lastGain = s.tick();
+                        }
                     }
                     const nowLevels = readSkillLevels(s.sdk);
                     if (crossedTierBoundary(toolLevels, nowLevels, ['attack', 'woodcutting'], 'woodcutting-axe')) {
-                        break;
+                        toolLevels = nowLevels;
+                        const bestNow = selectEdgevilleWoodcutAxe([...lastBankRows, ...pack(), ...eq().filter(e => e.slot === 3)], nowLevels).current;
+                        if (bestNow && bestNow.item.id !== activeAxeId) break;
                     }
                 } else {
                     await waitUntil(
@@ -246,18 +554,11 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                     break;
                 }
             }
-            await s.bot.dismissBlockingUI();
+            if (!directBank) await s.bot.dismissBlockingUI();
             await walk(true);
             let currentBank = await openBank();
-            const product = pack().find(item => item.id === OAK_LOGS);
-            if (product) {
-                const quantity = held(OAK_LOGS);
-                const deposited = await depositObserved(s, product);
-                checkAssert(deposited === quantity, 'Oak log deposit unconfirmed');
-                banked += deposited;
-                currentBank = s.bankObservation?.()?.items ?? currentBank;
-            }
-            if (level() >= EDGEVILLE_TARGET || stalled) {
+            const finishing = level() >= EDGEVILLE_TARGET || stalled;
+            if (finishing) {
                 const wornAxe = eq().find(item => item.slot === 3 && AXE_IDS.includes(item.id));
                 if (wornAxe) {
                     await s.bot.closeBank();
@@ -268,18 +569,66 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                     );
                     currentBank = await openBank();
                 }
-                for (const axe of [...pack()].filter(item => AXE_IDS.includes(item.id))) {
-                    checkAssert((await depositObserved(s, axe)) === axe.count, 'Axe deposit unconfirmed');
+                const logQty = held(OAK_LOGS);
+                const packAxeIds = [...new Set(pack().filter(item => AXE_ID_SET.has(item.id)).map(item => item.id))];
+                const depIds = [...(logQty > 0 ? [OAK_LOGS] : []), ...packAxeIds];
+                if (directBank && depIds.length > 0) {
+                    const dep = await depositBatchFast(
+                        s,
+                        depIds.map(id => ({ id, amount: -1 })),
+                        fastBankWaitUntil(s),
+                        { timeoutTicks: 10, requireObservation: true },
+                    );
+                    checkAssert(dep.ok && held(OAK_LOGS) === 0 && countAxes(pack()) === 0, 'Final Edgeville deposit unconfirmed');
+                    banked += logQty;
+                } else {
+                    const product = pack().find(item => item.id === OAK_LOGS);
+                    if (product) {
+                        const deposited = await depositObserved(s, product);
+                        checkAssert(deposited === logQty, 'Oak log deposit unconfirmed');
+                        banked += deposited;
+                    }
+                    for (const axe of [...pack()].filter(item => AXE_ID_SET.has(item.id))) {
+                        checkAssert((await depositObserved(s, axe)) === axe.count, 'Axe deposit unconfirmed');
+                    }
                 }
             } else {
+                const product = pack().find(item => item.id === OAK_LOGS);
+                if (product) {
+                    const quantity = held(OAK_LOGS);
+                    if (directBank) {
+                        const dep = await depositBatchFast(s, [{ id: OAK_LOGS, amount: -1 }], fastBankWaitUntil(s), {
+                            timeoutTicks: 10,
+                            requireObservation: true,
+                        });
+                        checkAssert(dep.ok && held(OAK_LOGS) === 0, 'Oak log deposit unconfirmed');
+                        banked += quantity;
+                    } else {
+                        const deposited = await depositObserved(s, product);
+                        checkAssert(deposited === quantity, 'Oak log deposit unconfirmed');
+                        banked += deposited;
+                    }
+                    currentBank = s.bankObservation?.()?.items ?? currentBank;
+                }
                 await activateBestOwnedAxe(currentBank);
             }
+            if (directBank) {
+                await waitUntil(
+                    s,
+                    () => {
+                        const obs = s.bankObservation?.()?.items ?? [];
+                        return !safe() || (countById(obs, OAK_LOGS) === originalLogs + banked && countAxes(obs) + activeAxes() === originalAxes);
+                    },
+                    { timeoutTicks: 4 },
+                );
+            }
             const saved = s.bankObservation?.()?.items ?? [];
+            lastBankRows = saved;
             checkAssert(
                 countById(saved, OAK_LOGS) === originalLogs + banked && countAxes(saved) + activeAxes() === originalAxes,
                 'Woodcutting bank totals differ',
             );
-            await s.bot.closeBank();
+            if (finishing || !directBank) await s.bot.closeBank();
         }
         checkAssert(
             level() >= EDGEVILLE_TARGET &&
@@ -556,8 +905,14 @@ export async function runWoodSupply(
     const bank = async () => {
         await travel(SUPPLY_BANK);
         check();
-        if (!(await s.bot.openBank()).success) throw Error('supply bank unavailable');
+        const opened = await openBankBoothDirect(s, {
+            bankTile: SUPPLY_BANK,
+            timeoutTicks: 15,
+            reuseOpen: false,
+            stop: halt,
+        });
         check();
+        if (!opened) throw Error('supply bank unavailable');
     };
     const deposit = async () => {
         for (const id of [1511, 946]) {
@@ -580,19 +935,25 @@ export async function runWoodSupply(
     let shafts: any;
     let arrows: any;
     try {
-        if (!activeAxeId() || activeAxeId() === 1351) {
+        const needAxeCheck = !activeAxeId() || activeAxeId() === 1351;
+        const needKnifeCheck = !held(946);
+        const hasInitialDeposit = () => held(1511) > 0 || held(946) > 0;
+        if (needAxeCheck || needKnifeCheck || hasInitialDeposit()) {
             await bank();
-            const picked = await reconcileWoodSupplyAxe(s, { bankSpot: SUPPLY_BANK, walkTo: walkToSpot, check });
-            if (!picked) throw Error('supply owned or shop axe required');
-            await s.bot.closeBank();
-        }
-        if (!held(946)) {
-            await bank();
-            const owned = await takeOwnedSupplyKnife(s, check);
-            check();
-            await s.bot.closeBank();
-            check();
-            if (owned === 'missing') {
+            if (needAxeCheck) {
+                const picked = await reconcileWoodSupplyAxe(s, { bankSpot: SUPPLY_BANK, walkTo: walkToSpot, check });
+                if (!picked) throw Error('supply owned or shop axe required');
+            }
+            let needSpawnKnife = false;
+            if (needKnifeCheck) {
+                if (!s.sdk.getState()?.bank?.isOpen) await bank();
+                const owned = await takeOwnedSupplyKnife(s, check);
+                check();
+                if (owned === 'missing') needSpawnKnife = true;
+            }
+            if (needSpawnKnife) {
+                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+                check();
                 await travel(SUPPLY_KNIFE);
                 for (let n = 0; n < 8 && !held(946); n++) {
                     check();
@@ -601,10 +962,15 @@ export async function runWoodSupply(
                     await waitTicks(s, 2);
                 }
                 if (!held(946)) throw Error('supply knife spawn unavailable');
+                await bank();
+            }
+            if (hasInitialDeposit()) {
+                if (!s.sdk.getState()?.bank?.isOpen) await bank();
+                await deposit();
+            } else if (s.sdk.getState()?.bank?.isOpen) {
+                await s.bot.closeBank();
             }
         }
-        await bank();
-        await deposit();
         let lastGain = s.tick();
         while (gathered < plan.logs) {
             if (s.sdk.getInventory().length >= 27) throw Error('supply pack has no free gathering slot after deposit');
@@ -1202,10 +1568,13 @@ export async function runDraynorOak(
     };
     const open = async () => {
         if (st()?.bank.isOpen && s.bankObservation?.()) return;
-        const generation = s.bankObservation?.()?.generation ?? 0;
         if (
-            !(await s.bot.openBank()).success ||
-            !(await waitUntil(s, () => !!st()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 20 }))
+            !(await openBankBoothDirect(s, {
+                bankTile: { x: 3092, z: 3243, level: 0 },
+                requireObservation: true,
+                timeoutTicks: 20,
+                stop: () => ended || died,
+            }))
         ) {
             throw new Error('no wood progress: bank readiness unknown');
         }
@@ -1275,7 +1644,7 @@ export async function runDraynorOak(
         const activeAxe = bestWoodcuttingAxe([...inv(), ...(st()?.equipment ?? []).filter(e => e.slot === 3)], readSkillLevels(s.sdk)).current;
         if (!activeAxe || foods() < 2) throw new Error('oak needs owned usable axe and2working foods');
         if (inv().length > 3) throw new Error('oak bounded25 needs only axe and2foods held; no unrelated cargo');
-        await s.bot.closeBank();
+        if (!canDirectBank(s)) await s.bot.closeBank();
         for (const [x, z, tol] of [
             [3092, 3250, 1],
             [3089, 3266, 1],
@@ -1284,11 +1653,36 @@ export async function runDraynorOak(
             if (!(await walk(x!, z!, tol!))) throw new Error('no wood progress: guarded northern entry failed');
         }
         packStarted = lastProgress = s.tick();
+        const oakAlive = (locs: readonly NearbyLoc[] | undefined, target: { id: number; x: number; z: number }) =>
+            !!(locs ?? []).some(
+                l => l.id === target.id && l.x === target.x && l.z === target.z && l.optionsWithIndex.some(op => CHOP_DOWN_OP_RE.test(op.text)),
+            );
+        const dismissOakModal = async () => {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (st()?.dialog?.isOpen || st()?.modalOpen) {
+                await waitUntil(s, cur => over() || (!cur?.dialog?.isOpen && !cur?.modalOpen), { timeoutTicks: 2 });
+            }
+        };
+        let activeTree: { id: number; x: number; z: number } | undefined;
         while (held(OAK_LOGS) < o.maximum && !over()) {
             if (s.tick() - lastProgress >= (o.noProgress ?? 180)) throw new Error('no wood progress: bounded oak output wait');
-            const locs = st()?.nearbyLocs;
-            let tree: NonNullable<typeof locs>[number] | undefined;
-            if (locs) {
+            const stNow = st();
+            if (stNow?.dialog?.isOpen && !stNow?.modalOpen) activeTree = undefined;
+            const locs = stNow?.nearbyLocs;
+            const autoChainable = typeof stNow?.player?.animId === 'number';
+            const sameActive =
+                autoChainable && activeTree
+                    ? locs?.find(
+                          l =>
+                              l.id === activeTree!.id
+                              && l.x === activeTree!.x
+                              && l.z === activeTree!.z
+                              && l.optionsWithIndex.some(op => CHOP_DOWN_OP_RE.test(op.text)),
+                      )
+                    : undefined;
+            let tree: NonNullable<typeof locs>[number] | undefined = sameActive;
+            if (!tree && locs) {
+                activeTree = undefined;
                 for (let i = 0; i < locs.length; i++) {
                     const l = locs[i]!;
                     if (
@@ -1302,36 +1696,71 @@ export async function runDraynorOak(
                 }
             }
             if (!tree) {
+                activeTree = undefined;
                 await waitTicks(s, 1);
                 continue;
             }
             const before = held(OAK_LOGS);
             const beforeXp = xp();
             const op = tree.optionsWithIndex.find(x => CHOP_DOWN_OP_RE.test(x.text))!;
-            const dismissOakModal = async () => {
-                await s.direct({ type: 'closeModal', reason: 'SDK' });
-                if (st()?.dialog?.isOpen || st()?.modalOpen) {
-                    await waitUntil(s, cur => over() || (!cur?.dialog?.isOpen && !cur?.modalOpen), { timeoutTicks: 2 });
-                }
-            };
-            if (st()?.dialog?.isOpen || st()?.modalOpen) {
+            if (stNow?.modalOpen) {
+                activeTree = undefined;
                 await dismissOakModal();
-                if (st()?.dialog?.isOpen || st()?.modalOpen) continue;
+                if (st()?.modalOpen) continue;
             }
-            await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op.opIndex);
+            const hadDialog = !!st()?.dialog?.isOpen;
+            if (!sameActive) {
+                await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op.opIndex);
+                if (autoChainable) activeTree = { id: tree.id, x: tree.x, z: tree.z };
+            }
+            let idleStreak = 0;
+            const waitStart = s.tick();
+            let lastTick = waitStart;
+            let prevX = st()?.player?.worldX;
+            let prevZ = st()?.player?.worldZ;
             await waitUntil(
                 s,
-                () =>
-                    over() ||
-                    (held(OAK_LOGS) > before && xp() > beforeXp) ||
-                    !!st()?.dialog?.isOpen ||
-                    !!st()?.modalOpen ||
-                    !st()?.nearbyLocs.some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z),
-                { timeoutTicks: 8 },
+                cur => {
+                    const freshDialog = !!cur?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                    if (over() || (held(OAK_LOGS) > before && xp() > beforeXp) || freshDialog || !!cur?.modalOpen) return true;
+                    if (!oakAlive(cur?.nearbyLocs, tree!)) {
+                        activeTree = undefined;
+                        return true;
+                    }
+                    if (autoChainable) {
+                        const tNow = s.tick();
+                        if (tNow > lastTick) {
+                            lastTick = tNow;
+                            const cp = cur?.player;
+                            const moved = !!cp && (cp.worldX !== prevX || cp.worldZ !== prevZ);
+                            prevX = cp?.worldX;
+                            prevZ = cp?.worldZ;
+                            if ((cp?.animId ?? -1) !== -1 || moved) {
+                                idleStreak = 0;
+                            } else if (++idleStreak >= 6) {
+                                activeTree = undefined;
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                },
+                { timeoutTicks: autoChainable ? 24 : 8 },
             );
-            if (held(OAK_LOGS) > before && xp() > beforeXp) lastProgress = s.tick();
-            else if (st()?.dialog?.isOpen || st()?.modalOpen) await dismissOakModal();
-            else if (st()?.nearbyLocs.some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) await waitTicks(s, 1);
+            if (held(OAK_LOGS) > before && xp() > beforeXp) {
+                lastProgress = s.tick();
+                if (!oakAlive(st()?.nearbyLocs, tree) || st()?.dialog?.isOpen || st()?.modalOpen) activeTree = undefined;
+            } else if (st()?.modalOpen) {
+                await dismissOakModal();
+                activeTree = undefined;
+            } else if (st()?.dialog?.isOpen) {
+                activeTree = undefined;
+            } else if (!oakAlive(st()?.nearbyLocs, tree)) {
+                activeTree = undefined;
+            } else {
+                activeTree = undefined;
+                await waitTicks(s, 1);
+            }
         }
     } catch (e) {
         failure = `no wood progress: ${String(e)}`;
@@ -1503,7 +1932,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     let walkTicks = 0;
     const counters = () => `chops=${chops} banked=${banked} held=${heldLogs()} bankTrips=${bankTrips} walkTicks=${walkTicks} hpMin=${hpMin}`;
 
-    const walk = async (x: number, z: number, tol = 2): Promise<boolean> => {
+    const directBank = canDirectBank(s);
+    const walk = async (x: number, z: number, tol = 2, earlyStop?: () => boolean): Promise<boolean> => {
         const a = s.tick();
         const p0 = pos();
         if (p0 && !local && !draynor && (p0.level !== 0 || Math.max(Math.abs(p0.worldX - x), Math.abs(p0.worldZ - z)) > 40)) {
@@ -1521,9 +1951,19 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             return arrived;
         }
         for (let i = 0; i < 3 && !over(); i++) {
+            if (earlyStop?.()) {
+                walkTicks += s.tick() - a;
+                progressTick = s.tick();
+                return true;
+            }
             const p = pos();
             if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-            const r = await walkPath(await sessionWalker(s), [{ x, z, tol }], { stop: over });
+            const r = await walkPath(await sessionWalker(s), [{ x, z, tol }], { stop: () => over() || !!earlyStop?.() });
+            if (earlyStop?.()) {
+                walkTicks += s.tick() - a;
+                progressTick = s.tick();
+                return true;
+            }
             if (!r.ok) {
                 console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
                 if (/walk danger|no path|no route/i.test(r.detail ?? '')) throw Error(r.detail!);
@@ -1545,15 +1985,39 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             [...s.sdk.getInventory(), ...(s.sdk.getEquipment?.() ?? s.sdk.getState()?.equipment ?? []).filter(e => e.slot === 3)],
             readSkillLevels(s.sdk),
         ).current;
-    const isBesideTreeLoc = (px: number, pz: number, tree: { id: number; name: string; x: number; z: number }) => {
-        const locType = (s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined)?.locTypeOf?.(tree.id);
-        const fallbackSize = /^(oak|willow|maple|yew|magic)/i.test(tree.name) ? 2 : 1;
-        const w = Math.max(1, locType?.width ?? fallbackSize);
-        const l = Math.max(1, locType?.length ?? fallbackSize);
-        if (px >= tree.x && px < tree.x + w && pz >= tree.z && pz < tree.z + l) return false;
-        const onX = px >= tree.x && px < tree.x + w;
-        const onZ = pz >= tree.z && pz < tree.z + l;
-        return (onX && (pz === tree.z - 1 || pz === tree.z + l)) || (onZ && (px === tree.x - 1 || px === tree.x + w));
+    const isBestAxeSettled = () => {
+        const cur = activeAxe();
+        if (!cur || cur.item.id !== 1359) return false;
+        const eq = s.sdk.getEquipment?.() ?? s.sdk.getState()?.equipment ?? [];
+        const worn = eq.some(e => e.slot === 3 && e.id === 1359);
+        const extraPackAxes = s.sdk.getInventory().some(i => AXE_ID_SET.has(i.id) && (worn || i.id !== 1359));
+        return (worn || !cur.canWield) && !extraPackAxes;
+    };
+    const hasVisibleSeersTree = () => {
+        if (local || draynor || woodGroveArg === 'native-processing' || typeof s.sdk.sendInteractLoc !== 'function') return false;
+        const p = pos();
+        if (!p || p.level !== 0 || p.worldZ > 3476) return false;
+        return (s.sdk.getState()?.nearbyLocs ?? []).some(
+            l =>
+                treeRe.test(l.name)
+                && l.reachable !== false
+                && l.optionsWithIndex.some(o => CHOP_DOWN_OP_RE.test(o.text))
+                && (retryAfter.get(`${l.x},${l.z}`) ?? 0) <= s.tick()
+                && Math.max(Math.abs(l.x - p.worldX), Math.abs(l.z - p.worldZ)) <= 14,
+        );
+    };
+    const hasVisibleBankBooth = () => {
+        if (local || draynor || typeof s.sdk.sendInteractLoc !== 'function') return false;
+        const p = pos();
+        if (!p || p.level !== 0 || p.worldZ < 3484) return false;
+        return (s.sdk.getState()?.nearbyLocs ?? []).some(
+            l =>
+                /^bank (booth|chest)$/i.test(l.name)
+                && l.reachable !== false
+                && pickWoodcutBankOption(l) !== undefined
+                && Math.max(Math.abs(l.x - p.worldX), Math.abs(l.z - p.worldZ)) <= 10
+                && Math.max(Math.abs(l.x - bankTile.x), Math.abs(l.z - bankTile.z)) <= 10,
+        );
     };
     const bank = async (forceToolCheck = false) => {
         const n = heldLogs();
@@ -1571,38 +2035,83 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             }
         }
         if (draynor) await walk(3092, 3250, 1);
-        if (!(await walk(bankTile.x, bankTile.z, 2)) && !over()) {
+        const boothEarly = !local && !draynor ? hasVisibleBankBooth : undefined;
+        if (!(await walk(bankTile.x, bankTile.z, 2, boothEarly)) && !over()) {
             throw new Error(`woodcutting bank route to ${bankTile.x},${bankTile.z} failed`);
         }
-        const b = await s.bot.openBank();
-        if (!b.success) {
-            console.log(`WARN openBank failed: ${b.message}`);
+        const bankStop = () => ended || died;
+        let opened = await openBankBoothDirect(s, {
+            bankTile,
+            timeoutTicks: 18,
+            stop: bankStop,
+            fallback: !boothEarly,
+        });
+        if (!opened && boothEarly && !bankStop()) {
+            if (await walk(bankTile.x, bankTile.z, 2)) {
+                opened = await openBankBoothDirect(s, { bankTile, timeoutTicks: 18, stop: bankStop, fallback: true });
+            }
+        }
+        if (!opened) {
+            console.log('WARN openBank failed');
             await waitTicks(s, 1);
             return;
         }
         if (s.sdk.getInventory().filter(i => WC_BANK_FOOD_RE.test(i.name)).length < 3) {
+            const bankItems = s.sdk.getState()?.bank?.items ?? [];
             for (const food of [/^salmon$/i, /^trout$/i, /^cooked chicken$/i]) {
-                if (s.sdk.getState()?.bank?.items.some(i => food.test(i.name) && i.count > 0)) {
-                    await s.bot.withdrawItem(food, 5);
+                const foodRow = bankItems.find(i => food.test(i.name) && i.count > 0);
+                if (foodRow) {
+                    if (directBank) {
+                        await withdrawBatchFast(s, [{ id: foodRow.id, amount: Math.min(5, foodRow.count) }], fastBankWaitUntil(s), {
+                            timeoutTicks: 8,
+                            asNote: false,
+                        });
+                    } else {
+                        await s.bot.withdrawItem(food, 5);
+                    }
                     break;
                 }
             }
         }
-        await s.bot.depositItem(logRe, -1);
-        const invAfterDeposit = s.sdk.getInventory();
-        const knifeKeepLog = resolveSetting(cfg, 'WC_KNIFE') !== '0' ? protectedLogSlot(invAfterDeposit, true) : undefined;
-        for (const item of invAfterDeposit) {
-            if (knifeKeepLog !== undefined && (item.id === KNIFE || item.slot === knifeKeepLog)) continue;
-            if (!WC_KEEP_ITEM_RE.test(item.name)) {
-                await s.bot.depositItem(item.name, -1);
+        if (directBank) {
+            const curInv = s.sdk.getInventory();
+            const knifeKeepLog = resolveSetting(cfg, 'WC_KNIFE') !== '0' ? protectedLogSlot(curInv, true) : undefined;
+            const depIds: number[] = [];
+            const seen = new Set<number>();
+            for (const item of curInv) {
+                if (seen.has(item.id)) continue;
+                const isTargetLog = logRe.test(item.name);
+                const isKeptKnife = !isTargetLog && knifeKeepLog !== undefined && (item.id === KNIFE || item.slot === knifeKeepLog);
+                if (isTargetLog || (!isKeptKnife && !WC_KEEP_ITEM_RE.test(item.name))) {
+                    seen.add(item.id);
+                    depIds.push(item.id);
+                }
+            }
+            if (depIds.length > 0) {
+                const res = await depositBatchFast(
+                    s,
+                    depIds.map(id => ({ id, amount: -1 })),
+                    fastBankWaitUntil(s),
+                    { timeoutTicks: 8 },
+                );
+                if (!res.ok && heldLogs() > 0) await s.bot.depositItem(logRe, -1);
+            }
+        } else {
+            await s.bot.depositItem(logRe, -1);
+            const invAfterDeposit = s.sdk.getInventory();
+            const knifeKeepLog = resolveSetting(cfg, 'WC_KNIFE') !== '0' ? protectedLogSlot(invAfterDeposit, true) : undefined;
+            for (const item of invAfterDeposit) {
+                if (knifeKeepLog !== undefined && (item.id === KNIFE || item.slot === knifeKeepLog)) continue;
+                if (!WC_KEEP_ITEM_RE.test(item.name)) {
+                    await s.bot.depositItem(item.name, -1);
+                }
             }
         }
-        if (heldLogs() > 0) await waitTicks(s, 1);
         const after = heldLogs();
         banked += n - after;
         if (!forceToolCheck || n > 0) bankTrips++;
         if (!over()) await bankCargo(s, [logRe], 0, { stopped: over });
-        if (!over()) {
+        if (!over() && !isBestAxeSettled()) {
             const axeWalk = async (target: { x: number; z: number; level?: number }) => {
                 if ((local || draynor) && target.x === 3231 && target.z === 3203) {
                     for (const [x, z] of [
@@ -1641,31 +2150,37 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 deps: cfg.deps,
             });
         }
-        if (knifeEnabled && woodGroveArg !== 'native-processing' && typeof s.bot?.withdrawItem === 'function' && !over()) {
+        if (knifeEnabled && woodGroveArg !== 'native-processing' && (directBank || typeof s.bot?.withdrawItem === 'function') && !over()) {
             const ensureBankOpen = async () => {
                 if (!s.sdk.getState()?.bank?.isOpen) {
-                    await s.bot.openBank();
-                    await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
+                    await openBankBoothDirect(s, { bankTile, timeoutTicks: 8, stop: over });
                 }
                 return !!s.sdk.getState()?.bank?.isOpen;
             };
             const curInv = s.sdk.getInventory();
             const bankList = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-            if (!curInv.some(i => i.id === KNIFE) && freeSpace() > 2) {
-                const knifeBank = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE && i.count > 0);
-                const knifeAvail = knifeBank ?? bankList.find(i => i.id === KNIFE && i.count > 0);
-                if (knifeAvail && (await ensureBankOpen())) {
-                    await s.bot.withdrawItem(knifeBank ?? KNIFE, 1, { asNote: false });
-                    await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === KNIFE), { timeoutTicks: 4 });
-                }
-            }
-            if (s.sdk.getInventory().some(i => i.id === KNIFE) && !s.sdk.getInventory().some(i => i.id === NORMAL_LOGS) && freeSpace() > 1) {
-                const latestObs = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-                const logBank = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOGS && i.count > 0);
-                const logAvail = logBank ?? latestObs.find(i => i.id === NORMAL_LOGS && i.count > 0);
-                if (logAvail && (await ensureBankOpen())) {
-                    await s.bot.withdrawItem(logBank ?? NORMAL_LOGS, 1, { asNote: false });
-                    await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === NORMAL_LOGS), { timeoutTicks: 4 });
+            const needKnife = !curInv.some(i => i.id === KNIFE) && freeSpace() > 2;
+            const knifeAvail = needKnife ? bankList.find(i => i.id === KNIFE && i.count > 0) : undefined;
+            const willHaveKnife = curInv.some(i => i.id === KNIFE) || !!knifeAvail;
+            const needLog = willHaveKnife && !curInv.some(i => i.id === NORMAL_LOGS) && freeSpace() > (knifeAvail ? 2 : 1);
+            const logAvail = needLog ? bankList.find(i => i.id === NORMAL_LOGS && i.count > 0) : undefined;
+            if ((knifeAvail || logAvail) && (await ensureBankOpen())) {
+                if (directBank) {
+                    const reqs: { id: number; amount: number }[] = [];
+                    if (knifeAvail) reqs.push({ id: KNIFE, amount: 1 });
+                    if (logAvail) reqs.push({ id: NORMAL_LOGS, amount: 1 });
+                    await withdrawBatchFast(s, reqs, fastBankWaitUntil(s), { timeoutTicks: 6, asNote: false });
+                } else {
+                    if (knifeAvail) {
+                        const knifeBank = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE && i.count > 0);
+                        await s.bot.withdrawItem(knifeBank ?? KNIFE, 1, { asNote: false });
+                        await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === KNIFE), { timeoutTicks: 4 });
+                    }
+                    if (logAvail && s.sdk.getInventory().some(i => i.id === KNIFE)) {
+                        const logBank = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOGS && i.count > 0);
+                        await s.bot.withdrawItem(logBank ?? NORMAL_LOGS, 1, { asNote: false });
+                        await waitUntil(s, () => over() || s.sdk.getInventory().some(i => i.id === NORMAL_LOGS), { timeoutTicks: 4 });
+                    }
                 }
             }
         }
@@ -1675,7 +2190,10 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             treeRe = treeKind === 'normal' ? /^tree$/i : new RegExp(`^${treeKind}`, 'i');
             spot = grove!.spot;
         }
-        await s.bot.closeInterface();
+        // Walk-closed bank: MoveClickHandler closes the bank modal on tick 1 of walking back to the trees.
+        if (!directBank || over() || bankTrips >= maxTrips) {
+            await s.bot.closeInterface();
+        }
         console.log(`MILESTONE bank t=${used()} banked=${banked} totalChops=${chops}`);
     };
 
@@ -1722,9 +2240,11 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             const curLevels = readSkillLevels(s.sdk);
             if (crossedTierBoundary(toolLevels, curLevels, ['attack', 'woodcutting'], 'woodcutting-axe')) {
                 toolLevels = curLevels;
-                activeTree = undefined;
-                await bank(true);
-                continue;
+                if (!isBestAxeSettled()) {
+                    activeTree = undefined;
+                    await bank(true);
+                    continue;
+                }
             }
             const actual = banked + droppedLogs + heldLogs();
             if (actual > chops) progressTick = s.tick();
@@ -1766,7 +2286,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 }
             }
 
-            if (Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) > 12) {
+            if (!hasVisibleSeersTree() && Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) > 12) {
                 activeTree = undefined;
                 if (local) {
                     for (const [x, z] of [
@@ -1781,7 +2301,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     }
                 }
                 if (draynor) await walk(3092, 3250, 1);
-                if (!(await walk(spot.x, spot.z, 4)) && !over()) {
+                const treeEarly = !local && !draynor && woodGroveArg !== 'native-processing' ? hasVisibleSeersTree : undefined;
+                if (!(await walk(spot.x, spot.z, 4, treeEarly)) && !over()) {
                     throw new Error(`woodcutting route to ${spot.x},${spot.z} failed`);
                 }
                 continue;
@@ -1789,10 +2310,14 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
 
             const before = heldLogs();
             const stNow = s.sdk.getState();
-            if (stNow?.dialog?.isOpen || stNow?.modalOpen) {
+            // Viewport modals need closeModal; chatbox level-up dialogs (dialog.isOpen && !modalOpen) are cleared synchronously
+            // by OPLOC1 / OPHELDU (clearPendingAction), so clearing activeTree re-clicks without a closeModal tick.
+            if (stNow?.modalOpen) {
                 activeTree = undefined;
                 await dismissModal();
-                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) continue;
+                if (s.sdk.getState()?.modalOpen) continue;
+            } else if (stNow?.dialog?.isOpen) {
+                activeTree = undefined;
             }
             const nearbyLocs = s.sdk.getState()?.nearbyLocs ?? [];
             const sameActive =
@@ -1836,7 +2361,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     continue;
                 }
                 const treeKey = `${tree.id}@${tree.x},${tree.z}`;
-                const beside = isBesideTreeLoc(p.worldX, p.worldZ, tree);
+                const beside = isBesideTreeLoc(p.worldX, p.worldZ, tree, s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined);
                 if (!beside) {
                     lastKnifeTreeKey = '';
                     activeTree = undefined;
@@ -1852,7 +2377,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                             st => {
                                 if (over()) return true;
                                 const cur = st?.player;
-                                if (cur && isBesideTreeLoc(cur.worldX, cur.worldZ, tree)) return true;
+                                if (cur && isBesideTreeLoc(cur.worldX, cur.worldZ, tree, s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined)) return true;
                                 return !(st?.nearbyLocs ?? []).some((l: any) => l.id === tree.id && l.x === tree.x && l.z === tree.z);
                             },
                             { timeoutTicks: 15 },
@@ -1897,7 +2422,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 if (xpNow > xpBeforeCycle || heldLogs() > before || cycleRes.dropped) {
                     chops = banked + droppedLogs + heldLogs();
                     progressTick = s.tick();
-                } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                } else if (s.sdk.getState()?.modalOpen) {
                     await dismissModal();
                 }
             } else if (draynor) {
@@ -1905,31 +2430,87 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 const a = s.tick();
                 const option = tree.optionsWithIndex.find(o => CHOP_DOWN_OP_RE.test(o.text));
                 if (!option) {
+                    activeTree = undefined;
                     retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 20);
                     await waitTicks(s, 1);
                     continue;
                 }
-                const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
-                if (sent.success) {
+                const autoChainable = typeof p.animId === 'number';
+                const treeAlive = (locs: readonly NearbyLoc[] | undefined) =>
+                    !!(locs ?? []).some(
+                        l =>
+                            l.id === tree.id
+                            && l.x === tree.x
+                            && l.z === tree.z
+                            && l.optionsWithIndex.some(o => CHOP_DOWN_OP_RE.test(o.text)),
+                    );
+                const hadDialog = !!s.sdk.getState()?.dialog?.isOpen;
+                let sentOk = true;
+                if (!sameActive || !autoChainable) {
+                    const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
+                    sentOk = sent.success;
+                    if (sentOk && autoChainable) activeTree = { id: tree.id, x: tree.x, z: tree.z };
+                }
+                if (sentOk) {
+                    let idleStreak = 0;
+                    const waitStart = s.tick();
+                    let lastTick = waitStart;
+                    let prevX = pos()?.worldX;
+                    let prevZ = pos()?.worldZ;
                     await waitUntil(
                         s,
-                        st =>
-                            over() ||
-                            (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp) ||
-                            !!st?.dialog?.isOpen ||
-                            !!st?.modalOpen ||
-                            !(st?.nearbyLocs ?? []).some((l: any) => l.id === tree.id && l.x === tree.x && l.z === tree.z),
+                        st => {
+                            const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                            if (
+                                over()
+                                || (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp)
+                                || freshDialog
+                                || !!st?.modalOpen
+                            ) {
+                                return true;
+                            }
+                            if (!treeAlive(st?.nearbyLocs)) {
+                                activeTree = undefined;
+                                return true;
+                            }
+                            if (autoChainable) {
+                                const tNow = s.tick();
+                                if (tNow > lastTick) {
+                                    lastTick = tNow;
+                                    const cur = st?.player;
+                                    const moved = !!cur && (cur.worldX !== prevX || cur.worldZ !== prevZ);
+                                    prevX = cur?.worldX;
+                                    prevZ = cur?.worldZ;
+                                    if ((cur?.animId ?? -1) !== -1 || moved) {
+                                        idleStreak = 0;
+                                    } else if (++idleStreak >= 6) {
+                                        activeTree = undefined;
+                                        return true;
+                                    }
+                                }
+                            }
+                            return false;
+                        },
                         { timeoutTicks: 20 },
                     );
                 }
                 if (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp) {
                     chops = banked + heldLogs();
                     progressTick = s.tick();
-                } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    if (!treeAlive(s.sdk.getState()?.nearbyLocs) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                        activeTree = undefined;
+                    }
+                } else if (s.sdk.getState()?.modalOpen) {
                     await dismissModal();
-                } else if (!(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.id === tree.id && l.x === tree.x && l.z === tree.z)) {
-                    // Tree fell before yielding a log; re-target immediately without an extra idle tick.
+                    activeTree = undefined;
+                } else if (s.sdk.getState()?.dialog?.isOpen) {
+                    activeTree = undefined;
+                } else if (!treeAlive(s.sdk.getState()?.nearbyLocs)) {
+                    activeTree = undefined;
+                } else if (sameActive) {
+                    activeTree = undefined;
                 } else {
+                    activeTree = undefined;
                     retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 20);
                     console.log(`WARN wood tree=${tree.id}@${tree.x},${tree.z} ticks=${s.tick() - a} no log and XP gain`);
                     await waitTicks(s, 1);
@@ -1952,6 +2533,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     await waitTicks(s, 1);
                     continue;
                 }
+                const hadDialog = !!s.sdk.getState()?.dialog?.isOpen;
                 if (!sameActive) {
                     const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, option.opIndex);
                     if (!sent.success) {
@@ -1963,9 +2545,12 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     activeTree = { id: tree.id, x: tree.x, z: tree.z };
                 }
                 let idleStreak = 0;
+                const waitStart = s.tick();
+                let lastTick = waitStart;
                 let prevX = pos()?.worldX;
                 let prevZ = pos()?.worldZ;
-                const idleLimit = sameActive ? 2 : 4;
+                // Woodcutting rolls run every 4 ticks with brief animId=-1 gaps between swings; require 6 idle ticks before reset.
+                const idleLimit = 6;
                 const treeAlive = (locs: readonly NearbyLoc[] | undefined) =>
                     !!(locs ?? []).some(
                         l =>
@@ -1977,20 +2562,25 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 await waitUntil(
                     s,
                     st => {
-                        if (over() || heldLogs() > before || freeSpace() === 0 || !!st?.dialog?.isOpen || !!st?.modalOpen) return true;
+                        const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                        if (over() || heldLogs() > before || freeSpace() === 0 || freshDialog || !!st?.modalOpen) return true;
                         if (!treeAlive(st?.nearbyLocs)) {
                             activeTree = undefined;
                             return true;
                         }
-                        const cur = st?.player;
-                        const moved = cur && (cur.worldX !== prevX || cur.worldZ !== prevZ);
-                        prevX = cur?.worldX;
-                        prevZ = cur?.worldZ;
-                        if ((cur?.animId ?? -1) !== -1 || moved) {
-                            idleStreak = 0;
-                        } else if (++idleStreak >= idleLimit) {
-                            activeTree = undefined;
-                            return true;
+                        const tNow = s.tick();
+                        if (tNow > lastTick) {
+                            lastTick = tNow;
+                            const cur = st?.player;
+                            const moved = cur && (cur.worldX !== prevX || cur.worldZ !== prevZ);
+                            prevX = cur?.worldX;
+                            prevZ = cur?.worldZ;
+                            if ((cur?.animId ?? -1) !== -1 || moved) {
+                                idleStreak = 0;
+                            } else if (++idleStreak >= idleLimit) {
+                                activeTree = undefined;
+                                return true;
+                            }
                         }
                         return false;
                     },
@@ -1999,14 +2589,16 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 if (heldLogs() > before) {
                     chops = banked + heldLogs();
                     progressTick = s.tick();
-                    if (!treeAlive(s.sdk.getState()?.nearbyLocs)) {
+                    if (!treeAlive(s.sdk.getState()?.nearbyLocs) || s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
                         activeTree = undefined;
                     }
-                } else if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                } else if (s.sdk.getState()?.modalOpen) {
                     await dismissModal();
                     activeTree = undefined;
+                } else if (s.sdk.getState()?.dialog?.isOpen) {
+                    activeTree = undefined;
                 } else if (!activeTree) {
-                    if (treeAlive(s.sdk.getState()?.nearbyLocs)) {
+                    if (!sameActive && treeAlive(s.sdk.getState()?.nearbyLocs)) {
                         retryAfter.set(`${tree.x},${tree.z}`, s.tick() + 15);
                         await waitTicks(s, 1);
                     }
@@ -2088,7 +2680,8 @@ export async function runWcLoop(s: Session, callerStop: () => boolean = () => fa
             : undefined;
         const treeOp = tree?.optionsWithIndex?.find(o => CHOP_DOWN_OP_RE.test(o.text) || CHOP_OP_RE.test(o.text));
         if (canKnife && tree && treeOp && pNow) {
-            if (Math.abs(pNow.worldX - tree.x) + Math.abs(pNow.worldZ - tree.z) !== 1 && typeof s.sdk.sendInteractLoc === 'function') {
+            const locClient = s.client as { locTypeOf?: (id: number) => { width?: number; length?: number } } | undefined;
+            if (!isBesideTreeLoc(pNow.worldX, pNow.worldZ, tree, locClient) && typeof s.sdk.sendInteractLoc === 'function') {
                 lastTreeKey = '';
                 await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, treeOp.opIndex);
                 await waitUntil(
@@ -2096,14 +2689,14 @@ export async function runWcLoop(s: Session, callerStop: () => boolean = () => fa
                     st => {
                         if (isStopped()) return true;
                         const cur = st?.player;
-                        return !!(cur && Math.abs(cur.worldX - tree.x) + Math.abs(cur.worldZ - tree.z) === 1);
+                        return !!(cur && isBesideTreeLoc(cur.worldX, cur.worldZ, tree, locClient));
                     },
                     { timeoutTicks: 10 },
                 );
             }
             const curInv2 = s.sdk.getInventory() ?? [];
             const p2 = s.sdk.getState()?.player;
-            if (p2 && Math.abs(p2.worldX - tree.x) + Math.abs(p2.worldZ - tree.z) === 1 && hasKnifeAndLogs(curInv2)) {
+            if (p2 && isBesideTreeLoc(p2.worldX, p2.worldZ, tree, locClient) && hasKnifeAndLogs(curInv2)) {
                 const treeKey = `${tree.id}@${tree.x},${tree.z}`;
                 const moved = treeKey !== lastTreeKey;
                 lastTreeKey = treeKey;

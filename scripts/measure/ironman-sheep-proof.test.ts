@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { runSheepShearer } from '../generated/quest-sheep';
+import { FRED_COMPLETE_PLAN, runSheepShearer } from '../generated/quest-sheep';
 import { requireKitchenEntry, sheepQuestWitness, withQuestScriptId } from './ironman-sheep-proof';
 
 function save(wool: number, coins: number, quest: number, qp: number, crafting: number, shears = 1): PracticeSave {
@@ -102,6 +102,11 @@ test('kit-banked entry needs the kitchen checkpoint, held shears, room for the w
     const kitHeld = entry();
     kitHeld.inventories[93]!.push({ slot: 4, id: 590, count: 1 });
     expect(() => requireKitchenEntry(kitHeld)).toThrow('only shears');
+    const shorn = entry();
+    shorn.inventories[93]!.push(...[4, 5, 6, 7, 8, 9, 10, 11].map(slot => ({ slot, id: 1737, count: 1 })));
+    expect(() => requireKitchenEntry(shorn)).not.toThrow();
+    shorn.inventories[93]!.push(...Array.from({ length: 16 }, (_, i) => ({ slot: 12 + i, id: 1737, count: 1 })));
+    expect(() => requireKitchenEntry(shorn)).toThrow('held wool below the order');
     const emptyBank = entry();
     emptyBank.inventories[95] = [];
     expect(() => requireKitchenEntry(emptyBank)).toThrow('starter kit banked');
@@ -116,6 +121,7 @@ function mockSheepQuest(startWool: number) {
     let tickCb: (() => void) | undefined;
     let waitCalls = 0;
     let fred2FirstDebitOk = false;
+    const converseCalls: { maxTicks: number; allowBurst: unknown; plan: unknown }[] = [];
 
     const q = {
         s: {
@@ -137,7 +143,8 @@ function mockSheepQuest(startWool: number) {
                 expect(fred2FirstDebitOk).toBe(true);
             }
         },
-        async converse(_pats: RegExp[], ok: () => boolean) {
+        async converse(_pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst?: unknown, plan?: unknown) {
+            converseCalls.push({ maxTicks, allowBurst, plan });
             wool -= 19;
             completeMsgs = 1;
             tickCb?.();
@@ -151,18 +158,28 @@ function mockSheepQuest(startWool: number) {
     };
     return {
         q: q as unknown as Parameters<typeof runSheepShearer>[0],
-        stats: () => ({ waitCalls, fred2FirstDebitOk }),
+        stats: () => ({ waitCalls, fred2FirstDebitOk, converseCalls }),
     };
 }
 
-test('runSheepShearer exits fred 2 on the first debited ball with no post-completion wait for 24-ball and 20-ball packs', async () => {
+test('runSheepShearer exits fred 2 on the first debited ball and bursts the final two Fred pages with no post-completion wait', async () => {
+    expect(FRED_COMPLETE_PLAN).toEqual(['R', 'R']);
+
     const f24 = mockSheepQuest(24);
     expect(await runSheepShearer(f24.q)).toEqual({ ok: true, woolLeft: 4 });
-    expect(f24.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+    expect(f24.stats()).toEqual({
+        waitCalls: 0,
+        fred2FirstDebitOk: true,
+        converseCalls: [{ maxTicks: 60, allowBurst: true, plan: FRED_COMPLETE_PLAN }],
+    });
 
     const f20 = mockSheepQuest(20);
     expect(await runSheepShearer(f20.q)).toEqual({ ok: true, woolLeft: 0 });
-    expect(f20.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+    expect(f20.stats()).toEqual({
+        waitCalls: 0,
+        fred2FirstDebitOk: true,
+        converseCalls: [{ maxTicks: 60, allowBurst: true, plan: FRED_COMPLETE_PLAN }],
+    });
 });
 
 test('withQuestScriptId binds quest-sheep talk plans and restores prior state on return or throw', async () => {
@@ -183,3 +200,72 @@ test('withQuestScriptId binds quest-sheep talk plans and restores prior state on
     expect(scope.QUEST_SCRIPT_ID).toBe('prior-quest');
     delete scope.QUEST_SCRIPT_ID;
 });
+
+test('dukeTalisman mode requires slot 28 at kitchen entry and verifies varp[63] 0->1 plus Air talisman (1438)', () => {
+    const kitchenWith8Wool = (includeAxe: boolean): PracticeSave => ({
+        version: 10,
+        position: { x: 3208, z: 3214, level: 0 },
+        skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: 1 })),
+        vars: { 29: 2, 63: 0, 179: 0, 101: 1 },
+        inventories: {
+            93: [
+                { slot: 0, id: 315, count: 1 },
+                { slot: 1, id: 2309, count: 1 },
+                { slot: 2, id: 1735, count: 1 },
+                ...(includeAxe ? [{ slot: 3, id: 1351, count: 1 }] : []),
+                ...Array.from({ length: 8 }, (_, i) => ({ slot: 4 + i, id: 1737, count: 1 })),
+            ],
+            94: [{ slot: 2, id: 552, count: 1 }, { slot: 3, id: 1265, count: 1 }],
+            95: [{ slot: 0, id: 995, count: 25 }, { slot: 1, id: 1351, count: 1 }],
+        },
+    });
+    expect(() => requireKitchenEntry(kitchenWith8Wool(false), true)).not.toThrow();
+    expect(() => requireKitchenEntry(kitchenWith8Wool(true), true)).toThrow('pack room for the wool');
+
+    const entry = kitchenWith8Wool(false);
+    const spunDuke: PracticeSave = {
+        ...structuredClone(entry),
+        skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: index === 12 ? 15_000 : 0, xp: index === 12 ? 1500 : 0, level: 1 })),
+        vars: { 29: 2, 63: 1, 179: 0, 101: 1 },
+        inventories: {
+            ...structuredClone(entry.inventories),
+            93: [
+                { slot: 0, id: 315, count: 1 },
+                { slot: 1, id: 2309, count: 1 },
+                { slot: 2, id: 1735, count: 1 },
+                ...Array.from({ length: 24 }, (_, i) => ({ slot: 3 + i, id: 1759, count: 1 })),
+                { slot: 27, id: 1438, count: 1 },
+            ],
+        },
+    };
+    const afterDuke: PracticeSave = {
+        ...structuredClone(spunDuke),
+        skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: index === 12 ? 52_500 : 0, xp: index === 12 ? 5250 : 0, level: 1 })),
+        vars: { 29: 2, 63: 1, 179: 22, 101: 2 },
+        inventories: {
+            ...structuredClone(spunDuke.inventories),
+            93: [
+                { slot: 0, id: 315, count: 1 },
+                { slot: 1, id: 2309, count: 1 },
+                { slot: 2, id: 1735, count: 1 },
+                ...Array.from({ length: 4 }, (_, i) => ({ slot: 3 + i, id: 1759, count: 1 })),
+                { slot: 7, id: 995, count: 60 },
+                { slot: 27, id: 1438, count: 1 },
+            ],
+        },
+    };
+    const prod = { gathered: 24, spun: 24, shears: 'held' } as const;
+    expect(sheepQuestWitness(entry, spunDuke, afterDuke, prod, false, 8, true)).toEqual({
+        shears: 'held', gathered: 24, spun: 24, debited: 20, retained: 4, qp: 1, spinXp: 1500, questXp: 3750, coins: 60, varp: 22, dukeVarp: 1, talisman: 1,
+    });
+    // Non-duke mode rejects unexpected Air talisman.
+    expect(() => sheepQuestWitness(entry, spunDuke, afterDuke, prod, false, 8, false)).toThrow('other pack assets');
+    // Rejects started Rune Mysteries at entry, missing varp[63]=1, or missing Air talisman.
+    const started = structuredClone(entry); started.vars[63] = 1;
+    expect(() => sheepQuestWitness(started, spunDuke, afterDuke, prod, false, 8, true)).toThrow('Rune Mysteries');
+    const noVarp = structuredClone(spunDuke); noVarp.vars[63] = 0;
+    expect(() => sheepQuestWitness(entry, noVarp, afterDuke, prod, false, 8, true)).toThrow('Duke Rune Mysteries stage');
+    const noTalisman = structuredClone(afterDuke); noTalisman.inventories[93] = noTalisman.inventories[93]!.filter(i => i.id !== 1438);
+    expect(() => sheepQuestWitness(entry, spunDuke, noTalisman, prod, false, 8, true)).toThrow('Air talisman');
+});
+

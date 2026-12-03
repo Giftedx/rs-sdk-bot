@@ -19,14 +19,17 @@ import {
     TickInputBudget,
     attackNpcNonBlocking,
     canUseFastBankDirect,
+    clearPendingPostDelayAction,
     combatLootPriority,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
     depositFastOrBot,
+    equipBatchFastOrBot,
     findAttackOp,
     hasComboKarambwan,
     isNpcTargetingMe,
     isNpcTargetingOtherPlayer,
+    pickupFastOrBot,
     pollPotionsWithinBudget,
     rechargeCombatAltarIfLow,
     resolveSelfSlot,
@@ -1002,7 +1005,9 @@ export async function runCows(
             for (const id of ids) {
                 const item = state()?.groundItems.find(i => i.id === id && i.x === x && i.z === z);
                 const before = held(id);
-                if (!item || !(await s.bot.pickupItem(item)).success || held(id) !== before + 1) throw Error('no cow progress: credited loot pickup mismatch');
+                if (!item || !(await pickupFastOrBot(s, item, { timeoutTicks: 8, stop: over })).success || held(id) !== before + 1) {
+                    throw Error('no cow progress: credited loot pickup mismatch');
+                }
             }
             creditedKills++;
             damageXp += selectedXp() - beforeXp;
@@ -1348,7 +1353,7 @@ export async function runGiants(
         return ended || died || !!o.stop?.() || s.tick() - start >= o.cap;
     };
     const swingTracker = createCombatSwingTracker(s);
-    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t', holdExternalGuard: true, tracker: swingTracker });
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t', includeDefence: !ranged, holdExternalGuard: true, tracker: swingTracker });
     const giantCooldownState = { lastPotTick: -10, lastBuryTick: -10 };
     let lastEat = -Infinity;
     const eatGap = async () => {
@@ -1880,6 +1885,7 @@ export async function runGiants(
                     await prayerFlicker.tick(true, ours ? targetRef : undefined, giantBudget);
                     await weaveCooldownTick(s, {
                         target: targetRef,
+                        canReAttack: () => !over() && !gone && !dry && !released && !hungry,
                         tracker: swingTracker,
                         budget: giantBudget,
                         allowBury: bury,
@@ -1895,6 +1901,7 @@ export async function runGiants(
                 if (s.tick() - lastProgress >= (o.noProgress ?? 200)) throw Error(`no ${label} progress: target/loot timeout`);
                 await waitTicks(s, 1);
             }
+            clearPendingPostDelayAction(s);
             if (over()) break;
             if (dry || released || hungry) continue;
             if (bury) await buryOwn(x, z, fresh(BONES));
@@ -2350,40 +2357,39 @@ export async function ensureSurfaceGroundEntry(
 async function prepareGenericCombatBankExtras(
     s: CombatSession,
     targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean },
-): Promise<void> {
-    if (targetConf.dragonShield && !(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-        if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
-            await withdrawFastOrBot(s, [{ id: TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, amount: 1 }], { timeoutTicks: 6 });
-            if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-        }
-        const shield = s.sdk.getInventory().find(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
-        if (!shield) throw Error('Anti-dragon shield (1540) required');
-        await s.bot.closeInterface();
-        await s.bot.equipItem(shield);
-        if (!(s.sdk.getState()?.equipment ?? []).some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) await waitTicks(s, 1);
-        await s.bot.openBank();
-        if (!s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
-    }
+): Promise<{ equipShield: boolean }> {
+    const worn = s.sdk.getState()?.equipment ?? [];
+    const needShield = !!targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
     const batchReqs: { id: number; amount: number }[] = [];
+    if (needShield && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
+        batchReqs.push({ id: TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, amount: 1 });
+    }
     if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
         batchReqs.push({ id: TAVERLEY_ROUTE.DUSTY_KEY_ID, amount: 1 });
     }
-    const hasAirStaff = (s.sdk.getState()?.equipment ?? []).some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
+    const hasAirStaff = worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
     if (targetConf.requireTelegrab) {
         if (countItems(s as Session, /^law rune$/i) < 10) batchReqs.push({ id: 563, amount: 25 });
         if (!hasAirStaff && countItems(s as Session, /^air rune$/i) < 10) batchReqs.push({ id: 556, amount: 25 });
     }
     if (batchReqs.length) {
         await withdrawFastOrBot(s, batchReqs, { timeoutTicks: 6 });
-        if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
-            throw Error('Dusty key (1590) required');
-        }
-        if (targetConf.requireTelegrab) {
-            const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
-            const hasAir = hasAirStaff || s.sdk.getInventory().some(i => i.id === 556);
-            if (!hasLaw || !hasAir) throw Error('Law and Air runes required for Telekinetic Grab');
+    }
+    if (needShield && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
+        await waitTicks(s, 1);
+        if (!s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
+            throw Error('Anti-dragon shield (1540) required');
         }
     }
+    if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
+        throw Error('Dusty key (1590) required');
+    }
+    if (targetConf.requireTelegrab) {
+        const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
+        const hasAir = hasAirStaff || s.sdk.getInventory().some(i => i.id === 556);
+        if (!hasLaw || !hasAir) throw Error('Law and Air runes required for Telekinetic Grab');
+    }
+    return { equipShield: needShield };
 }
 
 const COMBAT_SURFACE_WAYPOINTS: readonly { readonly a: { x: number; z: number }; readonly b: { x: number; z: number }; readonly via: readonly PathPoint[] }[] = [
@@ -2529,13 +2535,15 @@ async function engageGenericCombatTarget(
         }
         const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
         if (active) idleTicks = 0;
-        else if (engaged || (npc?.distance ?? 99) <= 2 || s.tick() - began >= 15) idleTicks++;
+        else if (engaged || ((npc?.distance ?? 99) <= 2 && s.tick() - began >= 2) || s.tick() - began >= 15) idleTicks++;
 
+        const canReAttackMonster = () => !ctx.over() && !ctx.stopCheck() && !dead && !leaveFight;
         if (hasComboKarambwan(s.sdk.getInventory())) {
             await sustainCombatTick(s, {
                 foodIds: PLAIN_FOOD,
                 eatAt: defaultEatAt(ctx.maxHp() || 10),
                 reAttack: attackRef,
+                canReAttack: canReAttackMonster,
                 tracker: ctx.swingTracker,
                 budget,
                 allowNormalFood: false,
@@ -2553,6 +2561,7 @@ async function engageGenericCombatTarget(
             await ctx.prayerFlicker.tick(true, attackRef, budget);
             await weaveCooldownTick(s, {
                 target: attackRef,
+                canReAttack: canReAttackMonster,
                 tracker: ctx.swingTracker,
                 budget,
                 allowBury: ctx.allowBury,
@@ -2566,12 +2575,16 @@ async function engageGenericCombatTarget(
         const danger = ctx.admissionGuard?.tick(s.tick());
         if (danger) {
             const end = ctx.admissionGuard!.left(danger);
-            if (end) throw Error(end);
+            if (end) {
+                clearPendingPostDelayAction(s);
+                throw Error(end);
+            }
             leaveFight = true;
             break;
         }
         await waitTicks(s, 1);
     }
+    clearPendingPostDelayAction(s);
     return { dead, leaveFight };
 }
 
@@ -2704,7 +2717,7 @@ export async function runGenericCombatSession(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-            await prepareGenericCombatBankExtras(s, targetConf);
+            const extras = await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;
@@ -2712,6 +2725,9 @@ export async function runGenericCombatSession(
             justBanked = true;
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
+            if (extras.equipShield) {
+                await equipBatchFastOrBot(s, [TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID], { timeoutTicks: 6, stop: travelStop });
+            }
             if (!fed) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && !opts.walk && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });

@@ -1,0 +1,156 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+type PlanToken = 'R' | 'F' | number;
+type TalkPlans = Record<string, Record<string, PlanToken[]>>;
+
+const VALID_CHOICE_IDS = new Set([
+    2461, 2462,
+    2471, 2472, 2473,
+    2482, 2483, 2484, 2485,
+    2494, 2495, 2496, 2497, 2498,
+]);
+
+const PLANS_PATH = join(import.meta.dir, 'talk-plans.json');
+const rawPlans = readFileSync(PLANS_PATH, 'utf8');
+const plans: TalkPlans = JSON.parse(rawPlans);
+
+describe('talk-plans.json integrity', () => {
+    test('uses canonical 1-space formatting and alphabetically sorted quest keys', () => {
+        expect(JSON.stringify(plans, null, 1) + '\n').toBe(rawPlans);
+        const keys = Object.keys(plans);
+        expect(keys).toEqual([...keys].sort());
+    });
+
+    test('contains only valid continue, fence, and Rev 289 choice component tokens', () => {
+        for (const [quest, entries] of Object.entries(plans)) {
+            expect(Object.keys(entries).length).toBeGreaterThan(0);
+            for (const [label, tokens] of Object.entries(entries)) {
+                expect(Array.isArray(tokens)).toBe(true);
+                expect(tokens.length).toBeGreaterThan(0);
+                for (const tok of tokens) {
+                    const valid = tok === 'R' || tok === 'F' || (typeof tok === 'number' && VALID_CHOICE_IDS.has(tok));
+                    if (!valid) throw Error(`invalid token ${JSON.stringify(tok)} in ${quest}.${label}`);
+                }
+            }
+        }
+    });
+
+    test('quest-mm holds verified Rev 289 plans for all planned talks and locOps', () => {
+        const mm = plans['quest-mm'];
+        expect(mm).toBeDefined();
+        const expectedLengths: Record<string, number> = {
+            'narnode start': 18,
+            'shipyard gate': 13,
+            'caranock': 12,
+            'narnode orders': 11,
+            'daero hangar': 20,
+            'daero reinit': 9,
+            'waydar fly': 6,
+            'waydar island': 4,
+            'lumdo': 25,
+            'waydar lumdo': 20,
+            'garkor': 25,
+            'dentures': 2,
+            'hole': 3,
+            'mould': 2,
+            'zooknock': 55,
+            'garkor monkey': 5,
+            'elder kruk': 5,
+            'kruk': 6,
+            'awowogei mission': 20,
+            'elder leave': 3,
+            'lumdo out': 2,
+            'waydar home': 4,
+            'stronghold tree': 8,
+            'minder cage': 8,
+            'zoo monkey': 18,
+            'minder out': 3,
+            'daero return': 4,
+            'waydar back': 4,
+            'lumdo back': 2,
+            'elder in': 3,
+            'awowogei captive': 2,
+            'garkor ch4': 6,
+            'garkor sigil': 13,
+            'varrock tree': 5,
+            'village tree': 8,
+        };
+        for (const [label, len] of Object.entries(expectedLengths)) {
+            expect(mm![label]).toHaveLength(len);
+        }
+        expect(mm!['narnode start']!.slice(16)).toEqual([2461, 'R']);
+        expect(mm!['waydar fly']).toEqual(['R', 'R', 'R', 2461, 'R', 'R']);
+        expect(mm!['waydar lumdo']![0]).toBe(2485);
+        expect(mm!['dentures']).toEqual(['R', 2461]);
+        expect(mm!['hole']).toEqual(['R', 2461, 'R']);
+        expect(mm!['mould']).toEqual(['R', 2461]);
+        expect(mm!['waydar home']).toEqual([2462, 'R', 'R', 'R']);
+        expect(mm!['stronghold tree']).toEqual(['R', 'R', 2462, 'R', 'R', 'R', 2473, 'R']);
+        expect(mm!['daero return']).toEqual(['R', 2461, 'R', 'R']);
+        expect(mm!['waydar back']).toEqual(['R', 2461, 'R', 'R']);
+        expect(mm!['varrock tree']).toEqual(['R', 'R', 2461, 'R', 'R']);
+        expect(mm!['village tree']).toEqual(['R', 'R', 2462, 'R', 'R', 'R', 2473, 'R']);
+    });
+
+    test('quest-grandtree, quest-desertrescue, quest-arena, quest-tree, and quest-prince hold verified plans', () => {
+        const gt = plans['quest-grandtree']!;
+        expect(gt['elkoy']).toEqual(['R', 'R', 2461, 'R', 'R']);
+        expect(gt['village tree']).toEqual(['R', 'R', 2462, 'R', 'R', 'R', 2473, 'R']);
+        expect(gt['varrock tree']).toEqual(['R', 'R', 2461, 'R', 'R']);
+        expect(gt['village tree 2']).toEqual(['R', 'R', 2462, 'R', 'R', 'R', 2473, 'R']);
+        expect(gt['shipyard gate']).toEqual(['R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 2471, 'R', 2472, 'R', 2472, 'R', 'R']);
+        expect(gt['charlie 2']).toHaveLength(9);
+
+        const dr = plans['quest-desertrescue']!;
+        expect(dr['bookcase']).toEqual(['R']);
+        expect(dr['chest']).toEqual(['R']);
+        expect(dr['empty barrel']).toEqual(['R', 2461, 'R']);
+        expect(dr['low cart']).toEqual(['R', 'R', 2461]);
+        expect(dr['cart back']).toEqual(['R', 'R', 2461]);
+        expect(dr['ana barrel 2']).toEqual(['R', 'R']);
+        expect(dr['lift']).toHaveLength(19);
+        expect(dr['lift']![2]).toBe(2461);
+        expect(dr['lift']![12]).toBe(2461);
+        expect(dr['winch']).toEqual(['R', 'R']);
+        expect(dr['up barrel']).toEqual(['R']);
+        expect(dr['ride out']).toEqual(['R', 2471, 'R']);
+
+        const arena = plans['quest-arena']!;
+        expect(arena['guard 1']).toHaveLength(4);
+        expect(arena['guard 2']).toHaveLength(12);
+        expect(arena['hengrad']).toHaveLength(10);
+
+        const tree = plans['quest-tree']!;
+        expect(tree['elkoy in 1']).toEqual(['R', 'R', 'R', 'R', 2461, 'R', 'R']);
+        expect(tree['elkoy in 2']).toEqual(['R', 'R', 'R', 'R', 'R', 2461, 'R', 'R']);
+        expect(tree['bolren 3']).toHaveLength(7);
+
+        const prince = plans['quest-prince']!;
+        expect(prince['keli']).toEqual([
+            'R', 'R', 2482,
+            'R', 'R', 2483,
+            'R', 'R', 'R', 2484,
+            'R', 'R', 'R', 2471,
+            'R', 'R', 'R', 2461,
+            'R', 'R', 'R',
+        ]);
+        expect(prince['leela']).toHaveLength(3);
+        expect(prince['joe']).toHaveLength(9);
+        expect(prince['hassan 2']).toEqual(['R']);
+    });
+
+    test('quest-mm glide requires glidermap (802) open and waydar island does not collide with glider dialogue', async () => {
+        const { componentId } = await import('../../packages/core/src/logout');
+        expect(componentId('glidermap')).toBe(802);
+        expect(componentId('inter_199')).toBe(11104);
+        const mmSource = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        const glideMatch = mmSource.match(/const glide = async[\s\S]*?\n    \};/);
+        expect(glideMatch).not.toBeNull();
+        expect(glideMatch![0]).toContain("() => isMain('glidermap')");
+        expect(glideMatch![0]).not.toContain('() => !q.dialogOpen()');
+        expect(mmSource).not.toContain('did our glider survive|of course');
+        expect(mmSource).toContain("q.sawText(/did our glider survive/i)");
+    });
+});

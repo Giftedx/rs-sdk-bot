@@ -7,6 +7,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
+import { componentId } from '../../../core/src/logout';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -40,10 +41,15 @@ import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
     attackNpcNonBlocking,
+    canUseFastEquipDirect,
+    canUseFastPickupDirect,
+    clearPendingPostDelayAction,
     createCombatSwingTracker,
     createPvmPrayerFlicker,
+    equipBatchFastOrBot,
     findAttackOp,
     hasComboKarambwan,
+    pickupFastOrBot,
     pollPotionsWithinBudget,
     sustainCombatTick,
     weaveCooldownTick,
@@ -302,8 +308,13 @@ export async function runRanged(
         const item = inv().find(i => i.id === id);
         if (!item) throw Error('ranged equip input absent ' + id);
         const before = rangedAmmo(inv(), eq());
-        await s.bot.equipItem(item);
-        if (!(await waitUntil(s, () => countPackItems(eq(), id) > 0, { timeoutTicks: 10 })) || (id === AMMO && rangedAmmo(inv(), eq()) !== before)) {
+        if (canUseFastEquipDirect(s)) {
+            const op = item.optionsWithIndex?.find(opt => /wield|wear|equip/i.test(opt.text))?.opIndex ?? 2;
+            await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'ranged fast equip' });
+        } else {
+            await s.bot.equipItem(item);
+        }
+        if (!(await waitUntil(s, () => countPackItems(eq(), id) > 0 && (id !== AMMO || held(id) === 0), { timeoutTicks: 10 })) || (id === AMMO && rangedAmmo(inv(), eq()) !== before)) {
             throw Error('ranged equip effect unknown ' + id);
         }
     };
@@ -344,6 +355,11 @@ export async function runRanged(
     const pickup = async (id: number, x: number, z: number) => {
         const item = ground().find(i => i.id === id && i.x === x && i.z === z);
         if (!item) throw Error('ranged fresh loot missing ' + id);
+        if (!o.telegrab && !o.alch && canUseFastPickupDirect(s)) {
+            const res = await pickupFastOrBot(s, item, { timeoutTicks: 8, stop: over });
+            if (res.gained <= 0) throw Error('ranged pickup effect missing ' + id);
+            return res.gained;
+        }
         return pickupRangedLoot(s, loot, item);
     };
     try {
@@ -399,7 +415,7 @@ export async function runRanged(
         );
         let lastProgress = s.tick();
         const swingTracker = createCombatSwingTracker(s);
-        const prayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', paused: () => !!potions });
+        const prayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', includeDefence: false, paused: () => !!potions });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         try {
         while (kills < o.maximum && !over() && s.tick() - start < o.cap - 500) {
@@ -440,74 +456,81 @@ export async function runRanged(
             const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
             lastProgress = s.tick();
             let abortedTarget = false;
-            while (!over() && s.tick() - start < o.cap - 500) {
-                swingTracker.observe();
-                if (hasComboKarambwan(inv())) {
-                    await sustainCombatTick(s, {
-                        foodIds: [FOOD],
-                        eatAt: 6,
-                        reAttack: atkRef,
-                        tracker: swingTracker,
-                        budget: rangedBudget,
-                        allowNormalFood: false,
-                    });
+            const canReAttackTarget = () => !over() && !abortedTarget && !gone;
+            try {
+                while (!over() && s.tick() - start < o.cap - 500) {
+                    swingTracker.observe();
+                    if (hasComboKarambwan(inv())) {
+                        await sustainCombatTick(s, {
+                            foodIds: [FOOD],
+                            eatAt: 6,
+                            reAttack: atkRef,
+                            canReAttack: canReAttackTarget,
+                            tracker: swingTracker,
+                            budget: rangedBudget,
+                            allowNormalFood: false,
+                        });
+                    }
+                    await heal();
+                    if (
+                        potions
+                        && st()?.player?.combat.targetType === 'npc'
+                        && st()?.player?.combat.targetIndex === target.index
+                        && (swingTracker.lastSwingTick() < 0 || swingTracker.cooldownRemaining() >= 2)
+                    ) {
+                        await pollPotionsWithinBudget(potions, rangedBudget, target);
+                    }
+                    const current = st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
+                    if (current) {
+                        x = current.tileX ?? current.x;
+                        z = current.tileZ ?? current.z;
+                    } else {
+                        gone = true;
+                        goneAt ??= s.tick();
+                    }
+                    if (xp() > seenXp) {
+                        seenXp = xp();
+                        lastProgress = s.tick();
+                    }
+                    const delta = (id: number) => countPackItems(ground().filter(i => i.x === x && i.z === z), id) - (beforeGround.get(`${id}:${x}:${z}`) ?? 0);
+                    if (gone && (xp() - beforeXp < 300 || xp() - beforeXp > 500 || (xp() - beforeXp) % 100 !== 0) && s.tick() - (goneAt ?? s.tick()) > 8) {
+                        throw Error('Ranged target ownership XP outside admitted range; no kill credit');
+                    }
+                    if (
+                        !gone
+                        && seenXp === beforeXp
+                        && current
+                        && selfSlot !== undefined
+                        && current.inCombat
+                        && current.targetIndex !== undefined
+                        && current.targetIndex >= 0
+                        && current.targetIndex !== 32768 + selfSlot
+                    ) {
+                        abortedTarget = true;
+                        break;
+                    }
+                    if (s.tick() - attackStarted > 180) throw Error('Ranged engagement exceeds admitted regen budget');
+                    if (rangedCredit(gone, xp() - beforeXp, delta(BONES), delta(CHICKEN), s.tick() - attackStarted)) break;
+                    if (s.tick() - lastProgress > 120) throw Error('ranged combat/credit stalled');
+                    if (current && !gone) {
+                        await prayerFlicker.tick(true, atkRef, rangedBudget);
+                        await weaveCooldownTick(s, {
+                            target: atkRef,
+                            canReAttack: canReAttackTarget,
+                            tracker: swingTracker,
+                            budget: rangedBudget,
+                            allowBoostPotions: !potions,
+                            allowBury: false,
+                            allowLoot: inv().length < 27,
+                            lootFilter: g => g.id === AMMO,
+                            maxLootDistance: 1,
+                            cooldownState,
+                        });
+                    }
+                    await waitTicks(s, 1);
                 }
-                await heal();
-                if (
-                    potions
-                    && st()?.player?.combat.targetType === 'npc'
-                    && st()?.player?.combat.targetIndex === target.index
-                    && (swingTracker.lastSwingTick() < 0 || swingTracker.cooldownRemaining() >= 2)
-                ) {
-                    await pollPotionsWithinBudget(potions, rangedBudget, target);
-                }
-                const current = st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
-                if (current) {
-                    x = current.tileX ?? current.x;
-                    z = current.tileZ ?? current.z;
-                } else {
-                    gone = true;
-                    goneAt ??= s.tick();
-                }
-                if (xp() > seenXp) {
-                    seenXp = xp();
-                    lastProgress = s.tick();
-                }
-                const delta = (id: number) => countPackItems(ground().filter(i => i.x === x && i.z === z), id) - (beforeGround.get(`${id}:${x}:${z}`) ?? 0);
-                if (gone && (xp() - beforeXp < 300 || xp() - beforeXp > 500 || (xp() - beforeXp) % 100 !== 0) && s.tick() - (goneAt ?? s.tick()) > 8) {
-                    throw Error('Ranged target ownership XP outside admitted range; no kill credit');
-                }
-                if (
-                    !gone
-                    && seenXp === beforeXp
-                    && current
-                    && selfSlot !== undefined
-                    && current.inCombat
-                    && current.targetIndex !== undefined
-                    && current.targetIndex >= 0
-                    && current.targetIndex !== 32768 + selfSlot
-                ) {
-                    abortedTarget = true;
-                    break;
-                }
-                if (s.tick() - attackStarted > 180) throw Error('Ranged engagement exceeds admitted regen budget');
-                if (rangedCredit(gone, xp() - beforeXp, delta(BONES), delta(CHICKEN), s.tick() - attackStarted)) break;
-                if (s.tick() - lastProgress > 120) throw Error('ranged combat/credit stalled');
-                if (current && !gone) {
-                    await prayerFlicker.tick(true, atkRef, rangedBudget);
-                    await weaveCooldownTick(s, {
-                        target: atkRef,
-                        tracker: swingTracker,
-                        budget: rangedBudget,
-                        allowBoostPotions: !potions,
-                        allowBury: false,
-                        allowLoot: inv().length < 27,
-                        lootFilter: g => g.id === AMMO,
-                        maxLootDistance: 1,
-                        cooldownState,
-                    });
-                }
-                await waitTicks(s, 1);
+            } finally {
+                clearPendingPostDelayAction(s);
             }
             if (over() || s.tick() - start >= o.cap - 500) break;
             if (abortedTarget) continue;
@@ -844,8 +867,13 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         const item = inv().find(i => i.id === id);
         if (!item) throw Error('ranged-train equip input absent ' + id);
         const before = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
-        await s.bot.equipItem(item);
-        if (!(await waitUntil(s, () => countPackItems(eq(), id) > 0, { timeoutTicks: 10 })) || (ARROW_IDS.includes(id) && sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS) !== before)) {
+        if (canUseFastEquipDirect(s)) {
+            const op = item.optionsWithIndex?.find(opt => /wield|wear|equip/i.test(opt.text))?.opIndex ?? 2;
+            await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'ranged-train fast equip' });
+        } else {
+            await s.bot.equipItem(item);
+        }
+        if (!(await waitUntil(s, () => countPackItems(eq(), id) > 0 && (!ARROW_IDS.includes(id) || held(id) === 0), { timeoutTicks: 10 })) || (ARROW_IDS.includes(id) && sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS) !== before)) {
             throw Error('ranged-train equip effect unknown ' + id);
         }
     };
@@ -911,10 +939,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             if (required) throw Error('ranged-train fresh loot missing ' + id);
             return 0;
         }
-        await s.bot.pickupItem(item);
-        const observed = await waitUntil(s, () => held(id) > before || over(), { timeoutTicks: 8 });
+        const res = await pickupFastOrBot(s, item, { timeoutTicks: 8, stop: over });
         if (over()) throw Error('ranged-train pickup stopped');
-        if (!observed && required) throw Error('ranged-train pickup effect missing ' + id);
+        if (res.gained <= 0 && held(id) <= before && required) throw Error('ranged-train pickup effect missing ' + id);
         return Math.max(0, held(id) - before);
     };
     type Stop = { x: number; z: number };
@@ -1170,7 +1197,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             }
             if (!near(PEN, 0)) throw Error('ranged-train coop entry unobserved');
             const trainSwingTracker = createCombatSwingTracker(s);
-            const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t' });
+            const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', includeDefence: false });
             const trainCooldown = { lastPotTick: -10, lastBuryTick: -10 };
             const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
             let tripKills = 0;
@@ -1223,90 +1250,97 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 const atkRef = atkOp !== undefined ? { npcIndex: fresh.index, optionIndex: atkOp } : undefined;
                 const trainBudget = new TickInputBudget(() => s.tick());
                 lastProgress = s.tick();
-                while (!over() && s.tick() - start < o.cap - 500) {
-                    trainSwingTracker.observe();
-                    if (hasComboKarambwan(inv())) {
-                        await sustainCombatTick(s, {
-                            foodIds: [foodId],
-                            eatAt: 6,
-                            reAttack: atkRef,
-                            tracker: trainSwingTracker,
-                            budget: trainBudget,
-                            allowNormalFood: false,
-                        });
+                const canReAttackTrain = () => !over() && !gone && !credited;
+                try {
+                    while (!over() && s.tick() - start < o.cap - 500) {
+                        trainSwingTracker.observe();
+                        if (hasComboKarambwan(inv())) {
+                            await sustainCombatTick(s, {
+                                foodIds: [foodId],
+                                eatAt: 6,
+                                reAttack: atkRef,
+                                canReAttack: canReAttackTrain,
+                                tracker: trainSwingTracker,
+                                budget: trainBudget,
+                                allowNormalFood: false,
+                            });
+                        }
+                        await heal();
+                        const current = gone ? undefined : st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
+                        if (current) {
+                            x = current.tileX ?? current.x;
+                            z = current.tileZ ?? current.z;
+                        } else if (!gone) {
+                            gone = true;
+                            goneAt = s.tick();
+                        }
+                        if (xp() > seenXp) {
+                            seenXp = xp();
+                            lastProgress = s.tick();
+                        }
+                        const delta = (id: number) => countPackItems(ground().filter(i => i.x === x && i.z === z), id) - (beforeGround.get(`${id}:${x}:${z}`) ?? 0);
+                        if (s.tick() - attackStarted > 180) throw Error('ranged-train engagement exceeds admitted regen budget');
+                        if (rangedCredit(gone, xp() - beforeXp, delta(BONES), delta(CHICKEN), s.tick() - attackStarted)) {
+                            credited = true;
+                            break;
+                        }
+                        if (
+                            !gone
+                            && seenXp === beforeXp
+                            && current
+                            && selfSlot !== undefined
+                            && current.inCombat
+                            && current.targetIndex !== undefined
+                            && current.targetIndex >= 0
+                            && current.targetIndex !== 32768 + selfSlot
+                        ) {
+                            break;
+                        }
+                        if (gone && s.tick() - goneAt >= LOOT_WINDOW) {
+                            const appeared = [...stacks()]
+                                .filter(([k, n]) => [BONES, CHICKEN].some(id => k.startsWith(id + ':')) && n > (beforeGround.get(k) ?? 0))
+                                .map(([k, n]) => `${k}+${n - (beforeGround.get(k) ?? 0)}`);
+                            console.log(
+                                'RANGED_TRAIN_LOST ' +
+                                    JSON.stringify({
+                                        index: target.index,
+                                        id: target.id,
+                                        attackTick: attackStarted,
+                                        goneAt,
+                                        tick: s.tick(),
+                                        tile: { x, z },
+                                        xp: xp() - beforeXp,
+                                        bones: delta(BONES),
+                                        chicken: delta(CHICKEN),
+                                        appeared,
+                                    }),
+                            );
+                            break;
+                        }
+                        if (current && !gone && s.tick() - lastProgress >= 8 && s.tick() - lastAttack >= 8 && retries < 3) {
+                            retries++;
+                            lastAttack = s.tick();
+                            await attackNpcNonBlocking(s, current, { xp, stop: over });
+                        } else if (current && !gone) {
+                            await trainPrayerFlicker.tick(true, atkRef, trainBudget);
+                            await weaveCooldownTick(s, {
+                                target: atkRef,
+                                canReAttack: canReAttackTrain,
+                                tracker: trainSwingTracker,
+                                budget: trainBudget,
+                                allowBoostPotions: true,
+                                allowBury: false,
+                                allowLoot: inv().length < 27,
+                                lootFilter: g => g.id === arrow.id,
+                                maxLootDistance: 1,
+                                cooldownState: trainCooldown,
+                            });
+                        }
+                        if (s.tick() - lastProgress > 120) throw Error('ranged-train combat/credit stalled');
+                        await waitTicks(s, 1);
                     }
-                    await heal();
-                    const current = gone ? undefined : st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
-                    if (current) {
-                        x = current.tileX ?? current.x;
-                        z = current.tileZ ?? current.z;
-                    } else if (!gone) {
-                        gone = true;
-                        goneAt = s.tick();
-                    }
-                    if (xp() > seenXp) {
-                        seenXp = xp();
-                        lastProgress = s.tick();
-                    }
-                    const delta = (id: number) => countPackItems(ground().filter(i => i.x === x && i.z === z), id) - (beforeGround.get(`${id}:${x}:${z}`) ?? 0);
-                    if (s.tick() - attackStarted > 180) throw Error('ranged-train engagement exceeds admitted regen budget');
-                    if (rangedCredit(gone, xp() - beforeXp, delta(BONES), delta(CHICKEN), s.tick() - attackStarted)) {
-                        credited = true;
-                        break;
-                    }
-                    if (
-                        !gone
-                        && seenXp === beforeXp
-                        && current
-                        && selfSlot !== undefined
-                        && current.inCombat
-                        && current.targetIndex !== undefined
-                        && current.targetIndex >= 0
-                        && current.targetIndex !== 32768 + selfSlot
-                    ) {
-                        break;
-                    }
-                    if (gone && s.tick() - goneAt >= LOOT_WINDOW) {
-                        const appeared = [...stacks()]
-                            .filter(([k, n]) => [BONES, CHICKEN].some(id => k.startsWith(id + ':')) && n > (beforeGround.get(k) ?? 0))
-                            .map(([k, n]) => `${k}+${n - (beforeGround.get(k) ?? 0)}`);
-                        console.log(
-                            'RANGED_TRAIN_LOST ' +
-                                JSON.stringify({
-                                    index: target.index,
-                                    id: target.id,
-                                    attackTick: attackStarted,
-                                    goneAt,
-                                    tick: s.tick(),
-                                    tile: { x, z },
-                                    xp: xp() - beforeXp,
-                                    bones: delta(BONES),
-                                    chicken: delta(CHICKEN),
-                                    appeared,
-                                }),
-                        );
-                        break;
-                    }
-                    if (current && !gone && s.tick() - lastProgress >= 8 && s.tick() - lastAttack >= 8 && retries < 3) {
-                        retries++;
-                        lastAttack = s.tick();
-                        await attackNpcNonBlocking(s, current, { xp, stop: over });
-                    } else if (current && !gone) {
-                        await trainPrayerFlicker.tick(true, atkRef, trainBudget);
-                        await weaveCooldownTick(s, {
-                            target: atkRef,
-                            tracker: trainSwingTracker,
-                            budget: trainBudget,
-                            allowBoostPotions: true,
-                            allowBury: false,
-                            allowLoot: inv().length < 27,
-                            lootFilter: g => g.id === arrow.id,
-                            maxLootDistance: 1,
-                            cooldownState: trainCooldown,
-                        });
-                    }
-                    if (s.tick() - lastProgress > 120) throw Error('ranged-train combat/credit stalled');
-                    await waitTicks(s, 1);
+                } finally {
+                    clearPendingPostDelayAction(s);
                 }
                 if (!credited) {
                     lostTargets++;
@@ -2436,15 +2470,22 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         return !!q && q.level === 0 && Math.max(Math.abs(q.worldX - p.safe.x), Math.abs(q.worldZ - p.safe.z)) <= 1;
     };
     const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+    const MSB_ID = 861;
+    const ARROW_SET = new Set<number>(ARROWS.map(a => a.id));
+    const wornWeapon = eq().find(i => i.slot === 3)?.id;
+    const isMsb = wornWeapon === MSB_ID;
+    const quiverItem = eq().find(i => i.slot === 13);
+    const activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
+    const hasValidKit = isMsb
+        ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= 100 && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
+        : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= 100;
     if (
         !p0
         || !near()
         || hp0 < 30
         || (s.sdk.getSkill('Ranged')?.level ?? 0) < p.rangeLevel
         || !Number.isInteger(own)
-        || !eq().some(i => i.slot === 3 && i.id === p.weapon)
-        || !eq().some(i => i.slot === 5 && i.id === p.shield)
-        || countPackItems(eq(), p.ammo) < 100
+        || !hasValidKit
         || inv().length > 26
     ) {
         throw Error('stage ranged camp position, HP30, level, crossbow/shield/100 bolts and two free slots');
@@ -2460,6 +2501,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     let foreign = false;
     let witness = false;
     let injured = false;
+    let swappedShield = false;
     let failure = '';
     let targetIndex: number | undefined;
     let death: { x: number; z: number } | undefined;
@@ -2470,13 +2512,22 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     const start = s.tick();
     const xp0 = xp();
     const loot0 = p.loot.map(held);
-    const ammo0 = countPackItems(eq(), p.ammo) + held(p.ammo);
+    const ammo0 = countPackItems(eq(), activeAmmoId) + held(activeAmmoId);
     const otherPlayers = () => st()?.nearbyPlayers.some(n => n.name.toLowerCase() !== p0.name.toLowerCase()) ?? true;
     const unsafe = () => {
         const q = player();
         return !q || q.isDead || q.lifeId !== p0.lifeId || q.level !== 0 || hp() < hp0;
     };
     const over = () => ended || unsafe() || foreign || !!o.stop?.() || s.tick() - start >= o.cap;
+    let specAt = -99;
+    const tryMsbSnapshotSpec = () => {
+        if (!isMsb || s.tick() - specAt < 3) return;
+        const vars = (s.client as { var?: Record<number, number> } | undefined)?.var;
+        if ((vars?.[300] ?? 0) >= 350 && (vars?.[301] ?? 0) === 0 && typeof s.sdk.sendClickComponent === 'function') {
+            specAt = s.tick();
+            void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
+        }
+    };
     const off = s.onTick(() => {
         injured ||= !witness && unsafe();
         foreign ||= otherPlayers();
@@ -2497,10 +2548,15 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             await s.direct({ type: 'clickComponent', componentId: 151, reason: 'finite camp target ownership' });
             if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('auto-retaliate off unobserved');
         }
+        // Switch to Rapid (style 1: 5t crossbow / 3t MSB) on entry without blind pre-attack stalls.
+        if (st()?.combatStyle?.currentStyle !== 1 && typeof s.sdk.sendSetCombatStyle === 'function') {
+            await s.sdk.sendSetCombatStyle(1);
+            await waitUntil(s, () => over() || st()?.combatStyle?.currentStyle === 1, { timeoutTicks: 6 });
+        }
         if (over()) throw Error('camp stopped before attack');
-        for (let i = 0; i < 8 && !over(); i++) await waitTicks(s, 1);
         let acknowledged = false;
-        for (let attempt = 0; attempt < 2 && !over(); attempt++) {
+        const admissionDeadline = s.tick() + 24;
+        for (let attempt = 0; attempt < 16 && s.tick() <= admissionDeadline && !over(); attempt++) {
             const before = st()!;
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
@@ -2508,39 +2564,49 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             if (!target) throw Error('fresh or undamaged native camp target missing');
             targetIndex = target.index;
             const option = target.optionsWithIndex.find(v => /^attack$/i.test(v.text))!;
+            tryMsbSnapshotSpec();
             if (!(await s.sdk.sendInteractNpc(target.index, option.opIndex)).success) throw Error('camp attack refused');
             await waitUntil(
                 s,
-                () => over() || xp() > xp0 || countPackItems(eq(), p.ammo) + held(p.ammo) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
+                () => over() || xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
                 { timeoutTicks: 12 },
             );
-            if (xp() > xp0 || countPackItems(eq(), p.ammo) + held(p.ammo) < ammo0) {
+            if (xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0) {
                 acknowledged = true;
                 break;
             }
             if (!campCombatRefusal(st()?.gameMessages ?? [], revision, tick)) throw Error('camp attack had no observed ammo or damage effect');
-            for (let i = 0; i < 8 && !over(); i++) await waitTicks(s, 1);
+            // player_combat.rs2:118 locks single-way combat for 8 ticks (add(%lastcombat, 8) > map_clock);
+            // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
+            await waitTicks(s, 1);
         }
         if (!acknowledged) throw Error('camp single-combat admission did not settle');
         let lastProgress = s.tick();
         let lastXp = xp();
         while (!over() && !witness) {
             await waitTicks(s, 1);
+            tryMsbSnapshotSpec();
             if (xp() > lastXp) {
                 lastXp = xp();
                 lastProgress = s.tick();
             }
             if (s.tick() - lastProgress > 180) throw Error('camp no ranged damage for180 ticks');
             if (!near()) throw Error('camp attack moved off safespot');
-            if (countPackItems(eq(), p.ammo) + held(p.ammo) < 1) throw Error('camp ammo depleted');
+            if (countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < 1) throw Error('camp ammo depleted');
         }
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
         if (!(await waitUntil(s, () => p.loot.every(id => s.sdk.getGroundItems().some(i => i.id === id && i.x === death!.x && i.z === death!.z)), { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }
-        const fresh = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== p.ammo);
+        const fresh = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
         if (fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0)) throw Error('camp drop attribution ambiguous');
         const ids = [...new Set(fresh.map(i => i.id))];
+        // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
+        if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
+            const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over });
+            if (!swap.ok || !eq().some(i => i.slot === 5 && i.id === p.shield)) throw Error('camp anti-dragon shield swap failed');
+            swappedShield = true;
+        }
         const client = s.client as { objType: (id: number) => { cost: number; stackable: boolean } };
         const picked = await runVisibleGroundLoot(
             {
@@ -2560,7 +2626,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             },
             { mode: 'list', ids, names: [], minimumValue: 0, maximumValue: 2147483647, radius: 12, maximumUnits: fresh.reduce((n, i) => n + i.count, 0), cap: 40, idleTicks: 12 },
         );
-        drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => Number(id) !== p.ammo));
+        drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => Number(id) !== activeAmmoId));
     } catch (e) {
         failure = String(e);
     } finally {
@@ -2570,6 +2636,9 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                 if (o.returnSafe !== false) {
                     const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: () => ended || !!player()?.isDead });
                     if (!result.ok || !near()) throw Error('safespot return failed');
+                }
+                if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
+                    await equipBatchFastOrBot(s, [MSB_ID], { timeoutTicks: 4, stop: () => ended || !!player()?.isDead });
                 }
                 if (st()?.autoRetaliateEnabled !== initialRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });
@@ -2594,7 +2663,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         drops,
         credited,
         rangedXp: gain,
-        ammoUsed: ammo0 - countPackItems(eq(), p.ammo) - held(p.ammo),
+        ammoUsed: ammo0 - countPackItems(eq(), activeAmmoId) - held(activeAmmoId),
         ticks: s.tick() - start,
     };
 }

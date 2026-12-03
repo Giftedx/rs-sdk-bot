@@ -533,3 +533,82 @@ test('superheat skips trailing waitTicks(2) after the final bar of the order',as
   expect(r.ticks).toBeLessThanOrEqual(18);
  }finally{g.stop();}
 });
+
+test('direct runSmeltBatch bundles turnaround in one tick, skips continue-only level-up click and walks on furnace routed=false',async()=>{
+ const g=fake('steel',[{id:440,count:4},{id:453,count:8}]);
+ g.s.client.collectBotState=()=>{};
+ g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const baseState=g.s.sdk.getState;
+ let furnaceUses=0,dialogClicks=0,levelUpOpen=false,directBankClicks=0;
+ const packets:{type:string;tick:number}[]=[];
+ const walks:number[][]=[];
+ g.s.sdk.getState=()=>({...baseState(),
+  nearbyLocs:[
+   {id:2213,name:'Bank booth',x:3268,z:3167,level:0,distance:1,reachable:true,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]},
+   {id:2781,name:'Furnace',x:3274,z:3186,level:0,distance:12,reachable:true,optionsWithIndex:[{text:'Smelt',opIndex:2}]},
+  ]});
+ g.s.sdk.getDialog=()=>levelUpOpen?{isOpen:true,isWaiting:false,options:[{text:'Click here to continue',index:0}]}:null;
+ g.s.sdk.sendInteractLoc=async()=>{directBankClicks++;baseState().player.worldX=3269;baseState().player.worldZ=3167;await g.s.bot.openBank();return{success:true,data:{routed:true}};};
+ g.s.sdk.sendClickDialog=async()=>{dialogClicks++;levelUpOpen=false;return{success:true};};
+ const origUse=g.s.sdk.sendUseItemOnLoc;
+ g.s.sdk.sendUseItemOnLoc=async()=>{
+  furnaceUses++;
+  if(furnaceUses===1)return{success:true,data:{routed:false}};
+  const res=await origUse();
+  levelUpOpen=true;
+  return{...res,data:{routed:true}};
+ };
+ const origDirect=g.s.direct;
+ g.s.direct=async(act:any)=>{
+  packets.push({type:act.type,tick:g.s.tick()});
+  if(act.type==='walkTo'){walks.push([act.x,act.z]);baseState().player.worldX=act.x;baseState().player.worldZ=act.z;return{success:true};}
+  if(act.type==='bankDeposit'){const item=g.held().find((i:any)=>i.slot===act.slot);if(item)await g.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){const row=g.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;await g.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){levelUpOpen=false;await g.s.bot.closeBank();return{success:true};}
+  return origDirect(act);
+ };
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'steel',cap:400,maximum:4,reserve:0,mode:'exact'});
+  expect(r).toMatchObject({ok:true,made:4,banked:4,conserved:true,attempts:4});
+  expect(directBankClicks).toBeGreaterThanOrEqual(1);
+  expect(walks.length).toBeGreaterThanOrEqual(1);
+  expect(dialogClicks).toBe(0);
+  expect(furnaceUses).toBe(5);
+  const withdrawTick=packets.find(p=>p.type==='bankWithdraw')!.tick;
+  expect(packets.some(p=>p.type==='closeModal'&&p.tick===withdrawTick)).toBe(true);
+ }finally{g.stop();}
+});
+
+test('direct runSmeltBatch starting with 28 held ore keeps overlap without redundant deposit or withdrawal',async()=>{
+ const g=fake('iron',[{id:440,count:200}]);
+ g.held().splice(0,g.held().length);
+ for(let slot=0;slot<28;slot++)g.held().push({id:440,name:'Iron ore',count:1,slot});
+ const baseState=g.s.sdk.getState;
+ baseState().player.worldX=3269;baseState().player.worldZ=3167;
+ g.s.client.collectBotState=()=>{};
+ g.bank.forEach((row:any,idx:number)=>{row.slot=idx;});
+ const bankPackets:string[]=[];
+ g.s.sdk.getState=()=>({...baseState(),
+  nearbyLocs:[
+   {id:2213,name:'Bank booth',x:3268,z:3167,level:0,distance:1,reachable:true,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]},
+   {id:2781,name:'Furnace',x:3274,z:3186,level:0,distance:12,reachable:true,optionsWithIndex:[{text:'Smelt',opIndex:2}]},
+  ]});
+ g.s.sdk.sendInteractLoc=async()=>{baseState().player.worldX=3269;baseState().player.worldZ=3167;await g.s.bot.openBank();return{success:true,data:{routed:true}};};
+ const origUse=g.s.sdk.sendUseItemOnLoc;
+ g.s.sdk.sendUseItemOnLoc=async()=>({...(await origUse()),data:{routed:true}});
+ const origDirect=g.s.direct;
+ g.s.direct=async(act:any)=>{
+  if(act.type==='walkTo'){baseState().player.worldX=act.x;baseState().player.worldZ=act.z;return{success:true};}
+  if(act.type==='bankDeposit'){bankPackets.push('deposit:'+act.amount);const item=g.held().find((i:any)=>i.slot===act.slot);if(item)await g.s.bot.depositItem(item);return{success:true};}
+  if(act.type==='bankWithdraw'){bankPackets.push('withdraw:'+act.amount);const row=g.bank.find((b:any)=>b.slot===act.slot)!;const n=act.amount===-1?Math.min(row.count,28-g.held().length):act.amount;await g.s.bot.withdrawItem(row,n);return{success:true};}
+  if(act.type==='closeModal'){bankPackets.push('closeModal');await g.s.bot.closeBank();return{success:true};}
+  return origDirect(act);
+ };
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:400,maximum:28,reserve:0,mode:'best-effort'});
+  expect(r).toMatchObject({ok:true,made:28,banked:28,conserved:true});
+  expect(bankPackets.filter(p=>p.startsWith('withdraw:')).length).toBe(0);
+  // First turnaround only closes bank; only final bank deposits the 28 iron bars.
+  expect(bankPackets[0]).toBe('closeModal');
+ }finally{g.stop();}
+});

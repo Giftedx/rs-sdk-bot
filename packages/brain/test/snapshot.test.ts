@@ -74,7 +74,7 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
 
         expect(
             classifyAccountLifecycle({
-                name: 'hiltsdeep',
+                name: 'rocksolid',
                 protectedClock: true,
                 running: false,
             }),
@@ -162,6 +162,7 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
                 HelperThree: { side: 'local', server: DEFAULT_LIVE_SERVER },
                 DeadGuy: { side: 'local', server: DEFAULT_LIVE_SERVER },
                 PausedGuy: { side: 'local', server: DEFAULT_LIVE_SERVER },
+                rocksolid: { side: 'local', server: DEFAULT_LIVE_SERVER },
                 hiltsdeep: { side: 'local', server: DEFAULT_LIVE_SERVER },
             },
         });
@@ -288,8 +289,11 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
 
         expect(snapshot.accounts.deadguy!.lifecycle).toBe('dead');
         expect(snapshot.accounts.pausedguy!.lifecycle).toBe('paused_owner');
-        expect(snapshot.accounts.hiltsdeep!.lifecycle).toBe('reserved');
-        expect(snapshot.accounts.hiltsdeep!.protectedClock).toBe(true);
+        expect(snapshot.accounts.rocksolid!.lifecycle).toBe('reserved');
+        expect(snapshot.accounts.rocksolid!.protectedClock).toBe(true);
+        // A recycled specialist (it has logged in) is a normal fleet account.
+        expect(snapshot.accounts.hiltsdeep!.lifecycle).toBe('idle');
+        expect(snapshot.accounts.hiltsdeep!.protectedClock).toBe(false);
     });
 
     test('settled fleet transfer newer than bank observation invalidates offline bank trust unless re-observed in same session', () => {

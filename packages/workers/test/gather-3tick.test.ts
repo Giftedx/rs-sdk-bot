@@ -15,7 +15,18 @@ import {
     type KnifeAction,
 } from '../src/gather/knife-reset';
 import { runWcLoop } from '../src/gather/woodcutting';
-import { FISH_KNIFE_RESET, FISH_PROFILES, fishSpotIds, runFishingSession, runStagedFishing } from '../src/gather/fishing';
+import {
+    FISH_KNIFE_RESET,
+    FISH_PROFILES,
+    buildDelayedKnifeTickActions,
+    buildSameKnifeTickActions,
+    canCutApproachSpot,
+    fishSpotIds,
+    fishingApproachSteps,
+    pickFishingApproachTile,
+    runFishingSession,
+    runStagedFishing,
+} from '../src/gather/fishing';
 import { miningProfiles, runDropMining, runMiningSession } from '../src/gather/mining';
 import { runRotationMining, siteRocks } from '../src/gather/mining-rotation';
 import {
@@ -298,6 +309,152 @@ test('delayed 3-tick fishing dismisses blocking post-level-up dialog before T+2 
     expect(rollDialogs).toEqual([false, false, false, false]);
     expect(inv.some(i => i.id === KNIFE)).toBe(true);
     expect(inv.some(i => i.id === NORMAL_LOGS)).toBe(true);
+});
+
+test('canCutApproachSpot, buildDelayedKnifeTickActions, and buildSameKnifeTickActions enforce USER_EVENT_CAP', () => {
+    expect(canCutApproachSpot(0, true, 5, 1)).toBe(false);
+    expect(canCutApproachSpot(4, true, 1, 1)).toBe(true);
+    expect(canCutApproachSpot(5, true, 1, 1)).toBe(false);
+    expect(canCutApproachSpot(2, false, 1, 1)).toBe(true);
+    expect(canCutApproachSpot(3, false, 1, 1)).toBe(false);
+    expect(canCutApproachSpot(2, true, 0, 1)).toBe(false);
+
+    const cut = knifeCut([item(KNIFE, 1, 'Knife'), item(NORMAL_LOGS, 2, 'Logs')], 8892)!;
+    const delayedAdj = buildDelayedKnifeTickActions(cut);
+    expect(delayedAdj.map(a => a.type)).toEqual(['useItemOnItem', 'clickComponent']);
+    expect(buildDelayedKnifeTickActions(cut, { dialogOpen: true }).map(a => a.type)).toEqual([
+        'closeModal',
+        'useItemOnItem',
+        'clickComponent',
+    ]);
+    const delayedWalk = buildDelayedKnifeTickActions(cut, { approach: { x: 2840, z: 3432 } });
+    expect(delayedWalk.map(a => a.type)).toEqual(['walkTo', 'useItemOnItem', 'clickComponent']);
+    expect(delayedWalk.length).toBeLessThanOrEqual(USER_EVENT_CAP);
+
+    const click = { type: 'interactNpc' as const, npcIndex: 5, optionIndex: 1 };
+    const drop = { type: 'dropItem' as const, slot: 4 };
+    expect(buildSameKnifeTickActions(cut, click, drop, true).map(a => a.type)).toEqual([
+        'dropItem',
+        'useItemOnItem',
+        'clickComponent',
+        'interactNpc',
+        'closeModal',
+    ]);
+    // Non-adjacent omits drop so MOVE_OPCLICK + OPNPC fits inside 5 packets.
+    expect(buildSameKnifeTickActions(cut, click, drop, false).map(a => a.type)).toEqual([
+        'useItemOnItem',
+        'clickComponent',
+        'interactNpc',
+        'closeModal',
+    ]);
+});
+
+test('knifeFishing cuts while approaching nearby moved spots without calling stand, and falls back when far', async () => {
+    const cageSpotId = fishSpotIds('cage')[0]!;
+    let tick = 0;
+    let xp = 50000;
+    let px = 2837;
+    const pz = 3432;
+    let standCalls = 0;
+    const inv = [item(301, 0, 'Lobster pot'), item(KNIFE, 1, 'Knife'), item(NORMAL_LOGS, 2, 'Logs')];
+    const sent: string[][] = [];
+    let delay = 0;
+
+    const res = await runStagedFishing(
+        {
+            state: () => ({
+                tick,
+                player: { worldX: px, worldZ: pz, level: 0, hp: 10, lifeId: 1 },
+                skills: [
+                    { name: 'Fishing', level: 70, baseLevel: 70, experience: xp },
+                    { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                ],
+                inventory: inv.map(i => ({ ...i })),
+                nearbyNpcs: [{ index: 9, id: cageSpotId, name: 'Fishing spot', x: 2840, z: 3432, distance: 3, reachable: true, optionsWithIndex: [{ text: 'Cage', opIndex: 1 }] }],
+                dialog: { isOpen: false },
+            }) as any,
+            tick: () => tick,
+            stopped: () => false,
+            interact: async () => ({ success: true }),
+            combine: async () => ({ success: true }),
+            wait: async pred => pred(),
+            step: async () => {
+                tick++;
+            },
+            approachTile: () => (px === 2839 ? null : { x: 2839, z: 3432, steps: 2, runOn: true }),
+            stand: async () => {
+                standCalls++;
+                px = 2839;
+                tick++;
+                return true;
+            },
+            send: async acts => {
+                sent.push(acts.map(a => a.type));
+                for (const a of acts) {
+                    if (a.type === 'walkTo') px = a.x;
+                    if (a.type === 'clickComponent') delay = Math.max(delay, tick + 2);
+                    if (a.type === 'interactNpc' && delay === tick && px === 2839) {
+                        xp += 2250;
+                        inv.push(item(377, 3, 'Raw lobster'));
+                    }
+                }
+            },
+        },
+        { method: 'cage', amount: 1, cap: 20, maxAttempts: 5, progressTicks: 20, xpRate: 25, knife: { make1: 8892, drop: true } },
+    );
+
+    expect(res.caught).toBe(1);
+    expect(standCalls).toBe(0);
+    expect(res.ticks).toBe(3);
+    expect(sent[0]).toEqual(['walkTo', 'useItemOnItem', 'clickComponent']);
+    expect(sent[2]).toEqual(['interactNpc']);
+
+    // When approachTile returns null or out-of-range (>4), falls back cleanly to stand().
+    px = 2830;
+    xp = 50000;
+    inv.length = 3;
+    const farRes = await runStagedFishing(
+        {
+            state: () => ({
+                tick,
+                player: { worldX: px, worldZ: pz, level: 0, hp: 10, lifeId: 1 },
+                skills: [
+                    { name: 'Fishing', level: 70, baseLevel: 70, experience: xp },
+                    { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                ],
+                inventory: inv.map(i => ({ ...i })),
+                nearbyNpcs: [{ index: 9, id: cageSpotId, name: 'Fishing spot', x: 2840, z: 3432, distance: 10, reachable: true, optionsWithIndex: [{ text: 'Cage', opIndex: 1 }] }],
+                dialog: { isOpen: false },
+            }) as any,
+            tick: () => tick,
+            stopped: () => false,
+            interact: async () => ({ success: true }),
+            combine: async () => ({ success: true }),
+            wait: async pred => pred(),
+            step: async () => {
+                tick++;
+            },
+            approachTile: () => (Math.abs(2839 - px) <= 4 ? { x: 2839, z: 3432, steps: 2, runOn: true } : null),
+            stand: async () => {
+                standCalls++;
+                px = 2839;
+                tick++;
+                return true;
+            },
+            send: async acts => {
+                for (const a of acts) {
+                    if (a.type === 'clickComponent') delay = Math.max(delay, tick + 2);
+                    if (a.type === 'interactNpc' && delay === tick && px === 2839) {
+                        xp += 2250;
+                        inv.push(item(377, 3, 'Raw lobster'));
+                    }
+                }
+            },
+        },
+        { method: 'cage', amount: 1, cap: 20, maxAttempts: 5, progressTicks: 20, xpRate: 25, knife: { make1: 8892, drop: true } },
+    );
+    expect(farRes.caught).toBe(1);
+    expect(standCalls).toBe(1);
 });
 
 test('runFishingSession auto-enables 3-tick knife reset when knife+logs are carried and honors FISH_KNIFE=0 opt-out', async () => {
@@ -606,7 +763,7 @@ test('runMiningSession drop mode auto-enables knife rotation when knife+logs are
     expect(directs.some(a => a.type === 'clickComponent')).toBe(true);
 });
 
-test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), bury (>=2t), and 0-delay fletch (>=1t)', async () => {
+test('runStunMultiplexAction dispatches eat, high-alch (>=5t), enchant (>=3t), bury (>=2t), and 0-delay fletch (>=1t)', async () => {
     let tick = 0;
     let hp = 15;
     let eaten = 0;
@@ -682,9 +839,9 @@ test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), b
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('eat');
         expect(eaten).toBe(1);
 
-        // remaining >= 4 -> high alch
+        // remaining >= 5 -> high alch
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('alch');
-        // remaining >= 2 -> enchant sapphire ring
+        // remaining >= 3 -> enchant sapphire ring
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('enchant');
         // remaining >= 2 -> bury dragon bones
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('bury');
@@ -692,6 +849,22 @@ test('runStunMultiplexAction dispatches eat, high-alch (>=4t), enchant (>=2t), b
         tick = 19;
         expect(await runStunMultiplexAction(s as Session, opts)).toBe('fletch');
         expect(dispatched.map(d => d.type)).toEqual(['spellOnItem', 'spellOnItem', 'useInventoryItem', 'useItemOnItem']);
+
+        // Boundary check: p_delay(3) alch needs >=5t and p_delay(1) enchant needs >=3t.
+        inv.push(
+            item(1163, 5, 'Rune full helm', 1),
+            item(1637, 6, 'Sapphire ring', 1),
+            item(536, 7, 'Dragon bones', 1, [{ text: 'Bury', opIndex: 1 }]),
+            item(53, 8, 'Headless arrow', 15),
+            item(41, 9, 'Steel arrowtips', 15),
+        );
+        tick = 18; // remaining === 2: skips alch (5t) and enchant (3t), buries (2t)
+        expect(await runStunMultiplexAction(s as Session, opts)).toBe('bury');
+        // Remove bury option check by stripping bones & enchant ring, then test remaining === 4 skips alch (5t) and fletches.
+        const ringIdx = inv.findIndex(i => i.id === 1637);
+        if (ringIdx >= 0) inv.splice(ringIdx, 1);
+        tick = 16; // remaining === 4 < 5
+        expect(await runStunMultiplexAction(s as Session, opts)).toBe('fletch');
     } finally {
         clearInterval(timer);
     }
@@ -742,7 +915,8 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
             }),
             sendInteractNpc: async () => {
                 calls++;
-                if (tick < stunUntil) return { success: true }; // Rev-289 pickpocket.rs2: if (%stunned > map_clock) return;
+                const serverTick = tick + 1; // Client OpNpc dispatched at tick executes on server map_clock = tick + 1.
+                if (serverTick < stunUntil) return { success: true }; // Rev-289 pickpocket.rs2: if (%stunned > map_clock) return;
                 if (calls === 1) {
                     lastAttempt = tick;
                     pendingFailAt = tick;
@@ -788,8 +962,9 @@ test('runPickpockets waits exact p.stunTicks without +2 overhead and respects re
         expect(res.failures).toBe(1);
         expect(res.successes).toBe(1);
         expect(damageAt - lastAttempt).toBe(3);
-        expect(secondAttempt - damageAt).toBe(profile.stunTicks);
-        expect(secondAttempt - lastAttempt).toBe(3 + profile.stunTicks);
+        expect(secondAttempt - damageAt).toBe(profile.stunTicks - 1);
+        expect(secondAttempt + 1 - damageAt).toBe(profile.stunTicks);
+        expect(secondAttempt - lastAttempt).toBe(3 + profile.stunTicks - 1);
     } finally {
         clearInterval(timer);
     }
@@ -879,4 +1054,62 @@ test('toInstantBankWithdrawRequests decomposes counts into instant 10/5/1/-1 bat
     } finally {
         clearInterval(timer);
     }
+});
+
+test('fishingApproachSteps expands sparse corner waypoints instead of counting corners', () => {
+    // 10-tile straight walk returns 1 corner waypoint from findLongPath, which must count as 10 steps.
+    expect(fishingApproachSteps({ x: 2835, z: 3432 }, { x: 2845, z: 3432 }, [{ x: 2845, z: 3432 }])).toBe(10);
+    // Bent 2-corner path: 3 tiles east + 2 tiles north = 5 steps.
+    expect(fishingApproachSteps({ x: 3239, z: 3250 }, { x: 3242, z: 3252 }, [{ x: 3242, z: 3250 }, { x: 3242, z: 3252 }])).toBe(5);
+    expect(fishingApproachSteps({ x: 2837, z: 3432 }, { x: 2840, z: 3432 }, [{ x: 2840, z: 3432 }])).toBe(3);
+    expect(fishingApproachSteps({ x: 2837, z: 3432 }, { x: 2840, z: 3434 })).toBe(3);
+});
+
+test('pickFishingApproachTile picks shortest expanded-step cardinal tile and reads run toggle state', () => {
+    const fakeSession = (runEnergy: number, var173: number) =>
+        ({
+            sdk: {
+                getState: () => ({ player: { worldX: 3241, worldZ: 3250, level: 0, runEnergy } }),
+                findPath: (tx: number, tz: number) => {
+                    // Spot at (3239, 3251): east tile (3240, 3251) is closest by Chebyshev (1) but detours 5 steps around fence;
+                    // south tile (3239, 3250) is 2 straight steps west.
+                    if (tx === 3240 && tz === 3251) {
+                        return {
+                            success: true,
+                            reachedDestination: true,
+                            waypoints: [
+                                { x: 3242, z: 3250 },
+                                { x: 3242, z: 3252 },
+                                { x: 3240, z: 3252 },
+                                { x: 3240, z: 3251 },
+                            ],
+                        };
+                    }
+                    if (tx === 3239 && tz === 3250) {
+                        return { success: true, reachedDestination: true, waypoints: [{ x: 3239, z: 3250 }] };
+                    }
+                    return { success: false, reachedDestination: false, waypoints: [] };
+                },
+            },
+            client: { var: { 173: var173 } },
+        }) as unknown as Session;
+
+    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: true,
+    });
+    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: false,
+    });
+    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: false,
+    });
 });
