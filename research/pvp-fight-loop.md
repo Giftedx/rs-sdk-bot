@@ -187,8 +187,22 @@ Read in the server scripts; each is a knob of the fight loop or a build of `scri
 
 In two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order (side A
 first, then side B first) the kills were 5 to 3 and 3 to 5. The advantage sits in pair 0, whose side A logs in first
-(finding 87); the climber and the kit matrix leave pair 0 out. Gap: why the first login wins is not traced (the order
-in which the server or the one bench process takes the clients each tick).
+(finding 87); the climber and the kit matrix leave pair 0 out. The engine's processing order is not the cause. The
+engine runs players in `playerLoop` order (`World.ts` `processPlayers`): 8 buckets by the low 3 bits of the address,
+then login order, so every bench client (127.0.0.1) acts in login order. In the `tribrid` mirror
+(`extra:spar-kit-tribrid-x8`, both sides `champion`, seeds 1 to 5, pairs 1 to 7), compared with the default parallel
+logins (−2.2, 6 batches, F 1.00):
+
+| Logins | Mean net, pairs 1 to 7 | Batch effect | Pair-0 side A |
+|---|---|---|---|
+| serial, side A first (`SPAR_SERIAL_LOGIN=1`) | −3.5 | none (F 0.60) | 4 of 5, mean +15.2 |
+| parallel, side B first (`SPAR_LOGIN=b`) | +9.4 | whole batches go to one side (batch means −11.8 to +25.9, F 6.5, intraclass correlation 0.44) | 3 of 5, mean +3.6 |
+
+The climb uses the default logins, so its pairs count as separate samples there. Under `SPAR_LOGIN=b` they do not.
+The pair-0 edge stays with the batch's own account under serial logins, where every account logs in alone in a
+fixed order. Evidence: `.practice/pk-spar/pairbias/` (`serial.log`, `loginb.log`, `icc.py`). Gap: what about the
+batch's own session gives the edge; its fixture and preparation match the companions' (`bench-exec.ts` `prepare`).
+Logging in first gave a pair no edge under serial logins, so this evidence gives no reason to avoid a relog before a fight; the parallel batch effect is not explained.
 
 ### What each build is worth
 
