@@ -327,6 +327,11 @@ Use a batch case for every comparison: `extra:spar-x8` and `extra:spar-escape-x8
 at the same spot (a player blocks no tile, and a fight loop names its one target). The ladder takes a batch key as
 any other case.
 
+- Length. The bench stops a run at 600 s (`BENCH_TIMEOUT_MS`), so no case runs past 10 minutes. The largest cases
+  run under 5 (seed 1, two at once): `extra:team-25v49-gang-stack-rune-x1` (74 accounts) 252 s,
+  `extra:team-24v49-gang-bait-3plus1-x1` 247 s, `extra:spar-x16` 50 s, `extra:roam-field` 45 s,
+  `extra:spar-head-tank-dragon-x14` 44 s, `extra:squad-2-gang-trips-altar-x1` 32 s, `extra:clone-4v3-walkin-x1` 21 s,
+  `extra:army-deep-x5` 10 s; the 8-pair batches take 16 to 28 s. Evidence: `.practice/pk-spar/timing.log`.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
@@ -2999,3 +3004,22 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `.practice/pk-spar/climb.jsonl`, `.practice/pk-spar/vsbuilds/` (`dbg.json` to `dbg4.json`). Gap: a change in
     pairs 1 to 7 moves the other pairs of the batch the same way, so each sample carries other pairs' draws as well
     as its own effect.
+90. **Rapid on the bow and aggressive stab on the dagger are the best combat styles of the live loop.** The server's
+    styles (`combat.dbrow`, `combat.rs2` `combat_get_damagestyle_bonuses`): a bow takes 0 accurate (+3 Ranged
+    levels), 1 rapid (one tick faster, `pvp_ranged.rs2:20`) or 2 longrange (+3 Defence levels and 2 more tiles of
+    range, `player_combat.rs2:166`); a dagger takes 0 accurate (+3 Attack), 1 aggressive stab (+3 Strength), 2
+    aggressive slash and 3 defensive (+3 Defence). One style index serves every weapon. Option `rangedStyle` sets the
+    bow's style and gives the melee turn its own (`meleeStyle`, default 1). Each sample is a candidate less the
+    champion in the same pair (pairs 1 to 7, `pk-spar-climb.ts` knob `attackStyle`):
+
+    | Style | Mirror (`extra:spar-x8`) | Against the builds (`extra:spar-vs-builds-x8 --against snap`) |
+    |---|---|---|
+    | dagger accurate (`meleeStyle` 0) | +4.41 (n 35, t 1.70) | −7.66 (n 21, t −0.94) |
+    | dagger defensive (`meleeStyle` 3) | +2.90 (n 21, t 0.77) | −6.77 (n 21, t −0.75) |
+    | bow accurate (`rangedStyle` 0) | −5.86 (n 14, t −1.15) | −12.27 (n 21, t −1.53) |
+    | bow longrange (`rangedStyle` 2) | −5.74 (n 21, t −1.67) | −14.99 (n 14, t −1.22) |
+
+    The tick that rapid saves is worth more than +3 levels of Ranged or Defence. Conditions: the champion of
+    `scripts/pk-champion.json`, `tribrid-dragon-sara-sharks` against the builds, seeds 1 to 5. Evidence:
+    `.practice/pk-spar/climb-style-mirror.log`, `.practice/pk-spar/climb-style-builds.log`. Gap: dagger accurate in
+    the mirror (t 1.70) needs more seeds; the loop does not step out to longrange's extra 2 tiles.

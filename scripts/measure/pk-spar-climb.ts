@@ -53,6 +53,8 @@ export const KNOBS: readonly Knob[] = [
     { name: 'fakieSwitch', candidates: [{ fakieSwitch: true }] },
     { name: 'stepUnderFrozen', candidates: [{ freeze: true, stepUnderFrozen: true }, { freeze: 'low', stepUnderFrozen: true }] },
     { name: 'comboFood', candidates: [{ comboFood: true }] },
+    // Combat styles (combat.dbrow): dagger 0 accurate, 3 defensive (default 1 aggressive stab); bow 0 accurate, 2 longrange (default 1 rapid).
+    { name: 'attackStyle', candidates: [{ meleeStyle: 0 }, { meleeStyle: 3 }, { rangedStyle: 0 }, { rangedStyle: 2 }] },
     // Against a melee build: a freeze with the armour kept on (the champion strips it for a freeze), with and without a
     // kite of 3 tiles, and `adapt`, which turns the freeze and the kite on once 6 hits read as melee only.
     { name: 'meleeFreeze', candidates: [{ freeze: true, freezeArmour: 'keep', kiteFrozen: 3 }, { freeze: true, freezeArmour: 'keep' }, { adapt: true }, { adapt: true, freezeArmour: 'keep' }] },

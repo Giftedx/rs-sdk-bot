@@ -161,6 +161,10 @@ export type FightOptions = {
     dropForStrip?: { free: number; minFood: number; hpAbove: number; always?: boolean };
     freezeWear?: string[];
     meleeStyle?: number;
+    // The combat style of a bow turn (combat.dbrow weapon_bow_table): 0 accurate (+3 Ranged, a tick slower than
+    // rapid), 1 rapid (default), 2 longrange (+3 Defence, +2 tiles of range, player_combat.rs2 player_attackrange).
+    // One style index serves every weapon, so a melee turn sets `meleeStyle` (default 1) whenever this is set.
+    rangedStyle?: 0 | 1 | 2;
     // One stun for a group on one target: a special that stuns (SpecConfig.stun) waits until `until - overlap` (default 1,
     // queuing push_* inside the final tick of p_delay(4) with zero eat/teleport gap). `stunnedUntil` marks when teammates burst.
     stunShare?: { clock: () => number; until: number; stunnedUntil?: number; overlap?: number };
