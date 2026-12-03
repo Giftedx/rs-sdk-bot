@@ -162,11 +162,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('thieving', 'stun-bury', 'stun_bury', ['600', 'MODE=bury'], { presetConfig: { ...PRESETS.stun_bury!, skills: { ...PRESETS.stun_bury!.skills, Hitpoints: 99 } } }),
     skiller('thieving', 'stun-enchant', 'stun_enchant', ['600', 'MODE=enchant'], { presetConfig: { ...PRESETS.stun_enchant!, skills: { ...PRESETS.stun_enchant!.skills, Hitpoints: 99 } } }),
     // The strict Ironman knight host at Thieving 55 (Fight Arena's reward): no guest, then headless arrows in each stun.
+    // 20 lobsters: at Thieving 55, 5 ran out by tick 515-675 (hosted run 47200047694).
     ...(['base', 'fletch'] as const).map(mode => ({
       ...skiller('thieving', `stun-${mode}`, 'stun_base', ['1500', `MODE=${mode}`], { output: new RegExp(mode === 'fletch' ? 'fletchXp=(\\d+)' : 'thievXp=(\\d+)') }),
       key: mode === 'fletch' ? 'skiller:thieving:stun-fletch' : 'extra:stun-55-base',
       presetConfig: { ...PRESETS.stun_base!, skills: { Thieving: 55, Hitpoints: 40 },
-        inventory: [...Array.from({ length: 5 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 3000 }, { id: 52, count: 3000 }])] },
+        inventory: [...Array.from({ length: 20 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 3000 }, { id: 52, count: 3000 }])] },
     })),
     skiller('fletching', 'arrows', 'fletch_arrows_bank', ['600', 'arrows', 'rune']),
     skiller('mining', 'ore', 'gather_ore_varrock', ['1500', '27', 'MAX_TRIPS=3'], { presetConfig: { position: { x: 3286, z: 3368, level: 0 }, skills: { Mining: 50, Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30 }, inventory: [{ id: 1275, count: 1 }] } }),
