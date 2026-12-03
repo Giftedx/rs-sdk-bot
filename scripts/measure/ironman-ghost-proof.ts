@@ -75,7 +75,8 @@ export function checkAereckStart(before: PracticeSave, after: PracticeSave, log:
     assert.equal(owned(after, AMULET) + owned(after, SKULL), 0, 'no quest items');
     assert.deepEqual(after.inventories, before.inventories, 'inherited items');
     assert.deepEqual(after.skills, before.skills, 'inherited skills');
-    const stable = (save: PracticeSave) => Object.entries(save.vars)
-        .filter(([id, value]) => value !== 0 && Number(id) !== QUEST && Number(id) !== 134);
-    assert.deepEqual(stable(after), stable(before), 'unrelated varps');
+    const ids = new Set([...Object.keys(before.vars), ...Object.keys(after.vars)].map(Number));
+    const changed = [...ids].filter(id => id !== QUEST && id !== 134 && (before.vars[id] ?? 0) !== (after.vars[id] ?? 0))
+        .map(id => `${id}:${before.vars[id] ?? 0}->${after.vars[id] ?? 0}`);
+    assert.deepEqual(changed, [], 'unrelated varps');
 }

@@ -125,7 +125,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
         const { resolveBotEnvPath } = await import('../../packages/core/src/practice-paths');
         if (!isLocalServer(serverFromEnv(await Bun.file(resolveBotEnvPath(account)).text()))) throw Error('Aereck checkpoint needs a local practice server');
     }
-    const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true });
+    // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
+    const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
         const done = await executePriest(q, { aereckOnly });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
