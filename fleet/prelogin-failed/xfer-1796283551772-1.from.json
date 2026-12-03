@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796283551772-1",
+ "role": "from",
+ "account": "dropmyload",
+ "partner": "spitroaster",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796283563427,
+ "detail": "Error: fleet trade: account has an unsettled swarm worker"
+}
