@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796294394462-1",
+ "account": "ballbag",
+ "partner": "pocketpool",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ball of wool",
+ "requested": 2,
+ "claim": "4ee1133c-e96c-4a23-85bd-03ff9685c4d0",
+ "count": 2,
+ "ok": true,
+ "at": 1796294445702,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 2,
+  "after": 0
+ },
+ "bank": {
+  "count": 2,
+  "at": 1796294418922
+ },
+ "logout": {
+  "attemptId": "1796294409711-0000024924-0000000001",
+  "at": 1796294445689,
+  "sha256": "145400241a7da322e62222ff62b50eda9419a6bdfa022f57e5f57f9db0670461"
+ },
+ "screen": true
+}

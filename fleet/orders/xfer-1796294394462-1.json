@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796294394462-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "ballbag",
+  "to": "pocketpool",
+  "item": "Ball of wool",
+  "count": 2,
+  "itemId": 1759,
+  "start": 1796294394462,
+  "end": 1796295294462,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
