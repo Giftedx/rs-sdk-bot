@@ -2,7 +2,9 @@
 // Audits owned fleet accounts for location stranding, fast-fail loops, repeated walk rejections/oscillation and stale
 // health holds; safely pauses failing jobs and dispatches one-shot extraction while respecting owner stop files,
 // RESERVED_ACCOUNTS, swarm pauses, active runs and memory floors.
-// Usage: bun scripts/fleet-health.ts [--check] [--fix] [--json] [--clear-resolved]
+// Usage: bun scripts/fleet-health.ts [--check] [--fix] [--json] [--clear-resolved] [--pause-only]
+// --pause-only: with --fix, pause looping runs (fast-fail loops, status errors, walk loops) and clear resolved holds,
+// but start no extraction run. The watchdog runs it this way each pass.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { freemem } from 'node:os';
@@ -16,6 +18,7 @@ import { readLogoutProof } from '../packages/core/src/session-lifecycle';
 import { pathfindingDataKey } from '../packages/core/src/pathcache';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import { failLoops, readRecentResults, type FailLoop, type ResultRow } from '../packages/core/src/fail-loops';
+import { walkLoopsFromRoot, type WalkLoop } from '../packages/fleet/src/walk-loop';
 
 const require = createRequire(import.meta.url);
 const getSwarm = () => require('./swarm') as typeof import('./swarm');
@@ -75,7 +78,7 @@ export interface LocationClassification {
 }
 
 export interface FleetHealthIssue {
-    code: 'location_stranded' | 'fast_fail_loop' | 'status_error' | 'ended_error' | 'stale_health_stop';
+    code: 'location_stranded' | 'fast_fail_loop' | 'status_error' | 'ended_error' | 'stale_health_stop' | 'walk_loop';
     detail: string;
 }
 
@@ -96,6 +99,7 @@ export interface AccountHealthReport {
     endedReason?: string;
     failLoop?: FailLoop;
     statusError?: string;
+    walkLoop?: WalkLoop;
     issues: FleetHealthIssue[];
     fixAction: 'none' | 'pause_looping' | 'recover_location' | 'clear_stale_health_stop' | 'wait_logout' | 'manual_hold';
     blockedBy?: string;
@@ -347,6 +351,7 @@ export function auditFleetHealth(opts: {
     results?: readonly ResultRow[];
     swarmPlan?: any;
     deaths?: Record<string, { at?: number; reason?: string }>;
+    walkLoops?: ReadonlyMap<string, WalkLoop>;
 } = {}): FleetHealthAudit {
     const root = opts.root ?? resolveMainRoot(resolve(import.meta.dir, '..'));
     const prac = join(root, '.practice');
@@ -441,6 +446,8 @@ export function auditFleetHealth(opts: {
         }
     }
 
+    // Live runs that keep walking back to the same places with no XP or item change (packages/fleet/src/walk-loop.ts).
+    const walkLoops = opts.walkLoops ?? (opts.statusRows ? new Map<string, WalkLoop>() : walkLoopsFromRoot(root, localStatuses, now));
     const stopIndex = indexStopFiles(root);
     const accounts: AccountHealthReport[] = [];
     for (const [lower, meta] of [...sideAccounts].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -460,6 +467,7 @@ export function auditFleetHealth(opts: {
         const endedAt = endedEntry?.at ?? 0;
         const endedCurrent = !!job && !isActive && (!row?.at || endedAt >= row.at) && (!lastOkByAccount.get(lower) || endedAt >= lastOkByAccount.get(lower)!);
         const loop = loopByAccount.get(lower);
+        const walkLoop = walkLoops.get(lower);
         // `base` is the checkout: receipts live under its lifecycle root (.practice/live/session-lifecycle).
         const proof = readLogoutProof(account, meta.server, { base: root });
         const confirmedOffline = !isActive && proof.state === 'confirmed';
@@ -493,7 +501,10 @@ export function auditFleetHealth(opts: {
         if (endedCurrent && endedReason && /^(?:blocked|gave-up|died|exit orphaned)\b/.test(endedReason)) {
             issues.push({ code: 'ended_error', detail: endedReason });
         }
-        if (healthStop && !location.stranded && !loop && !statusErrMatch) {
+        if (walkLoop) {
+            issues.push({ code: 'walk_loop', detail: walkLoop.detail });
+        }
+        if (healthStop && !location.stranded && !loop && !statusErrMatch && !walkLoop) {
             issues.push({ code: 'stale_health_stop', detail: `resolved health hold (${stopText})` });
         }
 
@@ -518,7 +529,7 @@ export function auditFleetHealth(opts: {
                 } else {
                     fixAction = 'recover_location';
                 }
-            } else if (loop || statusErrMatch) {
+            } else if (loop || statusErrMatch || walkLoop) {
                 fixAction = healthStop ? 'manual_hold' : 'pause_looping';
                 if (healthStop) blockedBy = 'already health-paused; needs fix/clear';
             } else if (issues.some(i => i.code === 'ended_error')) {
@@ -544,6 +555,7 @@ export function auditFleetHealth(opts: {
             ...(endedReason ? { endedReason } : {}),
             ...(loop ? { failLoop: loop } : {}),
             ...(statusErrMatch ? { statusError: statusErrMatch } : {}),
+            ...(walkLoop ? { walkLoop } : {}),
             issues,
             fixAction,
             ...(blockedBy ? { blockedBy } : {}),
@@ -615,6 +627,8 @@ export async function remediateFleetHealth(
         freeMemGB?: () => number;
         runRecovery?: (account: string, target?: { x: number; z: number; level: number }) => Promise<{ ok: boolean; detail: string }>;
         clearResolved?: boolean;
+        // Pause and clear only: no extraction run is started (the watchdog pass, packages/fleet/src/watchdog.ts).
+        pauseOnly?: boolean;
     } = {},
 ): Promise<RemediationAction[]> {
     const prac = join(audit.root, '.practice');
@@ -668,7 +682,8 @@ export async function remediateFleetHealth(
         }
 
         if (item.fixAction === 'pause_looping') {
-            const reason = item.failLoop ? `${item.failLoop.runs}x ${item.failLoop.error}` : (item.statusError ?? 'repeated failure');
+            const reason = item.walkLoop ? item.walkLoop.detail
+                : item.failLoop ? `${item.failLoop.runs}x ${item.failLoop.error}` : (item.statusError ?? 'repeated failure');
             if (opts.dry) {
                 actions.push({ account: item.account, action: 'skipped', detail: `dry: would pause (${reason})` });
             } else if (writeHealthStop(stopFile, reason, audit.root, item.account)) {
@@ -677,7 +692,7 @@ export async function remediateFleetHealth(
             continue;
         }
 
-        if (item.fixAction !== 'recover_location' || !item.location.autoFixable || (item.pos && isWildernessTile(item.pos))) continue;
+        if (opts.pauseOnly || item.fixAction !== 'recover_location' || !item.location.autoFixable || (item.pos && isWildernessTile(item.pos))) continue;
 
         const prev = state.attempts[key];
         if (prev && now - prev.at < cooldownMs) {
@@ -731,9 +746,10 @@ if (import.meta.main) {
     const json = args.has('--json');
     const clearResolved = args.has('--clear-resolved');
     const dry = args.has('--dry');
+    const pauseOnly = args.has('--pause-only');
 
     const audit = auditFleetHealth();
-    const actions = fix ? await remediateFleetHealth(audit, { dry, clearResolved }) : [];
+    const actions = fix ? await remediateFleetHealth(audit, { dry, clearResolved, pauseOnly }) : [];
     const refreshed = fix && actions.some(a => a.action === 'recovered' || a.action === 'paused' || a.action === 'cleared_health_stop')
         ? auditFleetHealth()
         : audit;

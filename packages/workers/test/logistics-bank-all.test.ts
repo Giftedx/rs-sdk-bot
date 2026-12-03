@@ -38,11 +38,22 @@ test('bank-all treats only search timeouts as a reason to walk a hub leg', async
 
 test('bank-all picks the nearest hub that cuts the walk to Varrock West', async () => {
     const { nextHub, BANK_ALL_DEFAULT } = await import('../src/logistics/bank-all');
-    // From Ardougne market the nearest cutting hub is Catherby (149 tiles), then Falador West, then Falador East.
-    expect(nextHub({ x: 2665, z: 3292, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 2809, z: 3441, level: 0 });
+    // From Ardougne market the nearest cutting hub outside Kandarin is Falador West, then Falador East.
+    expect(nextHub({ x: 2665, z: 3292, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 2946, z: 3368, level: 0 });
     expect(nextHub({ x: 2809, z: 3441, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 2946, z: 3368, level: 0 });
     expect(nextHub({ x: 2946, z: 3368, level: 0 }, BANK_ALL_DEFAULT)).toEqual({ x: 3013, z: 3355, level: 0 });
     // Next to the target, or on another floor, no hub cuts the walk.
     expect(nextHub({ x: 3180, z: 3430, level: 0 }, BANK_ALL_DEFAULT)).toBeNull();
     expect(nextHub({ x: 2665, z: 3292, level: 1 }, BANK_ALL_DEFAULT)).toBeNull();
+});
+
+test('bank-all never picks a Kandarin hub for an eastern target (the ferry rule walks it back to Ardougne North)', async () => {
+    const { nextHub, BANK_ALL_DEFAULT } = await import('../src/logistics/bank-all');
+    // RearEntry looped Ardougne North <-> Seers: from Ardougne North, Seers and Catherby are no longer legs.
+    const fromArdougne = nextHub({ x: 2619, z: 3332, level: 0 }, BANK_ALL_DEFAULT);
+    expect(fromArdougne).not.toEqual({ x: 2727, z: 3492, level: 0 });
+    expect(fromArdougne).not.toEqual({ x: 2809, z: 3441, level: 0 });
+    expect(fromArdougne === null || fromArdougne.x >= 2870).toBe(true);
+    // A western target may still use a Kandarin hub.
+    expect(nextHub({ x: 3185, z: 3436, level: 0 }, { x: 2619, z: 3332, level: 0 })).not.toBeNull();
 });

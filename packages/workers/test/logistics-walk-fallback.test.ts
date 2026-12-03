@@ -51,24 +51,29 @@ test('a walk that failed after its route was found ends there', async () => {
     expect(tried).toEqual(['2619,3332']);
 });
 
-test('from the Kandarin box with no route to Ardougne North, the walk east searches its own route', async () => {
+test('from the Kandarin box the walk east searches its own route first; Ardougne North only after no route', async () => {
     const calls: string[] = [];
     const walk = async (t: { x: number; z: number; level: number }): Promise<Outcome> => {
         calls.push(`${t.x},${t.z}`);
         return t.x === ARDOUGNE.x && t.z === ARDOUGNE.z ? { ok: false, reason: 'precondition', detail: noRoute(t).detail, ticks: 0 } : { ok: true, ticks: 5 };
     };
     const noSail = async (): Promise<Outcome> => { throw Error('no boat expected'); };
-    // MeatNTwoVeg stood at 2793,3516: inside the Kandarin box, east of White Wolf Mountain.
+    // MeatNTwoVeg stood at 2793,3516: inside the Kandarin box, east of White Wolf Mountain. Its own route goes first.
     expect(await walkWithFerryFallback({ x: 2793, z: 3516, level: 0 }, VARROCK, walk, noSail, () => 0)).toEqual({ ok: true, ticks: 5 });
-    expect(calls).toEqual(['2619,3332', '3185,3436']);
+    expect(calls).toEqual(['3185,3436']);
     calls.length = 0;
     expect(await marketWalk({ x: 2859, z: 3486, level: 0 }, VARROCK, walk, noSail, () => 0)).toEqual({ ok: true, ticks: 5 });
-    expect(calls).toEqual(['2619,3332', '3185,3436']);
-    // Any other failure of the walk to Ardougne North still ends the walk.
+    expect(calls).toEqual(['3185,3436']);
+    // A failure of the own route that is not "no route" ends the walk there.
     const door = async (t: { x: number; z: number; level: number }): Promise<Outcome> => { calls.push(`${t.x},${t.z}`); return { ok: false, reason: 'rejected', detail: 'door', ticks: 2 }; };
     calls.length = 0;
     expect(await walkWithFerryFallback({ x: 2793, z: 3516, level: 0 }, VARROCK, door, noSail, () => 0)).toMatchObject({ ok: false, reason: 'rejected', ticks: 2 });
-    expect(calls).toEqual(['2619,3332']);
+    expect(calls).toEqual(['3185,3436']);
+    // No route east and no route to Ardougne North: the walk ends with the own-route result, searched once.
+    const none = async (t: { x: number; z: number; level: number }): Promise<Outcome> => { calls.push(`${t.x},${t.z}`); return { ok: false, reason: 'precondition', detail: noRoute(t).detail, ticks: 0 }; };
+    calls.length = 0;
+    expect(await walkWithFerryFallback({ x: 2793, z: 3516, level: 0 }, VARROCK, none, noSail, () => 0)).toMatchObject({ ok: false, detail: noRoute(VARROCK).detail });
+    expect(calls).toEqual(['3185,3436', '2619,3332']);
 });
 
 test('with no route to any tile the walk reports the last no route', async () => {
