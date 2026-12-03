@@ -950,7 +950,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             await guard(label);
             if (done()) return;
             if (i > 0) stats.retries++;
-            if (!npc(re)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
+            if (!npc(re) && near(home.x, home.z, 15)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {
                 await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
@@ -1030,8 +1030,9 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const canCast = (comp: string): boolean => castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
-    const teleport = async (label: string, comp: string, x: number, z: number): Promise<void> => {
+    const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number } }): Promise<void> => {
         if (!canCast(comp)) {
+            const dest = teleportOpts?.walkTo ?? { x, z };
             // The sweep's far walk first: hub to hub by the known banks, the Ardougne boats for a target east of the
             // mountain, and the world router for the last leg, which knows the ladders and doors between an upstairs end
             // (the Black Knights' Fortress's first floor, 3029,3505) and the ground. One routed walk from the Barbarian
@@ -1044,11 +1045,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             routing = true;
             const ac = new AbortController();
             const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-            try { routed = await walkFar(s, await getWorld(), { x, z, level: 0 }, 150, { signal: ac.signal }); }
+            try { routed = await walkFar(s, await getWorld(), { x: dest.x, z: dest.z, level: 0 }, 150, { signal: ac.signal }); }
             finally { stopOff(); routing = false; lastCastAt = T(); }
-            console.log(`QUEST_TELEPORT_WALK ${JSON.stringify({ label, to: { x, z }, ok: routed.ok, reason: routed.ok ? undefined : routed.reason, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
+            console.log(`QUEST_TELEPORT_WALK ${JSON.stringify({ label, to: { x: dest.x, z: dest.z }, ok: routed.ok, reason: routed.ok ? undefined : routed.reason, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
             await guard(label);
-            if (routed.ok && near(x, z, 6)) return;
+            if (routed.ok && near(dest.x, dest.z, 6)) return;
             // walkPath keeps to one floor: from upstairs (Juliet's room, 3158,3425,1) take the nearest way down first.
             for (let i = 0; i < 3 && lvl() > 0; i++) {
                 const from = lvl();
@@ -1059,7 +1060,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 await waitUntil(s, () => lvl() < from, { timeoutTicks: 30 });
             }
             const refusal = teleportRefusal(comp, magic(), cnt(563)) ?? 'short of a rune';
-            await walk(`${label} (walk, ${refusal})`, [{ x, z, tol: 4 }]); return;
+            await walk(`${label} (walk, ${refusal})`, [{ x: dest.x, z: dest.z, tol: 4 }]); return;
         }
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);
