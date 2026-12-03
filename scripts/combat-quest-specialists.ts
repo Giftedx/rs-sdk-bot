@@ -1554,6 +1554,10 @@ export async function runSpecialistWaterfall(
         const p = posOf(s);
         syncWaterfallPfm(!!p && p.worldZ <= maxZ);
     };
+    const tombPfm = () => {
+        const p = posOf(s);
+        syncWaterfallPfm(!!p && (p.worldZ <= 3270 || p.worldZ >= 3380));
+    };
     await walkFast([{ x: 2533, z: 3156, tol: 2 }], 260, 'hadley to golrie cellar', khazardPfm(3285));
 
     const inCellar = () => (posOf(s)?.worldZ ?? 0) > 9500 && (posOf(s)?.worldZ ?? 0) < 9600;
@@ -1590,12 +1594,12 @@ export async function runSpecialistWaterfall(
     const phGol = markPhase();
 
     if (opts.skipCwTeleportToTomb) {
-        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', khazardPfm(3270));
+        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', tombPfm);
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
     } else {
         // Teleport out of Golrie's room straight to Castle Wars, toggling PFM during walk via skipGuardWalk.
         await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
-        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'cw to tomb', khazardPfm(3270));
+        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'cw to tomb', tombPfm);
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
     }
     const phCw = markPhase();
