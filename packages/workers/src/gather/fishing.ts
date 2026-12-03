@@ -23,7 +23,7 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { type PathDeps, type PathPoint, type PathTile, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { type BotWorldState, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import {
@@ -90,6 +90,51 @@ export type FishAction =
 
 export function canCutApproachSpot(steps: number, runOn: boolean, freeSlots: number, freeRequired: number): boolean {
     return steps >= 1 && steps <= (runOn ? 4 : 2) && freeSlots >= freeRequired;
+}
+
+export function fishingApproachSteps(
+    from: { x: number; z: number },
+    target: { x: number; z: number },
+    waypoints?: readonly { x: number; z: number }[],
+): number {
+    if (waypoints && waypoints.length > 0) {
+        return expandPath(from, waypoints as PathTile[]).length;
+    }
+    return Math.max(Math.abs(target.x - from.x), Math.abs(target.z - from.z));
+}
+
+export function pickFishingApproachTile(
+    s: Pick<Session, 'sdk' | 'client'>,
+    spot: { x: number; z: number },
+): { x: number; z: number; steps: number; runOn: boolean } | null {
+    const p = s.sdk.getState()?.player;
+    if (!p || typeof s.sdk.findPath !== 'function') return null;
+    const from = { x: p.worldX, z: p.worldZ };
+    const runOn = (p.runEnergy ?? 0) >= 10 && (((s.client as { var?: ArrayLike<number> } | undefined)?.var?.[173] ?? 1) === 1);
+    const tiles = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+    ]
+        .map(([dx, dz]) => {
+            const x = spot.x + dx!;
+            const z = spot.z + dz!;
+            return { x, z, cheb: Math.max(Math.abs(x - from.x), Math.abs(z - from.z)) };
+        })
+        .sort((a, b) => a.cheb - b.cheb);
+    let best: { x: number; z: number; steps: number } | null = null;
+    for (const t of tiles) {
+        if (best && t.cheb >= best.steps) break;
+        const path = s.sdk.findPath(t.x, t.z);
+        if (!path.success || path.reachedDestination !== true) continue;
+        const steps = fishingApproachSteps(from, t, path.waypoints);
+        if (!best || steps < best.steps) {
+            best = { x: t.x, z: t.z, steps };
+            if (steps <= t.cheb) break;
+        }
+    }
+    return best ? { ...best, runOn } : null;
 }
 
 export function buildDelayedKnifeTickActions(
@@ -417,13 +462,13 @@ async function knifeFishing(
         }
         searches = 0;
         missingSince = d.tick();
-        let adjacent = Math.abs(s.player!.worldX - spot.x) + Math.abs(s.player!.worldZ - spot.z) === 1;
+        const adjacent = Math.abs(s.player!.worldX - spot.x) + Math.abs(s.player!.worldZ - spot.z) === 1;
         let approach: { x: number; z: number } | undefined;
         if (!adjacent) {
             const freeSlots = 28 - s.inventory.length;
             const candidate = d.approachTile?.(spot) ?? null;
             if (candidate && canCutApproachSpot(candidate.steps, candidate.runOn, freeSlots, freeRequired)) {
-                approach = { x: candidate.x, z: candidate.z };
+                if (reset === 'delayed') approach = { x: candidate.x, z: candidate.z };
             } else {
                 if (++stands > o.maxAttempts) throw Error('fishing dispatch limit');
                 const t0 = d.tick();
@@ -497,29 +542,6 @@ export interface FishBatchResult {
 
 export function createFishingDriver(s: Session, stopped: () => boolean): FishDriver {
     let cachedWalker: Awaited<ReturnType<typeof sessionWalker>> | undefined;
-    const pickAdjacentTile = (spot: NearbyNpc) => {
-        const p = s.sdk.getState()?.player;
-        if (!p || typeof s.sdk.findPath !== 'function') return null;
-        const tiles = [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-        ]
-            .map(([dx, dz]) => ({ x: spot.x + dx!, z: spot.z + dz! }))
-            .sort(
-                (a, b) =>
-                    Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) -
-                    Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)),
-            );
-        for (const t of tiles) {
-            const path = s.sdk.findPath(t.x, t.z);
-            if (path.success && path.reachedDestination === true) {
-                return { x: t.x, z: t.z, steps: path.waypoints?.length ?? Math.max(Math.abs(t.x - p.worldX), Math.abs(t.z - p.worldZ)) };
-            }
-        }
-        return null;
-    };
     return {
         state: () => s.sdk.getState(),
         tick: () => s.tick(),
@@ -532,21 +554,16 @@ export function createFishingDriver(s: Session, stopped: () => boolean): FishDri
         send: async acts => {
             await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
         },
-        approachTile: spot => {
-            const adj = pickAdjacentTile(spot);
-            if (!adj) return null;
-            const p = s.sdk.getState()?.player;
-            const runOn = (p?.runEnergy ?? 0) >= 10 && (((s.client as { var?: number[] } | undefined)?.var?.[173] ?? 1) === 1);
-            return { ...adj, runOn };
-        },
+        approachTile: spot => pickFishingApproachTile(s, spot),
         stand: async (spot: NearbyNpc) => {
             const p = s.sdk.getState()?.player;
             if (!p) return false;
             if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
-            const adj = pickAdjacentTile(spot);
+            const adj = pickFishingApproachTile(s, spot);
             if (!adj) return false;
             if (adj.steps <= 15 && typeof s.direct === 'function') {
                 await s.direct({ type: 'walkTo', x: adj.x, z: adj.z, running: true, reason: 'SDK' });
+                const arriveTicks = adj.runOn ? Math.ceil(adj.steps / 2) : adj.steps;
                 const arrived = await waitUntil(
                     s,
                     () => {
@@ -556,7 +573,7 @@ export function createFishingDriver(s: Session, stopped: () => boolean): FishDri
                         if (Math.abs(me.worldX - spot.x) + Math.abs(me.worldZ - spot.z) === 1) return true;
                         return !s.sdk.getState()?.nearbyNpcs.some(n => n.index === spot.index && n.x === spot.x && n.z === spot.z);
                     },
-                    { timeoutTicks: Math.min(12, adj.steps + 3) },
+                    { timeoutTicks: Math.max(4, Math.min(20, arriveTicks + 4)) },
                 );
                 const after = s.sdk.getState()?.player;
                 if (arrived && after && Math.abs(after.worldX - spot.x) + Math.abs(after.worldZ - spot.z) === 1) return true;
@@ -793,7 +810,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
                     const hasAnimField = typeof p?.animId === 'number';
                     const idleAnim = hasAnimField && p!.animId === -1;
                     const adjacent = !!p && Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) <= 1;
-                    const slowSpot = o.method === 'cage' || o.method === 'harpoon' || o.method === 'bigNet' || o.method === 'seaBait';
+                    const slowSpot = o.method === 'cage' || o.method === 'harpoon' || o.method === 'seaBait';
                     const idleLimit = slowSpot ? (adjacent ? 7 : 9) : adjacent ? 5 : 6;
                     if (!hasAnimField || !idleAnim || moved) {
                         fishIdleTicks = 0;
@@ -1460,30 +1477,10 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             const adjacent = Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1;
             let approach: { x: number; z: number } | undefined;
             if (!adjacent) {
-                const adjTiles = typeof s.sdk.findPath === 'function'
-                    ? [
-                          [1, 0],
-                          [-1, 0],
-                          [0, 1],
-                          [0, -1],
-                      ]
-                          .map(([dx, dz]) => ({ x: spot.x + dx!, z: spot.z + dz! }))
-                          .sort(
-                              (a, b) =>
-                                  Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) -
-                                  Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)),
-                          )
-                    : [];
-                const runOn = (p.runEnergy ?? 0) >= 10 && (((s.client as { var?: number[] } | undefined)?.var?.[173] ?? 1) === 1);
-                for (const t of adjTiles) {
-                    const path = s.sdk.findPath(t.x, t.z);
-                    const steps = path.waypoints?.length ?? Math.max(Math.abs(t.x - p.worldX), Math.abs(t.z - p.worldZ));
-                    if (path.success && path.reachedDestination === true && canCutApproachSpot(steps, runOn, freeSpace(), 1)) {
-                        approach = t;
-                        break;
-                    }
-                }
-                if (!approach) {
+                const candidate = pickFishingApproachTile(s, spot);
+                if (candidate && canCutApproachSpot(candidate.steps, candidate.runOn, freeSpace(), 1)) {
+                    approach = { x: candidate.x, z: candidate.z };
+                } else {
                     activeSpot = undefined;
                     await s.sdk.sendInteractNpc(spot.index, opt.opIndex);
                     await waitUntil(

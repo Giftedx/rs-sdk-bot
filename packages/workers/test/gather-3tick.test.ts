@@ -22,6 +22,8 @@ import {
     buildSameKnifeTickActions,
     canCutApproachSpot,
     fishSpotIds,
+    fishingApproachSteps,
+    pickFishingApproachTile,
     runFishingSession,
     runStagedFishing,
 } from '../src/gather/fishing';
@@ -1050,4 +1052,62 @@ test('toInstantBankWithdrawRequests decomposes counts into instant 10/5/1/-1 bat
     } finally {
         clearInterval(timer);
     }
+});
+
+test('fishingApproachSteps expands sparse corner waypoints instead of counting corners', () => {
+    // 10-tile straight walk returns 1 corner waypoint from findLongPath, which must count as 10 steps.
+    expect(fishingApproachSteps({ x: 2835, z: 3432 }, { x: 2845, z: 3432 }, [{ x: 2845, z: 3432 }])).toBe(10);
+    // Bent 2-corner path: 3 tiles east + 2 tiles north = 5 steps.
+    expect(fishingApproachSteps({ x: 3239, z: 3250 }, { x: 3242, z: 3252 }, [{ x: 3242, z: 3250 }, { x: 3242, z: 3252 }])).toBe(5);
+    expect(fishingApproachSteps({ x: 2837, z: 3432 }, { x: 2840, z: 3432 }, [{ x: 2840, z: 3432 }])).toBe(3);
+    expect(fishingApproachSteps({ x: 2837, z: 3432 }, { x: 2840, z: 3434 })).toBe(3);
+});
+
+test('pickFishingApproachTile picks shortest expanded-step cardinal tile and reads run toggle state', () => {
+    const fakeSession = (runEnergy: number, var173: number) =>
+        ({
+            sdk: {
+                getState: () => ({ player: { worldX: 3241, worldZ: 3250, level: 0, runEnergy } }),
+                findPath: (tx: number, tz: number) => {
+                    // Spot at (3239, 3251): east tile (3240, 3251) is closest by Chebyshev (1) but detours 5 steps around fence;
+                    // south tile (3239, 3250) is 2 straight steps west.
+                    if (tx === 3240 && tz === 3251) {
+                        return {
+                            success: true,
+                            reachedDestination: true,
+                            waypoints: [
+                                { x: 3242, z: 3250 },
+                                { x: 3242, z: 3252 },
+                                { x: 3240, z: 3252 },
+                                { x: 3240, z: 3251 },
+                            ],
+                        };
+                    }
+                    if (tx === 3239 && tz === 3250) {
+                        return { success: true, reachedDestination: true, waypoints: [{ x: 3239, z: 3250 }] };
+                    }
+                    return { success: false, reachedDestination: false, waypoints: [] };
+                },
+            },
+            client: { var: { 173: var173 } },
+        }) as unknown as Session;
+
+    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: true,
+    });
+    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: false,
+    });
+    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 })).toEqual({
+        x: 3239,
+        z: 3250,
+        steps: 2,
+        runOn: false,
+    });
 });

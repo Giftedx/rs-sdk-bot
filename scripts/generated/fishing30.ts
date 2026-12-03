@@ -16,6 +16,7 @@ import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
+import { canCutApproachSpot, pickFishingApproachTile } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, droppableSlotsWithProtectedLog } from '../../packages/workers/src/gather/knife-reset';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 
@@ -144,11 +145,11 @@ try {
         const [gx, gz, gtol] = segment[segment.length - 1]!;
         const walker = (cachedWalker ??= await sessionWalker(s));
         let leftPts = segment.map(([x, z, tol]) => ({ x, z, tol }));
-        const r = await walkPath(walker, leftPts, { maxTicks: 180, stop: () => died });
-        if (!r.ok && !died) {
+        const r = await walkPath(walker, leftPts, { maxTicks: 180, stop: () => died || left() <= 0 });
+        if (!r.ok && !died && left() > 0) {
             leftPts = leftPts.slice(Math.min(r.next, leftPts.length - 1));
             for (const p0 of leftPts) {
-                for (let i = 0; i < 3 && !died; i++) {
+                for (let i = 0; i < 3 && !died && left() > 0; i++) {
                     const p = pos();
                     if (p && p.level === 0 && cheb(p0, p) <= p0.tol + 1) break;
                     const res = await s.bot.walkTo(p0.x, p0.z, p0.tol);
@@ -503,7 +504,7 @@ try {
         const netKnife = process.env.FISH_KNIFE !== '0' ? slotOf(/^knife$/i) : undefined;
         const netLog = process.env.FISH_KNIFE !== '0' ? slotOf(/^logs$/i) : undefined;
         const netSpot = spot(/^net$/i, NET_MAX_Z);
-        if (netKnife !== undefined && netLog !== undefined && netSpot && netSpot.distance <= 1 && Math.abs((here?.worldX ?? 0) - netSpot.x) + Math.abs((here?.worldZ ?? 0) - netSpot.z) === 1 && (!NET_MAX_Z || netSpot.z <= NET_MAX_Z)) {
+        if (netKnife !== undefined && netLog !== undefined && netSpot && netSpot.distance <= 1 && Math.abs((here?.worldX ?? 0) - netSpot.x) + Math.abs((here?.worldZ ?? 0) - netSpot.z) === 1) {
             const make1Net = componentId('skill_multi3:make1_a');
             const netOp = opOf(netSpot, /^net$/i);
             await Promise.all([
@@ -631,14 +632,31 @@ try {
         const lure = opOf(sp, LURE);
         const me = pos();
         const adjacent = !!me && Math.abs(me.worldX - sp.x) + Math.abs(me.worldZ - sp.z) === 1;
-        if (!adjacent && sp.distance > 4) {
-            // The server walks to the spot on a direct click; bot.walkTo onto water can freeze the process.
-            await s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' });
-            clicks++;
-            await waitUntil(s, () => (spot(LURE)?.distance ?? 99) <= 4, { timeoutTicks: 10 });
-            continue;
+        if (!adjacent) {
+            const approach = pickFishingApproachTile(s, sp);
+            if (!approach || !canCutApproachSpot(approach.steps, approach.runOn, 28 - invLen(), 1)) {
+                // The server walks to the spot on a direct click; bot.walkTo onto water can freeze the process.
+                await s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: lure, reason: 'SDK' });
+                clicks++;
+                await waitUntil(
+                    s,
+                    () => {
+                        if (died || left() <= 0) return true;
+                        const cur = spot(LURE);
+                        if (!cur) return true;
+                        const pNow = pos();
+                        if (pNow && Math.abs(pNow.worldX - cur.x) + Math.abs(pNow.worldZ - cur.z) === 1) return true;
+                        const cand = pickFishingApproachTile(s, cur);
+                        return !!cand && canCutApproachSpot(cand.steps, cand.runOn, 28 - invLen(), 1);
+                    },
+                    { timeoutTicks: 10 },
+                );
+                continue;
+            }
         }
-        const dropFishSlot = adjacent && !refill && fish > 0
+        const minXpPerFeather = Math.min(XP_PER_FEATHER_DEFAULT, xpPerFeather());
+        const feathersGuaranteedEnough = feathers * minXpPerFeather >= need;
+        const dropFishSlot = adjacent && !refill && feathersGuaranteedEnough && fish > 0
             ? droppableSlotsWithProtectedLog(s.sdk.getInventory(), it => /^raw (trout|salmon)$/i.test(it.name ?? ''), true)[0]
             : undefined;
         const c0 = now();
