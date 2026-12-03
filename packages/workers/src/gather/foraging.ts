@@ -11,6 +11,7 @@ import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import {
     awayFrom as defaultAwayFrom,
     defaultApproach,
@@ -258,11 +259,6 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
         if (!close.success || !await waitUntil(s, () => stopped() || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 4 })) {
             throw Error('wool spinning level-up did not close');
         }
-    };
-    const xpForLevel = (level: number) => {
-        let pts = 0;
-        for (let l = 1; l < level; l++) pts += Math.floor(l + 300 * Math.pow(2, l / 7));
-        return Math.floor(pts / 4);
     };
     // Make 10 skips p_countdialog (1 tick per batch). Use it whenever the remaining wool fits in 10 or a Crafting
     // level-up on the 25x server (62.5 XP per ball, 625 XP per 10 balls) interrupts the batch before 10 finish.
