@@ -597,15 +597,24 @@ try {
                     if (hasFastBankDirect(s) && allNow) {
                         await withdrawBatchFast(s, [{ id: freshBest.id, amount: -1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
                     } else if (hasFastBankDirect(s)) {
-                        const steps = decomposeInstantBankAmounts(takeNow);
-                        for (let offset = 0; offset < steps.length && !died; offset += 5) {
-                            const chunk = steps.slice(offset, offset + 5);
-                            const prevB = boneCount();
-                            const chunkSum = chunk.reduce((a, b) => a + b, 0);
-                            for (const amt of chunk) {
-                                await s.direct({ type: 'bankWithdraw', slot: freshBest.slot, amount: amt, reason: 'SDK' });
+                        if (st()?.bank?.noteMode === true) {
+                            await s.direct({ type: 'clickComponent', componentId: 5387, reason: 'SDK' });
+                            await waitUntil(s, () => died || left() <= 0 || st()?.bank?.noteMode === false, { timeoutTicks: 6 });
+                        }
+                        if (st()?.bank?.noteMode !== true) {
+                            const steps = decomposeInstantBankAmounts(takeNow);
+                            for (let offset = 0; offset < steps.length && !died; offset += 5) {
+                                const chunk = steps.slice(offset, offset + 5);
+                                const prevB = boneCount();
+                                const chunkSum = chunk.reduce((a, b) => a + b, 0);
+                                for (const amt of chunk) {
+                                    await s.direct({ type: 'bankWithdraw', slot: freshBest.slot, amount: amt, reason: 'SDK' });
+                                }
+                                await waitUntil(s, () => died || left() <= 0 || boneCount() >= prevB + chunkSum, { timeoutTicks: 6 });
                             }
-                            await waitUntil(s, () => died || left() <= 0 || boneCount() >= prevB + chunkSum, { timeoutTicks: 6 });
+                        } else {
+                            const w = await s.bot.withdrawItem(freshBest, takeNow, { asNote: false });
+                            if (!w.success) lastFail = `withdraw ${freshBest.name}: ${w.message}`;
                         }
                     } else {
                         const w = await s.bot.withdrawItem(freshBest, allNow ? -1 : takeNow, { asNote: false });

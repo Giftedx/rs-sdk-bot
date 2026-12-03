@@ -34,11 +34,12 @@ test('tree scoring, quick switches, and approach use footprint edge distance and
     expect(source).toContain('isBesideTreeLoc(');
 });
 
-test('Step 0 and restock use direct bank booth open, fast batch transfers, 1 kept normal log, and walk-closed bank', () => {
+test('Step 0 and restock use direct bank booth open, fast batch transfers, 1 kept normal log, noteMode reset, and walk-closed bank', () => {
     expect(source).toContain('openBankBoothDirect(');
     expect(source).toContain('withdrawBatchFast(');
     expect(source).toContain('const KEEP_LOGS = 1;');
     expect(source).toContain('decomposeInstantBankAmounts(');
+    expect(source).toContain('componentId: 5387');
 });
 
 test('pickpocket detects fail message immediately, stays above hp-floor, and Step 3 skips optional axe equip', () => {
