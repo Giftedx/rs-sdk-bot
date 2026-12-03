@@ -118,7 +118,7 @@ export interface OperatorCommandApplyResult {
 export interface BrainCycleOptions {
     // The release that a start of these worker entry files would pin (default: cachedReleaseFor in this root). A
     // repeat-fault hold whose release differs is lifted (OutcomeClassifier.liftChangedReleaseHolds).
-    readonly releaseOf?: (entries: readonly string[]) => string | undefined;
+    readonly releaseOf?: (entries: readonly string[], heldRelease?: string) => string | undefined;
     readonly root?: string;
     readonly now?: number;
     readonly side?: string;
