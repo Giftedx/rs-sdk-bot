@@ -93,11 +93,12 @@ export const RANGED_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 536, name: 'Dragon bones', count: 11, stackable: false },
 ] as const;
 
-// 15 slots exact: Amulet of glory(4) (+10 Ranged atk), Yew shortbow bridge (40->49), and Shark walk sustain (no 11 Dragon bones).
+// 17 slots exact: Amulet of glory(4) (+10 Ranged atk), Yew shortbow bridge (40->49), 2x Ranging potion(4), and Shark walk sustain (no 11 Dragon bones).
 export const RANGED_PVP_GLORY_KIT: readonly KitSpecItem[] = [
     ...RANGED_PVP_SPECIALIST_KIT.filter(item => item.id !== 1478 && item.id !== 536),
     { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
     { id: 857, name: 'Yew shortbow', count: 1, stackable: false },
+    { id: 2444, name: 'Ranging potion(4)', count: 2, stackable: false },
 ] as const;
 
 export function variantTrades(variant: RangedKitVariant = 'knives'): { trade1: readonly KitSpecItem[]; trade2: readonly KitSpecItem[] } {
@@ -1246,21 +1247,28 @@ export function selectRangedPvpUpgradeIds(
     return want.filter(id => held.has(id) && !equipped.has(id));
 }
 
-async function ensureRangedPvpGear(sess: Session): Promise<void> {
-    const ranged = skillInfo(sess, 'Ranged').baseLevel;
+export async function ensureRangedPvpGear(sess: Session): Promise<void> {
+    const rStat = skillInfo(sess, 'Ranged');
+    const ranged = rStat.baseLevel;
     const inv = sess.sdk.getInventory() as InvItem[];
     const worn = sess.sdk.getEquipment() as WornItem[];
-    // Cap at 3 equips per login tick so USER_EVENT.limit=5 still fits interactPlayer + logoutCom.
-    const batch = selectRangedPvpUpgradeIds(ranged, inv, worn).slice(0, 3);
-    if (batch.length === 0) return;
-    await Promise.all(
-        batch.map(id => {
-            const item = inv.find(i => i.id === id);
-            if (!item || item.slot === undefined) return Promise.resolve();
-            const op = (item.optionsWithIndex ?? []).find(o => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
-            return sess.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
-        }),
-    );
+    const potItem = shouldDrinkRanging(rStat.baseLevel, rStat.level, totalDoses(inv, ITEM_IDS.rangingPot))
+        ? [...ITEM_IDS.rangingPot].reverse().map(id => inv.find(i => i.id === id)).find((x): x is InvItem => !!x && x.slot !== undefined)
+        : undefined;
+    // Cap total pre-swing actions at 3 per login tick so USER_EVENT.limit=5 still fits interactPlayer + logoutCom.
+    const batch = selectRangedPvpUpgradeIds(ranged, inv, worn).slice(0, potItem ? 2 : 3);
+    const acts: Promise<unknown>[] = [];
+    if (potItem && potItem.slot !== undefined) {
+        const drinkOp = (potItem.optionsWithIndex ?? []).find(o => /drink/i.test(o.text ?? ''))?.opIndex ?? 1;
+        acts.push(sess.direct({ type: 'useInventoryItem', slot: potItem.slot, optionIndex: drinkOp, reason: 'SDK' }));
+    }
+    for (const id of batch) {
+        const item = inv.find(i => i.id === id);
+        if (!item || item.slot === undefined) continue;
+        const op = (item.optionsWithIndex ?? []).find(o => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+        acts.push(sess.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' }));
+    }
+    if (acts.length > 0) await Promise.all(acts);
 }
 
 async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: string, CAP: number): Promise<void> {
@@ -1417,10 +1425,11 @@ async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: strin
         milestone('complete', detail);
         await finish([finalSess], rStat.baseLevel >= 99, detail);
     } catch (e) {
+        console.log(`RANGED_PVP_ERROR ${String(e instanceof Error ? e.stack ?? e.message : e)}`);
         if (!retired.has(s)) {
             await finish([s], false, String(e));
         } else {
-            const errSess = await openBot(opts.bot, { log: () => {} }).catch(() => null);
+            const errSess = await openBot(opts.bot).catch(() => null);
             await finish(errSess ? [errSess] : [], false, String(e));
         }
     }

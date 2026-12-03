@@ -190,11 +190,18 @@ function ownedIds(s: Session): Set<number> {
 const BOOST_POTIONS = {
     superAttack: [2436, 145, 147, 149],
     superStrength: [2440, 157, 159, 161],
-    superDefence: [2442, 163, 165, 167],
     ranging: [2444, 169, 171, 173],
     restore: [3024, 3026, 3028, 3030, 2430, 127, 129, 131],
     dragonBattleaxe: 1377,
 } as const;
+
+export function boostPotionsForSkill(skill: PvpCombatSkill): readonly { ids: readonly number[]; skill: string }[] {
+    if (skill === 'Ranged') return [{ ids: BOOST_POTIONS.ranging, skill: 'Ranged' }];
+    return [
+        { ids: BOOST_POTIONS.superAttack, skill: 'Attack' },
+        { ids: BOOST_POTIONS.superStrength, skill: 'Strength' },
+    ];
+}
 
 async function drinkPvpBoostPotions(s: Session, skill: PvpCombatSkill, weaponId: number, stop: () => boolean): Promise<void> {
     const drinkFirst = async (ids: readonly number[], skillName: string) => {
@@ -221,12 +228,8 @@ async function drinkPvpBoostPotions(s: Session, skill: PvpCombatSkill, weaponId:
         const mainWep = s.sdk.getInventory().find(i => i.id === weaponId);
         if (mainWep) await s.bot.equipItem(mainWep);
     }
-    if (skill === 'Attack' || skill === 'Strength') {
-        await drinkFirst(BOOST_POTIONS.superAttack, 'Attack');
-        await drinkFirst(BOOST_POTIONS.superStrength, 'Strength');
-    } else if (skill === 'Defence') {
-        await drinkFirst(BOOST_POTIONS.superAttack, 'Attack');
-        await drinkFirst(BOOST_POTIONS.superDefence, 'Defence');
+    for (const { ids, skill: boostSkill } of boostPotionsForSkill(skill)) {
+        await drinkFirst(ids, boostSkill);
     }
 }
 
@@ -332,7 +335,7 @@ async function runManagedTank(
     localTankState: Map<string, { hp: number; banking: boolean }>,
     bankLocks: Set<string>,
 ): Promise<Session> {
-    const s = await openBot(name, { log: () => {}, onStop: async () => {} });
+    const s = await openBot(name, { onStop: async () => {} });
     await setAutoRetaliate(s, false);
     const postTile = index % 2 === 0
         ? { x: DESERTED_KEEP.x + 1, z: DESERTED_KEEP.z }

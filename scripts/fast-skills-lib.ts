@@ -334,7 +334,7 @@ export async function burstTradeHost(spec: Session, helper: Session, opts: Burst
  if (elapsed > 4) console.log(`TRADE_SLOW helper=${helper.name} at=${begin} ticks=${elapsed} trace=${trace.join(' ; ')}`);
 }
 
-async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeSpec, trace: string[]): Promise<void> {
+export async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeSpec, trace: string[] = []): Promise<void> {
  await waitNearPlayer(helper, spec, opts.deadlineTick, opts.canStand);
  const helperName = helper.name.toLowerCase();
  const specName = spec.name.toLowerCase();
@@ -504,7 +504,8 @@ async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeS
   if (hCanAccept && !ht.myAccepted && hOffers.length <= 4) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  if (hCanAccept && (ht.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3))) {
+  const helperConfirmInMain = hCanAccept && (ht.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3));
+  if (helperConfirmInMain) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
   }
 
@@ -515,8 +516,12 @@ async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeS
   if (specCanAccept && !st.myAccepted && sOffers.length <= 4) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  if (specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3))) {
+  const specConfirmInMain = specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3));
+  if (specConfirmInMain) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+   if (opts.onConfirmSend && (!ht.isOpen || (!!opts.confirmOverlapOnHelper && helperConfirmInMain)) && sMainActs.length < 5) {
+    sMainActs.push(opts.onConfirmSend());
+   }
   }
   if (hMainActs.length || sMainActs.length) {
    await Promise.all([...hMainActs, ...sMainActs]);

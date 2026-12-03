@@ -1475,6 +1475,12 @@ export function squadFightOverrides(get: (name: string, fallback: string) => str
         if (safeStripRaw !== '0' && safeStripRaw !== '1') throw new Error(`SQUAD_SAFE_STRIP must be 0 or 1, got ${safeStripRaw}`);
         out.safeStrip = safeStripRaw === '1';
     }
+    const leashRaw = get('SQUAD_FREEZE_LEASH', '');
+    if (leashRaw) {
+        const leash = Number(leashRaw);
+        if (!Number.isInteger(leash) || leash < 2 || leash > 10) throw new Error(`SQUAD_FREEZE_LEASH must be an integer 2..10, got ${leashRaw}`);
+        out.freezeLeash = leash;
+    }
     return out;
 }
 

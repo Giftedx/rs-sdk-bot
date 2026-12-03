@@ -933,12 +933,12 @@ export async function runWildyPvpRelogLoop(
         let led: ReturnType<typeof startLedger> | undefined;
         let status: ReturnType<typeof startStatus> | undefined;
         const stopMonitors = (emitLedger: boolean) => {
+            if (status) { status.stop(); status = undefined; }
             if (led) {
                 const sum = led.stop();
                 led = undefined;
                 if (emitLedger && sum.ticks > 0) console.log(`${formatLedger(sum)} bot=${opts.botName}`);
             }
-            if (status) { status.stop(); status = undefined; }
         };
         try {
             sess = await connectWithTransientRetry(
@@ -952,13 +952,14 @@ export async function runWildyPvpRelogLoop(
             rec = createTickRecorder({ account: opts.botName, server: creds.server, script: work.script, argv: work.args, startedAt: Date.now() });
             if (rec && sess.record) sess.record(rec);
             const relogScript = ledgerScriptId(work.script, work.args, opts.botName) ?? 'combat-quest-specialists';
-            led = startLedger(sess as any, () => null, 300, { script: relogScript });
+            const curLed = startLedger(sess as any, () => null, 300, { script: relogScript });
+            led = curLed;
             status = startStatus(
                 sess as any,
                 creds.server,
-                led.counts,
-                () => led!.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
-                { tickStats: () => led!.snapshot() },
+                curLed.counts,
+                () => curLed.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
+                { tickStats: () => curLed.snapshot() },
             );
 
             const tick0 = sess.tick();
@@ -972,7 +973,7 @@ export async function runWildyPvpRelogLoop(
                 if (rec) await Promise.race([rec.flushed, Bun.sleep(3000)]);
                 totalTicks += Math.max(0, doneTick - tick0) + 1;
 
-                const finalSess = await openBot(opts.botName, { log: () => {} });
+                const finalSess = await openBot(opts.botName);
                 await dismissContinueDialogs(finalSess, () => true, 4);
                 return { session: finalSess, totalTicks, swings, nonZeroDtSwings, nzLvlCount, nzWaitCount, nzSamples, timeoutSwings, recenterSwings };
             }
