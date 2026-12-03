@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { runSheepShearer } from '../generated/quest-sheep';
+import { FRED_COMPLETE_PLAN, runSheepShearer } from '../generated/quest-sheep';
 import { requireKitchenEntry, sheepQuestWitness, withQuestScriptId } from './ironman-sheep-proof';
 
 function save(wool: number, coins: number, quest: number, qp: number, crafting: number, shears = 1): PracticeSave {
@@ -121,6 +121,7 @@ function mockSheepQuest(startWool: number) {
     let tickCb: (() => void) | undefined;
     let waitCalls = 0;
     let fred2FirstDebitOk = false;
+    const converseCalls: { maxTicks: number; allowBurst: unknown; plan: unknown }[] = [];
 
     const q = {
         s: {
@@ -142,7 +143,8 @@ function mockSheepQuest(startWool: number) {
                 expect(fred2FirstDebitOk).toBe(true);
             }
         },
-        async converse(_pats: RegExp[], ok: () => boolean) {
+        async converse(_pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst?: unknown, plan?: unknown) {
+            converseCalls.push({ maxTicks, allowBurst, plan });
             wool -= 19;
             completeMsgs = 1;
             tickCb?.();
@@ -156,18 +158,28 @@ function mockSheepQuest(startWool: number) {
     };
     return {
         q: q as unknown as Parameters<typeof runSheepShearer>[0],
-        stats: () => ({ waitCalls, fred2FirstDebitOk }),
+        stats: () => ({ waitCalls, fred2FirstDebitOk, converseCalls }),
     };
 }
 
-test('runSheepShearer exits fred 2 on the first debited ball with no post-completion wait for 24-ball and 20-ball packs', async () => {
+test('runSheepShearer exits fred 2 on the first debited ball and bursts the final two Fred pages with no post-completion wait', async () => {
+    expect(FRED_COMPLETE_PLAN).toEqual(['R', 'R']);
+
     const f24 = mockSheepQuest(24);
     expect(await runSheepShearer(f24.q)).toEqual({ ok: true, woolLeft: 4 });
-    expect(f24.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+    expect(f24.stats()).toEqual({
+        waitCalls: 0,
+        fred2FirstDebitOk: true,
+        converseCalls: [{ maxTicks: 60, allowBurst: true, plan: FRED_COMPLETE_PLAN }],
+    });
 
     const f20 = mockSheepQuest(20);
     expect(await runSheepShearer(f20.q)).toEqual({ ok: true, woolLeft: 0 });
-    expect(f20.stats()).toEqual({ waitCalls: 0, fred2FirstDebitOk: true });
+    expect(f20.stats()).toEqual({
+        waitCalls: 0,
+        fred2FirstDebitOk: true,
+        converseCalls: [{ maxTicks: 60, allowBurst: true, plan: FRED_COMPLETE_PLAN }],
+    });
 });
 
 test('withQuestScriptId binds quest-sheep talk plans and restores prior state on return or throw', async () => {

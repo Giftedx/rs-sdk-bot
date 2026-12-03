@@ -13,7 +13,7 @@ import { nativeNpcSpell as coreNativeNpcSpell } from '../../../core/src/magic-da
 import { questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
-import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
+import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
 import { interactionApproach } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -372,6 +372,320 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
         }
     }
     return { ok: casts === o.count, stop, casts, ticks: s.tick() - start, magicXp: xp() - xp0, product: recipe.product, produced: casts * recipe.output };
+}
+
+export type WalkWeaveSuperheatMode = 'stationary' | 'weave';
+
+export interface WalkWeaveSuperheatOptions {
+    mode: WalkWeaveSuperheatMode;
+    destination: { x: number; z: number; level?: number };
+    tolerance?: number;
+    count: number;
+    cap: number;
+    recipeName?: string;
+    members?: boolean;
+    look?: number;
+    reclickAt?: number;
+    stop?: () => boolean;
+    walkerFactory?: typeof sessionWalker;
+}
+
+export interface WalkWeaveSuperheatResult {
+    ok: boolean;
+    mode: WalkWeaveSuperheatMode;
+    stop: string;
+    casts: number;
+    ticks: number;
+    magicXp: number;
+    smithingXp: number;
+    walkClicks: number;
+    weaveTicksOverlapped: number;
+    arrived: boolean;
+    product: number;
+    produced: number;
+}
+
+// Superheats pack ore either stationary before walking or walk-woven en route to destination.
+// Server movement (Player.ts updateMovement) runs during superheat p_delay(1), while World.ts
+// clears waypoints if MoveClick and a p_delay spell share a tick, so weave mode separates
+// MoveClick and OpHeldT onto distinct non-delayed ticks.
+export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOptions): Promise<WalkWeaveSuperheatResult> {
+    if (o.mode !== 'stationary' && o.mode !== 'weave') throw Error('invalid superheat walk-weave mode');
+    if (!Number.isSafeInteger(o.count) || o.count < 1 || o.count > 10000 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
+        throw Error('invalid finite superheat limits');
+    }
+    const recipe = itemMagicRecipe(o.recipeName ?? 'superheat:iron');
+    if (recipe.members && !o.members) throw Error('member spell requires explicit member batch scope');
+    const state = () => s.sdk.getState();
+    const inv = () => s.sdk.getInventory();
+    const counts = () => {
+        const r: Record<number, number> = {};
+        for (const i of inv()) r[i.id] = (r[i.id] ?? 0) + i.count;
+        return r;
+    };
+    const magicXp = () => s.sdk.getSkillXp('Magic') ?? 0;
+    const smithXp = () => s.sdk.getSkillXp('Smithing') ?? 0;
+    const p0 = state()?.player;
+    if (!p0) throw Error('player state unknown');
+    if ((s.sdk.getSkill('Magic')?.level ?? 0) < recipe.level || (s.sdk.getSkill('Smithing')?.level ?? 0) < recipe.smithing) {
+        throw Error('spell skill requirement');
+    }
+    const dest = { x: o.destination.x, z: o.destination.z, level: o.destination.level ?? p0.level };
+    const tolerance = Math.max(0, Math.floor(o.tolerance ?? 1));
+    const look = Math.max(4, Math.min(32, Math.floor(o.look ?? 24)));
+    const reclickAt = Math.max(2, Math.min(look - 2, Math.floor(o.reclickAt ?? 8)));
+    const delayTicks = spellDelay(recipe.name);
+    const d8 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    const atDest = () => {
+        const p = state()?.player;
+        return !!p && p.level === dest.level && d8({ x: p.worldX, z: p.worldZ }, dest) <= tolerance;
+    };
+
+    const start = s.tick();
+    const magicXp0 = magicXp();
+    const smithXp0 = smithXp();
+    let ended = false;
+    void s.ended.then(() => { ended = true; });
+    const life = watchProductionLife(s, o.stop);
+    const over = () => ended || life.stopped() || s.tick() - start >= o.cap;
+    const makeWalker = o.walkerFactory ?? sessionWalker;
+
+    await equipItemSpellStaff(s, recipe, o.members ?? false, over);
+
+    if (o.mode === 'stationary') {
+        const castRes = await runItemMagic(s, recipe, {
+            count: o.count,
+            cap: Math.max(1, o.cap - (s.tick() - start)),
+            members: o.members,
+            stop: o.stop,
+        });
+        if (!castRes.ok) {
+            return {
+                ok: false,
+                mode: 'stationary',
+                stop: castRes.stop,
+                casts: castRes.casts,
+                ticks: s.tick() - start,
+                magicXp: magicXp() - magicXp0,
+                smithingXp: smithXp() - smithXp0,
+                walkClicks: 0,
+                weaveTicksOverlapped: 0,
+                arrived: atDest(),
+                product: recipe.product,
+                produced: castRes.produced,
+            };
+        }
+        const clearWait = Math.min(delayTicks + 1, Math.max(0, o.cap - (s.tick() - start)));
+        if (clearWait > 0 && !over() && !atDest()) await waitTicks(s, clearWait);
+        let walkClicks = 0;
+        let walkOk = atDest();
+        if (!walkOk && !over()) {
+            const walker = await makeWalker(s);
+            const walkRes = await walkPath(walker, [{ x: dest.x, z: dest.z, tol: tolerance }], {
+                maxTicks: Math.max(1, o.cap - (s.tick() - start)),
+                stop: over,
+            });
+            walkClicks = walkRes.clicks;
+            walkOk = walkRes.ok && atDest();
+        }
+        return {
+            ok: castRes.ok && walkOk,
+            mode: 'stationary',
+            stop: walkOk ? 'target' : (ended ? 'session ended' : life.stopped() ? 'stopped' : s.tick() - start >= o.cap ? 'cap' : 'walk-failed'),
+            casts: castRes.casts,
+            ticks: s.tick() - start,
+            magicXp: magicXp() - magicXp0,
+            smithingXp: smithXp() - smithXp0,
+            walkClicks,
+            weaveTicksOverlapped: 0,
+            arrived: atDest(),
+            product: recipe.product,
+            produced: castRes.produced,
+        };
+    }
+
+    const walker = await makeWalker(s);
+    const planTiles = async (from: { x: number; z: number }) => {
+        const corners = walker.planAsync
+            ? await walker.planAsync(dest.level, from, dest)
+            : walker.plan(dest.level, from, dest);
+        return expandPath(from, corners.length ? corners : [dest]);
+    };
+    const startPos = state()?.player ?? p0;
+    let tiles = await planTiles({ x: startPos.worldX, z: startPos.worldZ });
+    let idx = 0;
+    let walkTargetIdx = -1;
+    let lastWalkSentTick = -1;
+    let canActTick = s.tick();
+    let prevTick = s.tick();
+    let lastPos = { x: startPos.worldX, z: startPos.worldZ };
+    let stillTicks = 0;
+    let rejectedWalks = 0;
+    let castRetries = 0;
+    let runClickedAt = -999;
+    let casts = 0;
+    let walkClicks = 0;
+    let weaveTicksOverlapped = 0;
+    let stop = 'target';
+    let pendingCast: { sentTick: number; beforeCounts: Record<number, number>; xpBefore: number; costs: Record<number, number> } | null = null;
+
+    const nearestIndex = (p: { x: number; z: number }) => {
+        if (!tiles.length) return 0;
+        let bestIdx = Math.max(0, Math.min(tiles.length - 1, idx));
+        let bestDist = d8(p, tiles[bestIdx]!);
+        const lo = Math.max(0, idx - 2);
+        const hi = Math.min(tiles.length - 1, idx + look * 2);
+        for (let i = lo; i <= hi; i++) {
+            const d = d8(p, tiles[i]!);
+            if (d < bestDist || (d === bestDist && i > bestIdx)) {
+                bestDist = d;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    };
+
+    while (true) {
+        const T = s.tick();
+        const p = state()?.player;
+        if (!p || p.isDead || p.lifeId !== p0.lifeId || p.level !== dest.level) throw Error('unsafe player change');
+        if (T > prevTick) {
+            const moved = p.worldX !== lastPos.x || p.worldZ !== lastPos.z;
+            if (moved) {
+                lastPos = { x: p.worldX, z: p.worldZ };
+                stillTicks = 0;
+                rejectedWalks = 0;
+                if (pendingCast !== null || T < canActTick) weaveTicksOverlapped++;
+            } else {
+                stillTicks++;
+            }
+            prevTick = T;
+        }
+        if (tiles.length) idx = nearestIndex({ x: p.worldX, z: p.worldZ });
+        const arrived = d8({ x: p.worldX, z: p.worldZ }, dest) <= tolerance;
+
+        if (pendingCast) {
+            const effect = itemSpellEffect(recipe, pendingCast.costs, pendingCast.beforeCounts, counts(), pendingCast.xpBefore, magicXp());
+            if (effect === 'cast') {
+                casts++;
+                console.log('ITEM_MAGIC_CAST ' + JSON.stringify({ cast: casts, tick: T, mode: recipe.name, inputs: pendingCast.costs, product: recipe.product, output: recipe.output }));
+                canActTick = T + delayTicks + 1;
+                pendingCast = null;
+                castRetries = 0;
+            } else if (effect === 'invalid') {
+                throw Error('item spell effect invalid');
+            } else if (T - pendingCast.sentTick >= 2) {
+                const ui = state();
+                if (ui?.dialog?.isOpen || ui?.interface?.isOpen) {
+                    await s.bot.dismissBlockingUI();
+                    pendingCast = null;
+                    castRetries++;
+                } else if (T - pendingCast.sentTick >= 3) {
+                    pendingCast = null;
+                    castRetries++;
+                }
+                if (castRetries > 6) throw Error('item spell effect none');
+            }
+        }
+
+        if (casts >= o.count && arrived) {
+            stop = 'target';
+            break;
+        }
+        if (over()) {
+            stop = ended ? 'session ended' : life.stopped() ? 'stopped' : 'cap';
+            break;
+        }
+
+        if (pendingCast === null && T >= canActTick) {
+            if (!arrived && walker.runOn) {
+                const rs = walker.runState?.();
+                if (rs) {
+                    if (!rs.enabled && rs.energy >= 20 && T - runClickedAt >= 2) {
+                        runClickedAt = T;
+                        await walker.runOn();
+                    }
+                } else if (runClickedAt < 0) {
+                    runClickedAt = T;
+                    await walker.runOn();
+                }
+            }
+
+            let needWalk = false;
+            if (!arrived) {
+                if ((stillTicks >= 2 && rejectedWalks === 0) || !tiles.length) {
+                    tiles = await planTiles({ x: p.worldX, z: p.worldZ });
+                    idx = 0;
+                    walkTargetIdx = -1;
+                }
+                needWalk = walkTargetIdx < 0
+                    || (walkTargetIdx < tiles.length - 1 && walkTargetIdx - idx <= reclickAt)
+                    || stillTicks >= 1;
+            }
+
+            if (needWalk) {
+                const span = rejectedWalks >= 2
+                    ? Math.max(4, Math.floor(look / 4))
+                    : rejectedWalks === 1
+                        ? Math.max(4, Math.ceil(look / 2))
+                        : look;
+                const clickIdx = Math.min(tiles.length - 1, idx + span);
+                const targetTile = tiles[clickIdx] ?? dest;
+                const walkReply = (await walker.walk(targetTile.x, targetTile.z)) as { success?: boolean } | undefined;
+                walkClicks++;
+                lastWalkSentTick = T;
+                if (walkReply?.success === false) {
+                    rejectedWalks++;
+                    if (rejectedWalks >= 6) {
+                        stop = 'walk-rejected';
+                        break;
+                    }
+                } else {
+                    walkTargetIdx = clickIdx;
+                }
+            } else if (casts < o.count && T > lastWalkSentTick) {
+                const ui = state();
+                const onlyContinue = !!ui?.dialog?.isOpen && (ui.dialog.options?.length ?? 0) <= 1 && !ui.interface?.isOpen;
+                if (!onlyContinue && (ui?.dialog?.isOpen || ui?.interface?.isOpen)) {
+                    await s.bot.dismissBlockingUI();
+                } else {
+                    const before = counts();
+                    const x0 = magicXp();
+                    const costs = itemSpellCosts(recipe, state()?.equipment ?? [], o.members ?? false);
+                    if (Object.entries(costs).some(([id, n]) => (before[Number(id)] ?? 0) < n)) {
+                        stop = 'supplies';
+                        break;
+                    }
+                    if (recipe.name === 'superheat:iron' && (before[objId('coal')] ?? 0) > 1) throw Error('iron batch contains steel coal');
+                    const item = inv().find(i => i.id === recipe.target);
+                    if (!item) throw Error('target missing');
+                    const result = (await s.direct({ type: 'spellOnItem', slot: item.slot, spellComponent: componentId(recipe.spell), reason: 'SDK' })) as { success?: boolean };
+                    if (result?.success === false) throw Error('item spell dispatch refused');
+                    pendingCast = { sentTick: T, beforeCounts: before, xpBefore: x0, costs };
+                }
+            }
+        }
+
+        if (s.tick() === T) {
+            await waitUntil(s, () => over() || s.tick() > T, { timeoutTicks: 2 });
+        }
+    }
+
+    const arrived = atDest();
+    return {
+        ok: casts === o.count && arrived,
+        mode: 'weave',
+        stop,
+        casts,
+        ticks: s.tick() - start,
+        magicXp: magicXp() - magicXp0,
+        smithingXp: smithXp() - smithXp0,
+        walkClicks,
+        weaveTicksOverlapped,
+        arrived,
+        product: recipe.product,
+        produced: casts * recipe.output,
+    };
 }
 
 // Charge (magic_spell_charge: Lv 80, members, %magearena >= staff_given, 3 fire + 3 blood + 3 air, zero p_delay -> up to 5 casts/tick).

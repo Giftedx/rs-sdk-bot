@@ -261,11 +261,12 @@ export async function gatherQuestItems(
     key: string,
     start: Save | null,
     cap: number,
-    // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst).
+    // stayAtFarm: a pack gather stops at the mill, for a caller that walks on west (cook-job routeBankFirst/routeOnion).
     // retainPackId: the Hetty bank visit keeps this one tool in the pack (the strict route carries its pickaxe to Rimmington).
+    // freshBinEmpty: skips the floor-0 flour bin probe when the caller knows %flour === 0 (fresh practice account).
     // westFirst: a pack gather from the west (cook-job routeWestFirst) takes the flour first, runs afterFlour, then
     // the egg and the milk from the east cows.
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; westFirst?: { afterFlour: () => Promise<void> } } = {},
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -376,6 +377,13 @@ export async function gatherQuestItems(
     const closeBank = async () => {
         if (!(await s.bot.closeBank()).success) throw Error('bank close refused');
     };
+    const closeBankForWalk = async () => {
+        if (typeof s.sdk.sendCloseModal === 'function') {
+            if (!(await s.sdk.sendCloseModal()).success) throw Error('bank close refused');
+        } else {
+            await closeBank();
+        }
+    };
     try {
         await observe(() => {
             const f = questFlags(s.client)?.find((q) => q.name === spec.label)?.state;
@@ -394,11 +402,12 @@ export async function gatherQuestItems(
             check();
             const b = s.bankObservation?.();
             if (!b) throw Error('bank observation unavailable');
+            const bankRows = s.sdk.getState()?.bank?.items ?? [];
             const expectedById = new Map<number, number>();
             const beforeById = new Map<number, number>();
             const storedById = new Map<number, number>();
             for (const req of reqs) {
-                if (!b.items.some((i) => i.id === req.id) || !s.sdk.getState()?.bank?.items.some((i) => i.id === req.id)) {
+                if (!b.items.some((i) => i.id === req.id) || !bankRows.some((i) => i.id === req.id)) {
                     throw Error(`bank item missing ${req.id}`);
                 }
                 if (!beforeById.has(req.id)) {
@@ -407,7 +416,46 @@ export async function gatherQuestItems(
                 }
                 expectedById.set(req.id, (expectedById.get(req.id) ?? 0) + req.amount);
             }
+            for (const [id, want] of expectedById) {
+                if ((storedById.get(id) ?? 0) < want) throw Error(`bank item missing ${id}`);
+            }
             const generation = b.generation;
+            // Decompose small non-preset counts (2..4, e.g. 4 gp for Hetty) into instant Withdraw-1 packets so up to
+            // BANK_BATCH_MAX (5) withdrawals execute in one server tick without a p_countdialog round-trip.
+            const instant = reqs.every((req) => req.amount === 1 || req.amount === 2 || req.amount === 3 || req.amount === 4 || req.amount === 5 || req.amount === 10);
+            if (instant && reqs.some((req) => req.amount >= 2 && req.amount <= 4)) {
+                if (s.sdk.getState()?.bank?.noteMode === true) {
+                    await s.direct({ type: 'clickComponent', componentId: 5387, reason: 'SDK' });
+                    await observe(() => s.sdk.getState()?.bank?.noteMode === false, 'bank note mode off');
+                }
+                const packets: { id: number; slot: number; amount: number }[] = [];
+                for (const req of reqs) {
+                    const row = bankRows.find((i) => i.id === req.id && i.count > 0);
+                    if (!row) throw Error(`bank item missing ${req.id}`);
+                    if (req.amount >= 2 && req.amount <= 4) {
+                        for (let k = 0; k < req.amount; k++) packets.push({ id: req.id, slot: row.slot, amount: 1 });
+                    } else {
+                        packets.push({ id: req.id, slot: row.slot, amount: req.amount });
+                    }
+                }
+                const doneById = new Map<number, number>();
+                for (let offset = 0; offset < packets.length; offset += BANK_BATCH_MAX) {
+                    check();
+                    const chunk = packets.slice(offset, offset + BANK_BATCH_MAX);
+                    const genBefore = s.bankObservation?.()?.generation ?? generation;
+                    for (const p of chunk) doneById.set(p.id, (doneById.get(p.id) ?? 0) + p.amount);
+                    await Promise.all(chunk.map((p) => s.direct({ type: 'bankWithdraw', slot: p.slot, amount: p.amount, reason: 'SDK' })));
+                    await observe(() => {
+                        const a = s.bankObservation?.();
+                        if (!a || a.generation <= genBefore) return false;
+                        for (const [id, want] of doneById) {
+                            if (cnt(id) !== beforeById.get(id)! + want || total(a.items, id) !== storedById.get(id)! - want) return false;
+                        }
+                        return true;
+                    }, `withdraw batch ${reqs.map((r) => `${r.id}:${r.amount}`).join(',')}`);
+                }
+                return;
+            }
             const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
             if (!res.ok) throw Error(`withdraw batch failed`);
             await observe(() => {
@@ -430,22 +478,20 @@ export async function gatherQuestItems(
             await bank();
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
-            const retained = key === 'hetty' ? options.retainPackId : undefined;
+            // Hetty keeps an optional carried tool (bronze pickaxe) and a single already-carried onion (1957).
+            const retainedIds = new Set<number>();
+            if (key === 'hetty') {
+                if (options.retainPackId !== undefined) retainedIds.add(options.retainPackId);
+                if (cnt(1957) === 1) retainedIds.add(1957);
+            }
             const packIds = [...new Set(inv().map((i) => i.id))];
-            const surplusIds = packIds.filter((id) => id !== retained);
+            const surplusIds = packIds.filter((id) => !retainedIds.has(id));
             if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
-                // Keep the original batch boundaries when one tool stays in the pack.
-                const batches = retained === undefined ? [surplusIds] : Array.from(
-                    { length: Math.ceil(packIds.length / BANK_BATCH_MAX) },
-                    (_, i) => packIds.slice(i * BANK_BATCH_MAX, (i + 1) * BANK_BATCH_MAX).filter((id) => id !== retained),
-                );
-                for (const batch of batches) {
-                    const res = await depositBatchFast(s, batch.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
-                    if (!res.ok) throw Error('deposit surplus batch failed');
-                }
-                await observe(() => inv().every((item) => item.id === retained) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
+                const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                if (!res.ok) throw Error('deposit surplus batch failed');
+                await observe(() => inv().every((item) => retainedIds.has(item.id)) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
             } else {
                 for (const id of surplusIds) {
                     check();
@@ -453,15 +499,30 @@ export async function gatherQuestItems(
                     if (item) await depositObserved(s, item);
                 }
             }
+            const bankItems = s.bankObservation?.()?.items;
             const reqs: { id: number; amount: number }[] = [];
-            for (const id of r.items) if (total(s.bankObservation?.()?.items, id) > 0) reqs.push({ id, amount: 1 });
+            for (const id of r.items) if (!cnt(id) && total(bankItems, id) > 0) reqs.push({ id, amount: 1 });
             if (key === 'hetty') {
-                if (total(s.bankObservation?.()?.items, 300) > 0) reqs.push({ id: 300, amount: 1 });
-                for (const id of [2142, 2132]) {
-                    if (total(s.bankObservation?.()?.items, id) > 0) {
-                        reqs.push({ id, amount: 1 });
-                        break;
+                if (!cnt(300) && total(bankItems, 300) > 0) reqs.push({ id: 300, amount: 1 });
+                if (!cnt(2146)) {
+                    for (const id of [2142, 2132]) {
+                        if (total(bankItems, id) > 0) {
+                            reqs.push({ id, amount: 1 });
+                            break;
+                        }
                     }
+                }
+                const hasMeat = cnt(2146) > 0 || cnt(2142) > 0 || cnt(2132) > 0 || reqs.some((x) => x.id === 2146 || x.id === 2142 || x.id === 2132);
+                const hasEye = cnt(221) > 0 || reqs.some((x) => x.id === 221);
+                const budget = (!hasMeat ? 1 : 0) + (!hasEye ? 3 : 0);
+                if (budget > 0) reqs.push({ id: 995, amount: budget });
+            } else if (key === 'cook') {
+                const hasMilk = cnt(1927) > 0 || reqs.some((x) => x.id === 1927);
+                const hasFlour = cnt(1933) > 0 || reqs.some((x) => x.id === 1933);
+                if (!hasMilk) reqs.push({ id: 1925, amount: 1 });
+                if (!hasFlour) reqs.push({ id: 1931, amount: 1 });
+                if (!hasFlour && !(start?.vars[202] ?? 0) && !(start?.vars[203] ?? 0) && total(bankItems, r.grain) > 0) {
+                    reqs.push({ id: r.grain, amount: 1 });
                 }
             }
             await withdrawBatch(reqs);
@@ -469,9 +530,8 @@ export async function gatherQuestItems(
         if (key === 'hetty') {
             const meat = !cnt(2146) && !cnt(2142) && !cnt(2132);
             const eye = !cnt(221);
-            const budget = (meat ? 1 : 0) + (eye ? 3 : 0);
-            if (budget > 0) await withdrawBatch([{ id: 995, amount: budget }]);
-            await closeBank();
+            if (eye || meat || !cnt(1957) || !cnt(2146)) await closeBankForWalk();
+            else await closeBank();
             const purchases: { id: number; coins: number }[] = [];
             const transitions: { from: number; to: number }[] = [];
             const buy = async (id: number, seller: RegExp, x: number, z: number, limit: number) => {
@@ -479,9 +539,38 @@ export async function gatherQuestItems(
                 check();
                 if (id === 2132) await openHettyFoodShop(s, observe, check);
                 else {
-                    const opened = await s.bot.openShop(seller);
-                    if (!opened.success) throw Error(`Hetty shop refused: ${opened.message}`);
+                    const findSeller = () =>
+                        (s.sdk.getState()?.nearbyNpcs ?? []).find(
+                            (n) => seller.test(n.name) && n.reachable !== false && n.optionsWithIndex?.some((o) => /^trade$/i.test(o.text)),
+                        );
+                    const directNpc = typeof s.sdk.sendInteractNpc === 'function' ? findSeller() : undefined;
+                    if (directNpc) {
+                        let openedDirect = false;
+                        for (let attempt = 1; attempt <= TRADE_TRIES && !openedDirect; attempt++) {
+                            check();
+                            const npc = findSeller();
+                            const trade = npc?.optionsWithIndex.find((o) => /^trade$/i.test(o.text));
+                            if (!npc || !trade) break;
+                            const res = await s.sdk.sendInteractNpc(npc.index, trade.opIndex);
+                            check();
+                            if (!res.success) break;
+                            try {
+                                await observe(() => s.sdk.getState()?.shop?.isOpen === true, 'Hetty shop open', TRADE_WAIT_TICKS);
+                                openedDirect = true;
+                            } catch (error) {
+                                if (!/effect unobserved/.test(String(error))) throw error;
+                            }
+                        }
+                        if (!openedDirect) {
+                            const opened = await s.bot.openShop(seller);
+                            if (!opened.success) throw Error(`Hetty shop refused: ${opened.message}`);
+                        }
+                    } else {
+                        const opened = await s.bot.openShop(seller);
+                        if (!opened.success) throw Error(`Hetty shop refused: ${opened.message}`);
+                    }
                 }
+                let bought = false;
                 try {
                     const shelf = s.sdk.getState()?.shop.shopItems.find((i) => i.id === id);
                     if (!shelf || shelf.count < 1 || !Number.isSafeInteger(shelf.buyPrice) || shelf.buyPrice < 1 || shelf.buyPrice > limit || cnt(995) < shelf.buyPrice) {
@@ -493,9 +582,14 @@ export async function gatherQuestItems(
                     await s.bot.buyFromShop(shelf, 1);
                     await observe(() => cnt(id) === held + 1 && cnt(995) === coins - price, `purchase ${id}`);
                     purchases.push({ id, coins: price });
+                    bought = true;
                     console.log('QUEST_HETTY_PURCHASE ' + JSON.stringify(purchases.at(-1)));
                 } finally {
-                    if (!(await s.bot.closeShop()).success) throw Error('Hetty shop close refused');
+                    if (bought && typeof s.sdk.sendCloseShop === 'function') {
+                        if (!(await s.sdk.sendCloseShop()).success) throw Error('Hetty shop close refused');
+                    } else if (!(await s.bot.closeShop()).success) {
+                        throw Error('Hetty shop close refused');
+                    }
                 }
             };
             // Each shop walk is one planned HP-safe leg from the bank; fixed waypoints cost more tiles.
@@ -509,21 +603,18 @@ export async function gatherQuestItems(
                 await observe(() => cnt(1957) === 1, 'onion pick');
             }
             if (!cnt(2146)) {
-                await walk(2971, 3210);
+                // Inside tile directly west of Rimmington range (2970,3209); avoids landing outside the x=2971 brick wall.
+                await walk(2969, 3209);
                 transitions.push(...(await cookHettyMeat(s, observe)));
             }
             check();
             return { ok: true, ticks: cap - (deadline - s.tick()), pack: inv().map((i) => ({ id: i.id, count: i.count })), purchases, transitions, travel };
         }
-        if (!fromPack) {
-            if (!cnt(1927)) await withdraw(1925);
-            if (!cnt(1933)) await withdraw(1931);
-            if (!cnt(1933) && !(start?.vars[202] ?? 0) && !(start?.vars[203] ?? 0) && total(s.bankObservation?.()?.items, r.grain) > 0) {
-                await withdraw(r.grain);
-            }
-            await closeBank();
-        }
         const gather = !r.items.every((id) => cnt(id) === 1);
+        if (!fromPack) {
+            if (gather) await closeBankForWalk();
+            else await closeBank();
+        }
         if (gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3131) {
             const result = await walkPath(
                 await sessionWalker(s),
@@ -544,7 +635,8 @@ export async function gatherQuestItems(
         const flour = async () => {
             if (!cnt(1933)) {
                 if (!(start?.vars[203] ?? 0) && !(start?.vars[202] ?? 0) && !cnt(r.grain)) {
-                    await walk(3160, 3295);
+                    // Two tiles north of the south wheat gate (3162..3163,3290) so tol:2 arrival always crosses inside the gate.
+                    await walk(3162, 3293);
                     for (let tries = 0; tries < 3 && !cnt(r.grain); tries++) {
                         const p = s.sdk.getState()?.player;
                         const far = (l: { x: number; z: number }) => (p ? Math.max(Math.abs(l.x - p.worldX), Math.abs(l.z - p.worldZ)) : 0);
@@ -556,19 +648,25 @@ export async function gatherQuestItems(
                     }
                     if (cnt(r.grain) !== 1) throw Error('wheat pickup: effect unobserved');
                 }
-                if (!start) {
+                if (!start && !options.freshBinEmpty) {
                     await walk(3166, 3304, 0);
                     await probeQuestFlourBin(s, observe);
                 }
                 if (!cnt(1933) && !(start?.vars[203] ?? 0)) {
-                    await walk(3164, 3306, 2);
+                    await walk(3165, 3307, 2);
                     await operateQuestHopper(s, !(start?.vars[202] ?? 0), observe);
                 }
                 if (!cnt(1933)) {
                     await walk(3165, 3307, 0);
                     const bin = s.sdk.findNearbyLoc(/^flour bin$/i);
                     if (!bin) throw Error('flour bin missing');
-                    await s.bot.interactLoc(bin, 1);
+                    // take_flour_bin (windmills.rs2:58-75) has no anim/delay/dialog; direct sendInteractLoc avoids interactLoc's idle timeout.
+                    if (typeof s.sdk.sendInteractLoc === 'function') {
+                        const sent = await s.sdk.sendInteractLoc(bin.x, bin.z, bin.id, 1);
+                        if (!sent.success) throw Error('flour bin take refused');
+                    } else {
+                        await s.bot.interactLoc(bin, 1);
+                    }
                     await observe(() => cnt(1933) === 1 && cnt(1931) === 0, 'flour conversion');
                 }
             }
@@ -579,16 +677,23 @@ export async function gatherQuestItems(
                 await observe(() => s.sdk.getState()?.nearbyNpcs.some((n) => n.id === 81) ?? false, 'cow', 20);
                 const me = s.sdk.getState()?.player;
                 const off = (n: { x: number; z: number }) => (me ? Math.max(Math.abs(n.x - me.worldX), Math.abs(n.z - me.worldZ)) : 0);
-                const cow = (s.sdk.getState()?.nearbyNpcs ?? []).filter((n) => n.id === 81).sort((a, b) => off(a) - off(b))[0];
+                const cows = (s.sdk.getState()?.nearbyNpcs ?? []).filter((n) => n.id === 81);
+                const reachableCows = cows.filter((n) => n.reachable !== false);
+                const cow = (reachableCows.length ? reachableCows : cows).sort((a, b) => off(a) - off(b))[0];
                 const bucket = inv().find((i) => i.id === 1925);
                 if (!cow || !bucket) throw Error('cow/bucket missing');
-                await s.bot.useItemOnNpc(bucket, cow);
+                if (cow.reachable !== false && typeof s.sdk.sendUseItemOnNpc === 'function') {
+                    const sent = await s.sdk.sendUseItemOnNpc(bucket.slot, cow.index);
+                    if (!sent.success) await s.bot.useItemOnNpc(bucket, cow);
+                } else {
+                    await s.bot.useItemOnNpc(bucket, cow);
+                }
                 await observe(() => cnt(1927) === 1 && cnt(1925) === 0, 'milk conversion');
             }
         };
         const egg = async () => {
             if (!cnt(1944)) {
-                if (!fromPack) await walk(3226, 3301);
+                if (!fromPack) await walk(3229, 3299);
                 let egg = await s.sdk.scanFindGroundItem(/^egg$/i, 12);
                 if (!egg) {
                     await observe(() => s.sdk.getState()?.groundItems.some((i) => i.id === 1944) ?? false, 'egg respawn', 100);
@@ -596,7 +701,12 @@ export async function gatherQuestItems(
                 }
                 if (!egg) throw Error('egg unavailable');
                 const before = cnt(1944);
-                await s.bot.pickupItem(egg);
+                if (typeof s.direct === 'function') {
+                    const res = (await s.direct({ type: 'pickupItem', x: egg.x, z: egg.z, itemId: egg.id, reason: 'SDK' })) as { success?: boolean } | undefined;
+                    if (res && res.success === false) await s.bot.pickupItem(egg);
+                } else {
+                    await s.bot.pickupItem(egg);
+                }
                 await observe(() => cnt(1944) === before + 1, 'egg pickup');
             }
         };
@@ -604,14 +714,14 @@ export async function gatherQuestItems(
             await flour();
             check();
             await options.westFirst.afterFlour();
-            if (!cnt(1944)) await walk(3226, 3301);
+            if (!cnt(1944)) await walk(3229, 3299);
             await egg();
             await milk(3255, 3263);
         } else if (fromPack) {
             // walk() plans each far leg as one HP-safe route; the fixed waypoint chains cost more tiles.
             const at = () => s.sdk.getState()?.player;
             if (!cnt(1927) && ((at()?.worldZ ?? 0) < 3264 || (at()?.worldX ?? 0) > 3215)) await milk(3255, 3263);
-            if (!cnt(1944)) await walk(3226, 3301);
+            if (!cnt(1944)) await walk(3229, 3299);
             await egg();
             await flour();
             await milk();
@@ -638,25 +748,20 @@ export async function gatherQuestItems(
             }
             await closeBank();
         } else if (!(fromPack && (options.stayAtFarm || options.westFirst)) && ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275))) {
-            // A planned leg from the farm to the castle crosses the stile at 3197,3276, a travel leg that walk() refuses.
+            // A direct planned leg from the farm to the castle crosses the stile at 3197,3276 (a travel leg walk() refuses).
+            // Passing west of Fred's farm (3183,3268 -> 3207,3218) avoids the stile and stays HP-10 safe in 137 tiles.
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
-            const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;
-            await via(
-                west
-                    ? [
-                          ...(north ? [{ x: 3174, z: 3315, tol: 2 }] : []),
-                          { x: 3189, z: 3295, tol: 2 },
-                          { x: 3194, z: 3281, tol: 2 },
-                          { x: 3208, z: 3281, tol: 2 },
-                          { x: 3218, z: 3256, tol: 2 },
-                      ]
-                    : [
-                          { x: 3237, z: 3294, tol: 2 },
-                          { x: 3240, z: 3270, tol: 2 },
-                          { x: 3228, z: 3262, tol: 2 },
-                          { x: 3218, z: 3256, tol: 2 },
-                      ],
-            );
+            if (west) {
+                await walk(3183, 3268);
+                await walk(3207, 3218);
+            } else {
+                await via([
+                    { x: 3237, z: 3294, tol: 2 },
+                    { x: 3240, z: 3270, tol: 2 },
+                    { x: 3228, z: 3262, tol: 2 },
+                    { x: 3218, z: 3256, tol: 2 },
+                ]);
+            }
         }
         if (!r.items.every((id) => cnt(id) === 1) || (!fromPack && inv().some((i) => !(r.items as readonly number[]).includes(i.id)))) {
             throw Error('quest pack short/surplus');
