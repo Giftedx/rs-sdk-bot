@@ -574,29 +574,11 @@ export async function gatherQuestItems(
             }
         };
         if (fromPack) {
+            // walk() plans each far leg as one HP-safe route; the fixed waypoint chains cost more tiles.
             const at = () => s.sdk.getState()?.player;
-            if ((!cnt(1944) || !cnt(1927)) && (at()?.worldZ ?? 0) < 3264) {
-                await via([
-                    ...((at()?.worldZ ?? 0) < 3240 ? [{ x: 3226, z: 3236, tol: 2 }, { x: 3218, z: 3256, tol: 2 }] : []),
-                    { x: 3228, z: 3262, tol: 2 },
-                    { x: 3240, z: 3266, tol: 2 },
-                ]);
-            }
-            if ((at()?.worldX ?? 0) > 3215) await milk(3255, 3263);
-            if (!cnt(1944)) await via([{ x: 3240, z: 3270, tol: 2 }, { x: 3237, z: 3294, tol: 2 }, { x: 3226, z: 3301, tol: 1 }]);
+            if (!cnt(1927) && ((at()?.worldZ ?? 0) < 3264 || (at()?.worldX ?? 0) > 3215)) await milk(3255, 3263);
+            if (!cnt(1944)) await walk(3226, 3301);
             await egg();
-            if ((!cnt(1933) || !cnt(1927)) && (at()?.worldX ?? 0) > 3200) {
-                await via([
-                    ...((at()?.worldZ ?? 0) > 3275
-                        ? [{ x: 3237, z: 3294, tol: 2 }, { x: 3240, z: 3270, tol: 2 }, { x: 3228, z: 3262, tol: 2 }]
-                        : (at()?.worldZ ?? 0) < 3240
-                          ? [{ x: 3226, z: 3236, tol: 2 }, { x: 3218, z: 3256, tol: 2 }]
-                          : []),
-                    { x: 3208, z: 3281, tol: 2 },
-                    { x: 3194, z: 3281, tol: 2 },
-                    { x: 3189, z: 3295, tol: 2 },
-                ]);
-            }
             await flour();
             await milk();
         } else {
@@ -621,6 +603,9 @@ export async function gatherQuestItems(
                 }
             }
             await closeBank();
+        } else if (fromPack && gather) {
+            // One planned leg to completeCook's kitchen door approach (3207,3218).
+            await walk(3207, 3218);
         } else if ((gather && (s.sdk.getState()?.player?.worldX ?? 0) < 3215) || (gather && (s.sdk.getState()?.player?.worldZ ?? 0) > 3275)) {
             const west = (s.sdk.getState()?.player?.worldX ?? 0) < 3200;
             const north = (s.sdk.getState()?.player?.worldZ ?? 0) > 3312;
