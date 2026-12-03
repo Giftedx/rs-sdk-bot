@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 import * as ticks from '../../core/src/ticks';
-import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
 import { BLACK_HIDE, BLACK_LEATHER, SET_LEATHER, SET_LEVEL, SET_PIECES, SHOP_COINS, TAN_COST, TAN_TRIP, piecePlan, setPlan, inventoryRecipes } from '../src/bank-artisan';
 import { runBlackDhideSetsCli } from '../src/bank-artisan/crafting-production';
 
@@ -200,7 +199,6 @@ test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed cl
         tick += n;
     });
     const waitUntilSpy = spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => pred(undefined as any));
-    const shopOpenSpy = spyOn(BotActions.prototype, 'openShop').mockImplementation(s.bot.openShop);
     try {
         const q: any = {
             s,
@@ -219,13 +217,17 @@ test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed cl
         expect(ops.filter(o => o === 'waitTicks:2' || o.startsWith('qWaitTicks:'))).toEqual([]);
         expect(directActs.flat().some(a => a.type === 'bankWithdraw')).toBe(true);
         expect(directActs.flat().some(a => a.type === 'bankDeposit')).toBe(true);
-        // After buying thread/needle and banking pack ('shop'), openBank is not closed & reopened before crafting starts.
+        // After buying thread/needle and banking pack ('shop'), openBank is not closed & reopened before crafting starts (5 total open+close pairs, not 6).
         const bankTransitions = ops.filter(o => o === 'openBank' || o === 'closeBank');
-        expect(bankTransitions.at(-1)).toBe('closeBank');
-        expect(bankTransitions.filter(o => o === 'openBank').length).toBeGreaterThanOrEqual(3);
+        expect(bankTransitions).toEqual([
+            'openBank', 'closeBank',
+            'openBank', 'closeBank',
+            'openBank', 'closeBank',
+            'openBank', 'closeBank',
+            'openBank', 'closeBank',
+        ]);
     } finally {
         waitTicksSpy.mockRestore();
         waitUntilSpy.mockRestore();
-        shopOpenSpy.mockRestore();
     }
 });

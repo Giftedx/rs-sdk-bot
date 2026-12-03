@@ -2067,12 +2067,14 @@ export async function runBlackDhideSetsCli(
             const ids = [...new Set(s.sdk.getInventory().map(i => i.id))];
             if (!ids.length) return;
             if (ids.length >= 2 && hasDirectChannel(s)) {
+                const genBefore = s.bankObservation?.()?.generation ?? 0;
                 const res = await depositItemsBatchFast(
                     s,
                     ids.map(id => ({ id, amount: -1 })),
                     { timeoutTicks: 10 },
                 );
                 if (!res.ok) await q.fail(`${label}: batched deposit`);
+                await q.waitUntil(() => (s.bankObservation?.()?.generation ?? 0) > genBefore, 6);
             }
             for (const id of new Set(s.sdk.getInventory().map(i => i.id))) {
                 const row = s.sdk.getInventory().find(i => i.id === id);
@@ -2096,11 +2098,14 @@ export async function runBlackDhideSetsCli(
             const beforeMap = new Map(active.map(r => [r.id, held(r.id)]));
             if (active.length >= 2 && hasDirectChannel(s)) {
                 const bankItems = q.st()?.bank?.items ?? [];
-                const resolved = active.map(r => {
+                const resolved: { id: number; amount: number; name: string }[] = [];
+                for (const r of active) {
                     const row = bankItems.find((i: { id: number; name?: string }) => i.id === r.id);
-                    if (!row || banked(r.id) < r.amount) throw Error(`withdraw: ${r.amount} of item ${r.id} short in the bank (${banked(r.id)} banked)`);
-                    return { id: r.id, amount: r.amount, name: row.name ?? String(r.id) };
-                });
+                    if (!row || banked(r.id) < r.amount) {
+                        await q.fail(`withdraw: ${r.amount} of item ${r.id} short in the bank (${banked(r.id)} banked)`);
+                    }
+                    resolved.push({ id: r.id, amount: r.amount, name: row!.name ?? String(r.id) });
+                }
                 const res = await withdrawItemsBatchFast(s, resolved, { timeoutTicks: 10 });
                 if (res.ok && await q.waitUntil(() => active.every(r => held(r.id) >= beforeMap.get(r.id)! + r.amount), 10)) return;
             }
