@@ -577,7 +577,8 @@ test('an observed fall recovers from the pit and earns XP after recovery', async
         ticks++;
         if (action === 2283 && !fell) { fell = true; player.worldZ = 10357; gameMessages.push({ observationId: 1, tick: ticks, text: 'You slip and fall to the pit below.' }); action = 0; }
         else if (action === 1755) { player.worldZ = 3962; action = 0; }
-        else if (action === 2311) { xp += 500; base = 53; player.worldX = 2996; player.worldZ = 3960; action = 0; }
+        // Wilderness pit exit routes north to log (2297) because stones adds 0 progress after a pit fall.
+        else if (action === 2297) { xp += 500; base = 53; player.worldX = 2994; player.worldZ = 3945; action = 0; }
         for (const cb of [...callbacks]) cb();
     }, 1);
     try { const r = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(r.falls).toBe(1); expect(r.pitExits).toBe(1); expect(r.xpGained).toBe(500); } finally { clearInterval(timer); }
@@ -595,7 +596,7 @@ test('a recovered pit landing continues training without owning cleanup', async 
     };
     const timer = setInterval(() => {
         ticks++; if (action === 1755) { player.worldZ = 3962; action = 0; }
-        else if (action === 2311) { xp += 500; base = 53; action = 0; } for (const cb of [...callbacks]) cb();
+        else if (action === 2297) { xp += 500; base = 53; action = 0; } for (const cb of [...callbacks]) cb();
     }, 1);
     try { const result = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(result.pitExits).toBe(1); expect(result.xpGained).toBe(500); expect(closes).toBe(0); } finally { clearInterval(timer); }
 });
@@ -744,7 +745,8 @@ test('the recorded 550-558 stones trace settles the obstacle before one exact he
         expect(settle).toHaveLength(1); expect(settle[0]).toMatchObject({ sequence: 1, step: 'stones', settled: true, opsWhileSettling: 0 });
         expect(settle[0].xpTick).toBeGreaterThan(settle[0].dispatchTick);
         expect(settle[0].marks.some((m: any) => m.anim === 741)).toBe(true);
-        expect(dispatch).toHaveLength(1); expect(dispatch[0].tick).toBe(settle[0].tick); expect(dispatch[0].tick - settle[0].xpTick).toBeGreaterThanOrEqual(6);
+        // Course obstacles end on stat_advance with 0 trailing p_delay, so XP settles immediately without 6 idle ticks.
+        expect(dispatch).toHaveLength(1); expect(dispatch[0].tick).toBe(settle[0].tick); expect(dispatch[0].tick).toBe(settle[0].xpTick);
         expect(dispatch[0]).toMatchObject({ slot: 1, id: 379, held: 14, hp: 33, count: 14, anim: -1, rejected: 0 });
         expect(effect).toHaveLength(1); expect(effect[0]).toMatchObject({ hp: 45, count: 13, rejected: 0, ops: 1 });
         expect(effect[0].tick - dispatch[0].tick).toBeLessThanOrEqual(8);
@@ -802,7 +804,8 @@ test('a speculative log packet retains the original observed stones dispatch and
         expect(log).toHaveLength(1); expect(log[0].speculative).toBe(true); expect(log[0].actionId).toBe(stones.actionId);
         expect(settle).toMatchObject({ step: 'stones', actionId: stones.actionId, dispatchTick: stones.tick, dispatchAt: stones.at, opsSinceDispatch: 1 });
         expect(settle.marks.map((m: any) => m.tick)).toEqual(Array.from({ length: settle.tick - settle.start + 1 }, (_, i) => settle.start + i));
-        expect(settle.marks.slice(-7).every((m: any) => m.anim === -1 && m.at === settle.marks.at(-1).at)).toBe(true);
+        expect(settle.marks.at(-1)).toMatchObject({ anim: -1, at: '2996,3960,0' });
+        expect(settle.marks.at(-1).xp).toBeGreaterThan(stones.xp);
         expect(f.dropped()).toBe(0);
     } finally { c.restore(); f.stop(); }
 });
@@ -819,7 +822,10 @@ test('an action with no published state yet is not settled by one quiet tick', a
     try {
         await runAgility(f.s, agilityOptions('wilderness', '53', {}));
         const settle = c.events().find(e => e.event === 'settle');
-        expect(settle.quiet).toBe(6); expect(settle.tick - settle.dispatchTick).toBeGreaterThan(14);
+        // Alternating anim 741/-1 keeps quiet=0 through ticks 3..13 until XP settles the stones script on tick 14.
+        expect(settle.tick - settle.dispatchTick).toBeGreaterThanOrEqual(14);
+        expect(settle.tick).toBe(settle.xpTick);
+        expect(f.dropped()).toBe(0);
     } finally { c.restore(); f.stop(); }
 });
 
