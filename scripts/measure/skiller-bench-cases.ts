@@ -427,6 +427,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'logistics:recover-trapped', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['recover-trapped', '600', '--target=3092,3243,0'],
       presetConfig: { position: { x: 3205, z: 3209, level: 1 } },
       pass: s => ok(s) && /RECOVER_TRAPPED .*"ok":true/.test(s) && s.includes('LOGOUT logged-out') },
+    // Draynor bank to Varrock West: the pack and both worn items end in the bank, and the bank read shows them.
+    { key: 'logistics:bank-all', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['bank-all'], timeoutMs: 300_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1163, count: 1, slot: 0 }], inventory: [{ id: 995, count: 250 }, { id: 379, count: 1 }, { id: 379, count: 1 }], bank: [{ id: 995, count: 100 }] },
+      pass: s => ok(s) && /BANK_ALL .*"ok":true/.test(s) && /"wornRemoved":2/.test(s) && /BANK \[.*"id":1333/.test(s) && /BANK \[.*"id":1163/.test(s) && s.includes('LOGOUT logged-out') },
     { key: 'logistics:inspect', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['inspect', '--require-bank'],
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 995, count: 100 }] },
       pass: s => ok(s) && /INSPECT /.test(s) && /BANK_OBSERVED /.test(s) && s.includes('LOGOUT logged-out') },
