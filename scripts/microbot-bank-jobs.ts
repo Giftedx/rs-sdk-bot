@@ -37,10 +37,10 @@ async function profile(s:Session,j:BankJob):Promise<BankProfile>{
  const pairs=(r:{inputs:{id:number;units:number}[]})=>Object.fromEntries(r.inputs.map(i=>[i.id,i.units]));
  const checked=(r:{ok:boolean;detail?:string;failure?:string})=>{if(!r.ok)throw Error(r.detail??r.failure??'staged worker failed');};
  if(j.family==='jewellery'){
-  const {runJewellery}=await import('../packages/workers/src/bank-artisan/crafting');
+  const {createJewelleryDriver,runJewellery}=await import('../packages/workers/src/bank-artisan/crafting');
   const r=jewelleryRecipes().find(r=>r.name===j.recipe);if(!r)throw Error('unknown jewellery recipe');
   return{...base,site:j.site??FURNACE,inputs:pairs(r),tools:r.tools,outputs:[r.product],run:async(n,cap,stop)=>{
-   const start=s.tick();await runJewellery({state,tick:()=>s.tick(),stop,close:async()=>{const st=state();if(st?.dialog?.isOpen||st?.interface?.isOpen||st?.modalOpen)await s.sdk.sendCloseModal();},open:async slot=>{const f=state()?.nearbyLocs.find(l=>/^furnace$/i.test(l.name)&&l.distance<=3&&l.reachable!==false);if(!f)throw Error('furnace site unobserved');if(!(await s.sdk.sendUseItemOnLoc(slot,f.x,f.z,f.id)).success)return false;return waitUntil(s,()=>stop()||!!state()?.interface?.isOpen||!!state()?.dialog?.isOpen,{timeoutTicks:Math.min(8,Math.max(1,cap-(s.tick()-start)))});},choose:async menu=>{if(menu.option!==undefined)return(await s.sdk.sendClickComponentWithOption(componentId(menu.component),menu.option,menu.slot)).success;if(!(await s.sdk.sendClickComponent(componentId(menu.component))).success)return false;if(/:makex_[abc]$/.test(menu.component)&&menu.count!==undefined){const c=s.client as {isChatBackInputOpen?:()=>boolean}|undefined;if(typeof c?.isChatBackInputOpen==='function')await waitUntil(s,()=>stop()||Boolean(c.isChatBackInputOpen?.()),{timeoutTicks:4});if(stop())return false;return(await s.sdk.sendCountDialog(menu.count)).success;}return true;},wait:(test,ticks)=>waitUntil(s,test,{timeoutTicks:ticks}),step:()=>Promise.resolve()},r,{maximum:n,cap,members:j.members});}};
+   await runJewellery(createJewelleryDriver(s,{stop,cap,furnaceDistance:3,missingFurnaceError:'furnace site unobserved'}),r,{maximum:n,cap,members:j.members});}};
  }
  if(j.family==='cooking'){
   const {nativeHeatSources,runCookingBatch}=await import('../packages/workers/src/bank-artisan/cooking');

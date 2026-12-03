@@ -737,6 +737,62 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
     }
 }
 
+export async function chooseJewelleryMenu(
+    s: Session,
+    menu: JewelleryMenuChoice,
+    stop: () => boolean,
+): Promise<boolean> {
+    if (stop()) return false;
+    if (menu.option !== undefined) {
+        return (await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option, menu.slot)).success;
+    }
+    if (!(await s.sdk.sendClickComponent(componentId(menu.component))).success) return false;
+    if (/:makex_[abc]$/.test(menu.component) && menu.count !== undefined) {
+        const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+        if (typeof c?.isChatBackInputOpen === 'function') {
+            await waitUntil(s, () => stop() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+        }
+        if (stop()) return false;
+        return (await s.sdk.sendCountDialog(menu.count)).success;
+    }
+    return true;
+}
+
+export function createJewelleryDriver(
+    s: Session,
+    o: { stop: () => boolean; cap: number; furnaceDistance?: number; missingFurnaceError?: string },
+): JewelleryDriver {
+    const start = s.tick();
+    const state = () => s.sdk.getState();
+    const maxDist = o.furnaceDistance ?? 2;
+    return {
+        state,
+        tick: () => s.tick(),
+        stop: o.stop,
+        close: async () => {
+            const st = state();
+            if (st?.dialog?.isOpen || st?.interface?.isOpen || st?.modalOpen) {
+                await s.sdk.sendCloseModal();
+            }
+        },
+        open: async slot => {
+            if (o.stop() || s.tick() - start >= o.cap) return false;
+            const furnace = state()?.nearbyLocs.find(l => /^furnace$/i.test(l.name) && l.distance <= maxDist && l.reachable !== false);
+            if (!furnace) {
+                if (o.missingFurnaceError) throw Error(o.missingFurnaceError);
+                return false;
+            }
+            if (!(await s.sdk.sendUseItemOnLoc(slot, furnace.x, furnace.z, furnace.id)).success) return false;
+            return waitUntil(s, () => o.stop() || !!state()?.interface?.isOpen || !!state()?.dialog?.isOpen, {
+                timeoutTicks: Math.min(8, Math.max(1, o.cap - (s.tick() - start))),
+            });
+        },
+        choose: menu => chooseJewelleryMenu(s, menu, o.stop),
+        wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
+        step: () => Promise.resolve(),
+    };
+}
+
 export async function runJewelleryCli(
     name: string,
     restArgs: readonly string[],
@@ -750,46 +806,10 @@ export async function runJewelleryCli(
     const s = await openBot(name).catch(e => finish([], false, `login: ${String(e)}`));
     let ended = false;
     void s.ended.then(() => { ended = true; });
-    const start = s.tick();
     const stop = () => ended || isStopFilePresent(name);
     try {
         const result = await runJewellery(
-            {
-                state: () => s.sdk.getState(),
-                tick: () => s.tick(),
-                stop,
-                close: async () => {
-                    const st = s.sdk.getState();
-                    if (st?.dialog?.isOpen || st?.interface?.isOpen || st?.modalOpen) {
-                        await s.sdk.sendCloseModal();
-                    }
-                },
-                open: async slot => {
-                    if (stop() || s.tick() - start >= cap) return false;
-                    const furnace = s.sdk.getState()?.nearbyLocs.find(l => /^furnace$/i.test(l.name) && l.distance <= 2 && l.reachable !== false);
-                    if (!furnace) throw Error('stage beside observed furnace');
-                    if (!(await s.sdk.sendUseItemOnLoc(slot, furnace.x, furnace.z, furnace.id)).success) return false;
-                    return waitUntil(s, st => stop() || !!st.interface?.isOpen || !!st.dialog?.isOpen, { timeoutTicks: Math.min(8, Math.max(1, cap - (s.tick() - start))) });
-                },
-                choose: async menu => {
-                    if (stop()) return false;
-                    if (menu.option !== undefined) {
-                        return (await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option, menu.slot)).success;
-                    }
-                    if (!(await s.sdk.sendClickComponent(componentId(menu.component))).success) return false;
-                    if (/:makex_[abc]$/.test(menu.component) && menu.count !== undefined) {
-                        const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
-                        if (typeof c?.isChatBackInputOpen === 'function') {
-                            await waitUntil(s, () => stop() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
-                        }
-                        if (stop()) return false;
-                        return (await s.sdk.sendCountDialog(menu.count)).success;
-                    }
-                    return true;
-                },
-                wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                step: () => Promise.resolve(),
-            },
+            createJewelleryDriver(s, { stop, cap, furnaceDistance: 2, missingFurnaceError: 'stage beside observed furnace' }),
             r,
             { maximum, cap, members: env.MEMBERS === '1' },
         );

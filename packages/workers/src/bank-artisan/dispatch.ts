@@ -302,7 +302,7 @@ export async function runArtisan(
             }
             case 'crafting': {
                 const {
-                    glassSupplyOptions, inventoryRecipes, jewelleryOrderFromEnv, jewelleryRecipes, productionLevelOrder,
+                    createJewelleryDriver, glassSupplyOptions, inventoryRecipes, jewelleryOrderFromEnv, jewelleryRecipes, productionLevelOrder,
                     runBankedGlass, runBankedTanning, runBlackDhideSetsSession, runFurnaceGlass, runInventoryBank,
                     runJewellery, runJewelleryOrder, runLegacyCraftJewelryCli, runProgressiveProduction,
                     runSoftenClay, runSpinBowstrings, tanInventory,
@@ -319,25 +319,7 @@ export async function runArtisan(
                         const maximum = Number(cfg.args[1] ?? setting('MAX_MAKE', '1'));
                         const cap = Number(cfg.args[2] ?? setting('CAP', '200'));
                         const r = await runJewellery(
-                            {
-                                state: () => s.sdk.getState(),
-                                tick: () => s.tick(),
-                                stop: halted,
-                                close: async () => { await s.sdk.sendCloseModal(); },
-                                open: async slot => {
-                                    const f = s.sdk.getState()?.nearbyLocs.find(l => /^furnace$/i.test(l.name) && l.distance <= 2 && l.reachable !== false);
-                                    if (!f || !(await s.sdk.sendUseItemOnLoc(slot, f.x, f.z, f.id)).success) return false;
-                                    const { waitUntil } = await import('../../../core/src/ticks');
-                                    return waitUntil(s, st => halted() || !!st.interface?.isOpen || !!st.dialog?.isOpen, { timeoutTicks: 8 });
-                                },
-                                choose: async menu =>
-                                    (menu.option === undefined
-                                        ? await s.sdk.sendClickComponent(await import('../../../core/src/logout').then(m => m.componentId(menu.component)))
-                                        : await s.sdk.sendClickComponentWithOption(await import('../../../core/src/logout').then(m => m.componentId(menu.component)), menu.option, menu.slot)
-                                    ).success,
-                                wait: (test, ticks) => import('../../../core/src/ticks').then(m => m.waitUntil(s, test, { timeoutTicks: ticks })),
-                                step: () => import('../../../core/src/ticks').then(m => m.waitTicks(s, 1)),
-                            },
+                            createJewelleryDriver(s, { stop: halted, cap, furnaceDistance: 2 }),
                             recipe,
                             { maximum, cap, members: setting('MEMBERS') === '1' },
                         );

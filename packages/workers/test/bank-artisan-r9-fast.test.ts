@@ -40,6 +40,7 @@ import {
 import { BONE_XP, runPrayer } from '../src/bank-artisan/prayer';
 import { brew } from '../src/bank-artisan/herblore';
 import { runBronze, runSmeltBatch } from '../src/bank-artisan/smithing';
+import { runArtisan } from '../src/bank-artisan/dispatch';
 import type { BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
 
 function makeTickClock() {
@@ -511,6 +512,101 @@ describe('R9 Pack A1: jewellery Make-10/5/X, legacy smelting, and audit dedup', 
             expect(clickWithOptionCalls).toEqual([{ comp: componentId('crafting_jewelry:rings_inv'), opt: 3, slot: 1 }]);
         } finally {
             waitTicksSpy.mockRestore();
+            waitUntilSpy.mockRestore();
+        }
+    });
+
+    test('dispatch.ts crafting/jewellery submits Make-X count via sendCountDialog for 27 silver holy symbols', async () => {
+        const symbol = jewelleryRecipes().find(r => r.name === 'unstrung_symbol')!;
+        const inv = makeStableInv();
+        inv.addNonStackable(symbol.tools[0]!, 1);
+        inv.addNonStackable(symbol.bar, 27);
+        let xp = 10000;
+        let dialogOpen = false;
+        let chatBackOpen = false;
+        let pending = 0;
+        let closeModalCalls = 0;
+        const clickedComponents: number[] = [];
+        const submittedCounts: number[] = [];
+        const clock = makeTickClock();
+        const s: any = {
+            name: 'dispatch-silver-makex',
+            tick: () => clock.tick,
+            onTick: clock.onTick,
+            ended: new Promise(() => {}),
+            client: {
+                isChatBackInputOpen: () => chatBackOpen,
+            },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 3274, worldZ: 3186, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+                    interface: { isOpen: false },
+                    dialog: { isOpen: dialogOpen, options: [] },
+                    modalOpen: false,
+                    nearbyLocs: [{ id: 2781, x: 3275, z: 3186, level: 0, distance: 1, reachable: true, name: 'Furnace' }],
+                    skills: [
+                        { name: 'Crafting', level: 50, baseLevel: 50, experience: xp },
+                        { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                    ],
+                    inventory: inv.rows(),
+                }),
+                sendCloseModal: async () => {
+                    closeModalCalls++;
+                    dialogOpen = false;
+                    chatBackOpen = false;
+                    return { success: true };
+                },
+                sendUseItemOnLoc: async () => {
+                    dialogOpen = true;
+                    return { success: true };
+                },
+                sendClickComponent: async (comp: number) => {
+                    clickedComponents.push(comp);
+                    if (comp === componentId('skill_multi2:makex_b')) {
+                        chatBackOpen = true;
+                    }
+                    return { success: true };
+                },
+                sendCountDialog: async (n: number) => {
+                    submittedCounts.push(n);
+                    chatBackOpen = false;
+                    dialogOpen = false;
+                    pending = n;
+                    return { success: true };
+                },
+            },
+        };
+        const waitUntilSpy = spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred, opts) => {
+            const limit = opts?.timeoutTicks ?? 4;
+            for (let i = 0; i < limit; i++) {
+                if (pred(s.sdk.getState() as any)) return true;
+                clock.advance(1);
+                if (pending > 0) {
+                    const barIdx = inv.slots.findIndex(v => v?.id === symbol.bar);
+                    if (barIdx >= 0) {
+                        inv.slots[barIdx] = { id: symbol.product, count: 1 };
+                        xp += 50;
+                        pending--;
+                    } else {
+                        pending = 0;
+                    }
+                }
+                if (pred(s.sdk.getState() as any)) return true;
+            }
+            return pred(s.sdk.getState() as any);
+        });
+        try {
+            const out = await runArtisan(s, {
+                skill: 'crafting',
+                method: 'jewellery',
+                args: ['unstrung_symbol', '27', '200'],
+                env: { MEMBERS: '0' },
+            });
+            expect(out).toMatchObject({ ok: true, produced: 27 });
+            expect(clickedComponents).toEqual([componentId('skill_multi2:makex_b')]);
+            expect(submittedCounts).toEqual([27]);
+            expect(closeModalCalls).toBe(0);
+        } finally {
             waitUntilSpy.mockRestore();
         }
     });
