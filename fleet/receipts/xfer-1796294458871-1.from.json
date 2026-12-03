@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796294458871-1",
+ "account": "bonetopick",
+ "partner": "ballbag",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Air talisman",
+ "requested": 1,
+ "claim": "aae1e0d0-851b-4a2b-8c19-6e3cc71abcff",
+ "count": 0,
+ "ok": false,
+ "at": 1796295292057,
+ "detail": "trade claimed"
+}
