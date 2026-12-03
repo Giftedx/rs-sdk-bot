@@ -119,10 +119,20 @@ export async function earnKaramjaFare(
         if (!p || p.level !== goal.level) return false;
         if (Math.max(Math.abs(p.x - goal.x), Math.abs(p.z - goal.z)) <= tol) return true;
         if (sess.client) {
+            // From the south Karamja shipyard (2912,3118) the route to Luthas costs 423 tiles: a single-waypoint
+            // walkPath gave up within 34 ticks and the fallback walkTo stopped short, so the fare job never started.
+            // The planned walker (goto.ts, imported here at call time: goto.ts imports this file) walks the whole
+            // route on Karamja; the goal is on the island, so it does not ask for the fare again.
+            try {
+                const [{ goTo }, { getWorld, accountOf }] = await Promise.all([import('./goto'), import('../bot/open')]);
+                const session = sess as unknown as Parameters<typeof accountOf>[0];
+                const r = await goTo(sess, await getWorld(), goal, accountOf(session), { legTimeoutTicks: 120 });
+                if (r.ok) return true;
+            } catch {
+                // The planned walker needs the route tables; the walkPath below still tries.
+            }
             try {
                 const deps = await sessionWalker(sess as unknown as Parameters<typeof sessionWalker>[0], { noFareFloat: true });
-                // From the south Karamja shipyard (2912,3118) the walk to Luthas costs 423 tiles: 240 ticks ran out
-                // and the fallback walkTo stopped short, so the fare job never started.
                 const r = await walkPath(deps, [{ x: goal.x, z: goal.z, tol }], { maxTicks: KARAMJA_FARE_WALK_TICKS, stop });
                 if (r.ok) return true;
             } catch {
