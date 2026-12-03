@@ -1703,7 +1703,7 @@ describe('R9 Pack A4: magic walkCloseBank, teleport rest fix, stageSpellInputs, 
 });
 
 describe('R9 Pack A5: prayer walk-close, herblore 5-packet presets + tail packing, and smithing polish', () => {
-    test('runPrayer pairs walkTo(self) with bone 0 bury in 1 tick without closeBank before burying', async () => {
+    test('runPrayer writes raw MOVE_GAMECLICK packet on native LiteClient (where walkTo(self) is a no-op) ahead of bone 0 bury', async () => {
         const bank = makeStableBank([[526, 9]], () => 'Bones');
         const inv = new Map<number, number>();
         let bankOpen = false;
@@ -1711,7 +1711,8 @@ describe('R9 Pack A5: prayer walk-close, herblore 5-packet presets + tail packin
         let prayerLevel = 1;
         let generation = 1;
         let closeBankCalls = 0;
-        const directLog: { tick: number; type: string }[] = [];
+        const events: { tick: number; kind: string }[] = [];
+        const rawBytes: { op: string; val: number }[] = [];
         const clock = makeTickClock();
         const mkInv = () => {
             const out: { id: number; slot: number; count: number; name: string; optionsWithIndex: { opIndex: number; text: string }[] }[] = [];
@@ -1724,14 +1725,29 @@ describe('R9 Pack A5: prayer walk-close, herblore 5-packet presets + tail packin
             return out;
         };
         const s: any = {
-            name: 'prayer-walk-close',
+            name: 'prayer-walk-close-native',
             tick: () => clock.tick,
             onTick: clock.onTick,
             ended: new Promise(() => {}),
             directBurst: true,
             bankObservation: () => ({ generation, at: clock.tick, items: bank.rows() }),
+            client: {
+                collectBotState: () => ({}),
+                writeOpcode: (opcode: number) => {
+                    rawBytes.push({ op: 'opcode', val: opcode });
+                },
+                out: {
+                    p1: (v: number) => rawBytes.push({ op: 'p1', val: v }),
+                    p2: (v: number) => rawBytes.push({ op: 'p2', val: v }),
+                },
+                flush: () => {
+                    events.push({ tick: clock.tick, kind: 'raw_move_gameclick' });
+                    // Raw 5-byte MOVE_GAMECLICK closes bank_main synchronously in processClientsIn().
+                    bankOpen = false;
+                },
+            },
             direct: async (act: any) => {
-                directLog.push({ tick: clock.tick, type: act.type });
+                events.push({ tick: clock.tick, kind: act.type });
                 if (act.type === 'bankWithdraw') {
                     const row = bank.findSlot(act.slot);
                     if (row) {
@@ -1741,8 +1757,9 @@ describe('R9 Pack A5: prayer walk-close, herblore 5-packet presets + tail packin
                         generation++;
                     }
                 } else if (act.type === 'walkTo') {
-                    bankOpen = false;
+                    // Simulate LiteClient.walkTo(self) eliding 0-tile paths: intentionally does NOT close bank!
                 } else if (act.type === 'useInventoryItem') {
+                    if (bankOpen) return;
                     inv.set(526, (inv.get(526) ?? 0) - 1);
                     const buriedCount = 3 - (inv.get(526) ?? 0);
                     prayerXp = Math.floor(BONE_XP[526]! * buriedCount);
@@ -1779,9 +1796,97 @@ describe('R9 Pack A5: prayer walk-close, herblore 5-packet presets + tail packin
             const res = await runPrayer(s, { target: 43, cap: 200, maximum: 10, reserve: 6, held: true });
             expect(res).toMatchObject({ ok: true, buried: 3 });
             expect(closeBankCalls).toBe(0);
-            const walkIdx = directLog.findIndex(e => e.type === 'walkTo');
-            expect(walkIdx).toBeGreaterThanOrEqual(0);
-            expect(directLog[walkIdx + 1]).toEqual({ tick: directLog[walkIdx]!.tick, type: 'useInventoryItem' });
+            expect(events.some(e => e.kind === 'walkTo')).toBe(false);
+            expect(rawBytes).toEqual([
+                { op: 'opcode', val: 234 },
+                { op: 'p1', val: 5 },
+                { op: 'p1', val: 1 },
+                { op: 'p2', val: 3092 },
+                { op: 'p2', val: 3245 },
+            ]);
+            const rawIdx = events.findIndex(e => e.kind === 'raw_move_gameclick');
+            expect(rawIdx).toBeGreaterThanOrEqual(0);
+            expect(events[rawIdx + 1]).toEqual({ tick: events[rawIdx]!.tick, kind: 'useInventoryItem' });
+        } finally {
+            waitUntilSpy.mockRestore();
+        }
+    });
+
+    test('runPrayer falls back to observed closeBank and retries bone 0 if fast close leaves bank open', async () => {
+        const bank = makeStableBank([[526, 9]], () => 'Bones');
+        const inv = new Map<number, number>();
+        let bankOpen = false;
+        let prayerXp = 0;
+        let prayerLevel = 1;
+        let generation = 1;
+        let closeBankCalls = 0;
+        const clock = makeTickClock();
+        const mkInv = () => {
+            const out: { id: number; slot: number; count: number; name: string; optionsWithIndex: { opIndex: number; text: string }[] }[] = [];
+            let slot = 0;
+            for (const [id, c] of inv) {
+                for (let k = 0; k < c; k++) {
+                    out.push({ id, slot: slot++, count: 1, name: 'Bones', optionsWithIndex: [{ opIndex: 1, text: 'Bury' }] });
+                }
+            }
+            return out;
+        };
+        const s: any = {
+            name: 'prayer-walk-close-fallback',
+            tick: () => clock.tick,
+            onTick: clock.onTick,
+            ended: new Promise(() => {}),
+            directBurst: true,
+            bankObservation: () => ({ generation, at: clock.tick, items: bank.rows() }),
+            direct: async (act: any) => {
+                if (act.type === 'bankWithdraw') {
+                    const row = bank.findSlot(act.slot);
+                    if (row) {
+                        const take = act.amount === -1 ? Math.min(row.count, 28 - mkInv().length) : Math.min(row.count, act.amount);
+                        bank.add(row.id, -take);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) + take);
+                        generation++;
+                    }
+                } else if (act.type === 'walkTo') {
+                    // No-op walkTo without raw packet writer: leaves bankOpen=true so first bury fails.
+                } else if (act.type === 'useInventoryItem') {
+                    if (bankOpen) return;
+                    inv.set(526, (inv.get(526) ?? 0) - 1);
+                    const buriedCount = 3 - (inv.get(526) ?? 0);
+                    prayerXp = Math.floor(BONE_XP[526]! * buriedCount);
+                    if (prayerXp >= 83) prayerLevel = 2;
+                }
+            },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 3092, worldZ: 3245, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+                    bank: { isOpen: bankOpen, items: bankOpen ? bank.rows() : [] },
+                    interface: { isOpen: bankOpen },
+                    dialog: { isOpen: false },
+                    prayers: { activePrayers: Array(15).fill(false), prayerPoints: 10 },
+                    inventory: mkInv(),
+                }),
+                getInventory: mkInv,
+                getEquipment: () => [],
+                getSkill: (n: string) =>
+                    n === 'Hitpoints' ? { level: 10, baseLevel: 10 } : { level: prayerLevel, baseLevel: prayerLevel, experience: prayerXp },
+                getSkillXp: () => prayerXp,
+            },
+            bot: {
+                dismissBlockingUI: async () => {},
+                openBank: async () => { bankOpen = true; generation++; clock.advance(1); return { success: true }; },
+                closeBank: async () => { closeBankCalls++; bankOpen = false; clock.advance(1); return { success: true }; },
+            },
+        };
+        const waitUntilSpy = spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+            if (pred(undefined as any)) return true;
+            clock.advance(1);
+            return pred(undefined as any);
+        });
+        try {
+            const res = await runPrayer(s, { target: 43, cap: 200, maximum: 10, reserve: 6, held: true });
+            expect(res).toMatchObject({ ok: true, buried: 3 });
+            expect(closeBankCalls).toBe(1);
         } finally {
             waitUntilSpy.mockRestore();
         }

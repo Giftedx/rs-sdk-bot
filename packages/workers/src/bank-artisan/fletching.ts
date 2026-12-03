@@ -19,10 +19,12 @@ import {
     dismissDialogs,
     ensureFreshBankOpen,
     hasDirectChannel,
+    reserveUserEvents,
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
 import { CONTENT_DIR, packMap, REPO_ROOT } from './catalog';
+import { walkCloseBank } from './magic';
 import { productionStopRequested } from './runtime';
 import type { Session } from './types';
 
@@ -1979,12 +1981,16 @@ export async function runLegacyFletchArrowsOrBows(
             const pClose = s.sdk.getState()?.player;
             if (s.sdk.getState()?.bank?.isOpen && pClose) {
                 const batch = pairs.slice(0, USER_EVENT_CAP - 1);
+                await reserveUserEvents(s, 1 + batch.length);
                 const sentTick = s.tick();
-                await Promise.all([
-                    s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
-                    ...batch.map(pair => s.direct({ type: 'useItemOnItem', sourceSlot: pair.sourceSlot, targetSlot: pair.targetSlot, reason: 'SDK' }).catch(() => undefined)),
-                ]);
+                await walkCloseBank(s, { reserve: false }).catch(() => false);
+                await Promise.all(
+                    batch.map(pair => s.direct({ type: 'useItemOnItem', sourceSlot: pair.sourceSlot, targetSlot: pair.targetSlot, reason: 'SDK' }).catch(() => undefined)),
+                );
                 await waitUntil(s, () => over() || s.tick() > sentTick, { timeoutTicks: 2 });
+                if (s.sdk.getState()?.bank?.isOpen && !over()) {
+                    await s.bot.closeInterface();
+                }
                 return;
             }
             await burstUseItemOnItem(s, pairs, pairs.length);

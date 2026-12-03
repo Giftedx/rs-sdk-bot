@@ -25,6 +25,7 @@ import { CONTENT_DIR, isItemStackable, packMap, xpForLevel } from './catalog';
 import { cookingRecipes, registerDefaultInventoryBankRunner, type CookRecipe } from './cooking';
 import { inventoryRecipeExp, inventoryRecipes, type InventoryRecipe } from './recipes';
 import { nearestBank, productionStopRequested, watchProductionLife } from './runtime';
+import { walkCloseBank } from './magic';
 import { stageAtBank } from '../shared/bank-staging';
 import type { ArtisanExternalDeps, Session } from './types';
 
@@ -657,10 +658,8 @@ export async function runInventoryBank(
                         if (!ops.length) return 0;
                         await reserveUserEvents(s, 1 + ops.length);
                         const sentTick = s.tick();
-                        await Promise.all([
-                            s.direct({ type: 'walkTo', x: pClose!.worldX, z: pClose!.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
-                            ...ops.map(op => op().catch(() => undefined)),
-                        ]);
+                        await walkCloseBank(s, { reserve: false }).catch(() => false);
+                        await Promise.all(ops.map(op => op().catch(() => undefined)));
                         await waitUntil(s, () => s.tick() > sentTick, { timeoutTicks: 2 });
                         if (s.sdk.getState()?.bank?.isOpen && !stopped()) {
                             await s.bot.closeBank();

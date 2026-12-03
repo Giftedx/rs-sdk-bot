@@ -820,9 +820,10 @@ export function stagedSpellCasts(
 }
 
 // Closes an open bank synchronously on the server via MOVE_GAMECLICK to the player's current tile.
-export async function walkCloseBank(s: Session): Promise<boolean> {
+export async function walkCloseBank(s: Session, opts: { reserve?: boolean } = {}): Promise<boolean> {
     const p = s.sdk.getState()?.player;
     if (!p) return false;
+    const reserve = opts.reserve !== false;
     const c = s.client as
         | {
               writeOpcode?: (opcode: number) => void;
@@ -831,7 +832,7 @@ export async function walkCloseBank(s: Session): Promise<boolean> {
           }
         | undefined;
     if (typeof c?.writeOpcode === 'function' && c.out && typeof c.flush === 'function') {
-        await reserveUserEvents(s, 1);
+        if (reserve) await reserveUserEvents(s, 1);
         // ClientProt.MOVE_GAMECLICK (234), length 5, ctrlHeld=1, 1 self-tile waypoint.
         // MoveClickHandler.ts:30-32 (!opClick) runs clearPendingAction() -> closeModal()
         // synchronously in processClientsIn(), whereas LiteClient.walkTo(self) elides 0-tile paths.
@@ -844,7 +845,7 @@ export async function walkCloseBank(s: Session): Promise<boolean> {
         return true;
     }
     if (hasDirectChannel(s)) {
-        await reserveUserEvents(s, 1);
+        if (reserve) await reserveUserEvents(s, 1);
         await s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: true, reason: 'SDK' });
         return true;
     }

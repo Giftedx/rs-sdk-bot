@@ -8,6 +8,7 @@ import { boneXp, objId } from '../../../core/src/content-facts';
 import { ferryWalk } from '../logistics/walk';
 import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
+import { walkCloseBank } from './magic';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -251,14 +252,12 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                 let sent: { success: boolean };
                 if (hasDirectChannel(s)) {
                     const bankOpenNow = Boolean(state()?.bank?.isOpen);
-                    const pClose = bankOpenNow ? state()?.player : undefined;
-                    if (bankOpenNow && pClose) {
-                        // MoveClickHandler.ts:30-32 and OpHeldHandler.ts:53-55 close bank_main synchronously with burying bone 0.
+                    if (bankOpenNow) {
+                        // MoveClickHandler.ts:30-32 closes bank_main synchronously ahead of burying bone 0 on the same tick.
                         await reserveUserEvents(s, 2);
-                        await Promise.all([
-                            s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }),
-                            s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' }),
-                        ]);
+                        const closedSent = await walkCloseBank(s, { reserve: false });
+                        if (!closedSent) await close();
+                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
                     } else {
                         await reserveUserEvents(s, 1);
                         await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
@@ -269,6 +268,14 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                 }
                 attempts++;
                 await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+                if (hasDirectChannel(s) && held() === before && xp() === beforeXp && state()?.bank?.isOpen && !ended && !died && !over()) {
+                    // Fallback to an observed bank close if the fast close did not clear bank_main before the bury arrived.
+                    await close();
+                    await reserveUserEvents(s, 1);
+                    await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    attempts++;
+                    await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+                }
                 const debit = before - held();
                 const gain = xp() - beforeXp;
                 buried += Math.max(0, debit);

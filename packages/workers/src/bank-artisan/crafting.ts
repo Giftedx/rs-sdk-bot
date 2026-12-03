@@ -21,11 +21,12 @@ import {
     dismissDialogs,
     ensureFreshBankOpen,
     hasDirectChannel,
+    reserveUserEvents,
     USER_EVENT_CAP,
     withdrawItemsBatchFast,
 } from './burst';
 import { itemMagicRecipe, jewelleryRecipes, type JewelleryRecipe } from './recipes';
-import { runItemMagicBanked } from './magic';
+import { runItemMagicBanked, walkCloseBank } from './magic';
 import { cookingRecipes, runCookingBatch } from './cooking';
 import {
     inventoryRecipes,
@@ -1762,12 +1763,16 @@ export async function runLegacyCraftJewelryCli(
                         const before = uncutCount();
                         if (bankOpenNow && pClose) {
                             didWalkClose = true;
+                            await reserveUserEvents(s, 1 + batchGems.length);
                             const sentTick = s.tick();
-                            await Promise.all([
-                                s.direct({ type: 'walkTo', x: pClose.worldX, z: pClose.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
-                                ...batchGems.map(g => s.direct({ type: 'useItemOnItem', sourceSlot: chNow.slot, targetSlot: g.slot, reason: 'SDK' }).catch(() => undefined)),
-                            ]);
+                            await walkCloseBank(s, { reserve: false }).catch(() => false);
+                            await Promise.all(
+                                batchGems.map(g => s.direct({ type: 'useItemOnItem', sourceSlot: chNow.slot, targetSlot: g.slot, reason: 'SDK' }).catch(() => undefined)),
+                            );
                             await waitUntilFn(s, () => over() || s.tick() > sentTick, { timeoutTicks: 2 });
+                            if (s.sdk.getState()?.bank?.isOpen && !over()) {
+                                await s.bot.closeInterface();
+                            }
                         } else {
                             await burstUseItemOnItem(
                                 s,

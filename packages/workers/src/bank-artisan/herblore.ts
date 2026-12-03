@@ -21,6 +21,7 @@ import {
 import { isItemStackable, REPO_ROOT } from './catalog';
 import { isStopFilePresent } from '../stop';
 import { nearestBank, productionStopRequested } from './runtime';
+import { walkCloseBank } from './magic';
 import type { Session } from './types';
 import {
     GRINDABLE_SECONDARIES,
@@ -688,12 +689,10 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
                     const totalPackets = (useWalkClose ? 1 : 0) + takeClean + takeUnf + takePot;
                     await reserveUserEvents(s, totalPackets);
                     const sentTick = s.tick();
-                    const actions: Promise<unknown>[] = [];
                     if (useWalkClose) {
-                        actions.push(
-                            s.direct({ type: 'walkTo', x: pClose!.worldX, z: pClose!.worldZ, running: true, reason: 'SDK' }).catch(() => undefined),
-                        );
+                        await walkCloseBank(s, { reserve: false }).catch(() => false);
                     }
+                    const actions: Promise<unknown>[] = [];
                     for (let k = 0; k < takeClean; k++) {
                         actions.push(
                             s.direct({ type: 'useInventoryItem', slot: dirtyRows[k]!.slot, optionIndex: 1, reason: 'SDK' }).catch(() => undefined),
