@@ -51,6 +51,8 @@ export function pickBankDuelingRingId(bankItems: readonly { id: number; count: n
     return null;
 }
 export const PRAYER_POT_IDS = [2434, 139, 141, 143] as const;
+export const SUPER_STRENGTH_POT_IDS = [161, 159, 157, 2440] as const;
+export const SUPER_ATTACK_POT_IDS = [149, 147, 145, 2436] as const;
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 
 export const LUMBRIDGE_HANDOFF = { x: 3222, z: 3222, level: 0 } as const;
@@ -143,12 +145,14 @@ export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_I
         { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
         { id: 954, name: 'Rope', count: 1, stackable: false },
         { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
+        { id: 2440, name: 'Super strength(4)', count: 1, stackable: false },
+        { id: 2436, name: 'Super attack(4)', count: 1, stackable: false },
         { id: 385, name: 'Shark', count: 1, stackable: false },
         { id: 536, name: 'Dragon bones', count: 11, stackable: false },
     ] as const;
 }
 
-// 21 slots: Waterfall (83 Atk/Str) + 1-tick melee relog Keep PvP (infinite run enabled -> no Super energy(4)).
+// 23 slots: Waterfall (83 Atk/Str) + 1-tick melee relog Keep PvP (infinite run enabled -> no Super energy(4); +Super Str/Atk).
 export const MELEE_PVP_CORE_KIT: readonly KitSpecItem[] = meleePvpCoreKit(DEFAULT_MELEE_WEAPON_ID);
 export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = meleePvpCoreKit(SCIMITAR_MELEE_WEAPON_ID);
 
@@ -851,6 +855,53 @@ export async function connectWithTransientRetry<T>(
     }
 }
 
+export function selectMeleeRelogBoostPotion(
+    inv: readonly { id: number; slot?: number; optionsWithIndex?: readonly { text?: string; opIndex?: number }[] }[],
+    str: { baseLevel: number; level: number },
+    atk: { baseLevel: number; level: number },
+): { slot: number; opIndex: number } | undefined {
+    const findPot = (ids: readonly number[]) => {
+        for (const id of ids) {
+            const item = inv.find(i => i.id === id && i.slot !== undefined);
+            if (item && item.slot !== undefined) {
+                const opIndex = (item.optionsWithIndex ?? []).find(o => /drink/i.test(o.text ?? ''))?.opIndex ?? 1;
+                return { slot: item.slot, opIndex };
+            }
+        }
+        return undefined;
+    };
+    if (str.level <= str.baseLevel + 6) {
+        const pot = findPot(SUPER_STRENGTH_POT_IDS);
+        if (pot) return pot;
+    }
+    if (atk.level <= atk.baseLevel + 6) {
+        const pot = findPot(SUPER_ATTACK_POT_IDS);
+        if (pot) return pot;
+    }
+    return undefined;
+}
+
+export function planMeleeRelogTickActions(params: {
+    useMeleePrayers: boolean;
+    prayPts: number;
+    prayBase: number;
+    hasStyleCom: boolean;
+    lowPrayerPot?: { slot: number; opIndex: number };
+    boostPot?: { slot: number; opIndex: number };
+}): {
+    drinkPot?: { slot: number; opIndex: number };
+    useUltStr: boolean;
+    useIncRef: boolean;
+} {
+    const drinkPot = params.lowPrayerPot ?? (params.useMeleePrayers ? params.boostPot : undefined);
+    const hasPrayerAfterPot = params.prayPts > 0 || !!params.lowPrayerPot;
+    const useUltStr = params.useMeleePrayers && hasPrayerAfterPot && params.prayBase >= 31;
+    // Keep total packets/tick <= USER_EVENT.limit (5): drink/pray + styleCom (optional) + interactPlayer + logoutCom.
+    const used = (drinkPot ? 1 : 0) + (useUltStr ? 1 : 0) + (params.hasStyleCom ? 1 : 0) + 2;
+    const useIncRef = !params.lowPrayerPot && params.useMeleePrayers && params.prayPts > 0 && params.prayBase >= 34 && used < 5;
+    return { ...(drinkPot ? { drinkPot } : {}), useUltStr, useIncRef };
+}
+
 export function meleeStyleComponent(
     board: 'attack' | 'strength' | 'defence' | 'hitpoints',
     weaponId: MeleeWeaponId,
@@ -1024,18 +1075,31 @@ export async function runWildyPvpRelogLoop(
                   ? null
                   : meleeStyleComponent(opts.board, meleeWeaponId, skillInfo(sess, 'Strength').baseLevel);
             lastHitSeq.set((target.name ?? '').toLowerCase(), swings + 1);
-            const lowPrayerPot =
+            const lowPrayerPotRaw =
                 useMeleePrayers && prayPts <= 2
                     ? sess.sdk.getInventory().find(i => (PRAYER_POT_IDS as readonly number[]).includes(i.id))
                     : undefined;
-            if (lowPrayerPot) {
-                const drinkOp = (lowPrayerPot.optionsWithIndex ?? []).find((o: any) => /drink/i.test(o.text ?? ''))?.opIndex ?? 1;
-                void sess.direct({ type: 'useInventoryItem', slot: lowPrayerPot.slot, optionIndex: drinkOp, reason: 'SDK' });
+            const lowPrayerPot = lowPrayerPotRaw && lowPrayerPotRaw.slot !== undefined
+                ? { slot: lowPrayerPotRaw.slot, opIndex: (lowPrayerPotRaw.optionsWithIndex ?? []).find((o: any) => /drink/i.test(o.text ?? ''))?.opIndex ?? 1 }
+                : undefined;
+            const boostPot = !lowPrayerPot && useMeleePrayers
+                ? selectMeleeRelogBoostPotion(sess.sdk.getInventory(), skillInfo(sess, 'Strength'), skillInfo(sess, 'Attack'))
+                : undefined;
+            const tickPlan = planMeleeRelogTickActions({
+                useMeleePrayers,
+                prayPts,
+                prayBase,
+                hasStyleCom: styleCom !== null,
+                ...(lowPrayerPot ? { lowPrayerPot } : {}),
+                ...(boostPot ? { boostPot } : {}),
+            });
+            if (tickPlan.drinkPot) {
+                void sess.direct({ type: 'useInventoryItem', slot: tickPlan.drinkPot.slot, optionIndex: tickPlan.drinkPot.opIndex, reason: 'SDK' });
             }
-            if (useMeleePrayers && (prayPts > 0 || lowPrayerPot) && prayBase >= 31) {
+            if (tickPlan.useUltStr) {
                 void sess.direct({ type: 'clickComponent', componentId: ultStrCom, reason: 'SDK' });
             }
-            if (!lowPrayerPot && useMeleePrayers && prayPts > 0 && prayBase >= 34) {
+            if (tickPlan.useIncRef) {
                 void sess.direct({ type: 'clickComponent', componentId: incRefCom, reason: 'SDK' });
             }
             if (styleCom !== null) void sess.direct({ type: 'clickComponent', componentId: styleCom, reason: 'SDK' });

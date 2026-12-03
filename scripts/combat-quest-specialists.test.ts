@@ -391,11 +391,11 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(stoppedCalls).toBe(1);
     });
 
-    test('HP PvP kit constant matches MELEE_PVP_CORE_KIT 21-slot no-energy contract', async () => {
+    test('HP PvP kit constant matches MELEE_PVP_CORE_KIT 23-slot no-energy contract', async () => {
         const { HITPOINTS_PVP_SPECIALIST_KIT } = await import('./hp-specialist');
         const { MELEE_PVP_CORE_KIT, planTankFoodWithdrawals } = await import('./combat-quest-specialists');
         expect(HITPOINTS_PVP_SPECIALIST_KIT).toEqual(MELEE_PVP_CORE_KIT);
-        expect(kitSlotTotal(HITPOINTS_PVP_SPECIALIST_KIT)).toBe(21);
+        expect(kitSlotTotal(HITPOINTS_PVP_SPECIALIST_KIT)).toBe(23);
         expect(HITPOINTS_PVP_SPECIALIST_KIT.some(k => k.id === 3016)).toBe(false);
 
         expect(planTankFoodWithdrawals([{ id: 391, count: 50 }], 27)).toEqual([
@@ -503,7 +503,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(meleePvpCoreKit(1319)).toEqual(MELEE_PVP_CORE_KIT);
         expect(MELEE_PVP_SCIM_KIT.find(i => i.id === SCIMITAR_MELEE_WEAPON_ID)?.name).toBe('Rune scimitar');
         expect(MELEE_PVP_SCIM_KIT.some(i => i.id === 1319)).toBe(false);
-        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(21);
+        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(23);
 
         expect(meleeStyleComponent('attack', 1319, 83)).toBeNull();
         expect(meleeStyleComponent('attack', 1333, 83)).toBeNull();
@@ -566,5 +566,37 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(stopSlice.indexOf('status.stop()')).toBeLessThan(stopSlice.indexOf('led = undefined'));
         expect(src).toContain('const curLed = startLedger(');
         expect(src).toContain('const finalSess = await openBot(opts.botName);');
+    });
+
+    test('selectMeleeRelogBoostPotion picks lowest dose first and planMeleeRelogTickActions stays <= 5 actions', async () => {
+        const { selectMeleeRelogBoostPotion, planMeleeRelogTickActions } = await import('./combat-quest-specialists');
+        const inv = [
+            { id: 2440, slot: 8, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+            { id: 161, slot: 9, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+            { id: 2436, slot: 10, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+            { id: 147, slot: 11, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+        ];
+        // Prefers lowest-dose Super strength (161 @ slot 9) before Super attack (147 @ slot 11).
+        expect(selectMeleeRelogBoostPotion(inv, { baseLevel: 83, level: 83 }, { baseLevel: 83, level: 83 })).toEqual({ slot: 9, opIndex: 1 });
+        expect(selectMeleeRelogBoostPotion(inv, { baseLevel: 83, level: 95 }, { baseLevel: 83, level: 83 })).toEqual({ slot: 11, opIndex: 1 });
+        expect(selectMeleeRelogBoostPotion(inv, { baseLevel: 83, level: 95 }, { baseLevel: 83, level: 95 })).toBeUndefined();
+
+        // With boostPot + styleCom, skips incRefCom so total actions (pot + ultStr + style + attack + logout) === 5.
+        expect(planMeleeRelogTickActions({
+            useMeleePrayers: true,
+            prayPts: 40,
+            prayBase: 43,
+            hasStyleCom: true,
+            boostPot: { slot: 9, opIndex: 1 },
+        })).toEqual({ drinkPot: { slot: 9, opIndex: 1 }, useUltStr: true, useIncRef: false });
+
+        // Without styleCom (e.g., Attack training), boostPot + ultStr + incRef + attack + logout === 5.
+        expect(planMeleeRelogTickActions({
+            useMeleePrayers: true,
+            prayPts: 40,
+            prayBase: 43,
+            hasStyleCom: false,
+            boostPot: { slot: 9, opIndex: 1 },
+        })).toEqual({ drinkPot: { slot: 9, opIndex: 1 }, useUltStr: true, useIncRef: true });
     });
 });

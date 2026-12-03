@@ -934,20 +934,20 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
-    const router = async (t: Tile): Promise<Walked> =>
-        stopped() ? STOPPED : routerOverride ? routerOverride(t) : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+    const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
+        stopped() ? STOPPED : routerOverride ? routerOverride(t) : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
     const acct = accountOf(s);
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
-        if (plan) return router(to);
+        if (plan) return router(to, { from: curPos, to, plan });
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
         const significantShortcut = !!plan && (!!fastEdge || plan.cost + 20 < straight);
         console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false })}`);
-        if (significantShortcut) return router(to);
+        if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
     }
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;

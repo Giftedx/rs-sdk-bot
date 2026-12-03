@@ -305,6 +305,8 @@ export const MELEE_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
     { id: 954, name: 'Rope', count: 1, stackable: false },
     { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 1, stackable: false },
+    { id: 2436, name: 'Super attack(4)', count: 1, stackable: false },
     { id: 385, name: 'Shark', count: 1, stackable: false },
     { id: 536, name: 'Dragon bones', count: 11, stackable: false },
 ] as const;

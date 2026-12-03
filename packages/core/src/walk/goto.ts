@@ -226,7 +226,9 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     ]);
     let rawStock = hasBank ? bankStock(name!, { server: walkerServer(s) }) : undefined;
     // A walk from beside a bank through an unpaid fare takes the fare float there first (fare-float.ts).
+    let fareToppedUp = false;
     if (hasBank && !opts.noFareFloat && await topUpFareFloat(s as Parameters<typeof topUpFareFloat>[0], to, { stop: () => opts.signal?.aborted === true, ...(rawStock ? { stock: rawStock } : {}), ...(walkerServer(s) ? { server: walkerServer(s)! } : {}) })) {
+        fareToppedUp = true;
         const coins = accountForSdk(s.sdk).coins ?? 0;
         acct = { ...acct, coins, counts: { ...acct.counts, coins }, items: acct.items.includes('coins') ? acct.items : [...acct.items, 'coins'] };
         rawStock = bankStock(name!, { server: walkerServer(s) });
@@ -320,7 +322,11 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             planMsTotal += performance.now() - startedAt;
         }
     };
-    let r = (await tryShortSinglePlaneBypass()) ?? await plan(acct);
+    const sameTile = (a: Tile, b: Tile) => a.x === b.x && a.z === b.z && a.level === b.level;
+    const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.from, from) && sameTile(opts.precomputedPlan.to, to)
+        ? opts.precomputedPlan.plan
+        : null;
+    let r = pre ?? (await tryShortSinglePlaneBypass()) ?? await plan(acct);
     const infraFailure = why === 'unavailable' || why === 'timeout';
     // Quest varps never reach the client, so a gate that opens from a quest stage stays shut while the stage is unknown.
     // With no route, only unread journals that name such a stage (guild-facts.ts JOURNAL_STAGES) are read once per session,
