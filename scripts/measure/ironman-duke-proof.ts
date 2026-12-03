@@ -1,3 +1,4 @@
+// Check the solo Rune Mysteries start against the exact starter and Duke logout saves.
 import assert from 'node:assert/strict';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 
