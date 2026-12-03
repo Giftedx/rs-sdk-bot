@@ -141,9 +141,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     }),
     // The strict Ironman row (wc-3t-draynor): from Lumbridge with the starter bronze axe and 250 coins, no bones. The
     // worker takes the knife spawn, buys the steel axe at Bob's and cuts willows at Draynor to 99.
+    // Attack 60 and Hitpoints 30 stand for the Fight Arena reward the row needs for its coins: at Hitpoints 10 the Draynor
+    // jail guard hit the walker to its floor (hosted run 47182497022, seeds 7 and 9).
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'WC_SITE=draynor', 'CAP=12000'], {
       key: 'extra:woodcut-steel-strict', timeoutMs: 1_800_000,
-      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /woodcutting=99 /.test(s) && /axe=steel /.test(s),
     }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
