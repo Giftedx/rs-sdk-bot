@@ -64,7 +64,7 @@ if (import.meta.main) {
         await waitForMemory(root, undefined, parallel);
         const escapedPattern = `^(${keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`;
         Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', escapedPattern, '--parallel', String(parallel), '--no-keep', '--wait', wait, '--seed', String(seed), ...extraSets],
-            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
+            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
         let rows: { case: string; ok: boolean; result: string | null }[] = [];
         try { rows = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows; } catch { /* the bench wrote no row */ }
         // The fights of a seed stand in the order of the cases. A case that failed leaves its places empty.

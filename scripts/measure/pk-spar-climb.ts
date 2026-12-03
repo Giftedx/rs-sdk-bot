@@ -10,7 +10,8 @@
 // --measure scores takes the spar score (a kill is above 100) where kills matter more than damage.
 // Usage: bun scripts/measure/pk-spar-climb.ts [--case extra:spar-x8] [--knobs eatAt,rotation] [--cap 500]
 //   [--max-runs 3] [--against <profile>] [--measure nets|scores] [--jobs 1] [--dry]. --dry prints the plan and runs nothing.
-// A run takes only the memory that the live fleet does not need (scripts/measure/pk-spar-wait.ts). Every evaluation is one line in .practice/pk-spar/climb.jsonl. The engines use
+// The bench accounts are practice accounts that no fleet side lists, so each run takes FLEET_SIDE=local (as
+// scripts/measure/pvp-sweep.ts does) and runs on a cloud side too. A run takes only the memory that the live fleet does not need (scripts/measure/pk-spar-wait.ts). Every evaluation is one line in .practice/pk-spar/climb.jsonl. The engines use
 // ports from 21600 (BENCH_PORT_BASE), apart from the bench's own 21000, so a bench of another session can run beside.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -103,7 +104,7 @@ if (import.meta.main) {
         // removed first, and only exit 0 or 1 (a result) is read.
         rmSync(resolve(root, out), { force: true });
         const code = await Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--parallel', '1', '--no-keep', '--seed', String(seed), ...Object.entries(set).flatMap(([k, v]) => ['--set', `${k}=${v}`])],
-            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, BENCH_OUT: out, BENCH_SLOT_BASE: String(slot * 8), BENCH_OUTPUT_DIR: `.practice/pk-spar/output-${slot}` }, stdout: 'ignore', stderr: 'inherit', windowsHide: true }).exited;
+            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out, BENCH_SLOT_BASE: String(slot * 8), BENCH_OUTPUT_DIR: `.practice/pk-spar/output-${slot}` }, stdout: 'ignore', stderr: 'inherit', windowsHide: true }).exited;
         if (code !== 0 && code !== 1) return null;
         try { const row = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows[0]; return row?.ok ? readNets(row.result, measure) : null; } catch { return null; }
     };
