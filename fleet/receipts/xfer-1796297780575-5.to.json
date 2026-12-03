@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796297780575-5",
+ "account": "masterbaiter",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune scimitar",
+ "requested": 1,
+ "claim": "1b47d0a7-4cc0-49a6-b3f8-1fa046c7c23c",
+ "count": 1,
+ "ok": true,
+ "at": 1796298648710,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796298647942
+ },
+ "logout": {
+  "attemptId": "1796298628386-0000033064-0000000001",
+  "at": 1796298648687,
+  "sha256": "1f6c0fdd53a405bb2c83dcfda0e4cbc73a5f01f8bdeef5d8a50da43c1730d404"
+ },
+ "screen": true
+}

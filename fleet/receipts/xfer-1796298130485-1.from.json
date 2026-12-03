@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796298130485-1",
+ "account": "tossthecaber",
+ "partner": "bonetopick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon bones",
+ "requested": 48,
+ "claim": "c06fcc0b-6156-4af4-8e22-933937213632",
+ "count": 0,
+ "ok": false,
+ "at": 1796298652400,
+ "detail": "trade claimed"
+}
