@@ -1425,10 +1425,11 @@ async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: strin
         milestone('complete', detail);
         await finish([finalSess], rStat.baseLevel >= 99, detail);
     } catch (e) {
+        console.log(`RANGED_PVP_ERROR ${String(e instanceof Error ? e.stack ?? e.message : e)}`);
         if (!retired.has(s)) {
             await finish([s], false, String(e));
         } else {
-            const errSess = await openBot(opts.bot, { log: () => {} }).catch(() => null);
+            const errSess = await openBot(opts.bot).catch(() => null);
             await finish(errSess ? [errSess] : [], false, String(e));
         }
     }

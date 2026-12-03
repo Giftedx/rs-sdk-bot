@@ -871,7 +871,7 @@ test('routeServiceEnv strips FLEET_VAULT_KEY, FLEET_SEED, and token/secret/key v
 });
 
 test('sessionWalker planAsync and dangerAsync delegate when plan or danger is overridden, without breaking detached calls', async () => {
-    const { sessionWalker } = await import('../src/walk/session');
+    const { sessionWalker } = await import('../src/walk');
     const state = {
         tick: 1,
         player: { worldX: 3222, worldZ: 3218, level: 0, runEnergy: 10000 },
