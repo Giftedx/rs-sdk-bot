@@ -6,6 +6,7 @@ const PACK = 93, WORN = 94, BANK = 95;
 const AMULET = 552, SKULL = 553, LAW = 563;
 const SHRIMP = 315, BREAD = 2309;
 const QUEST = 107, QP = 101, HP = 3, PRAYER = 5, MAGIC = 6;
+const COOK = 29, SHEEP = 179, COOKING = 7, CRAFTING = 12, WOOL_BALL = 1759;
 
 type SaveItems = PracticeSave['inventories'][number];
 const pack = (save: PracticeSave) => save.inventories[PACK] ?? [];
@@ -53,4 +54,13 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
     assert.equal(Number(eats), shrimp + bread, 'starter food consumed');
     assert.deepEqual(nonFoodPack(after), nonFoodPack(before), 'inherited pack');
     assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before), 'inherited equipment');
+}
+
+export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string) {
+    assert.deepEqual([before.vars[COOK], before.vars[SHEEP], before.vars[QP]], [2, 22, 2], 'Cook and Sheep entry flags and quest points');
+    assert.equal(before.skills[COOKING]!.rawExperience, 75000, 'inherited Cooking XP');
+    assert.equal(before.skills[CRAFTING]!.rawExperience, 52500, 'inherited Crafting XP');
+    assert.equal(count(pack(before), WOOL_BALL), 4, 'four retained wool balls at Ghost entry');
+    checkFreshGhost(before, after, log);
+    assert.deepEqual([after.vars[COOK], after.vars[SHEEP]], [2, 22], 'Cook and Sheep exit flags');
 }

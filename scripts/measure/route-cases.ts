@@ -4,7 +4,7 @@
 // suite skips them and the chain runs them with BENCH_ALL=1.
 import type { BenchCase } from './bench-case-types';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { checkFreshGhost } from './ironman-ghost-proof';
+import { checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 
 export type RouteSegment = {
   id: string;
@@ -40,7 +40,7 @@ export const IRONMAN_STRICT: Route = {
   segments: [
     { id: 'start', script: 'scripts/route/strict-start.ts', args: [], pass: ok, timeoutMs: 120_000, goal: 'tutorial skipped; the account stands where the skip lands' },
     { id: 'cook', script: 'scripts/aio-quester.ts', args: ['cook-job', 'CAP=3000', 'COOK_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Cook's Assistant complete, ingredients gathered solo" },
-    { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo" },
+    { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000', 'HETTY_ROUTE_CHECKPOINT=1'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo" },
   ],
 };
 
@@ -56,9 +56,32 @@ export const IRONMAN_GHOST_FRESH: Route = {
   segments: [IRONMAN_STRICT.segments[0]!, FRESH_GHOST_SEGMENT],
 };
 
+const IRONMAN_SWEEP1_PREFIX: Route = {
+  name: 'ironman-sweep1-prefix',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    ...IRONMAN_STRICT.segments.slice(0, 2),
+    {
+      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--bank-starter-kit'],
+      pass: s => /^RESULT ok ironman-sheep /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2,
+      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked or held',
+    },
+  ],
+};
+
+const IRONMAN_THREE_QUEST_OPENING: Route = {
+  name: 'ironman-three-quest-opening',
+  start: IRONMAN_SWEEP1_PREFIX.start,
+  rules: IRONMAN_SWEEP1_PREFIX.rules,
+  segments: [...IRONMAN_SWEEP1_PREFIX.segments, { ...FRESH_GHOST_SEGMENT, checkSaves: checkOpeningGhost }],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
+  [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
   [IRONMAN_GHOST_FRESH.name]: IRONMAN_GHOST_FRESH,
+  [IRONMAN_THREE_QUEST_OPENING.name]: IRONMAN_THREE_QUEST_OPENING,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;

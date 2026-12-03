@@ -7,7 +7,7 @@ const entry: PracticeSave = {
     version: 10,
     position: { x: 3222, z: 3222, level: 0 },
     skills: Array.from({ length: 21 }, (_, index) =>
-        ({ index, level: index === 3 ? 10 : 1, xp: index === 3 ? 990 : 0, rawExperience: index === 3 ? 9900 : 0 })),
+        ({ index, level: index === 3 ? 10 : 1, xp: index === 3 ? 980 : 0, rawExperience: index === 3 ? 9800 : 0 })),
     vars: {},
     inventories: {
         93: [{ id: 315, count: 1, slot: 0 }, { id: 2309, count: 1, slot: 1 }],
@@ -42,12 +42,28 @@ describe('fresh Ghost route', () => {
         expect(() => checkFreshGhost(entry, exit(), log)).not.toThrow();
     });
 
-    test('accepts the same Ghost reward after earlier completed quests', () => {
+    test('reuses the Sheep prefix and checks its saved outputs at the Ghost handoff', () => {
+        const opening = ROUTES['ironman-three-quest-opening']!;
+        const prefix = ROUTES['ironman-sweep1-prefix']!;
+        expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'cook', 'sheep', 'ghost']);
+        expect(opening.segments.slice(0, 3)).toEqual(prefix.segments);
+        const check = opening.segments[3]!.checkSaves!;
+
         const inherited = structuredClone(entry);
         inherited.vars = { 29: 2, 179: 22, 101: 2 };
         const completed = exit();
         completed.vars = { ...inherited.vars, ...completed.vars, 101: 3 };
-        expect(() => checkFreshGhost(inherited, completed, log)).not.toThrow();
+        for (const save of [inherited, completed]) {
+            save.skills[7] = { index: 7, rawExperience: 75000, xp: 7500, level: 30 };
+            save.skills[12] = { index: 12, rawExperience: 52500, xp: 5250, level: 25 };
+            save.inventories[93]!.push(...[24, 25, 26, 27].map(slot => ({ id: 1759, slot, count: 1 })));
+        }
+        expect(() => check(inherited, completed, log)).not.toThrow();
+        const missingCrafting = structuredClone(inherited);
+        missingCrafting.skills[12]!.rawExperience--;
+        expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');
+        completed.vars[179] = 0;
+        expect(() => check(inherited, completed, log)).toThrow('Cook and Sheep exit flags');
     });
 
     test('rejects a staged skull and an unexplained food gain', () => {

@@ -3,7 +3,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,runQuestCookJob,runQuestHettyJob,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -133,6 +133,9 @@ test('actual owner retains both children, checks observed effects and settles on
   });
   const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
   const walk=spyOn(walking,'walkPath').mockResolvedValue({ok:true,ticks:1,detail:'arrived'} as any);
+  const planned:any[]=[];
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(from,to,acct)=>{planned.push({from,to,coins:acct.coins});return {cost:1,legs:[{kind:'walk',to}]} as any;});
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});return {ok:true,ticks:1,detail:'arrived'} as any;});
   const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,ok,_detail,options)=>{
    settlements++;if(failure!=='logout')options?.log?.('LOGOUT logged-out');
    expect(ok).toBe(!failure||failure==='logout');return true;
@@ -141,9 +144,12 @@ test('actual owner retains both children, checks observed effects and settles on
    const result=await runQuestCookJob('helper1',2400,undefined,checkpoint);
    expect(result.ok).toBe(failure==='');expect(settlements).toBe(1);
    if(!failure)expect(result).toMatchObject({gather:{ok:true},quest:{ok:true},logout:true});
-   if(checkpoint)expect(walk).toHaveBeenCalledTimes(1);
+   // The retained-stock walk is one planned leg to the Draynor bank tile from the Lumbridge kitchen, with no fare.
+   if(checkpoint)expect(planned).toEqual([{from:{x:3222,z:3242,level:0},to:{x:3092,z:3243,level:0},coins:0}]);
+   if(checkpoint)expect(walk).not.toHaveBeenCalled();
+   if(!failure&&!checkpoint)expect(planned).toEqual([]);
    if(['gather','missing','complete'].includes(failure))expect(completeCalled).toBe(0);
-  }finally{for(const spy of [open,starter,gather,complete,walker,walk,settle])spy.mockRestore();}
+  }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
  }
 });
 
@@ -190,16 +196,18 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
 
 test('Hetty session leaves Tutorial Island with the bounded starter helper before quest observation and acquisition',async()=>{
  const grant=[[1351,1],[590,1],[303,1],[315,1],[1925,1],[1931,1],[2309,1],[1265,1],[1205,1],[1277,1],[1171,1],[841,1],[882,25],[556,25],[558,15],[555,6],[557,4],[559,2]].map(([id,count])=>({id:id!,count:count!}));
- for(const failure of ['','starter','identity','quest']){
+ for(const outcome of ['','starter','identity','quest','checkpoint','checkpoint-live']){
+  const checkpoint=outcome.startsWith('checkpoint'),failure=outcome==='checkpoint'?'':outcome==='checkpoint-live'?'live':outcome;
   // Registration state: Tutorial Island start, empty pack and bank, no quest list.
   let colour:number|undefined,generation=1,magic=0,settlements=0;const calls:string[]=[];
   const client={ingame:true,varServ:{101:0},ifType:()=>colour===undefined?undefined:{colour}};setEquipmentObserved(client,true);
   const state:any={player:{name:failure==='identity'?'other1':'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3094,worldZ:3106},inventory:[],equipment:[]};
-  let bank:any[]=[];
-  const s:any={name:'helper1',client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  let bank:any[]=[],bankOpen=true;const ticks:(()=>void)[]=[];
+  // The session observes the bank only while it is open.
+  const s:any={name:'helper1',lifecycle:{domain:failure==='live'?'live':'practice'},client,tick:()=>0,onTick:(f:()=>void)=>{ticks.push(f);return()=>{};},ended:new Promise(()=>{}),
    sdk:{getState:()=>state,getSkillXp:(skill:string)=>skill==='Magic'?magic:0,getDialog:()=>({isOpen:false})},
-   bankObservation:()=>({generation,items:bank,at:1}),
-   bot:{openBank:async()=>{generation++;return{success:true};},closeBank:async()=>({success:true})}};
+   bankObservation:()=>bankOpen?{generation,items:bank,at:1}:null,
+   bot:{openBank:async()=>{expect(checkpoint).toBe(false);bankOpen=true;generation++;return{success:true};},closeBank:async()=>{bankOpen=false;return{success:true};}}};
   const open=spyOn(owner,'openBot').mockResolvedValue(s);
   const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async(_s,stop)=>{
    calls.push('starter');expect(stop?.()).toBe(false);
@@ -209,6 +217,7 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
   const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,key,start,_cap,options)=>{
    calls.push('gather');expect(key).toBe('hetty');expect(start).toBeNull();options?.onBank?.(s.bankObservation());
    state.inventory=[...state.inventory,{id:1957,count:1},{id:221,count:1},{id:2146,count:1}];bank=[{id:995,count:21}];generation++;
+   for(const f of ticks)f();bankOpen=false;
    return {ok:true,ticks:1,pack:state.inventory,purchases:[{id:221,coins:3},{id:2132,coins:1}]} as any;
   });
   let completeCalled=0;
@@ -231,13 +240,16 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
    }
    return {ok:true,ticks:1,detail:'arrived'} as any;
   });
+  const planned:any[]=[];
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(from,to,acct)=>{planned.push({from,to,coins:acct.coins});return {cost:1,legs:[{kind:'walk',to}]} as any;});
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});return {ok:true,ticks:1,detail:'arrived'} as any;});
   const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,ok,_detail,options)=>{
    settlements++;options?.log?.('LOGOUT logged-out');expect(ok).toBe(!failure);
    if(failure==='quest')expect(state.player.combat.inCombat).toBe(false);
    return true;
   });
   try{
-   const result=await runQuestHettyJob('helper1',6000);
+   const result=await runQuestHettyJob('helper1',6000,undefined,checkpoint);
    expect(settlements).toBe(1);expect(result.logout).toBe(true);
    if(!failure){
     expect(result.ok).toBe(true);expect(calls).toEqual(['starter','gather','quest']);
@@ -245,14 +257,39 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
     expect(result.before?.position).toEqual({x:3222,z:3218,level:0});
     expect(result.before?.bank).toEqual([{id:995,count:25}]);
     expect(Object.values(result.checks!).every(Boolean)).toBe(true);
+    // Approach and walk back are each one planned leg to the unchanged destination tile, with no fare.
+    // The route checkpoint ends at Hetty's house: no walk back and no bank check.
+    expect(planned).toEqual([
+     {from:{x:3222,z:3218,level:0},to:{x:2968,z:3206,level:0},coins:0},
+     ...(checkpoint?[]:[{from:{x:2968,z:3206,level:0},to:{x:3092,z:3243,level:0},coins:0}]),
+    ]);
+    expect('bank' in result.checks!).toBe(!checkpoint);
+    expect(result.after?.position).toEqual(checkpoint?{x:2968,z:3206,level:0}:{x:3092,z:3243,level:0});
    }else if(failure==='quest'){
     expect(result.ok).toBe(false);expect(result.detail).toBe('Error: no rat tail');
     expect(result.gather?.ok).toBe(true);expect(calls).toEqual(['starter','gather','retreat']);
    }else{
     expect(result.ok).toBe(false);expect(gather).not.toHaveBeenCalled();expect(completeCalled).toBe(0);
-    expect(calls).toEqual(failure==='starter'?['starter']:[]);
-    expect(result.detail).toMatch(failure==='starter'?/starter entry deadline/:/identity mismatch/);
+    expect(calls).toEqual(failure==='starter'?['starter']:failure==='live'?['starter']:[]);
+    expect(result.detail).toMatch(failure==='starter'?/starter entry deadline/:failure==='live'?/needs a practice session/:/identity mismatch/);
    }
-  }finally{for(const spy of [open,starter,gather,complete,walker,walk,settle])spy.mockRestore();}
+  }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
  }
+});
+
+test('planned walk refuses a fare or bank-stop route and an unplannable one, and stops on the caller stop',async()=>{
+ const state:any={player:{name:'helper1',level:0,worldX:3222,worldZ:3218}};
+ const s:any={name:'helper1',tick:()=>0,onTick:()=>()=>{},sdk:{getState:()=>state}};
+ const route=spyOn(cookJobRuntime,'walkRoute').mockResolvedValue({ok:true,ticks:1,detail:'arrived'} as any);
+ const plans:any[]=[null,{cost:1,bank:true,legs:[]},{cost:1,legs:[{kind:'travel',travel:{coins:30}}]}];
+ const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async()=>plans.shift());
+ try{
+  const to={x:3092,z:3243,tol:1};
+  expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('no HP-safe route 3222,3218 -> 3092,3243');
+  expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
+  expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
+  plans.push({cost:1,legs:[{kind:'walk',to}]});
+  expect(await walkPlanned(s,to,{deadline:100,stop:()=>true})).toEqual({ok:false,detail:'stopped'});
+  expect(route).not.toHaveBeenCalled();
+ }finally{route.mockRestore();plan.mockRestore();}
 });
