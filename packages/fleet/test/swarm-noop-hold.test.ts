@@ -3,6 +3,7 @@
 import { expect, test } from 'bun:test';
 import { NoOpRunGuard, statusFingerprint } from '../../core/src/noop-runs';
 import { brainJobFor, brainPlanHold, locationRecoveryArrived, missionSignature, resultEndTile, type EndRecord } from '../src/swarm';
+import { startable } from '../src/swarm-stop';
 import { dispatchAccountPlan } from '../src/worker-dispatch';
 
 const NOW = 1_795_784_460_670;
@@ -47,4 +48,26 @@ test('the brain plan of a job held for no-op runs waits until the account state 
     expect(brainPlanHold(built, ended, offline, undefined, NOW, undefined, hold)).toMatch(/^ended: no-op 2 runs in a row/);
     current = statusFingerprint({ ...status, pos: { x: 3253, z: 3420, level: 0 } });
     expect(brainPlanHold(built, ended, offline, undefined, NOW, undefined, hold)).toBeUndefined();
+});
+
+test('startable enforces noOpHold even when repeat is true and prior run ended done', () => {
+    const built = recoveryPlan();
+    const sig = missionSignature(built.job!);
+    const ended = new Map<string, EndRecord>([['Tacklebox', { at: NOW, reason: 'done after 2 runs', revision: sig }]]);
+    const holdReason = 'ended: no-op 2 runs in a row on signature';
+    const res = startable(
+        ['Tacklebox'],
+        true,
+        ended,
+        () => Infinity,
+        undefined,
+        sig,
+        () => false,
+        () => true,
+        undefined,
+        () => 0,
+        () => holdReason,
+    );
+    expect(res.start).toEqual([]);
+    expect(res.blocked['Tacklebox']).toBe(holdReason);
 });

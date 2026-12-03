@@ -72,7 +72,7 @@ import {
     type FishMethod,
     type VillageOrder,
 } from '../src/gather';
-import { runCatherbyGatherFish } from '../src/gather/fishing';
+import { catherbyFishLevelCheck, runCatherbyGatherFish } from '../src/gather/fishing';
 import { normalizeGatherConfig } from '../src/gather/types';
 
 function fishcookAccount(bankCoins = 25, coins = 0, rod = false) {
@@ -2457,4 +2457,11 @@ test('supplySharks walks Catherby beach starts (2845,3430) to Catherby Bank befo
     } finally {
         f.stop();
     }
+});
+
+test('catherbyFishLevelCheck enforces Fishing 35 for harpoon and 40 for lobster cage', () => {
+    expect(catherbyFishLevelCheck('harpoon', 30).ok).toBe(false);
+    expect(catherbyFishLevelCheck('harpoon', 35)).toEqual({ ok: true });
+    expect(catherbyFishLevelCheck('cage', 39).ok).toBe(false);
+    expect(catherbyFishLevelCheck('cage', 40)).toEqual({ ok: true });
 });

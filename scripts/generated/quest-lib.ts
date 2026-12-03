@@ -947,22 +947,25 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
         for (let i = 0; i < 3; i++) {
             await guard(label);
+            if (ok() && (stopOpen || !dialogOpen())) return;
             if (i > 0) stats.retries++;
-            if (!npc(re)) await waitUntil(s, () => !!npc(re), { timeoutTicks: 3 });
+            if (!npc(re)) await waitUntil(s, () => !!npc(re) || (ok() && (stopOpen || !dialogOpen())), { timeoutTicks: 3 });
+            if (ok() && (stopOpen || !dialogOpen())) return;
             if (!npc(re)) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
-            for (let k = 0; k < 8 && !dialogOpen() && !stats.died; k++) {
+            for (let k = 0; k < 8 && !dialogOpen() && !(ok() && (stopOpen || !dialogOpen())) && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const tr: any = await talkTo(npc(re) ?? n);
+                if (ok() && (stopOpen || !dialogOpen())) { activePlanTail = undefined; recording = null; return; }
                 if (tr && tr.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
                     continue;
                 }
                 let at0 = '', still = 0;
-                for (let w = 0; w < 25 && !dialogOpen() && !stats.died; w++) {
+                for (let w = 0; w < 25 && !dialogOpen() && !(ok() && (stopOpen || !dialogOpen())) && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
                     if (msgCount(/can't reach that/i) > blocked0) break;

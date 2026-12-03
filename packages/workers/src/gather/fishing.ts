@@ -1132,6 +1132,17 @@ export async function ensureCatherbyFishingTool(
     return { ok: heldTool(), bought: true, coinsSpent: res.coinsSpent };
 }
 
+export function catherbyFishLevelCheck(
+    method: string,
+    level: number,
+): { ok: true } | { ok: false; required: number; detail: string } {
+    const required = method === 'cage' ? 40 : 35;
+    if (level < required) {
+        return { ok: false, required, detail: `Catherby ${method} requires Fishing ${required} (got ${level})` };
+    }
+    return { ok: true };
+}
+
 export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
     const method = (cfg.method === 'harpoon' ? 'harpoon' : 'cage').toLowerCase();
     const offset = /^(cage|harpoon)$/i.test(cfg.args[0] ?? '') ? 1 : 0;
@@ -1142,6 +1153,13 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
     const targetOp = isCage ? 'Cage' : 'Harpoon';
 
     await waitUntil(s, st => (st?.inGame ?? false) && st?.player !== null && (st?.inventory?.length ?? 0) > 0, { timeoutTicks: 10 });
+    const fishingLevel = typeof s.sdk?.getSkill === 'function' ? s.sdk.getSkill('Fishing')?.baseLevel : undefined;
+    if (fishingLevel !== undefined) {
+        const levelCheck = catherbyFishLevelCheck(method, fishingLevel);
+        if (!levelCheck.ok) {
+            throw Error(levelCheck.detail);
+        }
+    }
 
     const pos = () => s.sdk.getState()?.player;
     const inv = () => s.sdk.getInventory();

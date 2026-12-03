@@ -389,3 +389,49 @@ test('advancePlanTail advances across choices and fences and clears on divergenc
  expect(advancePlanTail(afterBurst, 2462)).toBeUndefined();
  expect(advancePlanTail(['F'], 'R')).toBeUndefined();
 });
+
+test('talk stops retrying immediately once ok() becomes true without spurious post-teleport retries', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0;
+ let interacted = 0;
+ let conditionMet = false;
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'TalkGuardBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    player: { lifeId: 1, respawnCount: 0, worldX: 2588, worldZ: 9410, level: 0 },
+    inventory: [],
+    nearbyNpcs: [{ index: 1, name: 'Enclave guard', x: 2589, z: 9410, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+    nearbyLocs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (action: any) => {
+   if (action?.type === 'interactNpc') {
+    interacted++;
+    conditionMet = true;
+    return { success: false, reason: 'target_not_found', message: 'teleported after tick' };
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.talk('enclave guard', /enclave guard/i, [], () => conditionMet, { x: 2588, z: 9410 }, 15);
+  expect(interacted).toBe(1);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

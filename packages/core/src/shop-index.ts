@@ -12,15 +12,16 @@ const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
 export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sellers.json');
 export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number };
 
-// Entrana's sellers (Frincos's herblore shop, 2808,3342) and Mage Arena cellar sellers (Lundail, 2534,4714) are off the
-// ordinary surface map: Entrana's boat takes no weapons or armour, and Mage Arena cellar sits past the Wilderness web
-// and lever. Neither is reachable by plain surface pathing, and AcquireItem's offMap check prevents routing bots into them.
+// Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), and Lighthouse
+// sellers (Jossik, 2509,3639,1) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
 export const ENTRANA = { minX: 2798, maxX: 2878, minZ: 3326, maxZ: 3394 };
 export const MAGE_ARENA_CELLAR = { minX: 2500, maxX: 2580, minZ: 4650, maxZ: 4780 };
+export const LIGHTHOUSE = { minX: 2500, maxX: 2520, minZ: 3625, maxZ: 3650 };
 export const isEntrana = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.x <= ENTRANA.maxX && t.z >= ENTRANA.minZ && t.z <= ENTRANA.maxZ;
 export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA_CELLAR.minX && t.x <= MAGE_ARENA_CELLAR.maxX && t.z >= MAGE_ARENA_CELLAR.minZ && t.z <= MAGE_ARENA_CELLAR.maxZ;
-export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t);
-type ShopCache = { v: 2; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+export const isLighthouse = (t: Tile) => t.x >= LIGHTHOUSE.minX && t.x <= LIGHTHOUSE.maxX && t.z >= LIGHTHOUSE.minZ && t.z <= LIGHTHOUSE.maxZ;
+export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t);
+type ShopCache = { v: 3; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -32,7 +33,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 2 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 3 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -94,7 +95,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 2, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 3, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;

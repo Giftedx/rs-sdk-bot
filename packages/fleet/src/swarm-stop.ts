@@ -166,6 +166,7 @@ export function startable(
     brainManaged?: (a: string) => boolean,
     release?: string,
     releasePauseWait?: (a: string) => number,
+    noOpHold?: (a: string) => string | undefined,
 ): { start: string[]; blocked: Record<string, string> } {
     const start: string[] = [];
     const blocked: Record<string, string> = {};
@@ -190,19 +191,23 @@ export function startable(
             || brainSwitched || releaseChanged
         );
         if (stopped?.(a)) blocked[a] = 'paused: stop file';
-        else if (releaseWait > 0) {
-            blocked[a] = `paused: worker release backoff (${Math.ceil(releaseWait / 1000)}s)`;
-        } else if (endedForGood(end, repeat) && !newMission && !resumable) {
-            blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release' : `ended: ${end!.reason}`;
-        } else if (statusAge(a) < 30_000) {
-            let started: number | undefined;
-            try { started = statusStarted?.(a); } catch { /* unknown remains external */ }
-            if (end && /^done(?: after \d+ runs)?$/.test(end.reason) && Number.isFinite(end.at) && Number.isFinite(started) && started! > 0 && started! <= end.at!) {
-                start.push(a);
-            } else {
-                blocked[a] = 'external (status fresh, not started by swarm)';
-            }
-        } else start.push(a);
+        else {
+            const noOp = noOpHold?.(a);
+            if (noOp) blocked[a] = noOp;
+            else if (releaseWait > 0) {
+                blocked[a] = `paused: worker release backoff (${Math.ceil(releaseWait / 1000)}s)`;
+            } else if (endedForGood(end, repeat) && !newMission && !resumable) {
+                blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release' : `ended: ${end!.reason}`;
+            } else if (statusAge(a) < 30_000) {
+                let started: number | undefined;
+                try { started = statusStarted?.(a); } catch { /* unknown remains external */ }
+                if (end && /^done(?: after \d+ runs)?$/.test(end.reason) && Number.isFinite(end.at) && Number.isFinite(started) && started! > 0 && started! <= end.at!) {
+                    start.push(a);
+                } else {
+                    blocked[a] = 'external (status fresh, not started by swarm)';
+                }
+            } else start.push(a);
+        }
     }
     return { start, blocked };
 }

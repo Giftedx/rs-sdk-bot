@@ -640,6 +640,34 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
         blockers.push({ kind: 'invalid_config', message: `site risk ${site.riskPerHour} exceeds maxRiskPerHour ${cfg.maxRiskPerHour}` });
     }
 
+    if (cfg.mode === 'chicken' && (cfg.targetLevel !== undefined || cfg.env?.TARGET_LEVEL !== undefined)) {
+        const rawTarget = Number(cfg.env?.RAW_TARGET ?? '0');
+        if (!Number.isFinite(rawTarget) || rawTarget === 0) {
+            const strengthTarget = cfg.targetLevel ?? Number(cfg.env?.TARGET_LEVEL ?? 30);
+            const combatTarget = Number(cfg.env?.COMBAT_TARGET ?? 13);
+            const strLvl = skillLevel(acct, 'Strength');
+            const atkLvl = skillLevel(acct, 'Attack');
+            const defLvl = skillLevel(acct, 'Defence');
+            const hpLvl = skillLevel(acct, 'Hitpoints');
+            const prayLvl = skillLevel(acct, 'Prayer');
+            const rngLvl = skillLevel(acct, 'Ranged');
+            const magLvl = skillLevel(acct, 'Magic');
+            const combatLvl = Math.floor(
+                0.25 * (defLvl + hpLvl + Math.floor(prayLvl / 2))
+                + Math.max(0.325 * (atkLvl + strLvl), 0.325 * Math.floor(rngLvl * 1.5), 0.325 * Math.floor(magLvl * 1.5)),
+            );
+            if (combatLvl >= combatTarget && strLvl >= strengthTarget) {
+                blockers.push({
+                    kind: 'max_level_cap',
+                    skill: 'Strength',
+                    maxLevel: strengthTarget,
+                    current: strLvl,
+                    message: `chicken training target already met (combat ${combatLvl} >= ${combatTarget}, Strength ${strLvl} >= ${strengthTarget})`,
+                });
+            }
+        }
+    }
+
     if (cfg.targetSkill && acct.maxLevels?.[cfg.targetSkill] !== undefined) {
         const current = acct.skills[cfg.targetSkill]?.level ?? 1;
         const maxLevel = acct.maxLevels[cfg.targetSkill]!;

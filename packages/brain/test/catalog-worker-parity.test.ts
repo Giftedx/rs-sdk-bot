@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { resolveAcquireItem } from '../src/acquire';
-import { createActivityCatalog } from '../src/catalog';
+import { createActivityCatalog, defaultActivityCatalog } from '../src/catalog';
 import { activityPreflightFromConfig } from '../src/preflight';
 import { FIRE_STAVES } from '../../workers/src/bank-artisan';
 import { resolveActivityWorkerRoute, resolvePlannedStepWorkerRoute } from '../src/worker-routing';
@@ -393,4 +393,14 @@ test('bank-artisan:cooking-batch without a recipe is excluded and fletching arro
         bank: { items: { 995: 5000, 44: 20, 53: 215 }, observedAt: NOW - 5_000, trusted: true },
     });
     expect(activityPreflightFromConfig(readySurplus, runeArrows, world, 1).ok).toBe(true);
+});
+
+test('combat:chicken caps dispatch and yields 0 gpPerTick while foraging:feathers bounds pen concurrency', () => {
+    const catalog = defaultActivityCatalog();
+    const chicken = catalog.require('combat:chicken');
+    expect(chicken.baselineRate.gpPerTick).toBe(0);
+    expect((chicken.config as { defaultEnv?: Record<string, string> }).defaultEnv?.TARGET_LEVEL).toBe('30');
+    const feathers = catalog.require('gather:foraging-feathers');
+    expect(feathers.spotId).toBe('lumbridge-chickens');
+    expect(feathers.maxConcurrentAccounts).toBe(2);
 });

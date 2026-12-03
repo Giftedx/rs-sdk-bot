@@ -3249,6 +3249,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         a => brainDispatchedAccounts.has(a.toLowerCase()),
                         jobRelease,
                         releasePauseWait,
+                        a => noOpHold(a, jobSig),
                     ),
                     job.script, holds,
                 ), () =>
