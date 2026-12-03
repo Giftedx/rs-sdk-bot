@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796271412829-1",
+ "account": "rearentry",
+ "partner": "abracadickra",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Shark",
+ "requested": 10,
+ "claim": "7dcb1b31-7973-4fdc-9b43-5bbf15965dbf",
+ "count": 0,
+ "ok": false,
+ "at": 1796271467060,
+ "detail": "Error: route to 2618, 3333: timeout route-service timeout (25080 ms)",
+ "lines": [
+  {
+   "item": "Rune scimitar",
+   "requested": 1,
+   "count": 0
+  }
+ ],
+ "logout": {
+  "attemptId": "1796271438478-0000008684-0000000001",
+  "at": 1796271467042,
+  "sha256": "5821a67e73c560811c56b2c5ccf10c566c5577052e174a03bfe866b26cb21f72"
+ },
+ "screen": false
+}
