@@ -49,7 +49,8 @@ export function splitGems(counts: Record<number, number>) {
 // (engine RectangleBoundary.reachRectangle1).
 export const TICK_TREE = { x: 2967, z: 3244, id: 1278 };
 export const TICK_IRON = { x: 2969, z: 3242, ids: [2092, 2093] };
-const TICK_IRON_SIDE = { x: 2968, z: 3242 }, TICK_TREE_SIDE = { x: 2967, z: 3243 };
+// The chop runs from 2968,3243 and the swing from 2969,3243 (trace of run 47061130085, seed 7): one step apart.
+const TICK_IRON_SIDE = { x: 2969, z: 3243 }, TICK_TREE_SIDE = { x: 2968, z: 3243 };
 
 async function prove(name: string, path: string, tool: 'banked' | 'carried', tickTree = false) {
     const root = resolve(import.meta.dir, '../..');
@@ -112,7 +113,7 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried', tic
                     const chop = tree?.optionsWithIndex.find(o => /^chop/i.test(o.text));
                     const mine = iron?.optionsWithIndex.find(o => /^mine$/i.test(o.text));
                     if (tree && iron && chop && mine) {
-                        // Start from the rock's west side: the tree's south side is one diagonal step from it, so each
+                        // Start from the rock side tile: the tile the chop runs from is one step from it, so each
                         // click moves one tile and runs on arrival.
                         const at = (t: { x: number; z: number }) => { const p = session.sdk.getState()?.player; return !!p && p.worldX === t.x && p.worldZ === t.z; };
                         if (!at(TICK_IRON_SIDE) && !at(TICK_TREE_SIDE)) await walk(TICK_IRON_SIDE);
