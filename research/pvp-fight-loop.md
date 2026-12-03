@@ -586,6 +586,13 @@ for each 100 ticks.
 - **A build with one style from range loses.** `pure-mage` won 0 of 21 and `mage-tank` 2 of 21. `pure-ranger` won
   2 of 17 against the two Prayer 43 pures and the rune, zerker, dragon and range-tank builds (both from
   `pure-hally`), and every fight against the other builds.
+- **The live kit kills every build of the brackets.** `tribrid-dragon-sara-sharks` on `champion` (combat 126) won
+  28 of 28 against the strongest builds on `snap` (`extra:spar-vs-builds-x8`, Wilderness level 51 at (3154, 3924),
+  seeds 1 to 4, pairs 1 to 7). Mean net for each 100 ticks: `pure-dds-msb` +239.5, `pure-hally` +218.5,
+  `pure-pray` +176.4, `range-tank` +152.8, `rune-pure` +114.9, `dragon` +97.5, `zerker` +86.7. A combat 75 to 80
+  pure reaches a combat 126 account only at Wilderness level 46 to 51 or deeper; at the case's first tile (level 5)
+  no pair could attack. Evidence: `.practice/pk-spar/vsbuilds/` (`base.log` at level 5, `deep.log`).
+  Gap: one fight for each matchup and seed; the Defence 60 builds take the longest to kill.
 - **The two-handed sword loses.** `pure-r2h` won 4 of 21. The loop alternates the bow and the 7-tick weapon; a loop
   that keeps the slow weapon for the kill is not measured. The halberd has the same attack time, and its build
   wins 12 of 21 with Prayer 43.
