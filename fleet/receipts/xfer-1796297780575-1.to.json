@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796297780575-1",
+ "account": "mightyrod",
+ "partner": "pocketpool",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Dragon dagger",
+ "requested": 1,
+ "claim": "3a4bc24a-4b62-4bac-9a59-7cbf28954722",
+ "count": 1,
+ "ok": true,
+ "at": 1796297850573,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Rune platelegs",
+   "requested": 1,
+   "count": 1,
+   "inventory": {
+    "before": 0,
+    "after": 1
+   },
+   "bank": {
+    "count": 1,
+    "at": 1796297848852
+   }
+  }
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796297848030
+ },
+ "logout": {
+  "attemptId": "1796297828148-0000029104-0000000001",
+  "at": 1796297850331,
+  "sha256": "a18852e453bea26b2a15f9de9a7539fa9435ef355d4887bbfbca3aa92ce78dec"
+ },
+ "screen": true
+}

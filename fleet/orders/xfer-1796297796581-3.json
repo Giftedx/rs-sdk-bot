@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796297796581-3",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "deeppockets",
+  "item": "Coins",
+  "count": 60,
+  "itemId": 995,
+  "start": 1796297796581,
+  "end": 1796298696581,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}

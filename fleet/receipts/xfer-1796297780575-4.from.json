@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796297780575-4",
+ "account": "sausagefest",
+ "partner": "dipstick",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Super attack(3)",
+ "requested": 4,
+ "claim": "0c79925f-490f-4a3c-a8f1-472aeabc71a5",
+ "count": 0,
+ "ok": false,
+ "at": 1796297855054,
+ "detail": "trade claimed"
+}

@@ -1,20 +1,15 @@
 {
-  "id": "xfer-1796210548051-1",
+  "id": "xfer-1796297796581-2",
   "server": "rs-sdk-demo.fly.dev",
-  "from": "ballspinner",
+  "from": "bonetopick",
   "to": "woodenstaff",
-  "item": "Ring of dueling(8)",
+  "item": "Shark",
   "count": 1,
-  "itemId": 2552,
+  "itemId": 385,
   "extra": [
     {
-      "item": "Shark",
-      "count": 1,
-      "itemId": 385
-    },
-    {
       "item": "Water rune",
-      "count": 6,
+      "count": 2,
       "itemId": 555
     },
     {
@@ -24,7 +19,7 @@
     },
     {
       "item": "Earth rune",
-      "count": 6,
+      "count": 1,
       "itemId": 557
     },
     {
@@ -33,8 +28,8 @@
       "itemId": 954
     }
   ],
-  "start": 1796210548051,
-  "end": 1796211448051,
+  "start": 1796297796581,
+  "end": 1796298696581,
   "meet": [
     {
       "x": 3183,

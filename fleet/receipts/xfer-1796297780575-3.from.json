@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796297780575-3",
+ "account": "kiltlifter",
+ "partner": "bigpackage",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Unicorn horn",
+ "requested": 1,
+ "claim": "230f7973-a27f-440a-9035-59113aa89f29",
+ "count": 0,
+ "ok": false,
+ "at": 1796297858741,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796297855976
+ },
+ "logout": {
+  "attemptId": "1796297844456-0000025124-0000000001",
+  "at": 1796297858727,
+  "sha256": "701b8adb35a42a6a1bf3a16ab8346bb295e3118d8001099801552abbd023334e"
+ },
+ "screen": false
+}
