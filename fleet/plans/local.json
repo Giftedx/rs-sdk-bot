@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796308851736,
+ "at": 1796309468408,
  "jobs": [
   {
    "account": "Balls",
@@ -29,21 +29,6 @@
    "enabled": false,
    "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count); restore with .practice/gang-count/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "HalfInch",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "auto"
   }
  ],
  "army": [
