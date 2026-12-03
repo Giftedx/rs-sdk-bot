@@ -104,6 +104,10 @@ export const LIVE_KITS: Readonly<Record<string, KitSpec>> = {
     'live-walker-iron-snare-rune-nopot': { worn: { hat: 'rune_full_helm', torso: 'rune_platebody', legs: 'rune_platelegs', amulet: 'amulet_of_power', weapon: 'dragon_dagger', ammo: ['iron_arrow', 300] },
         carried: ['magic_shortbow', '3doseantipoison', ['lawrune', 2], ['airrune', 10], ['earthrune', 50], ['waterrune', 50], ['naturerune', 40]], food: 20,
         switches: { ranged: ['magic_shortbow'], melee: ['dragon_dagger'] }, options: { rotation: ['ranged', 'melee'] } },
+    // The rune kit with 22 sharks: the bow and the antipoison out, Snare and the teleport runes kept (the 49-stack meetings end on food).
+    'live-walker-iron-snare-rune-nopot-food22': { worn: { hat: 'rune_full_helm', torso: 'rune_platebody', legs: 'rune_platelegs', amulet: 'amulet_of_power', weapon: 'dragon_dagger', ammo: ['iron_arrow', 300] },
+        carried: [['lawrune', 2], ['airrune', 10], ['earthrune', 50], ['waterrune', 50], ['naturerune', 40]], food: 22,
+        switches: { melee: ['dragon_dagger'] } },
     // The rune kit with what NPC shops sell: no rune full helm has a shop (smithing only), so an adamant one; -cape adds the cape of legends.
     'live-walker-iron-snare-runeshop-nopot': { worn: { hat: 'adamant_full_helm', torso: 'rune_platebody', legs: 'rune_platelegs', amulet: 'amulet_of_power', weapon: 'dragon_dagger', ammo: ['iron_arrow', 300] },
         carried: ['magic_shortbow', '3doseantipoison', ['lawrune', 2], ['airrune', 10], ['earthrune', 50], ['waterrune', 50], ['naturerune', 40]], food: 20,

@@ -346,7 +346,8 @@ any other case.
 - The 49-account stack ladder (`extra:team-<n>v49-gang-stack-rune-x1`). Under 24 of ours, the gang accounts with no
   pair stood idle and the 900-tick idle stop halted the run at about 877 ticks after 305 to 402 s. With
   `STALL_TICKS=0` and a 900-tick cap under 20 of ours (1200 from 20), each rung runs in 159 to 249 s (seed 7, alone).
-  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths; 20 of ours win
+  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths, and on seeds 1
+  to 4 the 6 rung draws 3 and loses 1 with 0 to 3 gang deaths a run, the 10 rung draws 3 and loses 1 with 3 to 8; 20 of ours win
   4 of 6 runs (seeds 1 to 3 at 864 to 1048 ticks, and one run on the 3000-tick cap at 1018), draw one at the cap
   (seed 4, 7-11, 2 of ours dead) and lose one 9-17 at 995 ticks when all of ours left the fight (seed 7); 22 of ours
   win 14-0 at 1045 ticks, and on seeds 1 to 4 win 2, draw 1 at the cap (4-11) and lose 1 (12-12, all of ours left)
@@ -362,8 +363,11 @@ any other case.
   for one of several players is an unknown, `research/gang-clones.md`): seeds 1 to 4 win 3 and lose 1 with 20 to 42
   gang deaths a run and 5 of ours dead, against 3 wins and a draw with 2 dead when the gang pairs. Two of the wins
   stand 5-15 and 3-11: the team scorer gives a meeting to the side with members still active, and no gang account
-  was (`.practice/pk-spar/stack20-pile.log`; 198 to 219 s a run). Evidence: `.practice/pk-spar/timing3.log`,
-  `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log` and `rungs-24-25.log` (the 15, 22, 24 and 25 seeds; 161 to 271 s a run),
+  was (`.practice/pk-spar/stack20-pile.log`; 198 to 219 s a run). Two more sharks for the bow and the antipoison do
+  not win more (`live-walker-iron-snare-rune-nopot-food22`, `extra:team-20v49-gang-stack-food22-x1`): seeds 1 to 4
+  win 3 and lose 1 with 5 of ours dead and 6889 to 9432 damage taken a run, against the bow kit's 4250 to 6940; with
+  no bow ours stand in melee reach for the whole fight (`.practice/pk-spar/stack20-food22.log`). Evidence: `.practice/pk-spar/timing3.log`,
+  `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log`, `rungs-24-25.log` and `rungs-6-10.log` (the seeds of every rung; 137 to 271 s a run),
   `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
   The seed-7 loss: all 9 of ours left alive teleported out at 42 to 58 Hitpoints (the gang-hunter escape point is 60),
   and the team scorer gives the meeting to the side with members still active. A lower escape point does not win
@@ -377,8 +381,8 @@ any other case.
   pairs' 4250 to 6940 (mean 5820), and 20 or 21 teleports a run take every one of ours out before the gang breaks.
   Ours chase the lowest bar across the field while the gang's pairs keep hitting them: the focus runs log 11,396 to
   14,944 target stops a run against 5,099 to 9,200 for pairs at escape 30. Evidence: `.practice/pk-spar/pickstats.sh`
-  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: one run each for the 6 and 10 rungs; the stop counts
-  of pairs come from the escape-30 runs, not matched runs.
+  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: the stop counts of pairs come from the escape-30 runs, not
+  matched runs.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
