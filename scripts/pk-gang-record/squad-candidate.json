@@ -45,8 +45,8 @@
  },
  "notMeasured": [
   "lobsters (the bank trip takes sharks only)",
-  "a style rule for each gang account and a kill order (one option set and the lowest health bar in scripts/pk-squad.ts)",
-  "arrows and runes a kill (not in the RESULT line)",
+  "a style rule for each gang account",
+  "focus fire (NEVER_SKULL=0, SQUAD_ORDER=goondelf,sugma,ligma) at five of ours: measured at four of ours only (research/gang-clones.md \"Focus fire and the kill order\")",
   "the repeat cycle of 30 minutes (a dead clone does not come back)",
   "the squad on a live run"
  ],

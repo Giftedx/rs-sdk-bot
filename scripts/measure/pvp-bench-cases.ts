@@ -715,6 +715,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     run1Squad('extra:clone-run1-nopray-x1', { prayer: false, prey: '0,1,0', gang: { prayerLag: [0, 0, 0, 0, 0, 0, 0, 0, 1] } }),
     ...([['anti2', noAntipoison, 2], ['anti1', noAntipoison, 1], ['anti0', noAntipoison, 0], ['anti2-food', foodForAntipoison, 2], ['anti0-food', foodForAntipoison, 0]] as const)
       .map(([tag, change, from]) => withPackFrom(cloneSquad(`extra:clone-squad-5-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 5, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 5, change, from)),
+    // Focus fire: the never-skull guard off (each member takes a skull to hit any gang account, not only the one that hit
+    // it first) and the kill order Goondelf, Sugma, Ligma (research/gang-clones.md "Focus fire and the kill order").
+    cloneSquad('extra:clone-squad-4-chainbind-focus-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'NEVER_SKULL=0', 'SQUAD_ORDER=goondelf,sugma,ligma']),
     cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
     cloneSquad('extra:clone-pilot-4-chainbare-nomarch-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
     cloneSquad('extra:clone-pilot-4-chainbare-single-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0', 'POST=3075,3640', 'ALLOW_SINGLE=1']),

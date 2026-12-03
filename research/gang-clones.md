@@ -454,13 +454,52 @@ death of ours, at 16 to 21 Hitpoints a kill (22 to 28 times 1.35) and 16.5 kills
 Not measured:
 
 - Lobsters: `squad-<n>-chainbind-lobster` ends with no fight. The bank trip of the squad takes sharks only.
-- A style rule for each gang account, and a kill order. The squad script has one option set and takes the lowest health bar.
-- Arrows and runes a kill: the RESULT line of the squad does not hold them.
+- A style rule for each gang account. The squad script has one option set.
 - The repeat cycle of 30 minutes: a dead clone does not come back.
 - A hold on the Monastery side of the gang's walk: the clones make no walk to the Monastery.
 - The squad pilots at squad size. Four of ours in the pilots' kit lose 17 Hitpoints a kill on the bench with the
   march and 1 kill of 9 on the single-way post. The pilots lost 249 and 260. The first live squad run is the check of
   the clones at squad size (`scripts/measure/pk-gang-drift.ts squad`).
+
+### Focus fire and the kill order
+
+**Claim.** The never-skull guard (`NEVER_SKULL=1`, the default of the squad script) decides the target of each member, and
+a kill order (`SQUAD_ORDER`) changes nothing while it is on. With the guard off, four of ours kill about half again as
+many gang accounts at a third of the Hitpoints a kill, and the order Goondelf, Sugma, Ligma takes about a fifth off the
+Hitpoints a kill of the lowest health bar.
+
+**Conditions.** `extra:clone-squad-4-chainbind-x1`: four of ours in the kit `live-walker-iron-rune-chain-bind` on the
+multi-way post against the three clones (base mode, `SQUAD_GANG_SPLIT=1`: gang account i takes our account i), 8 minutes,
+`SPAR_SERIAL_LOGIN=1 PRAYER_GUARD=0 EAT_GUARD=0 --no-keep`, two seeds at a time. The guard leaves out of the target choice
+each player that has not hit the member first, so each member fights only the gang account that hit it, and the fourth
+member, that no gang account hits, has no fight (`fights=0` in its SQUAD line). With the guard off a member takes a skull
+when it hits a gang account first, so a death keeps 1 item with Protect Item.
+
+**Evidence.** `.practice/gang-cheap/sk-clone-squad-4-chainbind-x1-<condition>-<first seed>.txt` and the SQUAD lines of
+`.practice/sim/aio-bench/output-seed-<n>/extra_clone-squad-4-chainbind-x1.log`. Gang accounts dead of 12 (three in each of
+four seeds) and Hitpoints taken; no death of ours in any run:
+
+| Condition | Seeds 1-4 | Seeds 5-8 | Seeds 9-12 | Seeds 13-16 | Dead of 48 | Hitpoints a kill |
+|---|---|---|---|---|---|---|
+| guard on (default) | 6, 864 | 8, 920 | 6, 1153 | 8, 1021 | 28 | 141 |
+| guard off, lowest health bar | 12, 714 | 9, 426 | 9, 379 | 11, 379 | 41 | 46 |
+| guard off, Goondelf, Sugma, Ligma | 10, 519 | 12, 376 | 9, 317 | 11, 349 | 42 | 37 |
+| guard off, Ligma, Goondelf, Sugma | 11, 751 | 8, 559 | | | 19 of 24 | 69 |
+
+The Goondelf order takes fewer Hitpoints a kill than the lowest health bar in each of the four seed sets (51 against 59,
+31 against 47, 35 against 42, 32 against 34). Ligma first is the dearest order: Ligma carries the most sharks (17 in base
+mode). With the guard on, the three orders gave the same picks (the `SQUAD picks` lines). The case
+`extra:clone-squad-4-chainbind-focus-x1` is the guard off with the Goondelf order: seeds 1 to 4 killed 10 of 12 at 54
+Hitpoints a kill with no death of ours, in about a minute of wall time.
+
+`SQUAD_METRICS` holds `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
+the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
+deaths, about 32 arrows and 14 runes a kill.
+
+**Gap.** The guard is a live rule of the squad script, and turning it off puts a skull on each member: a death of ours then
+drops the kit but 1 item. No member died in 40 runs with the guard off. The live gang's answer to a skulled squad, and a
+live gang that does not split one account onto each of ours, are not measured. Five of ours with focus fire are not
+measured. The live default stays `NEVER_SKULL=1` until the owner chooses.
 
 ## The first live squad run
 

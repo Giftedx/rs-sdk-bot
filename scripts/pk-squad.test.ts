@@ -3,7 +3,7 @@ import * as walking from '../packages/core/src/walk';
 import * as pk from './pk';
 import * as pkGang from '../packages/workers/src/pvp/pk-gang';
 import { maxDeathsOf } from '../packages/workers/src/pvp/hunt-kits';
-import { activeCentroid, bankNear, configureBenchSession, HELD_FOCUS, createSquadCohesion, createSquadFocus, isKillLine, leaveWilderness, marchPlan, needsSingleWayMove, openSquad, outTripDue, pickSquadFocus, rescue, rescueDropped, shouldBreakSingleWayChase, shouldFollowReplan, shouldSwitchFocus, SINGLE_WAY_CHASE_LEASH, squadDied, squadEscapeSpell, squadFallbackPlan, squadMetrics, squadPaused, squadStartFood, squadStopHandlers, squadTarget, squadWorkSession, stopSquadSession, VARROCK_WEST_BANK, VOLLEY_TICKS, volleyOf, watchSquadTicks, windupFloor } from './pk-squad';
+import { activeCentroid, bankNear, configureBenchSession, HELD_FOCUS, createSquadCohesion, createSquadFocus, isKillLine, leaveWilderness, marchPlan, needsSingleWayMove, openSquad, outTripDue, pickSquadFocus, rescue, rescueDropped, shouldBreakSingleWayChase, shouldFollowReplan, shouldSwitchFocus, SINGLE_WAY_CHASE_LEASH, squadDied, squadEscapeSpell, squadFallbackPlan, squadMetrics, squadPaused, squadStartFood, squadStopHandlers, squadTarget, squadCarried, squadUse, squadWorkSession, stopSquadSession, VARROCK_WEST_BANK, VOLLEY_TICKS, volleyOf, watchSquadTicks, windupFloor } from './pk-squad';
 import { escapeCastable, isMulti, nextTick } from './pk';
 import { benchCases } from './measure/aio-bench-cases';
 import { hold, SQUAD_OPTS, squadEnd, squadFightOverrides } from './pk-squad';
@@ -1006,8 +1006,24 @@ test('hold tracks sharks/karambwans eaten, minHp, freeze hit rate, escapes, and 
             freezesCast: 4,
             freezesLanded: 2,
             escapes: 1,
+            ammoUsed: 0,
+            runesUsed: 0,
         });
     } finally { for (const mock of mocks) mock.mockRestore(); }
+});
+
+test('squadUse counts the arrows and runes that go down in the Wilderness, not a bank restock or a step out', () => {
+    const inv = (runes: number, shark = 3) => [{ id: 557, count: runes }, { id: 385, count: shark }, { id: 561, count: 2 }];
+    const quiver = (n: number) => [{ id: 882, count: n, slot: 13 }, { id: 1333, count: 1, slot: 3 }];
+    expect(squadCarried(inv(10), quiver(50))).toEqual({ ammo: 50, runes: 12 });
+    const a = { ...squadCarried(inv(10), quiver(50)), wild: true };
+    const b = { ...squadCarried(inv(7), quiver(48)), wild: true };
+    expect(squadUse(null, a)).toEqual({ ammo: 0, runes: 0 });
+    expect(squadUse(a, b)).toEqual({ ammo: 2, runes: 3 });
+    // A pickup is not a use (the count goes up), and a restock out of the Wilderness is not counted.
+    expect(squadUse(b, a)).toEqual({ ammo: 0, runes: 0 });
+    expect(squadUse({ ...b, wild: false }, { ...a, ammo: 10, wild: true })).toEqual({ ammo: 0, runes: 0 });
+    expect(squadUse(a, { ...b, wild: false })).toEqual({ ammo: 0, runes: 0 });
 });
 
 test('pickSquadFocus and shouldSwitchFocus prioritize multi-way targets over lower-HP single-way decoys and enforce single-way anti-PJ', () => {
