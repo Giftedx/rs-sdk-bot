@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796292491996-1",
+ "account": "sausagefest",
+ "partner": "swordswallow",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Guam leaf",
+ "requested": 1,
+ "claim": "4b01d812-60ed-4e97-9431-6166bed6e466",
+ "count": 1,
+ "ok": true,
+ "at": 1796292769370,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796292768207
+ },
+ "logout": {
+  "attemptId": "1796292729169-0000028256-0000000001",
+  "at": 1796292769345,
+  "sha256": "f1853e4a4cf0c4f34d61311170b9fc0e06965570106ab12bed86641731a156c1"
+ },
+ "screen": true
+}
