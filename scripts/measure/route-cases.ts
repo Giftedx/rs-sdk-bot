@@ -3,12 +3,15 @@
 // a segment starts from its preset, which only approximates that state. The cases are `known`, so the default bench
 // suite skips them and the chain runs them with BENCH_ALL=1.
 import type { BenchCase } from './bench-case-types';
+import type { PracticeSave } from '../../packages/core/src/player-save';
+import { checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 
 export type RouteSegment = {
   id: string;
   script: string;
   args: string[];
   pass: (stdout: string) => boolean;
+  checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
   timeoutMs?: number;
   // The preset used when the segment is run alone (the chain ignores it).
   preset?: string;
@@ -41,6 +44,18 @@ export const IRONMAN_STRICT: Route = {
   ],
 };
 
+export const FRESH_GHOST_SEGMENT: RouteSegment = {
+  id: 'ghost', script: 'scripts/generated/quest-priest.ts', args: [], pass: ok, checkSaves: checkFreshGhost,
+  timeoutMs: 300_000, goal: 'The Restless Ghost complete, amulet retained and skull consumed on a solo walking route',
+};
+
+export const IRONMAN_GHOST_FRESH: Route = {
+  name: 'ironman-ghost-fresh',
+  start: 'new-account',
+  rules: IRONMAN_STRICT.rules,
+  segments: [IRONMAN_STRICT.segments[0]!, FRESH_GHOST_SEGMENT],
+};
+
 const IRONMAN_SWEEP1_PREFIX: Route = {
   name: 'ironman-sweep1-prefix',
   start: IRONMAN_STRICT.start,
@@ -55,9 +70,18 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   ],
 };
 
+const IRONMAN_THREE_QUEST_OPENING: Route = {
+  name: 'ironman-three-quest-opening',
+  start: IRONMAN_SWEEP1_PREFIX.start,
+  rules: IRONMAN_SWEEP1_PREFIX.rules,
+  segments: [...IRONMAN_SWEEP1_PREFIX.segments, { ...FRESH_GHOST_SEGMENT, checkSaves: checkOpeningGhost }],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
+  [IRONMAN_GHOST_FRESH.name]: IRONMAN_GHOST_FRESH,
+  [IRONMAN_THREE_QUEST_OPENING.name]: IRONMAN_THREE_QUEST_OPENING,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
