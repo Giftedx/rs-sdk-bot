@@ -93,7 +93,14 @@ export type WatchdogDeps = {
     qualify?: QualifyDeps;
     // True when the live process with a lease's id started after the lease's last heartbeat (pidStartedAfter).
     reused?: (pid: number, savedAt: number) => boolean;
+    // One fleet-health pass (scripts/fleet-health.ts --fix --pause-only --clear-resolved); returns its output.
+    health?: () => string;
 };
+
+// The lines of a fleet-health pass worth a watchdog log line: what it paused or cleared, and each walk loop it saw.
+export function healthLogLines(output: string): string[] {
+    return output.split('\n').map(l => l.trim()).filter(l => l.startsWith('FIX ') || /\bwalk_loop:/.test(l)).slice(0, 20);
+}
 
 export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Promise<{ stoppedByOwner: boolean; pruned: number }> {
     const now = (deps.now ?? Date.now)();
@@ -173,6 +180,22 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
             }
         } catch (e) {
             log(`session recovery failed: ${String(e).slice(0, 200)}`);
+        }
+    }
+
+    // Live-behavior guard: pause runs that loop (fast-fail loops, error statuses, walk loops with no XP or item
+    // change) and clear holds that resolved. It starts no extraction run. A stop-fleet-health file turns it off.
+    if ((process.env.FLEET_SIDE || 'local') === 'local' && !stopped('fleet-health')) {
+        try {
+            const out = deps.health
+                ? deps.health()
+                : (() => {
+                    const r = Bun.spawnSync([process.execPath, '--smol', 'scripts/fleet-health.ts', '--fix', '--pause-only', '--clear-resolved'], { cwd: base, env: leanBunEnv(process.env), stdout: 'pipe', stderr: 'pipe', timeout: 120_000, windowsHide: true });
+                    return `${r.stdout.toString()}\n${r.stderr.toString()}`;
+                })();
+            for (const line of healthLogLines(out)) log(`fleet health: ${line.slice(0, 300)}`);
+        } catch (e) {
+            log(`fleet health failed: ${String(e).slice(0, 200)}`);
         }
     }
 

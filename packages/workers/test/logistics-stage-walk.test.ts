@@ -1052,10 +1052,11 @@ test('ferry fallbacks cover Taverley, east-to-Ardougne, Kandarin banks, Zanaris,
         const noRoute: Outcome = { ok: false, reason: 'precondition', detail: 'no route to 3185,3436,0', ticks: 0 };
         for (const from of [{ x: 2809, z: 3441, level: 0 }, { x: 2727, z: 3493, level: 0 }, { x: 2612, z: 3093, level: 0 }, { x: 2529, z: 3236, level: 0 }]) {
             const calls: string[] = []; let coins = 0, plans = 0;
-            const walk = async ({ x, z }: { x: number; z: number }): Promise<Outcome> => { calls.push(x + ',' + z); return x + ',' + z === '3185,3436' && plans++ === 0 ? noRoute : { ok: true, ticks: 1 }; };
+            // No land route east: the own-route search from Kandarin and the search from Ardougne North both find none.
+            const walk = async ({ x, z }: { x: number; z: number }): Promise<Outcome> => { calls.push(x + ',' + z); return x + ',' + z === '3185,3436' && plans++ < 2 ? noRoute : { ok: true, ticks: 1 }; };
             const sail = async (boat: ReturnType<typeof loadTravel>[number]): Promise<Outcome> => { calls.push(boat.id); coins -= boat.coins; return { ok: true, ticks: 1 }; };
             expect(await walkWithFerryFallback(from, to, walk, sail, () => coins, async need => { calls.push('fare ' + need); coins = need; return { ok: true, ticks: 4 }; })).toEqual({ ok: true, ticks: 10 });
-            expect(calls).toEqual([home, 'fare 60', '3185,3436', '2679,3275', 'npc:captain_barnaby:brimhaven@2679,3275', '2953,3147', 'npc:customs_officer:port-sarim@2953,3147', '3185,3436']);
+            expect(calls).toEqual(['3185,3436', home, 'fare 60', '3185,3436', '2679,3275', 'npc:captain_barnaby:brimhaven@2679,3275', '2953,3147', 'npc:customs_officer:port-sarim@2953,3147', '3185,3436']);
         }
         const stuck: Outcome = { ok: false, reason: 'precondition', detail: 'no route to 2619,3332,0', ticks: 3 };
         // No route to Ardougne North: the walk then searches the direct route, which has none here either.

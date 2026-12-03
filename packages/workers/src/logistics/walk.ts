@@ -335,12 +335,23 @@ export async function walkWithFerryFallback(
     }
     const upstairs = from.level > 0 && inArdougne({ ...from, level: 0 });
     if ((upstairs || !inArdougne(from) && inKandarin(from)) && inEast(to)) {
+        // A ground-floor Kandarin start searches its own route east first. The walk back to Ardougne North (for the
+        // ferry) is 259 tiles west of Catherby: RearEntry walked Catherby -> Ardougne North -> Seers -> Ardougne North
+        // while each search east from Ardougne ran over its budget. Only a search that found no route, or ran out of
+        // time, walks back to Ardougne North.
+        let direct: Outcome | undefined;
+        if (!upstairs) {
+            direct = await walk(to, FERRY_LEG_PLAN_MS);
+            ticks += direct.ticks;
+            if (direct.ok || !(noRoute(direct) || direct.reason === 'timeout')) return { ...direct, ticks };
+        }
         const home = await walk(ARDOUGNE_NORTH, FERRY_LEG_PLAN_MS);
         ticks += home.ticks;
         // No route to Ardougne North (a weak account east of White Wolf Mountain is still inside the Kandarin box,
-        // MeatNTwoVeg at 2793,3516): the walk below searches its own route from where the account stands.
+        // MeatNTwoVeg at 2793,3516): the direct search above already failed, so the walk ends with that result.
         if (home.ok) from = ARDOUGNE_NORTH;
         else if (!noRoute(home)) return { ...home, ticks };
+        else if (direct) return { ...direct, ticks };
     }
     const west = inEast(from) && to.level === 0 && to.x >= 2600 && to.x <= 2690 && to.z >= 3260 && to.z <= 3360;
     const east = !west && inArdougne(from) && inEast(to);
