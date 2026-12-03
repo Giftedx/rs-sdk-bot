@@ -247,7 +247,7 @@ export async function gatherQuestItems(
     key: string,
     start: Save | null,
     cap: number,
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean } = {},
+    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; retainPackId?: number } = {},
 ) {
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
@@ -412,13 +412,14 @@ export async function gatherQuestItems(
             await bank();
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
-            const surplusIds = [...new Set(inv().map((i) => i.id))];
+            const retained = key === 'hetty' ? options.retainPackId : undefined;
+            const surplusIds = [...new Set(inv().map((i) => i.id).filter((id) => id !== retained))];
             if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
                 const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
                 if (!res.ok) throw Error('deposit surplus batch failed');
-                await observe(() => inv().length === 0 && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
+                await observe(() => inv().every((item) => item.id === retained) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
             } else {
                 for (const id of surplusIds) {
                     check();

@@ -55,9 +55,33 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
   ],
 };
 
+function rimmingtonComparison(tool: 'banked' | 'carried'): Route {
+  return {
+    name: `ironman-rimmington-${tool}`,
+    start: IRONMAN_STRICT.start,
+    rules: IRONMAN_STRICT.rules,
+    segments: [
+      ...IRONMAN_STRICT.segments.map(segment =>
+        segment.id === 'hetty' && tool === 'carried'
+          ? { ...segment, args: segment.args.map(arg => arg === 'HETTY_ROUTE_CHECKPOINT=1' ? 'HETTY_ROUTE_CHECKPOINT=carry-pickaxe' : arg) }
+          : segment),
+      {
+        id: 'rimmington', script: 'scripts/measure/ironman-rimmington-proof.ts', args: ['{save}', tool],
+        pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
+        timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the inherited bronze pickaxe',
+      },
+    ],
+  };
+}
+
+const RIMMINGTON_BANKED = rimmingtonComparison('banked');
+const RIMMINGTON_CARRIED = rimmingtonComparison('carried');
+
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
+  [RIMMINGTON_BANKED.name]: RIMMINGTON_BANKED,
+  [RIMMINGTON_CARRIED.name]: RIMMINGTON_CARRIED,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
