@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796260008262-1",
+ "account": "rearentry",
+ "partner": "backdoorman",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Chisel",
+ "requested": 1,
+ "claim": "7aee1811-5b74-4b72-9952-7599d2f07e7c",
+ "count": 1,
+ "ok": true,
+ "at": 1796260467511,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 1,
+  "after": 0
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796260442764
+ },
+ "logout": {
+  "attemptId": "1796260415503-0000010888-0000000001",
+  "at": 1796260467498,
+  "sha256": "f35a446a1271ecbf75d13e54ed6c2007e44ab75273e75de5f2b500c80da1453f"
+ },
+ "screen": true
+}
