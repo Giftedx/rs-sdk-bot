@@ -30,7 +30,12 @@ export const COFFIN_COMPLETE_PLAN = ['R', 'R', 'R'] as const;
 
 // aereckOnly ends after the Aereck talk (stage 1). A route that passes the church first starts the quest there; the
 // full run then finds the quest started, and the Aereck talk and church door steps return at once.
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean } = {}) {
+// onionFirst picks one onion in Fred's field (onion locs 3188-3191,3266-3268 in m49_51) before the quest, for a route
+// whose Witch's Potion follows (ironman-guide): Fred's house -> field -> coffin is 132 planner tiles against 108, and
+// Hetty then skips the Rimmington field (Wydin -> field -> range 129 against 58).
+const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
+const ONION = 1957;
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     try {
@@ -47,6 +52,12 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
         const open = () => q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
         if (!open()) await q.step(`${label} coffin`, () => { const c = shut(); return c ? q.opLoc(c, q.opIndex(c, /^open$/i)) : q.waitTicks(1); }, () => !!open(), 12, 4);
     };
+    if (options.onionFirst && !q.has(ONION)) {
+        await q.walk('onion field', [FRED_ONIONS]);
+        const onion = () => q.findLoc(l => /^onion$/i.test(l.name ?? ''));
+        await q.step('onion pick', () => { const l = onion(); return l ? q.opLoc(l, q.opIndex(l, /^pick$/i)) : q.waitTicks(1); }, () => q.has(ONION), 12, 4);
+        console.log(`GHOST_ONION ${q.s.tick()}`);
+    }
     if(retained)console.log('GHOST_RETAINED_SKULL '+JSON.stringify({state:state(),position:q.pos()&&{x:q.pos().worldX,z:q.pos().worldZ,level:q.pos().level}}));
     else{
     const resume=process.env.GHOST_ENTRY;
@@ -139,7 +150,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
     // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
     const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
-        const done = await executePriest(q, { aereckOnly });
+        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first') });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));

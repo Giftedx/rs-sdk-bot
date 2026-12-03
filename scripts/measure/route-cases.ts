@@ -122,14 +122,20 @@ const IRONMAN_DUKE_START: Route = {
 
 // The strict solo route in Master Guide order, as far as self-supplied workers exist: Sweep 1 (Duke Horacio's talisman,
 // Father Aereck, Cook's Assistant with Urhney's amulet, Sheep Shearer, The Restless Ghost), then Sweep 3's Witch's Potion
-// and Rimmington mining. Witch's Potion takes the pickaxe Cook's bank-first stop banked back out at Draynor.
+// and Rimmington mining. Witch's Potion takes the pickaxe Cook's bank-first stop banked back out at Draynor. The Ghost
+// picks Witch's Potion's onion in Fred's field first (the Sheep pack has no room for it during Cook).
 const IRONMAN_GUIDE: Route = {
   name: 'ironman-guide',
   start: IRONMAN_STRICT.start,
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!, DUKE_SEGMENT,
-    ...IRONMAN_THREE_QUEST_OPENING.segments.slice(1),
+    ...IRONMAN_THREE_QUEST_OPENING.segments.slice(1, -1),
+    {
+      ...IRONMAN_THREE_QUEST_OPENING.segments.at(-1)!, args: ['--onion-first'],
+      checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 2, true),
+      goal: "The Restless Ghost complete; one onion picked in Fred's field for Witch's Potion",
+    },
     IRONMAN_STRICT.segments[2]!, IRONMAN_STRICT.segments[3]!,
   ],
 };

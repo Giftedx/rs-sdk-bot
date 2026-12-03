@@ -4,7 +4,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 
 const PACK = 93, WORN = 94, BANK = 95;
 const AMULET = 552, SKULL = 553, LAW = 563;
-const SHRIMP = 315, BREAD = 2309;
+const SHRIMP = 315, BREAD = 2309, ONION = 1957;
 const QUEST = 107, QP = 101, HP = 3, PRAYER = 5, MAGIC = 6;
 const COOK = 29, SHEEP = 179, COOKING = 7, CRAFTING = 12, WOOL_BALL = 1759;
 
@@ -19,8 +19,14 @@ const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !=
 
 // A route segment accepts only observed acquisition, survival and the settled quest reward. entryStage 1 is a quest
 // that an earlier segment started with Father Aereck (checkAereckStart); entryStage 2 also has Urhney's amulet worn
-// (cook-job routeUrhney).
-export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0) {
+// (cook-job routeUrhney). onion: the run picks one onion in Fred's field first (quest-priest --onion-first).
+export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0, onion = false) {
+    if (onion) {
+        assert.equal(owned(before, ONION), 0, 'entry onion');
+        assert.equal(count(pack(after), ONION), 1, 'one onion picked');
+        assert.match(log, /^GHOST_ONION \d+/m, 'onion pick witness');
+    }
+    const noOnion = (items: SaveItems) => (onion ? items.filter(item => item.id !== ONION) : items);
     assert.equal(before.vars[QUEST] ?? 0, entryStage, 'entry Ghost quest stage');
     assert.equal(owned(before, SKULL), 0, 'entry quest items');
     if (entryStage === 2) assert.deepEqual(worn(before).filter(item => item.id === AMULET), [{ id: AMULET, count: 1, slot: 2 }], 'entry worn amulet');
@@ -56,16 +62,16 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
     assert.ok(shrimp >= 0 && bread >= 0, 'starter food was consumed only');
     const eats = /\beats=(\d+)\b/.exec(result)?.[1];
     assert.equal(Number(eats), shrimp + bread, 'starter food consumed');
-    assert.deepEqual(nonFoodPack(after), nonFoodPack(before), 'inherited pack');
+    assert.deepEqual(noOnion(nonFoodPack(after)), nonFoodPack(before), 'inherited pack');
     assert.deepEqual(worn(after).filter(item => item.id !== AMULET), worn(before).filter(item => item.id !== AMULET), 'inherited equipment');
 }
 
-export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0) {
+export function checkOpeningGhost(before: PracticeSave, after: PracticeSave, log: string, entryStage: 0 | 1 | 2 = 0, onion = false) {
     assert.deepEqual([before.vars[COOK], before.vars[SHEEP], before.vars[QP]], [2, 22, 2], 'Cook and Sheep entry flags and quest points');
     assert.equal(before.skills[COOKING]!.rawExperience, 75000, 'inherited Cooking XP');
     assert.equal(before.skills[CRAFTING]!.rawExperience, 52500, 'inherited Crafting XP');
     assert.equal(count(pack(before), WOOL_BALL), 4, 'four retained wool balls at Ghost entry');
-    checkFreshGhost(before, after, log, entryStage);
+    checkFreshGhost(before, after, log, entryStage, onion);
     assert.deepEqual([after.vars[COOK], after.vars[SHEEP]], [2, 22], 'Cook and Sheep exit flags');
 }
 
