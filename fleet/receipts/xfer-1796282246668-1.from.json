@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796282246668-1",
+ "account": "shaftsinker",
+ "partner": "dropmyload",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Tin ore",
+ "requested": 1,
+ "claim": "3114e1b0-5a87-4cac-920f-f694909a6305",
+ "count": 0,
+ "ok": false,
+ "at": 1796282456286,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 10,
+   "count": 0
+  }
+ ]
+}
