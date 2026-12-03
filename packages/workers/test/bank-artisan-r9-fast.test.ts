@@ -98,6 +98,16 @@ function makeStableInv(nameOf: (id: number) => string = id => `item_${id}`) {
             slots[idx] = { id, count: 1 };
         }
     };
+    const addStackable = (id: number, count: number) => {
+        if (count <= 0) return;
+        const existing = slots.findIndex(v => v?.id === id);
+        if (existing >= 0) {
+            slots[existing]!.count += count;
+            return;
+        }
+        const idx = slots.findIndex(v => v === null);
+        if (idx >= 0) slots[idx] = { id, count };
+    };
     const clearAllOf = (id: number) => {
         let removed = 0;
         for (let i = 0; i < 28; i++) {
@@ -108,7 +118,7 @@ function makeStableInv(nameOf: (id: number) => string = id => `item_${id}`) {
         }
         return removed;
     };
-    return { slots, rows, addNonStackable, clearAllOf };
+    return { slots, rows, addNonStackable, addStackable, clearAllOf };
 }
 
 describe('R9 Pack A1: jewellery Make-10/5/X, legacy smelting, and audit dedup', () => {
@@ -209,10 +219,101 @@ describe('R9 Pack A1: jewellery Make-10/5/X, legacy smelting, and audit dedup', 
         };
 
         const res = await runJewellery(d, r, { maximum: 13, cap: 200, members: true });
-        expect(res).toEqual({ made: 13, product: r.product, ticks: 13 });
+        expect(res).toEqual({ made: 13, product: r.product, ticks: 14 });
         expect(stepCalls).toBe(0);
         expect(closeCalls).toBeGreaterThanOrEqual(1);
         expect(chosen.map(c => c.option)).toEqual([3, 3]);
+    });
+
+    test('runJewellery completes 10+3 rings when queued ADVANCESTAT level-ups and trailing delay interrupt furnace reopen', async () => {
+        const r = jewelleryRecipes().find(x => x.name === 'sapphire_ring')!;
+        let tick = 0;
+        let pending = 0;
+        let queuedLevelUps = 0;
+        let trailingDelayUntil = -1;
+        let openAttempts = 0;
+        let closeCalls = 0;
+        const chosen: JewelleryMenuChoice[] = [];
+        const current: any = {
+            player: { lifeId: 1, level: 0, isDead: false },
+            interface: { isOpen: false },
+            dialog: { isOpen: false, options: [] },
+            skills: [
+                { name: 'Crafting', level: 20, baseLevel: 20, experience: 4500 },
+                { name: 'Hitpoints', level: 10, baseLevel: 10 },
+            ],
+            inventory: [
+                { id: r.tools[0]!, count: 1, slot: 0 },
+                { id: r.inputs[0]!.id, count: 13, slot: 1 },
+                { id: r.inputs[1]!.id, count: 13, slot: 2 },
+            ],
+        };
+        const advanceServerTick = () => {
+            tick++;
+            if (pending > 0) {
+                for (const inp of r.inputs) current.inventory.find((v: any) => v.id === inp.id)!.count -= inp.units;
+                const prod = current.inventory.find((v: any) => v.id === r.product);
+                if (prod) prod.count++;
+                else current.inventory.push({ id: r.product, count: 1, slot: 3 });
+                current.skills[0].experience += 1000;
+                pending--;
+                if (current.skills[0].baseLevel < 24) {
+                    current.skills[0].baseLevel++;
+                    current.skills[0].level++;
+                    queuedLevelUps++;
+                }
+                if (pending === 0 && queuedLevelUps > 0) {
+                    trailingDelayUntil = tick + 2;
+                }
+            } else if (!current.dialog.isOpen && queuedLevelUps > 0) {
+                // Player.processQueue() pops the next ADVANCESTAT levelup mesbox on the next tick.
+                queuedLevelUps--;
+                current.dialog.isOpen = true;
+                current.interface.isOpen = false;
+            }
+        };
+        const d: JewelleryDriver = {
+            state: () => current,
+            tick: () => tick,
+            stop: () => false,
+            close: async () => {
+                if (current.dialog.isOpen || current.interface.isOpen) {
+                    closeCalls++;
+                    current.dialog.isOpen = false;
+                    current.interface.isOpen = false;
+                }
+            },
+            open: async () => {
+                openAttempts++;
+                if (tick <= trailingDelayUntil || current.dialog.isOpen) {
+                    return current.dialog.isOpen;
+                }
+                current.interface.isOpen = true;
+                return true;
+            },
+            choose: async menu => {
+                chosen.push(menu);
+                current.interface.isOpen = false;
+                pending = menu.count ?? (menu.option === 3 ? 10 : menu.option === 2 ? 5 : 1);
+                return true;
+            },
+            wait: async (pred, maxTicks) => {
+                for (let i = 0; i < maxTicks; i++) {
+                    if (pred()) return true;
+                    advanceServerTick();
+                    if (pred()) return true;
+                }
+                return pred();
+            },
+            step: async () => {},
+        };
+
+        const res = await runJewellery(d, r, { maximum: 13, cap: 200, members: true });
+        expect(res).toMatchObject({ made: 13, product: r.product });
+        expect(queuedLevelUps).toBe(0);
+        expect(closeCalls).toBeGreaterThanOrEqual(4);
+        expect(openAttempts).toBeGreaterThanOrEqual(2);
+        expect(chosen.map(c => c.option)).toEqual([3, 2]);
     });
 
     test('runJewelleryOrder reuses initial audit for stage 0 and post-stage audits for subsequent stages', async () => {
@@ -929,6 +1030,134 @@ describe('R9 Pack A3: crafting-production Make-X, walk-close burst, tanning butt
             expect(craftTicks[0]).toEqual(['walkTo', 'useItemOnItem', 'useItemOnItem', 'useItemOnItem', 'useItemOnItem']);
             expect(craftTicks[1]).toEqual(['useItemOnItem', 'useItemOnItem', 'useItemOnItem', 'useItemOnItem', 'useItemOnItem']);
         } finally {
+            waitUntilSpy.mockRestore();
+        }
+    });
+
+    test('runInventoryBank withdraws enough stackable thread in 1 packet for 8 blue dhide bodies via single Make-10 click', async () => {
+        const recipe = inventoryRecipes().find(r => r.name === 'leather:blue_dragonhide_body')!;
+        const bank = makeStableBank([[1733, 1], [1734, 10], [2505, 26]]);
+        const inv = makeStableInv();
+        let bankOpen = true;
+        let dialogOpen = false;
+        let xp = 5_902_831;
+        let generation = 1;
+        let pending = 0;
+        let threadUsed = 0;
+        let openBankCalls = 0;
+        const clicked: number[] = [];
+        const threadWithdraws: number[] = [];
+        const clock = makeTickClock();
+        const mkInv = () => inv.rows();
+        const s: any = {
+            name: 'blue-dhide-thread-batch',
+            tick: () => clock.tick,
+            onTick: clock.onTick,
+            ended: new Promise(() => {}),
+            directBurst: true,
+            bankObservation: () => ({ generation, at: clock.tick, items: bank.rows() }),
+            direct: async (act: any) => {
+                if (act.type === 'bankWithdraw') {
+                    const row = bank.findSlot(act.slot);
+                    if (row) {
+                        const take = act.amount === -1 ? Math.min(row.count, 28 - mkInv().length) : Math.min(row.count, act.amount);
+                        bank.add(row.id, -take);
+                        if (row.id === 1734) {
+                            threadWithdraws.push(take);
+                            inv.addStackable(row.id, take);
+                        } else {
+                            inv.addNonStackable(row.id, take);
+                        }
+                        generation++;
+                    }
+                } else if (act.type === 'bankDeposit') {
+                    const item = inv.slots[act.slot];
+                    if (item) {
+                        const removed = inv.clearAllOf(item.id);
+                        bank.add(item.id, removed);
+                        generation++;
+                    }
+                } else if (act.type === 'useItemOnItem') {
+                    bankOpen = false;
+                    dialogOpen = true;
+                } else if (act.type === 'clickComponent') {
+                    clicked.push(act.componentId);
+                    dialogOpen = false;
+                    pending = act.componentId === componentId('skill_multi3:make10_a') ? 10 : 1;
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 3269, worldZ: 3167, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+                    bank: { isOpen: bankOpen, items: bankOpen ? bank.rows() : [] },
+                    interface: { isOpen: bankOpen, interfaceId: bankOpen ? 5292 : -1 },
+                    dialog: { isOpen: dialogOpen, options: [] },
+                    inventory: mkInv(),
+                }),
+                getInventory: mkInv,
+                getEquipment: () => [],
+                getSkill: (n: string) => (n === 'Hitpoints' ? { level: 99, baseLevel: 99 } : { level: 91, baseLevel: 91, experience: xp }),
+                getSkillXp: () => xp,
+            },
+            bot: {
+                openBank: async () => { openBankCalls++; bankOpen = true; generation++; clock.advance(1); return { success: true }; },
+                closeBank: async () => { bankOpen = false; clock.advance(1); return { success: true }; },
+                withdrawItem: async (row: any, amount: number) => {
+                    const take = Math.min(row.count, amount);
+                    bank.add(row.id, -take);
+                    if (row.id === 1734) {
+                        threadWithdraws.push(take);
+                        inv.addStackable(row.id, take);
+                    } else {
+                        inv.addNonStackable(row.id, take);
+                    }
+                    generation++;
+                    clock.advance(1);
+                    return { success: true };
+                },
+            },
+        };
+        const waitTicksSpy = spyOn(ticks, 'waitTicks').mockImplementation(async (_s, n) => {
+            for (let k = 0; k < n; k++) {
+                clock.advance(1);
+                if (pending > 0) {
+                    const leatherSlots = inv.slots.map((v, idx) => (v?.id === 2505 ? idx : -1)).filter(idx => idx >= 0);
+                    const threadSlot = inv.slots.findIndex(v => v?.id === 1734 && v.count > 0);
+                    if (leatherSlots.length >= 3 && threadSlot >= 0) {
+                        for (let j = 0; j < 3; j++) inv.slots[leatherSlots[j]!] = null;
+                        inv.addNonStackable(2499, 1);
+                        xp += 5250;
+                        pending--;
+                        threadUsed++;
+                        if (threadUsed > 4) {
+                            threadUsed = 0;
+                            inv.slots[threadSlot]!.count--;
+                            if (inv.slots[threadSlot]!.count <= 0) {
+                                inv.slots[threadSlot] = null;
+                                pending = 0;
+                            }
+                        }
+                    } else {
+                        pending = 0;
+                    }
+                }
+            }
+        });
+        const waitUntilSpy = spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+            if (pred(undefined as any)) return true;
+            clock.advance(1);
+            return pred(undefined as any);
+        });
+        try {
+            const res = await runInventoryBank(s, recipe, { maximum: 8, cap: 200, maxAttempts: 8, members: true });
+            expect(res).toMatchObject({ ok: true, made: 8, banked: 8 });
+            expect(threadWithdraws).toEqual([5]);
+            expect(clicked).toEqual([componentId('skill_multi3:make10_a')]);
+            // Only 1 bank reopen at the end to deposit the 8 finished bodies (zero mid-batch thread refill!).
+            expect(openBankCalls).toBe(1);
+        } finally {
+            waitTicksSpy.mockRestore();
             waitUntilSpy.mockRestore();
         }
     });

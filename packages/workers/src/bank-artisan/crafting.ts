@@ -632,20 +632,68 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
         }
         return s;
     };
+    const craftingLevel = (st: BotWorldState) =>
+        st.skills.find(k => k.name === 'Crafting')?.baseLevel ?? st.skills.find(k => k.name === 'Crafting')?.level ?? 0;
+    const isFurnaceReady = (st: BotWorldState) => {
+        if (r.shape !== 'silver') return Boolean(st.interface?.isOpen);
+        const opts = st.dialog?.options ?? [];
+        const isContinue = Boolean(st.dialog?.isOpen && opts.length === 1 && /continue/i.test(opts[0]?.text ?? ''));
+        return Boolean(st.interface?.isOpen || (st.dialog?.isOpen && !isContinue));
+    };
+    const remTicks = () => Math.max(1, o.cap - (d.tick() - start));
+    const drainQueuedDialogs = async (waitFirstTick: boolean) => {
+        if (waitFirstTick && !state().dialog?.isOpen && !isFurnaceReady(state())) {
+            const t0 = d.tick();
+            await d.wait(() => d.tick() > t0 || Boolean(state().dialog?.isOpen), Math.min(2, remTicks()));
+        }
+        for (let tries = 0; tries < 24; tries++) {
+            const stNow = state();
+            if (!stNow.dialog?.isOpen || isFurnaceReady(stNow)) break;
+            const tBefore = d.tick();
+            await d.close();
+            await d.wait(() => d.tick() > tBefore, Math.min(2, remTicks()));
+            if (d.tick() === tBefore) break;
+        }
+    };
     try {
         while (made < o.maximum) {
             const before = state();
+            const batchStartLevel = craftingLevel(before);
             const snapshot = jewellerySnapshot(before);
             if (r.tools.some(tool => (snapshot.items[tool] ?? 0) < 1) || r.inputs.some(input => (snapshot.items[input.id] ?? 0) < input.units)) {
                 throw Error('jewellery staged inputs or mould exhausted');
             }
-            const bar = before.inventory.find(i => i.id === r.bar)!;
             const heldCraftable = Math.min(...r.inputs.map(input => Math.floor((snapshot.items[input.id] ?? 0) / input.units)));
             const want = Math.min(o.maximum - made, heldCraftable);
-            await d.close();
-            if (!(await d.open(bar.slot)) || (r.shape !== 'silver' && !await d.wait(() => !!state().interface?.isOpen, Math.min(8, o.cap - (d.tick() - start))))) {
-                throw Error('jewellery furnace interface unobserved');
+            let opened = false;
+            for (let openTry = 0; openTry < 12; openTry++) {
+                await d.close();
+                const freshBar = state().inventory.find(i => i.id === r.bar);
+                if (!freshBar) throw Error('jewellery staged inputs or mould exhausted');
+                const openOk = await d.open(freshBar.slot);
+                const readyNow =
+                    openOk &&
+                    (isFurnaceReady(state()) ||
+                        (r.shape !== 'silver' &&
+                            (await d.wait(() => isFurnaceReady(state()), Math.min(openTry === 0 ? 4 : 3, remTicks())))));
+                if (readyNow && isFurnaceReady(state())) {
+                    opened = true;
+                    break;
+                }
+                const stAfter = state();
+                if (stAfter.dialog?.isOpen && !isFurnaceReady(stAfter)) {
+                    await drainQueuedDialogs(false);
+                    continue;
+                }
+                const tWait = d.tick();
+                await d.wait(() => d.tick() > tWait || isFurnaceReady(state()) || Boolean(state().dialog?.isOpen), Math.min(2, remTicks()));
+                if (isFurnaceReady(state())) {
+                    opened = true;
+                    break;
+                }
+                if (d.tick() === tWait && !state().dialog?.isOpen) break;
             }
+            if (!opened) throw Error('jewellery furnace interface unobserved');
             const menu = jewelleryMenu(r, snapshot.items, o.members, want);
             const batchTarget = menu.count ?? (menu.option === 3 ? Math.min(want, 10) : menu.option === 2 ? Math.min(want, 5) : 1);
             if (!(await d.choose(menu))) throw Error('jewellery menu refused');
@@ -662,7 +710,7 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
                     // Level-up mesbox or out-of-materials dialog interrupts batch; break to dismiss and resume remainder.
                     if (batchMade > 0 && stNow.dialog?.isOpen && !stNow.interface?.isOpen) return true;
                     return false;
-                }, Math.min(batchMade === 0 ? 12 : 8, o.cap - (d.tick() - start)));
+                }, Math.min(batchMade === 0 ? 12 : 8, remTicks()));
                 if (obs.effect === 'made') {
                     batchMade++;
                     made++;
@@ -670,10 +718,14 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
                     continue;
                 }
                 if (batchMade > 0) {
-                    if (state().dialog?.isOpen) await d.close();
+                    if (state().dialog?.isOpen) await drainQueuedDialogs(false);
                     break;
                 }
                 if (!ok) throw Error('jewellery product unobserved');
+            }
+            // Crafting gold runs protected until count reaches 0, so level-ups queued via ADVANCESTAT fire on the next tick.
+            if (made < o.maximum && (state().dialog?.isOpen || craftingLevel(state()) > batchStartLevel)) {
+                await drainQueuedDialogs(craftingLevel(state()) > batchStartLevel);
             }
         }
         const final = jewellerySnapshot(state());
@@ -1785,9 +1837,13 @@ export async function runLegacyCraftJewelryCli(
                     const openSent = await s.sdk.sendUseItemOnLoc(goldNow.slot, furnace.x, furnace.z, furnace.id);
                     const ifaceOpened =
                         openSent.success
-                        && await waitUntilFn(s, () => over() || Boolean(s.sdk.getState()?.interface?.isOpen), { timeoutTicks: 8 });
-                    if (!ifaceOpened || over()) {
-                        await waitTicksFn(s, 1);
+                        && await waitUntilFn(s, () => over() || Boolean(s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen), { timeoutTicks: 8 });
+                    if (!ifaceOpened || !s.sdk.getState()?.interface?.isOpen || over()) {
+                        if (s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.interface?.isOpen) {
+                            await dismissDialogs(s, over);
+                        } else if (!over()) {
+                            await waitTicksFn(s, 1);
+                        }
                         continue;
                     }
                     const countProduct = () => inv().filter(i => /ring|amulet/i.test(i.name) && !/mould/i.test(i.name)).reduce((n, i) => n + i.count, 0);

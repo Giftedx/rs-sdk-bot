@@ -494,15 +494,37 @@ export async function runInventoryBank(
                             throw Error(`production inputs unavailable: missing tool/retained item ${id} (bank=${bankStockCount(id)}, reserve=${reserves[id] ?? 0})`);
                         }
                     }
+                    const optionalSet = new Set(r.optionalInputs ?? []);
+                    const remFreeForInput = Math.max(0, 28 - inv().length - missingRetained.length);
                     const withdrawReqs = [
-                        ...missingRetained.map(id => ({ id, amount: 1 })),
+                        ...missingRetained.map(id => {
+                            if (optionalSet.has(id) && isItemStackable(id)) {
+                                // leather.rs2:166-175 consumes 1 thread per 5 crafts (%thread_used starts in 0..4).
+                                const avail = Math.max(0, bankStockCount(id) - (reserves[id] ?? 0));
+                                const neededOpt = Math.max(1, Math.ceil((remActions + 4) / 5));
+                                const amount =
+                                    neededOpt > 1 && neededOpt <= 5 && avail >= 5
+                                        ? 5
+                                        : neededOpt > 5 && neededOpt <= 10 && avail >= 10
+                                          ? 10
+                                          : Math.min(avail, neededOpt);
+                                return { id, amount: Math.max(1, amount) };
+                            }
+                            return { id, amount: 1 };
+                        }),
                         ...r.inputs
                             .map(inp => {
                                 const need = Math.max(0, inp.units * feasible - count(inp.id));
                                 return {
                                     id: inp.id,
                                     amount: need,
-                                    fillAllIfFreeSlotsMatch: !isItemStackable(inp.id) && r.inputs.length === 1 && !r.extraSlot && feasible === batchLimit,
+                                    fillAllIfFreeSlotsMatch:
+                                        !isItemStackable(inp.id) &&
+                                        r.inputs.length === 1 &&
+                                        !r.extraSlot &&
+                                        feasible === batchLimit &&
+                                        need === remFreeForInput &&
+                                        remFreeForInput > 0,
                                 };
                             })
                             .filter(req => req.amount > 0),
@@ -543,17 +565,24 @@ export async function runInventoryBank(
                               : freshInv.find(i => i.id === r.inputs[0]!.id && i.slot !== source?.slot);
                         if (!source || !target) break;
                         // OpHeldUHandler.ts:75 closes the bank synchronously on the same tick it opens the menu.
+                        const stPre = s.sdk.getState();
+                        const hadIfaceBefore = Boolean(stPre?.interface?.isOpen);
+                        const bankIfaceId = stPre?.bank?.isOpen ? stPre?.interface?.interfaceId : undefined;
                         await s.direct({
                             type: 'useItemOnItem',
                             sourceSlot: source.slot,
                             targetSlot: target.slot,
                             reason: 'SDK',
                         });
-                        const openedMenu = await waitUntil(
-                            s,
-                            () => over() || Boolean(!s.sdk.getState()?.bank?.isOpen && (s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen)),
-                            { timeoutTicks: 6 },
-                        );
+                        const menuReady = () => {
+                            const st = s.sdk.getState();
+                            if (!st) return false;
+                            if (st.dialog?.isOpen) return true;
+                            if (!st.interface?.isOpen) return false;
+                            if (!st.bank?.isOpen) return true;
+                            return !hadIfaceBefore || (bankIfaceId !== undefined && st.interface.interfaceId !== bankIfaceId);
+                        };
+                        const openedMenu = await waitUntil(s, () => over() || menuReady(), { timeoutTicks: 6 });
                         if (!openedMenu || over()) break;
                         const canCountDialog =
                             typeof s.sdk.sendCountDialog === 'function' ||
@@ -603,6 +632,9 @@ export async function runInventoryBank(
                             const stLoop = s.sdk.getState();
                             if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen && (mt > 0 || batchActions > 0)) {
                                 await dismissDialogs(s, over);
+                                break;
+                            }
+                            if (r.inputs.some(inp => count(inp.id) < inp.units) || (r.optionalInputs ?? []).some(id => count(id) < 1)) {
                                 break;
                             }
                             if (menuIdle >= 6) break;
