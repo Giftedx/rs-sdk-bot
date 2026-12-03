@@ -501,6 +501,11 @@ Hitpoints a kill; no death of ours:
 | 4 | 14, 127 (6, 864; 8, 920) | 22, 41 (10, 519; 12, 376) |
 | 5 | 15, 131 (6, 958; 9, 1005) | 21, 38 (10, 391; 11, 419) |
 
+One skulled member (`SQUAD_SKULLED=3`, case `extra:clone-squad-4-chainbind-oneskull-x1`): four of ours, the guard on for
+members 0 to 2 and off for member 3, the Goondelf order, seeds 1 to 8: 20 of 24 at 90 Hitpoints a kill (10, 877; 10, 927),
+no death of ours. Member 3 has 5 fights in seed 5 and the others 1 each. It takes most of the kills of focus fire with one
+account at risk, and about twice the Hitpoints a kill.
+
 With the guard on, a fourth and a fifth account add nothing: the gang hits three of ours, and the others have no fight.
 The cheapest squad with the guard on is three. Focus fire gains with each account. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
 commit of the winner (f728a7be) has no guard, and the guard is the default from f8104d8f.

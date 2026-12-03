@@ -2827,6 +2827,10 @@ export async function runPkSquadCli(
             decide: { expected: to.expectedTargets ? targets : new Set<string>() } });
     }
     const tankList = (env.SQUAD_TANK ?? '').split(',').filter(x => /^[0-9]+$/.test(x)).map(Number);
+    // SQUAD_SKULLED=<member index>,...: the listed members fight with no never-skull guard (they take a skull to hit any target,
+    // in the SQUAD_ORDER), the others keep it. A gang that splits one account onto each of ours leaves the members past the
+    // gang's size with no attacker, and so with no fight under the guard (research/gang-clones.md "Focus fire and the kill order").
+    const skulledList = get('SQUAD_SKULLED', '').split(',').filter(x => /^[0-9]+$/.test(x)).map(Number);
     const dagger = daggerOptions ? createDaggerWatch(daggerOptions) : undefined;
     if (daggerOptions) log(`SQUAD dagger mode: ${JSON.stringify(daggerOptions)}`);
     const sharedFocus = createSquadFocus();
@@ -2906,7 +2910,7 @@ export async function runPkSquadCli(
         };
         const baseOpts = sparOptions(get('SQUAD_PROFILE', 'gang-hunter'), JSON.stringify(memberOpts), kit, 1200);
         return hold(s, {
-            targets, post, threats, ...(dagger ? { dagger } : {}), neverSkull, focus: sharedFocus, cohesion: sharedCohesion, useRally, onRallyReady: name => { ralliedSet.add(name); }, waitForRally,
+            targets, post, threats, ...(dagger ? { dagger } : {}), neverSkull: neverSkull && !skulledList.includes(squad.indexOf(s)), focus: sharedFocus, cohesion: sharedCohesion, useRally, onRallyReady: name => { ralliedSet.add(name); }, waitForRally,
             // SQUAD_TANK=<member index>,...: the tank lock (bench only): the listed members hold melee and every other member holds
             // ranged. A gang account prays against the weapon of the member it faces (live run 3), so the faced member's melee turns
             // draw Protect from Melee and the bow shots of the others meet no overhead.
