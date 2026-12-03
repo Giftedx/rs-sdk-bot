@@ -533,6 +533,13 @@ test('overall route uses teleports, spirit trees, stun-guest chaining, and keeps
     expect(floor.overallFinish!).toBeLessThanOrEqual(27500);
     expect(real.overallFinish!).toBeLessThanOrEqual(29372);
     expect(real.route['agility-route']).toBe('tourist-trap');
+    // The frozen fixture ceilings above trail the live board; the route must also beat the current #1 in
+    // research/hiscores-live.json by the 2% launch margin, so a snapshot refresh where a rival passes the model fails here.
+    const liveBoards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
+    const liveReal = scheduleOverall(liveBoards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel });
+    const liveOverall = finish(liveReal, 'overall');
+    expect(liveOverall.status).toBe('WIN');
+    expect(liveReal.overallFinish!).toBeLessThanOrEqual(Math.floor(liveOverall.deadline! * 0.98));
     // PvP relog combat keeps Waterfall/Dragon/Cannon/MM/Fight Arena/Witch after Overall and trains at Deserted Keep.
     const overall = finish(real, 'overall').finish!;
     for (const id of ['waterfall', 'dragon', 'cannon', 'rival-mm', 'rival-fight-arena', 'witch']) {
