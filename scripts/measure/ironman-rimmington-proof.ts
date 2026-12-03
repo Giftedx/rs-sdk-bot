@@ -49,6 +49,7 @@ export function splitGems(counts: Record<number, number>) {
 // (engine RectangleBoundary.reachRectangle1).
 export const TICK_TREE = { x: 2967, z: 3244, id: 1278 };
 export const TICK_IRON = { x: 2969, z: 3242, ids: [2092, 2093] };
+const TICK_IRON_SIDE = { x: 2968, z: 3242 }, TICK_TREE_SIDE = { x: 2967, z: 3243 };
 
 async function prove(name: string, path: string, tool: 'banked' | 'carried', tickTree = false) {
     const root = resolve(import.meta.dir, '../..');
@@ -111,12 +112,16 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried', tic
                     const chop = tree?.optionsWithIndex.find(o => /^chop/i.test(o.text));
                     const mine = iron?.optionsWithIndex.find(o => /^mine$/i.test(o.text));
                     if (tree && iron && chop && mine) {
+                        // Start from the rock's west side: the tree's south side is one diagonal step from it, so each
+                        // click moves one tile and runs on arrival.
+                        const at = (t: { x: number; z: number }) => { const p = session.sdk.getState()?.player; return !!p && p.worldX === t.x && p.worldZ === t.z; };
+                        if (!at(TICK_IRON_SIDE) && !at(TICK_TREE_SIDE)) await walk(TICK_IRON_SIDE);
                         const t0 = session.tick();
                         await session.sdk.sendInteractLoc(tree.x, tree.z, tree.id, chop.opIndex);
-                        await waitTicks(session, 1);
+                        const reached = await waitUntilTicks(() => at(TICK_TREE_SIDE), 3);
                         await session.sdk.sendInteractLoc(iron.x, iron.z, iron.id, mine.opIndex);
                         const got = await waitUntilTicks(() => held() > previous, 5);
-                        console.log(`TICK_IRON ${JSON.stringify({ t0, ticks: session.tick() - t0, got })}`);
+                        console.log(`TICK_IRON ${JSON.stringify({ t0, reached, ticks: session.tick() - t0, got })}`);
                         if (held() > previous) { previous = held(); lastProgress = session.tick(); }
                         continue;
                     }
