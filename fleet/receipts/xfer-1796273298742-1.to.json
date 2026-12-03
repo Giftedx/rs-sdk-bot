@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796273298742-1",
  "account": "bonetopick",
  "partner": "abracadickra",
@@ -10,8 +10,22 @@
  "item": "Air talisman",
  "requested": 1,
  "claim": "83f3de5c-377c-45fa-b720-8325c25211c4",
- "count": 0,
- "ok": false,
- "at": 1796273409712,
- "detail": "trade claimed"
+ "count": 1,
+ "ok": true,
+ "at": 1796273451376,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796273450201
+ },
+ "logout": {
+  "attemptId": "1796273409726-0000005080-0000000001",
+  "at": 1796273451348,
+  "sha256": "e5b4a539f116e536e9a2ea11f7a396ac648c49ffe18fdf693fac76034b22e7ba"
+ },
+ "screen": true
 }
