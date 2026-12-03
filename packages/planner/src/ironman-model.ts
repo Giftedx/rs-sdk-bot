@@ -42,6 +42,18 @@ export interface IronmanActivity {
     setupTicks?: Range;
     evidence: Evidence;
     source: string;
+    /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
+     *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
+    strict?: StrictProof;
+}
+
+export interface StrictProof {
+    /** `<route> <nn>-<segment>` in scripts/measure/route-cases.ts. */
+    segment: string;
+    /** The hosted GitHub Actions run. */
+    run: string;
+    /** The segment's logged-in ticks at seeds 7, 8 and 9. */
+    ticks: [number, number, number];
 }
 
 export interface HiscoreEntry {
@@ -88,6 +100,8 @@ export interface PlacedIronmanStep {
     unlocks: string[];
     /** Weakest evidence among the step's ticks, rate and setup. */
     evidence: Evidence;
+    /** A strict route chain ran this step from a new account. */
+    strict: boolean;
     downstreamBoards: number;
 }
 
@@ -99,6 +113,8 @@ export interface BoardRuleAudit {
     deadSteps: string[];
     multiFeedSteps: number;
     unmeasured: string[];
+    /** Foreground steps that no strict route chain from a new account has run. */
+    notStrict: string[];
 }
 
 const EVIDENCE_STRENGTH: Record<Evidence, number> = { MEASURED: 2, 'CODE-READ': 1, ESTIMATE: 0 };
@@ -119,6 +135,7 @@ export function auditBoardRules(schedule: IronmanScheduleResult): BoardRuleAudit
         deadSteps: schedule.order.filter(s => foreground(s) && s.feeds.length === 0 && s.unlocks.length === 0).map(s => s.id),
         multiFeedSteps: schedule.order.filter(s => s.feeds.length >= 2).length,
         unmeasured: schedule.order.filter(s => foreground(s) && s.evidence !== 'MEASURED').map(s => s.id),
+        notStrict: schedule.order.filter(s => foreground(s) && !s.strict).map(s => s.id),
     };
 }
 
@@ -218,6 +235,13 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has out-of-range train.toLevel=${a.train.toLevel}`);
             }
             validateRangeBounds(a.id, 'train.xpPerTick', a.train.xpPerTick, 0, false);
+        }
+        if (a.strict) {
+            if (a.evidence !== 'MEASURED') throw new Error(`Activity ${a.id} has a strict proof but evidence ${a.evidence}`);
+            if (!/^[a-z0-9-]+ \d{2}-[a-z0-9-]+$/.test(a.strict.segment) || !/^\d+$/.test(a.strict.run)
+                || a.strict.ticks.length !== 3 || a.strict.ticks.some(t => !Number.isInteger(t) || t <= 0)) {
+                throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
+            }
         }
     }
     for (const a of list) {
@@ -556,6 +580,7 @@ function trySimulate(
             feeds,
             unlocks,
             evidence: stepEvidence(a),
+            strict: a.strict !== undefined,
         };
         rawOrder.push(placed);
         prevStep = placed;

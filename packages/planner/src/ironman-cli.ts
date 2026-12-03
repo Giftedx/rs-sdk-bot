@@ -101,6 +101,7 @@ if (import.meta.main) {
     console.log(`| Steps Feeding No Board | ${ga.deadSteps.length} | ${oa.deadSteps.length} | ${signed(oa.deadSteps.length - ga.deadSteps.length)} |`);
     console.log(`| Multi-Board Steps (2+ boards) | ${ga.multiFeedSteps} | ${oa.multiFeedSteps} | ${signed(oa.multiFeedSteps - ga.multiFeedSteps)} |`);
     console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
+    console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
     console.log('');
     console.log('## All 21 Clocked Hiscore Boards');
     console.log('');
@@ -124,10 +125,11 @@ if (import.meta.main) {
             ].join(', ') || '-';
             const feeds = step.feeds.map(b => BOARD_SHORT[b] ?? b).join(' ') || '-';
             const unlocks = step.unlocks.join(' ') || '-';
-            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
+            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
         });
         if (oa.deadSteps.length > 0) console.log(`\nSteps feeding no board and unlocking nothing: ${oa.deadSteps.join(', ')}`);
         console.log(`\nUnmeasured steps to bench before a live run: ${oa.unmeasured.join(', ') || 'none'}`);
+        console.log(`Evidence: STRICT = a strict route chain from a new account ran the step at seeds 7, 8, 9; MEASURED can be a bench from a kit preset. Steps with no strict chain run: ${oa.notStrict.length} of ${optimized.order.filter(s => s.workTicks > 0).length}.`);
     }
 
     if (args.includes('--levers')) {

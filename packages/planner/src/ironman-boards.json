@@ -26,7 +26,8 @@
       "lump": true,
       "ticks": { "floor": 380, "realistic": 401 },
       "evidence": "MEASURED",
-      "source": "ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)"
+      "source": "ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
+      "strict": { "segment": "ironman-strict 01-cook", "run": "47055962928", "ticks": [396, 401, 394] }
     },
     {
       "id": "sheep-shearer",
@@ -39,7 +40,8 @@
       "lump": true,
       "ticks": { "floor": 465, "realistic": 478 },
       "evidence": "MEASURED",
-      "source": "ironman-three-quest-opening 02-sheep hosted lockstep run 47056326196 (465/478/470t)"
+      "source": "ironman-three-quest-opening 02-sheep hosted lockstep run 47056326196 (465/478/470t)",
+      "strict": { "segment": "ironman-three-quest-opening 02-sheep", "run": "47056326196", "ticks": [465, 478, 470] }
     },
     {
       "id": "restless-ghost",
@@ -52,7 +54,8 @@
       "lump": true,
       "ticks": { "floor": 554, "realistic": 570 },
       "evidence": "MEASURED",
-      "source": "ironman-ghost-fresh 01-ghost hosted lockstep run 47054909365 (554/559/570t)"
+      "source": "ironman-ghost-fresh 01-ghost hosted lockstep run 47054909365 (554/559/570t)",
+      "strict": { "segment": "ironman-ghost-fresh 01-ghost", "run": "47054909365", "ticks": [554, 559, 570] }
     },
     {
       "id": "rune-mysteries",
@@ -89,7 +92,8 @@
       "lump": true,
       "ticks": { "floor": 196, "realistic": 198 },
       "evidence": "MEASURED",
-      "source": "ironman-strict 02-hetty hosted lockstep run 47055962928 (198/198/196t)"
+      "source": "ironman-strict 02-hetty hosted lockstep run 47055962928 (198/198/196t)",
+      "strict": { "segment": "ironman-strict 02-hetty", "run": "47055962928", "ticks": [198, 198, 196] }
     },
     {
       "id": "dorics-quest",
