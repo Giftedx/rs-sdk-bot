@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796268100526-1",
  "account": "pocketrocket",
  "partner": "fingerblastr",
@@ -10,8 +10,22 @@
  "item": "Herb",
  "requested": 14,
  "claim": "02259703-259d-4a42-93ea-d8fb6f9d7f82",
- "count": 0,
- "ok": false,
- "at": 1796268132646,
- "detail": "trade claimed"
+ "count": 14,
+ "ok": true,
+ "at": 1796268238442,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 14,
+  "after": 0
+ },
+ "bank": {
+  "count": 14,
+  "at": 1796268198483
+ },
+ "logout": {
+  "attemptId": "1796268132656-0000025192-0000000001",
+  "at": 1796268238375,
+  "sha256": "5ad23db0a8aa44b82360e2e6d5e46a4c8af2a02b6d95344a6989ce9010ce7305"
+ },
+ "screen": true
 }
