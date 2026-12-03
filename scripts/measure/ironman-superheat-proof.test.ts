@@ -32,7 +32,7 @@ function makeSave(opts: {
             if (index === 1) return { index, rawExperience: 130_344_310, xp: 13_034_431, level: 99 };
             return { index, rawExperience: 0, xp: 0, level: 1 };
         }),
-        vars: { 63: 6, 116: 15, 281: 1000, ...(opts.vars ?? {}) },
+        vars: { 63: 6, 101: 3, 116: 15, 281: 1000, ...(opts.vars ?? {}) },
         inventories: {
             93: (opts.pack ?? []).map((item, slot) => ({ slot, ...item })),
             94: opts.worn ?? [{ slot: 3, id: 1387, count: 1 }],

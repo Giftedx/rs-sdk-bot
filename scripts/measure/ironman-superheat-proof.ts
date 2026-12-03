@@ -116,7 +116,11 @@ export function superheatLoopWitness(before: PracticeSave, crafted: PracticeSave
     assert.deepEqual(crafted.inventories[WORN], before.inventories[WORN], 'crafted worn kit');
     assert.deepEqual(nonLoopBankTotals(crafted), nonLoopBankTotals(before), 'crafted other bank assets');
     assertUnchangedSkills(crafted, before, new Set([RUNECRAFT]), 'crafted');
-    assert.deepEqual(stableVarps(crafted), stableVarps(before), 'crafted unrelated varps');
+    assert.deepEqual(
+        stableVarps(crafted),
+        stableVarps(before),
+        `crafted unrelated varps: actual=${JSON.stringify(stableVarps(crafted))} expected=${JSON.stringify(stableVarps(before))}`,
+    );
 
     // Session 2 witness: identical useful consumer outcome across stationary and weave arms.
     assert.ok(
@@ -145,7 +149,11 @@ export function superheatLoopWitness(before: PracticeSave, crafted: PracticeSave
     assert.equal(rawXp(after, MAGIC) - rawXp(crafted, MAGIC), MAGIC_RAW_XP, 'final Magic XP');
     assert.equal(rawXp(after, SMITHING) - rawXp(crafted, SMITHING), SMITHING_RAW_XP, 'final Smithing XP');
     assertUnchangedSkills(after, before, new Set([RUNECRAFT, MAGIC, SMITHING]), 'final');
-    assert.deepEqual(stableVarps(after), stableVarps(before), 'final unrelated varps');
+    assert.deepEqual(
+        stableVarps(after),
+        stableVarps(before),
+        `final unrelated varps: actual=${JSON.stringify(stableVarps(after))} expected=${JSON.stringify(stableVarps(before))}`,
+    );
 
     return {
         mode,

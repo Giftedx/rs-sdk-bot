@@ -805,7 +805,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: {
         position: { x: 2852, z: 2955, level: 0 },
         skills: { Runecraft: 44, Magic: 91, Smithing: 92, Hitpoints: 99, Defence: 99, Prayer: 99 },
-        varps: { 63: 6, 116: 15 },
+        varps: { 63: 6, 101: 3, 116: 15 },
         equipment: [{ id: 1387, count: 1, slot: 3 }],
         inventory: [],
         bank: [
