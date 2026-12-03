@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "state": "failed",
+ "id": "xfer-1796273374149-1",
+ "account": "bowbeforeme",
+ "partner": "wandwaver",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Ranarr weed",
+ "requested": 2,
+ "claim": "b7236559-dc68-4cdc-84b0-5e2917619c22",
+ "count": 0,
+ "ok": false,
+ "at": 1796273429934,
+ "detail": "Error: partner failed: no trade",
+ "lines": [
+  {
+   "item": "Air rune",
+   "requested": 4,
+   "count": 0,
+   "bank": {
+    "count": 4,
+    "at": 1796273427016
+   }
+  }
+ ],
+ "bank": {
+  "count": 2,
+  "at": 1796273425844
+ },
+ "logout": {
+  "attemptId": "1796273394385-0000027892-0000000001",
+  "at": 1796273429773,
+  "sha256": "824aae4822125ccafa264f0f7fc78b1eeff7fbd5eccfafb13a5590ae441edb02"
+ },
+ "screen": false
+}
