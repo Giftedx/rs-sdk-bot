@@ -778,5 +778,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 7 }, equipment: [{ id: 1381, count: 1, slot: 3 }], inventory: [{ id: 564, count: 50 }, { id: 555, count: 50 }], bank: [{ id: 1637, count: 14 }, { id: 1639, count: 18 }] } },
     { key: 'extra:haggis-smith-20', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts', preset: 'tutorial_done', scriptArgs: ['smith-20'], pass: ok, output: /\bticks=(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 43, Smithing: 1 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 20 }], bank: [{ id: 436, count: 14 }, { id: 438, count: 14 }, { id: 440, count: 6 }] } },
+    ...(['banked', 'carried'] as const).map((mode): BenchCase => ({
+      key: `extra:ironman-gold-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/measure/ironman-gold-proof.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['{save}', '--mode', mode],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3295, z: 3288, level: 0 },
+        skills: { Mining: 90, Smithing: 92, Attack: 40, Hitpoints: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }, { id: 776, count: 1, slot: 9 }],
+        inventory: [],
+        bank: [],
+      },
+      pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
+        && new RegExp(`^RESULT ok ironman-gold \\{"mode":"${mode}","ore":20,"bars":20,"miningXp":32500,"smithingXp":28100,`, 'm').test(s),
+    })),
   ];
 }

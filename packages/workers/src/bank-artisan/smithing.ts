@@ -59,6 +59,8 @@ export type SmeltOrder = {
     nearest?: boolean;
     superheat?: boolean;
     xpRate?: number;
+    smeltHeldFirst?: boolean;
+    depositExtraIds?: readonly number[];
 };
 
 const SMELT_MENU_COMPONENTS: Readonly<Record<string, { make10: string; makex: string }>> = {
@@ -240,7 +242,17 @@ export function validateSmeltOrder(o: SmeltOrder) {
         }
         smeltBonusRawXp(b);
     }
-    return smeltRecipe(o.bar);
+    if (o.smeltHeldFirst !== undefined && typeof o.smeltHeldFirst !== 'boolean') {
+        throw Error('invalid finite smelt order');
+    }
+    const r = smeltRecipe(o.bar);
+    if (o.depositExtraIds !== undefined) {
+        const forbidden = new Set<number>([995, ...(r.tools ?? []), ...(b ? [b.kind === 'goldsmith' ? 776 : 2568] : [])]);
+        if (!Array.isArray(o.depositExtraIds) || o.depositExtraIds.some(id => !Number.isSafeInteger(id) || id < 0 || forbidden.has(id))) {
+            throw Error('invalid finite smelt order');
+        }
+    }
+    return r;
 }
 
 export function smeltOwnedSession(raw: Session, stop: () => boolean = () => false, inputGuard: () => void = () => {}) {
@@ -488,27 +500,54 @@ export async function runSmeltBatch(
     if (shilo && Math.max(Math.abs(at.worldX - bankSite.x), Math.abs(at.worldZ - bankSite.z)) > 3) {
         throw Error('Shilo access starts at its declared village bank');
     }
-    if (!route && !io && !atBank(3269, 3167) && !atBank(3253, 3420)) {
-        const prevPhase = ledgerPhaseOf(s);
-        setLedgerPhase(s, 'route-plan');
-        try {
-            const there = await goTo(s, await getWorld(), { x: 3269, z: 3167, level: 0 }, accountOf(s), { legTimeoutTicks: 100 });
-            if (!there.ok) throw Error(`smelt travel to Al Kharid bank failed: ${there.detail}`);
-        } finally {
-            setLedgerPhase(s, prevPhase);
+    const bonusReadyForHeld = !bonus || (bonus.kind === 'goldsmith' && wear().some(i => i.slot === 9 && i.id === 776));
+    const toolsReadyForHeld = (r.tools ?? []).every(id => held(id) > 0);
+    const hasHeldBatch = r.ingredients.every(i => held(i.id) >= i.units);
+    let smeltHeldFirst = Boolean(o.smeltHeldFirst) && !shilo && !cannon && !atBank(3253, 3420) && bonusReadyForHeld && toolsReadyForHeld && hasHeldBatch;
+    const heldFirstStarted = smeltHeldFirst;
+    if (!route && !io) {
+        if (smeltHeldFirst) {
+            const atFurnaceArea = at.level === furnaceStand.level && Math.max(Math.abs(at.worldX - furnaceStand.x), Math.abs(at.worldZ - furnaceStand.z)) <= 20;
+            if (!atFurnaceArea) {
+                const prevPhase = ledgerPhaseOf(s);
+                setLedgerPhase(s, 'route-plan');
+                try {
+                    const there = await goTo(s, await getWorld(), { ...furnaceStand }, accountOf(s), { legTimeoutTicks: 160 });
+                    if (!there.ok) throw Error(`smelt travel to Al Kharid furnace failed: ${there.detail}`);
+                } finally {
+                    setLedgerPhase(s, prevPhase);
+                }
+            }
+        } else if (!atBank(3269, 3167) && !atBank(3253, 3420)) {
+            const prevPhase = ledgerPhaseOf(s);
+            setLedgerPhase(s, 'route-plan');
+            try {
+                const there = await goTo(s, await getWorld(), { x: 3269, z: 3167, level: 0 }, accountOf(s), { legTimeoutTicks: 160 });
+                if (!there.ok) throw Error(`smelt travel to Al Kharid bank failed: ${there.detail}`);
+            } finally {
+                setLedgerPhase(s, prevPhase);
+            }
         }
     }
     const p0 = { ...state()!.player! };
     const start = nearestStart ?? s.tick();
     const xp0 = xp();
     const entryBank = { x: p0.worldX, z: p0.worldZ };
-    const entry = route ? { name: 'declared-local-furnace', fare: 0, points: [] } : smeltEntryRoute(p0);
+    const entry = route
+        ? { name: 'declared-local-furnace', fare: 0, points: [] }
+        : heldFirstStarted
+          ? { name: 'al-kharid-held', fare: 0, points: [] }
+          : smeltEntryRoute(p0);
     if (r.iron && held(453) >= 2 && (s.sdk.getSkill('Smithing')?.baseLevel ?? 0) >= 30) {
         throw Error('iron entry requires coal banked before recipe dispatch');
     }
     const material = new Set([...r.ingredients.map(i => i.id), r.product]);
+    const extraDeposit = new Set(o.depositExtraIds ?? []);
+    const toDeposit = new Set([...material, ...extraDeposit]);
     const kit = new Map<number, number>();
-    for (const i of inv()) if (!material.has(i.id)) kit.set(i.id, (kit.get(i.id) ?? 0) + i.count);
+    for (const i of inv()) if (!toDeposit.has(i.id)) kit.set(i.id, (kit.get(i.id) ?? 0) + i.count);
+    const initialCarried = new Map<number, number>();
+    for (const i of [...inv(), ...s.sdk.getEquipment()]) initialCarried.set(i.id, (initialCarried.get(i.id) ?? 0) + i.count);
     let ended = false;
     let died = false;
     let hpMin = s.sdk.getSkill('Hitpoints')!.level;
@@ -892,17 +931,25 @@ export async function runSmeltBatch(
         if (!await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
         if (!state()?.bank.isOpen) await observeBank();
         if (!await waitUntil(s, () => !!state()?.bank.isOpen && !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('smelt bank observation unready');
-        initial ??= totals();
+        if (!initial) {
+            if (heldFirstStarted) {
+                const m = new Map(initialCarried);
+                for (const i of bankRows()) m.set(i.id, (m.get(i.id) ?? 0) + i.count);
+                initial = m;
+            } else {
+                initial = totals();
+            }
+        }
         if (hasDirectChannel(s)) {
-            const matIds = [...material].filter(id => held(id) > 0 && id !== 995);
+            const matIds = [...toDeposit].filter(id => held(id) > 0 && id !== 995);
             if (matIds.length) {
                 const res = await depositItemsBatchFast(s, matIds.map(id => ({ id, amount: -1 })), { timeoutTicks: 8 });
                 if (!res.ok) throw Error('smelt material deposit failed');
             }
-            const coinRow = material.has(995) ? inv().find(i => i.id === 995) : undefined;
+            const coinRow = toDeposit.has(995) ? inv().find(i => i.id === 995) : undefined;
             if (coinRow) await depositObserved(s, coinRow);
         } else {
-            for (const id of material) {
+            for (const id of toDeposit) {
                 const item = inv().find(i => i.id === id);
                 if (item) await depositObserved(s, item);
             }
@@ -1079,7 +1126,14 @@ export async function runSmeltBatch(
         }
         arrival = true;
         while (made < o.maximum && !over()) {
-            const batch = await bank(true);
+            let batch: number;
+            if (smeltHeldFirst) {
+                smeltHeldFirst = false;
+                batch = Math.min(o.maximum - made, ...r.ingredients.map(i => Math.floor(held(i.id) / i.units)));
+                if (!batch) batch = await bank(true);
+            } else {
+                batch = await bank(true);
+            }
             if (!batch) {
                 if (stop !== 'bonus gear depleted') stop = 'depleted';
                 break;
@@ -1389,7 +1443,7 @@ export async function runSmeltBatch(
         preserved &&
         conserved === true &&
         reserveMet === true &&
-        [...material].every(id => held(id) === 0) &&
+        [...toDeposit].every(id => held(id) === 0) &&
         (o.mode === 'best-effort' || made === o.maximum);
     return {
         ok: ok && gearRestored && !uncertainBonus,
