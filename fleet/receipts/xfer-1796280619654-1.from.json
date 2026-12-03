@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796280619654-1",
  "account": "fingerblastr",
  "partner": "deeppockets",
@@ -12,6 +12,16 @@
  "claim": "e190314e-d329-4d36-8011-dc834a62e99c",
  "count": 0,
  "ok": false,
- "at": 1796280718884,
- "detail": "trade claimed"
+ "at": 1796280732276,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 1,
+  "at": 1796280729903
+ },
+ "logout": {
+  "attemptId": "1796280718893-0000027640-0000000001",
+  "at": 1796280732262,
+  "sha256": "caeda725f42975fb595239e8a1acfe60daf8eea629012f8adc039b88c999a83a"
+ },
+ "screen": false
 }

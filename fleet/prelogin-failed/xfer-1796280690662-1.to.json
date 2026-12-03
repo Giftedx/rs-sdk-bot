@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796280690662-1",
+ "role": "to",
+ "account": "fatstack",
+ "partner": "meatntwoveg",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796280736831,
+ "detail": "Error: no worker progress: release peer state unknown; verify offline before rollout"
+}
