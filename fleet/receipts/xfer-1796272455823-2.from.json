@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796272455823-2",
+ "account": "bonetopick",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 31,
+ "claim": "47d51b44-de5e-44b2-a56a-1f27071ea24c",
+ "count": 0,
+ "ok": false,
+ "at": 1796272629463,
+ "detail": "trade claimed"
+}

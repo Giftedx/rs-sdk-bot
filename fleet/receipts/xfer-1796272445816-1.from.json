@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796272445816-1",
  "account": "masterbaiter",
  "partner": "mightyrod",
@@ -12,6 +12,16 @@
  "claim": "82f91c34-4167-4e62-b874-6a36d2f129b9",
  "count": 0,
  "ok": false,
- "at": 1796272606197,
- "detail": "trade claimed"
+ "at": 1796272640217,
+ "detail": "Error: partner failed: no trade",
+ "bank": {
+  "count": 5,
+  "at": 1796272637856
+ },
+ "logout": {
+  "attemptId": "1796272606214-0000032888-0000000001",
+  "at": 1796272640201,
+  "sha256": "7b5bee04b3e7f68e1fb33f711bb9979b6b011cd32700bcd0f895d041999ff0c1"
+ },
+ "screen": false
 }
