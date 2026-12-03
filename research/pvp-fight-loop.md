@@ -355,7 +355,12 @@ any other case.
   and the team scorer gives the meeting to the side with members still active. A lower escape point does not win
   more of the rung: on seeds 1 to 4, escape at 60 wins 3 and draws 1 with 2 of ours dead in all; at 40, 2 wins, a
   draw and a loss with 15 dead; at 30, 2 wins, a draw and a loss with 20 dead (`--set SPAR_A_OPTS={"escapeAt":n}`).
-  Evidence: `.practice/pk-spar/stack20-escape.log`. Gap: one run for each rung but 20.
+  Evidence: `.practice/pk-spar/stack20-escape.log`. Pairs beat focus fire against the stack: with the same 20 of ours
+  picking the lowest health bar under team focus coordination (`extra:team-20v49-gang-stack-rune-low-x1`,
+  `SPAR_A_PICK=low`), seeds 1 to 4 are 4 losses with all of ours out of the fight at 850 to 1148 ticks, 5 to 14 gang
+  deaths a run and 3 of ours dead, against pairs' 3 wins and a draw with 29 to 38 gang deaths a run. Evidence:
+  `.practice/pk-spar/stack20-low.log`. Gap: one run for each rung but 20; why focus fire kills fewer (the tick cost of
+  re-targeting a runner, or the gang's piles on an unpaired member of ours) is not measured.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
