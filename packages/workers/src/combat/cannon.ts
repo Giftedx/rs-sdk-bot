@@ -486,6 +486,9 @@ export type CannonFightOptions = {
     walk?: Walk;
 };
 
+export const resolveCannonBoostMargin = (o: Pick<CannonFightOptions, 'pots' | 'boostMargin'>): number | undefined =>
+    o.boostMargin ?? (o.pots ? 10 : undefined);
+
 export function cannonWalker(s: CombatSession, spot: CannonSpot, walk?: Walk): Walk {
     const sess = s as Session;
     return (
@@ -810,7 +813,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
                 tracker: cannonSwing,
                 budget: cannonBudget,
                 allowBoostPotions: true,
-                boostMargin: o.boostMargin ?? (o.pots ? 10 : undefined),
+                boostMargin: resolveCannonBoostMargin(o),
                 allowBury: true,
                 allowLoot: false,
                 cooldownState: cannonCooldown,

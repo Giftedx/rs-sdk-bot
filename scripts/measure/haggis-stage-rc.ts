@@ -31,6 +31,12 @@ function ensurePackedGameAssets(): void {
 }
 
 async function craftAltar(spec: Session, altarId: number, deadlineTick: number, preSentCraft = false): Promise<void> {
+    const drainDialogs = async () => {
+        while (spec.tick() < deadlineTick && spec.sdk.getState()?.dialog?.isOpen) {
+            await spec.direct({ type: 'closeModal', reason: 'SDK' });
+            await tick(spec, 1);
+        }
+    };
     if (preSentCraft && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
         for (let i = 0; i < 3 && spec.tick() < deadlineTick; i++) {
             if (spec.sdk.getState()?.dialog?.isOpen) {
@@ -38,6 +44,7 @@ async function craftAltar(spec: Session, altarId: number, deadlineTick: number, 
             }
             await tick(spec, 1);
         }
+        await drainDialogs();
         return;
     }
     while (spec.tick() < deadlineTick) {
@@ -58,12 +65,13 @@ async function craftAltar(spec: Session, altarId: number, deadlineTick: number, 
                 { timeoutTicks: 6 },
             );
             if (crafted && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
-                for (let i = 0; i < 3; i++) {
+                for (let i = 0; i < 3 && spec.tick() < deadlineTick; i++) {
                     if (spec.sdk.getState()?.dialog?.isOpen) {
                         await spec.direct({ type: 'closeModal', reason: 'SDK' });
                     }
                     await tick(spec, 1);
                 }
+                await drainDialogs();
                 return;
             }
         } else {

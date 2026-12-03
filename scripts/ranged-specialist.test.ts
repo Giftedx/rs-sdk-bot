@@ -433,13 +433,18 @@ test('RANGED_PVP_SPECIALIST_KIT and RANGED_PVP_GLORY_KIT fit <=28 tradeable cata
             getSkill: (n: string) => ({ name: n, baseLevel: 40, level: 40, xp: 37_224 }),
             getInventory: () => [
                 { id: 2444, slot: 5, count: 1, name: 'Ranging potion(4)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
-                { id: 2444, slot: 6, count: 1, name: 'Ranging potion(4)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                { id: 171, slot: 6, count: 1, name: 'Ranging potion(2)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                { id: 857, slot: 7, count: 1, name: 'Yew shortbow', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+                { id: 892, slot: 8, count: 1500, name: 'Rune arrow', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+                { id: 2581, slot: 9, count: 1, name: 'Robin hood hat', optionsWithIndex: [{ text: 'Wear', opIndex: 2 }] },
             ],
             getEquipment: () => [],
         },
         direct: async (a: any) => { sent.push(a); return { success: true }; },
     } as any);
-    expect(sent.some(a => a.type === 'useInventoryItem' && a.slot === 5 && a.optionIndex === 1)).toBe(true);
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toMatchObject({ type: 'useInventoryItem', slot: 6, optionIndex: 1 });
+    expect(sent.slice(1).map((a: any) => a.slot)).toEqual([7, 8]);
     expect(RANGED_PVP_SPECIALIST_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 536)).toBe(false);

@@ -1626,11 +1626,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const ranged = hasStyle(o.kit, 'magic') || hasStyle(o.kit, 'ranged');
         if (o.chaseBelow !== undefined && target) chaseLow = lowHealth(observePlayer(s.client, target.index), o.chaseBelow);
         const leash = leashStep(at, target, now < frozenUntil, o.freezeLeash);
-        if (leash && now >= selfFrozenUntil && now - leashAt >= 2 && walk(leash.x, leash.z)) {
+        let leashedThisTick = false;
+        if (leash && stoodStill && !ateFreeFood && !freezeHolding && now < nextAttack && now >= selfFrozenUntil && now - leashAt >= 2 && walk(leash.x, leash.z)) {
             leashAt = now;
+            leashedThisTick = true;
             log(`PK freeze leash: ${cheb(at, target!)} tiles from the frozen target, walking back`);
         }
-        if (o.kiteMelee === undefined && !freezeHolding && (o.chase !== false || chaseLow) && ranged && stoodStill && now >= selfFrozenUntil && now - chaseAt >= 2 && now < nextAttack && now < fleeingUntil + 12) {
+        if (!leashedThisTick && o.kiteMelee === undefined && !freezeHolding && (o.chase !== false || chaseLow) && ranged && stoodStill && now >= selfFrozenUntil && now - chaseAt >= 2 && now < nextAttack && now < fleeingUntil + 12) {
             const ahead = o.cutOff !== undefined && now < fleeingUntil;
             const to = target && cheb(at, target) > (ahead ? 1 : 5) ? (ahead ? { x: target.x + heading.x * o.cutOff!, z: target.z + heading.z * o.cutOff! } : { x: target.x, z: target.z })
                 : !target && prevTarget ? { x: prevTarget.x + heading.x * 12, z: prevTarget.z + heading.z * 12 } : null;
@@ -1833,7 +1835,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             const skipStandOffMelee = !!o.standOff && !heldMelee && upcomingTurn?.style === 'melee';
             // The tick holds five packets. A due flick uses them first. Prayer set-up keeps one packet for a due
             // stand-off step and one for the one-time style setting; the prayers it leaves go out on the next tick.
-            const stepDue = !ateFreeFood && !!kiteStep && !walkingToMelee && !skipStandOffMelee && now > lastAttackAt && now >= selfFrozenUntil && now - stepAt >= 2;
+            const stepDue = !ateFreeFood && !leashedThisTick && !!kiteStep && !walkingToMelee && !skipStandOffMelee && now > lastAttackAt && now >= selfFrozenUntil && now - stepAt >= 2;
             const wantCooldownStyle = upcomingTurn?.style === 'melee' && o.meleeStyle !== undefined && now === nextAttack - 1 ? o.meleeStyle : 1;
             const styleDue = !ateFreeFood && !walkingToMelee && !!state.combatStyle && state.combatStyle.styles.length > 1
                 && (wantCooldownStyle !== 1 ? state.combatStyle.currentStyle !== wantCooldownStyle : (!rapidSet && state.combatStyle.currentStyle !== 1));

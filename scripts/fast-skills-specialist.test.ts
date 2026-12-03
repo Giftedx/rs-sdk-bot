@@ -297,7 +297,7 @@ test('multi-supplier runecraft role parsing, cooldown partner selection, and ext
     expect(() => parseSupplierCliArgs(['Holder', 'CastMyLoad', '--batch=abc'])).toThrow(/invalid --batch/);
 });
 
-test('burstTradeInner triggers onConfirmSend on main-screen confirm when helper already accepted or trade finishes', async () => {
+test('burstTradeInner gates main-screen onConfirmSend on closed helper trade or confirmOverlapOnHelper + helperConfirmInMain', async () => {
     let tick = 10;
     const specActs: any[] = [];
     const helperActs: any[] = [];
@@ -334,16 +334,31 @@ test('burstTradeInner triggers onConfirmSend on main-screen confirm when helper 
             },
         };
     };
-    const spec = mkSession('Spec', () => [], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: false, myOffer: [] }), specActs);
-    const helper = mkSession('Helper', () => [{ id: 1436, slot: 0, count: 1, optionsWithIndex: [{ text: 'Offer-All', opIndex: 4 }] }], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: true, myOffer: [] }), helperActs);
-    await burstTradeInner(spec, helper, {
+    // Case 1: ht.screen === 'main' with ht.myAccepted=true (not yet confirmed) without confirmOverlapOnHelper does NOT fire onConfirmSend early.
+    const specNoOverlap = mkSession('Spec', () => [], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: false, myOffer: [] }), specActs);
+    const helperNoOverlap = mkSession('Helper', () => [{ id: 1436, slot: 0, count: 1, optionsWithIndex: [{ text: 'Offer-All', opIndex: 4 }] }], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: true, myOffer: [] }), helperActs);
+    await burstTradeInner(specNoOverlap, helperNoOverlap, {
         giveIds: [1436],
         deadlineTick: 30,
         onConfirmSend: async () => { confirmCalls++; },
     });
+    expect(confirmCalls).toBe(0);
+
+    // Case 2: confirmOverlapOnHelper + helperConfirmInMain (ht.myAccepted=true) fires onConfirmSend in main screen when sMainActs.length < 5.
+    tick = 10;
+    done = false;
+    confirmCalls = 0;
+    const specOverlap = mkSession('Spec', () => [], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: false, myOffer: [] }), []);
+    const helperOverlap = mkSession('Helper', () => [{ id: 1436, slot: 0, count: 1, optionsWithIndex: [{ text: 'Offer-All', opIndex: 4 }] }], () => (done ? { isOpen: false } : { isOpen: true, screen: 'main', myAccepted: true, myOffer: [] }), []);
+    await burstTradeInner(specOverlap, helperOverlap, {
+        giveIds: [1436],
+        deadlineTick: 30,
+        confirmOverlapOnHelper: true,
+        onConfirmSend: async () => { confirmCalls++; },
+    });
     expect(confirmCalls).toBe(1);
 
-    // Without confirmOverlapOnHelper and before helper accepts on main, main-screen confirm does NOT prematurely fire onConfirmSend.
+    // Case 3: Without confirmOverlapOnHelper and before helper accepts on main, main-screen confirm does NOT fire onConfirmSend.
     tick = 10;
     done = false;
     confirmCalls = 0;

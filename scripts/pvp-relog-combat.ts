@@ -190,7 +190,6 @@ function ownedIds(s: Session): Set<number> {
 const BOOST_POTIONS = {
     superAttack: [2436, 145, 147, 149],
     superStrength: [2440, 157, 159, 161],
-    superDefence: [2442, 163, 165, 167],
     ranging: [2444, 169, 171, 173],
     restore: [3024, 3026, 3028, 3030, 2430, 127, 129, 131],
     dragonBattleaxe: 1377,

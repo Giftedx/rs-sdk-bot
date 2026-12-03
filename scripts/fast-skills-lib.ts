@@ -519,7 +519,7 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
   const specConfirmInMain = specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3));
   if (specConfirmInMain) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
-   if (opts.onConfirmSend && (ht.myAccepted || !ht.isOpen || (!!opts.confirmOverlapOnHelper && helperConfirmInMain)) && sMainActs.length < 5) {
+   if (opts.onConfirmSend && (!ht.isOpen || (!!opts.confirmOverlapOnHelper && helperConfirmInMain)) && sMainActs.length < 5) {
     sMainActs.push(opts.onConfirmSend());
    }
   }

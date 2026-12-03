@@ -1253,7 +1253,7 @@ export async function ensureRangedPvpGear(sess: Session): Promise<void> {
     const inv = sess.sdk.getInventory() as InvItem[];
     const worn = sess.sdk.getEquipment() as WornItem[];
     const potItem = shouldDrinkRanging(rStat.baseLevel, rStat.level, totalDoses(inv, ITEM_IDS.rangingPot))
-        ? ITEM_IDS.rangingPot.map(id => inv.find(i => i.id === id)).find((x): x is InvItem => !!x && x.slot !== undefined)
+        ? [...ITEM_IDS.rangingPot].reverse().map(id => inv.find(i => i.id === id)).find((x): x is InvItem => !!x && x.slot !== undefined)
         : undefined;
     // Cap total pre-swing actions at 3 per login tick so USER_EVENT.limit=5 still fits interactPlayer + logoutCom.
     const batch = selectRangedPvpUpgradeIds(ranged, inv, worn).slice(0, potItem ? 2 : 3);
