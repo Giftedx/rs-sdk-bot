@@ -8,14 +8,19 @@ import * as walking from '../../core/src/walk';
 import { at, fakeSession } from '../../core/test/fake';
 import {
     chopProcessingTree,
+    decomposeInstantBankAmounts,
+    isBesideTreeLoc,
     normalizeGatherConfig,
     normalGrove,
     oakGrove,
+    openBankBoothDirect,
+    pickWoodcutBankOption,
     processingTreeEdges,
     reconcileWoodSupplyAxe,
     reconcileWoodcuttingAxeAtBank,
     runDraynorOak,
     runEdgevilleWoodcut,
+    runWcLoop,
     runWoodSupply,
     runYewsGather,
     seersProcessingGrove,
@@ -24,6 +29,8 @@ import {
     supplyPlan,
     takeOwnedSupplyKnife,
     treeAfterBank,
+    treeEdgeDistance,
+    treeFootprintSize,
     westOakPathAllowed,
     woodStallTicks,
     woodTreeOrder,
@@ -1365,6 +1372,888 @@ test('runYewsGather yields on async closeModal after post-bank level-up dialog w
     } finally {
         clearInterval(timer);
         cargoSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
+});
+
+// --- Lever 4 server-truth woodcutting optimizations ---
+test('treeFootprintSize, isBesideTreeLoc, and treeEdgeDistance use exact Rev 289 2x2/3x3 footprints', () => {
+    expect(treeFootprintSize({ name: 'Tree' })).toEqual({ width: 2, length: 2 });
+    expect(treeFootprintSize({ name: 'Willow' })).toEqual({ width: 2, length: 2 });
+    expect(treeFootprintSize({ name: 'Maple tree' })).toEqual({ width: 2, length: 2 });
+    expect(treeFootprintSize({ name: 'Magic tree' })).toEqual({ width: 2, length: 2 });
+    expect(treeFootprintSize({ name: 'Oak' })).toEqual({ width: 3, length: 3 });
+    expect(treeFootprintSize({ name: 'Yew' })).toEqual({ width: 3, length: 3 });
+    expect(treeFootprintSize({ id: 1278, name: 'Tree' }, { locTypeOf: () => ({ width: 3, length: 3 }) })).toEqual({ width: 3, length: 3 });
+
+    // 3x3 Yew at (2714,3459) occupies [2714..2716, 3459..3461].
+    const yew = { id: 1309, name: 'Yew', x: 2714, z: 3459 };
+    expect(isBesideTreeLoc(2715, 3462, yew)).toBe(true); // North edge
+    expect(isBesideTreeLoc(2717, 3461, yew)).toBe(true); // East edge
+    expect(isBesideTreeLoc(2713, 3459, yew)).toBe(true); // West edge
+    expect(isBesideTreeLoc(2714, 3458, yew)).toBe(true); // South edge
+    expect(isBesideTreeLoc(2717, 3462, yew)).toBe(false); // NE diagonal corner
+    expect(isBesideTreeLoc(2715, 3460, yew)).toBe(false); // Inside footprint
+
+    // 2x2 Willow at (3085,3235) occupies [3085..3086, 3235..3236]:
+    // Player NE at (3090,3240) is SW cheb=5 from (3085,3235), but only 4 tiles from cardinal edge (3086,3237)/(3087,3236).
+    const willow = { id: 1308, name: 'Willow', x: 3085, z: 3235 };
+    expect(treeEdgeDistance(3087, 3236, willow)).toBe(0);
+    expect(treeEdgeDistance(3087, 3237, willow)).toBe(1);
+    expect(treeEdgeDistance(3090, 3240, willow)).toBe(4);
+    expect(treeEdgeDistance(3090, 3236, willow)).toBe(3);
+
+    // 3x3 Oak at (3120,3428) occupies [3120..3122, 3428..3430]:
+    // Player East at (3126,3429) is SW cheb=6, but only 3 tiles from cardinal edge (3123,3429).
+    const oak = { id: 1281, name: 'Oak', x: 3120, z: 3428 };
+    expect(treeEdgeDistance(3126, 3429, oak)).toBe(3);
+    expect(treeEdgeDistance(3123, 3429, oak)).toBe(0);
+});
+
+test('pickWoodcutBankOption prefers Use-quickly/Bank over Use and decomposeInstantBankAmounts avoids count dialogs', () => {
+    const booth = {
+        name: 'Bank booth',
+        optionsWithIndex: [
+            { text: 'Use', opIndex: 1 },
+            { text: 'Use-quickly', opIndex: 2 },
+        ],
+    };
+    expect(pickWoodcutBankOption(booth)).toEqual({ text: 'Use-quickly', opIndex: 2 });
+    const chest = {
+        name: 'Bank chest',
+        optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+    };
+    expect(pickWoodcutBankOption(chest)).toEqual({ text: 'Use', opIndex: 1 });
+    expect(decomposeInstantBankAmounts(1)).toEqual([1]);
+    expect(decomposeInstantBankAmounts(17)).toEqual([10, 5, 1, 1]);
+    expect(decomposeInstantBankAmounts(25)).toEqual([10, 10, 5]);
+    expect(decomposeInstantBankAmounts(0)).toEqual([]);
+});
+
+test('openBankBoothDirect clicks nearest booth Use-quickly directly without falling back to bot.openBank', async () => {
+    let tick = 0;
+    let gen = 1;
+    let bankOpen = false;
+    let botOpenCalls = 0;
+    const locCalls: { x: number; z: number; id: number; op: number }[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: [] } : null),
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3092, worldZ: 3243, level: 0 },
+                bank: { isOpen: bankOpen, items: [] },
+                nearbyLocs: [
+                    {
+                        id: 2213,
+                        name: 'Bank booth',
+                        x: 3091,
+                        z: 3243,
+                        level: 0,
+                        distance: 1,
+                        reachable: true,
+                        optionsWithIndex: [
+                            { text: 'Use', opIndex: 1 },
+                            { text: 'Use-quickly', opIndex: 2 },
+                        ],
+                    },
+                ],
+                gameMessages: [],
+            }),
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locCalls.push({ x, z, id, op });
+                bankOpen = true;
+                gen++;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => {
+                botOpenCalls++;
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const ok = await openBankBoothDirect(s as Session, { bankTile: { x: 3092, z: 3243 }, requireObservation: true });
+        expect(ok).toBe(true);
+        expect(locCalls).toEqual([{ x: 3091, z: 3243, id: 2213, op: 2 }]);
+        expect(botOpenCalls).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runEdgevilleWoodcut stays on standing oak, keeps axe in pack, skips useless tier trips, and uses fast bank', async () => {
+    let tick = 0;
+    let bankOpen = false;
+    let gen = 1;
+    let wcLevel = 15;
+    let wcXp = 2500;
+    let chopping = false;
+    let equipCalls = 0;
+    let unequipCalls = 0;
+    let botInteractCalls = 0;
+    let closeBankCalls = 0;
+    let walkTrips = 0;
+    const directLocClicks: { x: number; z: number; id: number; op: number }[] = [];
+    const directBankActs: string[] = [];
+    const listeners = new Set<() => void>();
+    const inv: any[] = [];
+    const eq: any[] = [];
+    const bank: any[] = [
+        { id: 1351, name: 'Bronze axe', count: 1, slot: 0 },
+        { id: 1521, name: 'Oak logs', count: 5, slot: 1 },
+    ];
+    const oak1 = { id: 1281, name: 'Oak', x: 3126, z: 3437, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const oak2 = { id: 1281, name: 'Oak', x: 3131, z: 3432, level: 0, distance: 5, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const booth = {
+        id: 2213,
+        name: 'Bank booth',
+        x: 3095,
+        z: 3491,
+        level: 0,
+        distance: 1,
+        reachable: true,
+        optionsWithIndex: [
+            { text: 'Use', opIndex: 1 },
+            { text: 'Use-quickly', opIndex: 2 },
+        ],
+    };
+    const state: any = {
+        player: { worldX: 3094, worldZ: 3491, level: 0, hp: 52, animId: -1, isDead: false },
+        bank: { isOpen: false, items: bank, noteMode: false },
+        inventory: inv,
+        equipment: eq,
+        nearbyLocs: [booth, oak1, oak2],
+        gameMessages: [],
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (chopping && state.player.worldX === 3125 && inv.length < 28 && wcLevel < 36) {
+            state.player.animId = 867;
+            // Auto-chain oak logs every 2 ticks while standing (crossing WC 21 and 31 mid-pack).
+            if (tick % 2 === 0) {
+                inv.push({ id: 1521, name: 'Oak logs', count: 1, slot: inv.length });
+                wcXp += 937;
+                wcLevel = Math.min(36, wcLevel + 7);
+            }
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+
+    const s: any = {
+        name: 'EdgeAutoChain',
+        client: { executeBotAction: () => {} },
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        direct: async (act: any) => {
+            if (act.type === 'bankWithdraw') {
+                directBankActs.push(`w:${act.slot}:${act.amount}`);
+                const row = bank.find(r => r.slot === act.slot);
+                if (row && row.count > 0) {
+                    const take = act.amount === -1 ? row.count : Math.min(act.amount, row.count);
+                    row.count -= take;
+                    if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                    inv.push({ id: row.id, name: row.name, count: take, slot: inv.length });
+                    gen++;
+                }
+            } else if (act.type === 'bankDeposit') {
+                directBankActs.push(`d:${act.slot}:${act.amount}`);
+                const item = inv.find(i => i.slot === act.slot);
+                if (item) {
+                    const id = item.id;
+                    const name = item.name;
+                    let total = 0;
+                    for (let i = inv.length - 1; i >= 0; i--) {
+                        if (inv[i]!.id === id) {
+                            total += inv[i]!.count;
+                            inv.splice(i, 1);
+                        }
+                    }
+                    const row = bank.find(r => r.id === id);
+                    if (row) row.count += total;
+                    else bank.push({ id, name, count: total, slot: bank.length });
+                    gen++;
+                }
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({ ...state, inventory: inv, equipment: eq, bank: { isOpen: bankOpen, items: bank, noteMode: false } }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getBankItems: () => bank,
+            getSkill: (n: string) => ({ level: n === 'Woodcutting' ? wcLevel : n === 'Attack' ? 67 : 52, baseLevel: n === 'Woodcutting' ? wcLevel : n === 'Attack' ? 67 : 52 }),
+            getSkillXp: () => wcXp,
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                directLocClicks.push({ x, z, id, op });
+                if (id === 2213) {
+                    bankOpen = true;
+                    gen++;
+                } else if (id === 1281) {
+                    chopping = true;
+                }
+                return { success: true };
+            },
+        },
+        bot: {
+            dismissBlockingUI: async () => undefined,
+            openBank: async () => {
+                bankOpen = true;
+                gen++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                closeBankCalls++;
+                bankOpen = false;
+                return { success: true };
+            },
+            withdrawItem: async () => ({ success: false }),
+            depositItem: async () => ({ success: false }),
+            equipItem: async () => {
+                equipCalls++;
+                return { success: true };
+            },
+            unequipItem: async () => {
+                unequipCalls++;
+                return { success: true };
+            },
+            interactLoc: async () => {
+                botInteractCalls++;
+                return { success: true };
+            },
+        },
+    };
+    const spies = [
+        spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+        spyOn(walking, 'walkPath').mockImplementation(async (_w, points) => {
+            walkTrips++;
+            bankOpen = false; // MoveClickHandler closes bank on tick 1 of walking.
+            chopping = false;
+            const last = points.at(-1)!;
+            state.player.worldX = last.x;
+            state.player.worldZ = last.z;
+            return { ok: true, ticks: 1 } as any;
+        }),
+    ];
+    try {
+        const res = await runEdgevilleWoodcut(s as Session, () => false);
+        expect(res.ok).toBe(true);
+        expect(res.level).toBe(36);
+        expect(res.gathered).toBe(3);
+        expect(res.banked).toBe(3);
+        // Kept axe in pack: 0 equip/unequip bank churn even at Attack 67.
+        expect(equipCalls).toBe(0);
+        expect(unequipCalls).toBe(0);
+        // Stayed on standing oak1 with 1 direct sendInteractLoc (no bot.interactLoc, no ping-pong to oak2).
+        expect(botInteractCalls).toBe(0);
+        const oakClicks = directLocClicks.filter(c => c.id === 1281);
+        expect(oakClicks).toHaveLength(1);
+        expect(oakClicks[0]).toMatchObject({ x: 3126, z: 3437, op: 1 });
+        // Only 1 round-trip (out + back = 2 walks): crossing WC 21 and 31 did not trigger useless bank trips.
+        expect(walkTrips).toBe(2);
+        // Direct bank booth Use-quickly + walk-closed departure (only final exit calls closeBank).
+        expect(directLocClicks.filter(c => c.id === 2213 && c.op === 2)).toHaveLength(2);
+        expect(closeBankCalls).toBe(1);
+        expect(directBankActs.some(a => a.startsWith('w:'))).toBe(true);
+        expect(directBankActs.some(a => a.startsWith('d:'))).toBe(true);
+    } finally {
+        for (const spy of spies) spy.mockRestore();
+        clearInterval(timer);
+    }
+});
+
+test('runYewsGather avoids 2-tick false bans between 4t yew rolls and skips closeModal for chatbox-only level-ups', async () => {
+    let tick = 0;
+    let logs = 0;
+    let dialogOpen = false;
+    let animId = -1;
+    let interactCalls = 0;
+    let closeModalCalls = 0;
+    const listeners = new Set<() => void>();
+    const yew1 = { id: 1309, name: 'Yew', x: 2714, z: 3459, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const yew2 = { id: 1309, name: 'Yew', x: 2705, z: 3464, level: 0, distance: 6, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const clickedTrees: string[] = [];
+
+    const s: any = {
+        name: 'YewNoFalseBan',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        direct: async (act: any) => {
+            if (act.type === 'closeModal') {
+                closeModalCalls++;
+                dialogOpen = false;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 2715, worldZ: 3462, level: 0, animId, isDead: false, lifeId: 1, respawnCount: 0 },
+                inventory: [
+                    { id: 1359, slot: 0, name: 'Rune axe', count: 1 },
+                    ...Array.from({ length: logs }, (_, i) => ({ id: 1515, slot: 1 + i, name: 'Yew logs', count: 1 })),
+                ],
+                equipment: [],
+                bank: { isOpen: false, items: [] },
+                dialog: { isOpen: dialogOpen, options: [] },
+                interface: { isOpen: false },
+                modalOpen: false, // Real chatbox level-up has dialog.isOpen=true, modalOpen=false.
+                nearbyLocs: [yew1, yew2],
+                nearbyPlayers: [],
+                gameMessages: [],
+            }),
+            getInventory: () => s.sdk.getState().inventory,
+            getEquipment: () => [],
+            getSkill: (name: string) =>
+                name === 'Hitpoints' ? { level: 50, baseLevel: 50 } : { level: 70, baseLevel: 70 },
+            getSkillXp: (name: string) => (/woodcutting/i.test(name) ? 737627 + logs * 175 : 0),
+            sendInteractLoc: async (x: number, z: number) => {
+                interactCalls++;
+                clickedTrees.push(`${x},${z}`);
+                dialogOpen = false; // OpLocHandler.clearPendingAction() clears chatbox dialog synchronously.
+                animId = 867;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => ({ success: true }),
+            closeInterface: async () => ({ success: true }),
+            depositItem: async () => {
+                logs = 0;
+                return { success: true };
+            },
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (tick === 2) {
+            logs = 1;
+            animId = -1; // 3 consecutive idle ticks (t=2,3,4) between 4-tick Yew rolls must not ban yew1!
+        } else if (tick === 5) {
+            animId = 867;
+            logs = 2;
+            dialogOpen = true; // Pure chatbox level-up dialog (modalOpen=false).
+        } else if (tick === 7) {
+            logs = 3;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const cargoSpy = spyOn(cargo, 'bankCargo').mockResolvedValue();
+    const walkSpy = spyOn(walking, 'walkPath').mockResolvedValue({ ok: true } as any);
+    try {
+        const cfg = normalizeGatherConfig({
+            skill: 'woodcutting',
+            method: 'yews',
+            args: ['10', '200'],
+            env: { CAP: '10', BANK_AT: '200' },
+        });
+        const r = await runYewsGather(s as Session, cfg, () => tick >= 10);
+        expect(r.ok).toBe(true);
+        // Never banned yew1 despite 3 idle ticks between 4t rolls; stayed on yew1, never touched yew2.
+        expect(clickedTrees.every(k => k === '2714,3459')).toBe(true);
+        // Click 1 at start + click 2 after chatbox level-up dialog (0 closeModal calls needed).
+        expect(interactCalls).toBe(2);
+        expect(closeModalCalls).toBe(0);
+    } finally {
+        clearInterval(timer);
+        cargoSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
+});
+
+test('runYewsGather Draynor non-knife branch auto-chains standing oaks without re-clicking per log', async () => {
+    let tick = 0;
+    let logs = 0;
+    let wcXp = 5000;
+    let interactCalls = 0;
+    const listeners = new Set<() => void>();
+    const oak = { id: 1281, name: 'Oak', x: 3082, z: 3285, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const pos = { worldX: 3085, worldZ: 3285, level: 0, animId: -1, isDead: false, lifeId: 1, respawnCount: 0, combatLevel: 20 };
+    const s: any = {
+        name: 'DraynorOakAuto',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => ({
+                player: pos,
+                inventory: [
+                    { id: 1359, slot: 0, name: 'Rune axe', count: 1 },
+                    ...Array.from({ length: logs }, (_, i) => ({ id: 1521, slot: 1 + i, name: 'Oak logs', count: 1 })),
+                ],
+                equipment: [],
+                bank: { isOpen: false, items: [] },
+                dialog: { isOpen: false, options: [] },
+                interface: { isOpen: false },
+                modalOpen: false,
+                nearbyLocs: [oak],
+                nearbyPlayers: [],
+                gameMessages: [],
+            }),
+            getInventory: () => s.sdk.getState().inventory,
+            getEquipment: () => [],
+            getSkill: (name: string) =>
+                name === 'Hitpoints' ? { level: 30, baseLevel: 30 } : { level: 30, baseLevel: 30 },
+            getSkillXp: (name: string) => (/woodcutting/i.test(name) ? wcXp : 0),
+            sendInteractLoc: async () => {
+                interactCalls++;
+                pos.animId = 867;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => ({ success: true }),
+            closeInterface: async () => ({ success: true }),
+            depositItem: async () => {
+                logs = 0;
+                return { success: true };
+            },
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (interactCalls >= 1 && logs < 3 && tick % 2 === 0) {
+            logs++;
+            wcXp += 937;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const cargoSpy = spyOn(cargo, 'bankCargo').mockResolvedValue();
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w: any, targets: readonly { x: number; z: number }[]) => {
+        const t = targets[0];
+        if (t) {
+            pos.worldX = t.x;
+            pos.worldZ = t.z;
+        }
+        return { ok: true } as any;
+    });
+    try {
+        const cfg = normalizeGatherConfig({
+            skill: 'woodcutting',
+            method: 'yews',
+            args: ['30', '3'],
+            env: { REGION: 'draynor', TREE: 'oak', WC_KNIFE: '0', MAX_TRIPS: '1', BANK_AT: '3', CAP: '30' },
+        });
+        const r = await runYewsGather(s as Session, cfg, () => false);
+        expect(r.ok).toBe(true);
+        expect(r.summary).toMatchObject({ chops: 3, banked: 3, tree: 'oak' });
+        expect(interactCalls).toBe(1);
+    } finally {
+        clearInterval(timer);
+        cargoSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
+});
+
+test('runDraynorOak auto-chains standing oaks when player.animId is present', async () => {
+    let tick = 0;
+    let open = false;
+    let generation = 0;
+    let xp = 1010625;
+    let interactCalls = 0;
+    const listeners = new Set<() => void>();
+    const inv: any[] = [];
+    const bank: any[] = [
+        { id: 1359, name: 'Rune axe', count: 1, slot: 0 },
+        { id: 315, name: 'Shrimps', count: 1, slot: 1 },
+        { id: 2309, name: 'Bread', count: 1, slot: 2 },
+    ];
+    const oak = { id: 1281, name: 'Oak', x: 3081, z: 3291, distance: 1, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    let animId = -1;
+    const timer = setInterval(() => {
+        tick++;
+        if (interactCalls >= 1 && inv.filter(i => i.id === 1521).reduce((n, i) => n + i.count, 0) < 3) {
+            const row = inv.find(i => i.id === 1521);
+            if (row) row.count++;
+            else inv.push({ id: 1521, name: 'Oak logs', count: 1, slot: inv.length });
+            xp += 937;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const s: any = {
+        name: 'OakAutoChain',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (open ? { generation, at: Date.now(), items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3092, worldZ: 3243, level: 0, animId, lifeId: 1, respawnCount: 0 },
+                equipment: [],
+                inventory: inv,
+                bank: { isOpen: open, items: bank },
+                nearbyLocs: [oak],
+            }),
+            getInventory: () => inv,
+            getSkill: (n: string) => ({ level: n === 'Hitpoints' ? 11 : 99, baseLevel: n === 'Hitpoints' ? 11 : 99 }),
+            getSkillXp: () => xp,
+            sendInteractLoc: async () => {
+                interactCalls++;
+                animId = 867;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => {
+                open = true;
+                generation++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                open = false;
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                item.count -= n;
+                inv.push({ id: item.id, name: item.name, count: n, slot: inv.length });
+                generation++;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                let row = bank.find(i => i.id === item.id);
+                if (!row) {
+                    row = { ...item, slot: bank.length, count: 0 };
+                    bank.push(row);
+                }
+                row.count += item.count;
+                inv.splice(inv.indexOf(item), 1);
+                generation++;
+                return { success: true };
+            },
+        },
+        direct: async () => ({ success: true }),
+    };
+    try {
+        const r = await runDraynorOak(s as Session, { cap: 200, maximum: 3, prepare: true, walk: async () => true });
+        expect(r.ok).toBe(true);
+        expect(r.banked).toBe(3);
+        // Auto-chained all 3 oak logs from a single OPLOC1 click.
+        expect(interactCalls).toBe(1);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runWoodSupply consolidates startup axe check, owned knife check, and deposit into a single bank open', async () => {
+    let tick = 0;
+    let gen = 1;
+    let open = false;
+    let openCalls = 0;
+    let closeCalls = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const inv: any[] = [{ id: 1351, name: 'Bronze axe', count: 1, slot: 0 }];
+    const bank: any[] = [
+        { id: 1359, name: 'Rune axe', count: 1, slot: 0 },
+        { id: 946, name: 'Knife', count: 1, slot: 1 },
+    ];
+    let stopped = false;
+    const s: any = {
+        name: 'SupplyConsolidate',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (open ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3092, worldZ: 3243, level: 0, isDead: false },
+                inventory: inv,
+                equipment: [],
+                bank: { isOpen: open, items: bank },
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkill: (n: string) => ({ level: n === 'Attack' ? 1 : 54, baseLevel: n === 'Attack' ? 1 : 54 }),
+        },
+        bot: {
+            openBank: async () => {
+                openCalls++;
+                open = true;
+                gen++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                closeCalls++;
+                open = false;
+                // Stop right after startup banking completes (before walking to Lumbridge trees).
+                stopped = true;
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                const row = bank.find(r => r.id === item.id);
+                row.count -= n;
+                if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                inv.push({ id: item.id, name: item.name, count: n, slot: inv.length });
+                gen++;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.findIndex(r => r.id === item.id);
+                const [rm] = inv.splice(idx, 1);
+                const row = bank.find(r => r.id === rm.id);
+                if (row) row.count += rm.count;
+                else bank.push({ ...rm, slot: bank.length });
+                gen++;
+                return { success: true };
+            },
+        },
+    };
+    try {
+        await runWoodSupply(s as Session, 1, 0, 1000, undefined, () => stopped);
+        expect(openCalls).toBe(1);
+        expect(closeCalls).toBe(1);
+        expect(inv.map(i => i.id)).toEqual([1359]);
+        expect(bank.find(i => i.id === 946)?.count).toBe(1);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runWcLoop recognizes east and north cardinal perimeter tiles of a 2x2 tree for 3-tick knife reset', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const inv = [
+        { id: 1359, slot: 0, name: 'Rune axe', count: 1, optionsWithIndex: [] },
+        { id: 946, slot: 1, name: 'Knife', count: 1, optionsWithIndex: [] },
+        { id: 1511, slot: 2, name: 'Logs', count: 1, optionsWithIndex: [] },
+    ];
+    let xp = 1000;
+    let sendInteractLocCalls = 0;
+    const directs: string[] = [];
+    // 2x2 normal tree at (3221,3230) occupies [3221..3222, 3230..3231].
+    // Standing at (3223,3231) is East cardinal edge (Manhattan distance 3 from SW origin!).
+    const s: any = {
+        name: 'WcLoop2x2',
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        direct: async (a: any) => {
+            directs.push(a.type);
+            if (a.type === 'interactLoc') xp += 625;
+            return { success: true };
+        },
+        sdk: {
+            getSkill: () => ({ name: 'Woodcutting', level: 40, baseLevel: 40, experience: xp }),
+            getSkillXp: () => xp,
+            getInventory: () => inv,
+            getEquipment: () => [],
+            sendInteractLoc: async () => {
+                sendInteractLocCalls++;
+                return { success: true };
+            },
+            getState: () => ({
+                player: { worldX: 3223, worldZ: 3231, level: 0 },
+                inventory: inv,
+                nearbyLocs: [{ id: 1276, name: 'Tree', x: 3221, z: 3230, distance: 2, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] }],
+                dialog: { isOpen: false },
+            }),
+        },
+        bot: {
+            equipItem: async () => ({ success: true }),
+            chopTree: async () => {
+                throw Error('must not fall back to bot.chopTree on valid 2x2 east perimeter tile');
+            },
+            dropItem: async () => ({ success: true }),
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const l of [...listeners]) l();
+    }, 1);
+    try {
+        const res = await runWcLoop(s as Session, () => false, 40);
+        expect(res.ok).toBe(true);
+        expect(sendInteractLocCalls).toBe(0);
+        expect(directs).toContain('useItemOnItem');
+        expect(directs).toContain('interactLoc');
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runEdgevilleWoodcut sends at most one OPLOC1 per tick when a chatbox level-up dialog clears on the next server tick', async () => {
+    let tick = 0;
+    let gen = 1;
+    let bankOpen = false;
+    let wcLevel = 15;
+    let wcXp = 0;
+    let chopping = false;
+    let dialogOpen = false;
+    let clearDialogNextTick = false;
+    let clicksOnSameTick = 0;
+    let maxClicksPerTick = 0;
+    let lastClickTick = -1;
+    let totalOakClicks = 0;
+    const pos = { worldX: 3094, worldZ: 3491, level: 0, hp: 52, isDead: false, animId: -1 };
+    const inv: any[] = [];
+    const bank: any[] = [
+        { slot: 0, id: 1351, name: 'Bronze axe', count: 1 },
+        { slot: 1, id: 1521, name: 'Oak logs', count: 5 },
+    ];
+    const oak = { id: 1281, name: 'Oak', x: 3126, z: 3437, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] };
+    const booth = {
+        id: 2213,
+        name: 'Bank booth',
+        x: 3095,
+        z: 3491,
+        distance: 1,
+        reachable: true,
+        optionsWithIndex: [
+            { text: 'Use', opIndex: 1 },
+            { text: 'Use-quickly', opIndex: 2 },
+        ],
+    };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        if (clearDialogNextTick) {
+            clearDialogNextTick = false;
+            dialogOpen = false;
+        }
+        if (chopping && !dialogOpen && inv.length < 28 && wcLevel < 36) {
+            pos.animId = 879;
+            inv.push({ id: 1521, name: 'Oak logs', count: 1, slot: inv.length });
+            wcXp += 937;
+            wcLevel = Math.min(36, wcLevel + 7);
+            // Mirror server chatbox level-up: dialog.isOpen=true, modalOpen=false, and p_oploc(3) stops auto-chaining.
+            dialogOpen = true;
+            chopping = false;
+        }
+        for (const fn of [...listeners]) fn();
+    }, 1);
+
+    const s: any = {
+        name: 'EdgeChatboxLevelUp',
+        client: { executeBotAction: () => {} },
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        direct: async (act: any) => {
+            if (act.type === 'bankWithdraw') {
+                const row = bank.find(r => r.slot === act.slot);
+                if (row && row.count > 0) {
+                    row.count -= 1;
+                    if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                    inv.push({ id: row.id, name: row.name, count: 1, slot: inv.length });
+                    gen++;
+                }
+            } else if (act.type === 'bankDeposit') {
+                const item = inv.find(i => i.slot === act.slot);
+                if (item) {
+                    const id = item.id;
+                    const name = item.name;
+                    let total = 0;
+                    for (let i = inv.length - 1; i >= 0; i--) {
+                        if (inv[i]!.id === id) {
+                            total += inv[i]!.count;
+                            inv.splice(i, 1);
+                        }
+                    }
+                    const row = bank.find(r => r.id === id);
+                    if (row) row.count += total;
+                    else bank.push({ slot: bank.length, id, name, count: total });
+                    gen++;
+                }
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: pos,
+                inventory: inv,
+                equipment: [],
+                bank: { isOpen: bankOpen, items: bank },
+                nearbyLocs: pos.worldZ > 3480 ? [booth] : [oak],
+                dialog: { isOpen: dialogOpen, options: [] },
+                modalOpen: false,
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkill: (name: string) => (name === 'Woodcutting' ? { level: wcLevel, baseLevel: wcLevel } : { level: 52, baseLevel: 52 }),
+            getSkillXp: (name: string) => (name === 'Woodcutting' ? wcXp : 0),
+            sendInteractLoc: async (_x: number, _z: number, locId: number) => {
+                if (locId === 2213) {
+                    bankOpen = true;
+                    gen++;
+                    return { success: true };
+                }
+                totalOakClicks++;
+                if (tick === lastClickTick) clicksOnSameTick++;
+                else {
+                    lastClickTick = tick;
+                    clicksOnSameTick = 1;
+                }
+                maxClicksPerTick = Math.max(maxClicksPerTick, clicksOnSameTick);
+                // Server clears dialog on the NEXT tick, not synchronously on the click tick.
+                if (dialogOpen) clearDialogNextTick = true;
+                chopping = true;
+                pos.animId = 879;
+                return { success: true };
+            },
+        },
+        bot: {
+            dismissBlockingUI: async () => ({ success: true }),
+            openBank: async () => ({ success: false }),
+            closeBank: async () => ({ success: true }),
+            withdrawItem: async () => ({ success: false }),
+            depositItem: async () => ({ success: false }),
+        },
+    };
+
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w: any, targets: readonly { x: number; z: number }[]) => {
+        bankOpen = false;
+        const t = targets.at(-1);
+        if (t) {
+            pos.worldX = t.x;
+            pos.worldZ = t.z;
+        }
+        return { ok: true } as any;
+    });
+    try {
+        const res = await runEdgevilleWoodcut(s as Session, () => false);
+        expect(res.ok).toBe(true);
+        expect(res.level).toBe(36);
+        expect(maxClicksPerTick).toBe(1);
+        expect(totalOakClicks).toBe(3);
+    } finally {
+        clearInterval(timer);
         walkSpy.mockRestore();
     }
 });
