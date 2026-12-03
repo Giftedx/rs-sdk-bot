@@ -41,7 +41,24 @@ export const IRONMAN_STRICT: Route = {
   ],
 };
 
-export const ROUTES: Readonly<Record<string, Route>> = { [IRONMAN_STRICT.name]: IRONMAN_STRICT };
+const IRONMAN_SWEEP1_PREFIX: Route = {
+  name: 'ironman-sweep1-prefix',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    ...IRONMAN_STRICT.segments.slice(0, 2),
+    {
+      id: 'sheep', script: 'scripts/measure/ironman-sheep-proof.ts', args: ['{save}', '--bank-starter-kit'],
+      pass: s => /^RESULT ok ironman-sheep /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2,
+      timeoutMs: 300_000, goal: 'Sheep Shearer complete, four balls retained, starter kit banked or held',
+    },
+  ],
+};
+
+export const ROUTES: Readonly<Record<string, Route>> = {
+  [IRONMAN_STRICT.name]: IRONMAN_STRICT,
+  [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
+};
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
 
