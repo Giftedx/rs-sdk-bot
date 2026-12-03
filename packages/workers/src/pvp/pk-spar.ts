@@ -304,7 +304,7 @@ export async function runPkSparCli(
         const s = batchSummary(results), ok = results.length === names.length && results.every(sparValid) && codes.every(code => code === 0);
         console.log(`SPAR_TIMING procs=${procs} wallMs=${Date.now() - t0} pairs=${results.length} ticks=${s.ticks}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} spar-batch fights=${s.fights} kills=${s.kills} deaths=${s.deaths} escapes=${s.escapes} fled=${s.fled} draws=${s.draws} mean=${s.mean} ticks=${s.ticks} a=${nameA} b=${nameB} `
-            + `valid=${results.filter(sparValid).length} nets=${s.nets.join(',')} scores=${s.scores.join(',')}`);
+            + `valid=${results.filter(sparValid).length} expected=${names.length} nets=${s.nets.join(',')} scores=${s.scores.join(',')}`);
         return ok ? 0 : 1;
     }
     const offset = Number(env.SPAR_PAIR_OFFSET ?? 0);
@@ -354,7 +354,7 @@ export async function runPkSparCli(
     if (results.length > 1) {
         const s = batchSummary(results);
         await finish(sessions, ok, `spar-batch fights=${s.fights} kills=${s.kills} deaths=${s.deaths} escapes=${s.escapes} fled=${s.fled} draws=${s.draws} mean=${s.mean} ticks=${s.ticks} a=${nameA} b=${nameB} `
-            + `valid=${results.filter(sparValid).length} nets=${s.nets.join(',')} scores=${s.scores.join(',')}${halted ? ` halted=${halted}` : ''}`);
+            + `valid=${results.filter(sparValid).length} expected=${pairs.length} nets=${s.nets.join(',')} scores=${s.scores.join(',')}${halted ? ` halted=${halted}` : ''}`);
         return ok ? 0 : 1;
     }
     await finish(sessions, ok, `spar winner=${r.winner} score=${r.score} ticks=${r.ticks} end=${r.end} opening=${r.opening} gap=${r.startGap} a=${nameA} b=${nameB} `

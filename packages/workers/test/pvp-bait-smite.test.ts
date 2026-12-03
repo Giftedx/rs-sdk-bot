@@ -353,6 +353,63 @@ describe('1. Hard Never-Skull Invariant (pk_skull.rs2)', () => {
     });
 });
 
+describe('1b. The never-skull gate of the name rules', () => {
+    // A session whose own skull (headicons bit 1) follows skullAt(tick); the target Goondelf (a gang name) stands next to it.
+    const gateSession = (skullAt: (tick: number) => boolean) => {
+        const clock = { tick: 200 };
+        const listeners: (() => void)[] = [];
+        const client = {
+            selfSlot: 5,
+            localPlayer: { headicons: skullAt(clock.tick) ? 1 : 0 },
+            var: { 300: 1000, 301: 0 },
+            players: { 1: { headicons: 0, appearance: [0, 0, 0, 512 + 1231], health: 99, totalHealth: 99, spotanimId: -1 } },
+        };
+        const session = {
+            name: 'hunter',
+            tick: () => clock.tick,
+            ended: new Promise(() => {}),
+            onTick: (fn: () => void) => { listeners.push(fn); return () => {}; },
+            client,
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 3067, worldZ: 3640, level: 0, hp: 99, maxHp: 99, combatLevel: 126, isDead: false, lifeId: 1 },
+                    inventory: [],
+                    equipment: [{ id: 1231, slot: 3, count: 1, name: 'Dragon dagger(p)' }],
+                    skills: [{ name: 'Prayer', level: 99, baseLevel: 99 }],
+                    prayers: { prayerPoints: 99, activePrayers: new Array(15).fill(false) },
+                    nearbyPlayers: [{ name: 'Goondelf', index: 1, x: 3068, z: 3640, distance: 1, combatLevel: 126 }],
+                    combatEvents: [],
+                    gameMessages: [],
+                }),
+                sendInteractPlayer: () => {},
+                sendSpellOnPlayer: () => {},
+                sendTogglePrayer: () => {},
+                sendWalk: () => {},
+            },
+        } as unknown as Session;
+        const step = () => { clock.tick++; client.localPlayer.headicons = skullAt(clock.tick) ? 1 : 0; for (const fn of [...listeners]) fn(); };
+        return { session, step };
+    };
+
+    test('a skull held before the fight is no violation against a gang name', async () => {
+        const { session, step } = gateSession(() => true);
+        const done = fightPlayer(session, 'Goondelf', { kit: { melee: [1231] }, cap: 3, log: () => {} });
+        for (let i = 0; i < 6; i++) { step(); await new Promise(r => setTimeout(r, 0)); }
+        const res = await done;
+        expect(res.unexpectedSkull).toBeUndefined();
+        expect(res.outcome).not.toBe('danger');
+    });
+
+    test('a skull that comes on during the fight against a gang name still is', async () => {
+        const { session, step } = gateSession(tick => tick >= 205);
+        const done = fightPlayer(session, 'Goondelf', { kit: { melee: [1231] }, cap: 10, log: () => {} });
+        for (let i = 0; i < 12; i++) { step(); await new Promise(r => setTimeout(r, 0)); }
+        const res = await done;
+        expect(res.unexpectedSkull).toBe(true);
+        expect(res.outcome).toBe('danger');
+    });
+});
+
 describe('2. Zero-Risk 3+1 Kit Enforcement', () => {
     test('assessZeroRiskKit catches risked weapons/valuable gear and approves true 3+1 kits', () => {
         // Full rune + DDS(p) + MSB + Glory risks DDS(p), Glory, and MSB even with Protect Item!

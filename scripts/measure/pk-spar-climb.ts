@@ -80,14 +80,15 @@ export function verdict(nets: readonly number[], runs: number, maxRuns: number):
     return runs >= maxRuns ? 'reject' : 'more';
 }
 // A number list of a batch RESULT line, one value for each pair from side A: `nets` (net damage rate) or `scores`.
-// A batch marked fail whose fights are all valid and that did not halt counts too: the fail then comes from the end
-// of the run (a logout that the server refused within 10 seconds of combat, after a fight that reached the cap), not
-// from a fight.
+// A batch marked fail whose fights are all valid, that did not halt and that holds every pair it set out to fight
+// (`expected`) counts too: the fail then comes from the end of the run (a logout that the server refused within 10
+// seconds of combat, after a fight that reached the cap), not from a fight. A batch whose child process died holds fewer
+// fights than pairs, and its results no longer sit at their pairs' places, so it does not count.
 export function readNets(result: string | null, key = 'nets'): number[] | null {
     const r = result ?? '', m = new RegExp(`^RESULT (ok|fail) spar-batch .* ${key}=([-\\d.,]+)`).exec(r);
     if (!m) return null;
-    const fights = Number(/ fights=(\d+)/.exec(r)?.[1]), valid = Number(/ valid=(\d+)/.exec(r)?.[1]);
-    if (m[1] === 'fail' && (/ halted=/.test(r) || !(fights > 0) || valid !== fights)) return null;
+    const fights = Number(/ fights=(\d+)/.exec(r)?.[1]), valid = Number(/ valid=(\d+)/.exec(r)?.[1]), expected = Number(/ expected=(\d+)/.exec(r)?.[1]);
+    if (m[1] === 'fail' && (/ halted=/.test(r) || !(fights > 0) || valid !== fights || expected !== fights)) return null;
     return m[2]!.split(',').map(Number).filter(Number.isFinite);
 }
 // The candidate's value less the champion's in each pair of one seed.

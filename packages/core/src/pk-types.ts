@@ -137,6 +137,10 @@ export type FightOptions = {
     // casts on arrival, a chase that costs no click.
     freezeStill?: boolean;
     fledSpec?: boolean;
+    // Set by fightPlayer when the never-skull gate comes from the name rules (pk-names.ts) and not from the caller: a skull
+    // that the account held before its first attack of this fight is then no violation, so a hunter skulled by an
+    // earlier fight still answers a gang or peace account that attacks it. A skull taken in this fight still is.
+    skullHeldOk?: boolean;
     // In multi-way combat, hits from this many different players within 8 ticks start the escape (escapeWalk, glory,
     // escapeSpell) at once, whatever the food: a lone account against three cannot win (research finding 48).
     escapeOutnumbered?: number | null;

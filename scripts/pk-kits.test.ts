@@ -41,7 +41,10 @@ test('the climber reads the net rates of a batch and decides from the paired sam
     expect(readNets('RESULT ok spar-batch fights=2 kills=0 valid=2 nets=4.5,-3 scores=4,-3')).toEqual([4.5, -3]);
     expect(readNets('RESULT fail spar-batch nets=1,2')).toBeNull();
     // A batch that failed only at the end (every fight valid, none halted) still counts; any invalid fight or halt does not.
-    expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 nets=1,-2 scores=1,-2')).toEqual([1, -2]);
+    expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 expected=2 nets=1,-2 scores=1,-2')).toEqual([1, -2]);
+    // A child that died leaves fewer fights than pairs; a line with no pair count cannot show it did not.
+    expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 expected=3 nets=1,-2 scores=1,-2')).toBeNull();
+    expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 nets=1,-2 scores=1,-2')).toBeNull();
     expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=1 nets=1,-2 scores=1,-2')).toBeNull();
     expect(readNets('RESULT fail spar-batch fights=2 kills=0 valid=2 halted=1 nets=1,-2 scores=1,-2')).toBeNull();
     expect(stats([2, 4, 6, 8])).toEqual({ n: 4, mean: 5, sd: 2.58, t: 3.87 });
