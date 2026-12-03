@@ -239,7 +239,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
-    expect(byId.get('rc-fire-body')?.train?.xpPerTick).toMatchObject({ floor: 32.5, realistic: 30.7, evidence: 'MEASURED' });
+    // The whole self-mined fire loop, essence included: 9,100 XP in 391t (#1771) and 427t (#1709, slowest of 3).
+    expect(byId.get('rc-fire-body')?.train?.xpPerTick).toMatchObject({ floor: 23.3, realistic: 21.3, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
@@ -249,7 +250,7 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'imp-catcher', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row is never faster than the slowest strict seed.
         expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));

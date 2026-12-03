@@ -148,17 +148,17 @@
     },
     {
       "id": "imp-catcher",
-      "label": "Imp Catcher (beads from mainland imps, starter bronze sword)",
-      "guideOrder": 11,
+      "label": "Imp Catcher after Waterfall (one-hit imps at the South-West Falador camp, starter bronze sword)",
+      "guideOrder": 14.5,
       "kind": "quest",
-      "place": "lumbridge",
+      "place": "falador",
       "qp": 1,
-      "xp": { "magic": 21875, "attack": 26500, "hitpoints": 8612 },
+      "minLevel": { "attack": 83, "strength": 83 },
+      "xp": { "magic": 21875, "attack": 20000, "hitpoints": 6590 },
       "lump": true,
-      "ticks": { "floor": 9522, "realistic": 21658 },
+      "ticks": { "floor": 1272, "realistic": 3741 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 02-imp hosted lockstep run 47184380896 (21,658/13,588/9,522t): strict-imp-beads.ts walks the 4 single imp spawns nearest Lumbridge (the dense imp clusters need the Karamja boat fare or the White Wolf Mountain walk) and kills 61-101 imps for the 4 beads (5/128 a colour a kill); the quest sweep hands them in. Attack and Hitpoints XP are the lowest seed's (seed 9).",
-      "strict": { "segment": "ironman-board-order 02-imp", "run": "47184380896", "ticks": [21658, 13588, 9522] }
+      "source": "extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Attack and Hitpoints XP are the lowest seed's."
     },
     {
       "id": "plague-city",
@@ -901,10 +901,10 @@
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 32.5, "realistic": 30.7, "evidence": "MEASURED", "source": "PR #1749/#1765 cold bench: extra:rune-supply-fire-return 92.7t/2 trips (46.3t/trip) + ~102t essence = 148.3t per 4,550 XP (32.5 floor / 30.7 XP/t realistic)" }
+        "xpPerTick": { "floor": 23.3, "realistic": 21.3, "evidence": "MEASURED", "source": "extra:ironman-self-mined-fire, the whole self-mined loop (52 essence mined, 104 fire runes crafted, 9,100 Runecraft XP): 391t after PR #1771 (essence 298t + fire 93t, seed 7) = 23.3 XP/t floor; 424/421/427t in PR #1709 (3 seeds) = 21.3 XP/t realistic. The craft legs alone (extra:rune-supply-fire-return 92.7t per 2 trips, PR #1749/#1765) left the essence time unmeasured." }
       },
       "evidence": "MEASURED",
-      "source": "PR #1749/#1765 cold bench"
+      "source": "extra:ironman-self-mined-fire (PR #1709 and #1771; preset Mining 61, Runecraft 50, rune pickaxe)"
     }
   ]
 }
