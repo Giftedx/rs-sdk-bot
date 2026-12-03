@@ -4,7 +4,10 @@ import {
     BANK_BATCH_MAX,
     decomposeBankPresets,
     depositBatchFast,
+    directLocRouted,
     hasFastBankDirect,
+    pickDirectBankOption,
+    pickNearestDirectBankLoc,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
@@ -286,51 +289,7 @@ export function selectRuinApproachTile(
     return best ?? runeAltarStaging(a);
 }
 
-/** Pick direct-open bank option, preferring Bank / Use-quickly over booth Use (Use starts Banker chat). */
-export function pickDirectBankOption(
-    loc: { name: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
-): { text: string; opIndex: number } | undefined {
-    const opts = loc.optionsWithIndex ?? [];
-    return opts.find(o => /^bank$/i.test(o.text))
-        ?? opts.find(o => /use.quickly/i.test(o.text))
-        ?? (/^bank chest$/i.test(loc.name) ? opts.find(o => /^use$/i.test(o.text)) : undefined);
-}
-
-/** Pick the closest reachable bank booth/chest near targetBank, breaking Chebyshev ties by Manhattan distance. */
-export function pickNearestDirectBankLoc<
-    T extends { name: string; x: number; z: number; level: number; distance: number; reachable?: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
->(
-    nearbyLocs: readonly T[] | undefined,
-    targetBank: Tile,
-    from?: { worldX: number; worldZ: number; level?: number } | null,
-): { loc: T; op: { text: string; opIndex: number } } | undefined {
-    if (
-        from
-        && ((from.level ?? targetBank.level) !== targetBank.level
-            || Math.max(Math.abs(from.worldX - targetBank.x), Math.abs(from.worldZ - targetBank.z)) > 14)
-    ) {
-        return undefined;
-    }
-    const fx = from?.worldX ?? targetBank.x;
-    const fz = from?.worldZ ?? targetBank.z;
-    const candidates: { loc: T; op: { text: string; opIndex: number } }[] = [];
-    for (const loc of nearbyLocs ?? []) {
-        if (!/^bank (chest|booth)$/i.test(loc.name)) continue;
-        if (loc.level !== targetBank.level) continue;
-        if (Math.max(Math.abs(loc.x - targetBank.x), Math.abs(loc.z - targetBank.z)) > 2) continue;
-        if (loc.reachable === false || loc.distance > 14) continue;
-        const op = pickDirectBankOption(loc);
-        if (op) candidates.push({ loc, op });
-    }
-    if (!candidates.length) return undefined;
-    candidates.sort((a, b) => {
-        if (a.loc.distance !== b.loc.distance) return a.loc.distance - b.loc.distance;
-        const manhA = Math.abs(a.loc.x - fx) + Math.abs(a.loc.z - fz);
-        const manhB = Math.abs(b.loc.x - fx) + Math.abs(b.loc.z - fz);
-        return manhA - manhB;
-    });
-    return candidates[0];
-}
+export { pickDirectBankOption, pickNearestDirectBankLoc };
 
 export async function unequipAndDepositEntranaContraband(
     s: Session,
@@ -428,6 +387,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     let cachedWalker: Promise<PathDeps> | undefined;
     const getWalker = () => (cachedWalker ??= sessionWalker(s));
     const walkAbortUntil = async (to: Tile, ready: () => boolean): Promise<{ ok: boolean; detail?: string }> => {
+        check();
+        if (ready()) return { ok: true };
         const ac = new AbortController();
         const off = s.onTick(() => {
             if (stop() || ready()) ac.abort();
@@ -532,8 +493,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const generation = s.bankObservation?.()?.generation ?? 0;
         const openedDirect = await action('open-bank', async () => {
             const reply = await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex);
-            const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
-            if (!reply.success || routed === false) return false;
+            if (!reply.success || !directLocRouted(reply)) return false;
             await waitUntil(
                 s,
                 () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
@@ -548,13 +508,18 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (await tryDirectOpenBank(targetBank)) return;
         if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
-            const walked = await walkAbortUntil(
-                targetBank,
-                () => !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()),
-            );
-            check();
-            if (await tryDirectOpenBank(targetBank)) return;
-            if (!walked.ok) {
+            if (!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos())) {
+                const walked = await walkAbortUntil(
+                    targetBank,
+                    () => !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()),
+                );
+                check();
+                if (await tryDirectOpenBank(targetBank)) return;
+                if (!walked.ok) {
+                    await travel(targetBank);
+                    if (await tryDirectOpenBank(targetBank)) return;
+                }
+            } else {
                 await travel(targetBank);
                 if (await tryDirectOpenBank(targetBank)) return;
             }
@@ -640,9 +605,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (!altar && a.name === 'cosmic' && hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
                 const reply = await action(`craft-${a.name}`, () =>
                     s.sdk.sendInteractLoc(COSMIC_ALTAR_LOC.x, COSMIC_ALTAR_LOC.z, COSMIC_ALTAR_LOC.id, 1));
-                const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
-                if (reply.success && routed !== false) {
+                if (reply.success && directLocRouted(reply)) {
                     craftedDirect = await waitUntil(s, () => stop() || craftSucceeded(), { timeoutTicks: 25 }) && craftSucceeded();
+                    check();
                     if (craftedDirect) lastCraftTick = s.tick();
                 }
             }
@@ -765,8 +730,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const target = [...COSMIC_PORTAL_LOCS].sort((u, v) =>
                 p ? Math.max(Math.abs(u.x - p.worldX), Math.abs(u.z - p.worldZ)) - Math.max(Math.abs(v.x - p.worldX), Math.abs(v.z - p.worldZ)) : 0)[0]!;
             const directReply = await action(`exit-${a.name}`, () => s.sdk.sendInteractLoc(target.x, target.z, a.portal, 1));
-            const routed = (directReply as { data?: { routed?: boolean } }).data?.routed;
-            if (directReply.success && routed !== false && await waitUntil(s, () => stop() || outside(), { timeoutTicks: 25 })) {
+            if (directReply.success && directLocRouted(directReply) && await waitUntil(s, () => stop() || outside(), { timeoutTicks: 25 })) {
                 check();
                 if (!outside()) throw Error(`${a.name} exit stopped`);
                 return;
@@ -779,10 +743,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             portals = findPortals();
         }
         if (!portals.length) throw Error(`${a.name} exit portal unobserved`);
-        if (hasFastBank) {
+        if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
             const directPortal = portals[0]!;
             const directReply = await action(`exit-${a.name}`, () => s.sdk.sendInteractLoc(directPortal.x, directPortal.z, directPortal.id, 1));
-            if (directReply.success && await waitUntil(s, () => stop() || outside(), { timeoutTicks: 25 })) {
+            if (directReply.success && directLocRouted(directReply) && await waitUntil(s, () => stop() || outside(), { timeoutTicks: 25 })) {
                 check();
                 if (!outside()) throw Error(`${a.name} exit stopped`);
                 return;
@@ -815,15 +779,14 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const { at, q } = ruinTarget(a);
         const approachTile = selectRuinApproachTile(a, pos());
         const visibleRuin = () => state()?.nearbyLocs.find(
-            l => l.id === q.id && l.x === at.x && l.z === at.z && l.level === at.level && l.distance <= 18 && l.reachable !== false,
+            l => l.id === q.id && l.x === at.x && l.z === at.z && l.level === at.level && l.distance <= 14 && l.reachable !== false,
         );
         const tryDirectRuinEntry = async (timeoutTicks: number): Promise<boolean> => {
             if (state()?.bank?.isOpen || state()?.dialog?.isOpen || state()?.modalOpen || state()?.interface?.isOpen) return false;
             const talisman = inv().find(i => i.id === a.talisman);
             if (!talisman) return false;
             const reply = await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
-            const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
-            if (!reply.success || routed === false) return false;
+            if (!reply.success || !directLocRouted(reply)) return false;
             await waitUntil(s, () => stop() || insideRuneAltar(a, pos()) || runeEntryWarning(state()), { timeoutTicks });
             check();
             return insideRuneAltar(a, pos());
@@ -942,7 +905,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     check();
                 }
                 if (!withdrewAndClosed) {
-                    if (count(DRAMEN_STAFF) < 1) await withdraw(DRAMEN_STAFF, 1);
+                    if (count(DRAMEN_STAFF) < 1) {
+                        if (!state()?.bank?.isOpen) await openBankAt(DRAYNOR_BANK);
+                        await withdraw(DRAMEN_STAFF, 1);
+                    }
                     if (state()?.bank?.isOpen) await close();
                 }
             }
@@ -961,8 +927,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 check();
                 for (let i = 0; i < 2 && !inZanarisCosmic(pos()) && !stop() && visibleShedDoor(); i++) {
                     const reply = await s.sdk.sendInteractLoc(LUMBRIDGE_SHED_DOOR.x, LUMBRIDGE_SHED_DOOR.z, LUMBRIDGE_SHED_DOOR.id, 1);
-                    const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
-                    if (!reply.success || routed === false) break;
+                    if (!reply.success || !directLocRouted(reply)) break;
                     await waitUntil(s, () => stop() || inZanarisCosmic(pos()), { timeoutTicks: 18 });
                 }
             }
@@ -973,6 +938,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     await waitUntil(s, () => stop() || inZanarisCosmic(pos()), { timeoutTicks: 10 });
                 }
             }
+            check();
             if (!inZanarisCosmic(pos())) throw Error('cosmic zanaris entry: shed door 2406 did not enter Zanaris');
         }
         let bankEssence = NaN;
