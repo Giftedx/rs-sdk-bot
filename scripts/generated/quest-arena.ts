@@ -20,7 +20,7 @@
 // it from the start tile beside Lady Servil: 1-5, or 12 for 12-13. A resumed account without the Khazard armour
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
-import { openQuest, fireSpell } from './quest-lib';
+import { openQuest, fireSpell, type PlanToken } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import type { Session } from '../../packages/core/src/inprocess';
 
@@ -66,39 +66,41 @@ try {
         await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 2);
     };
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
-    const wear = async (id: number): Promise<void> => {
-        if (worn(id)) return;
-        await q.step(`wear ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }), () => worn(id), 3, 3);
-    };
     const npcId = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
-    // Talk-to an NPC found by type id (several Khazard Guard types share the name), then pages until ok().
-    const talkId = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 60): Promise<void> => {
+    // Talk-to an NPC found by type id (several Khazard Guard types share the name), bursting its verified plan on try 0.
+    const talkId = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
+        const done = (): boolean => ok() && (stopOpen || !q.dialogOpen());
         for (let i = 0; i < 3; i++) {
             await q.guard(label);
+            if (done()) return;
             if (i > 0) q.stats.retries++;
             const n = npcId(id);
             if (!n) await q.fail(`${label}: no npc ${id}`);
             await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen(), 25);
+            await q.waitUntil(() => q.dialogOpen() || done(), 25);
+            if (done()) return;
+            const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             let shut = 0;
-            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, maxTicks);
+            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, maxTicks, !stopOpen, planned);
             if (ok()) return;
         }
         await q.fail(`talk ${label}`);
     };
     const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
-    // A door that may open after a guard's pages: click it, then pages, until through().
-    const doorThrough = async (label: string, d: { x: number; z: number }, through: () => boolean): Promise<void> => {
+    // A door that may open directly or after a guard's pages: click it, burst guard plan when present, until through().
+    const doorThrough = async (label: string, d: { x: number; z: number }, through: () => boolean, plan?: readonly PlanToken[]): Promise<void> => {
         for (let i = 0; i < 4 && !through(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
             const l = q.findLoc(l => l.x === d.x && l.z === d.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
             if (l) await q.opLoc(l, q.opIndex(l, /^open$/i));
-            await q.converse([], () => through(), 25);
+            await q.waitUntil(() => through() || q.dialogOpen(), 8);
+            if (through()) break;
+            if (q.dialogOpen()) await q.converse([], through, 25, true, i === 0 ? plan : undefined);
+            else await q.waitUntil(through, 8);
         }
         if (!through()) await q.fail(label);
     };
-    // Fire Wave every 5 ticks on the NPC until it is gone (dead) or done() holds; Protect from Melee kept on.
     // Fire Wave every 5 ticks on the NPC until it is gone (dead) or done() holds; Protect from Melee kept on. The
     // ogre, scorpion and Bouncer come out of cages on the arena's east side (gates at x 2606, arena_inactivegate,
     // spawns 2607,3159 / 3162 / 3165, quest_arena.rs2 arena_release_*): a cast while one is still inside sent the bot
@@ -123,7 +125,6 @@ try {
         let waiting = 0;
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
-            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
             await keepPrayer();
             if (!pfmOn() && points() > 0) await setPfm(true);
             const ua = lastMsg(/already under attack/i);
@@ -139,6 +140,8 @@ try {
             if (forced >= 0 && !f) forced = -1;
             const n = f ?? target(re);
             if (!n) {
+                // Exit immediately when the post-kill cutscene dialog opens so the caller bursts it cleanly.
+                if (seen && q.dialogOpen()) break;
                 if (seen && ++gone >= 4) break;
                 // No fighter out after 20 ticks: Jeremy's talk at stages 9 and 10 runs the cage release again
                 // (jeremy_servil.rs2:39-44; the scorpion stayed in its cage for 300 ticks in proof run r3).
@@ -150,6 +153,7 @@ try {
                 await q.waitTicks(1); continue;
             }
             gone = 0;
+            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
             if (!q.dialogOpen() && q.T() - lastCast >= 5) {
                 seen = true; casts++; lastCast = q.T(); if (firstCast < 0) firstCast = q.T();
                 lastTarget = n.index;
@@ -170,28 +174,34 @@ try {
         q.milestone(1);
     }
 
-    // 2. The chest in the guards' house: Open, then Search (helmet and armour), and wear both. A resumed run before the
-    // arena that holds neither piece in the pack nor worn searches again.
+    // 2. The chest in the guards' house: Open swaps to open chest, Search adds helmet + armour before its mesbox
+    // (quest_arena.rs2:1-31). Batch-equipping both pieces closes the mesbox via OpHeldHandler in one tick.
     const owns = (id: number): boolean => q.has(id) || worn(id);
     if (FROM < 2 || (FROM < 6 && !(owns(ITEM.helmet) && owns(ITEM.armour)))) {
-        await q.walk('to chest', [{ x: CHEST.x, z: CHEST.z + 1, tol: 0 }]);
-        await q.step('chest', async () => {
-            const c = q.findLoc(l => l.x === CHEST.x && l.z === CHEST.z && /chest/i.test(l.name));
-            if (!c) return q.waitTicks(1);
-            await q.opLoc(c, q.opIndex(c, /search|open/i));
-            await q.waitTicks(2);
-            await q.converse([], () => !q.dialogOpen(), 6);
-        }, () => owns(ITEM.helmet) && owns(ITEM.armour), 12, 5);
+        await q.walk('to chest', [{ x: CHEST.x, z: CHEST.z + 1, tol: 1 }]);
+        const chest = () => q.findLoc(l => l.x === CHEST.x && l.z === CHEST.z && /chest/i.test(l.name));
+        const isOpenChest = (): boolean => (chest()?.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text));
+        if (!isOpenChest()) {
+            await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /open/i)) : q.waitTicks(1); }, () => isOpenChest() || (owns(ITEM.helmet) && owns(ITEM.armour)), 8, 3);
+        }
+        await q.step('search chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => owns(ITEM.helmet) && owns(ITEM.armour), 8, 4);
         q.milestone(FROM < 2 ? 2 : 'armour again');
     }
-    if (q.has(ITEM.helmet)) await wear(ITEM.helmet);
-    if (q.has(ITEM.armour)) await wear(ITEM.armour);
+    const toWear = [ITEM.helmet, ITEM.armour].filter(id => q.has(id) && !worn(id));
+    if (toWear.length) {
+        await q.step('wear khazard armour', async () => {
+            for (const id of toWear) {
+                const sl = q.slot(id);
+                if (!worn(id) && sl !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: sl, optionIndex: 2, reason: 'SDK' });
+            }
+        }, () => toWear.every(id => worn(id)), 4, 3);
+    }
 
     // 3. In by the north door (the guard lets a Khazard guard through), the guard by the south cells.
     if (FROM < 6) {
         if ((q.pos()?.worldZ ?? 0) > DOOR_N.z) {
-            await q.walk('to north door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 0 }]);
-            await doorThrough('north door', DOOR_N, () => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z);
+            await q.walk('to north door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 1 }]);
+            await doorThrough('north door', DOOR_N, () => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z, ['R', 'R']);
         }
         // The east corridor (x 2617, z 3151-3171) is walked with client-routed clicks: walkPath takes the cell doors
         // beside it (arena_prisondoor 2617,3159 and 2617,3163, Jeremy's 2617,3167; west walls, maps/m40_49.jm2) for
@@ -210,18 +220,19 @@ try {
         // 4. The barman, out by the west door (free from the inside tile), back in past the guard there. At 5 the guard
         // has drunk the brew and gives spare keys instead.
         if (FROM < 5 && !q.has(ITEM.brew) && !q.has(ITEM.keys)) {
-            await q.walk('to west door', [{ x: DOOR_W.x, z: DOOR_W.z, tol: 0 }]);
+            await q.walk('to west door', [{ x: DOOR_W.x, z: DOOR_W.z, tol: 1 }]);
             await doorThrough('west door out', DOOR_W, () => (q.pos()?.worldX ?? 0) < DOOR_W.x);
             await q.walk('to barman', [{ x: BARMAN.x + 1, z: BARMAN.z + 1, tol: 2 }]);
             await q.talk('barman', /^khazard barman$/i, [/khali brew/i], () => q.has(ITEM.brew), BARMAN, 40);
             q.milestone(4);
-            await q.walk('back to west door', [{ x: DOOR_W.x - 1, z: DOOR_W.z, tol: 0 }]);
-            await doorThrough('west door in', DOOR_W, () => (q.pos()?.worldX ?? 0) >= DOOR_W.x);
+            await q.walk('back to west door', [{ x: DOOR_W.x - 1, z: DOOR_W.z, tol: 1 }]);
+            await doorThrough('west door in', DOOR_W, () => (q.pos()?.worldX ?? 0) >= DOOR_W.x, ['R', 'R']);
         }
-        // 5. The brew for the cell keys.
+        // 5. The brew for the cell keys (khazard_guard.rs2:88-123, or spare keys at stage 5:79-82); skip trailing chat.
         if (!q.has(ITEM.keys)) {
             await toGuard2();
-            await talkId('guard 2', NPC.guard2, [], () => q.has(ITEM.keys), 80);
+            const guard2Plan = q.has(ITEM.brew) ? q.planFor('guard 2') : (['R', 'R', 'R'] as const);
+            await talkId('guard 2', NPC.guard2, [], () => q.has(ITEM.keys), 80, true, guard2Plan);
             q.milestone(5);
         }
         // 6. The keys on Jeremy's cell door; the server walks the player into the arena and lets the ogre out. From the
@@ -232,8 +243,11 @@ try {
         await q.dash('to corridor', 2617, 3151, 0, 30);
         await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         await setPfm(true);
-        await q.step('keys on cell', () => q.useOnLoc(ITEM.keys, CELL), () => inArena() || q.sawText(/i have the keys/i), 15, 4);
-        await q.converse([], () => inArena(), 60);
+        await q.step('keys on cell', () => q.useOnLoc(ITEM.keys, CELL), () => inArena() || q.dialogOpen() || q.sawText(/i have the keys/i), 15, 4);
+        if (!inArena()) {
+            await q.waitUntil(() => q.dialogOpen() || inArena(), 10);
+            await q.converse([], () => inArena(), 60, true, q.dialogOpen() ? ['R', 'R', 'R'] : undefined);
+        }
         if (!inArena()) await q.fail('not in the arena');
         q.milestone(6);
     }
@@ -242,33 +256,42 @@ try {
     const inCells = (): boolean => { const p = q.pos(); return !!p && p.worldZ <= 3146 && p.worldX >= 2586 && p.worldX <= 2604; };
     if (FROM < 9) {
         await setPfm(true);
-        await q.converse([], () => !!q.npc(/^khazard ogre$/i) && !q.dialogOpen(), 20);
+        await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard ogre$/i), 15);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 15, true, ['R']);
         await fight('ogre', /^khazard ogre$/i, () => inCells());
         q.milestone(8);
-        await q.converse([], () => inCells() && !q.dialogOpen(), 60);
+        await q.waitUntil(() => q.dialogOpen() || inCells(), 15);
+        if (!inCells()) await q.converse([], () => inCells(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
         if (!inCells()) await q.fail('not in the cells');
+        // Wait for the cell guard's final page (general_khazard.rs2:79) and close it so prayer toggle clears protect.
+        await q.waitUntil(() => q.dialogOpen(), 15);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10, true, ['R']);
         q.milestone(9);
     }
 
     // 10-11. Hengrad calls the guard; the scorpion, then Bouncer.
     if (FROM < 12) {
-        // Off while in the cells if a page lets it (a level-up or the guard's page can hold it).
-        if (pfmOn()) { await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }); await q.waitTicks(1); }
+        // Off on the same tick as Hengrad's talk (guard's page is closed above so player.protect is clear).
+        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         if (inCells()) {
             await q.talk('hengrad', /^hengrad$/i, [], () => inArena(), HENGRAD, 80, true);
-            await q.converse([], () => !q.dialogOpen(), 20);
+            await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard scorpion$/i), 15);
+            if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 15, true, ['R']);
         }
         if (!inArena()) await q.fail('not back in the arena');
         await setPfm(true);
         const t0 = q.T();
-        await q.waitUntil(() => !!q.npc(/^khazard scorpion$/i), 20);
+        await q.waitUntil(() => !!target(/^khazard scorpion$/i), 20);
         await fight('scorpion', /^khazard scorpion$/i, () => false, 300, true);
         q.milestone(10);
-        await q.converse([], () => !!q.npc(/^bouncer$/i) && !q.dialogOpen(), 30);
+        await q.waitUntil(() => q.dialogOpen() || !!target(/^bouncer$/i), 15);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
+        await q.waitUntil(() => !!target(/^bouncer$/i), 20);
         await fight('bouncer', /^bouncer$/i, () => false, 300, true);
         q.milestone(11);
-        // Khazard's pages; the last one frees the Servils (12) and he attacks.
-        await q.converse([], () => q.sawText(/at least have the pleasure of killing you/i) && !q.dialogOpen(), 40);
+        // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
+        await q.waitUntil(() => q.dialogOpen() || q.sawText(/at least have the pleasure of killing you/i), 15);
+        await q.converse([], () => q.sawText(/at least have the pleasure of killing you/i) && !q.dialogOpen(), 40, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R'] : undefined);
         console.log(`NOTE arena fights ${q.T() - t0} ticks`);
         q.milestone(12);
     }
@@ -277,7 +300,7 @@ try {
     // A run resumed at 12 from the start tile is outside already and needs no prayer.
     if ((q.pos()?.worldZ ?? 9999) <= DOOR_N.z) await setPfm(true);
     if (inArena()) {
-        await q.walk('to arena door', [{ x: ARENA_DOOR.x - 1, z: ARENA_DOOR.z + 1, tol: 0 }]);
+        await q.walk('to arena door', [{ x: ARENA_DOOR.x - 1, z: ARENA_DOOR.z + 1, tol: 1 }]);
         await doorThrough('arena door', ARENA_DOOR, () => !inArena());
     }
     // From the arena door (out at 2607,3151) east past the open loc_1530 at 2613,3150 and up the corridor. The north

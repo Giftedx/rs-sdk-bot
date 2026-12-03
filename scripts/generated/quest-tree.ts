@@ -14,7 +14,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 
 const BOLREN = { x: 2542, z: 3169 };
 // From the loose railing (2515,3161) to the king by the west side of the village (SDK path, maps/m39_49.jm2).
-const TO_BOLREN = [{ x: 2529, z: 3165, tol: 2 }, { x: 2542, z: 3171, tol: 0 }];
+const TO_BOLREN = [{ x: 2529, z: 3165, tol: 2 }, { x: 2542, z: 3171, tol: 2 }];
 const ELKOY_OUT = { x: 2504, z: 3191 };                    // elkoy, outside the maze (elkoy_entrance_coord 2504,3192)
 const MONTAI = { x: 2523, z: 3211 };
 const WALL = { x: 2509, z: 3253 };                         // khazzacklowwall, climbed from the south side
@@ -31,7 +31,7 @@ export async function runQuestTree(opts: { session?: Session; cap?: number; stop
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-tree';
-const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 3000, eatAt: opts.eatAt ?? 6, food: opts.food ?? [ITEM.food], ...(opts.burst === undefined ? {} : { burst: opts.burst }), ...(opts.keepAlive === undefined ? {} : { keepAlive: opts.keepAlive }) });
+const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 3000, eatAt: opts.eatAt ?? 6, food: opts.food ?? [ITEM.food], burst: opts.burst ?? true, ...(opts.keepAlive === undefined ? {} : { keepAlive: opts.keepAlive }) });
 let offDone: (() => void) | undefined;
 try {
     const FROM = Number(process.env.TREE_FROM ?? 0);
@@ -80,7 +80,7 @@ try {
         q.milestone(4);
     }
 
-    // 5. The ballista, fixed coordinates: height 0004, x 0003, y 0005.
+    // 5. The ballista, fixed coordinates: height 0004 (2497), x 0003 (2496), y 0005 (2498) (quest_tree.rs2:9-25).
     if (stage() < 5) {
         await q.walk('to ballista', [{ x: BALLISTA.x + 3, z: BALLISTA.z + 1, tol: 1 }]);
         const bal = () => named(/ballista/i, BALLISTA, 4);
@@ -91,6 +91,14 @@ try {
             const b = bal();
             if (!b) { await q.waitTicks(1); continue; }
             await q.opLoc(b, q.opIndex(b, /fire/i));
+            await q.waitUntil(() => q.dialogOpen(), 10);
+            if (i === 0 && q.dialogOpen()) {
+                // Five tokens drain in one tick, then p_delay(1) runs before the impact mesbox.
+                await q.converse([], () => q.sawText(/reduced to rubble|you've missed the target/i), 0, true, ['R', 2497, 2496, 2498, 'R']);
+                await q.waitUntil(() => q.sawText(/reduced to rubble|you've missed the target/i) && q.dialogOpen(), 8);
+                if (q.sawText(/reduced to rubble/i)) fired = true;
+                continue;
+            }
             const answers = [/^0004$/, /^0003$/, /^0005$/];
             let k = 0;
             for (let t = 0; t < 60 && !fired; t++) {
@@ -106,7 +114,8 @@ try {
             }
         }
         if (!fired) await q.fail('ballista');
-        await q.converse([], () => !q.dialogOpen(), 10);
+        // Click the impact mesbox so quest_tree.rs2:24 sets %treequest = ^tree_ballista_fired.
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8, true, ['R']);
         q.milestone(5);
     }
 
@@ -116,8 +125,18 @@ try {
         await setPfm(true);
         await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
         const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
-        await q.step('climb wall', () => { const w = wall(); return w ? q.opLoc(w, q.opIndex(w, /climb|cross/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 0) > WALL.z, 15, 4);
-        await q.converse([], () => !q.dialogOpen(), 6);
+        // The wall op opens a mesbox before climbing (quest_tree.rs2:50-55).
+        for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) <= WALL.z; i++) {
+            await q.guard('climb wall');
+            if (i > 0) q.stats.retries++;
+            const w = wall();
+            if (!w) { await q.waitTicks(1); continue; }
+            await q.opLoc(w, q.opIndex(w, /climb|cross/i));
+            await q.waitUntil(() => q.dialogOpen() || (q.pos()?.worldZ ?? 0) > WALL.z, 8);
+            if (q.dialogOpen()) await q.converse([], () => (q.pos()?.worldZ ?? 0) > WALL.z || !q.dialogOpen(), 8, true, ['R']);
+            await q.waitUntil(() => (q.pos()?.worldZ ?? 0) > WALL.z, 10);
+        }
+        if ((q.pos()?.worldZ ?? 0) <= WALL.z) await q.fail('climb wall');
         q.milestone('wall');
         // The wall room (x 2507-2512) opens west by a diagonal door (loc 1530 at 2505,3256, m39_50.jm2) to the ladder room.
         await q.walk('to inner door', [{ x: 2507, z: 3256, tol: 1 }]);
@@ -125,30 +144,26 @@ try {
         await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
         const chest = () => named(/chest/i, CHEST, 2);
         if (!chest()) console.log(`WARN no chest: ${q.locs().slice(0, 15).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
-        await q.step('chest', async () => {
-            const c = chest();
-            if (!c) return q.waitTicks(1);
-            await q.opLoc(c, q.opIndex(c, /search|open/i));
-            await q.waitTicks(2);
-            await q.converse([], () => !q.dialogOpen(), 6);
-        }, () => q.has(ITEM.orb), 15, 5);
+        // Open swaps chestclosed_khazard to chestopen_khazard; Search adds the orb before its mesbox (quest_tree.rs2:70-86).
+        const isOpenChest = (): boolean => (chest()?.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text));
+        if (!isOpenChest() && !q.has(ITEM.orb)) {
+            await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /open/i)) : q.waitTicks(1); }, () => isOpenChest() || q.has(ITEM.orb), 8, 3);
+        }
+        await q.step('search chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => q.has(ITEM.orb), 8, 4);
         q.milestone(6);
         await q.climb('ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 3), /climb-down/i, () => q.lvl() === 0);
-        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 0 }]);
         const door = () => q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
+        if (!door()) await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 1 }]);
         await q.step('door out', () => { const d = door(); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 9999) <= DOOR.z && q.lvl() === 0, 10, 4);
-        await q.walk('away from stronghold', [{ x: DOOR.x, z: DOOR.z - 8, tol: 2 }]);
-        await setPfm(false);
     }
 
     // 7. Back to Bolren through the maze with Elkoy; he keeps the orb and Elkoy takes the player out again.
     const elkoyIn = async (label: string): Promise<void> => {
         await q.walk(`to elkoy ${label}`, [{ x: ELKOY_OUT.x, z: ELKOY_OUT.z + 1, tol: 2 }]);
-        await q.talk(`elkoy ${label}`, /^elkoy$/i, [/^yes please/i], () => q.cheb(2515, 3159) <= 4, ELKOY_OUT, 40);
-        await q.converse([], () => !q.dialogOpen(), 8);
-        // Elkoy drops the player at 2515,3159 south of the village fence; the loose railing (loc 2186 at 2515,3161,
-        // gnomevillage_fence.rs2) is the way north into the village.
-        await q.dash('to railing', 2515, 3160, 0, 10);
+        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        await q.talk(`elkoy ${label}`, /^elkoy$/i, [/^yes please/i], () => q.cheb(2515, 3159) <= 4, ELKOY_OUT, 40, true);
+        // Elkoy drops the player at 2515,3159 south of the village fence; squeezing loc 2186 (2515,3161) closes his
+        // post-teleport page and steps north into the village in one click (gnomevillage_fence.rs2).
         const rail = () => q.findLoc(l => l.id === 2186 || /loose railing/i.test(l.name));
         await q.step('squeeze railing', () => { const r = rail(); return r ? q.opLoc(r, q.opIndex(r, /squeeze/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 0) >= 3161, 8, 4);
     };
@@ -189,20 +204,20 @@ try {
             await q.waitTicks(1);
         }
         if (!q.has(ITEM.orbs)) await q.fail('warlord: no orbs');
-        await q.converse([], () => !q.dialogOpen(), 8);
         console.log(`NOTE warlord down at ${q.T()} casts=${casts} prayer=${points()} potions=${potions}`);
         q.milestone(8);
         for (const [hx, hz] of [...BATTLEFIELD].reverse()) await q.dash(`back ${hx},${hz}`, hx, hz, 2, 30);
-        await q.dash('back 2496,3239', 2496, 3239, 2, 20);
         await q.dash('back to battlefield edge', 2504, 3226, 3, 20);
-        await setPfm(false);
+        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
     }
 
-    // 9. Elkoy again, then Bolren takes the orbs and queues the completion.
+    // 9. Elkoy again, then Bolren takes the orbs and queues the completion before the chanting ceremony (king_bolren.rs2:98-101).
     await elkoyIn('in 2');
     await q.walk('to bolren 3', TO_BOLREN);
-    await q.talk('bolren 3', /^king bolren$/i, [], () => !q.has(ITEM.orbs) && (questDone || q.has(ITEM.amulet)), BOLREN, 120);
-    await q.waitUntil(() => questDone, 20);
+    await q.talk('bolren 3', /^king bolren$/i, [], () => !q.has(ITEM.orbs), BOLREN, 120, true);
+    if (!questDone && q.dialogOpen()) await (q.s.sdk as any).sendCloseModal?.();
+    await q.waitUntil(() => questDone && q.has(ITEM.amulet), 20);
+    if (!questDone) await q.converse([], () => questDone, 40);
     q.milestone('complete');
     const detail = `qp=2 amulet=${q.has(ITEM.amulet)} questMsg=${questDone} potions=${potions} prayerLeft=${points()}`;
     const ok = questDone && q.has(ITEM.amulet);

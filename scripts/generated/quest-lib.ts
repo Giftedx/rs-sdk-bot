@@ -969,6 +969,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         await opLoc(d, opIndex(d, /^open$/i));
         await waitUntil(s, () => !shutAt(d.x, d.z) || dialogOpen() || stats.died, { timeoutTicks: 3 });
     };
+    const planFor = (label: string): readonly PlanToken[] | undefined => process.env.TALK_PLANS === 'off' ? undefined : getTalkPlans()[questId()]?.[label];
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
         const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
@@ -1014,7 +1015,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             // recorded plan the first time it runs: a later talk with the same label can be at another stage.
             const first = i === 0 && !plannedLabels.has(label);
             plannedLabels.add(label);
-            const talkPlan = plan ?? getTalkPlans()[questId()]?.[label];
+            const talkPlan = plan ?? planFor(label);
             const planned = first ? talkPlan : undefined;
             if (planned && dialogOpen()) {
                 activePlanTail = undefined;
@@ -1191,7 +1192,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         stageFrom, stageName,
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fightReady,
+        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

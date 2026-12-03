@@ -884,3 +884,45 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
   clearInterval(timer);
  }
 });
+
+test('planFor returns talk-plans.json entries for active QUEST_SCRIPT_ID and respects TALK_PLANS=off', async () => {
+ const { openQuest } = await import('./quest-lib');
+ const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
+ const prevId = handoff.QUEST_SCRIPT_ID;
+ const prevEnv = process.env.TALK_PLANS;
+ let tick = 1;
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'PlanLookup',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({ player: { lifeId: 1, respawnCount: 0, worldX: 2466, worldZ: 3497, level: 0 }, inventory: [], recentDialogs: [], gameMessages: [] }),
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+  },
+  direct: async () => ({ success: true }),
+ };
+ try {
+  delete process.env.TALK_PLANS;
+  handoff.QUEST_SCRIPT_ID = 'quest-mm';
+  const q = await openQuest({ session, burst: true, preserveAutoRetaliate: true });
+  expect(q.planFor('zooknock')).toHaveLength(55);
+  expect(q.planFor('dentures')).toEqual(['R', 2461]);
+  expect(q.planFor('nonexistent label')).toBeUndefined();
+  await q.dispose();
+
+  process.env.TALK_PLANS = 'off';
+  const qOff = await openQuest({ session, burst: true, preserveAutoRetaliate: true });
+  expect(qOff.planFor('zooknock')).toBeUndefined();
+  await qOff.dispose();
+ } finally {
+  handoff.QUEST_SCRIPT_ID = prevId;
+  if (prevEnv === undefined) delete process.env.TALK_PLANS; else process.env.TALK_PLANS = prevEnv;
+ }
+});
+
