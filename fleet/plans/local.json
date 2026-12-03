@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796271770493,
+ "at": 1796272409399,
  "jobs": [
   {
    "account": "Balls",
@@ -52,86 +52,71 @@
    "role": "pvp"
   },
   {
-   "account": "wellhung",
+   "account": "meatntwoveg",
    "script": "scripts/aio-market.ts",
    "args": [
     "shop-buy",
-    "archeryshop2",
+    "magicshop",
     "3000"
    ],
    "env": {
-    "ITEM_ID": "44",
-    "ITEMS": "Rune arrowtips",
-    "MAX_ITEMS": "10",
+    "ITEM_ID": "556",
+    "ITEMS": "Air rune",
+    "MAX_ITEMS": "365",
     "COIN_RESERVE": "1000",
     "FLOAT": "20000",
     "NO_BUY_TICKS": "25",
     "STOP_AT_TARGET": "1",
     "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:44",
-    "BATCH_UNITS": "10"
+    "DEMAND_ID": "campaign:haggis:item:556",
+    "BATCH_UNITS": "365"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:44",
-   "role": "helper"
+   "goal": "campaign:haggis:item:556",
+   "role": "auto"
   },
   {
-   "account": "sausagefest",
-   "script": "scripts/chain.ts",
+   "account": "spitroaster",
+   "script": "scripts/aio-fighter.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-market.ts ORDER_KEY=brain-385-12-p638 ITEM_ID=385 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=638 -- ge-buy",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
+    "chicken"
    ],
    "env": {
-    "ROUNDS": "1"
+    "TRAIN_BANK": "draynor",
+    "TRAIN_SKILL": "Strength",
+    "TARGET_LEVEL": "90",
+    "TRAIN_COMBAT": "13",
+    "CAP": "3000",
+    "DEMAND_ID": "goal:pk_army:spitroaster",
+    "BATCH_UNITS": "250"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
+   "goal": "goal:pk_army:spitroaster",
+   "role": "auto",
+   "resources": [
+    "chickens"
+   ]
   },
   {
-   "account": "bowbeforeme",
-   "script": "scripts/chain.ts",
+   "account": "dropmyload",
+   "script": "scripts/aio-skiller.ts",
    "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-market.ts ORDER_KEY=brain-315-12-p7 ITEM_ID=315 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=7 -- ge-buy",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=300 -- fire-giant"
+    "foraging",
+    "feathers"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:coin_fund:fleet",
+    "BATCH_UNITS": "2000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
-  },
-  {
-   "account": "backdoorman",
-   "script": "scripts/aio-market.ts",
-   "args": [
-    "shop-buy",
-    "runeshop",
-    "3000"
-   ],
-   "env": {
-    "ITEM_ID": "562",
-    "ITEMS": "Chaos rune",
-    "MAX_ITEMS": "129",
-    "COIN_RESERVE": "1000",
-    "FLOAT": "20000",
-    "NO_BUY_TICKS": "25",
-    "STOP_AT_TARGET": "1",
-    "BANK_PACK": "1",
-    "DEMAND_ID": "campaign:haggis:item:562",
-    "BATCH_UNITS": "129"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:562",
-   "role": "helper"
+   "goal": "goal:coin_fund:fleet",
+   "role": "helper",
+   "resources": [
+    "lumbridge-chickens"
+   ]
   },
   {
    "account": "oreelse",
@@ -314,6 +299,99 @@
    "role": "army"
   },
   {
+   "account": "mightyrod",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "crafting",
+    "inventory",
+    "decant:prayer_restore"
+   ],
+   "env": {
+    "MAX_MAKE": "3",
+    "CAP": "1000",
+    "MEMBERS": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:2434",
+    "BATCH_UNITS": "3",
+    "ORDER_MODE": "best-effort",
+    "STALL_TICKS": "150"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:2434",
+   "role": "army"
+  },
+  {
+   "account": "bigpackage",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=100 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/generated/waterfall.ts",
+   "args": [],
+   "env": {},
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "yewfirst",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=100 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "pocketpool",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=100 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "bowbeforeme",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-market.ts ORDER_KEY=brain-315-12-p7 ITEM_ID=315 QUANTITY=12 CASH_RESERVE=1000 COIN_RESERVE=1000 LIMIT_PRICE=7 -- ge-buy",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=100 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
    "account": "kiltlifter",
    "script": "scripts/aio-skiller.ts",
    "args": [
@@ -336,61 +414,83 @@
    "role": "army"
   },
   {
-   "account": "yewfirst",
-   "script": "scripts/aio-skiller.ts",
+   "account": "backdoorman",
+   "script": "scripts/aio-market.ts",
    "args": [
-    "crafting",
-    "inventory",
-    "decant:super_attack"
+    "shop-buy",
+    "magicshop",
+    "3000"
    ],
    "env": {
-    "MAX_MAKE": "1",
-    "CAP": "1000",
-    "MEMBERS": "1",
-    "DEMAND_ID": "mission:mission:pk-squad:item:2436",
-    "BATCH_UNITS": "1",
-    "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "150"
+    "ITEM_ID": "555",
+    "ITEMS": "Water rune",
+    "MAX_ITEMS": "484",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "mission:mission:pk-squad:item:555",
+    "BATCH_UNITS": "484"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:2436",
-   "role": "army"
+   "goal": "mission:mission:pk-squad:item:555",
+   "role": "helper"
   },
   {
-   "account": "fingersmith",
+   "account": "rearentry",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1060 TARGET_COUNT=106 -- thieving knights",
+    "scripts/aio-quester.ts DEMAND_ID=goal:quest_board:barcrawl BATCH_UNITS=1 -- sweep barcrawl"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:quest_board:barcrawl",
+   "role": "helper"
+  },
+  {
+   "account": "nockitoff",
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "chicken"
+   ],
+   "env": {
+    "TRAIN_BANK": "draynor",
+    "TRAIN_SKILL": "Strength",
+    "TARGET_LEVEL": "90",
+    "TRAIN_COMBAT": "13",
+    "CAP": "3000",
+    "DEMAND_ID": "goal:pk_army:nockitoff",
+    "BATCH_UNITS": "250"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:pk_army:nockitoff",
+   "role": "auto",
+   "resources": [
+    "chickens"
+   ]
+  },
+  {
+   "account": "abracadickra",
    "script": "scripts/aio-quester.ts",
    "args": [
     "sweep",
-    "druid"
+    "barcrawl"
    ],
    "env": {
-    "DEMAND_ID": "goal:pvp_unlock:fingersmith:druid",
+    "DEMAND_ID": "goal:quest_board:barcrawl",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "goal:pvp_unlock:fingersmith:druid",
-   "role": "army"
-  },
-  {
-   "account": "shaftsinker",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "giant"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:225",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:225",
-   "role": "auto",
-   "resources": [
-    "hill-giants"
-   ]
+   "goal": "goal:quest_board:barcrawl",
+   "role": "auto"
   },
   {
    "account": "bonetopick",
@@ -405,21 +505,6 @@
    "enabled": true,
    "repeat": false,
    "goal": "campaign:haggis:item:1975",
-   "role": "auto"
-  },
-  {
-   "account": "nockitoff",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-skiller.ts MODE=shafts CAP=5230 TARGET_COUNT=523 PRODUCT_TARGET=635 MAX_MAKE=25 STALL_TICKS=150 -- fletching shafts",
-    "scripts/aio-skiller.ts MODE=headless SHAFT_RESERVE=100 FEATHER_RESERVE=100 DEMAND_ID=campaign:haggis:item:53 BATCH_UNITS=535 MAX_MAKE=540 STALL_TICKS=150 -- fletching arrows"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:53",
    "role": "auto"
   },
   {
@@ -449,7 +534,6 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
-  "bigpackage",
   "billionaire",
   "fingerblastr",
   "irnbru",
@@ -458,10 +542,10 @@
   "mmthv2350",
   "moneyshot",
   "pickpockdick",
-  "pocketpool",
   "pocketpython",
   "pocketrocket",
   "quickhandjob",
+  "sausagefest",
   "sporrandip",
   "woodpecker"
  ],
