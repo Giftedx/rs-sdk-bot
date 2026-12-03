@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796293133175-1",
  "account": "bonetopick",
  "partner": "pocketpool",
@@ -10,15 +10,37 @@
  "item": "Arrow shaft",
  "requested": 415,
  "claim": "699a683a-4e4b-4574-b19e-0e77bde4dab3",
- "count": 0,
- "ok": false,
- "at": 1796293821492,
- "detail": "trade claimed",
+ "count": 415,
+ "ok": true,
+ "at": 1796293888906,
+ "detail": "transfer observed",
  "lines": [
   {
    "item": "Feather",
    "requested": 415,
-   "count": 0
+   "count": 415,
+   "inventory": {
+    "before": 0,
+    "after": 415
+   },
+   "bank": {
+    "count": 415,
+    "at": 1796293888149
+   }
   }
- ]
+ ],
+ "inventory": {
+  "before": 0,
+  "after": 415
+ },
+ "bank": {
+  "count": 415,
+  "at": 1796293887746
+ },
+ "logout": {
+  "attemptId": "1796293821518-0000033148-0000000001",
+  "at": 1796293888892,
+  "sha256": "2547df6007c67c2aecbb1d564a5a7ca50c058b80b920a716e264280836c3fb69"
+ },
+ "screen": true
 }
