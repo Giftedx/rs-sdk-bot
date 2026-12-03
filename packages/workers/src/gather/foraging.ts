@@ -253,16 +253,11 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
         if (dialog?.isOpen && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) return dialog;
     };
     const clearLevelUp = async () => {
-        for (let i = 0; i < 12 && !stopped(); i++) {
-            const page = continuePage();
-            if (!page) return;
-            const click = await s.sdk.sendClickDialog(page.options[0]!.index);
-            if (!click.success || !await waitUntil(s, () => {
-                const next = continuePage();
-                return stopped() || !next || next.pageId !== page.pageId;
-            }, { timeoutTicks: 3 })) throw Error('wool spinning level-up did not clear');
+        if (stopped() || !continuePage()) return;
+        const close = await s.sdk.sendCloseModal();
+        if (!close.success || !await waitUntil(s, () => stopped() || !s.sdk.getDialog()?.isOpen, { timeoutTicks: 4 })) {
+            throw Error('wool spinning level-up did not close');
         }
-        if (!stopped() && continuePage()) throw Error('too many wool spinning level-up pages');
     };
     const makeX = () => {
         const dialog = s.sdk.getDialog();
@@ -294,7 +289,7 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
             raw = nextRaw;
             product = nextProduct;
-            // A level-up pauses the batch. Resume with the wool still in the pack.
+            // Closing a level-up clears the queue. Resume with the wool still in the pack.
             if (continuePage()) break;
         }
     }

@@ -58,11 +58,7 @@ function spinningWheel({ loseOutput = false, interrupt = false } = {}) {
                 isOpen: true, options: [makeX, { componentId: 8874, index: 1, text: '\\n\\n\\n\\nWool' }, { componentId: 8875, index: 8, text: 'Make X' }],
             } : null,
             async sendClickDialog(index: number) {
-                if (levelUp) {
-                    expect(index).toBe(9);
-                    levelUp = false;
-                    return { success: true };
-                }
+                if (levelUp) return { success: false };
                 expect(index).toBe(makeX.index);
                 menu = false;
                 prompt = true;
@@ -73,6 +69,11 @@ function spinningWheel({ loseOutput = false, interrupt = false } = {}) {
                 submissions.push(amount);
                 prompt = false;
                 pending = amount;
+                return { success: true };
+            },
+            async sendCloseModal() {
+                expect(levelUp).toBe(true);
+                levelUp = false;
                 return { success: true };
             },
         },
