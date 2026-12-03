@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "failed",
  "id": "xfer-1796278765203-1",
  "account": "abracadickra",
  "partner": "bowbeforeme",
@@ -12,6 +12,12 @@
  "claim": "dd2b7186-6082-46a3-b6f0-7cbc920bcc34",
  "count": 0,
  "ok": false,
- "at": 1796279542685,
- "detail": "trade claimed"
+ "at": 1796279665529,
+ "detail": "Error: order window ended during work",
+ "logout": {
+  "attemptId": "1796279542695-0000020796-0000000001",
+  "at": 1796279665503,
+  "sha256": "5e898018b156acfefdaea7c2a8b79ac90f7e1e87ab77259424f627b816694cc6"
+ },
+ "screen": false
 }

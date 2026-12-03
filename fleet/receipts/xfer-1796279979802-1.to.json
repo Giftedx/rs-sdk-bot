@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796279979802-1",
+ "account": "wellhung",
+ "partner": "woodpecker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Raw shark",
+ "requested": 60,
+ "claim": "fe83b781-861b-4965-8660-c94be7977ae0",
+ "count": 60,
+ "ok": true,
+ "at": 1796280044304,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 60
+ },
+ "bank": {
+  "count": 60,
+  "at": 1796280043132
+ },
+ "logout": {
+  "attemptId": "1796280013480-0000032464-0000000001",
+  "at": 1796280044286,
+  "sha256": "c80876b12998e9559cd35bb62143806b16119b60de77605a74ecb55f5fb08719"
+ },
+ "screen": true
+}
