@@ -101,7 +101,7 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     q.milestone(2);
 
     // 4. Drink from the cauldron (quest_hetty.rs2:1-4): mesbox opens before queue(hetty_quest_complete).
-    await q.step('cauldron', () => q.opLoc(CAULDRON, 1), () => q.sawText(/drink from the cauldron, it tastes horrible/i) || flag()==='complete', 10, 4);
+    await q.step('cauldron', () => q.opLoc(CAULDRON, 1), () => flag()==='complete' || Boolean(q.sawText?.(/drink from the cauldron, it tastes horrible/i)), 10, 4);
     if(!await q.converse([], () => flag()==='complete' && !q.dialogOpen(), 15))throw Error('Hetty final dialogue still open');
     q.milestone(3);
     if(!await q.waitUntil(()=>flag()==='complete'&&[1957,221,2146].every((id,i)=>q.cnt(id)===before[i]!-1)&&q.cnt(TAIL)===Math.max(0,before[3]!-1),15))throw Error('Hetty completion or ingredient deltas unobserved');
