@@ -678,49 +678,63 @@ test('depositPack throws when a batched pack debit lacks matching bank credit', 
     expect(await work).toContain('no deposit progress: pack debit/bank credit unobserved');
 });
 
-test('withdrawBatchFast refreshes live bank stock across duplicate-ID batches on partial depletion', async () => {
-    let tick = 0;
-    const bankItems = [{ slot: 0, id: 385, count: 8 }];
-    const inv: { slot: number; id: number; count: number }[] = [];
-    const inbox: any[] = [];
-    const listeners = new Set<() => void>();
-    const s = {
-        tick: () => tick,
-        sdk: { getState: () => ({ bank: { isOpen: true, items: bankItems }, inventory: inv }) },
-        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-        direct: async (a: any) => { inbox.push(a); return { success: true }; },
-    };
-    const flushTick = () => {
-        tick++;
-        for (const a of inbox.splice(0, BANK_BATCH_MAX)) {
-            if (a.type === 'bankWithdraw') {
-                const row = bankItems.find(b => b.slot === a.slot)!;
-                const amt = Math.min(a.amount, row.count);
-                row.count -= amt;
-                if (amt > 0) inv.push({ slot: inv.length, id: row.id, count: amt });
+test('withdrawBatchFast clamps same-ID stock in 1 tick (<=5 pkts) and refreshes live bank stock across >5-packet batches', async () => {
+    const runCase = async (stock: number, reqs: { id: number; amount: number }[], flushes: number) => {
+        let tick = 0;
+        const bankItems = [{ slot: 0, id: 385, count: stock }];
+        const inv: { slot: number; id: number; count: number }[] = [];
+        const inbox: any[] = [];
+        const listeners = new Set<() => void>();
+        const s = {
+            tick: () => tick,
+            sdk: { getState: () => ({ bank: { isOpen: true, items: bankItems }, inventory: inv }) },
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => { inbox.push(a); return { success: true }; },
+        };
+        const flushTick = () => {
+            tick++;
+            for (const a of inbox.splice(0, BANK_BATCH_MAX)) {
+                if (a.type === 'bankWithdraw') {
+                    const row = bankItems.find(b => b.slot === a.slot)!;
+                    const amt = Math.min(a.amount, row.count);
+                    row.count -= amt;
+                    if (amt > 0) inv.push({ slot: inv.length, id: row.id, count: amt });
+                }
             }
-        }
-        for (const cb of [...listeners]) cb();
-    };
-    const waitUntilFn = (pred: () => boolean, limit: number) => new Promise<boolean>(resolve => {
-        if (pred()) return resolve(true);
-        let seen = 0;
-        const off = s.onTick(() => {
-            seen++;
-            if (pred()) { off(); resolve(true); }
-            else if (seen >= limit) { off(); resolve(false); }
+            for (const cb of [...listeners]) cb();
+        };
+        const waitUntilFn = (pred: () => boolean, limit: number) => new Promise<boolean>(resolve => {
+            if (pred()) return resolve(true);
+            let seen = 0;
+            const off = s.onTick(() => {
+                seen++;
+                if (pred()) { off(); resolve(true); }
+                else if (seen >= limit) { off(); resolve(false); }
+            });
         });
-    });
 
-    const work = withdrawBatchFast(s, [{ id: 385, amount: 5 }, { id: 385, amount: 5 }], waitUntilFn);
-    for (let m = 0; m < 4; m++) await Promise.resolve();
-    flushTick(); // Batch 1 withdraws 5 (3 remaining in bank)
-    for (let m = 0; m < 4; m++) await Promise.resolve();
-    flushTick(); // Batch 2 sees live remaining count 3 and settles immediately instead of timing out expecting 5
-    const res = await work;
-    expect(res.ok).toBe(true);
-    expect(res.ticks).toBe(2);
-    expect(res.withdrawn).toEqual({ 385: 8 });
+        const work = withdrawBatchFast(s, reqs, waitUntilFn);
+        for (let f = 0; f < flushes; f++) {
+            for (let m = 0; m < 4; m++) await Promise.resolve();
+            flushTick();
+        }
+        return work;
+    };
+
+    // (a) 2 same-ID preset packets (<=5) settle in 1 tick with remaining bank stock clamped to 8.
+    const oneTick = await runCase(8, [{ id: 385, amount: 5 }, { id: 385, amount: 5 }], 2);
+    expect(oneTick.ok).toBe(true);
+    expect(oneTick.ticks).toBe(1);
+    expect(oneTick.withdrawn).toEqual({ 385: 8 });
+
+    // (b) 6 same-ID preset packets (>5) span 2 ticks; batch 2 sees live remaining count 3 and settles without timeout.
+    const twoTick = await runCase(8, [
+        { id: 385, amount: 1 }, { id: 385, amount: 1 }, { id: 385, amount: 1 },
+        { id: 385, amount: 1 }, { id: 385, amount: 1 }, { id: 385, amount: 5 },
+    ], 2);
+    expect(twoTick.ok).toBe(true);
+    expect(twoTick.ticks).toBe(2);
+    expect(twoTick.withdrawn).toEqual({ 385: 8 });
 });
 
 test('startQuestSustain honors comboAt during eat_delay instead of burning karambwans at eatAt', async () => {

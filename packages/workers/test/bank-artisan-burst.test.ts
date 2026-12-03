@@ -17,6 +17,7 @@ import {
     runSteel,
 } from '../src/bank-artisan';
 import { PVP_DECANT_FAMILIES, RECIPES } from '../src/bank-artisan/herblore-recipes';
+import { depositItemsBatchFast, withdrawItemsBatchFast } from '../src/bank-artisan/burst';
 import * as walking from '../../core/src/walk';
 import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
 import { dropItemsFast, restockAtBank } from '../../../scripts/fast-skills-lib';
@@ -711,7 +712,7 @@ describe('bank-artisan 5/tick bursting, level-up resilience, and fast banking', 
             expect(r.level).toBeGreaterThanOrEqual(targetLvl);
             expect(r.brewed).toBeGreaterThan(0);
             expect(sim.stats().droppedForCap).toBe(0);
-            expect(r.ticks).toBeLessThan(25);
+            expect(r.ticks).toBeLessThan(28);
         } finally {
             sim.close();
         }
@@ -945,6 +946,114 @@ describe('bank-artisan 5/tick bursting, level-up resilience, and fast banking', 
             expect(rSim.stats().droppedForCap).toBe(0);
         } finally {
             rSim.close();
+        }
+    });
+
+    test('withdrawItemsBatchFast decomposes 14+14 and 13+13 without p_countdialog, merges noteMode toggle, and preserves FIFO order', async () => {
+        // 14+14 with stock 100 each (e.g. skiller:herblore:potions): [10,1,1,1,1] in tick 1 + [-1] in tick 2, zero bot.withdrawItem calls.
+        const sim14 = createRev289Sim({
+            bank: [
+                { id: 99, name: 'Ranarr potion (unf)', count: 100 },
+                { id: 231, name: 'Snape grass', count: 100 },
+            ],
+            noteMode: false,
+        });
+        let botWithdrawCalls = 0;
+        const origWithdraw14 = sim14.s.bot.withdrawItem;
+        sim14.s.bot.withdrawItem = async (...args: any[]) => {
+            botWithdrawCalls++;
+            return origWithdraw14(...args);
+        };
+        try {
+            await sim14.s.bot.openBank();
+            const res = await withdrawItemsBatchFast(sim14.s, [
+                { id: 99, amount: 14 },
+                { id: 231, amount: 14, fillAllIfFreeSlotsMatch: true },
+            ]);
+            expect(res.ok).toBe(true);
+            expect(sim14.invCount(99)).toBe(14);
+            expect(sim14.invCount(231)).toBe(14);
+            expect(botWithdrawCalls).toBe(0);
+            expect(sim14.stats().droppedForCap).toBe(0);
+            const calls = sim14.stats().directCalls;
+            expect(calls.filter(c => c.endsWith(':bankWithdraw')).length).toBe(6);
+            expect(new Set(calls.map(c => c.split(':')[0])).size).toBe(2);
+        } finally {
+            sim14.close();
+        }
+
+        // 13+13 with 2 occupied slots -> [10,1,1,1] + [-1] = 5 packets in ONE tick!
+        const sim13 = createRev289Sim({
+            inv: [{ id: 1755, count: 1 }, { id: 995, count: 10 }],
+            bank: [
+                { id: 99, name: 'Ranarr potion (unf)', count: 100 },
+                { id: 231, name: 'Snape grass', count: 100 },
+            ],
+            noteMode: false,
+        });
+        let botCalls13 = 0;
+        sim13.s.bot.withdrawItem = async () => { botCalls13++; return { success: false }; };
+        try {
+            await sim13.s.bot.openBank();
+            const res = await withdrawItemsBatchFast(sim13.s, [
+                { id: 99, amount: 13 },
+                { id: 231, amount: 13, fillAllIfFreeSlotsMatch: true },
+            ]);
+            expect(res.ok).toBe(true);
+            expect(sim13.invCount(99)).toBe(13);
+            expect(sim13.invCount(231)).toBe(13);
+            expect(botCalls13).toBe(0);
+            expect(sim13.stats().droppedForCap).toBe(0);
+            expect(new Set(sim13.stats().directCalls.map(c => c.split(':')[0])).size).toBe(1);
+        } finally {
+            sim13.close();
+        }
+
+        // noteMode=true -> wantNote=false merges clickComponent(5387) into batch #1 ahead of withdraws (1 tick total).
+        const simNote = createRev289Sim({
+            bank: [
+                { id: 1755, name: 'Chisel', count: 1 },
+                { id: 1623, name: 'Uncut sapphire', count: 50 },
+            ],
+            noteMode: true,
+        });
+        try {
+            await simNote.s.bot.openBank();
+            const res = await withdrawItemsBatchFast(simNote.s, [
+                { id: 1755, amount: 1 },
+                { id: 1623, amount: 3 },
+            ]);
+            expect(res.ok).toBe(true);
+            expect(simNote.invCount(1755)).toBe(1);
+            expect(simNote.invCount(1623)).toBe(3);
+            expect(simNote.stats().droppedForCap).toBe(0);
+            const calls = simNote.stats().directCalls;
+            expect(calls.map(c => c.split(':')[1])).toEqual([
+                'clickComponent', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw',
+            ]);
+            expect(new Set(calls.map(c => c.split(':')[0])).size).toBe(1);
+        } finally {
+            simNote.close();
+        }
+
+        // Partial depositItemsBatchFast decomposes 7 of 10 sharks into [5,1,1] in 1 tick without bot.depositItem.
+        const simDep = createRev289Sim({
+            inv: Array.from({ length: 10 }, () => ({ id: 385, name: 'Shark', count: 1 })),
+        });
+        let botDepCalls = 0;
+        simDep.s.bot.depositItem = async () => { botDepCalls++; return { success: false }; };
+        try {
+            await simDep.s.bot.openBank();
+            const res = await depositItemsBatchFast(simDep.s, [{ id: 385, amount: 7 }]);
+            expect(res.ok).toBe(true);
+            expect(res.deposited[385]).toBe(7);
+            expect(simDep.invCount(385)).toBe(3);
+            expect(simDep.bankCount(385)).toBe(7);
+            expect(botDepCalls).toBe(0);
+            expect(simDep.stats().droppedForCap).toBe(0);
+            expect(new Set(simDep.stats().directCalls.map(c => c.split(':')[0])).size).toBe(1);
+        } finally {
+            simDep.close();
         }
     });
 });

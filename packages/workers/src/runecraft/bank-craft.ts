@@ -2,9 +2,9 @@
 import { existsSync } from 'node:fs';
 import {
     BANK_BATCH_MAX,
+    decomposeBankPresets,
     depositBatchFast,
     hasFastBankDirect,
-    isInstantBankAmount,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
@@ -218,7 +218,7 @@ export function selectEssenceWithdrawAmount(requested: number, bankEssence: numb
     return requested;
 }
 
-/** Decide whether deposit, withdrawals, and modal close fit in one server USER_EVENT tick (<= 5 packets). */
+/** Decide whether deposit, withdrawals, and optional modal close fit in one server USER_EVENT tick (<= 5 packets). */
 export function planFastBankTurnaround(params: {
     depositIds: readonly number[];
     needTalisman: boolean;
@@ -228,28 +228,31 @@ export function planFastBankTurnaround(params: {
     freeSlotsAfterDeposit: number;
     noteMode?: boolean;
     allowClose: boolean;
-}): { canBurst: boolean; essenceAmount: number; packetCount: number } {
+}): { canBurst: boolean; essenceAmount: number; essencePackets: number[]; packetCount: number } {
     const essenceAmount = selectEssenceWithdrawAmount(params.essenceRequested, params.bankEssence, params.freeSlotsAfterDeposit);
+    const essencePackets = essenceAmount === -1
+        ? [-1]
+        : (decomposeBankPresets(essenceAmount, BANK_BATCH_MAX) ?? []);
     const packetCount =
         params.depositIds.length
         + (params.needTalisman ? 1 : 0)
         + (params.needRing ? 1 : 0)
-        + 1
+        + (essencePackets.length || 1)
         + (params.allowClose ? 1 : 0);
     const canBurst =
         params.noteMode !== true
         && params.essenceRequested >= 1
-        && isInstantBankAmount(essenceAmount)
+        && essencePackets.length > 0
         && packetCount <= BANK_BATCH_MAX;
-    return { canBurst, essenceAmount, packetCount };
+    return { canBurst, essenceAmount, essencePackets, packetCount };
 }
 
-/** Pick the nearest perimeter tile adjacent to a ruin footprint (keeping Air/Mind fixed staging). */
+/** Pick the nearest perimeter tile adjacent to a ruin footprint (keeping Air fixed north-east staging). */
 export function selectRuinApproachTile(
     a: RuneAltar,
     from: { worldX: number; worldZ: number; level?: number } | null | undefined,
 ): Tile {
-    if (a.name === 'air' || a.name === 'mind' || !from || (from.level ?? a.ruins.level) !== a.ruins.level) {
+    if (a.name === 'air' || !from || (from.level ?? a.ruins.level) !== a.ruins.level) {
         return runeAltarStaging(a);
     }
     const { at, q } = ruinTarget(a);
@@ -461,45 +464,46 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             throw Error(`bank observation unavailable at ${stage}`);
         }
     };
+    const tryDirectOpenBank = async (targetBank: Tile): Promise<boolean> => {
+        if (!hasFastBank || typeof s.sdk.sendInteractLoc !== 'function') return false;
+        const p = pos();
+        if (!p || p.level !== targetBank.level || Math.max(Math.abs(p.worldX - targetBank.x), Math.abs(p.worldZ - targetBank.z)) > 14) {
+            return false;
+        }
+        const bankLoc = (state()?.nearbyLocs ?? [])
+            .filter(l =>
+                /^bank (chest|booth)$/i.test(l.name)
+                && l.level === targetBank.level
+                && Math.max(Math.abs(l.x - targetBank.x), Math.abs(l.z - targetBank.z)) <= 2
+                && l.reachable !== false
+                && pickDirectBankOption(l) !== undefined,
+            )
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = bankLoc ? pickDirectBankOption(bankLoc) : undefined;
+        if (!bankLoc || !op) return false;
+        if (state()?.dialog?.isOpen || state()?.interface?.isOpen || state()?.modalOpen) {
+            await s.bot.dismissBlockingUI();
+            check();
+        }
+        const generation = s.bankObservation?.()?.generation ?? 0;
+        const openedDirect = await action('open-bank', async () => {
+            const reply = await s.sdk.sendInteractLoc(bankLoc.x, bankLoc.z, bankLoc.id, op.opIndex);
+            if (!reply.success) return false;
+            await waitUntil(
+                s,
+                () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
+                { timeoutTicks: 18 },
+            );
+            return !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation;
+        });
+        check();
+        return openedDirect;
+    };
     const openBankAt = async (targetBank: Tile) => {
         check();
-        const p = pos();
-        const nearBank = hasFastBank
-            && !!p
-            && p.level === targetBank.level
-            && Math.max(Math.abs(p.worldX - targetBank.x), Math.abs(p.worldZ - targetBank.z)) <= 14;
-        if (nearBank && typeof s.sdk.sendInteractLoc === 'function') {
-            const bankLoc = (state()?.nearbyLocs ?? [])
-                .filter(l =>
-                    /^bank (chest|booth)$/i.test(l.name)
-                    && l.level === targetBank.level
-                    && Math.max(Math.abs(l.x - targetBank.x), Math.abs(l.z - targetBank.z)) <= 2
-                    && l.reachable !== false
-                    && pickDirectBankOption(l) !== undefined,
-                )
-                .sort((a, b) => a.distance - b.distance)[0];
-            const op = bankLoc ? pickDirectBankOption(bankLoc) : undefined;
-            if (bankLoc && op) {
-                if (state()?.dialog?.isOpen || state()?.interface?.isOpen || state()?.modalOpen) {
-                    await s.bot.dismissBlockingUI();
-                    check();
-                }
-                const generation = s.bankObservation?.()?.generation ?? 0;
-                const openedDirect = await action('open-bank', async () => {
-                    const reply = await s.sdk.sendInteractLoc(bankLoc.x, bankLoc.z, bankLoc.id, op.opIndex);
-                    if (!reply.success) return false;
-                    await waitUntil(
-                        s,
-                        () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
-                        { timeoutTicks: 15 },
-                    );
-                    return !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation;
-                });
-                check();
-                if (openedDirect) return;
-            }
-        }
+        if (await tryDirectOpenBank(targetBank)) return;
         await travel(targetBank);
+        if (await tryDirectOpenBank(targetBank)) return;
         await open();
     };
     const close = () => action('close-bank', () => s.bot.closeBank());
@@ -715,7 +719,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     };
     const travelAndEnter = async (a: RuneAltar) => {
         check();
-        if (!hasFastBank || a.name === 'air' || a.name === 'mind') {
+        if (!hasFastBank) {
             await travel(runeAltarStaging(a));
             await enter(a);
             return;
@@ -725,6 +729,24 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         const visibleRuin = () => state()?.nearbyLocs.find(
             l => l.id === q.id && l.x === at.x && l.z === at.z && l.level === at.level && l.distance <= 18 && l.reachable !== false,
         );
+        const tryDirectRuinEntry = async (timeoutTicks: number): Promise<boolean> => {
+            if (state()?.bank?.isOpen || state()?.dialog?.isOpen || state()?.modalOpen || state()?.interface?.isOpen) return false;
+            const talisman = inv().find(i => i.id === a.talisman);
+            if (!talisman) return false;
+            const reply = await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
+            const routed = (reply as { data?: { routed?: boolean } }).data?.routed;
+            if (!reply.success || routed === false) return false;
+            await waitUntil(s, () => stop() || insideRuneAltar(a, pos()) || runeEntryWarning(state()), { timeoutTicks });
+            check();
+            return insideRuneAltar(a, pos());
+        };
+        // Duel Arena landing is ~19 tiles south of Fire ruins (>15-tile nearbyLocs cap, well within 52-tile scene):
+        // Client.useItemOnLoc routes and enters directly without starting+aborting walkPath.
+        const p0 = pos();
+        const fireCheb = a.name === 'fire' && p0 && p0.level === at.level
+            ? Math.max(Math.abs(p0.worldX - at.x), Math.abs(p0.worldZ - at.z))
+            : Infinity;
+        if (fireCheb <= 28 && await tryDirectRuinEntry(Math.max(22, fireCheb + 10))) return;
         if (!visibleRuin()) {
             const p = pos();
             if (p && p.level === approachTile.level && Math.max(Math.abs(p.worldX - approachTile.x), Math.abs(p.worldZ - approachTile.z)) <= 28) {
@@ -734,21 +756,23 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                         stop: () => stop() || !!visibleRuin(),
                     }));
             } else {
-                await travel(approachTile);
+                const ac = new AbortController();
+                const off = s.onTick(() => {
+                    if (stop() || visibleRuin()) ac.abort();
+                });
+                let walked: { ok: boolean } | undefined;
+                try {
+                    walked = await action(`walk:${approachTile.x},${approachTile.z}`, async () =>
+                        goTo(s, await getWorldFn(), approachTile, accountOfFn(s), { signal: ac.signal }));
+                } finally {
+                    off();
+                }
+                check();
+                if (!walked?.ok && !visibleRuin()) throw Error(`route refusal ${stage}: ${JSON.stringify(walked)}`);
             }
             check();
         }
-        if (visibleRuin() && !state()?.dialog?.isOpen && !state()?.modalOpen && !state()?.interface?.isOpen) {
-            const talisman = inv().find(i => i.id === a.talisman);
-            if (talisman) {
-                const reply = await action(`enter-${a.name}`, () => s.sdk.sendUseItemOnLoc(talisman.slot, at.x, at.z, q.id));
-                if (reply.success) {
-                    await waitUntil(s, () => stop() || insideRuneAltar(a, pos()), { timeoutTicks: 22 });
-                }
-                check();
-                if (insideRuneAltar(a, pos())) return;
-            }
-        }
+        if (visibleRuin() && await tryDirectRuinEntry(22)) return;
         await travel(runeAltarStaging(a));
         await enter(a);
     };
@@ -844,6 +868,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (!inZanarisCosmic(pos())) throw Error('cosmic zanaris entry: shed door 2406 did not enter Zanaris');
         }
         let bankEssence = NaN;
+        let finalBankSnapshot: { essence: number; air: number; runes: Record<number, number> } | undefined;
+        let bankClosedOnFinal = false;
         while (true) {
             check();
             stage = 'bank';
@@ -897,17 +923,58 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 return { needTal, ringToWithdraw, needRing, essenceCount };
             };
             let burstCompleted = false;
-            if (hasFastBank && chosen && chosen.name !== 'law' && count(ESSENCE) === 0) {
-                const chosenAltar = chosen;
+            if (hasFastBank && count(ESSENCE) === 0) {
                 bankEssence = bankCount(ESSENCE);
-                if (!runeBankDone(level(), target, bankEssence, essenceTarget, consumed) && !(production && bankEssence < essenceTarget! - consumed)) {
-                    const invNow = inv();
+                const invNow = inv();
+                if (runeBankDone(level(), target, bankEssence, essenceTarget, consumed)) {
+                    if (level() < target && consumed === 0) {
+                        throw Error('next acquisition: rune essence1436 exhausted before any crafting');
+                    }
+                    const lawClean = chosen?.name !== 'law' || entranaContraband([], state()?.equipment ?? []).length === 0;
+                    const depositIdsList = [...new Set(invNow.map(i => i.id))]
+                        .filter(id => id !== chosen?.talisman && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
+                    const depSlots = depositIdsList.map(id => invNow.find(i => i.id === id)?.slot);
+                    if (
+                        lawClean
+                        && depositIdsList.length <= BANK_BATCH_MAX - 1
+                        && depSlots.every((slot): slot is number => slot !== undefined)
+                    ) {
+                        // Snapshot bank stock before closeModal drops bank_main transmission; verify pack debit on settle.
+                        const depCountById = new Map(depositIdsList.map(id => [id, count(id)]));
+                        const finalRunes: Record<number, number> = {};
+                        for (const a of activeAltars) {
+                            finalRunes[a.rune] = bankCount(a.rune) + (depCountById.get(a.rune) ?? 0);
+                        }
+                        const finalEss = bankEssence + (depCountById.get(ESSENCE) ?? 0);
+                        const finalAir = bankCount(AIR) + (depCountById.get(AIR) ?? 0);
+                        await action('bank-final-deposit-close', async () => {
+                            const acts: Promise<unknown>[] = depSlots.map(slot =>
+                                s.direct({ type: 'bankDeposit', slot, amount: -1, reason: 'SDK' }));
+                            acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                            await Promise.all(acts);
+                            const settled = await fastBankWait(
+                                () => depositIdsList.every(id => count(id) === 0) && !state()?.bank?.isOpen,
+                                12,
+                            );
+                            check();
+                            if (!settled) throw Error(`final deposit/close unobserved items:${depositIdsList.join(',')}`);
+                        });
+                        bankEssence = finalEss;
+                        finalBankSnapshot = { essence: finalEss, air: finalAir, runes: finalRunes };
+                        bankClosedOnFinal = true;
+                        break;
+                    }
+                } else if (chosen && chosen.name !== 'law' && !(production && bankEssence < essenceTarget! - consumed)) {
+                    const chosenAltar = chosen;
                     const depositIdsList = [...new Set(invNow.map(i => i.id))]
                         .filter(id => id !== chosenAltar.talisman && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
                     const depositSet = new Set(depositIdsList);
                     const keptSlots = invNow.filter(i => !depositSet.has(i.id)).length;
                     const load = computeBankLoad(chosenAltar, bankEssence, 28 - keptSlots);
                     const freeAfterDeposit = 28 - keptSlots - load.needTal - load.needRing;
+                    // MoveClickHandler.ts:31 closes bank synchronously on walking departures; Ring of Dueling
+                    // teleports require closeModal because OpHeldHandler.ts:25 rejects while bank_side is open.
+                    const needsCloseForTeleport = chosenAltar.name === 'fire' && fireDueling;
                     const turnaround = planFastBankTurnaround({
                         depositIds: depositIdsList,
                         needTalisman: load.needTal > 0,
@@ -916,7 +983,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                         bankEssence,
                         freeSlotsAfterDeposit: freeAfterDeposit,
                         noteMode: state()?.bank?.noteMode,
-                        allowClose: true,
+                        allowClose: needsCloseForTeleport,
                     });
                     const bankItems = state()?.bank?.items ?? [];
                     const depSlots = depositIdsList.map(id => invNow.find(i => i.id === id)?.slot);
@@ -933,19 +1000,23 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     ) {
                         console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosenAltar.name, level: level(), xpPerEssence: chosenAltar.xp }));
                         await action('bank-turnaround', async () => {
+                            const acts: Promise<unknown>[] = [];
                             for (const slot of depSlots) {
-                                await s.direct({ type: 'bankDeposit', slot, amount: -1, reason: 'SDK' });
+                                acts.push(s.direct({ type: 'bankDeposit', slot, amount: -1, reason: 'SDK' }));
                             }
-                            if (talRow) await s.direct({ type: 'bankWithdraw', slot: talRow.slot, amount: 1, reason: 'SDK' });
-                            if (ringRow) await s.direct({ type: 'bankWithdraw', slot: ringRow.slot, amount: 1, reason: 'SDK' });
-                            await s.direct({ type: 'bankWithdraw', slot: essRow.slot, amount: turnaround.essenceAmount, reason: 'SDK' });
-                            await s.direct({ type: 'closeModal', reason: 'SDK' });
+                            if (talRow) acts.push(s.direct({ type: 'bankWithdraw', slot: talRow.slot, amount: 1, reason: 'SDK' }));
+                            if (ringRow) acts.push(s.direct({ type: 'bankWithdraw', slot: ringRow.slot, amount: 1, reason: 'SDK' }));
+                            for (const amt of turnaround.essencePackets) {
+                                acts.push(s.direct({ type: 'bankWithdraw', slot: essRow.slot, amount: amt, reason: 'SDK' }));
+                            }
+                            if (needsCloseForTeleport) acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                            await Promise.all(acts);
                             const settled = await fastBankWait(
                                 () => depositIdsList.every(id => count(id) === 0)
                                     && count(chosenAltar.talisman) >= 1
                                     && (!load.ringToWithdraw || count(load.ringToWithdraw) >= 1)
                                     && count(ESSENCE) === load.essenceCount
-                                    && !state()?.bank?.isOpen,
+                                    && (!needsCloseForTeleport || !state()?.bank?.isOpen),
                                 12,
                             );
                             check();
@@ -977,7 +1048,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     ...(load.ringToWithdraw ? [{ id: load.ringToWithdraw, amount: 1 }] : []),
                     { id: ESSENCE, amount: load.essenceCount },
                 ]);
-                await close();
+                const needsCloseForTeleport = chosen.name === 'fire' && fireDueling;
+                if (!hasFastBank || needsCloseForTeleport) await close();
             }
             const activeAltar = chosen;
             if (!activeAltar) throw Error('next acquisition: no accessible altar talisman in pack or bank');
@@ -997,10 +1069,16 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: activeAltar.name, level: level(), consumed, crafted }));
         }
         stage = 'final';
-        Object.assign(ledger!, { essence: bankCount(ESSENCE) + count(ESSENCE), air: bankCount(AIR) + count(AIR), consumed, crafted });
-        for (const a of activeAltars) if (ledger?.runes) ledger.runes[a.rune]!.after = bankCount(a.rune) + count(a.rune);
+        const finalEss = finalBankSnapshot ? finalBankSnapshot.essence : bankCount(ESSENCE);
+        const finalAir = finalBankSnapshot ? finalBankSnapshot.air : bankCount(AIR);
+        Object.assign(ledger!, { essence: finalEss + count(ESSENCE), air: finalAir + count(AIR), consumed, crafted });
+        for (const a of activeAltars) {
+            if (ledger?.runes) {
+                ledger.runes[a.rune]!.after = (finalBankSnapshot ? finalBankSnapshot.runes[a.rune]! : bankCount(a.rune)) + count(a.rune);
+            }
+        }
         const result = summary();
-        await close();
+        if (!bankClosedOnFinal) await close();
         if (production && !xpBalanced()) throw Error('rune bank whole-order XP receipt failed');
         const ok = runeBankOk({ ledger, level0, level: result.level, target, bankEssence, held: result.held, stopped: stop(), essenceTarget });
         return { ok, ...result, bankEssence };

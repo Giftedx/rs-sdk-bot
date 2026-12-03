@@ -724,8 +724,8 @@ describe('tick-combat efficiency', () => {
             expect(directActions.some(a => a.type === 'bankWithdraw')).toBe(true);
 
             state.inventory.push(
-                { id: 1739, name: 'Cowhide', count: 1, slot: 1 },
-                { id: 526, name: 'Bones', count: 1, slot: 2 },
+                { id: 1739, name: 'Cowhide', count: 1, slot: state.inventory.length },
+                { id: 526, name: 'Bones', count: 1, slot: state.inventory.length + 1 },
             );
             await driveTicks(bankCombatLoot(s, /cowhide|bones/i));
             expect(directActions.filter(a => a.type === 'bankDeposit').length).toBe(2);
