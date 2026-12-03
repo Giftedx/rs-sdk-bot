@@ -24,7 +24,9 @@ const ITEM = { amulet: 552, skull: 553 };
 export const AERECK_PLAN = ['R', 2473, 'R', 'R'] as const;
 export const URHNEY_PLAN = ['R', 2472, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>) {
+// aereckOnly ends after the Aereck talk (stage 1). A route that passes the church first starts the quest there; the
+// full run then finds the quest started, and the Aereck talk and church door steps return at once.
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     try {
@@ -51,8 +53,14 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>) {
         q.milestone(3);
     }else{
     // 1. Aereck: "I'm looking for a quest!" sets 1 at token 4 (father_aereck.rs2:45).
+    if (options.aereckOnly && ((q.s as { lifecycle?: { domain?: string } }).lifecycle?.domain !== 'practice' || state() !== 'not started')) throw Error('Aereck checkpoint needs a practice session and an unstarted quest');
     await q.talk('aereck', /^father aereck$/i, [/looking for a quest/i], () => state() === 'started' || q.sawText(/father urhney is an expert/i), AERECK, 60, true, AERECK_PLAN);
     q.milestone(1);
+    if (options.aereckOnly) {
+        if (!await q.waitUntil(() => state() === 'started' && !q.dialogOpen(), 10)) await q.converse([], () => state() === 'started' && !q.dialogOpen(), 10);
+        if (state() !== 'started' || q.dialogOpen()) throw Error('Aereck checkpoint unobserved');
+        return true;
+    }
 
     // 2. Urhney's hut in the swamp (door loc_1530 at 3234,3156, north wall): "Father Aereck sent me to talk to you.",
     // "He's got a ghost haunting his graveyard." gives the amulet (2) at token 11. The church door is loc_1533 at 3238,3210.
@@ -107,10 +115,21 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>) {
 }
 
 if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) {
-    const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true });
+    const handed = !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION;
+    const aereckOnly = !handed && process.argv[3] === '--aereck-checkpoint';
+    if (aereckOnly) {
+        const account = process.argv[2] ?? '';
+        if (!/^aiob[a-z0-9]+$/i.test(account)) throw Error('Aereck checkpoint needs a bench fixture account');
+        const { serverFromEnv } = await import('../../packages/core/src/bot');
+        const { isLocalServer } = await import('../../packages/core/src/localserver');
+        const { resolveBotEnvPath } = await import('../../packages/core/src/practice-paths');
+        if (!isLocalServer(serverFromEnv(await Bun.file(resolveBotEnvPath(account)).text()))) throw Error('Aereck checkpoint needs a local practice server');
+    }
+    // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
+    const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
-        const done = await executePriest(q);
-        await q.end(done, 'qp=1');
+        const done = await executePriest(q, { aereckOnly });
+        await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));
     }
