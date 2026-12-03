@@ -450,17 +450,16 @@ test('cookHettyMeat dispatches direct sendUseItemOnLoc and falls back to bot.use
  }
 });
 
-test('Hetty from east of x=3150 picks Fred west-gate onion en route, banks at north booth 3092,3245, skips Rimmington onion, and falls back cleanly on refusal or full pack',async()=>{
- for(const mode of ['fred','refused','full-pack'] as const){
+test('Hetty from east of x=3150 banks at north booth 3092,3245, reuses a banked onion without pre-bank pickup, and picks Rimmington onion directly only when unstocked',async()=>{
+ for(const mode of ['banked-onion','no-onion'] as const){
   let generation=1;
   const visited:string[]=[],locCalls:number[][]=[],useLocCalls:number[][]=[];
-  const bankItems=[{slot:0,id:995,count:25}];
-  const basePack=mode==='full-pack'
-   ?Array.from({length:28},(_,slot)=>({slot,id:1351,count:1}))
-   :[{slot:0,id:1265,count:1},{slot:1,id:1351,count:1}];
+  const bankItems=mode==='banked-onion'
+   ?[{slot:0,id:995,count:25},{slot:1,id:1957,count:1}]
+   :[{slot:0,id:995,count:25}];
   const state:any={
    player:{level:0,worldX:3248,worldZ:3193,hp:10},
-   inventory:basePack,
+   inventory:[{slot:0,id:1265,count:1},{slot:1,id:1351,count:1}],
    bank:{isOpen:false,noteMode:false,items:bankItems},
    shop:{isOpen:false,shopItems:[]},
    nearbyNpcs:[
@@ -495,7 +494,7 @@ test('Hetty from east of x=3150 picks Fred west-gate onion en route, banks at no
     getState:()=>state,
     getDialog:()=>({isOpen:false}),
     findNearbyLoc:(re:RegExp)=>{
-     if(re.test('Onion'))return {id:3366,x:state.player.worldX>3100?3188:2950,z:state.player.worldX>3100?3268:3255,name:'Onion'};
+     if(re.test('Onion'))return {id:3366,x:2950,z:3255,name:'Onion'};
      if(re.test('Range'))return {id:2728,x:2970,z:3209,name:'Range'};
      return null;
     },
@@ -532,10 +531,7 @@ test('Hetty from east of x=3150 picks Fred west-gate onion en route, banks at no
    },
   };
   const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:10},coins:4,varps:{},items:[],worn:[],unlocks:[],questStages:{}} as any);
-  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to)=>{
-   if(mode==='refused'&&to.x===3188&&to.z===3268)return null;
-   return {cost:1,legs:[{kind:'walk',to}]} as any;
-  });
+  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to)=>({cost:1,legs:[{kind:'walk',to}]} as any));
   const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls:any)=>{
    const to=ls[0].to;visited.push(`${to.x},${to.z}`);
    Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
@@ -550,9 +546,11 @@ test('Hetty from east of x=3150 picks Fred west-gate onion en route, banks at no
    expect(res.ok).toBe(true);
    expect(useLocCalls).toHaveLength(1);
    expect(useLocCalls[0]!.slice(1)).toEqual([2970,3209,2728]);
-   if(mode==='fred'){
-    expect(visited).toEqual(['3188,3268','3092,3245','3013,3258','3015,3206','2969,3209']);
-    expect(locCalls).toEqual([[3188,3268,3366,2]]);
+   if(mode==='banked-onion'){
+    expect(visited).toEqual(['3092,3245','3013,3258','3015,3206','2969,3209']);
+    expect(locCalls).toEqual([]);
+    expect(bankItems.find(b=>b.id===1957)?.count).toBe(0);
+    expect(res.pack.filter(i=>i.id===1957)).toHaveLength(1);
    }else{
     expect(visited).toEqual(['3092,3245','3013,3258','3015,3206','2950,3255','2969,3209']);
     expect(locCalls).toEqual([[2950,3255,3366,2]]);

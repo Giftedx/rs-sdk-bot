@@ -359,10 +359,6 @@ export async function gatherQuestItems(
         { x: 3180, z: 3258 },
         { x: 3218, z: 3256 },
     ];
-    const inFredOnionPatch = () => {
-        const p = s.sdk.getState()?.player;
-        return !!p && p.level === 0 && p.worldX >= 3186 && p.worldX <= 3191 && p.worldZ >= 3266 && p.worldZ <= 3269;
-    };
     const pickOnion = async () => {
         const onion = s.sdk.findNearbyLoc(/^onion$/i);
         if (!onion) throw Error('Hetty onion missing');
@@ -380,17 +376,6 @@ export async function gatherQuestItems(
         const fromEast = (s.sdk.getState()?.player?.worldX ?? 0) > 3150;
         const bankTile = fromEast ? { x: 3092, z: 3245 } : { x: 3092, z: 3243 };
         if (fromEast) {
-            if (key === 'hetty' && !cnt(1957) && inv().length < 28) {
-                // Fred's west-gate onion (3188,3268) lies en route to Draynor and avoids the Rimmington detour after Wydin;
-                // bank deposit keeps a single carried onion (1957).
-                try {
-                    await walk(3188, 3268);
-                    if (!inFredOnionPatch()) await walk(3188, 3268);
-                    await pickOnion();
-                } catch (error) {
-                    if (!refusedBeforeWalking(error)) throw error;
-                }
-            }
             // One planned leg first to the open north booth (3091,3245 is loc 2213); the corridor stays for starts
             // whose planned leg crosses a refused travel leg (a stile).
             try {
