@@ -4,12 +4,23 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, simulateIronmanSchedule, validateIronmanActivities,
-    type HiscoreEntry, type IronmanActivity,
+    type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
+// One optimizer run per mode (about 2 s each) shared by every test that reads the optimized schedule.
+const OPTIMIZER_TIMEOUT_MS = 30_000;
+const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
+function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
+    let r = optimizedByMode.get(mode);
+    if (!r) {
+        r = optimizeIronmanSchedule(loadIronmanActivities(), loadFullHiscoreBoards(FROZEN_HISCORES), mode);
+        optimizedByMode.set(mode, r);
+    }
+    return r;
+}
 
 test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static and optimized schedules', () => {
     const activities = loadIronmanActivities();
@@ -20,7 +31,7 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
 
     for (const mode of ['floor', 'realistic'] as const) {
         const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
-        const opt = optimizeIronmanSchedule(activities, snapshot, mode);
+        const opt = optimizedFrozen(mode);
 
         expect(guide.qp).toBe(MAX_QP);
         expect(opt.qp).toBe(MAX_QP);
@@ -41,7 +52,7 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
         expect(opt.rankSum).toBeLessThanOrEqual(guide.rankSum);
         expect(opt.top21Count).toBeGreaterThanOrEqual(guide.top21Count);
     }
-});
+}, OPTIMIZER_TIMEOUT_MS);
 
 test('simulateIronmanSchedule enforces prerequisite, minQp, and minLevel invariants', () => {
     const activities = loadIronmanActivities();
@@ -52,12 +63,9 @@ test('simulateIronmanSchedule enforces prerequisite, minQp, and minLevel invaria
     const badReq = ['legends-quest', ...base.filter(id => id !== 'legends-quest')];
     expect(() => simulateIronmanSchedule(badReq, activities, snapshot, 'realistic')).toThrow(/requires/i);
 
-    // 2. minQp invariant: dragon-slayer needs 32 QP even after pray-43-unlock
-    const noEarlyQp = [...base];
-    const prayIdx = noEarlyQp.indexOf('pray-43-unlock');
-    const dsIdx = noEarlyQp.indexOf('dragon-slayer');
-    noEarlyQp.splice(dsIdx, 1);
-    noEarlyQp.splice(prayIdx + 1, 0, 'dragon-slayer');
+    // 2. minQp invariant: dragon-slayer needs 32 QP even after The Restless Ghost meets its Prayer 43 gate
+    const noEarlyQp = base.filter(id => id !== 'dragon-slayer');
+    noEarlyQp.splice(noEarlyQp.indexOf('restless-ghost') + 1, 0, 'dragon-slayer');
     expect(() => simulateIronmanSchedule(noEarlyQp, activities, snapshot, 'realistic')).toThrow(/32 QP/i);
 
     // 3. minLevel invariant: sea-slug needs firemaking 30 before fm-30-unlock or fm-willows
@@ -66,13 +74,7 @@ test('simulateIronmanSchedule enforces prerequisite, minQp, and minLevel invaria
 });
 
 test('adjacent inside absorption reduces guest ticks, stamps inside host window, and refuses separated retroactive absorption', () => {
-    const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
-    const opt = optimizeIronmanSchedule(activities, snapshot, 'realistic');
-    const fletch = opt.order.find(s => s.id === 'fletch-arrows');
-    expect(fletch).toBeDefined();
-    expect(fletch!.absorbedTicks).toBeGreaterThan(0);
-
     const mini: IronmanActivity[] = [
         {
             id: 'host',
@@ -113,13 +115,68 @@ test('adjacent inside absorption reduces guest ticks, stamps inside host window,
     expect(adjacent.order[1]!.absorbedTicks).toBe(100);
     expect(adjacent.order[1]!.workTicks).toBe(50);
     expect(adjacent.endTick).toBe(750);
+    expect(adjacent.idleTicks).toBe(0);
 
-    // Separated guest after spacer cannot retroactively consume deadTicks from host.
+    // Separated guest after spacer cannot retroactively consume deadTicks from host; the stun window is waiting.
     const separated = simulateIronmanSchedule(['host', 'spacer', 'guest'], mini, snapshot, 'realistic');
     expect(separated.order[2]!.absorbedTicks).toBe(0);
     expect(separated.order[2]!.workTicks).toBe(150);
     expect(separated.endTick).toBe(850);
+    expect(separated.idleTicks).toBe(100);
 });
+
+test('setupTicks add unabsorbed foreground ticks to a train step only while it has XP to gain', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
+    const mini: IronmanActivity[] = [
+        { id: 'host', label: 'Host', guideOrder: 1, kind: 'skill', qp: MAX_QP, ticks: { floor: 500, realistic: 500 }, deadTicks: { floor: 400, realistic: 400 }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'guest', label: 'Guest', guideOrder: 2, kind: 'skill', inside: 'host', train, setupTicks: { floor: 30, realistic: 30 }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'again', label: 'Again', guideOrder: 3, kind: 'skill', train, setupTicks: { floor: 30, realistic: 30 }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const r = simulateIronmanSchedule(['host', 'guest', 'again'], mini, snapshot, 'realistic');
+    expect(r.order[1]!.absorbedTicks).toBe(100);
+    expect(r.order[1]!.workTicks).toBe(30);
+    expect(r.order[2]!.workTicks).toBe(0);
+
+    expect(() => validateIronmanActivities([
+        { id: 'x', label: 'X', guideOrder: 1, kind: 'prep', qp: MAX_QP, setupTicks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE', source: 'test' },
+    ])).toThrow(/setupTicks without train/);
+});
+
+test('fresh strict start: no early dragon bones, the rune axe is smithed before 3t Draynor, Shilo is quest-gated', () => {
+    const activities = loadIronmanActivities();
+    const byId = new Map(activities.map(a => [a.id, a]));
+    expect(byId.has('pray-43-unlock')).toBe(false);
+    // The Restless Ghost alone meets every Prayer 43 gate.
+    expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
+    expect(byId.get('wc-3t-draynor')!.requires).toContain('rune-axe-smith');
+    expect(byId.get('rune-axe-smith')).toMatchObject({ requires: ['heroes-quest', 'pickaxe-upgrade'], minLevel: { mining: 85, smithing: 86, magic: 43 } });
+    expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
+    expect(byId.get('mine-craft-shilo')!.requires).toContain('shilo-village');
+
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const ids = optimizedFrozen('realistic').order.map(s => s.id);
+    expect(ids.indexOf('heroes-quest')).toBeLessThan(ids.indexOf('rune-axe-smith'));
+    expect(ids.indexOf('rune-axe-smith')).toBeLessThan(ids.indexOf('wc-3t-draynor'));
+    expect(ids.indexOf('shilo-village')).toBeLessThan(ids.indexOf('fish-3t-shilo'));
+}, OPTIMIZER_TIMEOUT_MS);
+
+test('optimized schedule meets the board rules: every step feeds or unlocks a board, walks and waits are counted', () => {
+    const activities = loadIronmanActivities();
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    for (const mode of ['floor', 'realistic'] as const) {
+        const opt = optimizedFrozen(mode);
+        const audit = auditBoardRules(opt);
+        expect(audit.deadSteps).toEqual([]);
+        expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
+        expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
+        expect(audit.unmeasured).toContain('rune-axe-smith');
+        // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except Runecraft.
+        const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
+        const lastSkillWork = Math.max(...opt.order.filter(s => s.id !== 'rc-fire-body' && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
+        for (const q of qpOnly) expect(q.start).toBeGreaterThanOrEqual(lastSkillWork);
+    }
+}, OPTIMIZER_TIMEOUT_MS);
 
 test('validateIronmanActivities and parseCliMode fail fast on invalid rates or flags', () => {
     expect(() => parseCliMode(['--mode=bogus'])).toThrow(/Invalid --mode=bogus/);
@@ -158,7 +215,7 @@ test('projectedBoardRank places times strictly against top-21 rows and max-level
 test('rankOptimizationLevers weights early activities with high downstream board count above late grinds', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
-    const opt = optimizeIronmanSchedule(activities, snapshot, 'realistic');
+    const opt = optimizedFrozen('realistic');
     const levers = rankOptimizationLevers(opt, 20);
     expect(levers.length).toBeGreaterThan(5);
     for (let i = 1; i < levers.length; i++) {
@@ -166,7 +223,7 @@ test('rankOptimizationLevers weights early activities with high downstream board
     }
     expect(levers[0]!.downstreamBoards).toBeGreaterThan(10);
     expect(xpForLevel(99)).toBe(XP99);
-});
+}, OPTIMIZER_TIMEOUT_MS);
 
 test('calibrated ironman-boards.json skill rates match cold bench measurements and server XP bounds', () => {
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));

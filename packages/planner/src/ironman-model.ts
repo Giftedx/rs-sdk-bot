@@ -16,6 +16,8 @@ const UNLOCK_WEIGHT_PER_DEP = 0.25;
 const UNLOCK_WEIGHT_PER_QP = 0.05;
 const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
+const MAX_BLOCK = 3;
+const MAX_SEARCH_PASSES = 8;
 
 export type ActivityKind = 'quest' | 'prep' | 'skill';
 
@@ -35,6 +37,8 @@ export interface IronmanActivity {
     lump?: boolean;
     deadTicks?: Range;
     inside?: string;
+    /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips); never absorbed by a host. */
+    setupTicks?: Range;
     evidence: Evidence;
     source: string;
 }
@@ -77,7 +81,44 @@ export interface PlacedIronmanStep {
     skillsCompletedHere: Skill[];
     completedOverallHere: boolean;
     completedQpHere: boolean;
+    /** Boards whose clock this step moves: skills it gives XP below 99, and Quest Points while below the cap. */
+    feeds: BoardId[];
+    /** Later activities with a gate this step closes (a `requires` edge, a level or a QP threshold). */
+    unlocks: string[];
+    /** Weakest evidence among the step's ticks, rate and setup. */
+    evidence: Evidence;
     downstreamBoards: number;
+}
+
+export interface BoardRuleAudit {
+    travelLegs: number;
+    travelTicks: number;
+    idleTicks: number;
+    /** Steps with foreground ticks that feed no board and unlock nothing. */
+    deadSteps: string[];
+    multiFeedSteps: number;
+    unmeasured: string[];
+}
+
+const EVIDENCE_STRENGTH: Record<Evidence, number> = { MEASURED: 2, 'CODE-READ': 1, ESTIMATE: 0 };
+
+function stepEvidence(a: IronmanActivity): Evidence {
+    const all = [a.evidence, a.train?.xpPerTick.evidence, a.setupTicks?.evidence]
+        .filter((e): e is Evidence => e !== undefined);
+    return all.reduce((w, e) => (EVIDENCE_STRENGTH[e] < EVIDENCE_STRENGTH[w] ? e : w), 'MEASURED' as Evidence);
+}
+
+/** Check a schedule against the board rules: no dead walks, no waiting, every step feeds or unlocks a board. */
+export function auditBoardRules(schedule: IronmanScheduleResult): BoardRuleAudit {
+    const foreground = (s: PlacedIronmanStep) => s.workTicks > 0;
+    return {
+        travelLegs: schedule.travelLegs,
+        travelTicks: schedule.travelTicks,
+        idleTicks: schedule.idleTicks,
+        deadSteps: schedule.order.filter(s => foreground(s) && s.feeds.length === 0 && s.unlocks.length === 0).map(s => s.id),
+        multiFeedSteps: schedule.order.filter(s => s.feeds.length >= 2).length,
+        unmeasured: schedule.order.filter(s => foreground(s) && s.evidence !== 'MEASURED').map(s => s.id),
+    };
 }
 
 export interface IronmanBoardOutcome {
@@ -105,7 +146,11 @@ export interface IronmanScheduleResult {
     rank1Count: number;
     rankSum: number;
     travelTicks: number;
+    /** Region moves; each one is a walk that feeds no board. */
+    travelLegs: number;
     absorbedTicks: number;
+    /** Host dead ticks (stun windows) that no guest step filled: waiting. */
+    idleTicks: number;
 }
 
 export interface OptimizationLever {
@@ -163,6 +208,10 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         totalQp += a.qp ?? 0;
         if (a.ticks) validateRangeBounds(a.id, 'ticks', a.ticks, 0, true);
         if (a.deadTicks) validateRangeBounds(a.id, 'deadTicks', a.deadTicks, 0, true);
+        if (a.setupTicks) {
+            if (!a.train) throw new Error(`Activity ${a.id} has setupTicks without train`);
+            validateRangeBounds(a.id, 'setupTicks', a.setupTicks, 0, true);
+        }
         if (a.train) {
             if (!Number.isInteger(a.train.toLevel) || a.train.toLevel < 1 || a.train.toLevel > 99) {
                 throw new Error(`Activity ${a.id} has out-of-range train.toLevel=${a.train.toLevel}`);
@@ -293,8 +342,9 @@ function stepDemandAndGain(
     a: IronmanActivity,
     xp: Readonly<Record<Skill, number>>,
     mode: Mode,
-): { rawWork: number; gained: Partial<Record<Skill, number>> } {
+): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>> } {
     let rawWork = a.ticks?.[mode] ?? 0;
+    let setup = 0;
     const gained: Partial<Record<Skill, number>> = {};
 
     if (a.train) {
@@ -302,6 +352,7 @@ function stepDemandAndGain(
         const need = Math.max(0, targetXp - xp[a.train.skill]);
         rawWork = need > 0 ? Math.ceil(need / a.train.xpPerTick[mode]) : 0;
         if (need > 0) {
+            setup = a.setupTicks?.[mode] ?? 0;
             gained[a.train.skill] = need;
             for (const [sideSkill, mult] of Object.entries(a.train.side ?? {}) as [Skill, number][]) {
                 gained[sideSkill] = (gained[sideSkill] ?? 0) + Math.round(need * mult);
@@ -315,7 +366,28 @@ function stepDemandAndGain(
         }
     }
 
-    return { rawWork, gained };
+    return { rawWork, setup, gained };
+}
+
+/** Ids of pending activities with a gate (requires edge, level or QP) that this step closes. */
+function unlockedBy(
+    a: IronmanActivity,
+    pending: readonly IronmanActivity[],
+    xpBefore: Readonly<Record<Skill, number>>,
+    xpAfter: Readonly<Record<Skill, number>>,
+    qpBefore: number,
+    qpAfter: number,
+): string[] {
+    const out: string[] = [];
+    for (const p of pending) {
+        if (p.id === a.id) continue;
+        const edge = p.requires?.includes(a.id) ?? false;
+        const level = (Object.entries(p.minLevel ?? {}) as [Skill, number][])
+            .some(([sk, lvl]) => fastLevelForXp(xpBefore[sk]) < lvl && fastLevelForXp(xpAfter[sk]) >= lvl);
+        const quest = p.minQp !== undefined && qpBefore < p.minQp && qpAfter >= p.minQp;
+        if (edge || level || quest) out.push(p.id);
+    }
+    return out;
 }
 
 function computeBoardMetrics(
@@ -363,7 +435,9 @@ function trySimulate(
     byId: ReadonlyMap<string, IronmanActivity>,
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    annotate = false,
 ): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
+    const all = annotate ? [...byId.values()] : [];
     if (orderedIds.length !== byId.size) {
         return { ok: false, reason: `Expected ${byId.size} activities, got ${orderedIds.length}` };
     }
@@ -377,6 +451,8 @@ function trySimulate(
     let currentPlace: string | undefined;
     let totalTravel = 0;
     let totalAbsorbed = 0;
+    let travelLegs = 0;
+    let idleTicks = 0;
     let prevStep: Omit<PlacedIronmanStep, 'downstreamBoards'> | null = null;
     let prevHostDead = 0;
     const rawOrder: Omit<PlacedIronmanStep, 'downstreamBoards'>[] = [];
@@ -389,7 +465,7 @@ function trySimulate(
         const gate = canExecuteStep(a, done, xp, qp);
         if (!gate.ok) return gate;
 
-        const { rawWork, gained } = stepDemandAndGain(a, xp, mode);
+        const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window.
         let absorbed = 0;
@@ -402,6 +478,8 @@ function trySimulate(
             hostStartForAbsorbed = prevStep.start;
             hostSpanForAbsorbed = prevStep.workTicks;
         }
+        idleTicks += prevHostDead - absorbed;
+        workTicks += setup;
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
@@ -409,6 +487,7 @@ function trySimulate(
         if (travelTicks > 0) {
             t += travelTicks;
             totalTravel += travelTicks;
+            travelLegs++;
         }
         if (a.place && hasForeground) currentPlace = a.place;
 
@@ -417,10 +496,13 @@ function trySimulate(
         t = end;
         totalAbsorbed += absorbed;
 
+        const xpBefore = annotate ? { ...xp } : xp;
+        const feeds: BoardId[] = [];
         const completedHere: Skill[] = [];
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) {
             if (delta <= 0) continue;
             const before = xp[sk];
+            if (before < XP99) feeds.push(sk);
             const after = before + delta;
             xp[sk] = after;
             if (before < XP99 && after >= XP99 && skillFinish[sk] === null) {
@@ -448,6 +530,10 @@ function trySimulate(
             qpFinish = end;
             completedQpHere = true;
         }
+        if (qpDelta > 0 && qpBefore < MAX_QP) feeds.push('questpoints');
+        const unlocks = annotate
+            ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
+            : [];
 
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
@@ -465,6 +551,9 @@ function trySimulate(
             skillsCompletedHere: completedHere,
             completedOverallHere: false,
             completedQpHere,
+            feeds,
+            unlocks,
+            evidence: stepEvidence(a),
         };
         rawOrder.push(placed);
         prevStep = placed;
@@ -472,6 +561,7 @@ function trySimulate(
             ? (a.train ? Math.min(a.deadTicks[mode], Math.floor(workTicks * STUN_HOST_MAX_DEAD_SHARE)) : a.deadTicks[mode])
             : 0;
     }
+    idleTicks += prevHostDead;
 
     const overallFinish = SKILLS.every(sk => skillFinish[sk] !== null)
         ? Math.max(...SKILLS.map(sk => skillFinish[sk]!))
@@ -506,7 +596,9 @@ function trySimulate(
             overallFinish,
             qpFinish,
             travelTicks: totalTravel,
+            travelLegs,
             absorbedTicks: totalAbsorbed,
+            idleTicks,
         },
     };
 }
@@ -520,7 +612,7 @@ export function simulateIronmanSchedule(
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
-    const sim = trySimulate(orderedIds, byId, snapshot, mode);
+    const sim = trySimulate(orderedIds, byId, snapshot, mode, true);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;
 }
@@ -543,9 +635,9 @@ function smithScore(
     dependents: ReadonlyMap<string, number>,
     mode: Mode,
 ): number {
-    const { rawWork, gained } = stepDemandAndGain(a, xp, mode);
-    let effectiveTicks = rawWork;
-    if (a.inside && prevId === a.inside) effectiveTicks = 0;
+    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
+    let effectiveTicks = rawWork + setup;
+    if (a.inside && prevId === a.inside) effectiveTicks = setup;
 
     let boardsCompleted = 0;
     for (const [sk, amt] of Object.entries(gained) as [Skill, number][]) {
@@ -590,8 +682,50 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
 }
 
 /**
- * Minimize total ticks across all 21 clocked hiscore boards via Smith-rule topological construction
- * followed by exact DAG-valid single-activity relocation local search.
+ * Local search from one seed order: move each block of 1..MAX_BLOCK adjacent activities to its best feasible
+ * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
+ */
+function blockRelocationSearch(
+    seed: readonly string[],
+    byId: ReadonlyMap<string, IronmanActivity>,
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+): { order: string[]; result: IronmanScheduleResult } | null {
+    const first = trySimulate(seed, byId, snapshot, mode);
+    if (!first.ok) return null;
+    let order = [...seed];
+    let best = first.result;
+    const n = order.length;
+    for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
+        let improved = false;
+        for (let len = 1; len <= MAX_BLOCK; len++) {
+            for (let i = 0; i + len <= n; i++) {
+                const block = order.slice(i, i + len);
+                const rest = [...order.slice(0, i), ...order.slice(i + len)];
+                let bestPos = -1;
+                for (let j = 0; j <= rest.length; j++) {
+                    if (j === i) continue;
+                    const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
+                    const sim = trySimulate(cand, byId, snapshot, mode);
+                    if (sim.ok && compareSchedule(sim.result, best) < 0) {
+                        best = sim.result;
+                        bestPos = j;
+                    }
+                }
+                if (bestPos !== -1) {
+                    order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
+                    improved = true;
+                }
+            }
+        }
+        if (!improved) break;
+    }
+    return { order, result: best };
+}
+
+/**
+ * Minimize total ticks across all 21 clocked hiscore boards: a Smith-rule topological seed improved by DAG-valid
+ * block relocation local search.
  */
 export function optimizeIronmanSchedule(
     activities: readonly IronmanActivity[],
@@ -600,45 +734,29 @@ export function optimizeIronmanSchedule(
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
-    const candidates = [guideStaticOrder(activities), buildGreedySmithOrder(activities, mode)];
-
-    let bestOrder = candidates[0]!;
-    let bestSim = trySimulate(bestOrder, byId, snapshot, mode);
-    if (!bestSim.ok) throw new Error(bestSim.reason);
-
-    for (const cand of candidates.slice(1)) {
-        const s = trySimulate(cand, byId, snapshot, mode);
-        if (s.ok && compareSchedule(s.result, bestSim.result) < 0) {
-            bestOrder = cand;
-            bestSim = s;
-        }
+    // The Smith seed beat the guide seed after search in both modes (floor 980,419 vs 1,001,027 board ticks); the
+    // guide order is the fallback when greedy construction stalls on a gate.
+    let candidates: string[][];
+    try {
+        candidates = [buildGreedySmithOrder(activities, mode)];
+    } catch {
+        candidates = [guideStaticOrder(activities)];
     }
 
-    const n = bestOrder.length;
-    for (let pass = 0; pass < 8; pass++) {
-        let improved = false;
-        for (let i = 0; i < n; i++) {
-            const id = bestOrder[i]!;
-            const without = [...bestOrder.slice(0, i), ...bestOrder.slice(i + 1)];
-            let bestPos = -1;
-            for (let j = 0; j < n; j++) {
-                if (j === i) continue;
-                const cand = [...without.slice(0, j), id, ...without.slice(j)];
-                const sim = trySimulate(cand, byId, snapshot, mode);
-                if (sim.ok && compareSchedule(sim.result, bestSim.result) < 0) {
-                    bestSim = sim;
-                    bestPos = j;
-                }
-            }
-            if (bestPos !== -1) {
-                bestOrder = [...without.slice(0, bestPos), id, ...without.slice(bestPos)];
-                improved = true;
-            }
+    let bestOrder: string[] | null = null;
+    let bestResult: IronmanScheduleResult | null = null;
+    for (const cand of candidates) {
+        const searched = blockRelocationSearch(cand, byId, snapshot, mode);
+        if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
+            bestOrder = searched.order;
+            bestResult = searched.result;
         }
-        if (!improved) break;
     }
+    if (!bestOrder) throw new Error('No feasible Ironman schedule among the seed orders');
 
-    return bestSim.result;
+    const annotated = trySimulate(bestOrder, byId, snapshot, mode, true);
+    if (!annotated.ok) throw new Error(annotated.reason);
+    return annotated.result;
 }
 
 /** Rank activities by multi-board leverage (how many downstream board clocks benefit per tick cut). */
