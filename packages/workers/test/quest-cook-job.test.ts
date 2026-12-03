@@ -104,20 +104,22 @@ test('owned ingredients and surplus are used once; no new acquisition is claimed
 });
 
 test('actual owner retains both children, checks observed effects and settles once on each exit',async()=>{
- for(const failure of ['', 'gather','quest','close','logout','complete','missing']){
+ for(const outcome of ['', 'gather','quest','close','logout','complete','missing','checkpoint']){
+  const checkpoint=outcome==='checkpoint',failure=checkpoint?'':outcome;
   let colour=failure==='complete'?0x00f800:0xf80000,generation=1,xp=0,settlements=0;
   const client={ingame:true,varServ:{101:0},ifType:()=>({colour})};setEquipmentObserved(client,true);
-  const state:any={player:{name:'helper1',hp:49,lifeId:0,respawnCount:0,level:0,worldX:3092,worldZ:3242},
+  const state:any={player:{name:'helper1',hp:49,lifeId:0,respawnCount:0,level:0,worldX:checkpoint?3222:3092,worldZ:3242},
    inventory:[{id:1925,count:1},{id:1931,count:1},{id:379,count:3}],equipment:[]};
   let bank: any[]=[{id:995,count:123}];if(failure==='missing')state.inventory=state.inventory.filter((i:any)=>i.id!==1925);
-  const s:any={name:'helper1',client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  const s:any={name:'helper1',server:'localhost:8888',client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
    sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false})},
    bankObservation:()=>({generation,items:bank,at:1}),
-   bot:{openBank:async()=>{generation++;return{success:true};},closeBank:async()=>({success:failure!=='close'})}};
+   bot:{openBank:async()=>{expect(checkpoint).toBe(false);generation++;return{success:true};},closeBank:async()=>({success:failure!=='close'})}};
   const open=spyOn(owner,'openBot').mockResolvedValue(s);
   const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
   const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,start,_cap,options)=>{
-   expect(start).toBeNull();options?.onBank?.(s.bankObservation());
+   expect(start).toBeNull();expect(options?.fromPack).toBe(checkpoint);
+   if(!checkpoint)options?.onBank?.(s.bankObservation());
    if(failure==='gather')throw Error('interrupted gather');
    state.inventory=[{id:1944,count:1},{id:1927,count:1},{id:1933,count:1}];bank=[{id:995,count:123},{id:379,count:3}];generation++;
    return {ok:true,ticks:1,pack:state.inventory};
@@ -126,7 +128,7 @@ test('actual owner retains both children, checks observed effects and settles on
   const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
    completeCalled++;
    if(failure==='quest')throw Error('hand-in failed');
-   colour=0x00f800;client.varServ[101]=1;xp=7500;state.inventory=[];
+   colour=0x00f800;client.varServ[101]=1;xp=7500;state.inventory=checkpoint?[{id:379,count:3}]:[];
    return {ok:true as const,detail:'observed'};
   });
   const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
@@ -136,9 +138,10 @@ test('actual owner retains both children, checks observed effects and settles on
    expect(ok).toBe(!failure||failure==='logout');return true;
   });
   try{
-   const result=await runQuestCookJob('helper1',2400);
+   const result=await runQuestCookJob('helper1',2400,undefined,checkpoint);
    expect(result.ok).toBe(failure==='');expect(settlements).toBe(1);
    if(!failure)expect(result).toMatchObject({gather:{ok:true},quest:{ok:true},logout:true});
+   if(checkpoint)expect(walk).not.toHaveBeenCalled();
    if(['gather','missing','complete'].includes(failure))expect(completeCalled).toBe(0);
   }finally{for(const spy of [open,starter,gather,complete,walker,walk,settle])spy.mockRestore();}
  }
