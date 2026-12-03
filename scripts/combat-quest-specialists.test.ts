@@ -554,4 +554,19 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(rankKeepRelogTanks(players, names, undefined, 30).map(p => p.name)).toEqual(['tank80', 'tank53']);
         expect(rankKeepRelogTanks(players, names, undefined, 50).map(p => p.name)).toEqual(['tank101', 'tank80', 'tank53']);
     });
+
+    test('runWildyPvpRelogLoop stops status before clearing led and opens finalSess without silencing logs', async () => {
+        const { readFileSync } = await import('node:fs');
+        const { join } = await import('node:path');
+        const src = readFileSync(join(import.meta.dir, 'combat-quest-specialists.ts'), 'utf8');
+        const stopIdx = src.indexOf('const stopMonitors =');
+        expect(stopIdx).toBeGreaterThan(-1);
+        const stopSlice = src.slice(stopIdx, stopIdx + 280);
+        expect(stopSlice.indexOf('status.stop()')).toBeGreaterThan(-1);
+        expect(stopSlice.indexOf('status.stop()')).toBeLessThan(stopSlice.indexOf('led = undefined'));
+        expect(src).toContain('const curLed = startLedger(');
+        expect(src).toContain('const finalSess = await openBot(opts.botName);');
+        expect(src).toContain('if (opts.skipGuardWalk) walker.danger = undefined;');
+        expect(src).toContain('p.worldZ <= 3270 || p.worldZ >= 3380');
+    });
 });

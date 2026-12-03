@@ -306,3 +306,99 @@ test('a short passage on one floor ends on its landing, not within 8 tiles of it
     g.stop();
     expect(r2.ok).toBe(true);
 });
+
+test('goTo reuses matching precomputedPlan without replanning and ignores mismatched endpoints', async () => {
+    const { goTo } = await import('../src/walk');
+    const g = fakeGame({ x: 3200, z: 3200, level: 0 });
+    let routeCalls = 0;
+    const world: any = {
+        route: () => {
+            routeCalls++;
+            return { ok: true, cost: 8, legs: [{ kind: 'walk', to: { x: 3208, z: 3200, level: 0 } }] };
+        },
+    };
+    const rMatch = await goTo(
+        g as any,
+        world,
+        { x: 3208, z: 3200, level: 0 },
+        { skills: {}, varps: {}, items: [] },
+        {
+            noHarmCheck: true,
+            precomputedPlan: {
+                from: { x: 3200, z: 3200, level: 0 },
+                to: { x: 3208, z: 3200, level: 0 },
+                plan: { cost: 8, legs: [{ kind: 'walk', to: { x: 3208, z: 3200, level: 0 } }] },
+            },
+        },
+    );
+    expect(rMatch.ok).toBe(true);
+    expect(routeCalls).toBe(0);
+
+    g.state.player.worldX = 3201;
+    const rMismatch = await goTo(
+        g as any,
+        world,
+        { x: 3208, z: 3200, level: 0 },
+        { skills: {}, varps: {}, items: [] },
+        {
+            noHarmCheck: true,
+            precomputedPlan: {
+                from: { x: 3200, z: 3200, level: 0 },
+                to: { x: 3208, z: 3200, level: 0 },
+                plan: { cost: 8, legs: [{ kind: 'walk', to: { x: 3208, z: 3200, level: 0 } }] },
+            },
+        },
+    );
+    g.stop();
+    expect(rMismatch.ok).toBe(true);
+    expect(routeCalls).toBe(1);
+
+    const gOffPlan = fakeGame({ x: 3200, z: 3200, level: 0, nearbyLocs: [{ id: 1967, name: 'Door', x: 3201, z: 3200, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] });
+    let offPlanCalls = 0;
+    const initialPlan = {
+        cost: 8,
+        legs: [{
+            kind: 'travel' as const,
+            at: { x: 3200, z: 3200, level: 0 },
+            to: { x: 3220, z: 3200, level: 0 },
+            travel: {
+                id: 'loc:off',
+                kind: 'passage',
+                name: 'off-plan',
+                from: { x: 3200, z: 3200, level: 0 },
+                to: { x: 3220, z: 3200, level: 0 },
+                lands: [{ x: 3220, z: 3200, level: 0 }, { x: 3200, z: 3200, level: 0 }],
+                coins: 0,
+                needs: [],
+                runes: [],
+                run: { how: 'loc', loc: 'Door', op: 1, option: null, id: 1967, at: { x: 3201, z: 3200, level: 0 } },
+                cost: 5,
+            } as any,
+        }],
+    };
+    const offPlanWorld: any = {
+        route: () => {
+            offPlanCalls++;
+            return { ok: true, cost: 3, legs: [{ kind: 'walk', to: { x: 3220, z: 3200, level: 0 } }] };
+        },
+    };
+    const rOffPlan = await goTo(
+        gOffPlan as any,
+        offPlanWorld,
+        { x: 3220, z: 3200, level: 0 },
+        { skills: {}, varps: {}, items: [] },
+        {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+            precomputedPlan: {
+                from: { x: 3200, z: 3200, level: 0 },
+                to: { x: 3220, z: 3200, level: 0 },
+                plan: initialPlan,
+            },
+        },
+    );
+    // offPlan replans once from current tile; verify precomputedPlan is cleared so route() is called instead of looping
+    gOffPlan.stop();
+    expect(rOffPlan.ok).toBe(true);
+    expect(offPlanCalls).toBe(1);
+});

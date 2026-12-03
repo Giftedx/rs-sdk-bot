@@ -198,6 +198,63 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3013, z: 3355, level: 0 }, varps: { 63: 6, 101: 1, 281: 1000 }, skills: { Runecraft: 99, Hitpoints: 99, Defence: 99 }, bank: [{ id: 1436, count: 4 }, { id: 1446, count: 1 }, { id: 995, count: 42 }] },
       pass: s => ok(s) && /"consumed":3/.test(s) && /"crafted":9/.test(s) && /"bankEssence":1/.test(s) && /"altar":"body"/.test(s) && /"xp":562/.test(s) && /"xpBalanced":true/.test(s) && /LOGOUT logged-out/.test(s),
     }),
+    ...[
+      { key: 'extra:rune-supply-fire-return', ring: 2560, essence: 52 },
+      { key: 'extra:rune-supply-fire-last-charge', ring: 2566, essence: 26 },
+    ].map(({ key, ring, essence }) => skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=fire', `ESSENCE_TARGET=${essence}`, 'CAP=2000'], {
+      key,
+      presetConfig: {
+        position: { x: 3269, z: 3167, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 50, Hitpoints: 99, Defence: 99 },
+        bank: [{ id: 1436, count: essence }, { id: 1442, count: 1 }, { id: ring, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        const actions = [...s.matchAll(/^RUNE_BANK_ACTION (.+)$/gm)].map(match => JSON.parse(match[1]!));
+        const portalExits = actions.filter(a => a.action === 'exit-fire' && a.phase === 'start').length;
+        const castleWarsLandings = actions.filter(a => a.action === 'dueling-tele-2' && a.phase === 'end'
+          && Math.max(Math.abs(a.position.x - 2440), Math.abs(a.position.z - 3090)) <= 12 && a.position.level === 0).length;
+        const observedReturn = ring === 2566 ? portalExits === 1 && castleWarsLandings === 0
+          : portalExits === 0 && castleWarsLandings === 2;
+        return r.ok === true && r.altar === 'fire' && r.consumed === essence && r.crafted === essence * 2
+          && r.xp === essence * 175 && r.xpBalanced === true && r.bankEssence === 0
+          && r.ledger.runes[554].after === essence * 2 && r.held.runes === 0 && observedReturn;
+      },
+    })),
+    {
+      key: 'extra:ironman-self-mined-fire',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 1200 26',
+        'scripts/aio-skiller.ts RUNE_ALTAR=fire ESSENCE_TARGET=52 CAP=2000 -- runecraft bank-craft 99',
+      ],
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 61, Runecraft: 50, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+        bank: [{ id: 1442, count: 1 }, { id: 2560, count: 1 }],
+      },
+      pass: s => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        const craft = s.match(/^ {2}\| RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        const start = s.match(/^ {2}\| ESSENCE_START level=61 xp=(\d+)/m)?.[1];
+        const deposit = s.match(/^ {2}\| ESSENCE_BANK trip=2 bankedDelta=26 totalBanked=52 miningXp=(\d+)/m)?.[1];
+        if (!gather || !craft || !start || !deposit || !/^RESULT ok chain rounds=1 ok=2 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        const runes = JSON.parse(craft);
+        return mined.ok === true && mined.totalMined === 52 && mined.totalBanked === 52 && mined.held === 0
+          && mined.trips === 2 && mined.died === false && Number(deposit) - Number(start) === 6500
+          && runes.ok === true && runes.altar === 'fire' && runes.consumed === 52 && runes.crafted === 104
+          && runes.ledger.essence0 === 52 && runes.bankEssence === 0 && runes.held.runes === 0
+          && runes.ledger.runes[554].before === 0 && runes.ledger.runes[554].after === 104
+          && runes.xp === 9100 && runes.xpBalanced === true && (s.match(/^ {2}\| LOGOUT logged-out\r?$/gm)?.length ?? 0) === 2;
+      },
+    },
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=1500'], { presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 31 }, inventory: [{ id: 333, count: 1 }, { id: 333, count: 1 }, { id: 333, count: 1 }, { id: 1351, count: 1 }], bank: [{ id: 556, count: 25 }, { id: 557, count: 4 }, { id: 563, count: 5 }, { id: 995, count: 14911 }, { id: 1511, count: 5 }] } }),
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=2500'], {
       key: 'extra:magic-order-from-falador-east', timeoutMs: 600_000,
@@ -721,5 +778,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 7 }, equipment: [{ id: 1381, count: 1, slot: 3 }], inventory: [{ id: 564, count: 50 }, { id: 555, count: 50 }], bank: [{ id: 1637, count: 14 }, { id: 1639, count: 18 }] } },
     { key: 'extra:haggis-smith-20', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts', preset: 'tutorial_done', scriptArgs: ['smith-20'], pass: ok, output: /\bticks=(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 43, Smithing: 1 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 20 }], bank: [{ id: 436, count: 14 }, { id: 438, count: 14 }, { id: 440, count: 6 }] } },
+    ...(['banked', 'carried'] as const).map((mode): BenchCase => ({
+      key: `extra:ironman-gold-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/measure/ironman-gold-proof.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['{save}', '--mode', mode],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3295, z: 3288, level: 0 },
+        skills: { Mining: 90, Smithing: 92, Attack: 40, Hitpoints: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }, { id: 776, count: 1, slot: 9 }],
+        inventory: [],
+        bank: [],
+      },
+      pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
+        && new RegExp(`^RESULT ok ironman-gold \\{"mode":"${mode}","ore":20,"bars":20,"miningXp":32500,"smithingXp":28100,`, 'm').test(s),
+    })),
   ];
 }

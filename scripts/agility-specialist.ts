@@ -3,7 +3,7 @@
 //   AGI_ROUTE=monkeybars|gnome|tourist   (default: monkeybars)
 //   AGI_POTION=1|0                       (default: 1, continuous +3 Agility potion boost and 49+ Wildy gate boost)
 //   AGI_PRAY=1|0                         (default: 1, Protect from Melee for Mercenary Captain / safety)
-//   AGI_PIPE_ALIGN=1|0                   (default: 0, align to (3004,3937) before Wildy pipe to skip server walk delay)
+//   AGI_PIPE_ALIGN=1|0                   (default: 1, align to (3004,3937) before Wildy pipe to skip server walk delay)
 //   AGI_CAP=<ticks>                      (default: 9000)
 //   SUPPLIER_EXTERNAL=1                  (default: 0; when 0 and <supplier>/bot.env exists, runs built-in supplier)
 import { existsSync } from 'node:fs';
@@ -225,7 +225,7 @@ export function resolveAgilityRouteConfig(
         route,
         usePotion: get('AGI_POTION', '1') !== '0',
         usePrayer: get('AGI_PRAY', '1') !== '0',
-        alignPipe: get('AGI_PIPE_ALIGN', '0') !== '0',
+        alignPipe: get('AGI_PIPE_ALIGN', '1') !== '0',
         cap: Number(get('CAP', get('AGI_CAP', capArg ?? '9000'))),
         supplier: get('AGI_SUPPLIER', supplierArg ?? (supplierEnv || `${bot}b`))!,
     };
@@ -929,8 +929,11 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
     await dropAllMatching(s, new Set([ITEMS.shantayDisclaimer]), 6);
 
     const q = await openQuest({ session: s, burst: true, cap, eatAt: 11, food: [ITEMS.pineapplePizza, ITEMS.shark, ITEMS.chocolateCake], lumbridgeOk: true });
+    const questMsg0 = q.msgCount(/quest complete/i);
     let questDone = false;
-    const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    const off = q.s.onTick(() => {
+        if (q.msgCount(/quest complete/i) > questMsg0 && skillLvl(s, 'Agility') >= 77) questDone = true;
+    });
     try {
         const IRENA = { x: 3303, z: 3113 };
         const CAPTAIN = { x: 3270, z: 3029 };

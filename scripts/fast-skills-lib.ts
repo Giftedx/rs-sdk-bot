@@ -1,5 +1,6 @@
 // Shared fresh-clock specialist utilities, unnoted supply manifests, tutorial skip, and burst-trade helpers.
 import type { Session } from '../packages/core/src/inprocess';
+import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
@@ -222,28 +223,107 @@ export function logPhase(s: Session, startTick: number, label: string, log: (lin
  log(`PHASE ${label} tick=${s.tick() - startTick} pos=${p ? `${p.worldX},${p.worldZ},${p.level}` : '?'}`);
 }
 
+const PLAYER_KIT_MODAL = 3559;
+const SKIP_TUTORIAL_YES_COMPONENT = 2461; // multi2:com_1 ("Yes please.", runescape_guide.rs2:13)
+const SKIP_TUTORIAL_PROMPT_RE = /skip the tutorial/i;
+const SKIP_TUTORIAL_YES_RE = /yes please/i;
+const CONTINUE_DIALOG_RE = /click here to continue/i;
+const SKIP_TUTORIAL_BURST_SETTLE_TICKS = 4;
+
+type TutorialBurstClient = {
+ chatModalId?: number;
+ resumedPauseButton?: boolean;
+ dialogInputOpen?: boolean;
+ getDialogText?: () => string[];
+ writeOpcode?: (opcode: number) => void;
+ out?: { p2?: (value: number) => void };
+ flush?: () => void;
+};
+
+function isOffTutorialIsland(p: { worldX: number; worldZ: number } | null | undefined): boolean {
+ return !!p && p.worldX >= 3160 && p.worldZ >= 3180;
+}
+
+function currentDialogText(client: TutorialBurstClient | undefined, st: any): string {
+ if (typeof client?.getDialogText === 'function') {
+  const lines = client.getDialogText();
+  if (Array.isArray(lines)) return lines.join(' ');
+ }
+ if (typeof st?.dialog?.text === 'string' && st.dialog.text) return st.dialog.text;
+ const recent: readonly any[] = st?.recentDialogs ?? [];
+ const modalId = typeof client?.chatModalId === 'number' ? client.chatModalId : undefined;
+ let newest: any = null;
+ for (const entry of recent) {
+  if (!entry) continue;
+  if (modalId !== undefined && typeof entry.interfaceId === 'number' && entry.interfaceId !== modalId) continue;
+  if (!newest || (typeof entry.tick === 'number' && typeof newest.tick === 'number' && entry.tick > newest.tick)) {
+   newest = entry;
+  }
+ }
+ return Array.isArray(newest?.text) ? newest.text.join(' ') : '';
+}
+
+function tryBurstSkipTutorialDialog(
+ client: TutorialBurstClient | undefined,
+ st: any,
+ d: { options?: readonly { text?: string; buttonType?: number }[] },
+ alreadySent: boolean,
+): boolean {
+ if (alreadySent) return false;
+ if (!client || typeof client.writeOpcode !== 'function' || typeof client.out?.p2 !== 'function') return false;
+ if (typeof client.chatModalId !== 'number' || client.chatModalId === -1 || client.resumedPauseButton || client.dialogInputOpen) return false;
+ const opts = d.options ?? [];
+ if (!opts.every(o => CONTINUE_DIALOG_RE.test(o.text ?? '') && o.buttonType !== 1)) return false;
+ if (!SKIP_TUTORIAL_PROMPT_RE.test(currentDialogText(client, st))) return false;
+ client.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
+ client.out.p2(client.chatModalId);
+ client.writeOpcode(ClientProt.IF_BUTTON);
+ client.out.p2(SKIP_TUTORIAL_YES_COMPONENT);
+ client.resumedPauseButton = true;
+ client.flush?.();
+ return true;
+}
+
+// Pipelines character design acceptance with RuneScape Guide talk on tick 1 (tutorial.rs2:133-141 queues
+// tutorial_designed_character at delay 0, which World.ts:897 runs before processInteraction at World.ts:913),
+// then bursts RESUME_PAUSEBUTTON + IF_BUTTON(2461) on tick 2 when the skip prompt matches.
 export async function skipTutorialFast(s: Session, deadlineTick: number): Promise<void> {
  const ready = await waitUntil(s, () => !!playerPos(s), { timeoutTicks: 20 });
  if (!ready) throw Error('tutorial start player state unobserved');
+ let skipBurstSent = false;
+ let skipBurstTick: number | null = null;
  while (s.tick() < deadlineTick) {
   const st = s.sdk.getState();
   const p = st?.player;
   if (!p) break;
-  if (p.worldX >= 3160 && p.worldZ >= 3180) return;
-  if (st.modalOpen && st.modalInterface === 3559) {
+  if (isOffTutorialIsland(p)) return;
+  if (st.modalOpen && st.modalInterface === PLAYER_KIT_MODAL) {
    await s.direct({ type: 'acceptCharacterDesign', reason: 'SDK' });
+   const guide = s.sdk.findNearbyNpc(/^runescape guide$/i);
+   if (guide) {
+    await s.direct({ type: 'interactNpc', npcIndex: guide.index, optionIndex: 1, reason: 'SDK' });
+   }
    await waitTicks(s, 1);
    continue;
   }
   const d = st.dialog;
   if (d?.isOpen) {
+   const client = (s as { client?: TutorialBurstClient }).client;
    if (d.isWaiting) {
-    await waitTicks(s, 1);
-    continue;
+    if (skipBurstTick !== null && s.tick() - skipBurstTick >= SKIP_TUTORIAL_BURST_SETTLE_TICKS) {
+     if (client && typeof client.resumedPauseButton === 'boolean') client.resumedPauseButton = false;
+     skipBurstTick = null;
+    } else {
+     await waitTicks(s, 1);
+     continue;
+    }
    }
-   const yes = d.options.find((o: any) => /yes please/i.test(o.text));
+   const yes = d.options.find((o: any) => SKIP_TUTORIAL_YES_RE.test(o.text));
    if (yes) {
     await s.direct({ type: 'clickDialogOption', optionIndex: yes.index, reason: 'SDK' });
+   } else if (tryBurstSkipTutorialDialog(client, st, d, skipBurstSent)) {
+    skipBurstSent = true;
+    skipBurstTick = s.tick();
    } else {
     const cont = d.options[0]?.index ?? 0;
     await s.direct({ type: 'clickDialogOption', optionIndex: cont, reason: 'SDK' });
@@ -257,6 +337,7 @@ export async function skipTutorialFast(s: Session, deadlineTick: number): Promis
   }
   await waitTicks(s, 1);
  }
+ if (isOffTutorialIsland(playerPos(s))) return;
  throw Error('tutorial skip exceeded cap');
 }
 
@@ -334,7 +415,7 @@ export async function burstTradeHost(spec: Session, helper: Session, opts: Burst
  if (elapsed > 4) console.log(`TRADE_SLOW helper=${helper.name} at=${begin} ticks=${elapsed} trace=${trace.join(' ; ')}`);
 }
 
-async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeSpec, trace: string[]): Promise<void> {
+export async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeSpec, trace: string[] = []): Promise<void> {
  await waitNearPlayer(helper, spec, opts.deadlineTick, opts.canStand);
  const helperName = helper.name.toLowerCase();
  const specName = spec.name.toLowerCase();
@@ -504,7 +585,8 @@ async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeS
   if (hCanAccept && !ht.myAccepted && hOffers.length <= 4) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  if (hCanAccept && (ht.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3))) {
+  const helperConfirmInMain = hCanAccept && (ht.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3));
+  if (helperConfirmInMain) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
   }
 
@@ -515,8 +597,12 @@ async function burstTradeInner(spec: Session, helper: Session, opts: BurstTradeS
   if (specCanAccept && !st.myAccepted && sOffers.length <= 4) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  if (specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3))) {
+  const specConfirmInMain = specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3));
+  if (specConfirmInMain) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+   if (opts.onConfirmSend && (!ht.isOpen || (!!opts.confirmOverlapOnHelper && helperConfirmInMain)) && sMainActs.length < 5) {
+    sMainActs.push(opts.onConfirmSend());
+   }
   }
   if (hMainActs.length || sMainActs.length) {
    await Promise.all([...hMainActs, ...sMainActs]);

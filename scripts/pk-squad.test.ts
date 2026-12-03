@@ -2056,7 +2056,9 @@ test('Wave F: single-way anti-PJ respects other allies, wounded straggler finish
     expect(squadFallbackPlan({ z: 3600, hp: 69, maxHp: 99, foodCount: 2, enemyCount: 6, allyCount: 2, inMulti: false, hasGlory: true, hasTeleport: true, singleFoodFloor: 2 })).toBe('glory');
     expect(squadFallbackPlan({ z: 3600, hp: 38, maxHp: 99, foodCount: 5, enemyCount: 6, allyCount: 2, inMulti: false, hasGlory: false, hasTeleport: true, singleHpFloor: 0.40 })).toBe('teleport');
     const env = (v: Record<string, string>) => (k: string, f: string) => v[k] ?? f;
-    expect(squadFightOverrides(env({ SQUAD_NO_COMBO_EAT: '88', SQUAD_SAFE_STRIP: '1' }))).toEqual({ noComboEatAt: 88, safeStrip: true });
+    expect(squadFightOverrides(env({ SQUAD_NO_COMBO_EAT: '88', SQUAD_SAFE_STRIP: '1', SQUAD_FREEZE_LEASH: '9' }))).toEqual({ noComboEatAt: 88, safeStrip: true, freezeLeash: 9 });
+    expect(() => squadFightOverrides(env({ SQUAD_FREEZE_LEASH: '11' }))).toThrow('SQUAD_FREEZE_LEASH');
+    expect(() => squadFightOverrides(env({ SQUAD_FREEZE_LEASH: '1' }))).toThrow('SQUAD_FREEZE_LEASH');
     expect(() => squadFightOverrides(env({ SQUAD_NO_COMBO_EAT: '120' }))).toThrow('SQUAD_NO_COMBO_EAT');
     expect(() => squadFightOverrides(env({ SQUAD_SAFE_STRIP: '2' }))).toThrow('SQUAD_SAFE_STRIP');
 });

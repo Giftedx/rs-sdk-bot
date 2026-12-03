@@ -7,6 +7,7 @@ import { isNoProgressFailure } from '../../practice/src/supervise';
 import { filterFixtureRoster, hasEscortLogouts } from '../../practice/src/lava-maze-escorted-ore-proof';
 import { assessGodSpellReadiness, resolveMageArenaWorkflow, wildernessAgilityEscapeGuard } from '../../../scripts/aio-pvp';
 import type { BotWorldState, NearbyLoc } from '../../../vendor/rs-sdk/sdk/types';
+import { runGather } from '../src/gather/dispatch';
 import {
     KNIFE,
     MINING_SITES,
@@ -245,6 +246,20 @@ test('one trip includes an initial retained load and returns without another tel
     expect(r.held).toBe(0);
 });
 
+test('an essence CLI trip limit stops after the matching bank receipt', async () => {
+    const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+        throw Error('unexpected second trip');
+    });
+    try {
+        const result = await runGather(essenceBankModel('observed'), {
+            skill: 'mining', method: 'essence', env: { CAP: '100', MAX_TRIPS: '1' },
+        });
+        expect(result).toMatchObject({ ok: true, summary: { totalBanked: 28, totalMined: 0, held: 0, trips: 1 } });
+    } finally {
+        walker.mockRestore();
+    }
+});
+
 test('cancellation while waiting for a bank receipt does not dispatch a deposit', async () => {
     const s = essenceBankModel('observed');
     let deposits = 0;
@@ -317,6 +332,232 @@ test('cancellation after a matched bank credit preserves that receipt and does n
     expect(r.totalBanked).toBe(28);
     expect(r.held).toBe(0);
     expect(equips).toBe(0);
+});
+
+function pickCheckBankModel(opts: { wornId: number; mining: number; attack: number; bankPicks?: number[]; invPicks?: number[]; ess?: number }) {
+    let tick = 0;
+    let generation = 1;
+    let openCalls = 0;
+    let closeCalls = 0;
+    let equips = 0;
+    let withdraws = 0;
+    const bank: any[] = [
+        { id: 1436, name: 'Rune essence', count: 50, slot: 0 },
+        ...(opts.bankPicks ?? []).map((id, idx) => ({ id, name: id === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: idx + 1 })),
+    ];
+    const ess = opts.ess ?? 27;
+    const inventory: any[] = [
+        ...(opts.invPicks ?? []).map((id, idx) => ({ id, name: id === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: idx })),
+        ...Array.from({ length: ess }, (_, idx) => ({ id: 1436, name: 'Rune essence', count: 1, slot: (opts.invPicks?.length ?? 0) + idx })),
+    ];
+    const equipment: any[] = opts.wornId > 0 ? [{ id: opts.wornId, name: opts.wornId === 1275 ? 'Rune pickaxe' : 'Bronze pickaxe', count: 1, slot: 3 }] : [];
+    const state: any = {
+        player: { worldX: 3253, worldZ: 3420, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        inventory,
+        bank: { isOpen: false, items: [] },
+        skills: [
+            { name: 'Mining', level: opts.mining, baseLevel: opts.mining },
+            { name: 'Attack', level: opts.attack, baseLevel: opts.attack },
+            { name: 'Hitpoints', level: 99, baseLevel: 99 },
+        ],
+    };
+    const timer = setInterval(() => {
+        tick++;
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        bankObservation: () => (state.bank.isOpen ? { generation, at: tick, items: bank } : null),
+        sdk: {
+            getState: () => state,
+            getInventory: () => inventory,
+            getEquipment: () => equipment,
+            getSkill: (name: string) => {
+                if (name === 'Mining') return { level: opts.mining, baseLevel: opts.mining };
+                if (name === 'Attack') return { level: opts.attack, baseLevel: opts.attack };
+                return { level: 99, baseLevel: 99 };
+            },
+            getSkillXp: () => 0,
+        },
+        bot: {
+            dismissBlockingUI: async () => {},
+            openBank: async () => {
+                openCalls++;
+                state.bank.isOpen = true;
+                state.bank.items = bank;
+                generation++;
+                return { success: true };
+            },
+            closeBank: async () => {
+                closeCalls++;
+                state.bank.isOpen = false;
+                state.bank.items = [];
+                tick++;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const count = inventory.filter(i => i.id === item.id).reduce((n, i) => n + i.count, 0);
+                for (let i = inventory.length - 1; i >= 0; i--) {
+                    if (inventory[i].id === item.id) inventory.splice(i, 1);
+                }
+                const row = bank.find(b => b.id === item.id);
+                if (row) row.count += count;
+                else bank.push({ id: item.id, name: item.name, count, slot: bank.length });
+                generation++;
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                withdraws++;
+                item.count -= n;
+                inventory.push({ id: item.id, name: item.name, count: n, slot: inventory.length });
+                generation++;
+                return { success: true };
+            },
+            equipItem: async (item: any) => {
+                equips++;
+                state.bank.isOpen = false;
+                const old = equipment.pop();
+                const idx = inventory.indexOf(item);
+                if (idx >= 0) inventory.splice(idx, 1);
+                equipment.push({ ...item, slot: 3 });
+                if (old) inventory.push({ ...old, slot: 0 });
+                return { success: true };
+            },
+        },
+    };
+    return { s, openCalls: () => openCalls, closeCalls: () => closeCalls, equips: () => equips, withdraws: () => withdraws, done: () => clearInterval(timer) };
+}
+
+test('bankLoad skips redundant pickaxe bank open when Rune pickaxe is already wielded at Mining >= 41', async () => {
+    // maxTrips: 2 ensures trips < maxTrips after trip 1 so needsPickCheck() is genuinely reached.
+    const f = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, bankPicks: [1265], ess: 28 });
+    try {
+        let exitedToWalk = false;
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            exitedToWalk = true;
+            throw Error('stop after first bankLoad');
+        });
+        try {
+            const r = await runEssenceGatherer(f.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => exitedToWalk });
+            expect(r.totalBanked).toBe(28);
+            expect(exitedToWalk).toBe(true);
+            expect(f.openCalls()).toBe(1);
+            expect(f.closeCalls()).toBe(1);
+            expect(f.equips()).toBe(0);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        f.done();
+    }
+
+    // Even with Rune pickaxe wielded at Mining >= 41, a leftover inventory pickaxe still triggers checkPickaxe to deposit it.
+    const extraInv = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, invPicks: [1265], ess: 27 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        let depositedPick = false;
+        const origDeposit = extraInv.s.bot.depositItem;
+        extraInv.s.bot.depositItem = async (item: any) => {
+            if (item.id === 1265) depositedPick = true;
+            return origDeposit(item);
+        };
+        try {
+            await runEssenceGatherer(extraInv.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => depositedPick && extraInv.closeCalls() >= 2 });
+            expect(depositedPick).toBe(true);
+            expect(extraInv.openCalls()).toBe(2);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        extraInv.done();
+    }
+});
+
+test('bankLoad runs checkPickaxe after deposit when an upgrade is needed or when Mining < 41 with Rune pickaxe worn', async () => {
+    const low = pickCheckBankModel({ wornId: 1265, mining: 61, attack: 40, bankPicks: [1275], ess: 28 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        try {
+            const r = await runEssenceGatherer(low.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => low.equips() > 0 && low.closeCalls() >= 2 });
+            expect(r.totalBanked).toBe(28);
+            expect(low.equips()).toBe(1);
+            expect(low.withdraws()).toBe(1);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        low.done();
+    }
+
+    const underMin = pickCheckBankModel({ wornId: 1275, mining: 30, attack: 40, bankPicks: [1269], ess: 28 });
+    try {
+        const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+            throw Error('unexpected walk after initial check');
+        });
+        let checkedAfterDeposit = false;
+        const origWithdraw = underMin.s.bot.withdrawItem;
+        underMin.s.bot.withdrawItem = async (item: any, n: number) => {
+            checkedAfterDeposit = true;
+            return origWithdraw(item, n);
+        };
+        try {
+            await runEssenceGatherer(underMin.s, { cap: 100, bankAt: 28, maxTrips: 2, stop: () => checkedAfterDeposit });
+            expect(checkedAfterDeposit).toBe(true);
+            expect(underMin.openCalls()).toBe(2);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        underMin.done();
+    }
+});
+
+test('direct essence session uses non-blocking closeModal before a single doorway walk to Aubury', async () => {
+    const f = pickCheckBankModel({ wornId: 1275, mining: 61, attack: 40, bankPicks: [], ess: 26 });
+    const state = f.s.sdk.getState();
+    let directCloseCalls = 0;
+    let auburyClicks = 0;
+    const walkedGoals: Array<{ x: number; z: number; tol?: number }> = [];
+    f.s.client = { collectBotState: () => {} };
+    f.s.direct = async (act: any) => {
+        if (act.type === 'closeModal') directCloseCalls++;
+        return { success: true };
+    };
+    f.s.sdk.sendInteractNpc = async () => {
+        auburyClicks++;
+        state.player = { ...state.player, worldX: 2891, worldZ: 4847 };
+        return { success: true };
+    };
+    f.s.sdk.getDialog = () => null;
+    try {
+        const spies = [
+            spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+            spyOn(walking, 'walkPath').mockImplementation(async (_w, points) => {
+                const goal = points.at(-1)!;
+                walkedGoals.push(goal);
+                state.player = { ...state.player, worldX: goal.x, worldZ: goal.z };
+                state.nearbyNpcs = [{ id: 553, index: 7, name: 'Aubury', optionsWithIndex: [{ opIndex: 3, text: 'Teleport' }] }];
+                return { ok: true } as any;
+            }),
+        ];
+        try {
+            const r = await runEssenceGatherer(f.s, { cap: 100, bankAt: 26, maxTrips: 2, allowShopUpgrade: false, stop: () => auburyClicks > 0 });
+            expect(r.totalBanked).toBe(26);
+            expect(directCloseCalls).toBe(1);
+            expect(f.closeCalls()).toBe(0);
+            expect(auburyClicks).toBe(1);
+            expect(walkedGoals).toEqual([{ x: 3253, z: 3400, tol: 2 }]);
+        } finally {
+            for (const spy of spies) spy.mockRestore();
+        }
+    } finally {
+        f.done();
+    }
 });
 
 function ownedPickBank(mode: 'observed' | 'stale-withdraw' | 'no-wield' | 'stop-after-withdraw', mining = 99, attack = 99) {
@@ -1142,6 +1383,106 @@ test('a depleted rock without own ore/XP does not count; stop prevents action', 
     expect(dispatch).toBe(1);
     await expect(runAtSiteMining({ ...d, stop: () => true }, runiteProfile(), { maximum: 1, cap: 100, idleTicks: 3 })).rejects.toThrow('stopped');
     expect(dispatch).toBe(1);
+});
+
+test('runAtSiteMining skips post-ore step delay when no dialog is open and clears level-up modals when present', async () => {
+    const profile = runiteProfile();
+    const rockA = miningState().nearbyLocs[0]!;
+    const rockB = { ...rockA, x: rockA.x + 1 };
+    let current = { ...miningState(), nearbyLocs: [rockA, rockB] };
+    let tick = 0;
+    let steps = 0;
+    let clears = 0;
+    const mineTicks: number[] = [];
+    const d: MiningDriver = {
+        state: () => current,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => {
+            mineTicks.push(tick);
+            return true;
+        },
+        step: async () => {
+            steps++;
+            tick++;
+        },
+        clearModal: async () => {
+            clears++;
+            current = { ...current, dialog: { isOpen: false, options: [], isWaiting: false } };
+        },
+        wait: async testFn => {
+            tick += 2;
+            current = structuredClone(current);
+            current.inventory.push({ id: profile.products[0]!, count: 1, slot: current.inventory.length } as any);
+            current.skills[0]!.experience += 125;
+            if (mineTicks.length === 2) {
+                current.dialog = { isOpen: true, options: [], isWaiting: false } as any;
+            }
+            return testFn();
+        },
+    };
+    const r = await runAtSiteMining(d, profile, { maximum: 3, cap: 100, idleTicks: 50 });
+    expect(r).toMatchObject({ made: 3, attempts: 3, ticks: 6 });
+    expect(steps).toBe(0);
+    expect(clears).toBe(1);
+    expect(mineTicks).toEqual([0, 2, 4]);
+});
+
+test('runAtSiteMining yields 1 tick on Mining level-up for queued advancestat modal and breaks wait on mid-swing dialogs', async () => {
+    const profile = runiteProfile();
+    const rockA = miningState().nearbyLocs[0]!;
+    let current = { ...miningState(), nearbyLocs: [rockA] };
+    let tick = 0;
+    let steps = 0;
+    let clears = 0;
+    let pendingLevelUp = false;
+    let waitCalls = 0;
+    const mineTicks: number[] = [];
+    const d: MiningDriver = {
+        state: () => current,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => {
+            mineTicks.push(tick);
+            return true;
+        },
+        step: async () => {
+            steps++;
+            tick++;
+            if (pendingLevelUp) {
+                pendingLevelUp = false;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+            }
+        },
+        clearModal: async () => {
+            clears++;
+            current = { ...current, dialog: { isOpen: false, options: [], isWaiting: false } };
+        },
+        wait: async testFn => {
+            waitCalls++;
+            if (waitCalls === 2) {
+                // Unexpected mid-swing dialog breaks wait immediately on next tick instead of timing out.
+                tick += 1;
+                current = { ...current, dialog: { isOpen: true, options: [], isWaiting: false } };
+                return testFn();
+            }
+            tick += 2;
+            current = structuredClone(current);
+            current.inventory.push({ id: profile.products[0]!, count: 1, slot: current.inventory.length } as any);
+            current.skills[0]!.experience += 125;
+            if (waitCalls === 1) {
+                current.skills[0]!.level += 1;
+                pendingLevelUp = true;
+            }
+            return testFn();
+        },
+    };
+    const r = await runAtSiteMining(d, profile, { maximum: 3, cap: 100, idleTicks: 50 });
+    expect(r).toMatchObject({ made: 3, attempts: 4 });
+    // Only the level-up ore (ore 1) steps 1 tick; non-level-up ore 2 does 0 steps.
+    expect(steps).toBe(1);
+    expect(clears).toBe(2);
+    expect(mineTicks).toEqual([0, 3, 4, 6]);
 });
 
 test('equipUsablePickaxeInPack equips higher carried pickaxe only when Attack meets wield level', async () => {

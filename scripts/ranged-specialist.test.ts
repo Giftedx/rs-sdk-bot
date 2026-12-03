@@ -423,9 +423,28 @@ test('ranged-live-prep plans local Prayer potion brewing, decanting, and Thessal
 });
 
 test('RANGED_PVP_SPECIALIST_KIT and RANGED_PVP_GLORY_KIT fit <=28 tradeable cataloged slots and parseSpecialistArgs supports pvp modes', async () => {
-    const { RANGED_PVP_GLORY_KIT } = await import('./ranged-specialist');
+    const { RANGED_PVP_GLORY_KIT, ensureRangedPvpGear } = await import('./ranged-specialist');
     expect(kitSlotTotal(RANGED_PVP_SPECIALIST_KIT)).toBe(25);
-    expect(kitSlotTotal(RANGED_PVP_GLORY_KIT)).toBe(15);
+    expect(kitSlotTotal(RANGED_PVP_GLORY_KIT)).toBe(17);
+    expect(RANGED_PVP_GLORY_KIT.find(k => k.id === 2444)?.count).toBe(2);
+    const sent: any[] = [];
+    await ensureRangedPvpGear({
+        sdk: {
+            getSkill: (n: string) => ({ name: n, baseLevel: 40, level: 40, xp: 37_224 }),
+            getInventory: () => [
+                { id: 2444, slot: 5, count: 1, name: 'Ranging potion(4)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                { id: 171, slot: 6, count: 1, name: 'Ranging potion(2)', optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+                { id: 857, slot: 7, count: 1, name: 'Yew shortbow', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+                { id: 892, slot: 8, count: 1500, name: 'Rune arrow', optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+                { id: 2581, slot: 9, count: 1, name: 'Robin hood hat', optionsWithIndex: [{ text: 'Wear', opIndex: 2 }] },
+            ],
+            getEquipment: () => [],
+        },
+        direct: async (a: any) => { sent.push(a); return { success: true }; },
+    } as any);
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toMatchObject({ type: 'useInventoryItem', slot: 6, optionIndex: 1 });
+    expect(sent.slice(1).map((a: any) => a.slot)).toEqual([7, 8]);
     expect(RANGED_PVP_SPECIALIST_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 3016)).toBe(false);
     expect(RANGED_PVP_GLORY_KIT.some(k => k.id === 536)).toBe(false);

@@ -468,7 +468,7 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
 // lumbridgeOk: the script teleports to Lumbridge, so a jump there is not a death (respawn and life id still count).
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
 // and end() log them out too.
-export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean } = {}) {
+export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -488,11 +488,15 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     holdSessionEater(s.sdk);
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
-    const enterTick = s.tick();
-    await waitUntil(s, () => {
-        const p = s.sdk.getState()?.player;
-        return s.tick() > enterTick && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(s.sdk.getState()?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
-    }, { timeoutTicks: 3 });
+    const ready = () => {
+        const state = s.sdk.getState();
+        const p = state?.player;
+        return s.tick() > 0 && !!p && p.worldX > 0 && p.worldZ > 0 && Array.isArray(state?.inventory) && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0;
+    };
+    if (!ready()) {
+        const enterTick = s.tick();
+        await waitUntil(s, () => s.tick() > enterTick && ready(), { timeoutTicks: 3 });
+    }
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;
     const inv = (): any[] => st()?.inventory ?? [];
@@ -571,7 +575,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const msgCount = tally.count;
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
-    await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
+    if (!opts.preserveAutoRetaliate) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
     const xp0: Record<string, number> = Object.fromEntries(SKILLS.map(k => [k, xp(k)]));
     const p0 = pos();
     const life0 = p0?.lifeId;
@@ -803,27 +807,48 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             if (activePlanTail) activePlanTail = activePlanTail.slice(count);
         },
     });
-    const converse = (pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst = true): Promise<boolean> => {
+    const converse = async (pats: RegExp[], ok: () => boolean, maxTicks: number, allowBurst = true, plan?: readonly PlanToken[]): Promise<boolean> => {
+        let seededTail = false;
+        if (plan?.length) {
+            await guard('dialogue');
+            if (ok()) return true;
+            const c: any = (s as any).client;
+            if (dialogOpen() && c && typeof c.writeOpcode === 'function' && c.out) {
+                const drain = sendPlan(plan);
+                if (drain > 0) {
+                    await waitUntil(s, () => ok() || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
+                }
+                await guard('dialogue');
+                if (ok()) return true;
+            } else if (!activePlanTail) {
+                activePlanTail = [...plan];
+                seededTail = true;
+            }
+        }
         burster.begin(allowBurst);
-        return converseDialogue({
-            tick: () => s.tick(), stopped: () => stats.died, guard: () => guard('dialogue'),
-            dialog: () => s.sdk.getDialog(), live: () => liveDialoguePage((s as any).client),
-            click: opt => clickDialoguePage(s.sdk, opt), wait: () => waitTicks(s, 1), fail, log: line => console.log(line),
-            planGrace: () => (s.tick() - planSentAt <= 8) || (s.tick() - burstSentAt <= BURST_GRACE_TICKS),
-            settleBurst: () => {
-                const res = burster.settle();
-                if (res.fallback) console.log(`NOTE dialogue burst fallback: ${res.reason}`);
-            },
-            burstRefused: () => burster.onRefused(),
-            burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
-            // A choice records its component; a choice with no component ends the record for this talk.
-            clicked: (d, opt, choice) => {
-                const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
-                if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
-                if (!recording) return;
-                if (token === undefined) recording = null; else recording.push(token);
-            },
-        }, pats, ok, maxTicks, { allowBurst });
+        try {
+            return await converseDialogue({
+                tick: () => s.tick(), stopped: () => stats.died, guard: () => guard('dialogue'),
+                dialog: () => s.sdk.getDialog(), live: () => liveDialoguePage((s as any).client),
+                click: opt => clickDialoguePage(s.sdk, opt), wait: () => waitTicks(s, 1), fail, log: line => console.log(line),
+                planGrace: () => (s.tick() - planSentAt <= 8) || (s.tick() - burstSentAt <= BURST_GRACE_TICKS),
+                settleBurst: () => {
+                    const res = burster.settle();
+                    if (res.fallback) console.log(`NOTE dialogue burst fallback: ${res.reason}`);
+                },
+                burstRefused: () => burster.onRefused(),
+                burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
+                // A choice records its component; a choice with no component ends the record for this talk.
+                clicked: (d, opt, choice) => {
+                    const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
+                    if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
+                    if (!recording) return;
+                    if (token === undefined) recording = null; else recording.push(token);
+                },
+            }, pats, ok, maxTicks, { allowBurst });
+        } finally {
+            if (seededTail) activePlanTail = undefined;
+        }
     };
 
     // A planned conversation, adapted from TestingPurposes/rs-stun-toolkit q-lib.ts `talk` (MIT). The whole token list
@@ -950,7 +975,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             await guard(label);
             if (done()) return;
             if (i > 0) stats.retries++;
-            if (!npc(re)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
+            if (!npc(re) && near(home.x, home.z, 15)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {
                 await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
@@ -968,12 +993,13 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
                     continue;
                 }
-                let at0 = '', still = 0;
+                const posKey = () => `${pos()?.worldX},${pos()?.worldZ}`;
+                let at0 = posKey(), still = 0;
                 for (let w = 0; w < 25 && !dialogOpen() && !done() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
                     if (msgCount(/can't reach that/i) > blocked0) break;
-                    const at = `${pos()?.worldX},${pos()?.worldZ}`;
+                    const at = posKey();
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
                     if (still >= 2) break;
@@ -1001,7 +1027,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             }
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            if (dialogOpen() || planned) {
+            if (dialogOpen() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, maxTicks, !stopOpen);
@@ -1030,8 +1056,9 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const canCast = (comp: string): boolean => castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
-    const teleport = async (label: string, comp: string, x: number, z: number): Promise<void> => {
+    const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number } }): Promise<void> => {
         if (!canCast(comp)) {
+            const dest = teleportOpts?.walkTo ?? { x, z };
             // The sweep's far walk first: hub to hub by the known banks, the Ardougne boats for a target east of the
             // mountain, and the world router for the last leg, which knows the ladders and doors between an upstairs end
             // (the Black Knights' Fortress's first floor, 3029,3505) and the ground. One routed walk from the Barbarian
@@ -1044,11 +1071,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             routing = true;
             const ac = new AbortController();
             const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-            try { routed = await walkFar(s, await getWorld(), { x, z, level: 0 }, 150, { signal: ac.signal }); }
+            try { routed = await walkFar(s, await getWorld(), { x: dest.x, z: dest.z, level: 0 }, 150, { signal: ac.signal }); }
             finally { stopOff(); routing = false; lastCastAt = T(); }
-            console.log(`QUEST_TELEPORT_WALK ${JSON.stringify({ label, to: { x, z }, ok: routed.ok, reason: routed.ok ? undefined : routed.reason, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
+            console.log(`QUEST_TELEPORT_WALK ${JSON.stringify({ label, to: { x: dest.x, z: dest.z }, ok: routed.ok, reason: routed.ok ? undefined : routed.reason, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
             await guard(label);
-            if (routed.ok && near(x, z, 6)) return;
+            if (routed.ok && near(dest.x, dest.z, 6)) return;
             // walkPath keeps to one floor: from upstairs (Juliet's room, 3158,3425,1) take the nearest way down first.
             for (let i = 0; i < 3 && lvl() > 0; i++) {
                 const from = lvl();
@@ -1059,7 +1086,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 await waitUntil(s, () => lvl() < from, { timeoutTicks: 30 });
             }
             const refusal = teleportRefusal(comp, magic(), cnt(563)) ?? 'short of a rune';
-            await walk(`${label} (walk, ${refusal})`, [{ x, z, tol: 4 }]); return;
+            await walk(`${label} (walk, ${refusal})`, [{ x: dest.x, z: dest.z, tol: 4 }]); return;
         }
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);

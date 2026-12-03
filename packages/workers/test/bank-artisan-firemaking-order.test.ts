@@ -230,3 +230,150 @@ test('the rehearsal stock reaches Firemaking 99 with one spare magic log of XP (
     expect(2 * 1000).toBeGreaterThanOrEqual(xpForLevel(15));
     expect(2 * 1000 + 125 * 1500).toBeGreaterThanOrEqual(xpForLevel(75));
 });
+
+test('finite maxLogs/target/logs-exhausted exits after the final pack log without a phantom bank open, while clearPack deposits multiple junk items', async () => {
+    const runCase = async (cfg: {
+        env: Record<string, string>;
+        fmLevel: number;
+        fmXp: number;
+        bankLogs: { id: number; name: string; count: number }[];
+        extraInv?: { id: number; name: string; count: number }[];
+    }) => {
+        let tick = 0;
+        let generation = 1;
+        let open = false;
+        let pending = 0;
+        const ops: string[] = [];
+        const burns: number[] = [];
+        const player = { worldX: 3092, worldZ: 3243, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
+        const skill = { name: 'Firemaking', level: cfg.fmLevel, baseLevel: cfg.fmLevel, experience: cfg.fmXp };
+        const health = { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 };
+        const bank: any[] = cfg.bankLogs.map(b => ({ ...b }));
+        const inv: any[] = [
+            { id: TINDERBOX, count: 1, slot: 0, name: 'Tinderbox' },
+            ...(cfg.extraInv ?? []).map((item, idx) => ({ ...item, slot: idx + 1 })),
+        ];
+        const client = { executeBotAction: async () => {}, membersAccount: true };
+        const state = () => ({
+            player,
+            inventory: inv,
+            equipment: [],
+            skills: [skill, health],
+            gameMessages: [],
+            nearbyLocs: [],
+            bank: { isOpen: open, items: open ? bank : [] },
+            dialog: { isOpen: false },
+            interface: { isOpen: false },
+        });
+        const s: any = {
+            name: 'fm-phantom-check',
+            client,
+            tick: () => tick,
+            onTick: () => () => {},
+            ended: new Promise(() => {}),
+            bankObservation: () => (open ? { generation, at: tick, items: bank } : null),
+            sdk: {
+                getState: state,
+                getInventory: () => inv,
+                getSkill: (n: string) => (n === 'Firemaking' ? skill : health),
+                getSkillXp: (n: string) => (n === 'Firemaking' ? skill.experience : health.experience),
+                sendUseItemOnItem: async (_a: number, b: number) => {
+                    pending = inv.find(i => i.slot === b)?.id ?? 0;
+                    burns.push(pending);
+                    return { success: true };
+                },
+            },
+            bot: {
+                openBank: async () => { ops.push('openBank'); open = true; generation++; return { success: true }; },
+                closeBank: async () => { ops.push('closeBank'); open = false; return { success: true }; },
+                withdrawItem: async (row: any, n: number) => {
+                    ops.push(`withdraw:${row.id}:${n}`);
+                    row.count -= n;
+                    for (let i = 0; i < n; i++) inv.push({ id: row.id, count: 1, name: row.name, slot: inv.length });
+                    generation++;
+                    return { success: true };
+                },
+                depositItem: async (row: any) => {
+                    ops.push(`deposit:${row.id}`);
+                    const count = inv.filter(i => i.id === row.id).reduce((acc, i) => acc + i.count, 0);
+                    for (let i = inv.length - 1; i >= 0; i--) if (inv[i].id === row.id) inv.splice(i, 1);
+                    const bRow = bank.find(b => b.id === row.id);
+                    if (bRow) bRow.count += count; else bank.push({ id: row.id, name: row.name, count });
+                    generation++;
+                    return { success: true };
+                },
+            },
+        };
+        const advance = () => {
+            tick++;
+            if (pending) {
+                const idx = inv.findIndex(i => i.id === pending);
+                if (idx >= 0) inv.splice(idx, 1);
+                skill.experience += pending === LOGS.normal.id ? 40 : pending === LOGS.oak.id ? 60 : pending === LOGS.willow.id ? 90 : 135;
+                skill.baseLevel = skill.level = levelForXp(skill.experience);
+                pending = 0;
+            }
+        };
+        const spies = [
+            spyOn(BotActions.prototype, 'openBank').mockImplementation(s.bot.openBank),
+            spyOn(BotActions.prototype, 'closeBank').mockImplementation(s.bot.closeBank),
+            spyOn(BotActions.prototype, 'withdrawItem').mockImplementation(s.bot.withdrawItem),
+            spyOn(ticks, 'waitTicks').mockImplementation(async () => { advance(); }),
+            spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+                for (let i = 0; i < 4; i++) {
+                    if (pred(undefined)) return true;
+                    advance();
+                }
+                return false;
+            }),
+            spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+            spyOn(walking, 'walkPath').mockImplementation(async (_d, points) => {
+                const p = points.at(-1)!;
+                player.worldX = p.x;
+                player.worldZ = p.z;
+                return { ok: true } as any;
+            }),
+        ];
+        try {
+            const result = await runFiremaking(s, firemakingOptions(cfg.env));
+            return { result, ops, burns, bank };
+        } finally {
+            for (const spy of spies) spy.mockRestore();
+        }
+    };
+
+    // 1. max-logs exact pack + clearPack deposits multiple junk items in one bank visit without reopening at the end.
+    const maxLogsCase = await runCase({
+        env: { TARGET_LEVEL: '99', LOG: 'normal', MAX_LOGS: '2', CLEAR_PACK: '1', TOOL_BUDGET: '0' },
+        fmLevel: 1,
+        fmXp: 0,
+        bankLogs: [{ id: LOGS.normal.id, name: 'Logs', count: 10 }],
+        extraInv: [{ id: 1351, name: 'Bronze axe', count: 1 }, { id: 1925, name: 'Bucket', count: 1 }],
+    });
+    expect(maxLogsCase.result).toMatchObject({ ok: true, stop: 'max-logs', logsBurnt: 2, bankTrips: 1 });
+    expect(maxLogsCase.burns).toEqual([LOGS.normal.id, LOGS.normal.id]);
+    expect(maxLogsCase.ops.filter(o => o === 'openBank')).toHaveLength(1);
+    expect(maxLogsCase.ops.filter(o => o.startsWith('deposit:'))).toEqual(['deposit:1351', 'deposit:1925']);
+
+    // 2. target reached on final pack log skips phantom second bank visit.
+    const targetCase = await runCase({
+        env: { TARGET_LEVEL: '2', LOG: 'normal', MAX_LOGS: '10', TOOL_BUDGET: '0' },
+        fmLevel: 1,
+        fmXp: xpForLevel(2) - 40,
+        bankLogs: [{ id: LOGS.normal.id, name: 'Logs', count: 1 }],
+    });
+    expect(targetCase.result).toMatchObject({ ok: true, stop: 'target', logsBurnt: 1, bankTrips: 1 });
+    expect(targetCase.burns).toEqual([LOGS.normal.id]);
+    expect(targetCase.ops.filter(o => o === 'openBank')).toHaveLength(1);
+
+    // 3. progressive BATCH=1 leveling 44 -> 45 with zero Maple logs stops logs-exhausted without phantom bank open.
+    const progExhausted = await runCase({
+        env: { TARGET_LEVEL: '99', PROGRESSIVE: '1', BATCH: '1', MAX_LOGS: '5', TOOL_BUDGET: '0' },
+        fmLevel: 44,
+        fmXp: xpForLevel(45) - 1,
+        bankLogs: [{ id: LOGS.willow.id, name: 'Willow logs', count: 3 }],
+    });
+    expect(progExhausted.result).toMatchObject({ ok: false, stop: 'logs-exhausted', logsBurnt: 1, bankTrips: 1 });
+    expect(progExhausted.burns).toEqual([LOGS.willow.id]);
+    expect(progExhausted.ops.filter(o => o === 'openBank')).toHaveLength(1);
+});

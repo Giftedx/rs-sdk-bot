@@ -1,12 +1,12 @@
 // Givers: helper accounts that hand a consumable to a gatherer at its site by trade, so the gatherer never walks to a
 // bank for it. Each giver takes an exact pack from its bank, walks next to the gatherer and waits; the gatherer calls
 // handOver when its pack runs out, and the giver goes back to its bank for the next pack.
-// The trade is ownedSwap (rune-carrier-trade.ts): both accounts request, the giver offers its complete count of the
-// item, both accept both screens, and both packs must end exactly as planned. ownedSwap moves whole item counts, so a
-// giver holds exactly the pack it gives.
+// The trade is tickTransfer (packages/workers/src/runecraft/carrier-trade.ts), with ownedSwap as the fallback: both
+// accounts request, the giver offers its complete count of the item, both accept both screens, and both packs must end
+// exactly as planned. Both move whole item counts, so a giver holds exactly the pack it gives.
 import type {Session} from '../packages/core/src/inprocess';
 import {waitTicks} from '../packages/core/src/ticks';
-import {ownedSwap} from '../packages/workers/src/runecraft';
+import {ownedSwap, tickTransfer} from '../packages/workers/src/runecraft';
 
 type Pt = {x: number; z: number};
 export type GiverSite = {
@@ -102,7 +102,7 @@ export function refollow(g: Giver, gatherer: Session): void {
 }
 
 // The trade: the gatherer gives nothing and gets the giver's whole pack. Returns the ticks from the first request to
-// both packs reconciled (ownedSwap). A trade takes 6 ticks in ownedSwap; one that has not reconciled after
+// both packs reconciled. A trade takes 4 ticks in tickTransfer and 6 in ownedSwap; one that has not reconciled after
 // STUCK_TICKS is stopped, both windows close, and it starts again, at most 3 times. In practice a stuck trade
 // followed an offer the server refused (engine trace `in InvButton ok=false`): ownedSwap sends each offer once and
 // would wait out its 50 ticks.
@@ -114,7 +114,14 @@ export async function handOver(gatherer: Session, g: Giver, stop: () => boolean 
   for (let attempt = 1; ; attempt++) {
     const t0 = gatherer.tick();
     try {
-      await ownedSwap(gatherer, g.s, {}, {[g.id]: g.n}, () => stop() || gatherer.tick() - t0 > STUCK_TICKS);
+      // The first attempt uses the tick-driven trade of the rune carriers (tickTransfer), which acts in each tick
+      // callback instead of polling: 4 ticks a trade against 7 to 9 for ownedSwap (research/aio-bench.md). A failure
+      // falls back to ownedSwap below; GIVER_TICK_TRADE=0 keeps ownedSwap for every attempt.
+      if (attempt === 1 && process.env.GIVER_TICK_TRADE !== '0') {
+        await tickTransfer(gatherer, g.s, g.n, {send: async () => {}, complete: () => true}, () => stop() || gatherer.tick() - t0 > STUCK_TICKS, () => {}, g.id);
+      } else {
+        await ownedSwap(gatherer, g.s, {}, {[g.id]: g.n}, () => stop() || gatherer.tick() - t0 > STUCK_TICKS);
+      }
       break;
     } catch (error) {
       if (stop()) throw error;

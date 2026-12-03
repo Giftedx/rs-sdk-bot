@@ -1,0 +1,222 @@
+// Run a route (scripts/measure/route-cases.ts) as a chain of lockstep bench segments on one account. Each segment
+// starts from the exact logout save of the segment before it (BENCH_START_SAVE) and leaves its own (BENCH_END_SAVE).
+// The route's time is the server's logged-in clock: Player.playtime in the save goes up by one each tick the account
+// is online, so a segment's ticks are its end playtime minus its start playtime, and the last save's playtime is the
+// whole chain.
+//
+// A segment's result is cached under its bench case hash (script, arguments, seed, harness and the worker's import
+// closure) plus the fingerprint of its start save (player-save.ts saveFingerprint). A change to segment k reruns k; a
+// later segment reruns only when k ends in a different state. --verify reruns every segment and checks it ends in
+// the cached state.
+//
+// Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
+//          [--no-cache] [--verify] [--trace] [--set KEY=value]...
+// --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
+// keeps the engine's per-tick world hash and action log of each segment it runs (trace-diff.ts compares two).
+// Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
+// .practice/route-chain/<route>/seed-<n>/report.json.
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
+import { ROUTES, segmentKey, type Route } from './route-cases';
+
+const root = resolve(import.meta.dir, '..', '..');
+const OUT_ROOT = process.env.ROUTE_CHAIN_OUT ?? '.practice/route-chain';
+const CACHE_DIR = process.env.ROUTE_CHAIN_CACHE ?? join(OUT_ROOT, 'cache');
+
+// The per-tick kinds of a LEDGER line (packages/core/src/ledger.ts formatLedger).
+const KINDS = ['xp', 'inventory', 'move', 'anim', 'dialog', 'stun', 'idle', 'standStill'] as const;
+type Ledger = Record<(typeof KINDS)[number], number> & { ticks: number; idleBy: Record<string, number> };
+
+export type SegmentRow = {
+  i: number; id: string; key: string; ok: boolean; cached: boolean;
+  ticks: number | null; startPlaytime: number; endPlaytime: number | null;
+  startFingerprint: string; endFingerprint: string | null;
+  ledger: Ledger | null; wallMs: number; result: string | null; caseHash: string;
+};
+
+// Sum every LEDGER line of a worker log: a worker that logs in more than once prints one per session.
+export function parseLedgers(log: string): Ledger | null {
+  const lines = [...log.matchAll(/^LEDGER (ticks=\d+.*)$/gm)].map(m => m[1]!);
+  if (!lines.length) return null;
+  const sum: Ledger = { ticks: 0, xp: 0, inventory: 0, move: 0, anim: 0, dialog: 0, stun: 0, idle: 0, standStill: 0, idleBy: {} };
+  for (const line of lines) {
+    const field = (k: string) => Number(new RegExp(`(?:^| )${k}=(\\d+)`).exec(line)?.[1] ?? 0);
+    sum.ticks += field('ticks');
+    for (const k of KINDS) sum[k] += field(k);
+    for (const [, why, n] of (/ idleBy=(\S*)/.exec(line)?.[1] ?? '').matchAll(/([^,:]+):(\d+)/g)) sum.idleBy[why!] = (sum.idleBy[why!] ?? 0) + Number(n);
+  }
+  return sum;
+}
+
+// The --set values are part of the key: the bench case hash sees them only when the bench itself parses --set.
+// A key set twice takes its last value, as the environment does.
+export function cacheKey(caseHash: string, startFingerprint: string, sets: readonly string[] = []): string {
+  const effective = new Map(sets.map(kv => [kv.split('=')[0]!, kv] as const));
+  return createHash('sha256').update(`${caseHash}\0${startFingerprint}\0${[...effective.values()].sort().join('\0')}`).digest('hex').slice(0, 32);
+}
+
+const fingerprintOf = (path: string) => {
+  const bytes = readFileSync(path);
+  if (bytes.length < 2) return { fingerprint: 'new-account', playtime: 0 };
+  const clock = saveClock(bytes);
+  return { fingerprint: saveFingerprint(parsePracticeSave(bytes), clock.energy), playtime: clock.playtime };
+};
+
+async function runChain(route: Route, seed: number, opts: { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[] }) {
+  process.env.BENCH_SEED = String(seed);
+  process.env.BENCH_LOCKSTEP = '1';
+  process.env.BENCH_ALL = '1';
+  for (const kv of opts.sets) { const [k, ...v] = kv.split('='); process.env[k!] = v.join('='); }
+  const { computeCaseHash } = await import('./aio-practice-bench');
+  const { benchCases } = await import('./aio-bench-cases');
+  const cases = new Map(benchCases().map(c => [c.key, c]));
+  const dir = join(OUT_ROOT, route.name, `seed-${seed}`);
+  mkdirSync(dir, { recursive: true });
+  let start = join(dir, 'start.sav');
+  writeFileSync(start, new Uint8Array());
+  const rows: SegmentRow[] = [];
+  const last = opts.to ? route.segments.findIndex(s => s.id === opts.to) : route.segments.length - 1;
+  if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
+  const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
+  if (first < 0) throw new Error(`route ${route.name} has no segment ${opts.from}`);
+  for (let i = 0; i <= last; i++) {
+    const seg = route.segments[i]!, key = segmentKey(route, i);
+    const c = cases.get(key);
+    if (!c) throw new Error(`no bench case ${key}`);
+    const from = fingerprintOf(start);
+    const caseHash = computeCaseHash(c);
+    const entry = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
+    const name = `${String(i).padStart(2, '0')}-${seg.id}`;
+    const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
+    const t0 = Date.now();
+    const checkSaves = (ok: boolean, stdout: string) => {
+      if (!ok || !seg.checkSaves) return ok;
+      try {
+        seg.checkSaves(parsePracticeSave(readFileSync(start)), parsePracticeSave(readFileSync(endSave)), stdout);
+        return true;
+      } catch (err) {
+        console.log(`ROUTE_CHAIN_SAVE_CHECK_FAIL ${name} ${String(err)}`);
+        return false;
+      }
+    };
+    let row: SegmentRow;
+    rmSync(modules, { force: true });
+    const stored = existsSync(join(entry, 'row.json')) && existsSync(join(entry, 'end.sav'));
+    if (i < first && !stored) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
+    const hit = stored && (i < first || (opts.cache && !opts.verify && !opts.from));
+    if (hit) {
+      const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
+      // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
+      // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
+      writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
+      const text = existsSync(join(entry, 'worker.log')) ? readFileSync(join(entry, 'worker.log'), 'utf8') : '';
+      writeFileSync(log, text);
+      if (existsSync(join(entry, 'modules.json'))) copyFileSync(join(entry, 'modules.json'), modules);
+      const ok = checkSaves(cached.ok, text);
+      row = {
+        ...cached, i, ok, cached: true, startPlaytime: from.playtime, ticks: ok ? cached.ticks : null,
+        endPlaytime: ok ? from.playtime + (cached.ticks ?? 0) : null,
+        endFingerprint: ok ? cached.endFingerprint : null, wallMs: Date.now() - t0,
+      };
+    } else {
+      const outDir = join(dir, 'output');
+      const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(seed), '--parallel', '1', ...(opts.trace ? ['--profile'] : []), ...opts.sets.flatMap(s => ['--set', s])], {
+        cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        env: { ...process.env, BENCH_START_SAVE: resolve(root, start), BENCH_END_SAVE: resolve(root, endSave), BENCH_MODULES_OUT: resolve(root, modules), BENCH_OUTPUT_DIR: outDir, BENCH_OUT: join(dir, `${name}.json`), BENCH_ALL: '1', ...(opts.trace ? { BENCH_TRACE: resolve(root, dir, 'trace', name), BENCH_PROFILE_DIR: resolve(root, dir, 'trace', name) } : {}) },
+      });
+      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      await proc.exited;
+      const res = /^AIO_BENCH_RESULT (\{.*\})$/m.exec(out);
+      const r = res ? JSON.parse(res[1]!) as { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null } : undefined;
+      const workerLog = join(outDir, `${key.replace(/[^a-z0-9-]/gi, '_')}.log`);
+      const text = existsSync(workerLog) ? readFileSync(workerLog, 'utf8') : out + err;
+      writeFileSync(log, text);
+      const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
+      row = {
+        i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
+        endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
+        ledger: parseLedgers(text), wallMs: Date.now() - t0, result: r?.result ?? (res ? null : `bench printed no result: ${(err || out).slice(-400)}`), caseHash,
+      };
+      if (opts.verify && ok && existsSync(join(entry, 'row.json'))) {
+        const before = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
+        const same = before.endFingerprint === row.endFingerprint && before.ticks === row.ticks;
+        console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify({ seed, segment: name, same, cached: { ticks: before.ticks, end: before.endFingerprint }, now: { ticks: row.ticks, end: row.endFingerprint } })}`);
+      }
+      if (ok && opts.cache) {
+        mkdirSync(entry, { recursive: true });
+        copyFileSync(endSave, join(entry, 'end.sav'));
+        writeFileSync(join(entry, 'worker.log'), text);
+        if (existsSync(modules)) copyFileSync(modules, join(entry, 'modules.json'));
+        writeFileSync(join(entry, 'row.json'), JSON.stringify(row, null, 1));
+      }
+    }
+    // A hosted job log keeps stdout only: the reason of a failed segment goes there.
+    if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
+    rows.push(row);
+    console.log(`ROUTE_CHAIN_SEGMENT ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
+    if (!row.ok) break;
+    start = endSave;
+  }
+  const done = rows.length === last + 1 && rows.every(r => r.ok);
+  const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
+  const summary = { route: route.name, seed, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
+  writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
+  console.log(`ROUTE_CHAIN_RESULT ${JSON.stringify(summary)}`);
+  return { summary, rows };
+}
+
+function table(rows: SegmentRow[]): string {
+  const head = ['segment', 'ok', 'ticks', 'cum', 'move', 'anim', 'dialog', 'idle', 'xp', 'cached', 'wall s'];
+  let cum = 0;
+  const body = rows.map(r => {
+    cum += r.ticks ?? 0;
+    const l = r.ledger;
+    return [`${String(r.i).padStart(2, '0')}-${r.id}`, r.ok ? 'ok' : 'FAIL', String(r.ticks ?? '-'), String(cum), String(l?.move ?? '-'), String(l?.anim ?? '-'), String(l?.dialog ?? '-'), String(l?.idle ?? '-'), String(l?.xp ?? '-'), r.cached ? 'yes' : '', (r.wallMs / 1000).toFixed(1)];
+  });
+  const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
+  const line = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(w[i]!) : c.padStart(w[i]!))).join('  ');
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+  const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
+  const sets: string[] = [];
+  for (let i = argv.indexOf('--set'); i >= 0; i = argv.indexOf('--set')) sets.push(argv.splice(i, 2)[1]!);
+  const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7);
+  const from = value('--from'), to = value('--to'), trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify');
+  const name = argv.shift() ?? 'ironman-strict';
+  if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
+  const route = ROUTES[name];
+  if (!route) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
+  if (seeds) {
+    // One child per seed; children that run at once take separate engine slots (ports and market database).
+    const list = seeds.split(',').map(Number);
+    let next = 0;
+    const results: { seed: number; code: number }[] = [];
+    await Promise.all(Array.from({ length: Math.min(seedJobs, list.length) }, async (_, job) => {
+      while (next < list.length) {
+        const one = list[next++]!;
+        const child = Bun.spawn(['bun', import.meta.path, name, '--seed', String(one), ...(from ? ['--from', from] : []), ...(to ? ['--to', to] : []), ...(trace ? ['--trace'] : []), ...(noCache ? ['--no-cache'] : []), ...(verify ? ['--verify'] : []), ...sets.flatMap(s => ['--set', s])], {
+          cwd: root, stdout: 'inherit', stderr: 'inherit', windowsHide: true,
+          env: { ...process.env, ...(seedJobs > 1 ? { BENCH_SLOT_BASE: String(job * 8), BENCH_PARALLEL: '1' } : {}) },
+        });
+        results.push({ seed: one, code: await child.exited });
+      }
+    }));
+    const reports = list.map(one => {
+      const p = join(OUT_ROOT, route.name, `seed-${one}`, 'report.json');
+      return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) as { ok: boolean; ticks: number | null; partialTicks: number; failed: string | null } : null;
+    });
+    const ticks = reports.map(r => r?.ok ? r.ticks! : null);
+    const okTicks = ticks.filter((t): t is number => t !== null).sort((a, b) => a - b);
+    console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
+    process.exit(ticks.every(t => t !== null) ? 0 : 1);
+  }
+  const { summary, rows } = await runChain(route, seed, { from, to, cache: !noCache, verify, trace, sets });
+  console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
+  process.exit(summary.ok ? 0 : 1);
+}

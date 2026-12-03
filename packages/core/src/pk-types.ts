@@ -47,6 +47,8 @@ export type FightOptions = {
     castArmour?: 'torso' | 'keep' | 'strip';
     // The same rule for a freeze (default 'torso', whatever castArmour says): the freeze needs its magic roll.
     freezeArmour?: 'torso' | 'keep' | 'strip';
+    // Freeze leash in tiles: pvp_frozen only holds while the caster stays within 10 tiles, so walk back when farther than this.
+    freezeLeash?: number;
     // false: no Defence prayer (Steel Skin and the lower ones). It saves prayer points and gives up their defence.
     defencePrayer?: boolean;
     // false: no Protect Item. An account with no skull keeps its three best items without it, and a melee turn then

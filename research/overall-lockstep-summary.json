@@ -1,9 +1,9 @@
 {
   "benchmarks": {
-    "baselineRealistic": 25849,
-    "baselineFloor": 25262,
-    "baselineHalfRealistic": 12925,
-    "baselineHalfFloor": 12631,
+    "baselineRealistic": 25706,
+    "baselineFloor": 25135,
+    "baselineHalfRealistic": 12853,
+    "baselineHalfFloor": 12568,
     "liveRecordHolder": "bennettmax",
     "liveRecord": 26889,
     "liveRecordHalf": 13445,
@@ -17,18 +17,18 @@
     "maxFloorBeatsBaselineHalf": false,
     "maxFloorBeatsLiveHalf": false,
     "maxRealBeatsLiveHalf": false,
-    "maxRealVsRound2Half": 7998
+    "maxRealVsRound2Half": 7855
   },
   "routeR6_Max": {
-    "realistic": 21310,
-    "realisticFg": 20043,
+    "realistic": 21167,
+    "realisticFg": 19900,
     "realisticTravel": 1267,
     "realisticEstTravel": 391,
     "realisticRelogs": 4712,
     "realisticHpXp": 1222191,
     "allMaxedReal": true,
-    "floor": 21003,
-    "floorFg": 19736,
+    "floor": 20876,
+    "floorFg": 19609,
     "floorTravel": 1267,
     "floorRelogs": 4686,
     "allMaxedFloor": true,
@@ -137,10 +137,10 @@
       {
         "id": "woodcut-prayer",
         "label": "Woodcutting 1->99 + Prayer 1->99 (Draynor 3t knife Oaks->Willows + bone givers)",
-        "fg": 3329,
+        "fg": 3186,
         "at": "draynor-willows",
         "evidence": "MEASURED",
-        "source": "haggis-boards.json:woodcut (woodcut-givers)",
+        "source": "haggis-boards.json:woodcut (woodcut-givers, tickTransfer)",
         "xp": {
           "woodcutting": "to99",
           "prayer": "to99"
@@ -152,8 +152,8 @@
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
         "start": 1699,
-        "end": 5028,
-        "landsAt": 5028,
+        "end": 4885,
+        "landsAt": 4885,
         "cumHpXp": 980
       },
       {
@@ -172,9 +172,9 @@
         "travel": 141,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5169,
-        "end": 5346,
-        "landsAt": 5346,
+        "start": 5026,
+        "end": 5203,
+        "landsAt": 5203,
         "cumHpXp": 980
       },
       {
@@ -193,9 +193,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 5376,
-        "end": 5394,
-        "landsAt": 5394,
+        "start": 5233,
+        "end": 5251,
+        "landsAt": 5251,
         "cumHpXp": 980
       },
       {
@@ -214,9 +214,9 @@
         "travel": 91,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5485,
-        "end": 6477,
-        "landsAt": 6477,
+        "start": 5342,
+        "end": 6334,
+        "landsAt": 6334,
         "cumHpXp": 980
       },
       {
@@ -235,9 +235,9 @@
         "travel": 11,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 6488,
-        "end": 6581,
-        "landsAt": 6581,
+        "start": 6345,
+        "end": 6438,
+        "landsAt": 6438,
         "cumHpXp": 980
       },
       {
@@ -256,9 +256,9 @@
         "travel": 152,
         "travelMethod": "teleport:dueling-castle-wars",
         "travelEvidence": "TELEPORT",
-        "start": 6733,
-        "end": 10240,
-        "landsAt": 10240,
+        "start": 6590,
+        "end": 10097,
+        "landsAt": 10097,
         "cumHpXp": 980
       },
       {
@@ -278,9 +278,9 @@
         "travel": 26,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 10266,
-        "end": 10792,
-        "landsAt": 10792,
+        "start": 10123,
+        "end": 10649,
+        "landsAt": 10649,
         "cumHpXp": 980
       },
       {
@@ -302,9 +302,9 @@
         "travel": 62,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 10854,
-        "end": 11895,
-        "landsAt": 11895,
+        "start": 10711,
+        "end": 11752,
+        "landsAt": 11752,
         "cumHpXp": 980
       },
       {
@@ -323,9 +323,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 11925,
-        "end": 12273,
-        "landsAt": 12273,
+        "start": 11782,
+        "end": 12130,
+        "landsAt": 12130,
         "cumHpXp": 980
       },
       {
@@ -344,9 +344,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 12273,
-        "end": 12417,
-        "landsAt": 12417,
+        "start": 12130,
+        "end": 12274,
+        "landsAt": 12274,
         "cumHpXp": 980
       },
       {
@@ -373,9 +373,9 @@
         "travel": 82,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 12499,
-        "end": 13575,
-        "landsAt": 13575,
+        "start": 12356,
+        "end": 13432,
+        "landsAt": 13432,
         "cumHpXp": 980
       },
       {
@@ -396,9 +396,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 13575,
-        "end": 13583,
-        "landsAt": 13605,
+        "start": 13432,
+        "end": 13440,
+        "landsAt": 13462,
         "cumHpXp": 980
       },
       {
@@ -418,9 +418,9 @@
         "travel": 73,
         "travelMethod": "teleport:glory-karamja",
         "travelEvidence": "ESTIMATE",
-        "start": 13656,
-        "end": 17132,
-        "landsAt": 17132,
+        "start": 13513,
+        "end": 16989,
+        "landsAt": 16989,
         "cumHpXp": 980
       },
       {
@@ -439,9 +439,9 @@
         "travel": 51,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 17183,
-        "end": 17192,
-        "landsAt": 17192,
+        "start": 17040,
+        "end": 17049,
+        "landsAt": 17049,
         "cumHpXp": 980
       },
       {
@@ -460,9 +460,9 @@
         "travel": 15,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 17207,
-        "end": 17233,
-        "landsAt": 17233,
+        "start": 17064,
+        "end": 17090,
+        "landsAt": 17090,
         "cumHpXp": 980
       },
       {
@@ -483,9 +483,9 @@
         "travel": 174,
         "travelMethod": "wildy-lever(teleport:camelot->ardougne-lever)",
         "travelEvidence": "ESTIMATE",
-        "start": 17407,
-        "end": 18332,
-        "landsAt": 18332,
+        "start": 17264,
+        "end": 18189,
+        "landsAt": 18189,
         "cumHpXp": 331470
       },
       {
@@ -506,9 +506,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 18332,
-        "end": 18807,
-        "landsAt": 18807,
+        "start": 18189,
+        "end": 18664,
+        "landsAt": 18664,
         "cumHpXp": 561211
       },
       {
@@ -529,9 +529,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 18807,
-        "end": 19478,
-        "landsAt": 19478,
+        "start": 18664,
+        "end": 19335,
+        "landsAt": 19335,
         "cumHpXp": 891701
       },
       {
@@ -552,9 +552,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 19478,
-        "end": 20763,
-        "landsAt": 20763,
+        "start": 19335,
+        "end": 20620,
+        "landsAt": 20620,
         "cumHpXp": 1222191
       },
       {
@@ -574,9 +574,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 20763,
-        "end": 21310,
-        "landsAt": 21310,
+        "start": 20620,
+        "end": 21167,
+        "landsAt": 21167,
         "cumHpXp": 1222191
       }
     ],
@@ -683,10 +683,10 @@
       {
         "id": "woodcut-prayer",
         "label": "Woodcutting 1->99 + Prayer 1->99 (Draynor 3t knife Oaks->Willows + bone givers)",
-        "fg": 3223,
+        "fg": 3096,
         "at": "draynor-willows",
         "evidence": "MEASURED",
-        "source": "haggis-boards.json:woodcut (woodcut-givers)",
+        "source": "haggis-boards.json:woodcut (woodcut-givers, tickTransfer)",
         "xp": {
           "woodcutting": "to99",
           "prayer": "to99"
@@ -698,8 +698,8 @@
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
         "start": 1692,
-        "end": 4915,
-        "landsAt": 4915,
+        "end": 4788,
+        "landsAt": 4788,
         "cumHpXp": 980
       },
       {
@@ -718,9 +718,9 @@
         "travel": 141,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5056,
-        "end": 5233,
-        "landsAt": 5233,
+        "start": 4929,
+        "end": 5106,
+        "landsAt": 5106,
         "cumHpXp": 980
       },
       {
@@ -739,9 +739,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 5263,
-        "end": 5281,
-        "landsAt": 5281,
+        "start": 5136,
+        "end": 5154,
+        "landsAt": 5154,
         "cumHpXp": 980
       },
       {
@@ -760,9 +760,9 @@
         "travel": 91,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5372,
-        "end": 6363,
-        "landsAt": 6363,
+        "start": 5245,
+        "end": 6236,
+        "landsAt": 6236,
         "cumHpXp": 980
       },
       {
@@ -781,9 +781,9 @@
         "travel": 11,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 6374,
-        "end": 6445,
-        "landsAt": 6445,
+        "start": 6247,
+        "end": 6318,
+        "landsAt": 6318,
         "cumHpXp": 980
       },
       {
@@ -802,9 +802,9 @@
         "travel": 152,
         "travelMethod": "teleport:dueling-castle-wars",
         "travelEvidence": "TELEPORT",
-        "start": 6597,
-        "end": 10097,
-        "landsAt": 10097,
+        "start": 6470,
+        "end": 9970,
+        "landsAt": 9970,
         "cumHpXp": 980
       },
       {
@@ -824,9 +824,9 @@
         "travel": 26,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 10123,
-        "end": 10623,
-        "landsAt": 10623,
+        "start": 9996,
+        "end": 10496,
+        "landsAt": 10496,
         "cumHpXp": 980
       },
       {
@@ -848,9 +848,9 @@
         "travel": 62,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 10685,
-        "end": 11709,
-        "landsAt": 11709,
+        "start": 10558,
+        "end": 11582,
+        "landsAt": 11582,
         "cumHpXp": 980
       },
       {
@@ -869,9 +869,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 11739,
-        "end": 12083,
-        "landsAt": 12083,
+        "start": 11612,
+        "end": 11956,
+        "landsAt": 11956,
         "cumHpXp": 980
       },
       {
@@ -890,9 +890,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 12083,
-        "end": 12227,
-        "landsAt": 12227,
+        "start": 11956,
+        "end": 12100,
+        "landsAt": 12100,
         "cumHpXp": 980
       },
       {
@@ -919,9 +919,9 @@
         "travel": 82,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 12309,
-        "end": 13385,
-        "landsAt": 13385,
+        "start": 12182,
+        "end": 13258,
+        "landsAt": 13258,
         "cumHpXp": 980
       },
       {
@@ -942,9 +942,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 13385,
-        "end": 13389,
-        "landsAt": 13410,
+        "start": 13258,
+        "end": 13262,
+        "landsAt": 13283,
         "cumHpXp": 980
       },
       {
@@ -964,9 +964,9 @@
         "travel": 73,
         "travelMethod": "teleport:glory-karamja",
         "travelEvidence": "ESTIMATE",
-        "start": 13462,
-        "end": 16938,
-        "landsAt": 16938,
+        "start": 13335,
+        "end": 16811,
+        "landsAt": 16811,
         "cumHpXp": 980
       },
       {
@@ -985,9 +985,9 @@
         "travel": 51,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 16989,
-        "end": 16998,
-        "landsAt": 16998,
+        "start": 16862,
+        "end": 16871,
+        "landsAt": 16871,
         "cumHpXp": 980
       },
       {
@@ -1006,9 +1006,9 @@
         "travel": 15,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 17013,
-        "end": 17037,
-        "landsAt": 17037,
+        "start": 16886,
+        "end": 16910,
+        "landsAt": 16910,
         "cumHpXp": 980
       },
       {
@@ -1029,9 +1029,9 @@
         "travel": 174,
         "travelMethod": "wildy-lever(teleport:camelot->ardougne-lever)",
         "travelEvidence": "ESTIMATE",
-        "start": 17211,
-        "end": 18081,
-        "landsAt": 18081,
+        "start": 17084,
+        "end": 17954,
+        "landsAt": 17954,
         "cumHpXp": 331470
       },
       {
@@ -1052,9 +1052,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 18081,
-        "end": 18556,
-        "landsAt": 18556,
+        "start": 17954,
+        "end": 18429,
+        "landsAt": 18429,
         "cumHpXp": 561211
       },
       {
@@ -1075,9 +1075,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 18556,
-        "end": 19227,
-        "landsAt": 19227,
+        "start": 18429,
+        "end": 19100,
+        "landsAt": 19100,
         "cumHpXp": 891701
       },
       {
@@ -1098,9 +1098,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 19227,
-        "end": 20479,
-        "landsAt": 20479,
+        "start": 19100,
+        "end": 20352,
+        "landsAt": 20352,
         "cumHpXp": 1222191
       },
       {
@@ -1120,23 +1120,23 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 20479,
-        "end": 21003,
-        "landsAt": 21003,
+        "start": 20352,
+        "end": 20876,
+        "landsAt": 20876,
         "cumHpXp": 1222191
       }
     ]
   },
   "routeR6_Practical": {
-    "realistic": 23020,
-    "realisticFg": 21753,
+    "realistic": 22877,
+    "realisticFg": 21610,
     "realisticTravel": 1267,
     "realisticEstTravel": 391,
     "realisticRelogs": 4192,
     "realisticHpXp": 1222191,
     "allMaxedReal": true,
-    "floor": 22567,
-    "floorFg": 21300,
+    "floor": 22440,
+    "floorFg": 21173,
     "floorTravel": 1267,
     "floorRelogs": 4166,
     "allMaxedFloor": true,
@@ -1244,10 +1244,10 @@
       {
         "id": "woodcut-prayer",
         "label": "Woodcutting 1->99 + Prayer 1->99 (Draynor 3t knife Oaks->Willows + bone givers)",
-        "fg": 3329,
+        "fg": 3186,
         "at": "draynor-willows",
         "evidence": "MEASURED",
-        "source": "haggis-boards.json:woodcut (woodcut-givers)",
+        "source": "haggis-boards.json:woodcut (woodcut-givers, tickTransfer)",
         "xp": {
           "woodcutting": "to99",
           "prayer": "to99"
@@ -1259,8 +1259,8 @@
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
         "start": 1699,
-        "end": 5028,
-        "landsAt": 5028,
+        "end": 4885,
+        "landsAt": 4885,
         "cumHpXp": 980
       },
       {
@@ -1279,9 +1279,9 @@
         "travel": 141,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5169,
-        "end": 5346,
-        "landsAt": 5346,
+        "start": 5026,
+        "end": 5203,
+        "landsAt": 5203,
         "cumHpXp": 980
       },
       {
@@ -1300,9 +1300,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 5376,
-        "end": 5394,
-        "landsAt": 5394,
+        "start": 5233,
+        "end": 5251,
+        "landsAt": 5251,
         "cumHpXp": 980
       },
       {
@@ -1321,9 +1321,9 @@
         "travel": 91,
         "travelMethod": "teleport:glory-edgeville",
         "travelEvidence": "TELEPORT",
-        "start": 5485,
-        "end": 6477,
-        "landsAt": 6477,
+        "start": 5342,
+        "end": 6334,
+        "landsAt": 6334,
         "cumHpXp": 980
       },
       {
@@ -1342,9 +1342,9 @@
         "travel": 11,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 6488,
-        "end": 6581,
-        "landsAt": 6581,
+        "start": 6345,
+        "end": 6438,
+        "landsAt": 6438,
         "cumHpXp": 980
       },
       {
@@ -1363,9 +1363,9 @@
         "travel": 152,
         "travelMethod": "teleport:dueling-castle-wars",
         "travelEvidence": "TELEPORT",
-        "start": 6733,
-        "end": 10240,
-        "landsAt": 10240,
+        "start": 6590,
+        "end": 10097,
+        "landsAt": 10097,
         "cumHpXp": 980
       },
       {
@@ -1385,9 +1385,9 @@
         "travel": 26,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 10266,
-        "end": 10792,
-        "landsAt": 10792,
+        "start": 10123,
+        "end": 10649,
+        "landsAt": 10649,
         "cumHpXp": 980
       },
       {
@@ -1409,9 +1409,9 @@
         "travel": 62,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 10854,
-        "end": 12648,
-        "landsAt": 12648,
+        "start": 10711,
+        "end": 12505,
+        "landsAt": 12505,
         "cumHpXp": 980
       },
       {
@@ -1430,9 +1430,9 @@
         "travel": 30,
         "travelMethod": "path",
         "travelEvidence": "PATH",
-        "start": 12678,
-        "end": 13026,
-        "landsAt": 13026,
+        "start": 12535,
+        "end": 12883,
+        "landsAt": 12883,
         "cumHpXp": 980
       },
       {
@@ -1451,9 +1451,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 13026,
-        "end": 13170,
-        "landsAt": 13170,
+        "start": 12883,
+        "end": 13027,
+        "landsAt": 13027,
         "cumHpXp": 980
       },
       {
@@ -1480,9 +1480,9 @@
         "travel": 82,
         "travelMethod": "estimate",
         "travelEvidence": "ESTIMATE",
-        "start": 13252,
-        "end": 14328,
-        "landsAt": 14328,
+        "start": 13109,
+        "end": 14185,
+        "landsAt": 14185,
         "cumHpXp": 980
       },
       {
@@ -1501,9 +1501,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 14328,
-        "end": 14903,
-        "landsAt": 14903,
+        "start": 14185,
+        "end": 14760,
+        "landsAt": 14760,
         "cumHpXp": 980
       },
       {
@@ -1524,9 +1524,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 14903,
-        "end": 14911,
-        "landsAt": 14933,
+        "start": 14760,
+        "end": 14768,
+        "landsAt": 14790,
         "cumHpXp": 980
       },
       {
@@ -1546,9 +1546,9 @@
         "travel": 73,
         "travelMethod": "teleport:glory-karamja",
         "travelEvidence": "ESTIMATE",
-        "start": 14984,
-        "end": 18842,
-        "landsAt": 18842,
+        "start": 14841,
+        "end": 18699,
+        "landsAt": 18699,
         "cumHpXp": 980
       },
       {
@@ -1567,9 +1567,9 @@
         "travel": 51,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 18893,
-        "end": 18902,
-        "landsAt": 18902,
+        "start": 18750,
+        "end": 18759,
+        "landsAt": 18759,
         "cumHpXp": 980
       },
       {
@@ -1588,9 +1588,9 @@
         "travel": 15,
         "travelMethod": "teleport:glory-draynor",
         "travelEvidence": "TELEPORT",
-        "start": 18917,
-        "end": 18943,
-        "landsAt": 18943,
+        "start": 18774,
+        "end": 18800,
+        "landsAt": 18800,
         "cumHpXp": 980
       },
       {
@@ -1611,9 +1611,9 @@
         "travel": 174,
         "travelMethod": "wildy-lever(teleport:camelot->ardougne-lever)",
         "travelEvidence": "ESTIMATE",
-        "start": 19117,
-        "end": 20042,
-        "landsAt": 20042,
+        "start": 18974,
+        "end": 19899,
+        "landsAt": 19899,
         "cumHpXp": 331470
       },
       {
@@ -1634,9 +1634,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 20042,
-        "end": 20517,
-        "landsAt": 20517,
+        "start": 19899,
+        "end": 20374,
+        "landsAt": 20374,
         "cumHpXp": 561211
       },
       {
@@ -1657,9 +1657,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 20517,
-        "end": 21188,
-        "landsAt": 21188,
+        "start": 20374,
+        "end": 21045,
+        "landsAt": 21045,
         "cumHpXp": 891701
       },
       {
@@ -1680,9 +1680,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 21188,
-        "end": 22473,
-        "landsAt": 22473,
+        "start": 21045,
+        "end": 22330,
+        "landsAt": 22330,
         "cumHpXp": 1222191
       },
       {
@@ -1702,9 +1702,9 @@
         "travel": 0,
         "travelMethod": "same",
         "travelEvidence": "SAME",
-        "start": 22473,
-        "end": 23020,
-        "landsAt": 23020,
+        "start": 22330,
+        "end": 22877,
+        "landsAt": 22877,
         "cumHpXp": 1222191
       }
     ]
@@ -1712,14 +1712,14 @@
   "ablationDecisions": {
     "lawAltarIncluded": false,
     "lawComparison": {
-      "natureOnlyTotal": 21310,
-      "withLawTotal": 21361,
+      "natureOnlyTotal": 21167,
+      "withLawTotal": 21218,
       "netDelta": 51
     },
     "skipMageArenaSelected": true,
     "mageArenaComparison": {
-      "skipMATotal": 21310,
-      "mageArenaTotal": 21928,
+      "skipMATotal": 21167,
+      "mageArenaTotal": 21785,
       "netDelta": -618
     },
     "brimhavenModels": {
@@ -1745,59 +1745,59 @@
       "pracCleanupFlyTicks": 575
     },
     "wcComparison": {
-      "draynor3tPlusBones": 3329,
+      "draynor3tPlusBones": 3186,
       "wildy4Oak2tStandalone": 3138,
-      "note": "3t Draynor absorbs 1,260t of Dragon Bone burial inside 3,223/3,329t"
+      "note": "3t Draynor absorbs 1,260t of Dragon Bone burial inside 3,096/3,186t"
     },
     "combatPooledStr99Rate_real": 1604.24
   },
   "sensitivity": [
     {
       "extraPerRelog": 0,
-      "r6Max_real": 21310,
+      "r6Max_real": 21167,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 5579,
-      "r6Max_vsHalfLive": 7865,
-      "r6Prac_real": 23020,
+      "r6Max_marginVsLive": 5722,
+      "r6Max_vsHalfLive": 7722,
+      "r6Prac_real": 22877,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": 3869,
-      "r6MaxKnights_real": 22063,
+      "r6Prac_marginVsLive": 4012,
+      "r6MaxKnights_real": 21920,
       "r6MaxKnights_relogs": 4340
     },
     {
       "extraPerRelog": 0.5,
-      "r6Max_real": 23666,
+      "r6Max_real": 23523,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 3223,
-      "r6Max_vsHalfLive": 10221,
-      "r6Prac_real": 25116,
+      "r6Max_marginVsLive": 3366,
+      "r6Max_vsHalfLive": 10078,
+      "r6Prac_real": 24973,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": 1773,
-      "r6MaxKnights_real": 24233,
+      "r6Prac_marginVsLive": 1916,
+      "r6MaxKnights_real": 24090,
       "r6MaxKnights_relogs": 4340
     },
     {
       "extraPerRelog": 1,
-      "r6Max_real": 26022,
+      "r6Max_real": 25879,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": 867,
-      "r6Max_vsHalfLive": 12577,
-      "r6Prac_real": 27212,
+      "r6Max_marginVsLive": 1010,
+      "r6Max_vsHalfLive": 12434,
+      "r6Prac_real": 27069,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": -323,
-      "r6MaxKnights_real": 26403,
+      "r6Prac_marginVsLive": -180,
+      "r6MaxKnights_real": 26260,
       "r6MaxKnights_relogs": 4340
     },
     {
       "extraPerRelog": 2,
-      "r6Max_real": 30734,
+      "r6Max_real": 30591,
       "r6Max_relogs": 4712,
-      "r6Max_marginVsLive": -3845,
-      "r6Max_vsHalfLive": 17289,
-      "r6Prac_real": 31404,
+      "r6Max_marginVsLive": -3702,
+      "r6Max_vsHalfLive": 17146,
+      "r6Prac_real": 31261,
       "r6Prac_relogs": 4192,
-      "r6Prac_marginVsLive": -4515,
-      "r6MaxKnights_real": 30743,
+      "r6Prac_marginVsLive": -4372,
+      "r6MaxKnights_real": 30600,
       "r6MaxKnights_relogs": 4340
     }
   ],
@@ -1835,7 +1835,7 @@
     {
       "skill": "Prayer",
       "floorTicks": 0,
-      "source": "100% absorbed in Draynor 3t WC+bone-givers (woodcut-givers: 3,223/3,329t covering WC+Prayer; bury_bone.rs2 p_delay(0))"
+      "source": "100% absorbed in Draynor 3t WC+bone-givers (woodcut-givers: 3,096/3,186t covering WC+Prayer; bury_bone.rs2 p_delay(0))"
     },
     {
       "skill": "Firemaking",
@@ -1879,8 +1879,8 @@
     },
     {
       "skill": "Woodcutting",
-      "floorTicks": 3223,
-      "source": "woodcut.rs2:59,175 %action_delay+3; Draynor 3t+bones covers WC+Prayer (Multiway Willows unreachable)"
+      "floorTicks": 3096,
+      "source": "woodcut.rs2 %action_delay+3 knife reset (3.00t/roll measured); Draynor 3t+bones+4t tickTransfer giver trades covers WC+Prayer (Multiway Willows unreachable)"
     },
     {
       "skill": "Thieving",

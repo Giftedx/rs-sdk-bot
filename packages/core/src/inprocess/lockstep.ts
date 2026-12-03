@@ -118,7 +118,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // Persistent state listeners do not make an off-tick route a game-input wait.
             // Actual tick/actions/dialog waits still advance; SIM_ROUTE_MS bounds this hold.
             const routeBusy = routes > 0 && waitLeft === 0 && !serverWait && !inDialogWait();
-            const busy = routeBusy || (state.isRunning() && waitLeft === 0 && !serverWait && !(inDialogWait() && !dialogOpen)) || !waiting;
+            // An open dialog during the executor's count-dialog wait holds the tick whether or not the executor reports a
+            // running action. bot.withdrawItem's amount-X wait runs with isRunning() false; without this term the tick goes
+            // out at 0 ms and the submit lands one tick or the next as the 50 ms poll falls (route-chain ironman-strict
+            // hetty: two end states in 6 runs at 406 ticks without it, one state in 8 runs at 396 ticks with it).
+            const busy = routeBusy || (state.isRunning() && waitLeft === 0 && !serverWait && !(inDialogWait() && !dialogOpen)) || (inDialogWait() && dialogOpen) || !waiting;
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             if (busy && performance.now() - since < (routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs)) { if (turns++ < 20) setImmediate(check); else setTimeout(check, 1); return; }
             const held = performance.now() - since;

@@ -8,11 +8,11 @@ import { openQuest } from './quest-lib';
 const FRED = { x: 3189, z: 3273 };
 const WOOL = 1759;
 
-const q = await openQuest({ cap: 400, burst: true });
-try {
+export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const fred = /^fred the farmer$/i;
+    const startWool = q.cnt(WOOL);
 
     // 1. "I'm looking for a quest.", "Yes okay. I can do that." sets 1 (fred_yes_okay).
     await q.talk('fred 1', fred, [/looking for a quest/i, /yes okay/i], () => q.sawText(/see you when you have some wool/i), FRED);
@@ -20,11 +20,20 @@ try {
 
     // 2. The second talk gives the balls one a tick; the dialog closes between them, so the script only clicks pages
     // until the completion message (a new talk inside the loop could break the chain).
-    await q.talk('fred 2', fred, [], () => q.cnt(WOOL) < 20 || questDone, FRED, 30, true);
+    await q.talk('fred 2', fred, [], () => q.cnt(WOOL) < startWool || questDone, FRED, 30, true);
     q.milestone('giving');
     await q.converse([], () => questDone, 60);
     q.milestone(21);
     off();
-    await q.waitUntil(() => !q.has(WOOL), 3);
-    await q.end(questDone, `qp=1 woolLeft=${q.cnt(WOOL)}`);
-} catch (e) { await q.fail(String(e)); }
+    // sheep_complete takes the last ball in the same script as the completion (quest_sheep.rs2), so the pack is
+    // final when questDone is seen; balls kept for later quests stay.
+    return { ok: questDone, woolLeft: q.cnt(WOOL) };
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    const q = await openQuest({ cap: 400, burst: true });
+    try {
+        const result = await runSheepShearer(q);
+        await q.end(result.ok, `qp=1 woolLeft=${result.woolLeft}`);
+    } catch (e) { await q.fail(String(e)); }
+}

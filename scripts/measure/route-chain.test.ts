@@ -1,0 +1,44 @@
+import { describe, expect, test } from 'bun:test';
+import { cacheKey, parseLedgers } from './route-chain';
+import { ROUTES, routeCases, segmentKey } from './route-cases';
+import { firstDifference, normalizeNames } from './trace-diff';
+
+describe('route chain', () => {
+  test('sums the LEDGER lines of every session of a worker log', () => {
+    const log = [
+      'START 3092 3243 0',
+      'LEDGER ticks=10 xp=1 inventory=2 move=5 anim=1 dialog=1 stun=0 idle=1 idlePct=10.0 xpGain=5 longestIdle=1@t3(1,1) idleBy=bank:1 standStill=2 standStillPct=20.0 maxStandStill=0',
+      'LEDGER ticks=4 xp=0 inventory=0 move=3 anim=0 dialog=0 stun=0 idle=1 idlePct=25.0 xpGain=0 longestIdle=1@t1(1,1) idleBy=bank:1,walkTo:2 standStill=1 standStillPct=25.0 maxStandStill=0',
+    ].join('\n');
+    expect(parseLedgers(log)).toEqual({ ticks: 14, xp: 1, inventory: 2, move: 8, anim: 1, dialog: 1, stun: 0, idle: 2, standStill: 3, idleBy: { bank: 2, walkTo: 2 } });
+    expect(parseLedgers('RESULT ok')).toBeNull();
+  });
+  test('a cache entry changes with the code and with the start state', () => {
+    expect(cacheKey('a', 'x')).toBe(cacheKey('a', 'x'));
+    expect(cacheKey('a', 'x')).not.toBe(cacheKey('b', 'x'));
+    expect(cacheKey('a', 'x')).not.toBe(cacheKey('a', 'y'));
+    expect(cacheKey('a', 'x', ['SIM_EAGER_READ=0'])).not.toBe(cacheKey('a', 'x'));
+    expect(cacheKey('a', 'x', ['B=1', 'A=2'])).toBe(cacheKey('a', 'x', ['A=2', 'B=1']));
+    expect(cacheKey('a', 'x', ['A=1', 'A=2'])).not.toBe(cacheKey('a', 'x', ['A=2', 'A=1']));
+    expect(cacheKey('a', 'x', ['A=1', 'A=2'])).toBe(cacheKey('a', 'x', ['A=2']));
+  });
+  test('each segment of each route is a known bench case with a unique key', () => {
+    const cases = routeCases();
+    const route = ROUTES['ironman-strict']!;
+    expect(cases.map(c => c.key)).toContain(segmentKey(route, 0));
+    expect(new Set(cases.map(c => c.key)).size).toBe(cases.length);
+    expect(cases.every(c => !!c.known)).toBe(true);
+    expect(route.segments[0]!.id).toBe('start');
+  });
+});
+
+describe('trace diff', () => {
+  test('names are replaced by their order of appearance', () => {
+    expect(normalizeNames(['t=1 aiobfxab1 in X', 't=2 aiobfxcd2 act', 't=3 aiobfxab1 out'])).toEqual(['t=1 P0 in X', 't=2 P1 act', 't=3 P0 out']);
+  });
+  test('the first differing line and its ticks', () => {
+    expect(firstDifference(['t=1 a', 't=2 b'], ['t=1 a', 't=2 b'])).toBeNull();
+    expect(firstDifference(['t=1 a', 't=10 b'], ['t=1 a', 't=11 b'])).toEqual({ index: 1, tickA: 10, tickB: 11 });
+    expect(firstDifference(['n=0 t=0 x'], ['n=0 t=0 x', 'n=1 t=1 y'])).toEqual({ index: 1, tickA: NaN, tickB: 1 });
+  });
+});

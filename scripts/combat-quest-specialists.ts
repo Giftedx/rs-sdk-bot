@@ -272,6 +272,7 @@ export async function walkWaypoints(
         const basePlan = walker.plan;
         const baseHunters = walker.hunters;
         walker.hunters = () => (opts.ignoreLiveHunters || protectedFromMelee(s.sdk.getState()) ? [] : (baseHunters?.() ?? []));
+        if (opts.skipGuardWalk) walker.danger = undefined;
         walker.plan = (level, from, to, avoid) => {
             const pfm = opts.skipGuardWalk || protectedFromMelee(s.sdk.getState());
             if (!pfm) return basePlan(level, from, to, avoid);
@@ -933,12 +934,12 @@ export async function runWildyPvpRelogLoop(
         let led: ReturnType<typeof startLedger> | undefined;
         let status: ReturnType<typeof startStatus> | undefined;
         const stopMonitors = (emitLedger: boolean) => {
+            if (status) { status.stop(); status = undefined; }
             if (led) {
                 const sum = led.stop();
                 led = undefined;
                 if (emitLedger && sum.ticks > 0) console.log(`${formatLedger(sum)} bot=${opts.botName}`);
             }
-            if (status) { status.stop(); status = undefined; }
         };
         try {
             sess = await connectWithTransientRetry(
@@ -952,13 +953,14 @@ export async function runWildyPvpRelogLoop(
             rec = createTickRecorder({ account: opts.botName, server: creds.server, script: work.script, argv: work.args, startedAt: Date.now() });
             if (rec && sess.record) sess.record(rec);
             const relogScript = ledgerScriptId(work.script, work.args, opts.botName) ?? 'combat-quest-specialists';
-            led = startLedger(sess as any, () => null, 300, { script: relogScript });
+            const curLed = startLedger(sess as any, () => null, 300, { script: relogScript });
+            led = curLed;
             status = startStatus(
                 sess as any,
                 creds.server,
-                led.counts,
-                () => led!.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
-                { tickStats: () => led!.snapshot() },
+                curLed.counts,
+                () => curLed.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
+                { tickStats: () => curLed.snapshot() },
             );
 
             const tick0 = sess.tick();
@@ -972,7 +974,7 @@ export async function runWildyPvpRelogLoop(
                 if (rec) await Promise.race([rec.flushed, Bun.sleep(3000)]);
                 totalTicks += Math.max(0, doneTick - tick0) + 1;
 
-                const finalSess = await openBot(opts.botName, { log: () => {} });
+                const finalSess = await openBot(opts.botName);
                 await dismissContinueDialogs(finalSess, () => true, 4);
                 return { session: finalSess, totalTicks, swings, nonZeroDtSwings, nzLvlCount, nzWaitCount, nzSamples, timeoutSwings, recenterSwings };
             }
@@ -1552,6 +1554,10 @@ export async function runSpecialistWaterfall(
         const p = posOf(s);
         syncWaterfallPfm(!!p && p.worldZ <= maxZ);
     };
+    const tombPfm = () => {
+        const p = posOf(s);
+        syncWaterfallPfm(!!p && (p.worldZ <= 3270 || p.worldZ >= 3380));
+    };
     await walkFast([{ x: 2533, z: 3156, tol: 2 }], 260, 'hadley to golrie cellar', khazardPfm(3285));
 
     const inCellar = () => (posOf(s)?.worldZ ?? 0) > 9500 && (posOf(s)?.worldZ ?? 0) < 9600;
@@ -1588,12 +1594,12 @@ export async function runSpecialistWaterfall(
     const phGol = markPhase();
 
     if (opts.skipCwTeleportToTomb) {
-        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', khazardPfm(3270));
+        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', tombPfm);
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
     } else {
         // Teleport out of Golrie's room straight to Castle Wars, toggling PFM during walk via skipGuardWalk.
         await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
-        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'cw to tomb', khazardPfm(3270));
+        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'cw to tomb', tombPfm);
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
     }
     const phCw = markPhase();

@@ -5,6 +5,7 @@
 // Server truth: areas/area_lumbridge/scripts/father_aereck.rs2:40-50, father_urhney.rs2:30-57,
 // quests/quest_priest/scripts/restless_ghost.rs2, quest_priest.rs2.
 import { openQuest } from './quest-lib';
+import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
 import {leaveGhostBasement,retainedGhostSkull} from '../ghost-basement-exit';
 import {questFlags} from '../../packages/core/src/quest-status';
@@ -18,11 +19,17 @@ const LADDER_TOP = { id: 2147, x: 3104, z: 3162 };
 const LADDER_UP = { x: 3103, z: 9576 };
 const SKULL_AT = { x: 3120, z: 9567 };                    // obj 553 in maps/m48_149.jm2 (0 48 31)
 const ITEM = { amulet: 552, skull: 553 };
+// Early-stop plans matching exact server state transitions:
+// father_aereck.rs2:45 sets %prieststart = 1 at token 4; father_urhney.rs2:50-51 sets %prieststart = 2 + adds amulet at token 11.
+export const AERECK_PLAN = ['R', 2473, 'R', 'R'] as const;
+export const URHNEY_PLAN = ['R', 2472, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
-const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true });
-try {
+// aereckOnly ends after the Aereck talk (stage 1). A route that passes the church first starts the quest there; the
+// full run then finds the quest started, and the Aereck talk and church door steps return at once.
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    try {
     const inBasement = () => (q.pos()?.worldZ ?? 0) > 9000;
     const ghostState = () => q.sawText(/try and get the skull back/i);
     const state=()=>questFlags(q.s.client)?.find(f=>f.name==='The Restless Ghost')?.state??'unknown';
@@ -45,22 +52,34 @@ try {
         validateSkullResume(proof.prior,proof.log,proof.logout,{name:process.argv[2]!,x:p?.worldX??-1,z:p?.worldZ??-1,level:p?.level??-1,inventory:q.s.sdk.getInventory(),equipment:q.s.sdk.getEquipment()});
         q.milestone(3);
     }else{
-    // 1. Aereck: "I'm looking for a quest!" sets 1.
-    await q.talk('aereck', /^father aereck$/i, [/looking for a quest/i], () => q.sawText(/father urhney is an expert/i), AERECK);
+    // 1. Aereck: "I'm looking for a quest!" sets 1 at token 4 (father_aereck.rs2:45).
+    if (options.aereckOnly && ((q.s as { lifecycle?: { domain?: string } }).lifecycle?.domain !== 'practice' || state() !== 'not started')) throw Error('Aereck checkpoint needs a practice session and an unstarted quest');
+    await q.talk('aereck', /^father aereck$/i, [/looking for a quest/i], () => state() === 'started' || q.sawText(/father urhney is an expert/i), AERECK, 60, true, AERECK_PLAN);
     q.milestone(1);
+    if (options.aereckOnly) {
+        if (!await q.waitUntil(() => state() === 'started' && !q.dialogOpen(), 10)) await q.converse([], () => state() === 'started' && !q.dialogOpen(), 10);
+        if (state() !== 'started' || q.dialogOpen()) throw Error('Aereck checkpoint unobserved');
+        return true;
+    }
 
     // 2. Urhney's hut in the swamp (door loc_1530 at 3234,3156, north wall): "Father Aereck sent me to talk to you.",
-    // "He's got a ghost haunting his graveyard." gives the amulet (2). The church door is loc_1533 at 3238,3210.
-    await q.openDoor('church door', 3238, 3210);
-    await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 1 }]);
-    await q.openDoor('urhney door', 3234, 3156);
-    await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY);
+    // "He's got a ghost haunting his graveyard." gives the amulet (2) at token 11. The church door is loc_1533 at 3238,3210.
+    // A route whose Cook segment took the amulet already (cook-job routeUrhney) skips the walk.
+    const amuletOwned = q.has(ITEM.amulet) || (q.s.sdk.getEquipment() ?? []).some((i: any) => i.id === ITEM.amulet);
+    if (!amuletOwned) {
+        await q.openDoor('church door', 3238, 3210);
+        await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 1 }]);
+        await q.openDoor('urhney door', 3234, 3156);
+        await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
+    }
     q.milestone(2);
-    await q.step('wear amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.amulet)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.amulet), 3, 3);
+    const amuletSlot = q.slot(ITEM.amulet);
+    if (amuletSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: amuletSlot, optionIndex: 2, reason: 'SDK' });
 
     // 3. The graveyard shed (door loc_1530 at 3247,3193): open the coffin, which spawns the ghost; talk with the amulet
     // worn: "Yep, now tell me what the problem is." sets 3 (restless_ghost.rs2:16-29, 130-139).
     await openCoffin('ghost');
+    if (q.has(ITEM.amulet)) await q.step('wear amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.amulet)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.amulet), 3, 3);
     await q.talk('ghost', /^restless ghost$/i, [/yep, now tell me what the problem is/i], ghostState, GHOST, 60);
     q.milestone(3);
 
@@ -82,17 +101,40 @@ try {
     }
 
     // 5. Lumbridge teleport, the coffin again (it shuts after 300 ticks, quest_priest.rs2:14), the skull on the open
-    // coffin queues the completion (:53-65).
+    // coffin opens the initial mesbox before inv_del and queue(priest_quest_complete) (quest_priest.rs2:55-64).
     if(!q.canCast('magic:lumbridge_teleport'))await leaveGhostBasement({pos:q.pos,openDoor:q.openDoor,dash:q.dash,
         waitForLadder:()=>waitUntil(q.s,()=>!!q.locAt(LADDER_UP.x,LADDER_UP.z),{timeoutTicks:15}),
         climbLadder:()=>q.climb('skull ladder up',()=>q.locAt(LADDER_UP.x,LADDER_UP.z),/climb-up|climb/i,()=>!inBasement()),
         waitForLanding:()=>waitUntil(q.s,()=>!!q.locAt(LADDER_TOP.x,LADDER_TOP.z),{timeoutTicks:15})});
-    await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+    await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { walkTo: { x: 3246, z: 3193 } });
     await openCoffin('skull');
     const altar = () => q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
-    await q.step('skull in coffin', () => { const a = altar(); return a ? q.useOnLoc(ITEM.skull, a) : q.waitTicks(1); }, () => !q.has(ITEM.skull), 10, 4);
+    await q.step('skull in coffin', () => { const a = altar(); return a ? q.useOnLoc(ITEM.skull, a) : q.waitTicks(1); }, () => questDone || Boolean(q.sawText?.(/put the skull in the coffin/i)) || !q.has(ITEM.skull), 10, 4);
     await q.converse([], () => questDone && !q.dialogOpen(), 20);
     q.milestone(5);
-    off();
-    await q.end(questDone, 'qp=1');
-} catch (e) { await q.fail(String(e)); }
+    return questDone;
+    } finally {
+        off();
+    }
+}
+
+if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) {
+    const handed = !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION;
+    const aereckOnly = !handed && process.argv[3] === '--aereck-checkpoint';
+    if (aereckOnly) {
+        const account = process.argv[2] ?? '';
+        if (!/^aiob[a-z0-9]+$/i.test(account)) throw Error('Aereck checkpoint needs a bench fixture account');
+        const { serverFromEnv } = await import('../../packages/core/src/bot');
+        const { isLocalServer } = await import('../../packages/core/src/localserver');
+        const { resolveBotEnvPath } = await import('../../packages/core/src/practice-paths');
+        if (!isLocalServer(serverFromEnv(await Bun.file(resolveBotEnvPath(account)).text()))) throw Error('Aereck checkpoint needs a local practice server');
+    }
+    // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
+    const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
+    try {
+        const done = await executePriest(q, { aereckOnly });
+        await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
+    } catch (e) {
+        await q.fail(String(e));
+    }
+}

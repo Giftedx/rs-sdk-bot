@@ -134,6 +134,9 @@ test('kitFrom: worn weapon and shield for melee, a carried bow, a carried staff;
         .toEqual({ magic: [1401], melee: [1215, 1201], ranged: [861] });
     expect(kitFrom([{ id: 1333, name: 'Rune scimitar', slot: 3 }], [])).toEqual({ melee: [1333] });
     expect(kitFrom([{ id: 1387, name: 'Staff of fire', slot: 3 }], [])).toEqual({ magic: [1387] });
+    expect(kitFrom([{ id: 863, name: 'Iron knife', slot: 3 }], [{ id: 1215, name: 'Dragon dagger' }])).toEqual({ ranged: [863], melee: [1215] });
+    expect(kitFrom([{ id: 876, name: 'Rune knife(p)', slot: 3 }], [])).toEqual({ ranged: [876] });
+    expect(kitFrom([], [{ id: 946, name: 'Knife' }])).toEqual({});
     expect(kitFrom([], [])).toEqual({});
 });
 

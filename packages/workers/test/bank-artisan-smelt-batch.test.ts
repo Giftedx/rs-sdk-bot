@@ -22,7 +22,7 @@ test('iron loss is an ore debit, not a bar or XP gain; wrong/missing secondary d
 });
 
 function fake(bar='steel',stock=[{id:440,count:3},{id:453,count:6}],losses=0){
- const recipe=smeltRecipe(bar),names:Record<number,string>={2:'Cannonball',4:'Ammo mould',776:'Goldsmith gauntlets',2568:'Ring of forging',1059:'Leather gloves',1635:'Gold ring',444:'Gold ore',2357:'Gold bar',995:'Coins',436:'Copper ore',438:'Tin ore',440:'Iron ore',442:'Silver ore',453:'Coal',2349:'Bronze bar',2353:'Steel bar',2351:'Iron bar',2355:'Silver bar',447:'Mithril ore',2359:'Mithril bar',449:'Adamantite ore',2361:'Adamantite bar',451:'Runite ore',2363:'Runite bar',946:'Knife'};
+ const recipe=smeltRecipe(bar),names:Record<number,string>={2:'Cannonball',4:'Ammo mould',776:'Goldsmith gauntlets',2568:'Ring of forging',1059:'Leather gloves',1635:'Gold ring',1623:'Uncut sapphire',444:'Gold ore',2357:'Gold bar',995:'Coins',436:'Copper ore',438:'Tin ore',440:'Iron ore',442:'Silver ore',453:'Coal',2349:'Bronze bar',2353:'Steel bar',2351:'Iron bar',2355:'Silver bar',447:'Mithril ore',2359:'Mithril bar',449:'Adamantite ore',2361:'Adamantite bar',451:'Runite ore',2363:'Runite bar',946:'Knife'};
  let tick=0,generation=1,xp=0,open=false,held:{id:number;name:string;count:number;slot:number}[]=[{id:946,name:'Knife',count:1,slot:0}];
  const messages:{text:string;tick:number;observationId:number}[]=[];
  const bank=stock.map(i=>({...i,name:names[i.id]!})),listeners=new Set<()=>void>();
@@ -395,5 +395,141 @@ test('a non-superheat smelt whose session loses its client after entry reads no 
   const settled=await runSmeltBatch(g.s,{bar:'steel',cap:100,maximum:1,reserve:0,mode:'exact'},{walk:g.walk}).then(r=>r,(e:unknown)=>e);
   expect(settled).not.toBeInstanceOf(TypeError);
   expect(g.s.client).toBeUndefined();
+ }finally{g.stop();}
+});
+
+test('smeltHeldFirst smelts pre-held gold ore before banking bars and incidental gems with zero withdrawals',async()=>{
+ const g=bonusFake('gold');
+ g.wear[0].id=776;
+ g.bank.length=0;
+ g.held().length=0;
+ for(let i=0;i<3;i++)g.held().push({id:444,name:'Gold ore',count:1,slot:i});
+ g.held().push({id:1623,name:'Uncut sapphire',count:1,slot:3});
+ Object.assign(g.s.sdk.getState().player,{worldX:3295,worldZ:3288});
+ const withdrawals:number[]=[];const withdraw=g.s.bot.withdrawItem;
+ g.s.bot.withdrawItem=async(item:{id:number},n:number)=>{withdrawals.push(item.id);return withdraw(item,n);};
+ const visited:number[][]=[];
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'gold',cap:500,maximum:3,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true,depositExtraIds:[1623,1621,1619,1617]},{walk:async(x,z)=>{visited.push([x,z]);return g.walk(x,z);}});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-held',made:3,banked:3,consumedOre:3,bonusRawXp:42150,conserved:true,preserved:true,reserveMet:true,gearRestored:true});
+  expect(withdrawals).toEqual([]);
+  expect(visited).toEqual([[3274,3186],[3269,3167]]);
+  expect(g.calls).toEqual(['smelt','smelt','smelt','bank']);
+  expect(g.held()).toEqual([]);
+  expect(g.bank.find(i=>i.id===2357)?.count).toBe(3);
+  expect(g.bank.find(i=>i.id===1623)?.count).toBe(1);
+ }finally{g.stop();}
+});
+
+test('smeltHeldFirst refills from bank after smelting held ore and falls back when goldsmith gauntlets are unworn',async()=>{
+ const g=bonusFake('gold');
+ g.wear[0].id=776;
+ g.bank.find(i=>i.id===444)!.count=2;
+ g.held().length=0;
+ for(let i=0;i<2;i++)g.held().push({id:444,name:'Gold ore',count:1,slot:i});
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'gold',cap:500,maximum:4,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-held',made:4,banked:4,consumedOre:4,bonusRawXp:56200,conserved:true,gearRestored:true});
+  expect(g.calls).toEqual(['smelt','smelt','bank','smelt','smelt','bank']);
+  expect(g.bank.find(i=>i.id===2357)?.count).toBe(4);
+ }finally{g.stop();}
+
+ const unworn=bonusFake('gold');
+ unworn.held().length=0;
+ unworn.held().push({id:444,name:'Gold ore',count:1,slot:0});
+ try{
+  const r=await runSmeltBatch(unworn.s,{bar:'gold',cap:500,maximum:1,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},smeltHeldFirst:true},{walk:unworn.walk});
+  expect(r).toMatchObject({ok:true,entry:'al-kharid-bank',made:1,banked:1,gearRestored:true});
+  expect(unworn.calls[0]).toBe('bank');
+ }finally{unworn.stop();}
+
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',smeltHeldFirst:'yes' as any})).toThrow();
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',bonusGear:{kind:'goldsmith',xpRate:25},depositExtraIds:[776]})).toThrow();
+ expect(()=>validateSmeltOrder({bar:'gold',cap:200,maximum:1,reserve:0,mode:'exact',depositExtraIds:[995]})).toThrow();
+});
+
+test('smeltSingleOreMatchesBar matches smelting.rs2 single-ore resolution including coal-ambiguous iron guard',async()=>{
+ const {smeltSingleOreMatchesBar}=await import('../src/bank-artisan/smithing');
+ for(const bar of ['bronze','silver','steel','gold','mithril','adamantite','runite']){
+  expect(smeltSingleOreMatchesBar(bar,0,99)).toBe(true);
+  expect(smeltSingleOreMatchesBar(bar,10,99)).toBe(true);
+ }
+ expect(smeltSingleOreMatchesBar('iron',0,99)).toBe(true);
+ expect(smeltSingleOreMatchesBar('iron',1,99)).toBe(true);
+ expect(smeltSingleOreMatchesBar('iron',2,29)).toBe(true);
+ expect(smeltSingleOreMatchesBar('iron',2,30)).toBe(false);
+ expect(smeltSingleOreMatchesBar('iron',5,99)).toBe(false);
+});
+
+test('runSmeltBatch defaults to 4t/bar oplocu and respects SMELT_MAKEX=1 opt-in and iron+coal menu fallback',async()=>{
+ const makeMenuFixture=(bar:'bronze'|'steel'|'iron',stock:{id:number;count:number}[],extraPack:{id:number;name:string;count:number}[]=[])=>{
+  const g=fake(bar,stock);
+  for(const item of extraPack)g.held().push({...item,slot:g.held().length});
+  let op2Calls=0,oplocuCalls=0,iface=false,countOpen=false,smeltLeft=0;
+  const clicked:number[]=[];
+  const origState=g.s.sdk.getState;
+  const origUse=g.s.sdk.sendUseItemOnLoc;
+  const recipe=smeltRecipe(bar);
+  g.s.client.isChatBackInputOpen=()=>countOpen;
+  g.s.sdk.getState=()=>({...origState(),interface:{isOpen:iface,interfaceId:2400},dialog:{isOpen:false,options:[],isWaiting:false}});
+  g.s.sdk.findNearbyLoc=()=>({id:2781,x:3274,z:3186,optionsWithIndex:[{opIndex:1,text:'Use'},{opIndex:2,text:'Smelt'}]});
+  g.s.sdk.sendInteractLoc=async(_x:number,_z:number,_id:number,op:number)=>{if(op===2){op2Calls++;iface=true;}return{success:true};};
+  g.s.sdk.sendClickComponent=async(comp:number)=>{clicked.push(comp);iface=false;countOpen=true;return{success:true};};
+  g.s.sdk.sendCountDialog=async(n:number)=>{countOpen=false;smeltLeft=n;return{success:true};};
+  g.s.sdk.sendUseItemOnLoc=async()=>{oplocuCalls++;return origUse();};
+  const off=g.s.onTick(()=>{if(smeltLeft>0){smeltLeft--;void origUse();}});
+  return {...g,op2Calls:()=>op2Calls,oplocuCalls:()=>oplocuCalls,clicked,done:()=>{off();g.stop();}};
+ };
+
+ const prevMakeX=process.env.SMELT_MAKEX;
+ delete process.env.SMELT_MAKEX;
+ try{
+  const defSteel=makeMenuFixture('steel',[{id:440,count:4},{id:453,count:8}]);
+  try{
+   const r=await runSmeltBatch(defSteel.s,{bar:'steel',cap:200,maximum:4,reserve:0,mode:'exact'},{walk:defSteel.walk});
+   expect(r).toMatchObject({ok:true,made:4,banked:4});
+   expect(defSteel.op2Calls()).toBe(0);
+   expect(defSteel.oplocuCalls()).toBe(4);
+  }finally{defSteel.done();}
+
+  const defIron=makeMenuFixture('iron',[{id:440,count:3}]);
+  try{
+   const r=await runSmeltBatch(defIron.s,{bar:'iron',cap:200,maximum:3,reserve:0,mode:'exact'},{walk:defIron.walk});
+   expect(r).toMatchObject({ok:true,made:3,banked:3});
+   expect(defIron.op2Calls()).toBe(0);
+   expect(defIron.oplocuCalls()).toBe(3);
+  }finally{defIron.done();}
+
+  const ironWithCoal=makeMenuFixture('iron',[{id:440,count:3}],[{id:453,name:'Coal',count:1},{id:453,name:'Coal',count:1}]);
+  const origIronSkill=ironWithCoal.s.sdk.getSkill;
+  ironWithCoal.s.sdk.getSkill=(k:string)=>k==='Smithing'?{name:'Smithing',level:30,baseLevel:29,experience:0}:origIronSkill(k);
+  try{
+   const r=await runSmeltBatch(ironWithCoal.s,{bar:'iron',cap:200,maximum:3,reserve:0,mode:'exact'},{walk:ironWithCoal.walk});
+   expect(r).toMatchObject({ok:true,made:3,banked:3});
+   expect(ironWithCoal.op2Calls()).toBe(1);
+   expect(ironWithCoal.oplocuCalls()).toBe(0);
+  }finally{ironWithCoal.done();}
+
+  process.env.SMELT_MAKEX='1';
+  const optInBronze=makeMenuFixture('bronze',[{id:436,count:4},{id:438,count:4}]);
+  try{
+   const r=await runSmeltBatch(optInBronze.s,{bar:'bronze',cap:200,maximum:4,reserve:0,mode:'exact'},{walk:optInBronze.walk});
+   expect(r).toMatchObject({ok:true,made:4,banked:4});
+   expect(optInBronze.op2Calls()).toBe(1);
+   expect(optInBronze.oplocuCalls()).toBe(0);
+  }finally{optInBronze.done();}
+ }finally{
+  if(prevMakeX===undefined)delete process.env.SMELT_MAKEX;
+  else process.env.SMELT_MAKEX=prevMakeX;
+ }
+});
+
+test('superheat skips trailing waitTicks(2) after the final bar of the order',async()=>{
+ const g=superheatFake();
+ try{
+  const r=await runSmeltBatch(g.s,{bar:'iron',cap:500,maximum:10,reserve:0,mode:'exact',superheat:true},{walk:g.walk});
+  expect(r).toMatchObject({ok:true,made:10,banked:10});
+  // 10 casts with 9 inter-cast waitTicks(2) gaps (no trailing 2-tick wait after the 10th bar).
+  expect(r.ticks).toBeLessThanOrEqual(18);
  }finally{g.stop();}
 });

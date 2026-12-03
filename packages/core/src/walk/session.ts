@@ -99,7 +99,8 @@ export async function sessionWalker(s: {
         doorBlocked: (level, loc) => s.sdk.isDoorTemporarilyBlocked?.(level, loc.x, loc.z) === true,
         // The session's temporary door blocks (doors walkTo found locked) stay walls for this plan too.
         plan: planLocal,
-        planAsync: async (level, from, to, avoid) => {
+        async planAsync(this: PathDeps | undefined, level: number, from: PathTile, to: PathTile, avoid?: readonly PathTile[]) {
+            if (this && this.plan !== planLocal) return this.plan(level, from, to, avoid);
             if (offThreadRouteWanted()) {
                 const st = s.sdk.getState();
                 const acct = accountForSdk(s.sdk);
@@ -121,7 +122,12 @@ export async function sessionWalker(s: {
         },
         ...(typeof s.bot?.eatFood === 'function' ? { eat: () => s.bot!.eatFood!() } : {}),
         danger: dangerLocal,
-        dangerAsync: async (level, tiles) => {
+        async dangerAsync(this: PathDeps | undefined, level: number, tiles: readonly PathTile[]) {
+            if (this && this.danger !== dangerLocal) {
+                return this.danger
+                    ? this.danger(level, tiles)
+                    : { verdict: 'clear' as const, start: false, summary: dangerSummary(noExposure, walkVerdict(profile(), noExposure)) };
+            }
             const p = profile();
             if (!tiles.length) return { verdict: 'clear', start: false, summary: dangerSummary(noExposure, walkVerdict(p, noExposure)) };
             let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;

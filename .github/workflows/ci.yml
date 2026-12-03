@@ -46,6 +46,16 @@ on:
         type: string
         required: false
         default: ''
+      route_chain:
+        description: A route of scripts/measure/route-cases.ts to run as a lockstep segment chain, one runner per seed of bench_seeds (empty runs none)
+        type: string
+        required: false
+        default: ''
+      route_args:
+        description: Extra route-chain arguments (--from <id>, --to <id>, --verify, --trace, --no-cache, --set KEY=value)
+        type: string
+        required: false
+        default: ''
       measure_script:
         description: A script of scripts/measure/ to run alone on one clean runner, for numbers that the PC cannot give beside live bots (empty runs none)
         type: string
@@ -57,7 +67,7 @@ on:
         required: false
         default: ''
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || inputs.route_chain || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -252,7 +262,7 @@ jobs:
   # (scripts/measure/route-key-parity.ts).
   route-key-parity:
     # A dispatch for bench cases or for one measure script alone does not need it.
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -268,6 +278,62 @@ jobs:
           bun scripts/measure/route-key-parity.ts
   # One script of scripts/measure/ on a clean runner (for example route-memory.ts: RSS, heap and time of the route steps).
   # Dispatch: gh workflow run CI --ref <branch> -f measure_script=scripts/measure/route-memory.ts
+  # A route as a chain of lockstep segments (scripts/measure/route-chain.ts), one runner per seed. The segment cache
+  # (end save and result of each segment, keyed by its code and start state) carries over from the last run of the same
+  # route and seed, so a change to one segment reruns that segment and the ones whose start state it changes.
+  route-chain:
+    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7')) }}
+    name: route-chain ${{ inputs.route_chain }} s${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.bench_ref }}
+          submodules: recursive
+      - uses: ./.github/actions/setup-practice
+      - name: Restore the segment cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/route-chain/cache
+          key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
+          restore-keys: |
+            route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-
+      - name: Run the route chain
+        timeout-minutes: 170
+        run: |
+          bun -e '
+            const route = (process.env.ROUTE ?? "").trim();
+            if (!/^[a-z0-9-]+$/.test(route)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${route}`);
+            const args = (process.env.ROUTE_ARGS ?? "").split(/\s+/).filter(Boolean);
+            for (let i = 0; i < args.length; i++) {
+              const a = args[i];
+              if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
+              else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
+              else if (!["--verify", "--trace", "--no-cache"].includes(a)) throw new Error(`argument not allowed: ${a}`);
+            }
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args], { stdio: ["inherit", "inherit", "inherit"] });
+            process.exit(p.exitCode ?? 1);
+          '
+        env:
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ matrix.seed }}
+          BENCH_SKIP_PLANNERS: '1'
+      - name: Retain the route evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.sha }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            .practice/route-chain/${{ inputs.route_chain }}/**
   measure:
     if: github.event_name == 'workflow_dispatch' && inputs.measure_script != ''
     runs-on: ubuntu-latest
@@ -315,7 +381,7 @@ jobs:
             .practice/specialist-launch/**
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 also runs the other checks.
   linux:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -378,7 +444,7 @@ jobs:
         if: matrix.part == 1
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.measure_script == '')
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:

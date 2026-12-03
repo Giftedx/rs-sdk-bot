@@ -47,7 +47,7 @@ import {
     withdrawFireOwned,
     type TargetNpc,
 } from '../src/combat';
-import { shouldCoDispatchReload } from '../src/combat/cannon';
+import { resolveCannonBoostMargin, shouldCoDispatchReload } from '../src/combat/cannon';
 import { rangedKit } from '../src/combat/ranged';
 import { FIGHTER_PROFILES, resolveFighterStep } from '../../../scripts/aio-fighter';
 import * as owner from '../../../packages/core/src/bot';
@@ -547,4 +547,8 @@ test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and
         bank: { at: 0, value: { 868: 500, 857: 1, 886: 500 }, generation: 1 },
     } as any);
     expect(kit).toMatchObject({ bow: 868, arrow: 0, thrown: true, interval: 2 });
+    expect(resolveCannonBoostMargin({})).toBeUndefined();
+    expect(resolveCannonBoostMargin({ pots: true })).toBe(10);
+    expect(resolveCannonBoostMargin({ pots: false })).toBeUndefined();
+    expect(resolveCannonBoostMargin({ pots: true, boostMargin: 5 })).toBe(5);
 });
