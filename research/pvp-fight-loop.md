@@ -351,8 +351,14 @@ any other case.
   (seed 4, 7-11, 2 of ours dead) and lose one 9-17 at 995 ticks when all of ours left the fight (seed 7); 22 of ours
   win 14-0 at 1045 ticks, and on seeds 1 to 4 win 2, draw 1 at the cap (4-11) and lose 1 (12-12, all of ours left)
   with 27 to 38 gang deaths a run, so 22 do no better than 20; 15 of ours draw all of seeds 1 to 4 at 900 ticks with 14
-  to 25 gang deaths a run and 5 of ours dead in all; 24 and 25 win 11-0 and 13-0. Evidence: `.practice/pk-spar/timing3.log`,
-  `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log` (the 15 and 22 seeds; 161 to 270 s a run),
+  to 25 gang deaths a run and 5 of ours dead in all; 24 and 25 win 11-0 and 13-0, and on seeds 1 to 4 each wins 3
+  with none of ours dead: 24 loses seed 1 at 9-2 ahead when all of ours left, 25 draws seed 4 at the cap 12-7. From
+  20 of ours up every meeting that is not a win ends with ours level or ahead and walking off: in the 24 seed-1 loss
+  all 24 escapes come at the escape point with no food left (`escapeAt` acts only with no food in the pack,
+  `fight.ts` escapeNow) and none from the outnumbered rule. The kit carries 20 sharks. Eating later does not stretch
+  the food: at an eat point of 30 (the profile's is 40, `--set SPAR_A_OPTS={"eatAt":30}`) the 20 rung wins 2 and loses
+  2 of seeds 1 to 4 with 19 to 27 escapes a run (`.practice/pk-spar/stack20-eat.log`). Evidence: `.practice/pk-spar/timing3.log`,
+  `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log` and `rungs-24-25.log` (the 15, 22, 24 and 25 seeds; 161 to 271 s a run),
   `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
   The seed-7 loss: all 9 of ours left alive teleported out at 42 to 58 Hitpoints (the gang-hunter escape point is 60),
   and the team scorer gives the meeting to the side with members still active. A lower escape point does not win
@@ -366,7 +372,7 @@ any other case.
   pairs' 4250 to 6940 (mean 5820), and 20 or 21 teleports a run take every one of ours out before the gang breaks.
   Ours chase the lowest bar across the field while the gang's pairs keep hitting them: the focus runs log 11,396 to
   14,944 target stops a run against 5,099 to 9,200 for pairs at escape 30. Evidence: `.practice/pk-spar/pickstats.sh`
-  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: one run each for the 6, 10, 24 and 25 rungs; the stop counts
+  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: one run each for the 6 and 10 rungs; the stop counts
   of pairs come from the escape-30 runs, not matched runs.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
