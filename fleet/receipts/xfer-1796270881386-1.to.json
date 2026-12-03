@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796270881386-1",
+ "account": "mightyrod",
+ "partner": "wellhung",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 60,
+ "claim": "e7beaa51-af0f-4279-a607-3bfafb650287",
+ "count": 0,
+ "ok": false,
+ "at": 1796271178781,
+ "detail": "trade claimed"
+}
