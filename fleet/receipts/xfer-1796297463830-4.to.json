@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796297463830-4",
+ "account": "UnloadMe",
+ "partner": "wandwaver",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 475,
+ "claim": "6f1d775e-f99c-451b-8dee-723c8dabeb42",
+ "count": 475,
+ "ok": true,
+ "at": 1796297527551,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 475
+ },
+ "bank": {
+  "count": 475,
+  "at": 1796297526453
+ },
+ "logout": {
+  "attemptId": "1796297509133-0000001704-0000000001",
+  "at": 1796297527542,
+  "sha256": "9f9a7f98df0a6640a2e8300e46c6723b2095177ab5d1de6a0c4906ff79f63e66"
+ },
+ "screen": true
+}

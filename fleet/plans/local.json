@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796296943069,
+ "at": 1796297532580,
  "jobs": [
   {
    "account": "Balls",
@@ -52,37 +52,22 @@
    "role": "pvp"
   },
   {
-   "account": "yewfirst",
+   "account": "oreelse",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
-   "account": "tacklebox",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "helper"
-  },
-  {
-   "account": "shaftmaker",
+   "account": "BraveHardon",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "walk-to",
@@ -100,48 +85,18 @@
    "role": "auto"
   },
   {
-   "account": "abracadickra",
+   "account": "mightyrod",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "auto"
-  },
-  {
-   "account": "dipstick",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "masterbaiter",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
@@ -151,42 +106,27 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
-   "account": "wandwaver",
+   "account": "fatstack",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "trousersnake",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
@@ -196,117 +136,12 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "mightyrod",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "billionaire",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "knightstick",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "fingersmith",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "ballbag",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "helper"
-  },
-  {
-   "account": "mmsmk1232",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
@@ -316,12 +151,72 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "dipstick",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "fingersmith",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "kiltlifter",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "masterbaiter",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
@@ -331,12 +226,172 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "mmsmk1232",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "woodpecker",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "yewfirst",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "tossthecaber",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "ballbag",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
+  },
+  {
+   "account": "mmtha0205",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "army"
+  },
+  {
+   "account": "abracadickra",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "auto"
+  },
+  {
+   "account": "tacklebox",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
+  },
+  {
+   "account": "trousersnake",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "ranging_guild_bowshop",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "44",
+    "ITEMS": "Rune arrowtips",
+    "MAX_ITEMS": "85",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:44",
+    "BATCH_UNITS": "85"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:44",
+   "role": "army"
+  },
+  {
+   "account": "sausagefest",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
   },
   {
@@ -346,43 +401,28 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "helper"
   },
   {
-   "account": "fatstack",
+   "account": "dropmyload",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
-  },
-  {
-   "account": "oreelse",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "bank-all"
-   ],
-   "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
-   "role": "army"
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "helper"
   },
   {
    "account": "bowbeforeme",
@@ -391,13 +431,28 @@
     "bank-all"
    ],
    "env": {
-    "DEMAND_ID": "mission:mission:pk-squad:item:1079",
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
     "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1079",
+   "goal": "mission:mission:pk-squad:item:1201",
    "role": "army"
+  },
+  {
+   "account": "shaftsinker",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "env": {
+    "DEMAND_ID": "mission:mission:pk-squad:item:1201",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1201",
+   "role": "auto"
   }
  ],
  "army": [
@@ -411,9 +466,9 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
+  "billionaire",
   "hocuspokeus",
   "irnbru",
-  "kiltlifter",
   "knightrider",
   "mmthv2350",
   "moneyshot",
@@ -422,9 +477,7 @@
   "pocketpython",
   "pocketrocket",
   "quickhandjob",
-  "sausagefest",
-  "sporrandip",
-  "woodpecker"
+  "sporrandip"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
