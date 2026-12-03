@@ -265,12 +265,22 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
         return dialog.options.find(o => o.componentId === 8871);
     };
 
+    // Each Crafting level-up clears the Make X queue. The close and the wheel click go out in one tick: the server runs
+    // the close first, so the menu opens a tick sooner than after an observed close.
+    const spinOp = (wheel as { optionsWithIndex?: { text: string; opIndex: number }[] }).optionsWithIndex?.find(o => /^spin$/i.test(o.text))?.opIndex;
     while (wool() > 0 && !stopped()) {
-        await clearLevelUp();
-        if (stopped()) break;
-        if (s.sdk.getDialog()?.isOpen) throw Error('unexpected dialogue before wool spinning');
-        const opened = await s.bot.interactLoc(wheel, 'Spin');
-        if (!opened.success) throw Error(`wool wheel refused: ${opened.message}`);
+        let clicked = false;
+        if (spinOp !== undefined && continuePage()) {
+            if (!(await s.sdk.sendCloseModal()).success) throw Error('wool spinning level-up close refused');
+            clicked = (await s.sdk.sendInteractLoc(wheel.x, wheel.z, wheel.id, spinOp)).success;
+        }
+        if (!clicked) {
+            await clearLevelUp();
+            if (stopped()) break;
+            if (s.sdk.getDialog()?.isOpen) throw Error('unexpected dialogue before wool spinning');
+            const opened = await s.bot.interactLoc(wheel, 'Spin');
+            if (!opened.success) throw Error(`wool wheel refused: ${opened.message}`);
+        }
         if (!await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) {
             throw Error(`wool Make X menu unobserved: ${JSON.stringify(s.sdk.getDialog()?.options ?? [])}`);
         }
