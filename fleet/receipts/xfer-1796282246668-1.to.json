@@ -1,0 +1,46 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796282246668-1",
+ "account": "dropmyload",
+ "partner": "shaftsinker",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Tin ore",
+ "requested": 1,
+ "claim": "f420e57d-9bc3-41b4-bdf6-e5b5e514ea80",
+ "count": 1,
+ "ok": true,
+ "at": 1796282482978,
+ "detail": "transfer observed",
+ "lines": [
+  {
+   "item": "Coins",
+   "requested": 10,
+   "count": 10,
+   "inventory": {
+    "before": 0,
+    "after": 10
+   },
+   "bank": {
+    "count": 10,
+    "at": 1796282482221
+   }
+  }
+ ],
+ "inventory": {
+  "before": 2,
+  "after": 3
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796282481818
+ },
+ "logout": {
+  "attemptId": "1796282474597-0000034420-0000000001",
+  "at": 1796282482966,
+  "sha256": "69a72b09394a40f208e5c396462a8353dcc77f5a0d4229fab44eadde4f856b53"
+ },
+ "screen": true
+}
