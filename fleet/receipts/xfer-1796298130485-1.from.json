@@ -1,6 +1,6 @@
 {
  "version": 2,
- "state": "prepared",
+ "state": "settled",
  "id": "xfer-1796298130485-1",
  "account": "tossthecaber",
  "partner": "bonetopick",
@@ -10,8 +10,22 @@
  "item": "Dragon bones",
  "requested": 48,
  "claim": "c06fcc0b-6156-4af4-8e22-933937213632",
- "count": 0,
- "ok": false,
- "at": 1796298652400,
- "detail": "trade claimed"
+ "count": 48,
+ "ok": true,
+ "at": 1796298681904,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 48,
+  "after": 0
+ },
+ "bank": {
+  "count": 48,
+  "at": 1796298663165
+ },
+ "logout": {
+  "attemptId": "1796298652408-0000029312-0000000001",
+  "at": 1796298681879,
+  "sha256": "3b486f8efb3f141a49ea6ffee47616ba1d04a8ee0464f14b85790ec5e9ca6695"
+ },
+ "screen": true
 }

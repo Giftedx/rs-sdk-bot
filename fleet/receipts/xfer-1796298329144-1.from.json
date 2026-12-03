@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796298329144-1",
+ "account": "tacklebox",
+ "partner": "spitroaster",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Coins",
+ "requested": 473,
+ "claim": "d67fc54a-aab0-4563-b366-26cdf892e57e",
+ "count": 0,
+ "ok": false,
+ "at": 1796298657270,
+ "detail": "trade claimed"
+}
