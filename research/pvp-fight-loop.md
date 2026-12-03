@@ -2955,3 +2955,21 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `ab2.log`. A wait after a read splash before the next freeze (an option tried and removed: 3 ticks, −3.59 at
     n 22, t −0.95; 6 ticks, −11.51 at n 11, t −1.5; same case, `--against base`) does not win either. Gap: why the
     read that misses repeat splashes catches more.
+89. **The pairs of a batch share the engine's draws, so a candidate's change to one pair moves all the others.**
+    Claim: on one seed a batch with unchanged options repeats to the last digit, and a change of behaviour in one pair
+    gives every other pair a new draw. In `extra:spar-vs-builds-x8` (side A `tribrid-dragon-sara-sharks` on
+    `champion`, side B the bracket builds on `snap`, seed 1) the live kit has no staff, so a style order with magic
+    first casts no damage spell in pairs 1 to 7 (1 magic attack each, the freeze). It changes only pair 0, the
+    filler, whose kit has a staff (56 casts, 788 ticks against 569). Yet pairs 1 to 7 read 237.1, 248.5, 251.1, 71.3,
+    104.8, 203.6, 115 against the champion's 153.6, 254.5, 227.7, 158.3, 90.5, 129.1, 153.9. The climb accepted that
+    order at +19.74 (n 35, t 3.72). A patch that changes pair 0 alone (`rotation` magic first, with the old order
+    kept for any target 20 or more combat levels below) reads +16.48 (n 35, sd 61.5, t 1.58). So the accept is the
+    filler's draw, and the champion does not take the order. The climb now gives pair 0 the profiles alone
+    (`SPAR_OPTS_FROM=1` in `pk-spar.ts`), and with it the magic-first patch reads the champion's nets exactly. With
+    `styleByArmour` the order reads −8.91 (t −0.83); on the mirror −6.00 (t −1.28) and against the melee ganker
+    −7.99 (t −2.15). The champion's `castArmour: "keep"`, accepted with pair 0 in the samples, holds with the fix:
+    the default `torso` reads −8.14 (n 21, t −1.5) on `extra:spar-x8`. Conditions: `--against snap`, seeds 1 to 5,
+    `SPAR_CAP=900`. Evidence:
+    `.practice/pk-spar/climb.jsonl`, `.practice/pk-spar/vsbuilds/` (`dbg.json` to `dbg4.json`). Gap: a change in
+    pairs 1 to 7 moves the other pairs of the batch the same way, so each sample carries other pairs' draws as well
+    as its own effect.

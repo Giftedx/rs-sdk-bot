@@ -270,7 +270,10 @@ export async function runPkSparCli(
         const league = env.SPAR_B_PROFILES?.split(',');
         const name = profile === 'a' ? nameA : league?.[pair % league.length] ?? nameB;
         const seed = env.BENCH_SEED === undefined ? {} : { mixSeed: Number(env.BENCH_SEED) * 1000 + pair * 2 + side };
-        return { ...sparOptions(name, profile === 'a' ? env.SPAR_A_OPTS : env.SPAR_B_OPTS, kit ? kitSwitches(kit) : TRIBRID_KIT, cap, base), ...seed };
+        // SPAR_OPTS_FROM=n: the pairs before n fight on their profiles alone. A filler pair that took a candidate's options
+        // changed the shared engine's draws for every other pair (research/pvp-fight-loop.md finding 89).
+        const extra = pair < Number(env.SPAR_OPTS_FROM ?? 0) ? undefined : profile === 'a' ? env.SPAR_A_OPTS : env.SPAR_B_OPTS;
+        return { ...sparOptions(name, extra, kit ? kitSwitches(kit) : TRIBRID_KIT, cap, base), ...seed };
     };
     let halted: string | undefined;
     const onStop = async (_s: unknown, reason: string) => { if (reason !== 'died') halted ??= reason; };

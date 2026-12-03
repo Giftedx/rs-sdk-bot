@@ -115,10 +115,12 @@ if (import.meta.main) {
     const jobs = Math.max(1, Number(value('--jobs') ?? 1));
     // Pair 0 is left out: its side A is the batch's own account, which logs in before the others, and in the mirror it
     // wins 5 of 5 decided spars at net +27.6 (pairs 1 to 7: -2.2); in the climb that side is always the candidate's.
+    // It fights on the profiles alone (SPAR_OPTS_FROM=1): a candidate that changed only pair 0 moved pairs 1 to 7 by
+    // +16.48 (t 1.58), through the engine's shared draws.
     const sample = async (patch: Profile, seed: number, slot = 0): Promise<number[] | null> => {
         await wait();
         const out = `.practice/pk-spar/climb-run-${slot}.json`;
-        const set = { SPAR_A: 'champion', SPAR_A_OPTS: JSON.stringify(patch), SPAR_B: against ?? 'champion', ...(against ? {} : { SPAR_SWAP: '1' }), SPAR_CAP: cap };
+        const set = { SPAR_A: 'champion', SPAR_A_OPTS: JSON.stringify(patch), SPAR_OPTS_FROM: '1', SPAR_B: against ?? 'champion', ...(against ? {} : { SPAR_SWAP: '1' }), SPAR_CAP: cap };
         // A run that the bench refused (exit 2) or that crashed leaves no row of its own: the last run's row is
         // removed first, and only exit 0 or 1 (a result) is read.
         rmSync(resolve(root, out), { force: true });
