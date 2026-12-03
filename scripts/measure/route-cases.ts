@@ -87,8 +87,8 @@ const IRONMAN_SWEEP1_PREFIX: Route = {
 };
 
 // The Ghost follows, so the route starts the quest with Father Aereck first (Master Guide Sweep 1 Step 0): the church is
-// 27 planner tiles from the tutorial exit, and the Ghost then walks from Fred's farm straight to Urhney (181 tiles
-// against 312 through the church).
+// 27 planner tiles from the tutorial exit. Cook takes the amulet from Father Urhney on its walk back from Draynor bank
+// (COOK_ROUTE_URHNEY), and the Ghost then walks from Fred's farm straight to the coffin.
 const AERECK_SEGMENT: RouteSegment = {
   id: 'aereck', script: 'scripts/generated/quest-priest.ts', args: ['--aereck-checkpoint'],
   pass: s => /^RESULT ok ironman-aereck\b/m.test(s), checkSaves: checkAereckStart,
@@ -100,8 +100,10 @@ const IRONMAN_THREE_QUEST_OPENING: Route = {
   start: IRONMAN_SWEEP1_PREFIX.start,
   rules: IRONMAN_SWEEP1_PREFIX.rules,
   segments: [
-    IRONMAN_SWEEP1_PREFIX.segments[0]!, AERECK_SEGMENT, ...IRONMAN_SWEEP1_PREFIX.segments.slice(1),
-    { ...FRESH_GHOST_SEGMENT, checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 1) },
+    IRONMAN_SWEEP1_PREFIX.segments[0]!, AERECK_SEGMENT,
+    { ...IRONMAN_SWEEP1_PREFIX.segments[1]!, args: [...IRONMAN_SWEEP1_PREFIX.segments[1]!.args, 'COOK_ROUTE_URHNEY=1'], goal: "Cook's Assistant complete; shears picked, starter kit banked and the Amulet of Ghostspeak taken from Urhney and worn" },
+    IRONMAN_SWEEP1_PREFIX.segments[2]!,
+    { ...FRESH_GHOST_SEGMENT, checkSaves: (before, after, log) => checkOpeningGhost(before, after, log, 2) },
   ],
 };
 

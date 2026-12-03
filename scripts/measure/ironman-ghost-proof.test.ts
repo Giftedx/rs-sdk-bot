@@ -46,11 +46,13 @@ describe('fresh Ghost route', () => {
         const opening = ROUTES['ironman-three-quest-opening']!;
         const prefix = ROUTES['ironman-sweep1-prefix']!;
         expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
-        expect([opening.segments[0], ...opening.segments.slice(2, 4)]).toEqual(prefix.segments);
+        expect([opening.segments[0], opening.segments[3]]).toEqual([prefix.segments[0], prefix.segments[2]]);
+        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1']);
         const check = opening.segments[4]!.checkSaves!;
 
         const inherited = structuredClone(entry);
-        inherited.vars = { 29: 2, 179: 22, 101: 2, 107: 1 };
+        inherited.vars = { 29: 2, 179: 22, 101: 2, 107: 2 };
+        inherited.inventories[94] = [{ id: 552, count: 1, slot: 2 }];
         const completed = exit();
         completed.vars = { ...inherited.vars, ...completed.vars, 101: 3 };
         for (const save of [inherited, completed]) {
@@ -60,8 +62,11 @@ describe('fresh Ghost route', () => {
         }
         expect(() => check(inherited, completed, log)).not.toThrow();
         const unstarted = structuredClone(inherited);
-        delete unstarted.vars[107];
+        unstarted.vars[107] = 1;
         expect(() => check(unstarted, completed, log)).toThrow('entry Ghost quest stage');
+        const bare = structuredClone(inherited);
+        delete bare.inventories[94];
+        expect(() => check(bare, completed, log)).toThrow('entry worn amulet');
         const missingCrafting = structuredClone(inherited);
         missingCrafting.skills[12]!.rawExperience--;
         expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');

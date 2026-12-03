@@ -64,10 +64,14 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
 
     // 2. Urhney's hut in the swamp (door loc_1530 at 3234,3156, north wall): "Father Aereck sent me to talk to you.",
     // "He's got a ghost haunting his graveyard." gives the amulet (2) at token 11. The church door is loc_1533 at 3238,3210.
-    await q.openDoor('church door', 3238, 3210);
-    await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 1 }]);
-    await q.openDoor('urhney door', 3234, 3156);
-    await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
+    // A route whose Cook segment took the amulet already (cook-job routeUrhney) skips the walk.
+    const amuletOwned = q.has(ITEM.amulet) || (q.s.sdk.getEquipment() ?? []).some((i: any) => i.id === ITEM.amulet);
+    if (!amuletOwned) {
+        await q.openDoor('church door', 3238, 3210);
+        await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 1 }]);
+        await q.openDoor('urhney door', 3234, 3156);
+        await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
+    }
     q.milestone(2);
     const amuletSlot = q.slot(ITEM.amulet);
     if (amuletSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: amuletSlot, optionIndex: 2, reason: 'SDK' });
