@@ -1,7 +1,7 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
-import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { BankObservation, Session } from '../../../core/src/inprocess';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../../core/src/player-save';
@@ -413,12 +413,20 @@ export async function gatherQuestItems(
             options.onBank?.(structuredClone(s.bankObservation?.()!));
             // Normalize surplus by depositing first, then withdrawing one. No item is dropped.
             const retained = key === 'hetty' ? options.retainPackId : undefined;
-            const surplusIds = [...new Set(inv().map((i) => i.id).filter((id) => id !== retained))];
+            const packIds = [...new Set(inv().map((i) => i.id))];
+            const surplusIds = packIds.filter((id) => id !== retained);
             if (surplusIds.length && hasFastBankDirect(s)) {
                 check();
                 const generation = s.bankObservation?.()?.generation ?? 0;
-                const res = await depositBatchFast(s, surplusIds.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
-                if (!res.ok) throw Error('deposit surplus batch failed');
+                // Keep the original batch boundaries when one tool stays in the pack.
+                const batches = retained === undefined ? [surplusIds] : Array.from(
+                    { length: Math.ceil(packIds.length / BANK_BATCH_MAX) },
+                    (_, i) => packIds.slice(i * BANK_BATCH_MAX, (i + 1) * BANK_BATCH_MAX).filter((id) => id !== retained),
+                );
+                for (const batch of batches) {
+                    const res = await depositBatchFast(s, batch.map((id) => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                    if (!res.ok) throw Error('deposit surplus batch failed');
+                }
                 await observe(() => inv().every((item) => item.id === retained) && (s.bankObservation?.()?.generation ?? 0) > generation, 'deposit surplus');
             } else {
                 for (const id of surplusIds) {

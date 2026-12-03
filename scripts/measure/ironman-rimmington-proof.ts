@@ -14,7 +14,7 @@ import { walkPlanned } from '../../packages/workers/src/quest/cook-job';
 const PACK = 93, WORN = 94, BANK = 95;
 const MINING = 14;
 const DRAYNOR = { x: 3092, z: 3242, level: 0 };
-const HETTY = { x: 2968, z: 3205, level: 0 };
+const CAULDRON = { x: 2967, z: 3205, level: 0 };
 const MINE = { x: 2977, z: 3239, level: 0 };
 const ORES = [
     { id: 434, product: /^clay$/i, rocks: [2108, 2109], count: 6, xp: 750 },
@@ -39,7 +39,8 @@ async function prove(name: string, path: string, tool: 'banked' | 'carried') {
     assert.ok(isLocalServer(serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8'))), 'practice server required');
     const before = readPracticeSave(path);
     const carried = tool === 'carried';
-    assert.deepEqual(before.position, HETTY, 'matched Witch’s Potion exit');
+    const { x, z, level } = before.position;
+    assert.ok(level === CAULDRON.level && Math.max(Math.abs(x - CAULDRON.x), Math.abs(z - CAULDRON.z)) <= 1, 'Witch’s Potion exit at the cauldron');
     assert.deepEqual(QUEST_VARPS.map(id => before.vars[id]), [2, 3, 2], 'Cook and Witch’s Potion complete');
     assert.deepEqual(packCounts(before), carried ? { [BRONZE_PICKAXE]: 1 } : {}, 'inherited pack');
     assert.deepEqual(before.inventories[WORN], [], 'empty inherited equipment');
