@@ -736,6 +736,7 @@ const LOGISTICS_SPECS: readonly {
     { role: 'relocate-bank', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Relocate account safely to nearest bank hub', location: HUB_TILES.varrock_west },
     { role: 'relocate-knight', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Relocate thieving account to Ardougne market', location: HUB_TILES.ardougne_north },
     { role: 'arrive-draynor', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Walk fresh account from Lumbridge to Draynor bank', location: HUB_TILES.draynor },
+    { role: 'bank-all', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Bank the whole pack and every worn item at Varrock West and read the bank', location: HUB_TILES.varrock_west },
     { role: 'recover-location', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Recover stranded account back to a safe hub bank', location: HUB_TILES.varrock_west },
     { role: 'inspect', script: 'scripts/aio-logistics.ts', kind: 'recover', label: 'Inspect live account bank, inventory, and quests', location: HUB_TILES.draynor },
 ];
