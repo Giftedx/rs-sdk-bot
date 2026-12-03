@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796268725435-1",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "meatntwoveg",
+  "to": "trousersnake",
+  "item": "Air talisman",
+  "count": 1,
+  "itemId": 1438,
+  "start": 1796268725435,
+  "end": 1796269625435,
+  "meet": [
+    {
+      "x": 2618,
+      "z": 3333,
+      "level": 0
+    },
+    {
+      "x": 2617,
+      "z": 3333,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
