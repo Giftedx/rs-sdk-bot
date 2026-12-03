@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796257017569-1",
+ "account": "pocketpython",
+ "partner": "backdoorman",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Water talisman",
+ "requested": 1,
+ "claim": "0d257b2c-0867-43ec-a9de-b1285b4c7b77",
+ "count": 1,
+ "ok": true,
+ "at": 1796257273650,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796257272907
+ },
+ "logout": {
+  "attemptId": "1796257261261-0000013028-0000000001",
+  "at": 1796257273640,
+  "sha256": "a77cee54e50da355dd331634428b3e7080598e49cc392f304bd618e81ed0081a"
+ },
+ "screen": true
+}
