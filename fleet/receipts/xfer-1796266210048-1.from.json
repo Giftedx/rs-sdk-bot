@@ -1,0 +1,24 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796266210048-1",
+ "account": "sporrandip",
+ "partner": "quickhandjob",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune axe",
+ "requested": 1,
+ "claim": "93317277-13cb-4cd2-a2b2-3cb7a37d8fa1",
+ "count": 0,
+ "ok": false,
+ "at": 1796266451609,
+ "detail": "trade claimed",
+ "lines": [
+  {
+   "item": "Law rune",
+   "requested": 16,
+   "count": 0
+  }
+ ]
+}

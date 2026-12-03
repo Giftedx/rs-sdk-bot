@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "state": "prepared",
+ "id": "xfer-1796266210048-2",
+ "account": "swordswallow",
+ "partner": "deeppockets",
+ "role": "from",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Law rune",
+ "requested": 13,
+ "claim": "27fea9f4-4e7a-47ec-97e8-65ec3918da35",
+ "count": 0,
+ "ok": false,
+ "at": 1796266471557,
+ "detail": "trade claimed"
+}

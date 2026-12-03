@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "id": "xfer-1796266277652-1",
+ "role": "from",
+ "account": "dropmyload",
+ "partner": "pocketpython",
+ "server": "rs-sdk-demo.fly.dev",
+ "at": 1796266474930,
+ "detail": "Error: account plan writer waits for its existing owner"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "xfer-1796266277652-2",
+  "server": "rs-sdk-demo.fly.dev",
+  "from": "moneyshot",
+  "to": "ballbag",
+  "item": "Rune essence",
+  "count": 1246,
+  "itemId": 1436,
+  "start": 1796266277652,
+  "end": 1796267177652,
+  "meet": [
+    {
+      "x": 3183,
+      "z": 3440,
+      "level": 0
+    },
+    {
+      "x": 3182,
+      "z": 3440,
+      "level": 0
+    }
+  ],
+  "takerWaits": true
+}
