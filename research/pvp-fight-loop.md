@@ -3040,4 +3040,9 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     and loses against the builds, so the champion keeps aggressive stab. Against the melee ganker
     (`extra:spar-vs-melee-x8 --against ganker`) longrange loses with its extra reach used or not: alone −10.78 (n 14,
     t −1.92), 8 tiles from a frozen target (`kiteFrozen` 8) −10.06 (t −2.06), with `standOff` 5 −5.19 (t −1.10);
-    evidence `climb-longrange-melee.log`. Gap: the styles of a thrown weapon or a crossbow kit are not measured.
+    evidence `climb-longrange-melee.log`. The `pure-knives` mirror (`extra:spar-kit-pure-knives-x8`;
+    rune knife attack rate 3, range 4, 6 on longrange) reads dagger accurate −22.63, dagger defensive −5.44, knife
+    accurate −40.97 and knife longrange +17.77 (n 35, t 1.59), which on seeds 31 to 36 is +4.47 (n 42, t 0.22);
+    evidence `climb-style-knives.log`, `climb-knives-lr31.log`. No kit carries a crossbow: the crossbow takes 6 ticks
+    for +6 ranged attack at 5 tiles (`[crossbow]` in the content), against the magic shortbow's 4 (3 on rapid), +69
+    and 7 tiles. Gap: the spread of a pure mirror (SD 66 to 134 for each 100 ticks) hides an effect under 20.
