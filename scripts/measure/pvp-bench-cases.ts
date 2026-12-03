@@ -718,6 +718,18 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // Focus fire: the never-skull guard off (each member takes a skull to hit any gang account, not only the one that hit
     // it first) and the kill order Goondelf, Sugma, Ligma (research/gang-clones.md "Focus fire and the kill order").
     cloneSquad('extra:clone-squad-4-chainbind-focus-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'NEVER_SKULL=0', 'SQUAD_ORDER=goondelf,sugma,ligma']),
+    // The repeat cycle: each clone comes back twice (SQUAD_GANG_REPEAT=2) after a death or a walk out, re-kitted from a bank
+    // that holds its kit three times, over 25 minutes of game time.
+    ((): BenchCase => {
+      const c = cloneSquad('extra:clone-squad-4-chainbind-repeat-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=25', 'STALL_TICKS=3000', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_GANG_REPEAT=2']);
+      const kitBank = (cfg: SaveConfig) => {
+        const n = new Map<number, number>();
+        for (const i of [...(cfg.equipment ?? []), ...(cfg.inventory ?? [])]) n.set(i.id, (n.get(i.id) ?? 0) + (i.count ?? 1) * 3);
+        n.set(385, (n.get(385) ?? 0) + 200);
+        return [...n].map(([id, count]) => ({ id, count }));
+      };
+      return { ...c, companions: c.companions!.map((comp, i) => (i < 3 ? comp : { ...comp, presetConfig: { ...comp.presetConfig!, bank: kitBank(comp.presetConfig!) } })) };
+    })(),
     // One skulled member: the guard on for members 0-2 and off for member 3, that no gang account hits.
     cloneSquad('extra:clone-squad-4-chainbind-oneskull-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_SKULLED=3', 'SQUAD_ORDER=goondelf,sugma,ligma']),
     cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),

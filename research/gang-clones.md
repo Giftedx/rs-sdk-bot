@@ -455,7 +455,7 @@ Not measured:
 
 - Lobsters on a second bank trip: the bench bank holds sharks only ("Lobsters" below).
 - A style rule for each gang account. The squad script has one option set.
-- The repeat cycle of 30 minutes: a dead clone does not come back.
+- The repeat cycle on the live gang: the bench return is in "The repeat cycle" below.
 - A hold on the Monastery side of the gang's walk: the clones make no walk to the Monastery.
 - The squad pilots at squad size. Four of ours in the pilots' kit lose 17 Hitpoints a kill on the bench with the
   march and 1 kill of 9 on the single-way post. The pilots lost 249 and 260. The first live squad run is the check of
@@ -525,6 +525,24 @@ Lobsters kill as many with no death of ours, at half to three quarters of the fo
 trip in the 8 minutes (`trips=4`), the trip of the pack it logged in with, so the runs fight on lobsters only; the bench
 bank holds sharks, and a second trip would take sharks. The sharks with the guard off kill 17 of 24 here and 22 of 24 in
 the table above, on the same seeds and settings: one cell of 8 seeds moves by about 5 kills between runs.
+
+**The repeat cycle.** `SQUAD_GANG_REPEAT=<n>` brings each gang account back n times after a death or a walk out: after a
+death it re-kits at the Draynor bank (a PvP death respawns at 1 Hitpoint, death.rs2, and the walk refuses the route from
+Lumbridge to Edgeville at 1 Hitpoint with no food), a bank trip at Edgeville restocks the pack it started with, and it walks
+back to its first tile; an account that walked out at a few Hitpoints waits 100 ticks for each retry of the walk (up to 6).
+The gang accounts get the bench loc controller of our members, so the bank booths load. `gangDied` counts every death.
+Case `extra:clone-squad-4-chainbind-repeat-x1`: four of ours, each clone back twice (9 lives a seed), 25 minutes, a bank
+that holds each clone's kit three times; 8 seeds run in about 2.5 minutes of wall time at `--seed-jobs 4`. Every return of
+24 in seeds 1 to 4 reached the post. Seeds 1 to 8, gang deaths of 72, no death of ours:
+
+| Guard | Dead | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|
+| on (default) | 33 | 335 | 14.7 |
+| off for member 3 (`SQUAD_SKULLED=3`), Goondelf order | 55 | 157 | 7.2 |
+| off, Goondelf order | 63 | 35 | 1.6 |
+
+The guard costs more over a long hold than over one meeting: a gang account that comes back hits the member it split onto,
+and that member alone answers it.
 
 `SQUAD_METRICS` holds `foodEaten` (every eat), `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
 the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
