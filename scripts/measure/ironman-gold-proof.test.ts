@@ -44,7 +44,7 @@ function validTrip(gems: { id: number; count: number }[] = []) {
     const mined = makeSave({
         miningRaw: 53_463_320 + 325_000,
         pack: minedPack,
-        vars: { 134: 10 },
+        vars: { 20: 32, 134: 10, 166: 2, 168: 2, 169: 2, 275: 4294967295, 277: 4294967295, 281: 1000, 300: 1000, 367: 4294967295 },
     });
     const after = makeSave({
         x: 3269,
@@ -53,8 +53,9 @@ function validTrip(gems: { id: number; count: number }[] = []) {
         smithingRaw: 65_172_530 + 281_000,
         pack: [],
         bank: [{ id: 2357, count: 20 }, ...gems],
-        vars: { 134: 20, 173: 1 },
+        vars: { 20: 96, 134: 20, 166: 2, 168: 2, 169: 2, 173: 1, 275: 4294967295, 277: 4294967295, 281: 1000, 300: 1000, 367: 4294967295 },
     });
+    before.vars[281] = 1000;
     return { before, mined, after };
 }
 
