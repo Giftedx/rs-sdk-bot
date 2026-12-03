@@ -90,6 +90,7 @@ export interface FiremakingOptions {
     batch?: number;
     burnOnly?: boolean;
     clearPack?: boolean;
+    returnToBank?: boolean;
     stop?: () => boolean;
 }
 
@@ -584,20 +585,23 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             }
         }
         let row = 0;
-        for (;;) {
+        const resolveNextStop = () => {
             const done = stopReason();
             if (done && done !== 'logs-exhausted') {
                 r.stop = done;
-                break;
+                return;
             }
             if (o.progressive) {
-                if (!pick()) {
+                if (!pick() || owned() < 1) {
                     r.stop = 'logs-exhausted';
-                    break;
+                    return;
                 }
                 if (s.sdk.getSkill(FIREMAKING)!.level < L.level) throw new Refusal('selected progressive Firemaking level drained');
             }
             r.stop = stopReason();
+        };
+        for (;;) {
+            resolveNextStop();
             if (r.stop) break;
             const want = packWant(held(L.id), inv().length, Math.min(o.maxLogs - r.logsBurnt, o.progressive ? o.batch! : Infinity));
             if (want > 0 && banked(L.id) > 0) await withdraw(L.id, Math.min(want, banked(L.id)));
@@ -632,16 +636,13 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                 console.log('FIREMAKING_PROGRESS ' + JSON.stringify({ burns: r.logsBurnt, xp: xp(), level: base(), tick: s.tick(), x: t.x, z: t.z, ...(o.progressive ? { logId: L.id } : {}) }));
             }
             // Re-evaluate stopReason after burning the final log in the pack so we don't walk back to/open bank only to exit.
-            if (!r.stop && held(L.id) === 0) {
-                const done = stopReason();
-                if (done && done !== 'logs-exhausted') r.stop = done;
-                else if (o.progressive) {
-                    if (!pick() || owned() < 1) r.stop = 'logs-exhausted';
-                } else if (done) {
-                    r.stop = done;
+            if (!r.stop && held(L.id) === 0) resolveNextStop();
+            if (r.stop) {
+                if (o.returnToBank && held(L.id) === 0 && (Math.abs(pos().worldX - site.bank.x) > 2 || Math.abs(pos().worldZ - site.bank.z) > 2)) {
+                    await walk([{ x: site.bank.x, z: site.bank.z, tol: 2 }], `return to ${site.name} bank`, 60);
                 }
+                break;
             }
-            if (r.stop) break;
             await openBank();
             if (o.progressive && held(L.id) > 0) await deposit(L.id);
         }
@@ -973,7 +974,7 @@ export function geFiremakingOptions(env: Record<string, string | undefined> = pr
     ) {
         throw Error('GE regular-fire consumer requires finite owned fixed-log burn-only with no purchases');
     }
-    const o = firemakingOptions({ ...env, BURN_ONLY: '1', TARGET_LEVEL: '99', MAX_LOGS: env.MAX_LOGS ?? '54', CAP: env.CAP ?? '4000', TOOL_BUDGET: '0' });
+    const o = { ...firemakingOptions({ ...env, BURN_ONLY: '1', TARGET_LEVEL: '99', MAX_LOGS: env.MAX_LOGS ?? '54', CAP: env.CAP ?? '4000', TOOL_BUDGET: '0' }), returnToBank: true };
     validateGeFiremakingOptions(o);
     return o;
 }

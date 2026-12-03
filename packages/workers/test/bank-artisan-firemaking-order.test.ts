@@ -351,6 +351,7 @@ test('finite maxLogs/target/logs-exhausted exits after the final pack log withou
         extraInv: [{ id: 1351, name: 'Bronze axe', count: 1 }, { id: 1925, name: 'Bucket', count: 1 }],
     });
     expect(maxLogsCase.result).toMatchObject({ ok: true, stop: 'max-logs', logsBurnt: 2, bankTrips: 1 });
+    expect(maxLogsCase.burns).toEqual([LOGS.normal.id, LOGS.normal.id]);
     expect(maxLogsCase.ops.filter(o => o === 'openBank')).toHaveLength(1);
     expect(maxLogsCase.ops.filter(o => o.startsWith('deposit:'))).toEqual(['deposit:1351', 'deposit:1925']);
 
@@ -362,6 +363,7 @@ test('finite maxLogs/target/logs-exhausted exits after the final pack log withou
         bankLogs: [{ id: LOGS.normal.id, name: 'Logs', count: 1 }],
     });
     expect(targetCase.result).toMatchObject({ ok: true, stop: 'target', logsBurnt: 1, bankTrips: 1 });
+    expect(targetCase.burns).toEqual([LOGS.normal.id]);
     expect(targetCase.ops.filter(o => o === 'openBank')).toHaveLength(1);
 
     // 3. progressive BATCH=1 leveling 44 -> 45 with zero Maple logs stops logs-exhausted without phantom bank open.
@@ -372,5 +374,6 @@ test('finite maxLogs/target/logs-exhausted exits after the final pack log withou
         bankLogs: [{ id: LOGS.willow.id, name: 'Willow logs', count: 3 }],
     });
     expect(progExhausted.result).toMatchObject({ ok: false, stop: 'logs-exhausted', logsBurnt: 1, bankTrips: 1 });
+    expect(progExhausted.burns).toEqual([LOGS.willow.id]);
     expect(progExhausted.ops.filter(o => o === 'openBank')).toHaveLength(1);
 });
