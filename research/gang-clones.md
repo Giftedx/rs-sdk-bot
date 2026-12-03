@@ -5,6 +5,27 @@ Goondelf, Ligma and Sugma are the accounts of another owner that kill our accoun
 account does, with the evidence for each value. The bench clones of the gang take their numbers from the record.
 The counts in this file are those of the committed data files.
 
+## Who we fight
+
+The owner's rules, in `packages/workers/src/pvp/pk-names.ts` (`playerPolicy`):
+
+| Rule | Accounts | What our accounts do |
+|---|---|---|
+| `gang` | The 49 accounts of the gang (`GANG_ACCOUNTS`), Goondelf, Ligma and Sugma among them | Always a target, with no first hit: a fight starts when the gang account attacks one of ours, so we take no PK skull. The gang attacks our accounts by itself. |
+| `peace` | The Bennett accounts (`bennettsw01` to `bennettsw49`, `bennettmax` and the other specialists of that owner) and the anti-gang accounts (a gang name in the name: Killgoondelf, Ripligma, Sugmaslayer; and `pkrevenge*`) | No first hit. One that attacks us is fought and killed. |
+| `other` | Everyone else | The worker's own rules. |
+
+Where the rules act:
+
+- `fightPlayer` (`fight.ts`) turns the never-skull gate on for a `gang` or `peace` target in every worker: no attack
+  leaves until the target attacks this account.
+- `verdict` and `pickTarget` (`hunt-kits.ts`): such a player is `no first hit`; the attacker of the account is still
+  taken first.
+- `pk-squad.ts`: the default `TARGETS` is the 49 gang accounts. The provocation record runs in each member; a `gang` or
+  `peace` account stays out of the target choice until it attacks, also with `NEVER_SKULL=0`, and a `peace` account is
+  an interloper only after it attacks.
+- The bench clones log in with bench names, so `NEVER_SKULL=0` still measures focus fire on the bench.
+
 ## Files and tools
 
 | File | Content |

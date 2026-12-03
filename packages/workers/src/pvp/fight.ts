@@ -30,6 +30,7 @@ import { createNeverSkullGuard, isCombatAttackAnim, localPlayerSlot, observeProv
 export { createNeverSkullGuard, isCombatAttackAnim, localPlayerSlot, neverSkullOf, observeProvocations, PREDATOR_SLOTS, PREY_SLOTS, type NeverSkullGuard, type ProvocationProof, type ProvocationRecord } from './never-skull';
 export { assessZeroRiskKit, BIS_SWITCH_GEAR, DEFAULT_POST_LOOT_TROPHY_FLOOR, DEFAULT_VALUABLE_GEAR_COST, dhideTierOf, ENEMY_WEAPON_IDS, ENEMY_WEAPON_LIST, enforceZeroRiskGear, HIGH_VALUE_ARMOUR_AND_GEAR_LIST, isConsumableItem, isValuableGearItem, isWeaponItem, MAGIC_FREEZE_SWITCH_IDS, MELEE_ARMOUR_SWITCH_IDS, postLootBankDue, RANGED_ARMOUR_SWITCH_IDS, RING_OF_RECOIL_ID, summarizeWeaponLoot, type PostLootBankDecision, type RiskedItem, type RiskUnit, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from './zero-risk';
 import { MAGIC_FREEZE_SWITCH_IDS } from './zero-risk';
+import { noFirstHit } from './pk-names';
 
 export const ITEMS = {
     shark: 385, karambwan: 3144, glory: [1712, 1710, 1708, 1706],
@@ -1035,7 +1036,10 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
     // (`flee`, or an escape from its first tick) never sets them, and the guard keeps its prayers.
     const prayer: { held?: { release(): void } } = {};
     const holdPrayers = () => { prayer.held ??= holdSessionPrayer(s.sdk); };
-    try { return await fightLoop(s, targetName, o, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
+    // A gang or peace account (pk-names.ts) gets no first hit in any worker: the never-skull gate holds the attack until
+    // it attacks this account.
+    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true } : o;
+    try { return await fightLoop(s, targetName, opts, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
 }
 
 async function fightLoop(s: Session, targetName: string, o: FightOptions, guardFoodReady: number, holdPrayers: () => void): Promise<FightResult> {

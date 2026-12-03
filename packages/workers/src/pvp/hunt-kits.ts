@@ -12,6 +12,7 @@
 // reach the deep Wilderness; HUNT_MAX_DEATHS the deaths that the hunt re-kits after (default 1; a PvP death sends the account to
 // Lumbridge with 1 Hitpoints: it walks to the bank, eats up and wears its starting kit again); PK_OBSERVE=1 only watches and logs (it still fights back when attacked). Every player seen
 // is logged as `HUNT seen` when first seen and whenever its verdict changes. openBot refuses a non-local server without DEMO_OK=1.
+import { noFirstHit } from './pk-names';
 import { existsSync } from 'node:fs';
 import type { Session } from '../../../core/src/inprocess';
 import { loadOwners } from '../../../core/src/fleet';
@@ -60,8 +61,10 @@ export function fleetNames(owners = loadOwners()): Set<string> {
 type Seen = { index: number; name: string; combatLevel: number; z: number; distance: number; inCombat?: boolean; combatTargetType?: string };
 // Why a seen player is or is not a target: a fleet account, outside the Wilderness combat range, already in a player
 // fight (single-way combat refuses a second attacker), or attackable.
-export function verdict(me: { z: number; combatLevel: number }, p: Seen, ours: Set<string>, multi = false): 'fleet' | 'out of range' | 'busy' | 'attackable' {
+export function verdict(me: { z: number; combatLevel: number }, p: Seen, ours: Set<string>, multi = false): 'fleet' | 'no first hit' | 'out of range' | 'busy' | 'attackable' {
     if (ours.has(p.name.toLowerCase())) return 'fleet';
+    // A gang or peace account (pk-names.ts) is fought only after it attacks: pickTarget takes the attacker first.
+    if (noFirstHit(p.name)) return 'no first hit';
     if (!attackable(me, p)) return 'out of range';
     if (!multi && p.inCombat && p.combatTargetType === 'player') return 'busy';
     return 'attackable';

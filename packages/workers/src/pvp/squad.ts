@@ -9,7 +9,7 @@
 // post east of x 3136; scripts/pk-gang.ts bankTrip: the pack it started with, the boosts drunk at the bank) and walks
 // back to the post.
 // Usage: bun scripts/pk-squad.ts <account> [<account> ...] [KEY=value ...]
-//   TARGETS=goondelf,ligma,sugma  POST=3067,3640  MAX_MINUTES=30  MAX_KILLS=0 (no limit)  SQUAD_PROFILE=gang-hunter
+//   TARGETS=<names> (default: the 49 gang accounts of pk-names.ts; no first hit on a gang or peace account)  POST=3067,3640  MAX_MINUTES=30  MAX_KILLS=0 (no limit)  SQUAD_PROFILE=gang-hunter
 //   SQUAD_OPTS={"cureNow":true,"eatAt":60,"freeze":"flee","focusRunner":0.4,"chaseBelow":0.4,"freezeMagicCap":49,"dropForStrip":null,"specBelow":0.45}
 //   PICKUP=1  TRIPS=10 (bank trips an account may make)  ALLOW_SINGLE=1 (a single-way post)
 //   SQUAD_MAX_DEATHS=1 (the deaths of each account that it recovers from: it respawns at Lumbridge, walks to the bank, wears its starting kit,
@@ -52,6 +52,7 @@ import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { sparOptions } from './pk-spar';
 import { decodeHeadicons } from '../../../core/src/opponent';
 import { createDaggerWatch, DAGGER_IDS, daggerOptionsOf, daggerPickup, type DaggerWatch } from './squad-dagger';
+import { GANG_ACCOUNTS, noFirstHit, playerPolicy } from './pk-names';
 
 export const GANG = ['goondelf', 'ligma', 'sugma'];
 // The gang's post on the bench (the clones log in there), the return tile of a gang account with no first tile.
@@ -1720,7 +1721,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     // (rekitAfterDeath), restocks its pack and walks back to the post. It returns false when it is over the limit or the re-kit stopped.
     const recover = async (): Promise<boolean> => {
         stats.deaths++;
-        skullGuard?.resetOnOwnDeath();
+        skullGuard.resetOnOwnDeath();
         try { o.onDeath?.(lastTile); } catch (error) { o.log(`[${s.name}] SQUAD death ledger write failed: ${String(error)}`); }
         if (o.run && ++o.run.deaths >= o.run.limit) { o.log(`[${s.name}] SQUAD death ${o.run.deaths} of the run reaches the run limit of ${o.run.limit}`); return false; }
         if (stats.deaths > (o.maxDeaths ?? 0)) { o.log(`[${s.name}] SQUAD death ${stats.deaths}: over the limit of ${o.maxDeaths ?? 0}`); return false; }
@@ -1787,7 +1788,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         o.focus?.clear(displayVictim);
         o.onClearTarget?.(displayVictim);
         o.dagger?.died(victimLower);
-        skullGuard?.recordDeath(victimLower);
+        skullGuard.recordDeath(victimLower);
         const pending = o.dagger && o.pickup && posNow ? { tick, center: victimPlayer ? { x: victimPlayer.x, z: victimPlayer.z } : { x: posNow.worldX, z: posNow.worldZ } } as (typeof lootDue)[number] : null;
         if (pending) lootDue.push(pending);
         if (posNow) {
@@ -1826,7 +1827,9 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     // multi-way post until this tick).
     const swapper = new KitSwapper(), tickOf = () => nextTick(s);
     const alliesSet = new Set(o.allies.map(a => a.toLowerCase()));
-    const skullGuard = o.neverSkull ? createNeverSkullGuard({ selfName: s.name }) : null;
+    // The provocation record of this account: under NEVER_SKULL it bars every unprovoked first hit, else only those on a
+    // gang or peace account (pk-names.ts).
+    const skullGuard = createNeverSkullGuard({ selfName: s.name });
     const ownCoreIds = new Set(assessZeroRiskKit([...startEq, ...startInv], { cost: itemCostOf, requireProtectItem: false }).kept3);
     let postLootBankRequested = false;
     const checkPostLootBank = (pickedNow: Record<string, number>) => {
@@ -1988,7 +1991,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const daggerSkip = (view: readonly { name: string }[], now: number): Set<string> => {
         const out = new Set(skip.keys());
         if (o.dagger) for (const n of o.dagger.skipped(view.filter(q => o.targets.has(q.name.toLowerCase())).map(q => q.name), now)) out.add(n);
-        if (skullGuard) for (const n of skullGuard.blockedNames(view.map(q => q.name), now)) out.add(n);
+        for (const n of skullGuard.blockedNames(view.map(q => q.name), now)) if (o.neverSkull || noFirstHit(n)) out.add(n);
         return out;
     };
     // Dagger mode: the targets in `view` that show 0 prayer points come first, with the interlopers.
@@ -2069,7 +2072,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         // In a fight, fightPlayer notes the heads after its own message read.
         if (!inFight && stTick) noteHeads(s.client, stTick.nearbyPlayers ?? [], tickNow, heads);
         if (o.dagger && stTick) noteDagger(stTick.nearbyPlayers ?? [], tickNow);
-        if (skullGuard && stTick) {
+        if (stTick) {
             const clientPlayers = (s.client as { players?: ({ faceEntity?: number; primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players;
             skullSeenEvent = observeProvocations({
                 guard: skullGuard,
@@ -2221,7 +2224,8 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const self = { x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel };
             // Interlopers (dangerous players that are not the squad's targets) become targets, first: lowest health first among them. When they are dead or gone
             // the squad goes back to its own targets.
-            const interlopers = new Set((threat && o.threats!.act ? threat.interlopers : []).map(n => n.toLowerCase()));
+            // A peace account (pk-names.ts) is an interloper only after it attacks this account.
+            const interlopers = new Set((threat && o.threats!.act ? threat.interlopers : []).filter(n => playerPolicy(n) !== 'peace' || skullGuard.canAttackSafely(n, now)).map(n => n.toLowerCase()));
             if (singleUntil >= 0 && interlopers.size > 0) singleUntil = Math.max(singleUntil, now + 120);
             curInterlopers = interlopers;
             const allTargets = interlopers.size ? new Set([...o.targets, ...interlopers]) : o.targets;
@@ -2354,9 +2358,10 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const otherTargetsInView = filteredView.some(q => q.name.toLowerCase() !== targetKey && allTargets.has(q.name.toLowerCase()));
             const r = await fightPlayer(s, target.name, {
                 ...o.options,
+                // fightPlayer reads provokedBy when the never-skull gate is on: under NEVER_SKULL, or on a gang or peace account.
+                provokedBy: (name: string) => skullGuard.canAttackSafely(name, s.tick()),
                 ...(o.neverSkull ? {
                     neverSkull: true,
-                    provokedBy: (name: string) => skullGuard!.canAttackSafely(name, s.tick()),
                     protectItem: o.options.protectItem === false ? true : o.options.protectItem,
                     onUnexpectedSkull: info => o.log(`[${s.name}] SQUAD NEVER_SKULL VIOLATION at ${info.at.x},${info.at.z} target=${info.target} lostValue=${info.lostValue}`),
                 } : {}),
@@ -2404,7 +2409,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             if (refusedAt > began) skip.set(targetKey, s.tick() + (targetInSingle ? 20 : 8));
             const gone = !(s.sdk.getState()?.nearbyPlayers ?? []).some(q => q.name.toLowerCase() === targetKey);
             if (r.outcome === 'kill' || gone) { o.focus?.clear(target.name); o.onClearTarget?.(target.name); targetFirstBegan.delete(targetKey); }
-            if (r.outcome === 'kill') { stats.kills++; killTicks += r.ticks ?? 0; if (interlopers.has(targetKey)) stats.interlopers = (stats.interlopers ?? 0) + 1; o.dagger?.died(targetKey); skullGuard?.recordDeath(targetKey); }
+            if (r.outcome === 'kill') { stats.kills++; killTicks += r.ticks ?? 0; if (interlopers.has(targetKey)) stats.interlopers = (stats.interlopers ?? 0) + 1; o.dagger?.died(targetKey); skullGuard.recordDeath(targetKey); }
             if (r.receipt) stats.receipts.push(r.receipt);
             const activeInterlopers = o.threats?.act ? o.threats.step(s.tick()).interlopers.length : 0;
             const pickupSkip = !o.pickup ? 'off' : urgentEscape ? 'escape' : s.tick() < singleUntil ? 'single-way' : activeInterlopers > 0 ? `${activeInterlopers} interlopers` : null;
@@ -2525,7 +2530,7 @@ export async function runPkSquadCli(
     const post = { x: px!, z: pz! };
     if (wildernessLevel(post.z) === 0 || (!isMulti(post.x, post.z) && get('ALLOW_SINGLE', '0') !== '1')) { console.log(`RESULT fail post ${post.x},${post.z} is not a multi-way Wilderness tile (ALLOW_SINGLE=1 for a single-way one)`); return 2; }
     const targetCount = Number(get('SQUAD_TARGET_COUNT', '-1'));
-    const targets = new Set((gangSize ? (targetCount >= 0 ? gangNames.slice(0, targetCount) : gangNames) : get('TARGETS', GANG.join(',')).split(',')).map(t => t.trim().toLowerCase()).filter(Boolean));
+    const targets = new Set((gangSize ? (targetCount >= 0 ? gangNames.slice(0, targetCount) : gangNames) : get('TARGETS', GANG_ACCOUNTS.join(',')).split(',')).map(t => t.trim().toLowerCase()).filter(Boolean));
     // SQUAD_ORDER=ligma,goondelf,sugma: the kill order by name. On the bench (SQUAD_GANG) a gang name stands for the gang
     // account in its place (GANG order: the bench gang and the clones log in as Goondelf, Ligma, Sugma).
     const squadOrder = get('SQUAD_ORDER', '') ? get('SQUAD_ORDER', '').toLowerCase().split(',').map(t => t.trim()).filter(Boolean)

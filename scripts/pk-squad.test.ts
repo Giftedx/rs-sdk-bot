@@ -538,7 +538,7 @@ test('a retreat action ends a member part in the Wilderness with the rescue: a w
 test('a fight of the hold loop stops when the radar decides a retreat or a single-way move, and not for the protect prayer', async () => {
     const w = squadWorld();
     w.s.tick = () => 0;
-    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Goondelf', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
+    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Rivalone', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
     const decided: { actions: any[] } = { actions: [{ kind: 'protect', member: 'Soldier', style: 'magic', reason: 't' }] };
     const threats: any = { act: true, acted: () => {}, step: () => ({ classes: [], interlopers: [], actions: decided.actions }) };
     const stops: boolean[] = [];
@@ -558,7 +558,7 @@ test('a fight of the hold loop stops when the radar decides a retreat or a singl
         }),
     ];
     try {
-        await hold(w.s, { targets: new Set(['goondelf']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false, trips: 3, deadline: 400, stopped: () => t >= 500, killsLeft: () => true, log: () => {}, threats });
+        await hold(w.s, { targets: new Set(['rivalone']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false, trips: 3, deadline: 400, stopped: () => t >= 500, killsLeft: () => true, log: () => {}, threats });
         expect(stops.slice(0, 3)).toEqual([false, true, true]);
     } finally { for (const mock of mocks) mock.mockRestore(); }
 });
@@ -585,7 +585,7 @@ test('the squad end line prints the kills of interlopers only when the threat wa
 test('the hold loop wears the starting armour again after a fight that stripped it', async () => {
     const w = squadWorld();
     w.s.tick = () => 0;
-    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Goondelf', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
+    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Rivalone', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
     let t = 0, fights = 0;
     const mocks = [
         spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
@@ -601,7 +601,7 @@ test('the hold loop wears the starting armour again after a fight that stripped 
     ];
     const lines: string[] = [];
     try {
-        await hold(w.s, { targets: new Set(['goondelf']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false, trips: 3, deadline: 5000, stopped: () => t >= 30, killsLeft: () => true, log: l => lines.push(l) });
+        await hold(w.s, { targets: new Set(['rivalone']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false, trips: 3, deadline: 5000, stopped: () => t >= 30, killsLeft: () => true, log: l => lines.push(l) });
         expect(fights).toBeGreaterThanOrEqual(1);
         expect(lines.filter(l => l.includes('PK wore 1 piece of the starting armour again'))).toHaveLength(1);
         expect(w.equipment.map(e => e.id)).toContain(1163);
@@ -810,7 +810,7 @@ test('hold does not stop fightPlayer for single-way once standing on single-way 
     w.s.tick = () => 0;
     w.player.worldX = 3071;
     w.player.worldZ = 3600;
-    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Goondelf', combatLevel: 126, x: 3070, z: 3600, distance: 1 }];
+    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Rivalone', combatLevel: 126, x: 3070, z: 3600, distance: 1 }];
     const decided: { actions: any[] } = { actions: [{ kind: 'single-way', to: { x: 3070, z: 3599 }, reason: 'team' }] };
     const threats: any = { act: true, acted: () => {}, step: () => ({ classes: [], interlopers: [], actions: decided.actions }) };
     const stops: boolean[] = [];
@@ -833,7 +833,7 @@ test('hold does not stop fightPlayer for single-way once standing on single-way 
             stops.push(opts.stop());
             decided.actions = [];
             w.s.sdk.getState().nearbyPlayers = [
-                { index: 5, name: 'Goondelf', combatLevel: 126, x: 3070, z: 3600, distance: 1 },
+                { index: 5, name: 'Rivalone', combatLevel: 126, x: 3070, z: 3600, distance: 1 },
                 { index: 6, name: 'Enemy2', combatLevel: 126, x: 3070, z: 3600, distance: 1 },
                 { index: 7, name: 'Enemy3', combatLevel: 126, x: 3070, z: 3600, distance: 1 },
                 { index: 8, name: 'Enemy4', combatLevel: 126, x: 3070, z: 3600, distance: 1 },
@@ -847,7 +847,7 @@ test('hold does not stop fightPlayer for single-way once standing on single-way 
     ];
     try {
         await hold(w.s, {
-            targets: new Set(['goondelf']), post: { x: 3071, z: 3600 },
+            targets: new Set(['rivalone']), post: { x: 3071, z: 3600 },
             options: { kit: { ranged: [861], melee: [1215] }, rotation: ['ranged', 'melee'], chase: true, spec: { kit: [1215], bar: 'dds', cost: 250, below: 1 } },
             allies: ['Ally1'], pickup: false, trips: 3, deadline: 400, stopped: () => t >= 500, killsLeft: () => true, log: () => {}, threats,
         });
@@ -952,7 +952,7 @@ test('hold tracks sharks/karambwans eaten, minHp, freeze hit rate, escapes, and 
         { id: 385, count: 1, slot: 1, name: 'Shark', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
         { id: 3144, count: 1, slot: 2, name: 'Cooked karambwan', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
     );
-    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Goondelf', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
+    w.s.sdk.getState().nearbyPlayers = [{ index: 5, name: 'Rivalone', combatLevel: 126, x: 3067, z: 3641, distance: 1 }];
     let fightCalls = 0;
     const mocks = [
         spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
@@ -980,7 +980,7 @@ test('hold tracks sharks/karambwans eaten, minHp, freeze hit rate, escapes, and 
     ];
     try {
         const stats = await hold(w.s, {
-            targets: new Set(['goondelf']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false,
+            targets: new Set(['rivalone']), post: { x: 3066, z: 3641 }, options: { kit: {} }, allies: [], pickup: false,
             trips: 3, deadline: 400, stopped: () => t >= 500, killsLeft: () => true, log: () => {},
         });
         expect(stats).toMatchObject({
@@ -1103,7 +1103,7 @@ test('shouldBreakSingleWayChase and hold cohesion prevent 2v2 single-way splitti
             w.walks.push({ x: path[0]!.x, z: path[0]!.z });
             w.player.worldX = path[0]!.x; w.player.worldZ = path[0]!.z;
             w.s.sdk.getState().nearbyPlayers = [
-                { index: 2, name: 'Ligma', combatLevel: 126, x: 3068, z: 3640, distance: 1 },
+                { index: 2, name: 'Rivaltwo', combatLevel: 126, x: 3068, z: 3640, distance: 1 },
             ];
             return { ok: true, ticks: 2, still: 0, clicks: 0, repaths: 0, doors: 0, next: 1 } as any;
         }),
@@ -1117,14 +1117,14 @@ test('shouldBreakSingleWayChase and hold cohesion prevent 2v2 single-way splitti
     ];
     try {
         await hold(w.s, {
-            targets: new Set(['decoy', 'ligma']), post: { x: 3067, z: 3640 },
+            targets: new Set(['decoy', 'rivaltwo']), post: { x: 3067, z: 3640 },
             options: { kit: { ranged: [861], melee: [1231] }, rotation: ['ranged', 'melee'] },
             allies: ['Ally1'], pickup: false, pull: true, trips: 3, deadline: 400, focus, cohesion: sharedCoh,
             stopped: () => t >= 400, killsLeft: () => true, log: () => {},
         });
         expect(SINGLE_WAY_CHASE_LEASH).toBe(16);
         expect(w.walks).toEqual([{ x: 3067, z: 3640 }]);
-        expect(fought).toEqual(['Ligma']);
+        expect(fought).toEqual(['Rivaltwo']);
     } finally { for (const mock of mocks) mock.mockRestore(); }
 });
 
@@ -2130,5 +2130,31 @@ test('Wave F: rescue escapeSpell activates protect prayer, skips Karambwan p_del
         ]);
     } finally {
         spyTick.mockRestore();
+    }
+});
+
+test('the hold loop takes no first hit on a gang account (pk-names.ts) with NEVER_SKULL off, and fights another target in view', async () => {
+    for (const view of [['Goondelf', 'Rivalone'], ['Goondelf']]) {
+        const w = squadWorld();
+        let t = 5;
+        w.s.tick = () => t;
+        w.player.worldX = 3067; w.player.worldZ = 3640;
+        w.s.sdk.getState().nearbyPlayers = view.map((name, i) => ({ index: i + 1, name, combatLevel: 126, x: 3068 + i, z: 3640, distance: 1 + i }));
+        const fought: string[] = [];
+        const mocks = [
+            spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+            spyOn(walking, 'walkPath').mockResolvedValue({ ok: true, ticks: 1, still: 0, clicks: 0, repaths: 0, doors: 0, next: 1 } as any),
+            spyOn(pk, 'nextTick').mockImplementation(async () => { t++; return true; }),
+            spyOn(pk, 'observePlayer').mockReturnValue(null),
+            spyOn(pk, 'fightPlayer').mockImplementation(async (_s: any, targetName: string) => { fought.push(targetName); t = 500; return { outcome: 'kill' } as any; }),
+        ];
+        try {
+            await hold(w.s, {
+                targets: new Set(['goondelf', 'rivalone']), post: { x: 3067, z: 3640 },
+                options: { kit: { ranged: [861], melee: [1231] }, rotation: ['ranged', 'melee'] },
+                allies: [], pickup: false, trips: 3, deadline: 60, stopped: () => t >= 60, killsLeft: () => true, log: () => {},
+            });
+            expect(fought).toEqual(view.length > 1 ? ['Rivalone'] : []);
+        } finally { for (const mock of mocks) mock.mockRestore(); }
     }
 });
