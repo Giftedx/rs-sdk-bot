@@ -100,7 +100,6 @@ export function buildPilotRestockInput(
     const hasGlory = GLORY.some(re => stock.some(i => re.test(i.name)) || worn.some(i => re.test(i.name)));
     // Potions, not stacks: a bank holds the potions of one kind in one row with a count.
     const prayerPots = POTIONS.reduce((n, re) => n + held(re), 0);
-    const hasSuperSet = held(/^super attack\([1-4]\)$/i) > 0 && held(/^super strength\([1-4]\)$/i) > 0;
     const hasAntipoison = held(ANTIPOISON) > 0;
     return {
         law: hasGlory ? 99 : held(/^law rune$/i),
@@ -116,7 +115,9 @@ export function buildPilotRestockInput(
         runeBody: held(/^rune (platebody|chainbody)$/i) + worn.filter(i => /^rune (platebody|chainbody)$/i.test(i.name)).length > 0,
         glory: hasGlory,
         prayerPots,
-        superPots: (skills.attack ?? 1) >= 60 && !hasSuperSet,
+        // Staging withdraws no boost potion, and three sharks beat three boosts in a one-on-one
+        // (research/pvp-fight-loop.md, Food, boosts and the freeze runes), so buy none.
+        superPots: false,
         antipoison: poisoned || !hasAntipoison,
     };
 }

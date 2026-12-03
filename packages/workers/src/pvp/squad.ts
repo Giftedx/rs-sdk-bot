@@ -9,7 +9,7 @@
 // post east of x 3136; scripts/pk-gang.ts bankTrip: the pack it started with, the boosts drunk at the bank) and walks
 // back to the post.
 // Usage: bun scripts/pk-squad.ts <account> [<account> ...] [KEY=value ...]
-//   TARGETS=goondelf,ligma,sugma  POST=3067,3640  MAX_MINUTES=30  MAX_KILLS=0 (no limit)  SQUAD_PROFILE=gang-hunter
+//   TARGETS=<names> (default: the 49 gang accounts of pk-names.ts; no first hit on a gang or peace account)  POST=3067,3640  MAX_MINUTES=30  MAX_KILLS=0 (no limit)  SQUAD_PROFILE=gang-hunter
 //   SQUAD_OPTS={"cureNow":true,"eatAt":60,"freeze":"flee","focusRunner":0.4,"chaseBelow":0.4,"freezeMagicCap":49,"dropForStrip":null,"specBelow":0.45}
 //   PICKUP=1  TRIPS=10 (bank trips an account may make)  ALLOW_SINGLE=1 (a single-way post)
 //   SQUAD_MAX_DEATHS=1 (the deaths of each account that it recovers from: it respawns at Lumbridge, walks to the bank, wears its starting kit,
@@ -52,8 +52,14 @@ import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { sparOptions } from './pk-spar';
 import { decodeHeadicons } from '../../../core/src/opponent';
 import { createDaggerWatch, DAGGER_IDS, daggerOptionsOf, daggerPickup, type DaggerWatch } from './squad-dagger';
+import { GANG_ACCOUNTS, noFirstHit, playerPolicy } from './pk-names';
 
 export const GANG = ['goondelf', 'ligma', 'sugma'];
+// The gang's post on the bench (the clones log in there), the return tile of a gang account with no first tile.
+const GANG_HOME = { x: 3078, z: 3640 };
+// The bank of a gang account's re-kit after a death: a PvP death respawns at 1 Hitpoint (death.rs2), and the walk from
+// Lumbridge to Edgeville crosses ground that the walk refuses at 1 Hitpoint with no food; Draynor's route does not.
+const GANG_REKIT_BANK = { x: 3092, z: 3243 };
 // The prayers that a bench gang account holds to drain its points (SQUAD_GANG_PRAYER): drain effects 12 + 12 + 12 + 12 + 2
 // (prayers.enum prayer_drain_effects), no two of them in conflict.
 export const GANG_DRAIN_PRAYERS: readonly number[] = [PRAYER.steelSkin, PRAYER.ultimateStrength, PRAYER.incredibleReflexes, PRAYER.melee, PRAYER.item];
@@ -976,12 +982,16 @@ export type SquadStats = { name: string; fights: number; pulls: number; kills: n
     // The deaths of the account in the run, and the ones that it recovered from (re-kit, restock and the walk back to the post).
     // `died` is true for a death that it did not recover from.
     deaths: number; rekits: number;
-    killTicks?: number; minHp?: number; sharksEaten?: number; karamEaten?: number; freezesCast?: number; freezesLanded?: number; escapes?: number };
+    killTicks?: number; minHp?: number; sharksEaten?: number; karamEaten?: number; freezesCast?: number; freezesLanded?: number; escapes?: number;
+    // Arrows (the ammo slot) and runes that went down in the Wilderness, a tick against the tick before (squadUse).
+    ammoUsed?: number; runesUsed?: number;
+    // Every eat, of any food (sharks, karambwans, lobsters).
+    foodEaten?: number };
 
 export type SquadMetrics = {
     accounts: number; kills: number; deaths: number; taken: number; trips: number;
     avgKillTicks: number | null; minHp: number | null; sharksEaten: number; karamEaten: number;
-    freezesCast: number; freezesLanded: number; escapes: number;
+    freezesCast: number; freezesLanded: number; escapes: number; ammoUsed: number; runesUsed: number; foodEaten: number;
 };
 
 /** Aggregates per-member SquadStats into one structured run summary for SQUAD_METRICS logging. */
@@ -1002,7 +1012,28 @@ export function squadMetrics(results: readonly SquadStats[]): SquadMetrics {
         freezesCast: sum(r => r.freezesCast ?? 0),
         freezesLanded: sum(r => r.freezesLanded ?? 0),
         escapes: sum(r => r.escapes ?? 0),
+        ammoUsed: sum(r => r.ammoUsed ?? 0),
+        runesUsed: sum(r => r.runesUsed ?? 0),
+        foodEaten: sum(r => r.foodEaten ?? 0),
     };
+}
+
+// The rune items (Fire 554 to Soul 566) and the ammo slot (13).
+const RUNE_FIRST = 554, RUNE_LAST = 566, AMMO_SLOT = 13;
+
+/** The ammo and the runes that an account carries: the count in the ammo slot, and the rune count of the pack. */
+export function squadCarried(inv: readonly { id: number; count: number }[], equip: readonly { id: number; count?: number; slot: number }[]): { ammo: number; runes: number } {
+    let ammo = 0, runes = 0;
+    for (const e of equip) if (e.slot === AMMO_SLOT) ammo += e.count ?? 1;
+    for (const i of inv) if (i.id >= RUNE_FIRST && i.id <= RUNE_LAST) runes += i.count;
+    return { ammo, runes };
+}
+
+/** The ammo and the runes used between two ticks: what went down, counted only when both ticks are in the Wilderness
+ * (a bank trip restocks out of it, and a death drops the pack after the account has left it). */
+export function squadUse(prev: { ammo: number; runes: number; wild: boolean } | null, cur: { ammo: number; runes: number; wild: boolean }): { ammo: number; runes: number } {
+    if (!prev || !prev.wild || !cur.wild) return { ammo: 0, runes: 0 };
+    return { ammo: Math.max(0, prev.ammo - cur.ammo), runes: Math.max(0, prev.runes - cur.runes) };
 }
 
 export type BenchLocController = {
@@ -1016,7 +1047,8 @@ const PASSTHROUGH_LOCS: BenchLocController = { withLocs: fn => fn(), withoutLocs
  * Applies lockstep-bench client optimizations (never used on live): disables reachability flood-fill,
  * stubs nearby-loc scans outside walk/bank windows, and stubs ground-item scans on gang or non-pickup sessions.
  */
-export function configureBenchSession(s: Session, opts: { isGang: boolean; pickup: boolean }): BenchLocController {
+// `locs`: a gang account that walks to a bank (SQUAD_GANG_REPEAT) gets the loc controller of a member of ours.
+export function configureBenchSession(s: Session, opts: { isGang: boolean; pickup: boolean; locs?: boolean }): BenchLocController {
     (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
     const collector = (s.client as { collector?: Record<string, unknown> } | undefined)?.collector;
     if (!collector) return PASSTHROUGH_LOCS;
@@ -1027,7 +1059,7 @@ export function configureBenchSession(s: Session, opts: { isGang: boolean; picku
     const origLocs = collector.collectNearbyLocs as () => unknown;
     const stubLocs = () => [];
     collector.collectNearbyLocs = stubLocs;
-    if (opts.isGang) return PASSTHROUGH_LOCS;
+    if (opts.isGang && !opts.locs) return PASSTHROUGH_LOCS;
     let depth = 0, paused = 0;
     const sync = () => { collector.collectNearbyLocs = depth > 0 && paused === 0 ? origLocs : stubLocs; };
     return {
@@ -1076,8 +1108,12 @@ export function pickSquadFocus<P extends { name: string; index: number; distance
     activeFocus?: string;
     scoutTarget?: string;
     selfIndex?: number;
+    // A kill order by name (SQUAD_ORDER): a target earlier in it comes first, after the priority and stun ranks and
+    // before the health bar. A target not in it comes after those in it.
+    order?: readonly string[];
 }): P | undefined {
-    const { view, targets, health, skip = EMPTY_STR_SET, me, inMulti, preferMulti, stunned = EMPTY_STR_SET, priority = EMPTY_STR_SET, activeFocus, scoutTarget, selfIndex } = opts;
+    const { view, targets, health, skip = EMPTY_STR_SET, me, inMulti, preferMulti, stunned = EMPTY_STR_SET, priority = EMPTY_STR_SET, activeFocus, scoutTarget, selfIndex, order } = opts;
+    const rankOf = (key: string) => { if (!order?.length) return 0; const i = order.indexOf(key); return i < 0 ? order.length : i; };
     const active = activeFocus?.toLowerCase();
     const scout = scoutTarget?.toLowerCase();
     const selfMulti = inMulti ?? true;
@@ -1092,6 +1128,7 @@ export function pickSquadFocus<P extends { name: string; index: number; distance
     let bestActive = false;
     let bestScout = false;
     let bestDist = Infinity;
+    let bestRank = Infinity;
     for (let i = 0; i < view.length; i++) {
         const p = view[i]!;
         const key = p.name.toLowerCase();
@@ -1111,8 +1148,9 @@ export function pickSquadFocus<P extends { name: string; index: number; distance
         const hp = health(p);
         const isAct = key === active;
         const isSct = key === scout;
+        const rank = rankOf(key);
         if (best === undefined) {
-            best = p; bestMulti = targetMulti; bestPrio = prio; bestStun = stun; bestHp = hp; bestActive = isAct; bestScout = isSct; bestDist = p.distance;
+            best = p; bestMulti = targetMulti; bestPrio = prio; bestStun = stun; bestHp = hp; bestActive = isAct; bestScout = isSct; bestDist = p.distance; bestRank = rank;
             continue;
         }
         let better = false;
@@ -1122,6 +1160,8 @@ export function pickSquadFocus<P extends { name: string; index: number; distance
             better = prio;
         } else if (stun !== bestStun) {
             better = stun;
+        } else if (rank !== bestRank) {
+            better = rank < bestRank;
         } else if (isAct !== bestActive && Math.abs(hp - bestHp) < 0.08) {
             better = isAct;
         } else if (hp !== bestHp) {
@@ -1132,7 +1172,7 @@ export function pickSquadFocus<P extends { name: string; index: number; distance
             better = true;
         }
         if (better) {
-            best = p; bestMulti = targetMulti; bestPrio = prio; bestStun = stun; bestHp = hp; bestActive = isAct; bestScout = isSct; bestDist = p.distance;
+            best = p; bestMulti = targetMulti; bestPrio = prio; bestStun = stun; bestHp = hp; bestActive = isAct; bestScout = isSct; bestDist = p.distance; bestRank = rank;
         }
     }
     return best;
@@ -1550,6 +1590,8 @@ export function squadEnd(o: { accounts: number; kills: number; gangDied?: number
 }
 // One account of the squad: hold the post, fight the squad's target, pick up, bank and come back.
 export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: { x: number; z: number }; aim?: { x: number; z: number }; options: FightOptions; allies: readonly string[]; pickup: boolean; pull?: boolean; tripping?: Set<string>;
+    // SQUAD_ORDER: the kill order by name (pickSquadFocus `order`).
+    order?: readonly string[];
     stunShareFor?: (target: string) => FightOptions['stunShare'];
     // The freeze of each target is shared by the squad: the members stagger their casts (SQUAD_FREEZE_SHARE=1; pk.ts freezeShare).
     freezeShareFor?: (target: string) => FightOptions['freezeShare']; burstOnHold?: boolean; burstOnStun?: boolean; stunSpec?: FightOptions['stunSpec'];
@@ -1574,11 +1616,13 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const locs = o.locs ?? PASSTHROUGH_LOCS;
     let life0 = st?.player?.lifeId, lastTile: { x: number; z: number } | null = null, prevHp = 0, damagedAt = -100;
     let killTicks = 0, minHp: number | undefined = st?.player?.hp, sharksEaten = 0, karamEaten = 0, freezesCast = 0, freezesLanded = 0, escapes = 0;
+    let foodEaten = 0, ammoUsed = 0, runesUsed = 0, carriedAt: { ammo: number; runes: number; wild: boolean } | null = null;
     const countEat = (slot: number, opIndex: number) => {
         const item = s.sdk.getInventory?.().find(i => i.slot === slot);
         if (!item) return;
         const op = item.optionsWithIndex?.find(x => x.opIndex === opIndex);
         if (!op || !/^eat$/i.test(op.text)) return;
+        foodEaten++;
         if (item.id === ITEMS.shark) sharksEaten++;
         else if (item.id === ITEMS.karambwan) karamEaten++;
     };
@@ -1683,7 +1727,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     // (rekitAfterDeath), restocks its pack and walks back to the post. It returns false when it is over the limit or the re-kit stopped.
     const recover = async (): Promise<boolean> => {
         stats.deaths++;
-        skullGuard?.resetOnOwnDeath();
+        skullGuard.resetOnOwnDeath();
         try { o.onDeath?.(lastTile); } catch (error) { o.log(`[${s.name}] SQUAD death ledger write failed: ${String(error)}`); }
         if (o.run && ++o.run.deaths >= o.run.limit) { o.log(`[${s.name}] SQUAD death ${o.run.deaths} of the run reaches the run limit of ${o.run.limit}`); return false; }
         if (stats.deaths > (o.maxDeaths ?? 0)) { o.log(`[${s.name}] SQUAD death ${stats.deaths}: over the limit of ${o.maxDeaths ?? 0}`); return false; }
@@ -1750,7 +1794,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         o.focus?.clear(displayVictim);
         o.onClearTarget?.(displayVictim);
         o.dagger?.died(victimLower);
-        skullGuard?.recordDeath(victimLower);
+        skullGuard.recordDeath(victimLower);
         const pending = o.dagger && o.pickup && posNow ? { tick, center: victimPlayer ? { x: victimPlayer.x, z: victimPlayer.z } : { x: posNow.worldX, z: posNow.worldZ } } as (typeof lootDue)[number] : null;
         if (pending) lootDue.push(pending);
         if (posNow) {
@@ -1789,7 +1833,9 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     // multi-way post until this tick).
     const swapper = new KitSwapper(), tickOf = () => nextTick(s);
     const alliesSet = new Set(o.allies.map(a => a.toLowerCase()));
-    const skullGuard = o.neverSkull ? createNeverSkullGuard({ selfName: s.name }) : null;
+    // The provocation record of this account: under NEVER_SKULL it bars every unprovoked first hit, else only those on a
+    // gang or peace account (pk-names.ts).
+    const skullGuard = createNeverSkullGuard({ selfName: s.name });
     const ownCoreIds = new Set(assessZeroRiskKit([...startEq, ...startInv], { cost: itemCostOf, requireProtectItem: false }).kept3);
     let postLootBankRequested = false;
     const checkPostLootBank = (pickedNow: Record<string, number>) => {
@@ -1876,7 +1922,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const skip = new Map<string, number>();
     let enteredWilderness = false;
     let curInterlopers = new Set<string>();
-    let inFight = false, inRescue = false;
+    let inFight = false, inRescue = false, heldOut = false;
     const rescueOpts = {
         protect: () => (o.threats?.act ? protectOf(o.threats.step(s.tick()).actions, s.name) : null),
         protectItem: () => o.options.protectItem !== false && ownSkull(s.client) === true,
@@ -1894,9 +1940,15 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         eatBelow: 76,
         comboBelow: 55,
     });
+    // A rescue that starts outside the Wilderness returns on the tick it began; the wait keeps a caller that loops on it from spinning in one tick.
     const runRescue = async () => {
         inRescue = true;
-        try { return await locs.withLocs(() => rescue(s, o.log, o.stopped, false, rescueOpts)); }
+        const began = s.tick();
+        try {
+            const out = await locs.withLocs(() => rescue(s, o.log, o.stopped, false, rescueOpts));
+            if (s.tick() === began && !o.stopped()) await nextTick(s);
+            return out;
+        }
         finally { inRescue = false; }
     };
     const splitFor = (
@@ -1951,7 +2003,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const daggerSkip = (view: readonly { name: string }[], now: number): Set<string> => {
         const out = new Set(skip.keys());
         if (o.dagger) for (const n of o.dagger.skipped(view.filter(q => o.targets.has(q.name.toLowerCase())).map(q => q.name), now)) out.add(n);
-        if (skullGuard) for (const n of skullGuard.blockedNames(view.map(q => q.name), now)) out.add(n);
+        for (const n of skullGuard.blockedNames(view.map(q => q.name), now)) if (o.neverSkull || noFirstHit(n)) out.add(n);
         return out;
     };
     // Dagger mode: the targets in `view` that show 0 prayer points come first, with the interlopers.
@@ -1989,6 +2041,11 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         const tickNow = s.tick();
         const hp = pos?.hp; if (hp !== undefined) { if (hp < lastHp) { stats.taken += lastHp - hp; damagedAt = tickNow; hpDrops.push({ tick: tickNow, hp: lastHp - hp }); } lastHp = hp; minHp = minHp === undefined ? hp : Math.min(minHp, hp); }
         while (hpDrops.length && tickNow - hpDrops[0]!.tick > VOLLEY_TICKS) hpDrops.shift();
+        if (pos) {
+            const held = { ...squadCarried(stTick?.inventory ?? [], stTick?.equipment ?? []), wild: wildernessLevel(pos.worldZ) > 0 };
+            const used = squadUse(carriedAt, held);
+            ammoUsed += used.ammo; runesUsed += used.runes; carriedAt = held;
+        }
         const combatEvents = stTick?.combatEvents;
         if (combatEvents?.length) {
             for (const e of combatEvents) {
@@ -2027,7 +2084,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         // In a fight, fightPlayer notes the heads after its own message read.
         if (!inFight && stTick) noteHeads(s.client, stTick.nearbyPlayers ?? [], tickNow, heads);
         if (o.dagger && stTick) noteDagger(stTick.nearbyPlayers ?? [], tickNow);
-        if (skullGuard && stTick) {
+        if (stTick) {
             const clientPlayers = (s.client as { players?: ({ faceEntity?: number; primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players;
             skullSeenEvent = observeProvocations({
                 guard: skullGuard,
@@ -2115,6 +2172,14 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const threat = o.threats?.step(now);
             const protect = threat && o.threats!.act ? protectOf(threat.actions, s.name) : null;
             const threatRetreat = threat && o.threats!.act ? effectiveRetreat(threat.actions, p) : null;
+            if (threatRetreat && wildernessLevel(p.worldZ) === 0) {
+                // Out of the Wilderness there is nothing to retreat from: the member holds there until the radar clears.
+                if (!heldOut) o.log(`[${s.name}] SQUAD threat hold out of the Wilderness: ${threatRetreat}`);
+                heldOut = true;
+                if (!await nextTick(s)) break;
+                continue;
+            }
+            heldOut = false;
             if (threatRetreat) {
                 o.threats!.acted(now);
                 o.log(`[${s.name}] SQUAD threat retreat: ${threatRetreat}`);
@@ -2179,7 +2244,8 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const self = { x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel };
             // Interlopers (dangerous players that are not the squad's targets) become targets, first: lowest health first among them. When they are dead or gone
             // the squad goes back to its own targets.
-            const interlopers = new Set((threat && o.threats!.act ? threat.interlopers : []).map(n => n.toLowerCase()));
+            // A peace account (pk-names.ts) is an interloper only after it attacks this account.
+            const interlopers = new Set((threat && o.threats!.act ? threat.interlopers : []).filter(n => playerPolicy(n) !== 'peace' || skullGuard.canAttackSafely(n, now)).map(n => n.toLowerCase()));
             if (singleUntil >= 0 && interlopers.size > 0) singleUntil = Math.max(singleUntil, now + 120);
             curInterlopers = interlopers;
             const allTargets = interlopers.size ? new Set([...o.targets, ...interlopers]) : o.targets;
@@ -2189,7 +2255,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             const filteredView = o.pull !== false && aimInMulti && now >= singleUntil
                 ? livingView.filter(q => !allTargets.has(q.name.toLowerCase()) || !splitFor(p, livingView, q, allTargets))
                 : livingView;
-            const focusArgs = { view: filteredView, targets: allTargets, priority: daggerPriority(filteredView, interlopers), health, skip: daggerSkip(view, now), me: self, inMulti: isMulti(p.worldX, p.worldZ), preferMulti: aimInMulti && now >= singleUntil, stunned, selfIndex: selfSlotIndex(), memberName: s.name };
+            const focusArgs = { view: filteredView, targets: allTargets, priority: daggerPriority(filteredView, interlopers), health, skip: daggerSkip(view, now), me: self, inMulti: isMulti(p.worldX, p.worldZ), preferMulti: aimInMulti && now >= singleUntil, stunned, selfIndex: selfSlotIndex(), memberName: s.name, order: o.order };
             const target = o.focus ? o.focus.pick({ ...focusArgs, now }) : pickSquadFocus(focusArgs);
             if (!target) {
                 // No prayer while it waits: an active prayer drains with no fight loop to flick it (in one live meeting
@@ -2307,13 +2373,15 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             let lastFreezeCastTick = -100, freezePending = false;
             scanKillMessages(began);
             o.focus?.assign(s.name, target.name);
+            o.log(`[${s.name}] SQUAD picks ${target.name}`);
             inFight = true;
             const otherTargetsInView = filteredView.some(q => q.name.toLowerCase() !== targetKey && allTargets.has(q.name.toLowerCase()));
             const r = await fightPlayer(s, target.name, {
                 ...o.options,
+                // fightPlayer reads provokedBy when the never-skull gate is on: under NEVER_SKULL, or on a gang or peace account.
+                provokedBy: (name: string) => skullGuard.canAttackSafely(name, s.tick()),
                 ...(o.neverSkull ? {
                     neverSkull: true,
-                    provokedBy: (name: string) => skullGuard!.canAttackSafely(name, s.tick()),
                     protectItem: o.options.protectItem === false ? true : o.options.protectItem,
                     onUnexpectedSkull: info => o.log(`[${s.name}] SQUAD NEVER_SKULL VIOLATION at ${info.at.x},${info.at.z} target=${info.target} lostValue=${info.lostValue}`),
                 } : {}),
@@ -2361,7 +2429,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
             if (refusedAt > began) skip.set(targetKey, s.tick() + (targetInSingle ? 20 : 8));
             const gone = !(s.sdk.getState()?.nearbyPlayers ?? []).some(q => q.name.toLowerCase() === targetKey);
             if (r.outcome === 'kill' || gone) { o.focus?.clear(target.name); o.onClearTarget?.(target.name); targetFirstBegan.delete(targetKey); }
-            if (r.outcome === 'kill') { stats.kills++; killTicks += r.ticks ?? 0; if (interlopers.has(targetKey)) stats.interlopers = (stats.interlopers ?? 0) + 1; o.dagger?.died(targetKey); skullGuard?.recordDeath(targetKey); }
+            if (r.outcome === 'kill') { stats.kills++; killTicks += r.ticks ?? 0; if (interlopers.has(targetKey)) stats.interlopers = (stats.interlopers ?? 0) + 1; o.dagger?.died(targetKey); skullGuard.recordDeath(targetKey); }
             if (r.receipt) stats.receipts.push(r.receipt);
             const activeInterlopers = o.threats?.act ? o.threats.step(s.tick()).interlopers.length : 0;
             const pickupSkip = !o.pickup ? 'off' : urgentEscape ? 'escape' : s.tick() < singleUntil ? 'single-way' : activeInterlopers > 0 ? `${activeInterlopers} interlopers` : null;
@@ -2428,6 +2496,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     stats.killTicks = killTicks;
     if (minHp !== undefined) stats.minHp = minHp;
     stats.sharksEaten = sharksEaten;
+    stats.ammoUsed = ammoUsed; stats.runesUsed = runesUsed; stats.foodEaten = foodEaten;
     stats.karamEaten = karamEaten;
     stats.freezesCast = freezesCast;
     stats.freezesLanded = freezesLanded;
@@ -2481,7 +2550,12 @@ export async function runPkSquadCli(
     const post = { x: px!, z: pz! };
     if (wildernessLevel(post.z) === 0 || (!isMulti(post.x, post.z) && get('ALLOW_SINGLE', '0') !== '1')) { console.log(`RESULT fail post ${post.x},${post.z} is not a multi-way Wilderness tile (ALLOW_SINGLE=1 for a single-way one)`); return 2; }
     const targetCount = Number(get('SQUAD_TARGET_COUNT', '-1'));
-    const targets = new Set((gangSize ? (targetCount >= 0 ? gangNames.slice(0, targetCount) : gangNames) : get('TARGETS', GANG.join(',')).split(',')).map(t => t.trim().toLowerCase()).filter(Boolean));
+    const targets = new Set((gangSize ? (targetCount >= 0 ? gangNames.slice(0, targetCount) : gangNames) : get('TARGETS', GANG_ACCOUNTS.join(',')).split(',')).map(t => t.trim().toLowerCase()).filter(Boolean));
+    // SQUAD_ORDER=ligma,goondelf,sugma: the kill order by name. On the bench (SQUAD_GANG) a gang name stands for the gang
+    // account in its place (GANG order: the bench gang and the clones log in as Goondelf, Ligma, Sugma).
+    const squadOrder = get('SQUAD_ORDER', '') ? get('SQUAD_ORDER', '').toLowerCase().split(',').map(t => t.trim()).filter(Boolean)
+        .map(t => (gangSize && GANG.includes(t) ? gangNames[GANG.indexOf(t)]?.toLowerCase() ?? t : t)) : undefined;
+    if (squadOrder) console.log(`SQUAD order ${squadOrder.join(',')}`);
     // ESCORT_HOLD=1: the escort hold (escort.ts). The squad holds the post to MAX_MINUTES or until the release file exists
     // (ESCORT_RELEASE, default <ESCORT_STATE>.release), also when the gang is out, and writes ESCORT_STATE each ESCORT_EVERY ticks.
     const holdMode = get('ESCORT_HOLD', '0') === '1', escortPath = get('ESCORT_STATE', '');
@@ -2532,10 +2606,10 @@ export async function runPkSquadCli(
     }
     const squad = all.slice(0, ours.length).map(squadWorkSession), gang = all.slice(ours.length).map(squadWorkSession);
     const pickup = get('PICKUP', '1') === '1';
-    const squadLocs = new Map<Session, BenchLocController>();
+    const squadLocs = new Map<Session, BenchLocController>(), gangLocs = new Map<Session, BenchLocController>();
     if (gang.length > 0) {
         for (const s of squad) squadLocs.set(s, configureBenchSession(s, { isGang: false, pickup }));
-        for (const g of gang) configureBenchSession(g, { isGang: true, pickup: false });
+        for (const g of gang) gangLocs.set(g, configureBenchSession(g, { isGang: true, pickup: false, locs: Number(env.SQUAD_GANG_REPEAT ?? '0') > 0 }));
     }
     const rescuing = new Set<string>(), rescues: Promise<string[]>[] = [];
     startRescue = name => {
@@ -2547,7 +2621,13 @@ export async function runPkSquadCli(
     // Bench: a gang account is out when it died (a new life, or at the Lumbridge spawn) or left the Wilderness.
     const gangLife = new Map(gang.map(g => [g, g.sdk.getState()?.player?.lifeId] as const));
     const gangDead = (g: Session) => { const p = g.sdk.getState()?.player; return !!p && ((gangLife.get(g) !== undefined && p.lifeId !== gangLife.get(g)) || Math.max(Math.abs(p.worldX - 3222), Math.abs(p.worldZ - 3218)) <= 40); };
-    const gangOut = () => gang.length > 0 && gang.every(g => { const p = g.sdk.getState()?.player; return !p || gangDead(g) || wildernessLevel(p.worldZ) === 0; });
+    // Bench: SQUAD_GANG_REPEAT=<n>: a gang account comes back n times after a death or a walk out of the Wilderness (the live
+    // gang comes back to its post): after a death it re-kits from its bank (rekitAfterDeath), then a bank trip restocks the pack
+    // it started with and walks back to its first tile. The gang is out when each account has used its returns (or a return
+    // failed), and gangDied counts every death.
+    const gangRepeat = Math.max(0, Number(env.SQUAD_GANG_REPEAT ?? '0') || 0);
+    const gangDeaths = new Map<Session, number>(gang.map(g => [g, 0] as const)), gangDone = new Set<Session>();
+    const gangOut = () => gang.length > 0 && (gangRepeat > 0 ? gang.every(g => gangDone.has(g)) : gang.every(g => { const p = g.sdk.getState()?.player; return !p || gangDead(g) || wildernessLevel(p.worldZ) === 0; }));
     let squadDone = false, released = false;
     // A stale release file of an earlier hold would end this one at once.
     if (holdMode) clearEscortRelease(releasePath);
@@ -2602,6 +2682,7 @@ export async function runPkSquadCli(
             if (!q) return;
             if (gangDead(g)) {
                 deathLogged = true;
+                gangDeaths.set(g, (gangDeaths.get(g) ?? 0) + 1);
                 log(`SQUAD gang ${g.name} died: ${lastAlive ? `skull=${lastAlive.skull ? 1 : 0} protectItem=${lastAlive.item ? 1 : 0} prayer=${lastAlive.points} at tick ${lastAlive.tick}` : 'no view'} fight=${fight.ticks} itemOff=${fight.itemOff} overheadOff=${fight.overheadOff} longestOverheadOff=${fight.longestOverheadOff}`);
                 return;
             }
@@ -2621,44 +2702,71 @@ export async function runPkSquadCli(
         const drainTo = Number(env.SQUAD_GANG_PRAYER ?? '-1');
         let draining = Number.isFinite(drainTo) && drainTo >= 0, drainPrayAt = -10;
         if (draining) log(`SQUAD gang ${g.name} drains its prayer to ${drainTo} points`);
-        while (!stopped() && g.tick() < deadline) {
-            const me = g.sdk.getState()?.player;
-            if (!me || wildernessLevel(me.worldZ) === 0) break;
-            if (draining) {
-                const prayers = g.sdk.getState()?.prayers, points = prayers?.prayerPoints ?? 0;
-                if (points <= drainTo || me.hp < me.maxHp) {
-                    draining = false;
-                    log(`SQUAD gang ${g.name} drain end: ${points} prayer points${me.hp < me.maxHp ? ` (hit at ${me.hp} HP)` : ''}`);
-                    for (const [i, on] of (prayers?.activePrayers ?? []).entries()) if (on) void g.sdk.sendTogglePrayer(i);
-                    // The fight loop reads the prayers of the next tick.
-                    if (!await nextTick(g)) break;
-                    continue;
-                } else {
-                    // One input each 3 ticks: a toggle sent again before the client shows the first one turns it off.
-                    if (g.tick() - drainPrayAt >= 3) { drainPrayAt = g.tick(); for (const p of GANG_DRAIN_PRAYERS) if (!prayers?.activePrayers?.[p]) void g.sdk.sendTogglePrayer(p); }
-                    if (!await nextTick(g)) break;
-                    continue;
+        const st0 = g.sdk.getState(), p0 = st0?.player;
+        const gangPack = packOf(st0?.inventory ?? [], st0?.equipment ?? [], { minArrows: MIN_TRIP_ARROWS, minRunes: true });
+        const gangKitNow = kitFrom(st0?.equipment ?? [], st0?.inventory ?? []), gangWorn = (st0?.equipment ?? []).map(e => ({ id: e.id, count: e.count }));
+        const gangHome = p0 ? { x: p0.worldX, z: p0.worldZ } : GANG_HOME;
+        for (let life = 0; ; life++) {
+            while (!stopped() && g.tick() < deadline) {
+                const me = g.sdk.getState()?.player;
+                if (!me || wildernessLevel(me.worldZ) === 0) break;
+                if (draining) {
+                    const prayers = g.sdk.getState()?.prayers, points = prayers?.prayerPoints ?? 0;
+                    if (points <= drainTo || me.hp < me.maxHp) {
+                        draining = false;
+                        log(`SQUAD gang ${g.name} drain end: ${points} prayer points${me.hp < me.maxHp ? ` (hit at ${me.hp} HP)` : ''}`);
+                        for (const [i, on] of (prayers?.activePrayers ?? []).entries()) if (on) void g.sdk.sendTogglePrayer(i);
+                        // The fight loop reads the prayers of the next tick.
+                        if (!await nextTick(g)) break;
+                        continue;
+                    } else {
+                        // One input each 3 ticks: a toggle sent again before the client shows the first one turns it off.
+                        if (g.tick() - drainPrayAt >= 3) { drainPrayAt = g.tick(); for (const p of GANG_DRAIN_PRAYERS) if (!prayers?.activePrayers?.[p]) void g.sdk.sendTogglePrayer(p); }
+                        if (!await nextTick(g)) break;
+                        continue;
+                    }
                 }
-            }
-            const seenOurs = (g.sdk.getState()?.nearbyPlayers ?? []).filter(q => ours.some(n => n.toLowerCase() === q.name.toLowerCase())).sort((a, b) => a.distance - b.distance);
-            const prey = split ? seenOurs.find(q => q.name.toLowerCase() === mine) ?? seenOurs[0] : seenOurs[0];
-            if (!prey) {
-                // SQUAD_GANG_HUNT=1: like the live gang, which the world feed takes to its target (it met the first live
-                // pilot 30 tiles from the post), it walks toward the nearest of ours in the Wilderness.
-                if (env.SQUAD_GANG_HUNT === '1' && g.tick() % 4 === 0) {
-                    const far = (split ? [squad[preyAt]!] : squad).map(q => q.sdk.getState()?.player).filter((q): q is NonNullable<typeof q> => !!q && wildernessLevel(q.worldZ) > 0)
-                        .sort((a, b) => Math.max(Math.abs(a.worldX - me.worldX), Math.abs(a.worldZ - me.worldZ)) - Math.max(Math.abs(b.worldX - me.worldX), Math.abs(b.worldZ - me.worldZ)))[0];
-                    if (far) void g.sdk.sendWalk(far.worldX, far.worldZ);
+                const seenOurs = (g.sdk.getState()?.nearbyPlayers ?? []).filter(q => ours.some(n => n.toLowerCase() === q.name.toLowerCase())).sort((a, b) => a.distance - b.distance);
+                const prey = split ? seenOurs.find(q => q.name.toLowerCase() === mine) ?? seenOurs[0] : seenOurs[0];
+                if (!prey) {
+                    // SQUAD_GANG_HUNT=1: like the live gang, which the world feed takes to its target (it met the first live
+                    // pilot 30 tiles from the post), it walks toward the nearest of ours in the Wilderness.
+                    if (env.SQUAD_GANG_HUNT === '1' && g.tick() % 4 === 0) {
+                        const far = (split ? [squad[preyAt]!] : squad).map(q => q.sdk.getState()?.player).filter((q): q is NonNullable<typeof q> => !!q && wildernessLevel(q.worldZ) > 0)
+                            .sort((a, b) => Math.max(Math.abs(a.worldX - me.worldX), Math.abs(a.worldZ - me.worldZ)) - Math.max(Math.abs(b.worldX - me.worldX), Math.abs(b.worldZ - me.worldZ)))[0];
+                        if (far) void g.sdk.sendWalk(far.worldX, far.worldZ);
+                    }
+                    if (!await nextTick(g)) break; continue;
                 }
-                if (!await nextTick(g)) break; continue;
+                const r = await fightPlayer(g, prey.name, { ...opts, allies: gangNames.filter(n => n !== g.name).map(n => n.toLowerCase()), cap: Math.max(1, deadline - g.tick()), stop: stopped });
+                if (r.outcome === 'died') gangDied = true;
+                if (r.outcome === 'died' || r.outcome === 'escaped') break;
+                if (!await nextTick(g)) break;
             }
-            const r = await fightPlayer(g, prey.name, { ...opts, allies: gangNames.filter(n => n !== g.name).map(n => n.toLowerCase()), cap: Math.max(1, deadline - g.tick()), stop: stopped });
-            if (r.outcome === 'died') gangDied = true;
-            if (r.outcome === 'died' || r.outcome === 'escaped') break;
-            if (!await nextTick(g)) break;
+            // A death respawns 4 ticks after the Hitpoints reach 0: the death line waits for it.
+            for (let i = 0; i < 10 && !deathLogged && (gangDied || (g.sdk.getState()?.player?.hp ?? 1) <= 0); i++) if (!await nextTick(g)) break;
+            if (life >= gangRepeat || stopped() || g.tick() >= deadline) break;
+            // The return: a dead account re-kits at the bank, then the bank trip restocks the starting pack and walks back.
+            const lastTile = (() => { const q = g.sdk.getState()?.player; return q ? { x: q.worldX, z: q.worldZ } : null; })();
+            if (gangDied) {
+                const rec = await (gangLocs.get(g) ?? PASSTHROUGH_LOCS).withLocs(() => rekitAfterDeath(g, { lifeBefore: gangLife.get(g), diedNear: lastTile, wornAtStart: gangWorn, stop: () => stopped() || g.tick() >= deadline, log: l => log(`[${g.name}] ${l}`), bank: GANG_REKIT_BANK }));
+                if (rec.rekit !== 'ok') { log(`SQUAD gang ${g.name} no return: ${rec.rekit}`); break; }
+                gangLife.set(g, rec.lifeAfter ?? gangLife.get(g));
+            }
+            // A walk out at a few Hitpoints with no food meets ground that the walk refuses (the skeletons at the edge): the
+            // account waits for its Hitpoints to come back (1 a minute, 100 ticks) and tries again, up to 6 times.
+            let fault: string | null = null;
+            for (let tries = 0; tries < 6; tries++) {
+                fault = await (gangLocs.get(g) ?? PASSTHROUGH_LOCS).withLocs(() => bankTrip(EDGEVILLE_BANK, gangHome, gangPack, gangKitNow, () => stopped() || g.tick() >= deadline, { eaten: 0 }, { log: l => log(`[${g.name}] SQUAD gang ${l}`) })(g));
+                if (!fault || !/walk danger/.test(fault) || stopped()) break;
+                for (let t = 0; t < 100 && !stopped(); t++) if (!await nextTick(g)) break;
+            }
+            if (fault) { log(`SQUAD gang ${g.name} no return: ${fault}`); break; }
+            log(`SQUAD gang ${g.name} returns (${life + 1} of ${gangRepeat})`);
+            gangDied = false; deathLogged = false; lastAlive = null;
+            fight.ticks = 0; fight.itemOff = 0; fight.overheadOff = 0; fight.overheadRun = 0; fight.longestOverheadOff = 0;
         }
-        // A death respawns 4 ticks after the Hitpoints reach 0: the death line waits for it.
-        for (let i = 0; i < 10 && !deathLogged && (gangDied || (g.sdk.getState()?.player?.hp ?? 1) <= 0); i++) if (!await nextTick(g)) break;
+        gangDone.add(g);
         unwatchGang();
     });
     // The march: the post moves in steps of STEP tiles (default 12) toward its goal, and on to the next step only when
@@ -2788,6 +2896,10 @@ export async function runPkSquadCli(
             decide: { expected: to.expectedTargets ? targets : new Set<string>() } });
     }
     const tankList = (env.SQUAD_TANK ?? '').split(',').filter(x => /^[0-9]+$/.test(x)).map(Number);
+    // SQUAD_SKULLED=<member index>,...: the listed members fight with no never-skull guard (they take a skull to hit any target,
+    // in the SQUAD_ORDER), the others keep it. A gang that splits one account onto each of ours leaves the members past the
+    // gang's size with no attacker, and so with no fight under the guard (research/gang-clones.md "Focus fire and the kill order").
+    const skulledList = get('SQUAD_SKULLED', '').split(',').filter(x => /^[0-9]+$/.test(x)).map(Number);
     const dagger = daggerOptions ? createDaggerWatch(daggerOptions) : undefined;
     if (daggerOptions) log(`SQUAD dagger mode: ${JSON.stringify(daggerOptions)}`);
     const sharedFocus = createSquadFocus();
@@ -2867,7 +2979,7 @@ export async function runPkSquadCli(
         };
         const baseOpts = sparOptions(get('SQUAD_PROFILE', 'gang-hunter'), JSON.stringify(memberOpts), kit, 1200);
         return hold(s, {
-            targets, post, threats, ...(dagger ? { dagger } : {}), neverSkull, focus: sharedFocus, cohesion: sharedCohesion, useRally, onRallyReady: name => { ralliedSet.add(name); }, waitForRally,
+            targets, post, threats, ...(dagger ? { dagger } : {}), neverSkull: neverSkull && !skulledList.includes(squad.indexOf(s)), focus: sharedFocus, cohesion: sharedCohesion, useRally, onRallyReady: name => { ralliedSet.add(name); }, waitForRally,
             // SQUAD_TANK=<member index>,...: the tank lock (bench only): the listed members hold melee and every other member holds
             // ranged. A gang account prays against the weapon of the member it faces (live run 3), so the faced member's melee turns
             // draw Protect from Melee and the bow shots of the others meet no overhead.
@@ -2875,7 +2987,7 @@ export async function runPkSquadCli(
             ...(useFreezeShare ? { freezeShareFor, burstOnHold: useBurstHold } : {}),
             ...(spearLock ? { stunShareFor, burstOnStun: true, ...(stunSpec && !defaultSpec(kit)?.stun ? { stunSpec } : {}) } : {}),
             ...(squadVolley ? { volley: squadVolley, onClearTarget: (t: string) => { volleys.delete(t.toLowerCase()); } } : {}),
-            allies: ours.filter(n => n !== s.name).map(n => n.toLowerCase()), pickup, pull: get('PULL', '1') === '1', tripping, aim, trips: Number(get('TRIPS', '10')), maxDeaths: maxDeathsOf(get('SQUAD_MAX_DEATHS', '1'), 1), run: runDeaths,
+            allies: ours.filter(n => n !== s.name).map(n => n.toLowerCase()), pickup, pull: get('PULL', '1') === '1', tripping, order: squadOrder, aim, trips: Number(get('TRIPS', '10')), maxDeaths: maxDeathsOf(get('SQUAD_MAX_DEATHS', '1'), 1), run: runDeaths,
             locs: squadLocs.get(s),
             onDeath: near => { recordPvpDeath({ account: s.name, server: squadServer, at: Date.now(), script: 'scripts/pk-squad.ts', near }); }, deadline,
             stopped: () => stopped() || dropped.has(s.name) || isStopFilePresent(s.name), exitStopped: () => halted !== undefined || dropped.has(s.name) || isStopFilePresent(s.name, ['.practice/stop-pk-squad']), killsLeft: () => !maxKills || kills < maxKills, log: l => { if (isKillLine(l)) { kills++; const victim = killLineVictim(l); if (victim) escort?.kill(victim, s.tick()); } log(l); },
@@ -2905,7 +3017,7 @@ export async function runPkSquadCli(
     // (Wilderness 20 or less, runes held) or a walk to the Edgeville bank; one it cannot get out the RESULT names.
     if (get('RESCUE', '1') === '1') { for (const name of dropped.keys()) startRescue(name); stranded.push(...(await Promise.all(rescues)).flat()); }
     else stranded.push(...dropped.keys());
-    const end = squadEnd({ accounts: results.length, kills: sum(r => r.kills), gangDied: gang.length ? gang.filter(gangDead).length : undefined, deaths: results.filter(r => r.died).length,
+    const end = squadEnd({ accounts: results.length, kills: sum(r => r.kills), gangDied: gang.length ? (gangRepeat > 0 ? [...gangDeaths.values()].reduce((n, d) => n + d, 0) : gang.filter(gangDead).length) : undefined, deaths: results.filter(r => r.died).length,
         taken: sum(r => r.taken), trips: sum(r => r.trips), fights: sum(r => r.fights), picked, dropped: [...dropped.keys()], stranded, halted, rekits: results.reduce((n, r) => n + r.rekits, 0), ...(threats ? { interlopers: results.reduce((n, r) => n + (r.interlopers ?? 0), 0) } : {}), receiptProof: killReceiptProof(results.flatMap(r => r.receipts)), diedAccounts: results.filter(r => r.died).map(r => r.name), hold: holdMode });
     await settleKillFeed();
     if (gang.length) await settleBenchLogout(all.filter(s => !dropped.has(s.name)));

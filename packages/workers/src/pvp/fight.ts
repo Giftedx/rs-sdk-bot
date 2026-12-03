@@ -30,6 +30,7 @@ import { createNeverSkullGuard, isCombatAttackAnim, localPlayerSlot, observeProv
 export { createNeverSkullGuard, isCombatAttackAnim, localPlayerSlot, neverSkullOf, observeProvocations, PREDATOR_SLOTS, PREY_SLOTS, type NeverSkullGuard, type ProvocationProof, type ProvocationRecord } from './never-skull';
 export { assessZeroRiskKit, BIS_SWITCH_GEAR, DEFAULT_POST_LOOT_TROPHY_FLOOR, DEFAULT_VALUABLE_GEAR_COST, dhideTierOf, ENEMY_WEAPON_IDS, ENEMY_WEAPON_LIST, enforceZeroRiskGear, HIGH_VALUE_ARMOUR_AND_GEAR_LIST, isConsumableItem, isValuableGearItem, isWeaponItem, MAGIC_FREEZE_SWITCH_IDS, MELEE_ARMOUR_SWITCH_IDS, postLootBankDue, RANGED_ARMOUR_SWITCH_IDS, RING_OF_RECOIL_ID, summarizeWeaponLoot, type PostLootBankDecision, type RiskedItem, type RiskUnit, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from './zero-risk';
 import { MAGIC_FREEZE_SWITCH_IDS } from './zero-risk';
+import { noFirstHit } from './pk-names';
 
 export const ITEMS = {
     shark: 385, karambwan: 3144, glory: [1712, 1710, 1708, 1706],
@@ -1044,7 +1045,10 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
     // (`flee`, or an escape from its first tick) never sets them, and the guard keeps its prayers.
     const prayer: { held?: { release(): void } } = {};
     const holdPrayers = () => { prayer.held ??= holdSessionPrayer(s.sdk); };
-    try { return await fightLoop(s, targetName, o, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
+    // A gang or peace account (pk-names.ts) gets no first hit in any worker: the never-skull gate holds the attack until
+    // it attacks this account.
+    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true } : o;
+    try { return await fightLoop(s, targetName, opts, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
 }
 
 async function fightLoop(s: Session, targetName: string, o: FightOptions, guardFoodReady: number, holdPrayers: () => void): Promise<FightResult> {
@@ -1060,6 +1064,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     let foodReady = Math.max(start, guardFoodReady), karambwanReady = start, potionReady = start;
     let leashAt = -10;
     let freezeReady = start, frozenUntil = start, freezeCastAt = -10, freezeDur = 0, lastSpot = -1, frozenTile: { x: number; z: number } | null = null, selfFrozenUntil = start;
+    // The bow turn's style index and the melee turn's (meleeStyle, rangedStyle); a set rangedStyle gives melee its own.
+    const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     const predictor = new StylePredictor();
@@ -1362,7 +1368,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             sentEvents++;
             return true;
         };
-        if (state.combatStyle?.currentStyle === 1) rapidSet = true;
+        if (state.combatStyle?.currentStyle === rangedIdx) rapidSet = true;
         // Free food: a cooked karambwan has no eat delay and adds nothing to the attack timer (consume.rs2:38 passes
         // null for both); it only suspends the player for 2 ticks (consume_messages.dbrow message_delay). Eaten on a
         // tick with 3 or more ticks to our next attack it costs no attack, where a shark costs 3 ticks each time. Off by
@@ -1836,9 +1842,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // The tick holds five packets. A due flick uses them first. Prayer set-up keeps one packet for a due
             // stand-off step and one for the one-time style setting; the prayers it leaves go out on the next tick.
             const stepDue = !ateFreeFood && !leashedThisTick && !!kiteStep && !walkingToMelee && !skipStandOffMelee && now > lastAttackAt && now >= selfFrozenUntil && now - stepAt >= 2;
-            const wantCooldownStyle = upcomingTurn?.style === 'melee' && o.meleeStyle !== undefined && now === nextAttack - 1 ? o.meleeStyle : 1;
+            const wantCooldownStyle = upcomingTurn?.style === 'melee' && meleeIdx !== undefined && now === nextAttack - 1 ? meleeIdx : rangedIdx;
             const styleDue = !ateFreeFood && !walkingToMelee && !!state.combatStyle && state.combatStyle.styles.length > 1
-                && (wantCooldownStyle !== 1 ? state.combatStyle.currentStyle !== wantCooldownStyle : (!rapidSet && state.combatStyle.currentStyle !== 1));
+                && (wantCooldownStyle !== rangedIdx ? state.combatStyle.currentStyle !== wantCooldownStyle : (!rapidSet && state.combatStyle.currentStyle !== rangedIdx));
             if (prayers.prayerPoints > 0) {
                 const plan = planPrayerTick({
                     setupBudget: Math.max(0, budget - Number(stepDue) - Number(styleDue)),
@@ -1865,7 +1871,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             if (stepDue && budget > 0 && walk(kiteStep!.x, kiteStep!.z)) { budget--; stepAt = now; }
             if (styleDue && budget > 0) {
                 void sdk.sendSetCombatStyle?.(wantCooldownStyle);
-                if (wantCooldownStyle === 1) rapidSet = true;
+                if (wantCooldownStyle === rangedIdx) rapidSet = true;
                 budget--;
             }
             const castingFreeze = now <= freezeCastAt + 3 && !(now < frozenUntil && now >= freezeCastAt + 2);
@@ -2013,7 +2019,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 for (const p of orderedPray) if (!prayerOn(p) && budget > 0) { togglePrayer(p); budget--; turnedOn++; }
                 if (!hadPrayer && turnedOn > 0 && prayerDrainAt < 0) prayerDrainAt = now;
             }
-            if (o.meleeStyle !== undefined && specStyle === 'melee' && state.combatStyle && state.combatStyle.currentStyle !== o.meleeStyle && budget > 0) { void sdk.sendSetCombatStyle?.(o.meleeStyle); budget--; }
+            if (meleeIdx !== undefined && specStyle === 'melee' && state.combatStyle && state.combatStyle.currentStyle !== meleeIdx && budget > 0) { void sdk.sendSetCombatStyle?.(meleeIdx); budget--; }
             for (const item of toWield) use(item, /^(Wield|Wear)$/i);
             // The reasons that let this special go (specReasons): which path fired it, so that a special at full health names the rule that allowed it.
             log(`PK special ${specStyle} energy ${energy.energy} on ${energy.on} target ${seen?.health}/${seen?.totalHealth} by ${specReasons({ fled: fled && o.fledSpec !== false, bursting, volleying, chainStun, smite: specPlan.smite, low: lowHealth(seen, spec.below) })}`);
@@ -2108,8 +2114,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         // meleeStyle: the combat style of a melee turn (dagger 0 Stab accurate +3 Attack, 1 Lunge aggressive +3
         // Strength); a bow turn goes back to 1 (rapid). One index serves every weapon, so each change costs a packet.
-        if (o.meleeStyle !== undefined && state.combatStyle && state.combatStyle.styles.length > 1 && budget > 0) {
-            const want = turn.style === 'melee' ? o.meleeStyle : turn.style === 'ranged' ? 1 : state.combatStyle.currentStyle;
+        if (meleeIdx !== undefined && state.combatStyle && state.combatStyle.styles.length > 1 && budget > 0) {
+            const want = turn.style === 'melee' ? meleeIdx : turn.style === 'ranged' ? rangedIdx : state.combatStyle.currentStyle;
             if (state.combatStyle.currentStyle !== want) { void sdk.sendSetCombatStyle?.(want); budget--; }
         }
         // dropForStrip: a freeze on a target that fled, at high health with food to spare, drops one food a tick until
@@ -2168,7 +2174,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         lastArm = shownStyle !== undefined && turn.style === shownStyle ? 'into' : 'avoid';
         last = turn.index;
         const walkTicks = turn.style === 'melee' ? meleeApproachTicks(cheb(at, target) - 1, me.runEnergy) : 0;
-        const delay = turn.style === 'ranged' ? rangedWeaponDelay(o.kit.ranged, rapidSet, names) : turn.style === 'melee' ? meleeWeaponDelay(meleeIds, names) : TURN[turn.style];
+        const delay = turn.style === 'ranged' ? rangedWeaponDelay(o.kit.ranged, rapidSet && rangedIdx === 1, names) : turn.style === 'melee' ? meleeWeaponDelay(meleeIds, names) : TURN[turn.style];
         lastAttackAt = now; lastWalkTicks = walkTicks;
         nextAttack = now + walkTicks + delay;
         hasAttacked = true;

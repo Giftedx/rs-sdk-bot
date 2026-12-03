@@ -68,7 +68,7 @@ test('assessPilotEscapePreflight enforces full Varrock Teleport rune checks (law
     })).toEqual({ ok: true, glory: true, teleport: false });
 });
 
-test('buildPilotRestockInput forwards glory, prayer pots, super pots, and antipoison into restockPlan awareness', () => {
+test('buildPilotRestockInput forwards glory, prayer pots and antipoison into restockPlan awareness and asks for no super pots', () => {
     const missingSupplies = buildPilotRestockInput(
         [{ id: 995, name: 'Coins', count: 200_000 }],
         [],
@@ -77,7 +77,7 @@ test('buildPilotRestockInput forwards glory, prayer pots, super pots, and antipo
     );
     expect(missingSupplies.glory).toBe(false);
     expect(missingSupplies.prayerPots).toBe(0);
-    expect(missingSupplies.superPots).toBe(true);
+    expect(missingSupplies.superPots).toBe(false);
     expect(missingSupplies.antipoison).toBe(true);
 
     const stocked = buildPilotRestockInput(

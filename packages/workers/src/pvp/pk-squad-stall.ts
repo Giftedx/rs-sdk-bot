@@ -26,9 +26,11 @@ export function readGangRecord(dir = resolve(REPO_ROOT, 'scripts', 'pk-gang-reco
 /**
  * Applies the computed squad stall bound into `env.STALL_TICKS` when unset. The escort hold (ESCORT_HOLD=1 in the
  * environment or the arguments) stands at the post with no fight by design, so its bound is 0 (no stall check): the hold
- * ends at MAX_MINUTES or at the release file.
+ * ends at MAX_MINUTES or at the release file. A `STALL_TICKS=<n>` argument comes before both.
  */
 export function applySquadStallTicks(env: Record<string, string | undefined> = process.env, argv: readonly string[] = process.argv): void {
     const hold = env.ESCORT_HOLD === '1' || argv.includes('ESCORT_HOLD=1');
-    env.STALL_TICKS ??= hold ? '0' : String(squadStallTicks(readGangRecord()));
+    // A STALL_TICKS=<n> argument of the squad sets the bound as the environment does (a bench case passes it as an argument).
+    const arg = argv.find(x => /^STALL_TICKS=\d+$/.test(x));
+    env.STALL_TICKS ??= arg ? arg.slice('STALL_TICKS='.length) : hold ? '0' : String(squadStallTicks(readGangRecord()));
 }

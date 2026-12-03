@@ -167,6 +167,13 @@ describe('squad side of the hold', () => {
         const env4: Record<string, string | undefined> = {};
         applySquadStallTicks(env4, ['bun', 'scripts/pk-squad.ts', 'a']);
         expect(Number(env4.STALL_TICKS)).toBeGreaterThanOrEqual(900);
+        // A STALL_TICKS argument (a bench case) sets the bound; the environment still comes first.
+        const env5: Record<string, string | undefined> = {};
+        applySquadStallTicks(env5, ['bun', 'scripts/aio-pvp.ts', 'squad', 'STALL_TICKS=3000', 'ESCORT_HOLD=1']);
+        expect(env5.STALL_TICKS).toBe('3000');
+        const env6: Record<string, string | undefined> = { STALL_TICKS: '1200' };
+        applySquadStallTicks(env6, ['STALL_TICKS=3000']);
+        expect(env6.STALL_TICKS).toBe('1200');
     });
 });
 

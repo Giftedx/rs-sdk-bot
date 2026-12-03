@@ -197,12 +197,14 @@ const atBank = (c: BenchCase, post: { x: number; z: number }): BenchCase => {
 };
 
 export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
-  const sparMatrix = (key: string, matchups: readonly (readonly [string, string])[], args: string[] = [], at: { x: number; z: number } = { x: 3094, z: 3555 }): BenchCase => {
+  // `spread`: each pair stands that many tiles east of the last, out of the others' view; 0 puts every pair on the
+  // same two tiles.
+  const sparMatrix = (key: string, matchups: readonly (readonly [string, string])[], args: string[] = [], at: { x: number; z: number } = { x: 3094, z: 3555 }, spread = 0): BenchCase => {
     const letters = 'bcdefghijklmnopqrstuvwxyz0123456789'.slice(0, matchups.length * 2 - 1).split('');
     return {
       key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(matchups[0]![0], at.x, at.z),
       scriptArgs: ['spar', '{bot:b}', '900', ...letters.slice(1).map(l => `{bot:${l}}`), `SPAR_KITS=${matchups.map(m => m.join(':')).join(',')}`, ...args],
-      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(matchups[(i + 1) >> 1]![(i + 1) % 2]!, (i + 1) % 2 ? at.x + 2 : at.x, at.z) })),
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: kitFixture(matchups[(i + 1) >> 1]![(i + 1) % 2]!, at.x + ((i + 1) >> 1) * spread + ((i + 1) % 2 ? 2 : 0), at.z) })),
     };
   };
 
@@ -484,9 +486,37 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       presetConfig: sparFixture(3094, 3515), companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3580, { food: 0 }) }] },
     sparCase('extra:spar-no-slayer', sparFixture(3094, 3555, { noDragonSlayer: true }), sparFixture(3096, 3555, { noDragonSlayer: true })),
     sparMatrix('extra:spar-kits-x8', [['tribrid', 'tribrid'], ['tribrid', 'tribrid-pots'], ['tribrid', 'melee'], ['tribrid', 'ranger'], ['tribrid', 'mage'], ['tribrid', 'tribrid-adamant'], ['tribrid', 'tribrid-mithril'], ['tribrid-pots', 'tribrid-pots']]),
+    // The builds that trade the freeze runes for food (sharks, karambwans, the combo eat) or the staff and wave runes for
+    // food (bow and bind) against the base tribrid; and the builds against a pure melee kit. Pair 0 is a filler: its
+    // side A logs in first and wins the mirror, and the matrix leaves it out (pk-spar-matrix.ts).
+    sparMatrix('extra:spar-kits-food-x8', [['tribrid', 'tribrid'], ['tribrid-food', 'tribrid'], ['tribrid-food', 'tribrid'], ['tribrid-food', 'tribrid'],
+      ['tribrid-combo', 'tribrid'], ['tribrid-combo', 'tribrid'], ['tribrid-kara', 'tribrid'], ['tribrid-kara', 'tribrid']]),
+    sparMatrix('extra:spar-kits-lean-x8', [['tribrid', 'tribrid'], ['tribrid-bowbind', 'tribrid'], ['tribrid-bowbind', 'tribrid'], ['tribrid-bowbind', 'tribrid'],
+      ['tribrid-bowbind-staff', 'tribrid'], ['tribrid-bowbind-staff', 'tribrid'], ['tribrid-lean', 'tribrid'], ['hybrid', 'tribrid']]),
+    // Three boost potions against three more sharks, head to head, on the bow and bind base and on the live kit.
+    sparMatrix('extra:spar-kits-boost-x8', [['tribrid', 'tribrid'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'], ['tribrid-snare', 'tribrid-bowbind'],
+      ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks'], ['tribrid-dragon-sara', 'tribrid-dragon-sara-sharks']]),
+    // The live kit against the melee build in 7 pairs (pair 0 a filler), for a climb of the fight options against the
+    // gang's melee ganker: pk-spar-climb.ts --case extra:spar-vs-melee-x8 --against ganker.
+    sparMatrix('extra:spar-vs-melee-x8', [['tribrid', 'tribrid'], ...Array.from({ length: 7 }, () => ['tribrid-dragon-sara-sharks', 'melee'] as const)]),
+    // The live kit against the strongest builds of the two brackets (BUILD_BRACKETS, research/pvp-fight-loop.md
+    // "Pure builds"), one pair each: side B on `snap` attacks with its own styles. Pair 0 is a filler. Wilderness level
+    // 51: the live kit is combat 126 and `pure-dds-msb` 75, the lowest build here.
+    sparMatrix('extra:spar-vs-builds-x8', [['tribrid', 'tribrid'], ...(['pure-pray', 'pure-dds-msb', 'pure-hally', 'dragon', 'zerker', 'range-tank', 'rune-pure'] as const).map(b => ['tribrid-dragon-sara-sharks', b] as const)], [], { x: 3154, z: 3924 }),
+    // The live kit against the two combat 96 builds, its closest matchups (research/pvp-fight-loop.md "Pure builds"):
+    // 4 pairs against `dragon`, 3 against `zerker`, pair 0 a filler.
+    sparMatrix('extra:spar-vs-tanks-x8', [['tribrid', 'tribrid'], ...(['dragon', 'zerker', 'dragon', 'zerker', 'dragon', 'zerker', 'dragon'] as const).map(b => ['tribrid-dragon-sara-sharks', b] as const)], [], { x: 3154, z: 3924 }),
+    sparMatrix('extra:spar-kits-melee-x8', [['melee', 'melee'], ['tribrid', 'melee'], ['tribrid-pots', 'melee'], ['tribrid-food', 'melee'], ['ranger', 'melee'],
+      ['mage', 'melee'], ['tribrid-bowbind', 'melee'], ['tribrid-dragon', 'melee']]),
     ...Object.keys(KITS).map(kit => sparMatrix(`extra:spar-kit-${kit}-x8`, Array.from({ length: 8 }, () => [kit, kit] as const))),
+    // The tribrid mirror with each pair 20 tiles from the next: whether the edge of pair 0 needs the 16 accounts in one view.
+    sparMatrix('extra:spar-kit-tribrid-spread-x8', Array.from({ length: 8 }, () => ['tribrid', 'tribrid'] as const), [], { x: 3094, z: 3555 }, 20),
     sparMatrix('extra:spar-league-x8', LEAGUE.map(o => ['tribrid-pots', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
     sparMatrix('extra:spar-duel-hybrid-tank-range-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tank-range', 'hybrid'] : ['hybrid', 'tank-range']) as [string, string]), [], { x: 3125, z: 3790 }),
+    // The bow-and-bind tribrid (no staff, no wave runes, 21 sharks) against the hybrid, which beats the potion kit 7 of 12.
+    sparMatrix('extra:spar-duel-bowbind-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-bowbind'] : ['tribrid-bowbind', 'hybrid']) as [string, string])),
+    // The same with the bow-and-bind kit on side A of every pair, for pk-spar-climb --against.
+    sparMatrix('extra:spar-duel-bowbind-hybrid-a-x12', Array.from({ length: 12 }, () => ['tribrid-bowbind', 'hybrid'] as [string, string])),
     sparMatrix('extra:spar-duel-snare-hybrid-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['hybrid', 'tribrid-snare'] : ['tribrid-snare', 'hybrid']) as [string, string])),
     sparMatrix('extra:spar-mirror-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'tribrid-snare'] as const)),
     sparMatrix('extra:spar-league-snare-x8', LEAGUE.map(o => ['tribrid-snare', o.kit] as const), [`SPAR_B_PROFILES=${LEAGUE.map(o => o.profile).join(',')}`]),
@@ -518,7 +548,21 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-6v3-gang-rune-west-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3066, z: 3640 }, 6, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
     teamCase('extra:team-9v3-gang-rune-west-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3066, z: 3640 }, 9, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
     ...([6, 10] as const).map(n => teamCase(`extra:team-${n}v12-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200'], 12)),
-    ...([6, 10, 15, 20, 22, 24, 25] as const).map(n => teamCase(`extra:team-${n}v49-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=3000'], 49)),
+    // Under 24 of ours, gang accounts with no pair stand idle and the 900-tick idle stop halted the run (STALL_TICKS=0 lifts it).
+    // The wins land near 1050 ticks; the cap keeps a stalemate under 10 minutes, and the rungs under 20 never win, so 900 ticks.
+    ...([6, 10, 15, 20, 22, 24, 25] as const).map(n => teamCase(`extra:team-${n}v49-gang-stack-rune-x1`, 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, n, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', `SPAR_CAP=${n < 20 ? 900 : 1200}`, 'STALL_TICKS=0'], 49)),
+    // The 20 rung with focus fire on the lowest health bar in place of pairs (SPAR_A_PICK=low, team focus coordination).
+    // The 20 rung on the stack-hunter profile (the gang-hunter with no freeze).
+    teamCase('extra:team-20v49-gang-stack-nofreeze-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=stack-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    teamCase('extra:team-20v49-gang-stack-rune-low-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=low', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung against a gang that piles on our lowest health bar (SPAR_B_PICK=low): the gang's rule for one of several players is not known.
+    teamCase('extra:team-20v49-gang-stack-rune-pile-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=low', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung on 22 sharks with no bow and no antipoison (the meetings that are not wins end on food).
+    teamCase('extra:team-20v49-gang-stack-food22-x1', 'live-walker-iron-snare-rune-nopot-food22', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung with 24 sharks and the bow (no Snare, no antipoison).
+    teamCase('extra:team-20v49-gang-stack-food24-x1', 'live-walker-iron-rune-nopot-bow-food24', 'ganker-dds', 1, GANG_STACK, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
+    // The 20 rung on a multi-way tile south-east of the post (the post at GANG_STACK is single-way).
+    teamCase('extra:team-20v49-gang-stack-multi-x1', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 1, { x: 3150, z: 3570 }, 20, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200', 'STALL_TICKS=0'], 49),
     ...([24, 25] as const).map(n => teamBait3Plus1Case(`extra:team-${n}v49-gang-bait-3plus1-x1`, n, 49, GANG_STACK)),
     teamCase('extra:team-4v3-gang-skull-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds-skull', 2, { x: 3066, z: 3640 }, 4, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),
     ...([1, 2, 4] as const).flatMap(n => [
@@ -715,6 +759,41 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     run1Squad('extra:clone-run1-nopray-x1', { prayer: false, prey: '0,1,0', gang: { prayerLag: [0, 0, 0, 0, 0, 0, 0, 0, 1] } }),
     ...([['anti2', noAntipoison, 2], ['anti1', noAntipoison, 1], ['anti0', noAntipoison, 0], ['anti2-food', foodForAntipoison, 2], ['anti0-food', foodForAntipoison, 0]] as const)
       .map(([tag, change, from]) => withPackFrom(cloneSquad(`extra:clone-squad-5-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 5, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 5, change, from)),
+    // Focus fire: the never-skull guard off (each member takes a skull to hit any gang account, not only the one that hit
+    // it first) and the kill order Goondelf, Sugma, Ligma (research/gang-clones.md "Focus fire and the kill order").
+    cloneSquad('extra:clone-squad-4-chainbind-focus-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'NEVER_SKULL=0', 'SQUAD_ORDER=goondelf,sugma,ligma']),
+    // The repeat cycle: each clone comes back twice (SQUAD_GANG_REPEAT=2) after a death or a walk out, re-kitted from a bank
+    // that holds its kit three times, over 25 minutes of game time.
+    ((): BenchCase => {
+      const c = cloneSquad('extra:clone-squad-4-chainbind-repeat-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=25', 'STALL_TICKS=3000', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_GANG_REPEAT=2']);
+      const kitBank = (cfg: SaveConfig) => {
+        const n = new Map<number, number>();
+        for (const i of [...(cfg.equipment ?? []), ...(cfg.inventory ?? [])]) n.set(i.id, (n.get(i.id) ?? 0) + (i.count ?? 1) * 3);
+        n.set(385, (n.get(385) ?? 0) + 200);
+        return [...n].map(([id, count]) => ({ id, count }));
+      };
+      return { ...c, companions: c.companions!.map((comp, i) => (i < 3 ? comp : { ...comp, presetConfig: { ...comp.presetConfig!, bank: kitBank(comp.presetConfig!) } })) };
+    })(),
+    // The parts of the tribrid kit on the chain-bind kit: rune arrows in place of the iron ones, and the three boosts of
+    // the tribrid pack (super attack, super strength, ranging) in place of three sharks.
+    ...([
+      ['runearrow', (cfg: SaveConfig): SaveConfig => ({ ...cfg, equipment: cfg.equipment?.map(e => (e.id === IRON_ARROW ? { ...e, id: 892 } : e)) })],
+      ['boost', (cfg: SaveConfig): SaveConfig => { let n = 0; const inv = cfg.inventory!.filter(i => !(i.id === SHARK && n++ < 3)); return { ...cfg, inventory: [...inv, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] }; }],
+    ] as const).map(([tag, change]) => withPack(cloneSquad(`extra:clone-squad-4-chainbind-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']), 4, change)),
+    // The boost kit under the never-skull guard: `pile` sends the three clones on member 0, as the live gang piles on one
+    // player on a multi-way tile; `single` holds the gang's own single-way post, where the game lets one attacker on each
+    // of ours (research/gang-clones.md "The post under the guard").
+    ...([
+      ['pile', ['SQUAD_GANG_PREY=0']],
+      ['single', ['POST=3078,3640', 'ALLOW_SINGLE=1']],
+      ['arrow-single', ['POST=3078,3640', 'ALLOW_SINGLE=1']],
+    ] as const).map(([tag, extra]) => withPack(cloneSquad(`extra:clone-squad-4-chainbind-boost-${tag}-x1`, 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', ...extra]), 4,
+      (cfg: SaveConfig): SaveConfig => { let n = 0; const inv = cfg.inventory!.filter(i => !(i.id === SHARK && n++ < 3));
+        // `arrow-single`: rune arrows in place of the iron ones as well.
+        const equipment = tag.startsWith('arrow') ? cfg.equipment?.map(e => (e.id === IRON_ARROW ? { ...e, id: 892 } : e)) : cfg.equipment;
+        return { ...cfg, equipment, inventory: [...inv, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] }; })),
+    // One skulled member: the guard on for members 0-2 and off for member 3, that no gang account hits.
+    cloneSquad('extra:clone-squad-4-chainbind-oneskull-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'SQUAD_SKULLED=3', 'SQUAD_ORDER=goondelf,sugma,ligma']),
     cloneSquad('extra:clone-squad-4-chainbind-nomarch-x1', 'live-walker-iron-rune-chain-bind', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
     cloneSquad('extra:clone-pilot-4-chainbare-nomarch-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0']),
     cloneSquad('extra:clone-pilot-4-chainbare-single-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=10', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1', 'MARCH=0', 'PULL=0', 'POST=3075,3640', 'ALLOW_SINGLE=1']),
@@ -750,7 +829,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
         { id: 2436, count: 2 }, { id: 2440, count: 2 }, { id: 2444, count: 2 }, { id: 385, count: 60 }, ...(kit === 'staff' ? [{ id: 1401, count: 1 }, { id: 556, count: 600 }, { id: 565, count: 200 }] : [])] },
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: sparFixture(3094, 3540, { food: 0 }) }],
     })),
-    ...['tribrid-pots', 'tribrid-snare', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls']
+    ...['tribrid', 'tribrid-food', 'tribrid-bowbind', 'tribrid-bowbind-staff', 'tribrid-dragon-sara-sharks', 'tribrid-pots', 'tribrid-snare', 'tribrid-snare-sara', 'tribrid-snare-dhide', 'tribrid-snare-swap', 'tribrid-dragon', 'tribrid-snare-sara-mlb', 'tribrid-dragon-sara', 'tribrid-snare-sara-f14', 'tribrid-dragon-f14', 'tribrid-dragon-capeswap', 'tribrid-sara-mace', 'tribrid-sara-dls']
       .map(kit => sparMatrix(`extra:spar-escape-${kit}-x8`, Array.from({ length: 8 }, () => [kit, 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 })),
     sparMatrix('extra:spar-escape-tribrid-snare-x12', Array.from({ length: 12 }, () => ['tribrid-snare', 'runner'] as const), ['SPAR_SCENARIO=escape'], { x: 3125, z: 3790 }),
     sparMatrix('extra:spar-head-snare-sara-x12', Array.from({ length: 12 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-snare', 'tribrid-snare-sara'] : ['tribrid-snare-sara', 'tribrid-snare']) as [string, string])),

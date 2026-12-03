@@ -23,7 +23,7 @@ import {
     statuses,
 } from './monitors';
 import {
-    STALL_TICKS,
+    stallTicksNow,
     assertServerAllowed,
     deathStep,
     releaseLine,
@@ -244,10 +244,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     if (record && s.record) { s.record(record); records.set(s, record); }
     // Every session keeps a tick ledger (packages/core/src/ledger.ts); finish() prints it.
     // The ledger tracks dispatched SDK actions directly and also consults the random-event gate when active.
+    const stallLimit = stallTicksNow();
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
-        Math.max(STALL_TICKS, 300),
+        Math.max(stallLimit, 300),
         { script: scriptId, phase: () => activeStatusPhase(name) },
     );
     ledgers.set(s, led);
@@ -355,10 +356,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }
         stopTicks += died ? 0 : 1;
         const reason = stopReasonOf({
-            died, stopTicks, stallTicks: STALL_TICKS,
+            died, stopTicks, stallTicks: stallLimit,
             stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
             leaseLost: () => !localServer && !fleetLeaseAllowsWorker(repoRoot),
-            stalled: () => stalled(led.rows, STALL_TICKS),
+            stalled: () => stalled(led.rows, stallLimit),
         });
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;

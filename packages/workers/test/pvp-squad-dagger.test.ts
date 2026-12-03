@@ -204,3 +204,12 @@ describe('the bench drain of SQUAD_GANG_PRAYER', () => {
         }
     });
 });
+
+test('pickSquadFocus order: a target earlier in the kill order comes before a lower health bar', () => {
+    const view = [{ name: 'Goondelf', index: 1, distance: 2 }, { name: 'Ligma', index: 2, distance: 2 }, { name: 'Sugma', index: 3, distance: 1 }];
+    const hp = new Map([[1, 0.2], [2, 0.9], [3, 0.5]]);
+    const targets = new Set(['goondelf', 'ligma', 'sugma']);
+    expect(pickSquadFocus({ view, targets, health: p => hp.get(p.index)! })?.name).toBe('Goondelf');
+    expect(pickSquadFocus({ view, targets, health: p => hp.get(p.index)!, order: ['ligma', 'goondelf'] })?.name).toBe('Ligma');
+    expect(pickSquadFocus({ view, targets, health: p => hp.get(p.index)!, order: ['ligma'], skip: new Set(['ligma']) })?.name).toBe('Goondelf');
+});

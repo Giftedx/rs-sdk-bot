@@ -78,6 +78,10 @@ export const PROFILES: Readonly<Record<string, Profile>> = {
     // The gang prays against the weapon it sees, so bow and dagger in strict turns land each hit off its prayer; the
     // special goes out from the first health bar, and a shark at 40 HP: 807 ticks a clear against 883, 6 meetings each.
     'gang-hunter': { ...CHAMPION, adaptStyles: false, mixStyles: false, specBelow: 1, eatAt: 40, castArmour: 'keep', escapeAt: 60, escapeSpell: 1174, protectItem: false, flickEvery: 2, chase: false },
+    // The gang-hunter with no freeze, for a stack of gang accounts in single-way. With it 20 of ours win 4 seeds of 4
+    // against 49 with none dead but kill fewer of them; under 20 it kills fewer and wins no more (research/pvp-fight-loop.md,
+    // "The 49-account stack ladder").
+    'stack-hunter': { ...CHAMPION, adaptStyles: false, mixStyles: false, specBelow: 1, eatAt: 40, castArmour: 'keep', escapeAt: 60, escapeSpell: 1174, protectItem: false, flickEvery: 2, chase: false, freeze: false },
     // An attacker of the bench threats (research/gang-clones.md, "The attackers"): the champion that fights on when it is outnumbered.
     'attacker-fight': { ...CHAMPION, escapeOutnumbered: null },
     ganker: { rotation: ['melee'], specBelow: 1, eatAt: 79, prayerFlick: false, readOverheads: false },
@@ -270,7 +274,10 @@ export async function runPkSparCli(
         const league = env.SPAR_B_PROFILES?.split(',');
         const name = profile === 'a' ? nameA : league?.[pair % league.length] ?? nameB;
         const seed = env.BENCH_SEED === undefined ? {} : { mixSeed: Number(env.BENCH_SEED) * 1000 + pair * 2 + side };
-        return { ...sparOptions(name, profile === 'a' ? env.SPAR_A_OPTS : env.SPAR_B_OPTS, kit ? kitSwitches(kit) : TRIBRID_KIT, cap, base), ...seed };
+        // SPAR_OPTS_FROM=n: the pairs before n fight on their profiles alone. A filler pair that took a candidate's options
+        // changed the shared engine's draws for every other pair (research/pvp-fight-loop.md finding 89).
+        const extra = pair < Number(env.SPAR_OPTS_FROM ?? 0) ? undefined : profile === 'a' ? env.SPAR_A_OPTS : env.SPAR_B_OPTS;
+        return { ...sparOptions(name, extra, kit ? kitSwitches(kit) : TRIBRID_KIT, cap, base), ...seed };
     };
     let halted: string | undefined;
     const onStop = async (_s: unknown, reason: string) => { if (reason !== 'died') halted ??= reason; };
@@ -304,7 +311,9 @@ export async function runPkSparCli(
     const { tickWaits } = await import('../../../core/src/tick-stream');
     tickWaits.active++;
     const tFirst0 = Date.now();
-    const first = env.SPAR_LOGIN === 'b' ? null as unknown as Session : await openBot(botA, { onStop });
+    // SPAR_FIRST=b: side B of pair 0 logs in first, in place of side A (research/pvp-fight-loop.md finding 87).
+    const firstB = env.SPAR_FIRST === 'b';
+    const first = env.SPAR_LOGIN === 'b' ? null as unknown as Session : await openBot(firstB ? botB : botA, { onStop });
     const firstMs = Date.now() - tFirst0;
     const serial = env.SPAR_SERIAL_LOGIN === '1';
     let loginChain: Promise<unknown> = Promise.resolve();
@@ -312,8 +321,8 @@ export async function runPkSparCli(
     const pairs: [Session, Session][] = await Promise.all(names.map(async ([x, y], i): Promise<[Session, Session]> => inTurn(async () => {
         const order = env.SPAR_LOGIN === 'b';
         const b0 = order ? await openBot(y, { onStop }) : null;
-        const a = i === 0 && first ? first : await openBot(x, { onStop });
-        const b = b0 ?? await openBot(y, { onStop });
+        const a = i === 0 && first && !firstB ? first : await openBot(x, { onStop });
+        const b = b0 ?? (i === 0 && first && firstB ? first : await openBot(y, { onStop }));
         for (const s of [a, b]) (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
         if (env.SPAR_FULL_STATE !== '1') for (const s of [a, b]) {
             const collector = (s.client as { collector?: Record<string, unknown> } | undefined)?.collector;

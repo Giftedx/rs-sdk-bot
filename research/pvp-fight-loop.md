@@ -185,9 +185,43 @@ Read in the server scripts; each is a knob of the fight loop or a build of `scri
   levels. The loop uses it for a kit that carries the axe (`defaultSpec`, kit `live-walker-iron-rune-chain-bind-axe`
   in `scripts/pk-kits.ts`), in place of the melee special.
 
-Gap: in two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order
-(side A first, then side B first) the kills were 5 to 3 and 3 to 5. The cause of a side's advantage is not found. The
-climber and the ladder put each profile on both sides.
+In two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order (side A
+first, then side B first) the kills were 5 to 3 and 3 to 5. The advantage sits in pair 0, whose side A logs in first
+(finding 87); the climber and the kit matrix leave pair 0 out. The engine's processing order is not the cause. The
+engine runs players in `playerLoop` order (`World.ts` `processPlayers`): 8 buckets by the low 3 bits of the address,
+then login order, so every bench client (127.0.0.1) acts in login order. In the `tribrid` mirror
+(`extra:spar-kit-tribrid-x8`, both sides `champion`, seeds 1 to 5, pairs 1 to 7), compared with the default parallel
+logins (−2.2, 6 batches, F 1.00):
+
+| Logins | Mean net, pairs 1 to 7 | Batch effect | Pair-0 side A |
+|---|---|---|---|
+| serial, side A first (`SPAR_SERIAL_LOGIN=1`) | −3.5 | none (F 0.60) | 4 of 5, mean +15.2 |
+| parallel, side B first (`SPAR_LOGIN=b`) | +9.4 | whole batches go to one side (batch means −11.8 to +25.9, F 6.5, intraclass correlation 0.44) | 3 of 5, mean +3.6 |
+
+The climb uses the default logins, so its pairs count as separate samples there. Under `SPAR_LOGIN=b` they do not.
+The edge follows the batch's login timing, not the fight. Each change below is one batch for each of seeds 1 to 5 of
+the same mirror (pairs 1 to 7 as above):
+
+| Change | Pair 0 | Pairs 1 to 7 |
+|---|---|---|
+| each pair 20 tiles from the next, out of the others' view (`extra:spar-kit-tribrid-spread-x8`) | side A 5 of 5, mean +32.2 | mean -1.7 |
+| each pair in its own process (`SPAR_PROCS=8`) | side A mean -4.7 | mean -8.6 |
+| side B of pair 0 logs in first (`SPAR_FIRST=b`) | side B 5 of 5, side A mean -19.3 | side A 32 of 35, mean +22 |
+
+In the `SPAR_FIRST=b` batch of seed 5 both sides of a pair attacked alike (pair 0 199 and 198 attacks) and the winners
+dealt 2.0 to 2.6 damage for each attack against 1.3 to 1.8, so the edge is in what the attacks hit, not in how often
+they go out. It is not the lockstep acknowledgement: every account acknowledged every tick on its own script's
+wait (`ACK_STAT` `scriptTicks` equal to `ticks`, `listenersLow` 0, for all 16 accounts under both login orders). It
+is not the per-tick reseed: the first 8 draws after `simReseed` average 0.500 for JavaRandom and Math.random over
+200,000 ticks on each of 5 seeds. A batch repeats exactly on one seed (3 runs of seed 1), but any change of wall
+time in the logins gives a different batch: with the engine trace on (`BENCH_TRACE`) the default logins gave the
+`SPAR_FIRST=b` pattern on seed 1 (pair 0 -39.6, side A of pairs 1 to 7 7 of 7), with the login ticks in the engine's
+order (side A of pair 0 at tick 3, side B at 6, the other sides A at 7, the other sides B at 10). So which side of
+a batch is favoured is set when its accounts log in, and a case with a different kit on each side reads the kits
+plus that tilt. The climb is safe from it: each sample is a candidate and the champion on the same pairs and seed,
+and pair 0 fights on its profiles alone. Evidence: `.practice/pk-spar/pairbias/` (`spread.log`, `procs.log`,
+`firstb.log`, `ack/summary.log`, `trace/`), `.practice/pk-spar/rngdraw/draws.ts`. Gap: the step from the login
+ticks to the hit outcomes.
 
 ### What each build is worth
 
@@ -212,12 +246,59 @@ Lost City and Dragon Slayer.
 
 - Food wins a stand-up fight. The melee and ranger builds deal less net damage than the tribrid and still win,
   with 4 and 5 more sharks: the tribrid's staff, bow and five rune stacks take the slots.
-- The three boost potions are worth more than the three sharks they replace: 11 wins of 16, net +13.6.
+- `tribrid-pots` against `tribrid` reads 11 wins of 16 here, with pair 0 on its side; head to head, three sharks beat
+  the three boost potions (Food, boosts and the freeze runes).
 - The dagger is the best special weapon here: the mace and the longsword builds win less.
 - Rune armour is worth its cost: the bare, adamant and mithril builds win 0 or 1 of 16.
 
-Gap: 16 spars for each row; the builds that trade the freeze runes for sharks or potions (`tribrid-food`,
-`tribrid-lean`, `hybrid`) and every build against `melee` are not measured.
+Gap: 16 spars for each row; a duel case puts the build on side A of pair 0, whose first login wins the mirror (finding
+87), so each row carries about 2 spars of that advantage.
+
+### Food, boosts and the freeze runes
+
+Pairs 1 to 7 of each batch (pair 0 is a filler, finding 87), both sides `champion`, seeds 1 to 6 (the boost case 1 to
+8). A kill or a death is side A's; the rest are draws at the 900-tick cap. `tribrid-bowbind` is the tribrid with no
+staff and no wave runes and 3 more sharks (21): the champion fights with the bow and the dagger, and a bind spell needs
+no staff.
+
+| Side A | Side B | Spars | Kills | Deaths | Net | Case |
+|---|---|---|---|---|---|---|
+| `tribrid-bowbind` | `tribrid` | 18 | 16 | 2 | +3.5 | `extra:spar-kits-lean-x8` |
+| `tribrid-bowbind-staff` (20 sharks) | `tribrid` | 12 | 7 | 4 | -0.5 | |
+| `tribrid-lean` | `tribrid` | 6 | 3 | 3 | +1.7 | |
+| `hybrid` | `tribrid` | 6 | 4 | 2 | -5.2 | |
+| `tribrid-food` | `tribrid` | 18 | 12 | 6 | -0.6 | `extra:spar-kits-food-x8` |
+| `tribrid-combo` | `tribrid` | 12 | 6 | 5 | -3.2 | |
+| `tribrid-kara` | `tribrid` | 12 | 3 | 9 | -12.5 | |
+| `tribrid-snare` (boosts) | `tribrid-bowbind` (sharks) | 24 | 4 | 16 | -9.9 | `extra:spar-kits-boost-x8` |
+| `tribrid-dragon-sara` (boosts) | `tribrid-dragon-sara-sharks` | 32 | 4 | 23 | -8.2 | |
+| `tribrid` | `melee` | 6 | 2 | 3 | -1.5 | `extra:spar-kits-melee-x8` |
+| `tribrid-pots` | `melee` | 6 | 1 | 5 | -10.3 | |
+| `tribrid-food` | `melee` | 6 | 1 | 0 | +9.1 | |
+| `tribrid-bowbind` | `melee` | 6 | 1 | 0 | -1.8 | |
+| `tribrid-dragon` | `melee` | 6 | 3 | 1 | +10.6 | |
+| `ranger` | `melee` | 6 | 0 | 6 | -59.8 | |
+| `mage` | `melee` | 6 | 0 | 6 | -39.4 | |
+
+Against the runner (`extra:spar-escape-<kit>-x8`, `SPAR_SCENARIO=escape`, the runner leaves at 60% health with 3
+sharks and a glory, seeds 1 to 4, 32 chases each, pair 0 included for every kit): `tribrid` kills 12, `tribrid-bowbind`
+7, `tribrid-bowbind-staff` 4 and `tribrid-food` (no freeze runes) 0.
+
+- Three sharks beat the three boost potions in a stand-up fight on both bases: 4 kills to 16 deaths and 4 to 23.
+- The freeze runes are what catch a runner: with none, no catch in 32; with them and no staff, 7 of 32.
+- The bow and bind kit wins the stand-up fight against the staff kit (16 of 18 decided) for 48,600 coins less.
+- Pure ranger and mage builds lose every spar against the melee build; a tribrid build holds it to draws.
+
+On the Saradomin-cape base the runner chase is even (pairs 1 to 7, seeds 1 to 4): with the boosts 11 kills of 28, net
++12.2; with 3 sharks in their place 11 of 28, net +21.6. The hunt's pack (`restock` in `hunt-kits.ts`) takes no boost in
+place of a shark unless `HUNT_BOOSTS=1`. The live pilot buys no super set (`superPots: false` in
+`buildPilotRestockInput`, `scripts/pk-live/live-pilot.ts`), and its staging withdraws prayer potions, super restores and
+antipoison only. The roam (`huntOnce` in `roam.ts`) has no pack of its own: `bankTrip` in `wild-rules.ts` refills the
+start pack that the caller staged.
+
+Gap: 6 spars for each melee row; boosts in a
+squad (the gang squad's boost pack, research/gang-clones.md) are a different fight and not measured here; when in a
+fight the boost side falls behind is not traced.
 
 The climb, mirror and matrix, 16 or more paired spars for each candidate: no option beat the base loop in the tribrid
 mirror (style orders, eat level 35 to 66, prayer restore level, special threshold 0.3 to 1, freeze rule, kiting a
@@ -246,6 +327,93 @@ Use a batch case for every comparison: `extra:spar-x8` and `extra:spar-escape-x8
 at the same spot (a player blocks no tile, and a fight loop names its one target). The ladder takes a batch key as
 any other case.
 
+- Length. The bench stops a run at 600 s (`BENCH_TIMEOUT_MS`), so no case runs past 10 minutes. The largest cases
+  run under 5 (seed 1, two at once): `extra:team-25v49-gang-stack-rune-x1` (74 accounts) 252 s,
+  `extra:team-24v49-gang-bait-3plus1-x1` 247 s, `extra:spar-x16` 50 s, `extra:roam-field` 45 s,
+  `extra:spar-head-tank-dragon-x14` 44 s, `extra:squad-2-gang-trips-altar-x1` 32 s, `extra:clone-4v3-walkin-x1` 21 s,
+  `extra:army-deep-x5` 10 s; the 8-pair batches take 16 to 28 s. One case of each other family (seed 7, alone):
+  `extra:army-route-defend-deep-x5` 100 s, `extra:clone-cycle-solo-x1` 55 s, `extra:threat-team5-off-x1` 51 s,
+  `extra:attack-team5-pile-six-x1` 49 s, `extra:clone-run1-x1` 44 s, `extra:spar-rivals-hybrid-x12` 43 s,
+  `extra:gang-live-check-noescape-recoil-x1` 41 s, `extra:clone-bis-deep21-team5-4-x1` 38 s,
+  `extra:threat-ranger-fof-p04s99-x1` 31 s, `extra:clone-threat3-bis-rune-x1` 28 s, `extra:team-3v3-gang-rune-multi-x2`
+  27 s, `extra:hunt-death-rekit` 27 s, `extra:clone-tribrid-scattered-follow-x1` 20 s, `extra:kite-chase-mage-x4` 19 s,
+  `extra:clone-squad-5-chainbind-axe-spec1-special-x1` 18 s, `extra:team-4v1-runner-multi-x2` 12 s. The first case of
+  each of 40 further families passes in 8 to 109 s (seed 7, alone): the longest are `extra:team-10v12-gang-stack-rune-x1`
+  109 s, `extra:threat-mage-off-x1` 102 s, `extra:roam-defend` 98 s, `extra:clone-live-check-x1` 95 s and
+  `extra:spar-league-x8` 77 s; the 186 `extra:spar-duel-*` cases run 68 s for the first. Every one of the 95 families
+  has a timed case. Evidence: `.practice/pk-spar/timing.log`, `.practice/pk-spar/timing2.log`,
+  `.practice/pk-spar/timing3.log`.
+- The 49-account stack ladder (`extra:team-<n>v49-gang-stack-rune-x1`). Under 24 of ours, the gang accounts with no
+  pair stood idle and the 900-tick idle stop halted the run at about 877 ticks after 305 to 402 s. With
+  `STALL_TICKS=0` and a 900-tick cap under 20 of ours (1200 from 20), each rung runs in 159 to 249 s (seed 7, alone).
+  Outcomes: 6, 10 and 15 of ours draw at 900 ticks with no deaths of ours and 2, 7 and 12 gang deaths, and on seeds 1
+  to 4 the 6 rung draws 3 and loses 1 with 0 to 3 gang deaths a run, the 10 rung draws 3 and loses 1 with 3 to 8; 20 of ours win
+  4 of 6 runs (seeds 1 to 3 at 864 to 1048 ticks, and one run on the 3000-tick cap at 1018), draw one at the cap
+  (seed 4, 7-11, 2 of ours dead) and lose one 9-17 at 995 ticks when all of ours left the fight (seed 7); 22 of ours
+  win 14-0 at 1045 ticks, and on seeds 1 to 4 win 2, draw 1 at the cap (4-11) and lose 1 (12-12, all of ours left)
+  with 27 to 38 gang deaths a run, so 22 do no better than 20; 15 of ours draw all of seeds 1 to 4 at 900 ticks with 14
+  to 25 gang deaths a run and 5 of ours dead in all; 24 and 25 win 11-0 and 13-0, and on seeds 1 to 4 each wins 3
+  with none of ours dead: 24 loses seed 1 at 9-2 ahead when all of ours left, 25 draws seed 4 at the cap 12-7. From
+  20 of ours up every meeting that is not a win ends with ours level or ahead and walking off: in the 24 seed-1 loss
+  all 24 escapes come at the escape point with no food left (`escapeAt` acts only with no food in the pack,
+  `fight.ts` escapeNow) and none from the outnumbered rule. The kit carries 20 sharks. Eating later does not stretch
+  the food: at an eat point of 30 (the profile's is 40, `--set SPAR_A_OPTS={"eatAt":30}`) the 20 rung wins 2 and loses
+  2 of seeds 1 to 4 with 19 to 27 escapes a run (`.practice/pk-spar/stack20-eat.log`). Pairs hold against a gang
+  that piles on our lowest health bar (`extra:team-20v49-gang-stack-rune-pile-x1`, `SPAR_B_PICK=low`; the gang's rule
+  for one of several players is an unknown, `research/gang-clones.md`): seeds 1 to 4 win 3 and lose 1 with 20 to 42
+  gang deaths a run and 5 of ours dead, against 3 wins and a draw with 2 dead when the gang pairs. Two of the wins
+  stand 5-15 and 3-11: the team scorer gives a meeting to the side with members still active, and no gang account
+  was (`.practice/pk-spar/stack20-pile.log`; 198 to 219 s a run). Two more sharks for the bow and the antipoison do
+  not win more (`live-walker-iron-snare-rune-nopot-food22`, `extra:team-20v49-gang-stack-food22-x1`): seeds 1 to 4
+  win 3 and lose 1 with 5 of ours dead and 6889 to 9432 damage taken a run, against the bow kit's 4250 to 6940; with
+  no bow ours stand in melee reach for the whole fight (`.practice/pk-spar/stack20-food22.log`). Evidence: `.practice/pk-spar/timing3.log`,
+  `.practice/pk-spar/timing4.log`, `.practice/pk-spar/rungs.log`, `rungs-24-25.log` and `rungs-6-10.log` (the seeds of every rung; 137 to 271 s a run),
+  `.practice/sim/aio-bench/output-seed-{1..4}/extra_team-20v49-gang-stack-rune-x1.log`.
+  The seed-7 loss: all 9 of ours left alive teleported out at 42 to 58 Hitpoints (the gang-hunter escape point is 60),
+  and the team scorer gives the meeting to the side with members still active. A lower escape point does not win
+  more of the rung: on seeds 1 to 4, escape at 60 wins 3 and draws 1 with 2 of ours dead in all; at 40, 2 wins, a
+  draw and a loss with 15 dead; at 30, 2 wins, a draw and a loss with 20 dead (`--set SPAR_A_OPTS={"escapeAt":n}`).
+  Evidence: `.practice/pk-spar/stack20-escape.log`. Pairs beat focus fire against the stack: with the same 20 of ours
+  picking the lowest health bar under team focus coordination (`extra:team-20v49-gang-stack-rune-low-x1`,
+  `SPAR_A_PICK=low`), seeds 1 to 4 are 4 losses with all of ours out of the fight at 850 to 1148 ticks, 5 to 14 gang
+  deaths a run and 3 of ours dead, against pairs' 3 wins and a draw with 29 to 38 gang deaths a run. Evidence:
+  `.practice/pk-spar/stack20-low.log`. Why: under focus fire ours take 8791 to 9418 damage a run (mean 9202) against
+  pairs' 4250 to 6940 (mean 5820), and 20 or 21 teleports a run take every one of ours out before the gang breaks.
+  Ours chase the lowest bar across the field while the gang's pairs keep hitting them: the focus runs log 11,396 to
+  14,944 target stops a run against 5,099 to 9,200 for pairs at escape 30. Evidence: `.practice/pk-spar/pickstats.sh`
+  over `.practice/sim/aio-bench/output-seed-{1..4}/`. Gap: the stop counts of pairs come from the escape-30 runs, not
+  matched runs. The single-way post is the tile: the same 20 of ours meet the 49 at 3150,3570 in multi-way combat
+  (`extra:team-20v49-gang-stack-multi-x1`). With the champion's outnumbered rule (`escapeOutnumbered: 2`,
+  `scripts/pk-champion.json`) all of ours teleport out at full health in 12 to 18 ticks: seeds 1 to 4 are 4 losses
+  with no gang deaths and 1 of ours dead in all. With the rule off (`--set 'SPAR_A_OPTS={"escapeOutnumbered":null}'`)
+  all 20 of ours die in 177 to 233 ticks for 0 to 3 gang deaths a run. The rule saves the kits; the live hunt and roam
+  set it to 2 (`hunt.ts`, `roam.ts`). Evidence: `.practice/pk-spar/stack20-multi.log` and
+  `stack20-multi-stay.log` (20 to 84 s a run). Gap: a multi-way tile with a choke that limits how many of the 49 reach
+  ours is not measured. The freeze trades our safety for gang kills at the stack. The champion's freeze on a low
+  health bar (`freeze: "low"`, `scripts/pk-champion.json`) casts Snare 232 to 362 times a run at the 20 rung, 27 to
+  41% of them at distance 1 (eat-30 runs, `.practice/sim/aio-bench/output-seed-{1..4}/`). Seeds 1 to 4, 20-shark kit:
+
+  | Rung | Freeze | Result | Ours dead (4 runs) | Gang deaths a run | Damage taken a run | Ticks |
+  |---|---|---|---|---|---|---|
+  | 20 | low (profile) | 3 wins, 1 draw | 2 | 29 to 38 | 4250 to 6940 | 864 to 1200 |
+  | 20 | flee (live squad, `squad.ts` `SQUAD_OPTS`; 54 to 71 casts) | 4 wins | 1 | 25 to 32 | 4162 to 5501 | 746 to 899 |
+  | 20 | off (`stack-hunter`) | 4 wins | 0 | 24 to 31 | 2595 to 3371 | 560 to 814 |
+  | 20 | low, `freezeFloor: 1` (no low-bar freeze in melee reach; 183 to 269 casts, 4 to 7% adjacent) | 2 wins, 1 draw, 1 loss | 5 | 17 to 30 | 4219 to 7782 | 942 to 1201 |
+  | 15 | low | 4 draws | 5 | 14 to 25 | 4311 to 6065 | 900 |
+  | 15 | off | 4 draws | 3 | 2 to 9 | 2076 to 4080 | 900 |
+  | 15 | low, `freezeFloor: 1` | 1 win, 3 draws | 3 | 3 to 11 | 5561 to 6626 | 889 to 901 |
+  | 10 | low | 3 draws, 1 loss | 2 | 3 to 8 | 2593 to 4644 | 849 to 901 |
+  | 10 | off | 4 draws | 5 | 1 to 5 | 1844 to 3182 | 900 |
+
+  At 20 the freeze off wins every seed with none of ours dead and about a fifth fewer gang kills; under 20 it kills
+  fewer and wins no more. A kit of 24 sharks with the bow and no Snare runes or antipoison
+  (`live-walker-iron-rune-nopot-bow-food24`, `extra:team-20v49-gang-stack-food24-x1`) matches the freeze off: 4 wins,
+  none dead, 24 to 31 gang deaths, 3948 to 4417 taken. Evidence: `.practice/pk-spar/stack20-nofreeze.log`,
+  `stack20-flee.log`, `stack20-food24.log`, `nofreeze-rungs.log`, `floor-rungs.log`, `rungs.log`, `rungs-6-10.log`
+  (131 to 244 s a run). Keeping the freeze off only in melee reach is worse than either: the cost is the spell time
+  on targets 2 or more tiles away, not the adjacent casts. Gap: why the freeze kills more is not traced (a frozen gang account cannot walk off, an unchecked mechanism);
+  every enemy of the 49 is in view at every rung, so a freeze rule by the count of enemies in view cannot tell 15
+  from 20.
 - Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
@@ -524,6 +692,30 @@ for each 100 ticks.
 - **A build with one style from range loses.** `pure-mage` won 0 of 21 and `mage-tank` 2 of 21. `pure-ranger` won
   2 of 17 against the two Prayer 43 pures and the rune, zerker, dragon and range-tank builds (both from
   `pure-hally`), and every fight against the other builds.
+- **The live kit kills every build of the brackets.** `tribrid-dragon-sara-sharks` on `champion` (combat 126) won
+  28 of 28 against the strongest builds on `snap` (`extra:spar-vs-builds-x8`, Wilderness level 51 at (3154, 3924),
+  seeds 1 to 4, pairs 1 to 7). Mean net for each 100 ticks: `pure-dds-msb` +239.5, `pure-hally` +218.5,
+  `pure-pray` +176.4, `range-tank` +152.8, `rune-pure` +114.9, `dragon` +97.5, `zerker` +86.7. A combat 75 to 80
+  pure reaches a combat 126 account only at Wilderness level 46 to 51 or deeper; at the case's first tile (level 5)
+  no pair could attack. Evidence: `.practice/pk-spar/vsbuilds/` (`base.log` at level 5, `deep.log`).
+  The kit fights from side A; the largest side tilt a login timing gave (+22, above) is under the smallest row.
+  With the builds on `champion` as well (both sides read prayers and mix styles) the kit still wins 28 of 28 (seeds 1
+  to 4): `pure-dds-msb` +246.6, `pure-hally` +237.8, `pure-pray` +184.7, `range-tank` +112.2, `rune-pure` +110.6,
+  `zerker` +63.9, `dragon` +49.1. The two combat 96 builds gain most from the profile (`dragon` +97.5 on `snap`).
+  Evidence: `.practice/pk-spar/vsbuilds/champion.log`.
+  Against them on `champion` no fight option beats the champion either (`--against champion`, 21 candidates, 2 to 5
+  batches): `eatAt` 35 to 66 −18.1 to +2.3, `specBelow` 0.3 to 1 −4.2 to +7.2 (t 1.26 at 1), `bowBurst` 0.45 to 0.8
+  −27.2 to +6.1, the four attack styles −16.7 to +2.4, and the rotations within ±6.5 but magic and melee with no bow
+  −43.6 (t −4.38); a rotation that starts with magic plays as the champion's, since the kit carries no damage spell.
+  The pairs against `dragon` and `zerker` alone read `specBelow` 1 at +23.4 and +12.5 there (5 samples each); on
+  `extra:spar-vs-tanks-x8` (4 pairs against `dragon`, 3 against `zerker`, both on `champion`) it reads +1.27 (n 21,
+  t 0.17), `bowBurst` 0.8 −11.04 (t −1.23) and dagger defensive +2.50 (n 42, t 0.55). Evidence:
+  `.practice/pk-spar/climb-builds-champ.log`, `.practice/pk-spar/climb-tanks.log`.
+  No fight option beats the champion here (`pk-spar-climb.ts --case extra:spar-vs-builds-x8 --against snap`, each
+  sample the candidate less the champion in the same pair, pairs 1 to 7, 2 or 3 batches): `specBelow` 0.3 to 1
+  -5.0 to -16.7 (t -0.52 to -1.51), `bowBurst` 0.45 to 0.8 -6.7 to -9.6, `standOff` 2 +1.6 (t 0.21) and 5 -4.2,
+  `freeze` `flee` -33.0 (t -2.89) and `true` -27.5 (t -2.24). Evidence: `.practice/pk-spar/climb-builds2.log`.
+  Gap: one fight for each matchup and seed; the Defence 60 builds take the longest to kill.
 - **The two-handed sword loses.** `pure-r2h` won 4 of 21. The loop alternates the bow and the 7-tick weapon; a loop
   that keeps the slow weapon for the kill is not measured. The halberd has the same attack time, and its build
   wins 12 of 21 with Prayer 43.
@@ -1319,6 +1511,14 @@ seed 2 / seed 3. `prayerOut` is the tick at which our prayer points reached 0.
   ring, so the ring changes nothing there. Seeds 1 and 3 differ from their runs with no ring (cause not found), so 3 seeds
   cannot separate a ring from this spread. The log holds no game message, so it does not say whether the ring ever fired.
   Not kept.
+- **Rings in the tribrid duel.** `tribrid-recoil` and `tribrid-life` (the tribrid with the ring) against `tribrid`, both
+  sides `champion`, pairs 1 to 7 of `extra:spar-duel-<kit>-x8` at level 5 (`--set SPAR_A=champion --set SPAR_B=champion`),
+  seeds 1 to 4. Recoil: 13 wins, 14 losses, 1 draw, net -2.4 to +7.9 for each 100 ticks; no gain. Life: 10 wins, 5
+  losses, 13 draws, net -6.4 to +2.4; the draws are escapes at 10% of the Hitpoints (`escapes=1` to `4` a batch), so the
+  ring keeps the kit in most fights that would end in a death and gives up some wins. Evidence:
+  `.practice/pk-spar/ring-champ.log`, `duelside.py` (30 to 49 s a run). Gap: 3 of the 8 batches report `fail`
+  with 8 valid fights: a child of the batch exits with a non-zero code, cause not traced; whether a hunter wants the
+  ring is a trade of kills for kits that the duel score does not price.
 - **Prayer.** `live-walker-iron` carries no prayer potion, so its prayer ends at 0 in every meeting. The pilot takes up to 3
   prayer potions from its bank (`live-pilot.ts`), and the kit `live-walker-iron-pray` carries 3 in place of the defence
   potion and 2 sharks. With it:
@@ -1446,7 +1646,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
 - **Rune armour is the largest cut.** Full rune loses 97 HP a kill where adamant body and legs lose 142 to 146: about
   2 sharks less a kill. NPC shops sell the rune platebody (Oziach, `runeplateshop`, Dragon Slayer) and platelegs
   (`runiteshop`), but no rune full helm (smithing only: `smithing_rune4`); the adamant helm is `helmetshop`.
-- **The antipoison pays; the boosts do not.** Without an antipoison our account loses about 45 HP more a kill (8
+- **The antipoison pays; the boosts do not** (a lone hunter; in a squad of four the boosts pay: [gang-clones](gang-clones.md), "The kit under focus fire"). Without an antipoison our account loses about 45 HP more a kill (8
   meetings a row). The boosts save nothing over 16 meetings (146 HP a kill without, 142 with), and they are the one
   supply that no shop sells (super attack, strength and defence are herblore only); the regular antipoison is sold
   by `junglestore`.
@@ -1692,8 +1892,10 @@ Each lever of a meeting, with what is measured. A lever with no result is a test
   - Single-way or multi-way: single-way only. Measured on the post tile and on one tile at the edge.
   - The edge of the Wilderness north of Edgeville (level 1 to 3, single-way, bank 25 tiles south at (3092, 3496)): one
     step south ends every attack, and the bank gives food that the gang does not get back. Measured above.
-  - A tile that a melee attacker cannot stand beside (all four side tiles blocked, a clear line for the bow): not
-    searched in the map. One such tile makes the gang harmless.
+  - A tile that a melee attacker cannot reach from beside does not exist for a walking account. A melee hit needs a
+    side tile with no wall between (`RectangleBoundary.ts`). A straight step comes from a side tile across an open
+    edge. A diagonal step needs both side tiles on its way passable and the target tile open on those two edges
+    (`StepValidator.ts` `isBlockedSouthWest`), so either of them is a tile to hit from.
   - The lines at level 20 (teleport spells) and 30 (glory): the post is under both.
 - **The time.** One or two of the three are away at times (the Chaos Temple altar, the Monastery, the tile at
   (2934, 3516)), and the world feed shows where each one is. A meeting with one or two of them is `SPAR_GANG=1` or
@@ -2058,7 +2260,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     against the hybrid, 12 to 0 against the ranger. With all three styles the champion had 2 kills and 10 deaths
     there, and none in 16 spars against the hybrid over four profiles. A spell takes 5 ticks; the bow takes 3 and
     the dagger 4. The champion profile and the hunter use the two-style rotation; the hunter keeps magic for the
-    freeze. Gap: the hybrid still wins 7 of 12; no kit yet that trades the wave runes and the staff for food.
+    freeze. The bow-and-bind tribrid (`tribrid-bowbind`: no staff, no wave runes, 21 sharks) ties the hybrid on the current loop: pairs 1 to 11 of `extra:spar-duel-bowbind-hybrid-x12`, both sides `champion`, seeds 1 to 4, 12 wins, 12 losses and 20 draws at the 900-tick cap, with a net of +8.3, +10.2, -11.4 and -13.0 for each 100 ticks (evidence: `.practice/pk-spar/bowbind-hybrid.log`, `duelside.py`; 50 to 58 s a run). Gap: the potion kit's 5 of 12 is from an older loop and is not rerun beside it; seeds 1 and 2 go to the kit and seeds 3 and 4 to the hybrid. A climb of the kit's options against the hybrid (`pk-spar-climb.ts --case extra:spar-duel-bowbind-hybrid-a-x12 --against champion --measure scores --max-runs 2`, n 22 a candidate) rejects `specBelow` 0.3 to 1, `standOff` 2 and 5 and `bowBurst` 0.45 to 0.8 (mean -79 to +48, t under 1.4). Every value of the style knob scores above the champion: `meleeStyle` 0 +229 (t 3.69), `meleeStyle` 3 +169 (t 2.62), `rangedStyle` 0 +144 (t 2.45), `rangedStyle` 2 +128 (t 3.45); the tool accepts only at n 32, so none is accepted. With no style option the loop sends no combat style for melee turns (`fight.ts` `meleeIdx`), so the lead is style management at all, not one style. Evidence: `.practice/pk-spar/climb-bowbind-hybrid.log`. Gap: the style knob at n 32 or more against the hybrid.
 24. **Changes that did not win.** The special attack from 50% health: 4 kills and 12 deaths in 16 spars against the
     champion. Three restore potions and 17 sharks: 11 kills and 11 deaths in 22 decided spars against the tribrid
     kit. Against the three rival builds, 12 spars each: body armour kept on for a shot or a cast 4 to 6, freeze and
@@ -2478,7 +2680,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     lands 13 specials, and it still leaves with 54 to 70 HP: three dragon dagger specials into Protect from Melee
     and rune armour deal less than the target heals from its sharks. Escape HP (three accounts, mean of 6): none 78,
     `OPEN_FREEZE` set 61, all five with the graphic read 76. The army's prey stays the target with no food or no
-    escape (findings 52 to 56). `defaultSpec` handles dragon dagger, dragon longsword, dragon mace, dragon halberd, rune claws, dragon spear, magic longbow and magic shortbow. Gap: no kit with dragon longsword, dragon mace, rune claws or dragon halberd has been bench-compared against the dagger kit across 6 seeds.
+    escape (findings 52 to 56). `defaultSpec` handles dragon dagger, dragon longsword, dragon mace, dragon halberd, rune claws, dragon spear, magic longbow and magic shortbow. The dagger special outranks the claws and the halberd on the game's own rules: it lands two hits, each at 115% of the maximum and 115% of the attack roll, for 25% of the bar (`pvp_dragon_dagger.rs2`); rune claws land one hit at 110% with no accuracy bonus for 25% (`pvp_rune_claws.rs2`); the halberd lands one hit at 110% against a player for 30% (`pvp_dragon_halberd.rs2`, the second hit only for a larger target), and both take both hands (`claws.obj` wearpos righthand and lefthand), so no shield. The longsword (one hit at 125%) and the mace (one hit at 150%, 125% accuracy) lose to the dagger on the bench ("What each build is worth"), and on the champion profile too: against `tribrid`, pairs 1 to 7 of `extra:spar-duel-<kit>-x8` on seeds 1 to 4 (`--set SPAR_A=champion --set SPAR_B=champion`), `tribrid-dlong` wins 7 and loses 21 with a net of -9.9, -9.1, -13.7 and +2.3 for each 100 ticks, and `tribrid-mace` wins 5, loses 21 and draws 2 with -10.8, -13.9, -17.3 and -1.8. Evidence: `.practice/pk-spar/dlong-champ.log`, `duelside.py` (31 to 35 s a run). Gap: the claws and the halberd are ranked on the scripts, not run.
 66. **The roam and the army left the Wilderness on foot with their glory worn.** The game rubs a glory only from the
     pack (`amulet_of_glory.rs2` has no worn option). The roam's escape rubbed only a glory in the pack, so with the
     glory worn it ran south; on `extra:army-route-defend-deep` seed 1 a blocked walk stood 908 ticks at level 14 and the
@@ -2796,3 +2998,141 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     death keeps 3 items`), after its escape teleport (`SQUAD died on a bank trip`, near 2758,3476), so no arm shows
     the item that Protect Item keeps at a skulled death. Gap: a case in which a skulled account of ours dies in the
     Wilderness; a repeat arm of the attack case.
+87. **In the tribrid mirror no fight option beats the champion at 32 or more paired spars; a t of 2 over 16 spars
+    passes a candidate that changes nothing.** Claim: `comboFood: true` acts only on a karambwan (`shouldComboEat`
+    and the strip checks in `fight.ts` read a karambwan slot), and the `extra:spar-x8` fixture carries 18 sharks and
+    no karambwan, yet the climb accepted it at mean +16.16, sd 15.76, t 4.10 over 16 spars. On seeds 11 and 12 the
+    reverse of the three adopted changes (`eatAt` 35, `diagonalFrozen` with the low freeze, `comboFood`) was accepted
+    too (+12.25, t 2.97), and the same patch on the same seeds read +3.36 (t 0.55): a seed does not repeat a batch.
+    Eight batches of the no-op (`{"comboFood":false}`, seeds 21 to 28) read mean +0.96, sd 20.48, t 0.38 over 64;
+    the batch means (5.4, -0.4, -4.8, 3.7, 7.2, 2.7, -8.5, 2.4) have sd 5.3, under the 7.2 of 8 independent pairs,
+    so the pairs of a batch are independent. A net has heavy tails (a kill moves a pair by about 45), so the sd of 16
+    samples reads low (15.8 against 20.5), and about 25 candidates with up to 3 looks each make a pass at t 2 likely.
+    `verdict()` accepts at 32 or more samples and t 2.5 or more, with up to 6 runs. On that bar, from the champion of
+    `scripts/pk-champion.json`, seeds from 1:
+
+    | Patch | n | Mean | sd | t |
+    |---|---|---|---|---|
+    | `eatAt` 35 | 16 | +3.83 | 17.01 | 0.90 |
+    | `eatAt` 42 | 8 | -6.38 | 13.38 | -1.35 |
+    | `eatAt` 58 | 32 | +2.79 | 22.68 | 0.70 |
+    | `eatAt` 66 | 8 | -7.60 | 16.94 | -1.27 |
+    | `freeze: true`, `diagonalFrozen` | 8 | -31.40 | 34.27 | -2.59 |
+    | `freeze: "low"`, `diagonalFrozen` | 16 | +4.92 | 21.76 | 0.91 |
+    | `zeroDrainFlick` | 16 | +0.18 | 17.09 | 0.04 |
+    | `fakieSwitch` | 48 | +6.69 | 18.81 | 2.46 |
+    | `freeze: true`, `stepUnderFrozen` | 8 | -34.85 | 13.50 | -7.30 |
+    | `freeze: "low"`, `stepUnderFrozen` | 8 | -4.30 | 9.80 | -1.24 |
+
+    In the first climb on the old bar (seeds from 1, the champion changing as it went) all six other style orders
+    lost (t -1.1 to -5.3; magic and ranged with no melee -42.7), no special threshold from 0.3 to 1 moved the net
+    (t -0.95 to 0.91), and `offensiveFlick` read +2.47 (t 0.63). A freeze on every chance loses in each form: with the
+    diagonal step, the step-under or alone.
+
+    Pair 0 of a batch is not a fair pair. Its side A is the batch's own account, which logs in before the other 15,
+    and in the climb that side always plays the candidate (`SPAR_SWAP` swaps pairs 2, 3, 6 and 7). In 6 batches of
+    the `tribrid` mirror (`extra:spar-kit-tribrid-x8`, both sides `champion`) side A of pair 0 won 5 of 5 decided
+    spars at net +27.6; pairs 1 to 7 averaged -2.2. Pair 0 gave the candidate +19.4 (the no-op), +20.5 (`eatAt` 58),
+    +29.1 and +28.2 (`fakieSwitch`, seeds 1 to 6 and 31 to 36) against pairs 1 to 7 at -1.66, +0.26, +3.49 (t 1.30)
+    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0, and
+    the champion does not take it. The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
+    matchup there. Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
+    `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
+    `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
+    prayer points, which a 500-tick spar with four prayer potions does not value.
+88. **Against the melee ganker the champion kills 6 of 7, and no fight option beats it; a freeze on every chance
+    stalls the fight.** Claim: in `extra:spar-vs-melee-x8` (side A `tribrid-dragon-sara-sharks` on `champion`, side B
+    `melee` on `ganker`, pairs 1 to 7) one batch on seed 41 reads 6 kills and 1 draw for the champion; with
+    `{"freeze":true,"freezeArmour":"keep"}` it reads 2 kills and 5 draws. That side casts 25 freezes a fight, a new one
+    each time the last runs out, and still swings the dagger about 100 times, so it stands in the ganker's reach while
+    the target is frozen and spends an attack turn on each cast. The climb (`--against ganker`, each sample the
+    candidate's net less the champion's on the same seed and pair):
+
+    | Patch | n | Mean | t |
+    |---|---|---|---|
+    | `eatAt` 35 / 42 / 58 / 66 | 14 / 21 / 21 / 21 | -12.75 / -2.25 / -0.54 / -1.41 | -2.15 / -0.59 / -0.14 / -0.30 |
+    | style orders with magic (5) | 14 to 21 | -31.01 to -1.88 | -5.17 to -0.48 |
+    | `rotation` ranged only | 14 | -18.72 | -4.80 |
+    | `specBelow` 0.3 / 0.5 / 0.8 / 1 | 21 each | -1.50 / +1.00 / +2.93 / +0.47 | -0.41 to 0.84 |
+    | `freeze` flee / true | 21 / 14 | +3.23 / -31.80 | 0.91 / -6.88 |
+    | `freeze: true`, `freezeArmour: "keep"` | 14 | -15.66 | -3.28 |
+    | the same with `kiteFrozen` 3 | 14 | -13.51 | -3.39 |
+    | the same with `kiteFrozen` 4 and the bow only | 14 | -20.56 | -2.83 |
+    | `freeze: true` with `kiteFrozen` 3 / 6 | 14 / 14 | -23.25 / -26.05 | -4.62 / -3.20 |
+    | `freeze: "low"` with `kiteFrozen` 3 | 28 | +0.56 | 0.18 |
+    | `freeze: true` with the diagonal step / the step-under | 14 / 14 | -80.41 / -48.44 | -16.58 / -6.87 |
+    | `freeze: "low"` with the diagonal step / the step-under | 21 / 21 | +0.74 / -10.38 | 0.35 / -2.14 |
+    | `standOff` 2 / 5 | 14 / 21 | -10.85 / +1.47 | -1.70 / 0.35 |
+    | `cutOff` 3 with `chase` / `chaseBelow` 0.4 | 21 / 21 | +1.54 / -0.91 | 0.73 / -0.44 |
+    | `adapt` / with `freezeArmour: "keep"` | 14 / 21 | -5.87 / -0.05 | -1.45 / -0.02 |
+
+    A freeze with the armour kept on loses half as much as one with the champion's strip (-15.66 against -31.80).
+    Conditions: `SPAR_CAP=900`, seeds from 1. Evidence: `.practice/pk-spar/climb.jsonl`,
+    `.practice/pk-spar/meleetrace/run.ts`.
+
+    The kite holds the ganker out of reach, and the casts pay for it. One traced batch with
+    `{"freeze":true,"freezeArmour":"keep","kiteFrozen":3}` (seed 41, `PK_TRACE=1`, side A of pairs 0 to 7):
+
+    - From the third tick of a hold, 25 to 36 of the 41 holds stand at 3 tiles.
+    - At 3 tiles side A deals 44.1 and loses 10.3 per 100 ticks; in melee reach it deals 61.8 and loses 46.8.
+    - The champion with no freeze on the same seed deals 66.9 and loses 52.5 in melee reach.
+    - 41 of 208 casts hold, and the rest splash in the kept dragon armour or read as no outcome. Each of those spends
+      a turn in the ganker's reach.
+
+    The loop reads a splash only when the target's graphic id changes. A second splash in a row keeps graphic 85, so
+    86 of the 208 casts read as no outcome, and the loop took them as holds. A read of the graphic's start cycle
+    (`spotanimLastCycle` on the client player) resolves 190 of 211 casts: 40 hold, 150 splash (79%). On the snare kit
+    against the runner (`extra:spar-escape-tribrid-snare-x12`, `SPAR_A=champion`, seeds 1 to 6) that read catches
+    10 runners of 72 against 15 without it (per seed −1, −1, 0, −3, −1, +1; t −1.5). Any change of behaviour redraws
+    every pair of the batch (finding 89), so that difference is within the noise; the loop keeps the id read, the
+    simpler of two reads that catch alike.
+    Evidence: `.practice/pk-spar/kitetrace/` (`dist.py`, `rate.py`), `.practice/pk-spar/spotcycle/ab.log` and
+    `ab2.log`. A wait after a read splash before the next freeze (an option tried and removed: 3 ticks, −3.59 at
+    n 22, t −0.95; 6 ticks, −11.51 at n 11, t −1.5; same case, `--against base`) does not win either. Gap: whether the read
+    of repeat splashes changes catches at all needs more seeds than six batches.
+89. **The pairs of a batch share the engine's draws, so a candidate's change to one pair moves all the others.**
+    Claim: on one seed a batch with unchanged options repeats to the last digit, and a change of behaviour in one pair
+    gives every other pair a new draw. In `extra:spar-vs-builds-x8` (side A `tribrid-dragon-sara-sharks` on
+    `champion`, side B the bracket builds on `snap`, seed 1) the live kit has no staff, so a style order with magic
+    first casts no damage spell in pairs 1 to 7 (1 magic attack each, the freeze). It changes only pair 0, the
+    filler, whose kit has a staff (56 casts, 788 ticks against 569). Yet pairs 1 to 7 read 237.1, 248.5, 251.1, 71.3,
+    104.8, 203.6, 115 against the champion's 153.6, 254.5, 227.7, 158.3, 90.5, 129.1, 153.9. The climb accepted that
+    order at +19.74 (n 35, t 3.72). A patch that changes pair 0 alone (`rotation` magic first, with the old order
+    kept for any target 20 or more combat levels below) reads +16.48 (n 35, sd 61.5, t 1.58). So the accept is the
+    filler's draw, and the champion does not take the order. The climb now gives pair 0 the profiles alone
+    (`SPAR_OPTS_FROM=1` in `pk-spar.ts`), and with it the magic-first patch reads the champion's nets exactly. With
+    `styleByArmour` the order reads −8.91 (t −0.83); on the mirror −6.00 (t −1.28) and against the melee ganker
+    −7.99 (t −2.15). The champion's `castArmour: "keep"`, accepted with pair 0 in the samples, holds with the fix:
+    the default `torso` reads −8.14 (n 21, t −1.5) on `extra:spar-x8`. Conditions: `--against snap`, seeds 1 to 5,
+    `SPAR_CAP=900`. Evidence:
+    `.practice/pk-spar/climb.jsonl`, `.practice/pk-spar/vsbuilds/` (`dbg.json` to `dbg4.json`). Gap: a change in
+    pairs 1 to 7 moves the other pairs of the batch the same way, so each sample carries other pairs' draws as well
+    as its own effect.
+90. **Rapid on the bow and aggressive stab on the dagger are the best combat styles of the live loop.** The server's
+    styles (`combat.dbrow`, `combat.rs2` `combat_get_damagestyle_bonuses`): a bow takes 0 accurate (+3 Ranged
+    levels), 1 rapid (one tick faster, `pvp_ranged.rs2:20`) or 2 longrange (+3 Defence levels and 2 more tiles of
+    range, `player_combat.rs2:166`); a dagger takes 0 accurate (+3 Attack), 1 aggressive stab (+3 Strength), 2
+    aggressive slash and 3 defensive (+3 Defence). One style index serves every weapon. Option `rangedStyle` sets the
+    bow's style and gives the melee turn its own (`meleeStyle`, default 1). Each sample is a candidate less the
+    champion in the same pair (pairs 1 to 7, `pk-spar-climb.ts` knob `attackStyle`):
+
+    | Style | Mirror (`extra:spar-x8`) | Against the builds (`extra:spar-vs-builds-x8 --against snap`) |
+    |---|---|---|
+    | dagger accurate (`meleeStyle` 0) | +4.41 (n 35, t 1.70) | −7.66 (n 21, t −0.94) |
+    | dagger defensive (`meleeStyle` 3) | +2.90 (n 21, t 0.77) | −6.77 (n 21, t −0.75) |
+    | bow accurate (`rangedStyle` 0) | −5.86 (n 14, t −1.15) | −12.27 (n 21, t −1.53) |
+    | bow longrange (`rangedStyle` 2) | −5.74 (n 21, t −1.67) | −14.99 (n 14, t −1.22) |
+
+    The tick that rapid saves is worth more than +3 levels of Ranged or Defence. Conditions: the champion of
+    `scripts/pk-champion.json`, `tribrid-dragon-sara-sharks` against the builds, seeds 1 to 5. Evidence:
+    `.practice/pk-spar/climb-style-mirror.log`, `.practice/pk-spar/climb-style-builds.log`. Dagger accurate on seeds
+    31 to 36 of the mirror reads +3.38 (n 42, t 1.19; `climb-style-acc31.log`), about +3.9 at t 2.0 over both runs,
+    and loses against the builds, so the champion keeps aggressive stab. Against the melee ganker
+    (`extra:spar-vs-melee-x8 --against ganker`) longrange loses with its extra reach used or not: alone −10.78 (n 14,
+    t −1.92), 8 tiles from a frozen target (`kiteFrozen` 8) −10.06 (t −2.06), with `standOff` 5 −5.19 (t −1.10);
+    evidence `climb-longrange-melee.log`. The `pure-knives` mirror (`extra:spar-kit-pure-knives-x8`;
+    rune knife attack rate 3, range 4, 6 on longrange) reads dagger accurate −22.63, dagger defensive −5.44, knife
+    accurate −40.97 and knife longrange +17.77 (n 35, t 1.59), which on seeds 31 to 36 is +4.47 (n 42, t 0.22);
+    evidence `climb-style-knives.log`, `climb-knives-lr31.log`. No kit carries a crossbow: the crossbow takes 6 ticks
+    for +6 ranged attack at 5 tiles (`[crossbow]` in the content), against the magic shortbow's 4 (3 on rapid), +69
+    and 7 tiles. Gap: the spread of a pure mirror (SD 66 to 134 for each 100 ticks) hides an effect under 20.

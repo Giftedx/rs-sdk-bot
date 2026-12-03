@@ -5,6 +5,27 @@ Goondelf, Ligma and Sugma are the accounts of another owner that kill our accoun
 account does, with the evidence for each value. The bench clones of the gang take their numbers from the record.
 The counts in this file are those of the committed data files.
 
+## Who we fight
+
+The owner's rules, in `packages/workers/src/pvp/pk-names.ts` (`playerPolicy`):
+
+| Rule | Accounts | What our accounts do |
+|---|---|---|
+| `gang` | The 49 accounts of the gang (`GANG_ACCOUNTS`), Goondelf, Ligma and Sugma among them | Always a target, with no first hit: a fight starts when the gang account attacks one of ours, so we take no PK skull. The gang attacks our accounts by itself. |
+| `peace` | The Bennett accounts (`bennettsw01` to `bennettsw49`, `bennettmax` and the other specialists of that owner) and the anti-gang accounts (a gang name in the name: Killgoondelf, Ripligma, Sugmaslayer; and `pkrevenge*`) | No first hit. One that attacks us is fought and killed. |
+| `other` | Everyone else | The worker's own rules. |
+
+Where the rules act:
+
+- `fightPlayer` (`fight.ts`) turns the never-skull gate on for a `gang` or `peace` target in every worker: no attack
+  leaves until the target attacks this account.
+- `verdict` and `pickTarget` (`hunt-kits.ts`): such a player is `no first hit`; the attacker of the account is still
+  taken first.
+- `pk-squad.ts`: the default `TARGETS` is the 49 gang accounts. The provocation record runs in each member; a `gang` or
+  `peace` account stays out of the target choice until it attacks, also with `NEVER_SKULL=0`, and a `peace` account is
+  an interloper only after it attacks.
+- The bench clones log in with bench names, so `NEVER_SKULL=0` still measures focus fire on the bench.
+
 ## Files and tools
 
 | File | Content |
@@ -196,6 +217,24 @@ The bench cases:
 | `extra:clone-solo-<name>-x2` | One of ours in the kit of the squad pilots against one clone, 2 meetings |
 | `extra:clone-3v3-walkin-x1`, `extra:clone-4v3-walkin-x1` | The squad from the Edgeville bank to the multi-way post, the clones hunting it, each clone on its own one of ours |
 | `extra:clone-cycle-solo-x1` | 30 game minutes of one account: kill, pick up, bank trip, return |
+
+## The live check
+
+One hour of the public world feed, read only (no login): `scripts/measure/pk-gang-collect.ts 1` on the three names and a
+full roster each minute for 61 minutes, 59 roster frames, 1,044 to 1,071 players online. The files are in
+`.practice/live-check/` of the checkout that ran it; `pk-gang-drift.ts feed` and `pk-rival-feed.ts digest` read them.
+
+| Claim | Evidence | Gap |
+|---|---|---|
+| All 49 gang accounts were online in every frame, at combat 125 or 126. Only Goondelf, Ligma and Sugma entered the Wilderness; about 30 others stood on 3476,9495 to 3476,9501 (an underground tile) and most of the rest near 3260 to 3310, 3110 to 3230. | 59 roster frames | What the other 46 do there. |
+| No Bennett or anti-gang account entered the Wilderness. The 49 `bennettsw` accounts (total level 1,881, 145 quest points, combat 126) stood near 2640 to 2670, 3280 to 3312; about 21 anti-gang accounts (combat 122 to 124) near 2816 to 2860, 3424 to 3446. | 59 roster frames; `research/hiscores-live.json` | One hour. |
+| The three stood on the post 3078,3640 in 39.7%, 39.7% and 38.6% of the frames, against 64% to 68% in the record (`DRIFT` for Goondelf and Sugma). They left as a group of three, running 2 tiles a tick, and went down to Wilderness 46. | `pk-gang-drift.ts feed`: 899 frames each | The hunts of one player (below) may be the cause. |
+| 56 fights in the hour, 451 attacks, 80 specials (18%; Ligma 22.8% against 13.3% in the record, a `DRIFT`), 392 of 399 attack intervals of 4 ticks, 3 players killed, no gang death, no eat (lowest Hitpoints 81). The highest hit was 22 with no protect prayer and 12 through one. | `pk-rival-feed.ts digest` | None. |
+| 36 of the 56 fights were on one player with a rune pickaxe, chased between Wilderness 46 and 10 again and again. | The digest | Whether it mined the runite rocks there. |
+| Against a team of four in one kit (rune full helm, chainbody and platelegs, an adamant scimitar or a dragon longsword) the three split, one on each of three players, on the multi-way tile 3039,3699 for about 210 ticks, each with Protect from Melee; the team left with no death. | The digest; the tiles of the samples | One meeting. The pile-on of the record (`group.pileOn`) was on players alone. |
+
+Combat levels, worn sets, attack timing and the highest hits match the record. The bench cases of the gang hold the post,
+the kit and the timing; the more time off the post and the more specials of Ligma are not in the clones.
 
 ## Fidelity
 
@@ -453,14 +492,187 @@ death of ours, at 16 to 21 Hitpoints a kill (22 to 28 times 1.35) and 16.5 kills
 
 Not measured:
 
-- Lobsters: `squad-<n>-chainbind-lobster` ends with no fight. The bank trip of the squad takes sharks only.
-- A style rule for each gang account, and a kill order. The squad script has one option set and takes the lowest health bar.
-- Arrows and runes a kill: the RESULT line of the squad does not hold them.
-- The repeat cycle of 30 minutes: a dead clone does not come back.
+- Lobsters on a second bank trip: the bench bank holds sharks only ("Lobsters" below).
+- A style rule for each gang account. The squad script has one option set.
+- The repeat cycle on the live gang: the bench return is in "The repeat cycle" below.
 - A hold on the Monastery side of the gang's walk: the clones make no walk to the Monastery.
 - The squad pilots at squad size. Four of ours in the pilots' kit lose 17 Hitpoints a kill on the bench with the
   march and 1 kill of 9 on the single-way post. The pilots lost 249 and 260. The first live squad run is the check of
   the clones at squad size (`scripts/measure/pk-gang-drift.ts squad`).
+
+### Focus fire and the kill order
+
+**Claim.** The never-skull guard (`NEVER_SKULL=1`, the default of the squad script) decides the target of each member, and
+a kill order (`SQUAD_ORDER`) changes nothing while it is on. With the guard off, four of ours kill about half again as
+many gang accounts at a third of the Hitpoints a kill, and the order Goondelf, Sugma, Ligma takes about a fifth off the
+Hitpoints a kill of the lowest health bar.
+
+**Conditions.** `extra:clone-squad-4-chainbind-x1`: four of ours in the kit `live-walker-iron-rune-chain-bind` on the
+multi-way post against the three clones (base mode, `SQUAD_GANG_SPLIT=1`: gang account i takes our account i), 8 minutes,
+`SPAR_SERIAL_LOGIN=1 PRAYER_GUARD=0 EAT_GUARD=0 --no-keep`, two seeds at a time. The guard leaves out of the target choice
+each player that has not hit the member first, so each member fights only the gang account that hit it, and the fourth
+member, that no gang account hits, has no fight (`fights=0` in its SQUAD line). With the guard off a member takes a skull
+when it hits a gang account first, so a death keeps 1 item with Protect Item.
+
+**Evidence.** `.practice/gang-cheap/sk-clone-squad-4-chainbind-x1-<condition>-<first seed>.txt` and the SQUAD lines of
+`.practice/sim/aio-bench/output-seed-<n>/extra_clone-squad-4-chainbind-x1.log`. Gang accounts dead of 12 (three in each of
+four seeds) and Hitpoints taken; no death of ours in any run:
+
+| Condition | Seeds 1-4 | Seeds 5-8 | Seeds 9-12 | Seeds 13-16 | Dead of 48 | Hitpoints a kill |
+|---|---|---|---|---|---|---|
+| guard on (default) | 6, 864 | 8, 920 | 6, 1153 | 8, 1021 | 28 | 141 |
+| guard off, lowest health bar | 12, 714 | 9, 426 | 9, 379 | 11, 379 | 41 | 46 |
+| guard off, Goondelf, Sugma, Ligma | 10, 519 | 12, 376 | 9, 317 | 11, 349 | 42 | 37 |
+| guard off, Ligma, Goondelf, Sugma | 11, 751 | 8, 559 | | | 19 of 24 | 69 |
+
+The Goondelf order takes fewer Hitpoints a kill than the lowest health bar in each of the four seed sets (51 against 59,
+31 against 47, 35 against 42, 32 against 34). Ligma first is the dearest order: Ligma carries the most sharks (17 in base
+mode). With the guard on, the three orders gave the same picks (the `SQUAD picks` lines). The case
+`extra:clone-squad-4-chainbind-focus-x1` is the guard off with the Goondelf order: seeds 1 to 4 killed 10 of 12 at 54
+Hitpoints a kill with no death of ours, in about a minute of wall time.
+
+Squad size, seeds 1 to 8, the same settings (`extra:clone-squad-<n>-chainbind-x1`). Gang accounts dead of 24 and
+Hitpoints a kill; no death of ours:
+
+| Ours | Guard on | Guard off, Goondelf order |
+|---|---|---|
+| 3 | 14, 141 (9, 882; 5, 1093) | 17, 84 (9, 791; 8, 643) |
+| 4 | 14, 127 (6, 864; 8, 920) | 22, 41 (10, 519; 12, 376) |
+| 5 | 15, 131 (6, 958; 9, 1005) | 21, 38 (10, 391; 11, 419) |
+
+One skulled member (`SQUAD_SKULLED=3`, case `extra:clone-squad-4-chainbind-oneskull-x1`): four of ours, the guard on for
+members 0 to 2 and off for member 3, the Goondelf order, seeds 1 to 8: 20 of 24 at 90 Hitpoints a kill (10, 877; 10, 927),
+no death of ours. Member 3 has 5 fights in seed 5 and the others 1 each. It takes most of the kills of focus fire with one
+account at risk, and about twice the Hitpoints a kill.
+
+With the guard on, a fourth and a fifth account add nothing: the gang hits three of ours, and the others have no fight.
+The cheapest squad with the guard on is three. Focus fire gains with each account. The winner above (16 to 21 Hitpoints a kill at five) holds for the guard off: the squad script at the
+commit of the winner (f728a7be) has no guard, and the guard is the default from f8104d8f.
+
+**Lobsters.** `extra:clone-squad-4-chainbind-lobster-x1` is the same case with lobsters in place of the sharks of the
+pack. Seeds 1 to 8, four of ours, gang accounts dead of 24, food eaten (`foodEaten` of `SQUAD_METRICS`), and the food
+coins a kill at `itemCostOf` (shark 300, lobster 150); no death of ours:
+
+| Food, guard | Dead | Food eaten | Food a kill | Coins a kill |
+|---|---|---|---|---|
+| sharks, guard on | 12 | 107 | 8.9 | 2675 |
+| lobsters, guard on | 12 | 156 | 13.0 | 1950 |
+| sharks, guard off, Goondelf order | 17 | 56 | 3.3 | 988 |
+| lobsters, guard off, Goondelf order | 20 | 66 | 3.3 | 495 |
+
+Lobsters kill as many with no death of ours, at half to three quarters of the food coins. Each account makes one bank
+trip in the 8 minutes (`trips=4`), the trip of the pack it logged in with, so the runs fight on lobsters only; the bench
+bank holds sharks, and a second trip would take sharks. The sharks with the guard off kill 17 of 24 here and 22 of 24 in
+the table above, on the same seeds and settings: one cell of 8 seeds moves by about 5 kills between runs.
+
+**The kit under focus fire.** Four of ours, the guard off and the Goondelf order, seeds 1 to 16 (48 gang lives), at
+`--seed-jobs 4`; no death of ours in any row. Each kit fixture has 99 in each combat skill:
+
+| Case `extra:clone-squad-4-<kit>-x1` | Dead | Hitpoints a kill | Food eaten | Ammo used |
+|---|---|---|---|---|
+| `dhide` (tribrid-snare-dhide: black dragonhide, rune kiteshield, rune arrows, 3 boosts, 2 prayer potions) | 48 | 24 | 79 | 786 rune arrows |
+| `chainbind-boost` (super attack, super strength, ranging in place of 3 sharks) | 48 | 42 | 108 | 1624 iron arrows |
+| `chainbind-runearrow` (rune arrows in place of iron) | 41 | 34 | 69 | 1369 rune arrows |
+| `rune` (live-walker-iron-snare-rune-nopot) | 39 | 53 | 97 | 1824 iron arrows |
+| `chainbind` (live-walker-iron-rune-chain-bind) | 37 | 55 | 98 | 1936 iron arrows |
+| `chainbare` | 35 | 70 | 116 | 1722 iron arrows |
+
+The fight loop drinks a boost in a gap between two attacks when the stat is at its base (`fight.ts`, the potion choice
+with `now + 3 <= nextAttack`), so a drink costs no attack. A boost in the pack also turns on `ELITE_SQUAD_OPTS`
+(`squadEliteDefaults`); those options with no potion (`SQUAD_OPTS`, the chain-bind kit) kill 39 of 48 at 66 Hitpoints a
+kill, so the potions, not the options, make the gain. With the guard on, the boosts kill 41 of 48 at 80 Hitpoints a kill
+against 28 at 143 without (seeds 1 to 16). At shop values (`itemCostOf`: super attack 225, super strength 275, ranging
+360, a rune arrow 400, an iron arrow 3) the three boosts cost 860 a pack, and the rune arrows of the `runearrow` row
+about 13,000 coins a kill. The boosts are the cheap gain; the rune arrows are the dear one. A death with a skull loses
+128,273 coins of the chain-bind kit (192,273 less the dragon dagger it keeps) and 233,335 of the tribrid kit.
+
+The guard and the boosts together, the chain-bind kit, seeds 1 to 16 (dead of 48, Hitpoints a kill):
+
+| Guard | No boost | Three boosts |
+|---|---|---|
+| on (default) | 28, 143 | 41, 80 |
+| off for member 3 (`SQUAD_SKULLED=3`) | 20 of 24, 90 (seeds 1 to 8) | 46, 71 |
+| off | 37, 55 | 48, 42 |
+
+This is a squad of four against the clones, where the boosts pay. The one-on-one cost table of
+[pvp-fight-loop](pvp-fight-loop.md) ("The cost of a kill") is a lone hunter against `ganker-live`, where they do not.
+
+**The repeat cycle.** `SQUAD_GANG_REPEAT=<n>` brings each gang account back n times after a death or a walk out: after a
+death it re-kits at the Draynor bank (a PvP death respawns at 1 Hitpoint, death.rs2, and the walk refuses the route from
+Lumbridge to Edgeville at 1 Hitpoint with no food), a bank trip at Edgeville restocks the pack it started with, and it walks
+back to its first tile; an account that walked out at a few Hitpoints waits 100 ticks for each retry of the walk (up to 6).
+The gang accounts get the bench loc controller of our members, so the bank booths load. `gangDied` counts every death.
+Case `extra:clone-squad-4-chainbind-repeat-x1`: four of ours, each clone back twice (9 lives a seed), 25 minutes, a bank
+that holds each clone's kit three times; 8 seeds run in about 2.5 minutes of wall time at `--seed-jobs 4`. Every return of
+24 in seeds 1 to 4 reached the post. Seeds 1 to 8, gang deaths of 72, no death of ours:
+
+| Guard | Dead | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|
+| on (default) | 33 | 335 | 14.7 |
+| off for member 3 (`SQUAD_SKULLED=3`), Goondelf order | 55 | 157 | 7.2 |
+| off, Goondelf order | 63 | 35 | 1.6 |
+
+The guard costs more over a long hold than over one meeting: a gang account that comes back hits the member it split onto,
+and that member alone answers it.
+
+`SQUAD_METRICS` holds `foodEaten` (every eat), `ammoUsed` and `runesUsed`: the arrows of the ammo slot and the runes of the pack that went down in
+the Wilderness, a tick against the tick before. For the Goondelf order, seeds 5 to 8: 386 arrows and 168 runes for 12 gang
+deaths, about 32 arrows and 14 runes a kill.
+
+**Gap.** Turning the guard off puts a skull on each member: a death of ours then drops the kit but 1 item. No member died
+in 40 runs with the guard off. The owner's rule is no first hit on the gang ("Who we fight"), so the guard stays on live
+and the numbers with it off are bench references.
+
+**The post tile under focus fire.** Case `extra:clone-squad-4-chainbind-boost-x1`, guard off, Goondelf order, seeds 1 to
+16 for each `POST`: all five tiles kill 44 to 48 of 48 with no death of ours, at 40 Hitpoints a kill (3071,3640 and
+3060,3640) to 54 (3067,3648). The spread between batches of 8 seeds on one tile (35 to 63) is as wide as the spread between
+tiles, so no tile of these beats another.
+
+### The post under the guard
+
+On a multi-way tile the live gang piles on one player (`group.pileOn`: two or three gang accounts in the same 4 ticks in
+697 of 1,132 attacks); on a single-way tile one gang account attacks each player. Under the guard only the member that a
+gang account attacked may hit it, so a pile-on leaves the other members out of the fight. Cases on the boost kit, guard on:
+`extra:clone-squad-4-chainbind-boost-pile-x1` (`SQUAD_GANG_PREY=0`: the three clones on member 0) and
+`extra:clone-squad-4-chainbind-boost-single-x1` (`POST=3078,3640 ALLOW_SINGLE=1`, the gang's own single-way post). No death
+of ours in any run.
+
+| Post | The gang | Seeds | Dead of the possible | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|---|---|
+| multi-way 3067,3640 | piles on member 0 | 1 to 12 | 20 of 36 | 236 | 12.2 |
+| multi-way 3067,3640 | one on each of ours (split) | 1 to 8 | 19 of 24 | 79 | 4.0 |
+| single-way 3072,3640 | one on each (the game allows one) | 1 to 8 | 23 of 24 | 72 | 3.8 |
+| single-way 3078,3640 | one on each | 1 to 12 | 34 of 36 | 77 | 3.9 |
+| multi-way 3067,3640, guard off | piles on member 0 | 1 to 8 | 22 of 24 | 45 | 2.4 |
+
+Under the guard the single-way post kills 1.7 times as many as the multi-way post that the gang piles on, at a third of the
+Hitpoints a kill. The multi-way post of `squad-candidate.json` was ranked with the guard off.
+
+The kit and the size on the single-way post 3078,3640, guard on, no death of ours (cases `extra:clone-squad-<n>-<kit>-x1`
+with `POST=3078,3640 ALLOW_SINGLE=1`, and `extra:clone-squad-4-chainbind-boost-arrow-single-x1`):
+
+| Squad | Seeds | Dead of the possible | Hitpoints a kill | Sharks a kill |
+|---|---|---|---|---|
+| 4, chain-bind | 1 to 8 | 21 of 24 | 108 | 5.3 |
+| 4, chain-bind, rune arrows | 1 to 8 | 22 of 24 | 85 | 4.1 |
+| 4, chain-bind, boosts | 1 to 16 | 45 of 48 | 69 | 3.6 |
+| 4, chain-bind, boosts and rune arrows | 1 to 16 | 46 of 48 | 60 | 3.2 |
+| 4, tribrid dragonhide (its pack holds the boosts) | 1 to 8 | 23 of 24 | 68 | 3.7 |
+| 3, chain-bind | 1 to 8 | 16 of 24 | 136 | 6.7 |
+| 5, chain-bind | 1 to 8 | 17 of 24 | 129 | 6.4 |
+
+Four is the size: on the single-way post the game puts one gang account on each of three members, and a fifth member gets
+no fight. The boosts carry the gain; the dragonhide kit adds nothing to them. The rune arrows on top of the boosts give 48
+and 71 Hitpoints a kill on two batches of 8 seeds, so their gain is inside the spread.
+
+The fight options of the boost squad on the single-way post (the pack's boost turns on `ELITE_SQUAD_OPTS`; each row
+changes one key, seeds 1 to 8, Hitpoints a kill): eat at 70: 65; eat at 90: 63 (114 sharks against 82); freeze only to flee:
+55; special below 45%: 60; no offensive prayer flick: 72; the defaults: 68. On seeds 9 to 16 freeze only to flee gives 72 and
+special below 45% gives 83 against 68 for the defaults, so no key beats the defaults.
+
+**Gap.** The pile-on clones keep member 0 as their prey to the end; the live gang's choice of a new player when its prey
+runs or dies is `unknown` (`targets.rankByDistanceFromPostOfTheFirstTarget`, 24 trips). A live single-way post leaves the
+gang's other attacks to land on other players near the post.
 
 ## The first live squad run
 

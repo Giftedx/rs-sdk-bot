@@ -116,6 +116,20 @@ test('restock takes one of each boost potion the bank holds, each in place of on
     expect(inventory.find(i => i.id === 385)?.count).toBe(8);
 });
 
+test('restock with boosts off takes no boost potion and fills those slots with sharks', async () => {
+    const inventory: any[] = [], bank: any[] = [{ id: 385, count: 30 }, { id: 2440, count: 2 }, { id: 169, count: 1 }, { id: 1401, count: 1 }];
+    const s: any = {
+        sdk: { getInventory: () => inventory, getEquipment: () => [], getBankItems: () => bank, sendUseItem: async () => {} },
+        bot: {
+            openBank: async () => ({ success: true }), closeBank: async () => {}, depositItem: async () => {},
+            withdrawItem: async (row: any, need: number) => { row.count -= need; inventory.push({ slot: inventory.length, id: row.id, count: need }); },
+        },
+    };
+    expect(await restock(s, 10, [{ id: 1401, count: 1 }], TRIBRID_KIT, undefined, false)).toBeNull();
+    expect(inventory.some(i => i.id === 2440 || i.id === 169)).toBe(false);
+    expect(inventory.filter(i => i.id === 385).reduce((n, i) => n + i.count, 0)).toBe(10);
+});
+
 
 test('pickTrip takes the snare trip where the bank holds all of it, else the staff trip', () => {
     const snare = SNARE_TRIP.map(w => ({ id: w.id, count: w.count }));

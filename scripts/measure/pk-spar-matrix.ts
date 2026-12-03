@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { benchCases } from './aio-bench-cases';
 import { kitCost } from '../pk-kits';
 import { waitForMemory } from './pk-spar-wait';
+import { readNets } from './pk-spar-climb';
 
 export type Cell = { matchup: string; fights: number; kills: number; deaths: number; net: number };
 // The numbers of one `key=a,b,c` list in a batch RESULT line.
@@ -64,7 +65,7 @@ if (import.meta.main) {
         await waitForMemory(root, undefined, parallel);
         const escapedPattern = `^(${keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`;
         Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', escapedPattern, '--parallel', String(parallel), '--no-keep', '--wait', wait, '--seed', String(seed), ...extraSets],
-            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
+            { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
         let rows: { case: string; ok: boolean; result: string | null }[] = [];
         try { rows = JSON.parse(readFileSync(resolve(root, out), 'utf8')).rows; } catch { /* the bench wrote no row */ }
         // The fights of a seed stand in the order of the cases. A case that failed leaves its places empty.
@@ -72,9 +73,12 @@ if (import.meta.main) {
         let failed = 0;
         keys.forEach((key, k) => {
             const row = rows.find(r => r.case === key), at = size.slice(0, k).reduce((n, m) => n + m, 0);
-            if (!row?.ok) { failed++; console.log(`MATRIX_RUN_FAILED seed ${seed} ${key}: ${String(row?.result).slice(0, 200)}`); return; }
-            readList(row.result, 'nets').forEach((n, i) => { nets[at + i] = n; });
-            readList(row.result, 'scores').forEach((n, i) => { scores[at + i] = n; });
+            // A batch that failed only at its end (every fight valid, no halt) counts, as in the climb (readNets).
+            if (!row || (!row.ok && readNets(row.result) === null)) { failed++; console.log(`MATRIX_RUN_FAILED seed ${seed} ${key}: ${String(row?.result).slice(0, 200)}`); return; }
+            // Pair 0 of a case is left out: its side A logs in first and wins the mirror (pk-spar-climb.ts). A case puts
+            // a filler matchup there.
+            readList(row.result, 'nets').forEach((n, i) => { if (i) nets[at + i] = n; });
+            readList(row.result, 'scores').forEach((n, i) => { if (i) scores[at + i] = n; });
         });
         if (failed < keys.length) runs.push({ nets, scores });
         if (failed) process.exitCode = 1;

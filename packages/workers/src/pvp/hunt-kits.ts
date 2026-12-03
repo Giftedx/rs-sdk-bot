@@ -12,13 +12,14 @@
 // reach the deep Wilderness; HUNT_MAX_DEATHS the deaths that the hunt re-kits after (default 1; a PvP death sends the account to
 // Lumbridge with 1 Hitpoints: it walks to the bank, eats up and wears its starting kit again); PK_OBSERVE=1 only watches and logs (it still fights back when attacked). Every player seen
 // is logged as `HUNT seen` when first seen and whenever its verdict changes. openBot refuses a non-local server without DEMO_OK=1.
+import { noFirstHit } from './pk-names';
 import { existsSync } from 'node:fs';
 import type { Session } from '../../../core/src/inprocess';
 import { loadOwners } from '../../../core/src/fleet';
 import { isLocalServer } from '../../../core/src/localserver';
 import { PVP_DEATH_LIMITS, pvpDeathRefusal, recordPvpDeath } from '../../../core/src/pvp-deaths';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { attackable, bestFood, rewearStart, castableFreeze, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, isWeaponItem, ITEMS, nextTick, observePlayer, packGain, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
+import { attackable, bestFood, rewearStart, castableFreeze, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, isWeaponItem, ITEMS, nextTick, observePlayer, ownSkull, packGain, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
 import { armourDefence } from './pk-read';
 import { assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
 import type { ItemCount, ItemRequirement, RequirementResolution } from '../../../core/src/item-requirements';
@@ -60,8 +61,10 @@ export function fleetNames(owners = loadOwners()): Set<string> {
 type Seen = { index: number; name: string; combatLevel: number; z: number; distance: number; inCombat?: boolean; combatTargetType?: string };
 // Why a seen player is or is not a target: a fleet account, outside the Wilderness combat range, already in a player
 // fight (single-way combat refuses a second attacker), or attackable.
-export function verdict(me: { z: number; combatLevel: number }, p: Seen, ours: Set<string>, multi = false): 'fleet' | 'out of range' | 'busy' | 'attackable' {
+export function verdict(me: { z: number; combatLevel: number }, p: Seen, ours: Set<string>, multi = false): 'fleet' | 'no first hit' | 'out of range' | 'busy' | 'attackable' {
     if (ours.has(p.name.toLowerCase())) return 'fleet';
+    // A gang or peace account (pk-names.ts) is fought only after it attacks: pickTarget takes the attacker first.
+    if (noFirstHit(p.name)) return 'no first hit';
     if (!attackable(me, p)) return 'out of range';
     if (!multi && p.inCombat && p.combatTargetType === 'player') return 'busy';
     return 'attackable';
@@ -125,8 +128,10 @@ export function planFood(have: (id: number) => number, want: number): ItemCount[
     return out;
 }
 
-async function walk(s: Session, to: { x: number; z: number }, stop: () => boolean, maxTicks = 400) {
-    return walkPath(await sessionWalker(s), [{ ...to, tol: 2 }], { maxTicks, idleMs: 9000, stop });
+// `noHarm`: the walk takes no harm verdict (walk/session.ts dangerAsync answers clear with no `danger`); the live hunter detours stay.
+async function walk(s: Session, to: { x: number; z: number }, stop: () => boolean, maxTicks = 400, noHarm = false) {
+    const w = await sessionWalker(s);
+    return walkPath(noHarm ? { ...w, danger: undefined } : w, [{ ...to, tol: 2 }], { maxTicks, idleMs: 9000, stop });
 }
 
 // One of each boost the fight loop drinks, in any dose.
@@ -211,7 +216,8 @@ export function pickTrip(bank: readonly ItemCount[], shallow = false, worn: read
 
 // `choose` picks the trip from the bank once the pack is banked (the hunter with no kit named: pickTrip).
 export async function restock(s: Session, food: number, trip: readonly TripItem[] = TRIP, kit: Kit = TRIBRID_KIT,
-    choose?: (bank: readonly ItemCount[], worn?: readonly ItemCount[]) => { trip: readonly TripItem[]; moreFood: number; resolution?: RequirementResolution }): Promise<string | null> {
+    choose?: (bank: readonly ItemCount[], worn?: readonly ItemCount[]) => { trip: readonly TripItem[]; moreFood: number; resolution?: RequirementResolution },
+    boosts = true): Promise<string | null> {
     const invalid = invalidTrip(trip);
     if (invalid.length) return 'invalid trip requirements ' + JSON.stringify(invalid);
     const equip = typeof s.sdk.getEquipment === 'function' ? () => s.sdk.getEquipment() : () => s.sdk.getState()?.equipment ?? [];
@@ -259,7 +265,8 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
     selected ??= resolveTrip(initialStock, trip, equip());
     if (!selected.ok) return fail(selected);
     // Resolve the trip before optional boosts. A boost never consumes declared
-    // trip stock. Each optional bottle replaces one shark.
+    // trip stock. Each optional bottle replaces one shark; with `boosts` false the pack takes none (in a one-on-one
+    // three sharks beat the three boosts, research/pvp-fight-loop.md "Food, boosts and the freeze runes").
     const reserved = new Map<number, number>();
     for (let i = 0; i < selected.items.length; i++) {
         const row = selected.items[i]!;
@@ -270,9 +277,9 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
         const row = initialStock[i]!;
         stockTotals.set(row.id, (stockTotals.get(row.id) ?? 0) + row.count);
     }
-    const boosts: ItemCount[] = [];
-    for (const doses of BOOST_POTIONS) {
-        if (boosts.length >= food - 1) break;
+    const boostRows: ItemCount[] = [];
+    for (const doses of boosts ? BOOST_POTIONS : []) {
+        if (boostRows.length >= food - 1) break;
         const remaining: ItemCount[] = [];
         for (const [id, count] of stockTotals) {
             remaining.push({ id, count: Math.max(0, count - (reserved.get(id) ?? 0)) });
@@ -280,16 +287,16 @@ export async function restock(s: Session, food: number, trip: readonly TripItem[
         const { nativeRequirementMetadata, resolveItemRequirements } = getItemReqs();
         const boost = resolveItemRequirements([{ id: doses[0], kind: 'doses', minUnits: 1, maxSlots: 1 }], remaining, nativeRequirementMetadata);
         if (!boost.ok) continue;
-        for (const row of boost.items) { boosts.push(row); reserved.set(row.id, (reserved.get(row.id) ?? 0) + row.count); }
+        for (const row of boost.items) { boostRows.push(row); reserved.set(row.id, (reserved.get(row.id) ?? 0) + row.count); }
     }
-    food -= boosts.length;
+    food -= boostRows.length;
     const total = (id: number) => stockTotals.get(id) ?? 0;
     // A bank that holds at least the food floor of the pack's food fills the pack with what it holds: one meal eaten
     // since the pack was taken must not end a trip (live: `required 21, available 20`, `required 16, available 15`).
     const foodOwned = FOOD_LIST.reduce((n, f) => n + total(f.id), 0);
     if (foodOwned < food && foodOwned >= Math.ceil(food * FOOD_START_FLOOR)) food = foodOwned;
     const { nativeRequirementMetadata, resolveItemRequirements } = getItemReqs();
-    const target = resolveItemRequirements([...selected.items, ...boosts, ...planFood(total, food)], initialStock, nativeRequirementMetadata);
+    const target = resolveItemRequirements([...selected.items, ...boostRows, ...planFood(total, food)], initialStock, nativeRequirementMetadata);
     if (!target.ok) return fail(target);
     if (canUseFastBankDirect(s)) {
         const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))].map(id => ({ id, amount: -1 }));
@@ -377,7 +384,11 @@ export async function rekitAfterDeath(s: Session, o: { lifeBefore: number | unde
     if (o.recordOnly) return end('death limit');
     // Food in the pack first (a kept item can be food): the walk to the bank is long at 1 Hitpoints.
     await eatUp(s, o.stop);
-    const back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900);
+    let back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900);
+    // At 1 Hitpoints with no food the harm check refuses any walk past a monster. An unskulled account keeps its three most valuable
+    // items on a death, so with three items or fewer held and worn a second death loses nothing: the walk goes without the check.
+    const heldCount = s.sdk.getInventory().length + (s.sdk.getEquipment?.() ?? []).length;
+    if (!back.ok && /^walk danger/.test(back.detail ?? '') && heldCount <= 3 && ownSkull(s.client) !== true) back = await walk(s, o.bank ?? EDGEVILLE_BANK, o.stop, 900, true);
     if (!back.ok) return end('walk to the bank ' + JSON.stringify(back).slice(0, 160));
     if (!(await ensureBankOpenFast(s as any)).ok) return end('bank did not open');
     const take = async (id: number, count: number) => {
