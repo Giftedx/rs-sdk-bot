@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "state": "settled",
+ "id": "xfer-1796278296198-1",
+ "account": "bonetopick",
+ "partner": "dropmyload",
+ "role": "to",
+ "side": "local",
+ "server": "rs-sdk-demo.fly.dev",
+ "item": "Rune pickaxe",
+ "requested": 1,
+ "claim": "19b51887-7b7d-416f-85ac-dd2d92e40fdd",
+ "count": 1,
+ "ok": true,
+ "at": 1796278597167,
+ "detail": "transfer observed",
+ "inventory": {
+  "before": 0,
+  "after": 1
+ },
+ "bank": {
+  "count": 1,
+  "at": 1796278595991
+ },
+ "logout": {
+  "attemptId": "1796278583091-0000029412-0000000001",
+  "at": 1796278597151,
+  "sha256": "ef01a69b611106d9050ec09dff761fedbbdabc7cb52cf78b2669ed040ca84705"
+ },
+ "screen": true
+}
