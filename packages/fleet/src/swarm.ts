@@ -53,7 +53,7 @@ import {
 import { createRecoveryDispatch } from '../../core/src/session-recovery-dispatch';
 import { assertNoRecoveryLease, heldRecoveryOwners, releaseExpiredRecoveryLeases } from '../../core/src/session-recovery-permit';
 import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-takeover';
-import { RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { isActiveSpecialist, RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { renameRetry } from '../../core/src/status';
 import { ownedAccounts } from '../../core/src/tradeguard';
 import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, workerEntries } from '../../core/src/worker-release';
@@ -980,7 +980,7 @@ export function canUseHostPool(parsed: ParsedJob, env: Record<string, string | u
     if (!hostPoolEnabled(env)) return false;
     if (parsed.host || parsed.job.orchestrate || parsed.job.standing || parsed.accounts.length !== 1) return false;
     const account = parsed.accounts[0]!.toLowerCase();
-    if (PROTECTED_ACCOUNTS.includes(account) || Object.hasOwn(SPECIALIST_BOARDS, account)) return false;
+    if (PROTECTED_ACCOUNTS.includes(account) || isActiveSpecialist(account)) return false;
     if (PVP_DEATH_SCRIPTS.has(scriptKey(parsed.job.script))) return false;
     return true;
 }

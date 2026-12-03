@@ -14,7 +14,7 @@
 // for a person), every account of a side whose owner stopped its swarm, and an account in a held trade claim (the
 // order settles first).
 import { MAIN_ACCOUNT } from './haggisgate';
-import { SPECIALIST_BOARDS } from './specialist-launch';
+import { isActiveSpecialist } from './specialist-launch';
 
 // Equal to ORPHAN_CLAIM_MS (fleet-trade-claim.test.ts checks), so an adopted account's old swarm claim is replaceable.
 export const STRANDED_MS = 60 * 60_000;
@@ -28,7 +28,7 @@ export type Move = { account: string; from: string; to: string; home: string | n
 
 export function exempt(name: string): boolean {
     const n = name.toLowerCase();
-    return n === MAIN_ACCOUNT || Object.hasOwn(SPECIALIST_BOARDS, n);
+    return n === MAIN_ACCOUNT || isActiveSpecialist(n);
 }
 
 const live = (v: SideView | undefined, now: number) => v?.seen != null && now - v.seen < LIVE_MS;

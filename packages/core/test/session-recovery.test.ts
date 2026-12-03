@@ -113,7 +113,9 @@ test('actual SDK skills-array Proxy is copied into an independent snapshot',asyn
  f.state.skills[0].level=1;expect((r.before!.skills[0] as any).level).toBe(99);
 });
 test('protected identities and owner/stop refusals happen before any connection intent',async()=>{
- for(const account of ['Haggis','shaftshooter','POLEVAULTER'])expect(()=>validateRecoveryRequest({...fixture().request,account})).toThrow('protected');
+ for(const account of ['Haggis','rocksolid','POLEVAULTER'])expect(()=>validateRecoveryRequest({...fixture().request,account})).toThrow('protected');
+ // A recycled specialist (it has logged in) is a normal fleet account.
+ expect(()=>validateRecoveryRequest({...fixture().request,account:'shaftshooter'})).not.toThrow('protected');
  const f=fixture();f.deps.guard=()=>{throw Error('another owner or stop');};
  await expect(recoverSession(f.request,f.deps)).rejects.toThrow('owner');expect(f.counts().connected).toBe(0);expect(listAttempts(f.request.account,server,{root:f.root})).toHaveLength(0);
  const live=fixture();await expect(recoverSession({...live.request,server:'rs-sdk-demo.fly.dev'},live.deps)).rejects.toThrow('not qualified');expect(live.counts().connected).toBe(0);

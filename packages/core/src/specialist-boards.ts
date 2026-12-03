@@ -23,5 +23,16 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     pouchstuffed: {name:'Runecraft', category:21},
 };
 
-// The main account and the specialists (including retired specialist clocks kept offline): no planner, recovery or transfer plan may put them online.
-export const RESERVED_ACCOUNTS: readonly string[] = ['haggis', 'justthetip', 'dipyourwick', 'nockandload', 'halfinch', ...Object.keys(SPECIALIST_BOARDS)];
+// Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
+// board and its route spec stay), but no specialist launch gate, reservation or campaign applies to them; their board
+// needs a new, never-logged-in account.
+export const RECYCLED_SPECIALISTS: readonly string[] = ['hiltsdeep', 'shaftshooter', 'lochnessrod', 'mineshafted'];
+
+// A specialist account that still waits for its scored launch.
+export function isActiveSpecialist(name: string): boolean {
+    const n = name.toLowerCase();
+    return Object.hasOwn(SPECIALIST_BOARDS, n) && !RECYCLED_SPECIALISTS.includes(n);
+}
+
+// The main account and the specialists that have never logged in: no planner, recovery or transfer plan may put them online.
+export const RESERVED_ACCOUNTS: readonly string[] = ['haggis', ...Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist)];

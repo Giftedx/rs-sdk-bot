@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { NAMES, pickName } from '../src/names';
-import { RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../src/specialist-boards';
+import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SPECIALIST_BOARDS, isActiveSpecialist } from '../src/specialist-boards';
 import { SPECIALIST_BOARDS as LAUNCH_BOARDS } from '../src/specialist-launch';
 
 test('the launch gate reads the same specialist registry', () => {
@@ -17,13 +17,21 @@ test('each specialist has its own skill board and a name from the name lists', (
     }
 });
 
-test('the reserved list is the main account and every specialist', () => {
+test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
-        'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'dipyourwick', 'fullblooded',
-        'grindmyherb', 'haggis', 'halfinch', 'hiltsdeep', 'justthetip', 'lightmylog', 'lochnessrod',
-        'mineshafted', 'morningwood', 'nockandload', 'polevaulter', 'pouchstuffed', 'rocksolid',
-        'saltysausage', 'shaftshooter', 'steelrod', 'stickyfinger', 'tipmyshaft',
+        'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
+        'grindmyherb', 'haggis', 'lightmylog',
+        'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
+        'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
+    // A recycled specialist (it has logged in) keeps its board row but is a normal fleet account; retired clocks too.
+    expect([...RECYCLED_SPECIALISTS].sort()).toEqual(['hiltsdeep', 'lochnessrod', 'mineshafted', 'shaftshooter']);
+    for (const name of [...RECYCLED_SPECIALISTS, 'justthetip', 'dipyourwick', 'nockandload', 'halfinch']) {
+        expect(RESERVED_ACCOUNTS).not.toContain(name);
+        expect(isActiveSpecialist(name)).toBe(false);
+    }
+    for (const name of RECYCLED_SPECIALISTS) expect(Object.hasOwn(SPECIALIST_BOARDS, name)).toBe(true);
+    expect(isActiveSpecialist('RockSolid')).toBe(true);
     expect(SPECIALIST_BOARDS.stickyfinger).toEqual({ name: 'Thieving', category: 18 });
     expect(SPECIALIST_BOARDS.tipmyshaft).toEqual({ name: 'Fletching', category: 10 });
     expect(SPECIALIST_BOARDS.morningwood).toEqual({ name: 'Woodcutting', category: 9 });

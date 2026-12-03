@@ -418,7 +418,9 @@ test('ranged-live-prep plans local Prayer potion brewing, decanting, and Thessal
         cap: 800,
         bankSpot: { x: 3253, z: 3420, level: 0 },
     });
-    expect(() => parseRangedLivePrepArgs(['Shaftshooter'])).toThrow('refuses reserved account');
+    expect(() => parseRangedLivePrepArgs(['Rocksolid'])).toThrow('refuses reserved account');
+    // A recycled specialist (it has logged in) is a normal fleet account.
+    expect(parseRangedLivePrepArgs(['Shaftshooter']).account).toBe('Shaftshooter');
     expect(() => parseRangedLivePrepArgs(['Moneyshot', '--mode=bogus'])).toThrow('unknown --mode');
 });
 
