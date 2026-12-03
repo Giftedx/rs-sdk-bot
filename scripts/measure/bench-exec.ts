@@ -2,11 +2,12 @@
 // Kept separate from aio-bench-cases.ts, presets*.ts, bench-start-check.ts, and bench-budget.ts so
 // benchHarnessHash() only invalidates cached bench rows when execution code changes.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { parsePracticeSave, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
 import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
@@ -296,6 +297,10 @@ export async function runBenchCase(
     timeout: number;
     outputDir: string;
     presets: Record<string, SaveConfig>;
+    // Start the main account from these exact save bytes instead of the case preset (a chain segment's start), and
+    // copy its logout save to endSave once the engine has written it (the next segment's start).
+    startSave?: string;
+    endSave?: string;
   },
 ) {
   const t0 = Date.now();
@@ -307,8 +312,15 @@ export async function runBenchCase(
   const seenMains = new Set<string>();
   const enginePort = opts.enginePort ?? 8888;
   // proveInProcess checks the START line against the named preset's tile, so a case fixture is registered under its own name.
-  const presetName = c.presetConfig ? `bench:${c.key}` : c.preset;
-  if (c.presetConfig) opts.presets[presetName] = c.presetConfig;
+  const start = opts.startSave ? readFileSync(opts.startSave) : undefined;
+  // An empty start file is a brand-new account: the engine makes one on Tutorial Island (PlayerLoading.load), with no
+  // start tile to check and a logged-in clock at 0.
+  const startState = start && start.length >= 2 ? parsePracticeSave(start) : undefined;
+  const startPlaytime = start ? startState?.playtime ?? 0 : PRESET_PLAYTIME;
+  const presetName = start ? `start:${c.key}` : c.presetConfig ? `bench:${c.key}` : c.preset;
+  if (start) opts.presets[presetName] = (startState ? { position: startState.position } : {}) as SaveConfig;
+  else if (c.presetConfig) opts.presets[presetName] = c.presetConfig;
+  let saved: { playtime: number; fingerprint: string; settled: boolean } | undefined;
   const r = await proveInProcess(
     {
       bot, script: c.script, runs: opts.runs, preset: presetName, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? opts.timeout,
@@ -321,7 +333,8 @@ export async function runBenchCase(
         const conf = partner ? partner.presetConfig ?? opts.presets[partner.preset] : c.presetConfig ?? opts.presets[preset!];
         if (!conf) throw new Error(`unknown preset ${preset}`);
         const account = await createBot(name);
-        await applyPreset(name, conf);
+        if (start && !partner) writeFileSync(playerSavePath(name), start);
+        else await applyPreset(name, conf);
         pinLoopbackToIpv4(account.envPath, enginePort);
       }),
       run: (script, name, timeoutMs, args = []) => timed('scriptMs', async () => {
@@ -347,6 +360,7 @@ export async function runBenchCase(
           const exitCode = await proc.exited;
           opts.tracker?.done(proc);
           clearTimeout(timer);
+          if (opts.endSave && seenMains.has(name)) saved = await keepEndSave(name, opts.endSave, startPlaytime);
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           return { stdout: out + err, exitCode };
@@ -367,10 +381,29 @@ export async function runBenchCase(
   const xpGains = [...tail.matchAll(/^LEDGER .*? xpGain=(\d+)/gm)].map(x => Number(x[1]));
   const result = tail.split(/\r?\n/).filter(l => /^RESULT /.test(l)).at(-1) ?? null;
   const amount = c.output && result ? Number(c.output.exec(result)?.[1] ?? NaN) : NaN;
-  const row = { case: c.key, ok, passes: r.passes, runs: opts.runs, elapsedMs, ledgerTicks, rivalTicks: opts.rivalTicks?.(c.key) ?? null, output: Number.isFinite(amount) ? amount : null, xp: xpGains.at(-1) ?? null, result: result?.slice(0, 400) ?? null };
+  const row = { case: c.key, ok, passes: r.passes, runs: opts.runs, elapsedMs, ledgerTicks,
+    ...(saved ? { savedTicks: saved.playtime - startPlaytime, endPlaytime: saved.playtime, endFingerprint: saved.fingerprint, endSettled: saved.settled } : {}), rivalTicks: opts.rivalTicks?.(c.key) ?? null, output: Number.isFinite(amount) ? amount : null, xp: xpGains.at(-1) ?? null, result: result?.slice(0, 400) ?? null };
   console.log(`AIO_BENCH_RESULT ${JSON.stringify(row)}`);
   if (!ok) console.log(`--- tail ${c.key} ---\n${tail.slice(-1500)}\n--- end tail ---`);
   return { row, phase };
+}
+
+// createSaveData writes playtime 1000 into every preset save (vendor sdk/test/utils/save-generator.ts).
+const PRESET_PLAYTIME = 1000;
+
+// The engine writes the logout save after the worker's client has gone, so the file is read until its logged-in tick
+// count has moved past the start and two reads agree. A save that never moved is still copied and marked unsettled.
+async function keepEndSave(name: string, target: string, startPlaytime: number) {
+  const path = playerSavePath(name);
+  let last = -1;
+  const w = await waitPracticeSave(path, s => {
+    const same = s.playtime === last;
+    last = s.playtime;
+    return s.playtime > startPlaytime && same;
+  }, { timeoutMs: 15_000, intervalMs: 100 });
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(path, target);
+  return { playtime: w.save.playtime, fingerprint: saveFingerprint(w.save), settled: w.matched };
 }
 
 export const benchSimDir = () => simBenchDir(root);

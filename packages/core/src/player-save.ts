@@ -13,6 +13,9 @@ function checked(b: Buffer): Buffer {
 export interface PracticeSave {
     version: number;
     position: { x: number; z: number; level: number };
+    // Run energy (0-10000) and the server's logged-in tick count (Player.playtime, +1 each tick the account is online).
+    energy: number;
+    playtime: number;
     skills: { index: number; rawExperience: number; xp: number; level: number }[];
     vars: Record<number, number>;
     inventories: Record<number, { slot: number; id: number; count: number }[]>;
@@ -82,10 +85,23 @@ export function parsePracticeSave(raw: Uint8Array): PracticeSave {
     return {
         version,
         position: { x: b.readUInt16BE(4), z: b.readUInt16BE(6), level: b.readUInt8(8) },
+        energy: b.readUInt16BE(22),
+        playtime: b.readUInt32BE(24),
         skills,
         vars,
         inventories,
     };
+}
+
+// The game state of a save as one hash: position, run energy, exact XP and current level of every skill, every saved
+// varp and every inventory slot. Playtime, appearance, login time and the millisecond clocks are left out, so two
+// saves that reached the same state by different paths, or at different times, hash the same.
+export function saveFingerprint(save: PracticeSave): string {
+    const invs = Object.keys(save.inventories).map(Number).sort((a, b) => a - b)
+        .map(type => [type, save.inventories[type]!.map(i => [i.slot, i.id, i.count])]);
+    const vars = Object.keys(save.vars).map(Number).sort((a, b) => a - b).filter(id => save.vars[id] !== 0).map(id => [id, save.vars[id]]);
+    const state = { p: save.position, e: save.energy, s: save.skills.map(k => [k.rawExperience, k.level]), v: vars, i: invs };
+    return new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 32);
 }
 
 // Logout acknowledgement can precede the engine's final .sav publication.
