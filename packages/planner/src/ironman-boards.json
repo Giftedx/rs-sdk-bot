@@ -156,19 +156,6 @@
       "source": "research/quest-points-board.md quest-imp.ts 38t turn-in + solo imp bead kills"
     },
     {
-      "id": "pray-43-unlock",
-      "label": "Early Prayer 43 Unlock (11 Dragon Bones, Protect from Melee)",
-      "guideOrder": 12,
-      "kind": "prep",
-      "place": "falador",
-      "qp": 0,
-      "requires": ["imp-catcher"],
-      "xp": { "prayer": 19800 },
-      "ticks": { "floor": 240, "realistic": 360 },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L259 Taverley/Chaos Altar dragon bone bury for quest bosses"
-    },
-    {
       "id": "plague-city",
       "label": "Plague City",
       "guideOrder": 13,
@@ -203,7 +190,6 @@
       "qp": 2,
       "xp": { "attack": 304375, "thieving": 54375 },
       "lump": true,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43, "magic": 35 },
       "ticks": { "floor": 488, "realistic": 523 },
       "evidence": "MEASURED",
@@ -218,7 +204,6 @@
       "qp": 2,
       "xp": { "attack": 286250 },
       "lump": true,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43, "magic": 35 },
       "ticks": { "floor": 639, "realistic": 734 },
       "evidence": "MEASURED",
@@ -261,7 +246,6 @@
       "kind": "quest",
       "place": "lumbridge",
       "qp": 3,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43, "magic": 35 },
       "xp": { "attack": 120625 },
       "lump": true,
@@ -291,7 +275,7 @@
       "kind": "quest",
       "place": "al-kharid",
       "qp": 2,
-      "requires": ["pray-43-unlock", "knights-sword", "fletch-10-unlock"],
+      "requires": ["knights-sword", "fletch-10-unlock"],
       "minLevel": { "fletching": 10, "smithing": 20, "prayer": 43, "magic": 35 },
       "xp": { "agility": 116250, "smithing": 116250 },
       "lump": true,
@@ -306,7 +290,6 @@
       "kind": "quest",
       "place": "falador",
       "qp": 4,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43, "magic": 35 },
       "xp": { "hitpoints": 158125 },
       "lump": true,
@@ -422,7 +405,6 @@
       "kind": "quest",
       "place": "catherby",
       "qp": 6,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43 },
       "lump": true,
       "ticks": { "floor": 703, "realistic": 897 },
@@ -497,8 +479,8 @@
       "kind": "quest",
       "place": "karamja",
       "qp": 11,
-      "requires": ["druidic-ritual", "sea-slug", "fm-30-unlock", "fletch-10-unlock", "wc-36-unlock", "ranged-30-unlock", "herb-34-unlock", "qp-early-xp", "knights-sword", "fight-arena", "pray-43-unlock"],
-      "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 31, "agility": 15, "herblore": 34 },
+      "requires": ["druidic-ritual", "sea-slug", "fm-30-unlock", "fletch-10-unlock", "wc-36-unlock", "ranged-30-unlock", "herb-34-unlock", "qp-early-xp", "knights-sword", "fight-arena"],
+      "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 43, "agility": 15, "herblore": 34 },
       "xp": { "crafting": 125000, "smithing": 125000, "fletching": 6550, "cooking": 36750, "ranged": 18375, "thieving": 44375, "strength": 165625, "herblore": 19375 },
       "lump": true,
       "ticks": { "floor": 3400, "realistic": 4200 },
@@ -528,7 +510,6 @@
       "place": "lumbridge",
       "qp": 2,
       "minQp": 32,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "prayer": 43 },
       "xp": { "strength": 466250, "defence": 466250 },
       "lump": true,
@@ -574,7 +555,6 @@
       "kind": "quest",
       "place": "varrock",
       "qp": 1,
-      "requires": ["pray-43-unlock"],
       "minLevel": { "mining": 40, "crafting": 40, "smithing": 40, "magic": 59, "prayer": 43 },
       "lump": true,
       "ticks": { "floor": 1075, "realistic": 1199 },
@@ -618,7 +598,7 @@
       "kind": "quest",
       "place": "fremennik",
       "qp": 5,
-      "requires": ["druidic-ritual", "pray-43-unlock"],
+      "requires": ["druidic-ritual"],
       "minLevel": { "agility": 28, "thieving": 30, "herblore": 31, "prayer": 43 },
       "xp": { "attack": 75000, "herblore": 275000, "strength": 100000, "agility": 200000 },
       "lump": true,
@@ -722,6 +702,21 @@
       "source": "Master Guide L603"
     },
     {
+      "id": "rune-axe-smith",
+      "label": "Sweep 15 Pre-Step: Heroes' Guild Basement Runite + 8 Coal -> Superheat -> Rune Axe at Doric's Anvil",
+      "guideOrder": 44.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "requires": ["heroes-quest", "pickaxe-upgrade"],
+      "minLevel": { "mining": 85, "smithing": 86, "magic": 43 },
+      "xp": { "mining": 13125, "smithing": 3125, "magic": 1325 },
+      "lump": true,
+      "ticks": { "floor": 150, "realistic": 250 },
+      "evidence": "ESTIMATE",
+      "source": "Master Guide Sweep 15 pre-step (runite 3,125 + 8 coal 10,000 Mining; Superheat 1,250 Smithing + 1,325 Magic; rune axe 1,875 Smithing); ticks not measured"
+    },
+    {
       "id": "wc-3t-draynor",
       "label": "Loop C1: 3-Tick Knife Draynor Willows (Rune Axe) + Seers Magic Log -> Woodcutting 99",
       "guideOrder": 45,
@@ -734,7 +729,8 @@
         "xpPerTick": { "floor": 332, "realistic": 296, "evidence": "MEASURED", "source": "PR #1768 cold bench: woodcut-givers-block5 3,003t (332 XP/t floor); extra:woodcut-bury-block5 3,489t mean / 3,374t best (296 XP/t realistic)" }
       },
       "evidence": "MEASURED",
-      "source": "PR #1768 cold bench"
+      "source": "PR #1768 cold bench",
+      "requires": ["rune-axe-smith"]
     },
     {
       "id": "fm-willows",
@@ -785,7 +781,8 @@
         "xpPerTick": { "floor": 4687, "realistic": 3200, "evidence": "MEASURED", "source": "Master Guide L556/L616 & floor-fletching.ts (5/t arrows + shop pickup)" }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L616"
+      "source": "Master Guide L616",
+      "setupTicks": { "floor": 90, "realistic": 160, "evidence": "ESTIMATE", "source": "Master Guide L616 fletching sweep (Trees -> Hickton -> Ranging Guild -> Port Sarim Gerrant): 4 region legs at 18/32t plus 4 shop buys; not measured" }
     },
     {
       "id": "ranged-dragons",
@@ -794,7 +791,7 @@
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor", "fletch-arrows", "pray-43-unlock"],
+      "requires": ["dragon-slayer", "wc-3t-draynor", "fletch-arrows"],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
@@ -802,7 +799,8 @@
         "side": { "hitpoints": 0.33, "prayer": 0.16, "crafting": 0.17 }
       },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L611"
+      "source": "Master Guide L611",
+      "minLevel": { "prayer": 43 }
     },
     {
       "id": "craft-finish",
@@ -861,7 +859,7 @@
       "place": "shilo",
       "qp": 0,
       "minLevel": { "fishing": 20 },
-      "requires": ["sea-slug"],
+      "requires": ["sea-slug", "shilo-village"],
       "train": {
         "skill": "fishing",
         "toLevel": 99,
