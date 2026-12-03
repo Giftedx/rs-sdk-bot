@@ -74,6 +74,37 @@ const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L
 // safe when any click lands one step late (scratchpad up/still3.ts).
 const COAL_PLAN = '1110001010101000';
 
+export const SPIKE_GRID_XS: readonly (readonly number[])[] = [
+    [2476, 2475, 2474],
+    [2473, 2472, 2471, 2470],
+    [2469, 2468, 2467],
+];
+
+export const spikeGridBandZ = (band: number): number => 9673 + 2 * (band - 1);
+
+export function spikeGridColumnTiles(col: number, band: number, prevBand?: number): Array<[number, number]> {
+    const tiles: Array<[number, number]> = [];
+    if (col > 0 && prevBand !== undefined && prevBand !== band) {
+        const px = SPIKE_GRID_XS[col - 1]![SPIKE_GRID_XS[col - 1]!.length - 1]!;
+        const step = band > prevBand ? 1 : -1;
+        for (let zz = spikeGridBandZ(prevBand) + step; zz !== spikeGridBandZ(band) + step; zz += step) tiles.push([px, zz]);
+    }
+    for (const xx of SPIKE_GRID_XS[col]!) tiles.push([xx, spikeGridBandZ(band)]);
+    return tiles;
+}
+
+export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[number, number]> {
+    if (path.length !== SPIKE_GRID_XS.length) {
+        throw Error(`invalid Regicide spike grid path length ${path.length}`);
+    }
+    const tiles: Array<[number, number]> = [];
+    for (let c = 0; c < path.length; c++) {
+        tiles.push(...spikeGridColumnTiles(c, path[c]!, path[c - 1]));
+    }
+    return tiles;
+}
+
+export async function runQuestRegicide(): Promise<void> {
 const FROM = process.env.RG_FROM ?? 'start';
 const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
@@ -198,6 +229,7 @@ try {
     // the quest: a lit arrow for the bridge rope, a rope for the swing, the spike grid by trial, the orbs' well, the
     // cells, the unicorn's door at 2375,9611 straight to the paladins (quest_upass.rs2:318-327), the skull door with
     // the badges in the well (:340-405), then Iban's temple door).
+    let savedGridPath: number[] | null = null;
     const pass = async (n: number) => {
         await q.walk(`to city doors ${n}`, [{ x: 2559, z: 3300, tol: 1 }]);
         await q.step(`city doors ${n}`, () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
@@ -226,7 +258,7 @@ try {
         await slide(`slide 5.${n}`, 2482, 9679);
         // The spike grid (upass_grid.rs2:62-106): the path is kept in %ibanmulti bits 22-31 from the Underground Pass
         // run but is not sent to the client, so it is found by trial (quest-upass.ts).
-        const band = (r: number) => 9673 + 2 * (r - 1);
+        const band = spikeGridBandZ;
         const fell = () => z() < 9600;
         const climbOut = async () => {
             await q.waitTicks(2);
@@ -251,15 +283,18 @@ try {
             if (fell()) await climbOut();
             for (let k = 0; k < 6 && !at(2477, zz); k++) { await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' }); await q.waitUntil(() => at(2477, zz), 8); }
         };
-        const XS = [[2476, 2475, 2474], [2473, 2472, 2471, 2470], [2469, 2468, 2467]];
-        const seg = (c: number, r: number, prev?: number): Array<[number, number]> => {
-            const t: Array<[number, number]> = [];
-            if (prev !== undefined && prev !== r) { const px = XS[c - 1]![XS[c - 1]!.length - 1]!; const d = r > prev ? 1 : -1; for (let zz = band(prev) + d; zz !== band(r) + d; zz += d) t.push([px, zz]); }
-            for (const xx of XS[c]!) t.push([xx, band(r)]);
-            return t;
-        };
-        const path: number[] = [];
-        for (let col = 0; col < 3; col++) {
+        const seg = spikeGridColumnTiles;
+        let path: number[] = [];
+        if (savedGridPath && savedGridPath.length === 3) {
+            await east(band(savedGridPath[0]!));
+            if (!await tread(buildSpikeGridReplayTiles(savedGridPath))) {
+                path = [...savedGridPath];
+            } else {
+                console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
+                savedGridPath = null;
+            }
+        }
+        for (let col = 0; col < 3 && path.length < 3; col++) {
             const prev = path[col - 1];
             const lo = prev === undefined ? 1 : Math.max(1, prev - 1), hi = prev === undefined ? 5 : Math.min(5, prev + 1);
             let found = 0;
@@ -276,6 +311,7 @@ try {
             if (!found) await q.fail(`grid col ${col + 1}`);
             path.push(found);
         }
+        savedGridPath = [...path];
         const r3 = band(path[2]!);
         const out: Array<[number, number]> = [[2466, r3]];
         for (let zz = r3 - 1; zz >= 9673; zz--) out.push([2466, zz]);
@@ -507,3 +543,8 @@ try {
     off();
     await q.end(false, 'stage end');
 } catch (e) { await q.fail(String(e)); }
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    await runQuestRegicide();
+}
