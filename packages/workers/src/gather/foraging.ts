@@ -259,10 +259,24 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             throw Error('wool spinning level-up did not close');
         }
     };
-    const makeX = () => {
+    const xpForLevel = (level: number) => {
+        let pts = 0;
+        for (let l = 1; l < level; l++) pts += Math.floor(l + 300 * Math.pow(2, l / 7));
+        return Math.floor(pts / 4);
+    };
+    // Make 10 skips p_countdialog (1 tick per batch). Use it whenever the remaining wool fits in 10 or a Crafting
+    // level-up on the 25x server (62.5 XP per ball, 625 XP per 10 balls) interrupts the batch before 10 finish.
+    const levelUpWithinTen = () => {
+        const skill = (s.sdk as { getSkill?: (name: string) => { baseLevel?: number; level?: number; experience?: number } | undefined }).getSkill?.('Crafting');
+        const level = skill?.baseLevel ?? skill?.level;
+        if (typeof level !== 'number' || level >= 99) return false;
+        if (typeof skill?.experience !== 'number') return level < 22;
+        return xpForLevel(level + 1) - skill.experience <= 625;
+    };
+    const spinMenu = () => {
         const dialog = s.sdk.getDialog();
         if (!dialog?.isOpen || !dialog.options.some(o => o.componentId === 8874 && /wool$/i.test(o.text))) return;
-        return dialog.options.find(o => o.componentId === 8871);
+        return dialog.options;
     };
 
     // Each Crafting level-up clears the Make X queue. The close and the wheel click go out in one tick: the server runs
@@ -281,29 +295,41 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             const opened = await s.bot.interactLoc(wheel, 'Spin');
             if (!opened.success) throw Error(`wool wheel refused: ${opened.message}`);
         }
-        if (!await waitUntil(s, () => stopped() || !!makeX(), { timeoutTicks: 8 })) {
+        if (!await waitUntil(s, () => stopped() || !!spinMenu(), { timeoutTicks: 8 })) {
             throw Error(`wool Make X menu unobserved: ${JSON.stringify(s.sdk.getDialog()?.options ?? [])}`);
         }
         if (stopped()) break;
-        const option = makeX();
-        if (!option) throw Error('wool Make X menu disappeared');
+        const options = spinMenu();
+        if (!options) throw Error('wool Make X menu disappeared');
         let raw = wool(), product = balls();
-        if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('wool Make X refused');
-        if (stopped()) break;
-        if (!(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
+        const make10 = (raw <= 10 || levelUpWithinTen()) ? options.find(o => o.componentId === 8872) : undefined;
+        let batchLeft = raw;
+        if (make10) {
+            if (!(await s.sdk.sendClickDialog(make10.index)).success) throw Error('wool Make 10 refused');
+            batchLeft = Math.min(raw, 10);
+        } else {
+            const option = options.find(o => o.componentId === 8871);
+            if (!option) throw Error('wool Make X menu disappeared');
+            if (!(await s.sdk.sendClickDialog(option.index)).success) throw Error('wool Make X refused');
+            if (stopped()) break;
+            if (!(await s.sdk.sendCountDialog(raw)).success) throw Error('wool count submit refused');
+        }
 
-        while (raw > 0 && !stopped()) {
+        while (raw > 0 && batchLeft > 0 && !stopped()) {
             const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
             if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
+            batchLeft -= raw - nextRaw;
             raw = nextRaw;
             product = nextProduct;
             // Closing a level-up clears the queue. Resume with the wool still in the pack.
             if (continuePage()) break;
         }
     }
-    await clearLevelUp();
+    if (!stopped() && continuePage()) {
+        if (!(await s.sdk.sendCloseModal()).success) throw Error('wool spinning level-up did not close');
+    }
     return balls() - startingBalls;
 }
 
@@ -334,10 +360,10 @@ export async function runWool(
     });
     const inv = () => s.sdk.getInventory();
     const cnt = (re: RegExp) => countItems(s, re);
-    const walk = async (x: number, z: number, level = 0) => {
+    const walk = async (x: number, z: number, level = 0, useRouter = false) => {
         if (over()) throw new Error('worker ended or cap');
         const p = s.sdk.getState()?.player;
-        if (p?.level !== level) {
+        if (useRouter || p?.level !== level) {
             const r = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
         } else {
@@ -368,18 +394,29 @@ export async function runWool(
         console.log(`MILESTONE wool bank gathered=${gathered} spun=${spun} rawBanked=${rawBanked} trips=${trips}`);
     };
     const shear = async (target: number) => {
-        if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
+        const startPos = s.sdk.getState()?.player;
+        if ((startPos?.worldX ?? 0) < 3150) {
             for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258]]) {
                 await walk(x!, z!);
             }
         }
-        await walk(3200, 3270, 0);
+        // Entering from north of the pen (ground shears at 3152,3306) uses the north stile via goTo instead of
+        // walking around the fence to the east gate.
+        await walk(3200, 3270, 0, (startPos?.worldZ ?? 0) > 3276);
         let misses = 0;
+        let firstShornAt: { x: number; z: number } | undefined;
         while (gathered < target && inv().length < 28 && !over()) {
             const sheep = s.sdk.getState()?.nearbyNpcs.filter(n => n.id === 43).sort((a, b) => a.distance - b.distance)[0];
             const shears = inv().find(i => /^shears$/i.test(i.name));
             if (!shears) throw new Error('missing shears');
             if (!sheep) {
+                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                }
+                const p = s.sdk.getState()?.player;
+                if (firstShornAt && p && Math.max(Math.abs(p.worldX - firstShornAt.x), Math.abs(p.worldZ - firstShornAt.z)) > 2) {
+                    await s.direct({ type: 'walkTo', x: firstShornAt.x, z: firstShornAt.z, running: true, reason: 'SDK' });
+                }
                 const woolly = await waitUntil(s, st => st.nearbyNpcs.some((n: { id: number }) => n.id === 43), { timeoutTicks: 120 });
                 if (!woolly) throw new Error('no woolly sheep within 120 ticks');
                 continue;
@@ -401,6 +438,10 @@ export async function runWool(
             );
             const got = cnt(/^wool$/i) > before;
             if (got) {
+                if (!firstShornAt) {
+                    const p = s.sdk.getState()?.player;
+                    if (p) firstShornAt = { x: p.worldX, z: p.worldZ };
+                }
                 gathered++;
                 misses = 0;
             } else if (++misses > 20) {
@@ -429,7 +470,29 @@ export async function runWool(
             }
         }
     };
+    const climbLumbridgeSouthStairs = async (targetLevel: 0 | 1) => {
+        const fromLevel = targetLevel === 1 ? 0 : 1;
+        if (s.sdk.getState()?.player?.level !== fromLevel) return;
+        await walk(3206, 3209, fromLevel);
+        const optionRe = targetLevel === 1 ? /^climb-up$/i : /^climb-down$/i;
+        const stairs = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /staircase/i.test(l.name) && l.distance <= 6)
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = stairs?.optionsWithIndex?.find(o => optionRe.test(o.text))?.opIndex;
+        if (stairs && op !== undefined) {
+            const climbed = await s.sdk.sendInteractLoc(stairs.x, stairs.z, stairs.id, op);
+            if (climbed.success && await waitUntil(s, () => over() || s.sdk.getState()?.player?.level === targetLevel, { timeoutTicks: 8 })) {
+                return;
+            }
+        }
+        await walk(3206, 3209, targetLevel);
+    };
     const spin = async () => {
+        // Walk to the Lumbridge Castle south staircase via walkPath and climb directly instead of letting goTo detour
+        // outside the south exterior wall.
+        if (s.sdk.getState()?.player?.level === 0) {
+            await climbLumbridgeSouthStairs(1);
+        }
         await walk(3209, 3213, 1);
         if (opts.questBalls !== undefined) spun += await spinQuestWool(s, over);
         else await spinSingles();
@@ -457,7 +520,8 @@ export async function runWool(
             if (gathered !== questBalls) throw Error(`finite wool gathered ${gathered}/${questBalls}`);
             await spin();
             if (spun !== questBalls) throw Error(`finite wool spun ${spun}/${questBalls}`);
-            await walk(3190, 3272, 0);
+            await climbLumbridgeSouthStairs(0);
+            await walk(3190, 3272, 0, true);
             return { ok: !over(), ...stock() };
         }
         if (!inv().some(i => /^shears$/i.test(i.name))) {

@@ -103,6 +103,19 @@ async function newSave(path: string, stamp: number, ready: (save: PracticeSave) 
     return saved.save;
 }
 
+export async function withQuestScriptId<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const scope = globalThis as { QUEST_SCRIPT_ID?: string };
+    const had = Object.prototype.hasOwnProperty.call(scope, 'QUEST_SCRIPT_ID');
+    const prev = scope.QUEST_SCRIPT_ID;
+    scope.QUEST_SCRIPT_ID = id;
+    try {
+        return await fn();
+    } finally {
+        if (had) scope.QUEST_SCRIPT_ID = prev;
+        else delete scope.QUEST_SCRIPT_ID;
+    }
+}
+
 async function prove(name: string, path: string, bankStarterKit: boolean, kitBanked = false) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture account required');
@@ -137,9 +150,11 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
     const spunStamp = statSync(path).mtimeMs;
     const turnIn = await openBot(name);
     try {
-        const q = await openQuest({ session: turnIn, keepAlive: true, cap: 400, burst: true });
-        const result = await runSheepShearer(q);
-        await q.end(result.ok && result.woolLeft === BALLS - DEBIT, `woolLeft=${result.woolLeft}`);
+        await withQuestScriptId('quest-sheep', async () => {
+            const q = await openQuest({ session: turnIn, keepAlive: true, cap: 400, burst: true });
+            const result = await runSheepShearer(q);
+            await q.end(result.ok && result.woolLeft === BALLS - DEBIT, `woolLeft=${result.woolLeft}`);
+        });
     } catch (err) {
         await settle([turnIn], false, String(err));
         throw err;
