@@ -139,6 +139,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:woodcut-steel-block5', timeoutMs: 1_800_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }], bank: [{ id: 536, count: 600 }] },
     }),
+    // The strict Ironman row (wc-3t-draynor): from Lumbridge with the starter bronze axe and 250 coins, no bones. The
+    // worker takes the knife spawn, buys the steel axe at Bob's and cuts willows at Draynor to 99.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'WC_SITE=draynor', 'CAP=12000'], {
+      key: 'extra:woodcut-steel-strict', timeoutMs: 1_800_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
+      pass: s => ok(s) && /woodcutting=99 /.test(s) && /axe=steel /.test(s),
+    }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },
