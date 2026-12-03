@@ -267,3 +267,10 @@ test('strict proofs: only steps a strict route chain ran from a new account coun
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1] as unknown as [number, number, number] } }]))
         .toThrow(/invalid strict proof/);
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('rows are never faster than a kit bench of the same work, which only skips the gathering', () => {
+    const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
+    // Kit benches (haggis-boards.json, research/quest-points-board.md) and the strict Rimmington gather plus hand-in.
+    const kitBest: Record<string, number> = { 'qp-free-early': 2903, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
+    for (const [id, best] of Object.entries(kitBest)) expect(byId.get(id)!.ticks!.floor).toBeGreaterThanOrEqual(best);
+});
