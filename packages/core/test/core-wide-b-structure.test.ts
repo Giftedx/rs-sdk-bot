@@ -237,7 +237,7 @@ test('facades preserve every external/test export and keep internal-only helpers
 
     const releaseExports = new Set(declaredExports('packages/core/src/worker-release.ts'));
     const expectedReleaseRuntime = [
-        'workerSourceRoots', 'sourceScans', 'forgetSourceScans', 'workerSourceRevision',
+        'workerSourceRoots', 'sourceScans', 'linkParses', 'forgetSourceScans', 'workerSourceRevision',
         'runtimeTrees', 'workerLaunchers', 'releaseFiles', 'releaseRevision', 'workerEntries',
         'capabilityRevision', 'launchRevision', 'releaseEntries', 'forgetReleaseMemory',
         'cachedReleaseFor', 'cachedReleaseForAsync', 'cachedReleaseFiles', 'cachedLaunchRevision', 'assertWorkerRelease', 'assertWorkerReleaseAsync', 'standingPeer',

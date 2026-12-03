@@ -10,6 +10,9 @@ let tsLoaded: typeof TS | undefined;
 export const ts = new Proxy({} as typeof TS, {
     get: (_, key) => (tsLoaded ??= require('typescript') as typeof TS)[key as keyof typeof TS],
 });
+// The parser version tags the disk stores. It is read from the package manifest, so that a store hit loads no parser.
+let tsVersionRead: string | undefined;
+export const tsVersion = (): string => (tsVersionRead ??= (require('typescript/package.json') as { version: string }).version);
 // One fleet revision includes helpers and both host/single launch paths, not
 // just the entry script. Credentials, mutable receipts and notes are excluded.
 export const workerSourceRoots = ['scripts', 'packages', 'vendor/rs-sdk/sdk', 'vendor/rs-sdk/server/webclient/src', 'vendor/rs-sdk/server/vendor/rsmod-pathfinder'];

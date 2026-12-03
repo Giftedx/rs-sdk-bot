@@ -3,7 +3,7 @@ import { capabilityRevision, launchRevision } from './worker-release/revision';
 export type { ReleaseMemo } from './worker-release/paths';
 export { runtimeTrees, workerLaunchers, workerSourceRoots } from './worker-release/paths';
 export { forgetSourceScans, sourceScans, workerSourceRevision } from './worker-release/source-scan';
-export { releaseFiles } from './worker-release/closure';
+export { linkParses, releaseFiles } from './worker-release/closure';
 export {
     cachedLaunchRevision,
     cachedReleaseFiles,
