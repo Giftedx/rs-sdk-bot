@@ -362,6 +362,7 @@ export function hettyJobChecks(
     after: CookJobSnapshot,
     purchases: { id: number; coins: number }[],
     travel: HettyTravelDebit[] = [],
+    requireBank = true,
 ) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const owned = (id: number) => assets(before, id);
@@ -389,11 +390,13 @@ export function hettyJobChecks(
         assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) === left(id)),
         equipment: equipment(before) === equipment(after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
-        bank: after.bankGeneration > before.bankGeneration,
+        ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
 }
 
-export async function runQuestHettyJob(name: string, cap: number, existingSession?: Session) {
+// routeCheckpoint ends a practice route segment at Hetty's house: the strict Ironman route goes on to Rimmington,
+// the Hobgoblin Peninsula and Falador after Witch's Potion, so the walk back to Draynor is not on the route.
+export async function runQuestHettyJob(name: string, cap: number, existingSession?: Session, routeCheckpoint = false) {
     parseCookJobArgs([name, 'hetty'], String(cap));
     const completeHetty = await cookJobRuntime.completeHetty();
     const leaveRuneStarter = await cookJobRuntime.leaveRuneStarter();
@@ -455,6 +458,7 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (entry.account.toLowerCase() !== name.toLowerCase()) throw Error('Hetty identity mismatch');
         if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
         if (entry.quest === 'complete') throw Error('quest already complete');
+        if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
         gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
@@ -470,15 +474,22 @@ export async function runQuestHettyJob(name: string, cap: number, existingSessio
         if (!walk.ok) throw Error('Hetty approach: ' + walk.detail);
         quest = await completeHetty(s, workDeadline - s.tick(), stopped);
         guard();
-        const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
-        guard();
-        if (!back.ok) throw Error('Hetty retained stock: ' + back.detail);
-        const generation = s.bankObservation?.()?.generation ?? 0;
-        if (!(await s.bot.openBank()).success) throw Error('Hetty final bank refused');
-        await observe(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12);
-        after = observeCookJobSnapshot(s, true, 'hetty');
-        checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? []);
-        if (!(await s.bot.closeBank()).success) throw Error('Hetty final bank close refused');
+        if (routeCheckpoint) {
+            // The bank changes only while it is open, so the last bank observation from the gather still holds.
+            if (!s.bankObservation?.()) throw Error('Hetty route checkpoint: bank observation missing');
+            after = observeCookJobSnapshot(s, false, 'hetty');
+            checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? [], false);
+        } else {
+            const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
+            guard();
+            if (!back.ok) throw Error('Hetty retained stock: ' + back.detail);
+            const generation = s.bankObservation?.()?.generation ?? 0;
+            if (!(await s.bot.openBank()).success) throw Error('Hetty final bank refused');
+            await observe(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12);
+            after = observeCookJobSnapshot(s, true, 'hetty');
+            checks = hettyJobChecks(before, after, gather.purchases ?? [], gather.travel ?? []);
+            if (!(await s.bot.closeBank()).success) throw Error('Hetty final bank close refused');
+        }
         guard();
         if (!Object.values(checks).every(Boolean)) throw Error('Hetty final checks failed');
         workOk = true;

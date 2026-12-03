@@ -196,16 +196,17 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
 
 test('Hetty session leaves Tutorial Island with the bounded starter helper before quest observation and acquisition',async()=>{
  const grant=[[1351,1],[590,1],[303,1],[315,1],[1925,1],[1931,1],[2309,1],[1265,1],[1205,1],[1277,1],[1171,1],[841,1],[882,25],[556,25],[558,15],[555,6],[557,4],[559,2]].map(([id,count])=>({id:id!,count:count!}));
- for(const failure of ['','starter','identity','quest']){
+ for(const outcome of ['','starter','identity','quest','checkpoint','checkpoint-live']){
+  const checkpoint=outcome.startsWith('checkpoint'),failure=outcome==='checkpoint'?'':outcome==='checkpoint-live'?'live':outcome;
   // Registration state: Tutorial Island start, empty pack and bank, no quest list.
   let colour:number|undefined,generation=1,magic=0,settlements=0;const calls:string[]=[];
   const client={ingame:true,varServ:{101:0},ifType:()=>colour===undefined?undefined:{colour}};setEquipmentObserved(client,true);
   const state:any={player:{name:failure==='identity'?'other1':'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3094,worldZ:3106},inventory:[],equipment:[]};
   let bank:any[]=[];
-  const s:any={name:'helper1',client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+  const s:any={name:'helper1',lifecycle:{domain:failure==='live'?'live':'practice'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
    sdk:{getState:()=>state,getSkillXp:(skill:string)=>skill==='Magic'?magic:0,getDialog:()=>({isOpen:false})},
    bankObservation:()=>({generation,items:bank,at:1}),
-   bot:{openBank:async()=>{generation++;return{success:true};},closeBank:async()=>({success:true})}};
+   bot:{openBank:async()=>{expect(checkpoint).toBe(false);generation++;return{success:true};},closeBank:async()=>({success:true})}};
   const open=spyOn(owner,'openBot').mockResolvedValue(s);
   const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async(_s,stop)=>{
    calls.push('starter');expect(stop?.()).toBe(false);
@@ -246,7 +247,7 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
    return true;
   });
   try{
-   const result=await runQuestHettyJob('helper1',6000);
+   const result=await runQuestHettyJob('helper1',6000,undefined,checkpoint);
    expect(settlements).toBe(1);expect(result.logout).toBe(true);
    if(!failure){
     expect(result.ok).toBe(true);expect(calls).toEqual(['starter','gather','quest']);
@@ -255,17 +256,20 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
     expect(result.before?.bank).toEqual([{id:995,count:25}]);
     expect(Object.values(result.checks!).every(Boolean)).toBe(true);
     // Approach and walk back are each one planned leg to the unchanged destination tile, with no fare.
+    // The route checkpoint ends at Hetty's house: no walk back and no bank check.
     expect(planned).toEqual([
      {from:{x:3222,z:3218,level:0},to:{x:2968,z:3206,level:0},coins:0},
-     {from:{x:2968,z:3206,level:0},to:{x:3092,z:3243,level:0},coins:0},
+     ...(checkpoint?[]:[{from:{x:2968,z:3206,level:0},to:{x:3092,z:3243,level:0},coins:0}]),
     ]);
+    expect('bank' in result.checks!).toBe(!checkpoint);
+    expect(result.after?.position).toEqual(checkpoint?{x:2968,z:3206,level:0}:{x:3092,z:3243,level:0});
    }else if(failure==='quest'){
     expect(result.ok).toBe(false);expect(result.detail).toBe('Error: no rat tail');
     expect(result.gather?.ok).toBe(true);expect(calls).toEqual(['starter','gather','retreat']);
    }else{
     expect(result.ok).toBe(false);expect(gather).not.toHaveBeenCalled();expect(completeCalled).toBe(0);
-    expect(calls).toEqual(failure==='starter'?['starter']:[]);
-    expect(result.detail).toMatch(failure==='starter'?/starter entry deadline/:/identity mismatch/);
+    expect(calls).toEqual(failure==='starter'?['starter']:failure==='live'?['starter']:[]);
+    expect(result.detail).toMatch(failure==='starter'?/starter entry deadline/:failure==='live'?/needs a practice session/:/identity mismatch/);
    }
   }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
  }
