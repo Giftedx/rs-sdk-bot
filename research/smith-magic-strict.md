@@ -23,6 +23,13 @@ this route (the optimized realistic schedule on master `81db2320a1`) cost 46,150
 the formula; a practice trip bought 585 runes for 44,950 coins (`research/combat-measure.md`, 'From Magic 66 the
 Magic Guild's shelf'). **Gap:** none.
 
+**Claim:** the whole shopping trip of the smithing row takes 610 ticks from the Ardougne south bank to the zoo iron
+rocks. **Conditions:** Magic 66, coins in the bank; the Magic Guild store is upstairs (2595,3087, level 1); `aio-market
+shop-buy magic_guild`, one login a step. **Evidence:** `extra:magic-guild-trip` (hosted run 47422952560), each of seeds
+7, 8 and 9: the staff of fire banked at Yanille 318 ticks and 1,500 coins, 595 nature runes 218 ticks and 46,150 coins,
+the walk from the Yanille bank to the rocks 74 ticks. With the worker's default `BANK_AT` of 100 the runes take 6 shop
+trips and 988 ticks (run 47422255983), though they stack in one slot; `BANK_AT=0` makes one trip. **Gap:** none.
+
 **Claim:** shops sell no bar, emerald or cosmic rune below the Mage Arena, so every Smithing bar comes from the
 account's own ore. **Conditions:** `knowledge/shops.json`: the Dwarven Mine ore and bar stock is 0 (it only buys).
 **Evidence:** `dwarven_mine.inv`. **Gap:** none.
@@ -102,12 +109,13 @@ for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 
 
 ## Planner effect
 
-**Claim:** the strict rows raise the realistic 21-board sum from 1,619,090 to 1,626,625 (+7,535) and the floor sum
-from 1,399,692 to 1,432,888 (+33,196). **Conditions:** `bun packages/planner/src/ironman-cli.ts
-.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master at `81db2320a1`.
-**Evidence:** the realistic schedule puts Curse from Magic 31 to 66 at tick 7,152 (1,927 ticks, 4,732 coins of runes
-and a staff of earth), Smithing 99 at tick 48,934 and Magic 99 at 51,555, against 26,738 and 26,801 with the old rows.
-The smithing row needs 51,500 coins at its start, so the planner farms 2,255 ticks of knight coins before it. The
-Superheat ores give 356,726 Mining XP, so `mine-zoo-iron` keeps 370 ticks of work. A move of the three rows to every other slot finds no lower sum
+**Claim:** against the old Master Guide rows, the strict rows raise the realistic 21-board sum from 1,619,090 to
+1,624,819 (+5,729) and the floor sum from 1,399,692 to 1,435,264 (+35,572). **Conditions:** `bun
+packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`, snapshot taken
+2026-12-04T19:42:52Z, the old rows on master `81db2320a1`. **Evidence:** the realistic schedule puts Curse from Magic
+31 to 66 at tick 7,152 (1,927 ticks, 4,732 coins of runes and a staff of earth), Smithing 99 at tick 48,805 and Magic
+99 at 51,426, against 26,738 and 26,801 with the old rows. The smithing row needs 51,500 coins at its start, so the
+planner farms 2,255 ticks of knight coins before it. The Superheat ores give 356,726 Mining XP, so `mine-zoo-iron`
+keeps 370 ticks of work. A move of the three rows to every other slot finds no lower sum
 (`.practice/smith-magic/try-move.ts`). The coin counts in the rows are for this schedule's start levels. **Gap:** the
-guild trip (`setupTicks` 416-743) is a practice figure, not a hosted bench.
+Varrock Teleport to the anvil (4 ticks) comes from a practice figure.
