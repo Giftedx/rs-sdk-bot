@@ -1,13 +1,18 @@
 // Bench worker: the strict detour that makes an adamant axe for wc-3t-draynor, from the Draynor bank and back to the
 // Draynor willows. It walks to the Lumbridge Swamp east mine, mines one adamantite ore (3242,3165 or 3243,3164) and six
-// coal (the rocks 2-9 tiles west), Superheats them into an adamantite bar (superheat:adamantite, staff of fire worn), walks
-// to the anvil at 2999,3144 (the nearest one to the willows), smiths the adamant axe and walks to the willows.
-// Start at the Draynor bank with a pickaxe, a hammer and nature runes, a staff of fire worn, Mining 70, Smithing 71.
-// Usage: bun scripts/measure/adamant-axe-make.ts <bot> [CAP=<total ticks>]
+// coal (the rocks 2-9 tiles west) with the knife reset, Superheats them into an adamantite bar on the walk to Thurgo's
+// anvil at 2999,3144 (superheat:adamantite, staff of fire worn), smiths the adamant axe and walks to the willows. The map
+// files hold no other adamantite and coal near Draynor and no nearer anvil. A Lumbridge Teleport start is slower: the
+// walk from the castle to the mine goes round the swamp's west side (4t cast + 108t walk, against 86t from the bank).
+// Start at the Draynor bank with a pickaxe, a hammer, nature runes, a knife and a normal log, a staff of fire worn,
+// Mining 70, Smithing 71.
+// Usage: bun scripts/measure/adamant-axe-make.ts <bot> [KNIFE=0] (env CAP=<total ticks>)
 import { finish, openBot } from '../../packages/core/src/bot';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { runWalkWeaveSuperheat } from '../../packages/workers/src/bank-artisan/magic';
+import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { pickNearestAnvilLoc, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 
@@ -19,8 +24,7 @@ if (!bot || !Number.isSafeInteger(CAP) || CAP < 1) {
 }
 
 const ADAMANTITE_ORE = 449, COAL = 453, ADAMANT_BAR = 2361, ADAMANT_AXE = 1357;
-const ADAMANTITE_ROCKS = [{ x: 3242, z: 3165 }, { x: 3243, z: 3164 }];
-const COAL_ROCKS = [{ x: 3240, z: 3166 }, { x: 3239, z: 3165 }, { x: 3238, z: 3165 }, { x: 3236, z: 3166 }, { x: 3235, z: 3165 }, { x: 3234, z: 3166 }, { x: 3233, z: 3167 }];
+const KNIFE_RESET = !process.argv.slice(3).includes('KNIFE=0');
 const MINE_AT = { x: 3240, z: 3164 };
 const ANVIL_AT = { x: 3000, z: 3144 };
 const WILLOWS = { x: 3087, z: 3236 };
@@ -40,44 +44,33 @@ try {
         const w = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.max(1, left()), stop: halt });
         if (!w.ok) throw Error(`${label}: ${w.detail}`);
     };
-    // Mines `want` of `ore` from the rocks at `tiles`: one click on a rock with ore, then wait for the ore or for the rock
-    // to change (depleted); another rock or the same one after its respawn. A depleted rock keeps its Mine option under a
-    // new loc id, so a rock counts as full only with a loc id seen on these tiles when the walk arrived.
-    const fullIds = new Map<string, Set<number>>();
-    const mine = async (ore: number, want: number, tiles: { x: number; z: number }[], label: string) => {
-        const ids = fullIds.get(label) ?? new Set((s.sdk.getState()?.nearbyLocs ?? []).filter(l => tiles.some(t => t.x === l.x && t.z === l.z)).map(l => l.id));
-        fullIds.set(label, ids);
-        let idle = 0;
-        while (held(ore) < want && !halt()) {
-            const rock = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => tiles.some(t => t.x === l.x && t.z === l.z) && ids.has(l.id) && l.optionsWithIndex?.some(o => /^mine$/i.test(o.text)))
-                .sort((a, b) => a.distance - b.distance)[0];
-            if (!rock) { await waitTicks(s, 1); if (++idle > 600) throw Error(`${label}: no rock to mine`); continue; }
-            idle = 0;
-            const n0 = held(ore);
-            const op = rock.optionsWithIndex!.find(o => /^mine$/i.test(o.text))!.opIndex;
-            await s.direct({ type: 'interactLoc', x: rock.x, z: rock.z, locId: rock.id, optionIndex: op, reason: 'SDK' });
-            await waitUntil(s, () => halt() || held(ore) > n0
-                || !(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === rock.x && l.z === rock.z && l.id === rock.id), { timeoutTicks: 120 });
-        }
-        if (held(ore) < want) throw Error(`${label}: ${held(ore)} of ${want}`);
+    // Mines `want` ore with the shared at-site miner: rocks within 8 tiles from the map files, the 3-tick knife reset
+    // (cut_logs.rs2 sets %action_delay 2 ticks on, so the adamant pickaxe rolls every 3 ticks, not 4) and the next rock
+    // armed before the ore lands. The knife and the normal log come from smith-magic-varrock's zoo kit.
+    const mine = async (profile: string, ore: number, want: number) => {
+        const r = await runMiningSession(s, normalizeGatherConfig({
+            skill: 'mining', method: 'at-site', args: [profile, String(want), String(Math.max(1, left()))],
+            env: { MINING_ROTATE: '1', MINING_DROP: '0', MINING_KNIFE: KNIFE_RESET ? '1' : '0', IDLE_TICKS: '600' },
+        }), halt);
+        console.log(`MINE ${profile} ${r.detail}`);
+        if (!r.ok || held(ore) < want) throw Error(`${profile}: ${held(ore)} of ${want}: ${r.detail}`);
     };
 
     await walkTo(MINE_AT, 2, 'walk to the swamp mine');
     leg('walkToMine');
-    await mine(ADAMANTITE_ORE, 1, ADAMANTITE_ROCKS, 'adamantite');
+    await mine('adamantite_rock_table', ADAMANTITE_ORE, 1);
     leg('mineAdamantite');
-    await mine(COAL, 6, COAL_ROCKS, 'coal');
+    await mine('coal_rock_table', COAL, 6);
     leg('mineCoal');
-    const p = pos();
+    // The cast is woven into the walk to the anvil: walk clicks and the Superheat go on separate ticks.
     const cast = await runWalkWeaveSuperheat(s, {
-        mode: 'stationary', destination: { x: p.worldX, z: p.worldZ, level: p.level }, tolerance: 2, count: 1,
+        mode: 'weave', destination: { ...ANVIL_AT, level: 0 }, tolerance: 3, count: 1,
         cap: Math.max(1, left()), stop: halt, recipeName: 'superheat:adamantite', members: true,
     } as Parameters<typeof runWalkWeaveSuperheat>[1]);
     if (!cast.ok || held(ADAMANT_BAR) < 1) throw Error(`superheat: ${cast.stop} bars=${held(ADAMANT_BAR)}`);
-    await waitTicks(s, 1);
-    leg('superheat');
-    await walkTo(ANVIL_AT, 3, 'walk to the anvil');
+    console.log(`WEAVE ${JSON.stringify(cast)}`);
+    // The weave walk has no door step: it ends outside Thurgo's hut, and the walker opens the door.
+    await walkTo(ANVIL_AT, 3, 'walk into the hut');
     leg('walkToAnvil');
     const r = smithRecipe(ADAMANT_AXE);
     const anvil = pickNearestAnvilLoc(s.sdk.getState()?.nearbyLocs, s.sdk.getState()?.player);
