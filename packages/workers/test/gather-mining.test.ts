@@ -1822,6 +1822,13 @@ test('the Ardougne zoo site has its six iron rocks from the map files, and every
     expect(standTiles({ x: 2602, z: 3233, level: 0 }, siteRocks(iron(), zoo.center, zoo.radius)).map(t => `${t.x},${t.z}`)).toEqual(['2603,3233', '2601,3233', '2602,3232']);
 });
 
+test('the Shilo gem site holds all seven gem rocks from the map files', () => {
+    const gem = miningProfiles().find(p => p.name === 'gem_rock')!;
+    const site = MINING_SITES.find(s => s.key === 'shilo-gem')!;
+    expect(siteRocks(gem, site.center, site.radius).map(r => `${r.x},${r.z}`)).toEqual(['2820,2998', '2821,2998', '2821,3000', '2823,2999', '2823,3002', '2825,3001', '2825,3003']);
+    expect(siteRocks(gem, { x: 0, z: 0, level: 0 }, 99999)).toHaveLength(7);
+});
+
 test('the Wilderness hobgoblin mine: eight rocks, and the path to a stand tile goes round the block of rocks', () => {
     const rocks = siteTiles(iron(), MINING_SITES.find(s => s.key === 'wilderness-hobgoblin-iron')!);
     expect(rocks.map(r => `${r.x},${r.z}`)).toEqual(['3099,3765', '3099,3766', '3099,3767', '3099,3768', '3100,3765', '3100,3766', '3101,3765', '3101,3768']);
