@@ -87,7 +87,7 @@ export const BLACK_KIT: CombatKit[] = blackKit();
 /** The blue dragon camp with the magic shortbow (runRangedCamp takes any arrow in ARROWS with it). The bow is
  *  two-handed (bows.obj wearpos2=lefthand), so the anti-dragon shield rides in the pack; the camp wears it for each
  *  loot walk off the safespot. */
-export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks = 2, home: TripHome = 'varrock'): CombatKit[] {
+export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks = 2, home: TripHome = 'varrock', teleportRunes = true): CombatKit[] {
     if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000 || !Number.isSafeInteger(sharks) || sharks < 0) {
         throw Error('blue dragon bow kit: an arrow of ' + BLACK_ARROWS.join(', ') + ', 100 to 5000 of it and 0 or more sharks');
     }
@@ -96,7 +96,7 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
         kitItem('antidragonbreathshield'),
         kitItem(arrow, arrows, 13),
         kitItem('dusty_key'),
-        ...escapeRunes(home),
+        ...(teleportRunes ? escapeRunes(home) : []),
         ...(sharks ? [kitItem('shark', sharks)] : []),
     ];
 }
@@ -222,6 +222,31 @@ export async function blueDungeonEntry(io: {
     await io.walk(2895, 9792);
 }
 
+/** The blue dragon entry in reverse, from the safespot to the Taverley ladder top (2884,3397). From the inside the
+ *  dusty key gate opens with a click (jail_doors.rs2 unlock_taverley_jaildoor asks the key only when entering). */
+export async function blueDungeonExit(io: Parameters<typeof blueDungeonEntry>[0] & { locAt: (x: number, z: number, name: RegExp) => number | undefined }) {
+    const near = (x: number, z: number) => {
+        const p = io.position();
+        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= 3;
+    };
+    await io.walk(2904, 9803);
+    await io.walk(2923, 9803);
+    // The gate tile is 2924; the inside is west of it, so the account is out once it stands on 2924 or east of it.
+    await io.interact(2623, 2924, 9803, () => {
+        const p = io.position();
+        return !!p && p.level === 0 && p.worldX >= 2924 && p.worldZ === 9803;
+    });
+    await io.settle();
+    await io.walk(2910, 9830);
+    await io.walk(2889, 9831);
+    await io.walk(2886, 9817);
+    await io.walk(2884, 9798);
+    // ladder_from_cellar (knowledge/transports.json: 2884,9797 -> 2884,3397).
+    const ladder = io.locAt(2884, 9797, /ladder/i);
+    if (ladder === undefined) throw Error('blue dungeon exit ladder missing');
+    await io.interact(ladder, 2884, 9797, () => near(2884, 3397));
+}
+
 export const BLACK_ALTAR = { id: 410, x: 2925, z: 3483 };
 export const BLACK_PRAYER = 50;
 export const blackPrayerShort = (points: number, level: number) => points < Math.min(level, BLACK_PRAYER);
@@ -268,9 +293,13 @@ export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
-    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome },
+    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk' },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
+    // returnBy 'walk': the blue trip walks back out (blueDungeonExit) and reads no teleport runes, for an account that
+    // has no runes of its own yet; the other trips always teleport home.
+    const walkHome = o.returnBy === 'walk';
+    if (walkHome && kind !== 'blue') throw Error('combat trip walks home only from the blue dragons');
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid combat trip cap');
     const sess = s as Session;
     const start = s.tick();
@@ -404,7 +433,7 @@ export async function combatTrip(
             if ((initial[Number(id)] ?? 0) < n) throw Error('combat OWN stock missing ' + id + ':' + n);
         }
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 70) throw Error('combat needs HP70 staging');
-        if ((s.sdk.getSkill('Magic')?.level ?? 0) < home.magic) throw Error('combat needs Magic' + home.magic + ' escape');
+        if (!walkHome && (s.sdk.getSkill('Magic')?.level ?? 0) < home.magic) throw Error('combat needs Magic' + home.magic + ' escape');
         if (kind === 'kbd' && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) < 30)) {
             throw Error('combat needs Prayer43 and 30 points');
         }
@@ -558,6 +587,15 @@ export async function combatTrip(
                             return (await s.sdk.sendInteractLoc(x, z, id, op)).success;
                         },
                         wait: (test, ticks) => waitUntil(s, () => test() || !alive(), { timeoutTicks: ticks }),
+                    });
+                }
+                if (walkHome && alive() && state()!.player!.worldZ > 4000) {
+                    await blueDungeonExit({
+                        walk: (x, z) => walk(x, z, true),
+                        interact,
+                        position: () => state()?.player,
+                        settle: () => waitTicks(s, 3),
+                        locAt: (x, z, name) => state()?.nearbyLocs.find(l => l.x === x && l.z === z && name.test(l.name))?.id,
                     });
                 }
                 if (!near(home.square.x, home.square.z, 5) && state()!.player!.worldZ > 4000) {
