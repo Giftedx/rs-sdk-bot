@@ -157,6 +157,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: from, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, ...pack] },
         pass: s => ok(s) && new RegExp(`FLETCH_RESULT mode=${mode} fletching=${to} `).test(s) && / died=false /.test(s),
       })),
+    // The same longbow loop with the bows banked at the Draynor bank (WC_FLETCH_BANK=1), for the flax bow strings
+    // (ironman row fletch-willow).
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_TARGET=85', 'CAP=4000'], {
+      key: 'extra:fletch-longbow-draynor-banked', timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=longbow fletching=85 .* bowsDropped=0 bowsBanked=[1-9]/.test(s) && / died=false /.test(s),
+    }),
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.

@@ -83,6 +83,9 @@ const GIVERS = (process.env.WC_GIVERS ?? '').split(',').map(n => n.trim()).filte
 const GIVER_PACK = Number(process.env.WC_GIVER_PACK ?? 28);
 const ONLY_TREE = process.env.WC_TREE ?? '';
 const FLETCH = process.env.WC_FLETCH ?? '';
+// WC_FLETCH_BANK=1 with WC_FLETCH=longbow banks the bows at the site bank, for stringing later, instead of dropping them.
+const FLETCH_BANK = process.env.WC_FLETCH_BANK === '1';
+const BOWS = /longbow$/i;
 const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
 const BANK_LOGS = Number(process.env.WC_BANK_LOGS ?? 0);
 // Arrowheads by metal (arrows.dbrow), most XP first, and the feather and shaft objects.
@@ -214,7 +217,7 @@ try {
     };
 
     let walkTicks = 0, thiefTicks = 0, shopTicks = 0, chopTicks = 0, dropTicks = 0, approachTicks = 0, bankTicks = 0, noTreeTicks = 0;
-    let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, headlessMade = 0, arrowsMade = 0;
+    let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, bowsBanked = 0, headlessMade = 0, arrowsMade = 0;
     // WC_BANK_LOGS: logs banked, each trip's logs and ticks, and the tick the open trip started (-1: none).
     let logsBanked = 0, tripStart = -1;
     const tripLogs: number[] = [], tripTicks: number[] = [];
@@ -232,7 +235,7 @@ try {
         if (pxp() > pxp0) console.log(`RATE prayer ${pxp() - pxp0} ${ticks}`);
         if (FLETCH) {
             console.log(`RATE fletching ${fxp() - fxp0} ${ticks}`);
-            console.log(`FLETCH_RESULT mode=${FLETCH} fletching=${flvl()} target=${FLETCH_TARGET} fletchXp=${fxp() - fxp0} ticks=${ticks} fletchTicks=${fletchTicks} fletchCalls=${fletchCalls} logsCut=${logsCut} bowsDropped=${bowsDropped} headless=${headlessMade} arrows=${arrowsMade}`);
+            console.log(`FLETCH_RESULT mode=${FLETCH} fletching=${flvl()} target=${FLETCH_TARGET} fletchXp=${fxp() - fxp0} ticks=${ticks} fletchTicks=${fletchTicks} fletchCalls=${fletchCalls} logsCut=${logsCut} bowsDropped=${bowsDropped} bowsBanked=${bowsBanked} headless=${headlessMade} arrows=${arrowsMade}`);
         }
         if (BANK_LOGS > 0) {
             // A trip with no knife cycle after it (the last one) has no walk back, so it is left out of the per-log cost.
@@ -529,7 +532,7 @@ try {
             const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
             const seenDep = new Set<number>();
             for (const item of inv) {
-                if (!DROP_LOGS.test(item.name) || seenDep.has(item.id)) continue;
+                if (!(DROP_LOGS.test(item.name) || (FLETCH_BANK && BOWS.test(item.name))) || seenDep.has(item.id)) continue;
                 seenDep.add(item.id);
                 depReqs.push({ id: item.id, slot: item.slot, amount: -1, count: inv.filter(x => x.id === item.id).length });
             }
@@ -812,7 +815,11 @@ try {
             }
             if (process.env.FLETCH_TRACE === '1') console.log(`FLETCH_PASS r=${r} want=${want} left=${count() - keep} idle=${idle} fast=${fast} at=${now() - f0}`);
         }
-        if (FLETCH === 'longbow') {
+        if (FLETCH === 'longbow' && FLETCH_BANK && site.bank) {
+            const held = ((s.sdk.getInventory() ?? []) as any[]).filter(i => BOWS.test(i.name)).length;
+            await restock();
+            bowsBanked += held - ((s.sdk.getInventory() ?? []) as any[]).filter(i => BOWS.test(i.name)).length;
+        } else if (FLETCH === 'longbow') {
             // One burst of 5 bows frees the pack; each 3-tick cycle then drops one more bow at no cost.
             const slots = ((s.sdk.getInventory() ?? []) as any[]).filter(i => /longbow$/i.test(i.name)).map(i => i.slot).slice(0, 5);
             await closeModals();
