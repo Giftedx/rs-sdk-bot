@@ -132,8 +132,8 @@ hosted, seeds 7, 8 and 9 (XP a tick; casts refused):
 With no staff a Curse needs 3 earth runes. `magic-curse-99` splashes with the iron set, the staff and the vambraces:
 41.96 / 37.85 Magic XP a tick from Runecraft 5 with its own runes crafted (`tools/measure/ironman-own-runes.ts`
 'splash 66-99'), against 33.29 / 27.28 for Curse with the staff alone; it waits for `smith-iron-furnace` (the 13 bars)
-and `ranged-dragons` (Ranged 50, one blue dragonhide). The 21-board sum falls from 1,932,396 to 1,924,458 realistic and
-from 1,705,556 to 1,702,160 floor (snapshot 2026-12-04T19:42:52Z, master `0b99366b5c`). **Gap:** `magic-66-curse` runs
+and `ranged-dragons` (Ranged 50, one blue dragonhide). With it the planner's 21-board sum is 1,924,458 realistic and
+1,702,160 floor (`bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json`). **Gap:** `magic-66-curse` runs
 early, before the iron set and Ranged 50, so it keeps the staff rate; the trip to Ellis for the tan and the craft is
 two measured walking legs each way and 5 ticks not measured.
 
