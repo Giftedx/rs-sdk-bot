@@ -741,20 +741,21 @@
     },
     {
       "id": "wc-3t-draynor",
-      "label": "Loop C1: Knife Spawn + Steel Axe from Bob's -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
+      "label": "Loop C1: Smith an Adamant Axe (Lumbridge Swamp Ore + Superheat) -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
       "guideOrder": 45,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
+      "minLevel": { "mining": 70, "smithing": 71 },
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 184, "realistic": 173, "evidence": "MEASURED", "source": "extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
+        "xpPerTick": { "floor": 292.9, "realistic": 279.9, "evidence": "MEASURED", "source": "extra:woodcut-adamant-draynor hosted run 47421047347: from the Draynor bank with the adamant axe and a knife, Draynor willows 1 -> 99 in 3,567/3,562/3,409t (998,458 XP / 3,409 = 292.9 floor, / 3,567 = 279.9 realistic). The same case with the steel axe takes 5,087/5,092/5,240t and the mithril axe 4,137/4,160/4,120t: woodcut.rs2 willow successchance steel 32-100, mithril 40-125, adamant 48-150, and the 3-tick knife cycle is the roll's floor (cut_logs.rs2 sets %action_delay 2 ticks on; the bullroarer, the one item that sets it to map_clock, refuses within 8 ticks of the last action)." }
       },
+      "setupTicks": { "floor": 571, "realistic": 678, "evidence": "MEASURED", "source": "extra:adamant-axe-make hosted run 47423701151: Draynor bank -> Lumbridge Swamp east mine (85t), 1 adamantite ore at 3242,3165/3243,3164 (35-179t) and 6 coal 2-9 tiles west (121-157t), Superheat (2t), the anvil at 2999,3144 (178-183t), the adamant axe (6t), the Draynor willows (103t): 630/571/678t. Mining 70 for the ore, Smithing 71 for the axe; no shop sells an axe above steel (lumbridge.inv axeshop), and smithing.inv is the only other source." },
       "evidence": "MEASURED",
-      "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2)",
-      "requires": ["fight-arena"],
-      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" }
+      "source": "extra:woodcut-adamant-draynor hosted run 47421047347 and extra:adamant-axe-make hosted run 47423701151. The knife comes with fletch-10-unlock. The Superheat kit (staff of fire, nature runes, Magic 66) comes with smith-magic-varrock. The steel axe row (extra:woodcut-steel-strict, 5,427-5,764t from Lumbridge with Bob's axe) needed only Fight Arena's coins, but the adamant axe's rate pays its detour in the optimized schedule.",
+      "requires": ["smith-magic-varrock"]
     },
     {
       "id": "fm-willows",
@@ -891,19 +892,20 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Taverley Eye of Newt (Attack, Super Attack) -> Herblore 99",
+      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["druidic-ritual"],
+      "requires": ["druidic-ritual", "ranged-dragons"],
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 7.8, "realistic": 7.2, "evidence": "ESTIMATE", "source": "Herb supply measured, mixing not: extra:druid-herbs-99 (hosted run 47417719076, maxed combat) 77/73/71 kills in 2,003/2,001/2,000t with 2 bank trips = 26.0-28.2 t a kill; 0.445 herbs a kill (chaos_druid.rs2: one herb in 35 of 128, two in 11 of 128); 459 XP a herb with shop secondaries only (identify XP 5.86 base on average, herbs.obj; Attack potion from guam 25 and Super attack from irit 100, brew_potion.struct; eye of newt from the Taverley herblore shop): 459 x 0.445 / 26.0 = 7.8, / 28.2 = 7.2 Herblore XP/t. Mixing time is not included (3-unit batches cost about 21 ticks a potion, research/gang-hunt-ops.md). The Master Guide said 85-110; research/combat-measure.md 'Strict Herblore from chaos druids'." }
+        "xpPerTick": { "floor": 15.3, "realistic": 14.2, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-99 (run 47417719076) 26.0-28.2 t a kill with bank trips, 0.445 herbs a kill (chaos_druid.rs2) = 58.4-63.4 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 65.6-70.6 t a herb = 15.3 / 14.2 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
       },
+      "coins": { "cost": 1200, "source": "368 vials (vials.obj cost 2, Taverley herbloreshop 800 empty) and 115 eyes of newt (potions_additives.obj cost 3, herbloreshop 800), shop prices rising with depletion: an estimate" },
       "evidence": "ESTIMATE",
-      "source": "hosted run 47417719076 and the server drop and XP tables"
+      "source": "hosted runs 47417719076, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial) and the coin bill are code-read"
     },
     {
       "id": "pray-finish",
@@ -972,13 +974,25 @@
       "source": "Strict Magic methods priced end to end in research/smith-magic-strict.md: Superheat inside smith-magic-varrock gives 1,325 Magic XP a nature rune at no extra tick; High Alchemy of its platebodies 323.8 XP a tick and 216 coins net a cast at the dearest nature rune; Camelot Teleport 347 XP a tick (4 ticks a cast, tools/measure/floor-teleport.ts) but a law rune (40-240 coins) and no coins back; Curse over the fence 47 XP a tick (extra:magic-curse-61-66); enchanting needs cosmic runes (Mage Arena 20, or Zanaris crafting) and gold-bar jewellery bound by 2 gold rocks at a 200-tick respawn."
     },
     {
+      "id": "fire-talisman",
+      "label": "Fire talisman from the Dark Wizards' Tower west of Falador (2 of 128 kills)",
+      "guideOrder": 55.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "minLevel": { "attack": 99, "strength": 99, "defence": 99 },
+      "ticks": { "floor": 1146, "realistic": 1171 },
+      "evidence": "MEASURED",
+      "source": "Practice lockstep seeds 1, 2, 3, 800 ticks each at the tower (2908,3334) with a dragon mace at Attack, Strength and Defence 99: 18.2, 18.3 and 17.9 ticks a kill (44, 44 and 45 kills). dark_wizard.rs2 drops fire_talisman on 2 of 128 rolls for the bearded and young wizard, so 64 kills are expected: 64 x 17.9 = 1,146 and 64 x 18.3 = 1,171 ticks. A fresh ironman owns no fire talisman, and the fire row below needs one."
+    },
+    {
       "id": "rc-fire-yanille",
       "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["rune-mysteries", "rune-pickaxe"],
+      "requires": ["rune-mysteries", "rune-pickaxe", "fire-talisman"],
       "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
