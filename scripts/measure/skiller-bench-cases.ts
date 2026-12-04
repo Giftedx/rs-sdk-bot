@@ -650,6 +650,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'boss:blue-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['blue-dragon', '1400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99 },
         equipment: [{ id: 837, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 877, count: 500, slot: 13 }] } },
+    // Arrows per Ranged XP for the strict Ironman ranged-dragons row: the magic shortbow and anti-dragon shield only,
+    // Ranged 93 (the row's XP-weighted middle), bronze arrows (most of its shop mix) and rune arrows (the guide's rate).
+    ...([['bronze', 882], ['rune', 892]] as const).map(([name, arrow]) => ({
+      key: `extra:blue-dragon-msb-${name}`, script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['6'],
+      pass: (s: string) => ok(s) && /kills=6 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: arrow, count: 500, slot: 13 }] },
+    })),
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],

@@ -39,6 +39,7 @@ import {
     runRangedStarter,
     sealFireRoom,
     selectCampTarget,
+    campShootable,
     selectFireTarget,
     selectFireWeapon,
     selectRangedTarget,
@@ -164,6 +165,14 @@ describe('microbot-a-ranged-camp', () => {
 test('camp selects fresh full-health unclaimed target in native range only',()=>{
  const n:any={id:55,index:1,x:2897,z:9798,distance:5,hp:105,maxHp:105,inCombat:false,reachable:true,optionsWithIndex:[{text:'Attack',opIndex:2}]};
  expect(selectCampTarget([n],BLUE_DRAGON)?.index).toBe(1);expect(selectCampTarget([{...n,hp:null,maxHp:null}],BLUE_DRAGON)?.index).toBe(1);expect(selectCampTarget([{...n,inCombat:true,targetIndex:32769}],BLUE_DRAGON,1)?.index).toBe(1);for(const change of [{hp:100},{inCombat:true},{reachable:false},{x:2950},{id:941}])expect(selectCampTarget([{...n,...change}],BLUE_DRAGON)).toBeUndefined();
+});
+test('camp skips a dragon past the worn weapon attackrange, measured to its footprint', () => {
+ // Safespot 2895,9792; a size-4 dragon with its south-west tile 8 tiles north is 8 tiles away: the crossbow (10) reaches
+ // it, the magic shortbow (7) does not, so the camp never sends an attack that walks it off the tile.
+ const far: any = { id: 55, index: 2, x: 2895, z: 9800, distance: 8, hp: 105, maxHp: 105, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+ expect(campShootable(BLUE_DRAGON, 861)(far)).toBe(false);
+ expect(selectCampTarget([far], BLUE_DRAGON, undefined, campShootable(BLUE_DRAGON, 861))).toBeUndefined();
+ expect(campShootable(BLUE_DRAGON, 861)({ x: 2895, z: 9784 + 1 - 4 })).toBe(false); // footprint 2895..2898 x 9781..9784: 8 south
 });
 test('camp credit needs own witnessed death and one of each exact native drop',()=>{
  const o={witness:true,foreign:false,xp:420,loot:[1,1]};expect(campDeathCredit(o,BLUE_DRAGON)).toBe(true);for(const change of [{witness:false},{foreign:true},{xp:0},{xp:419},{loot:[1,0]},{loot:[2,1]}])expect(campDeathCredit({...o,...change},BLUE_DRAGON)).toBe(false);

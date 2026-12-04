@@ -2,24 +2,25 @@
 // Each arrow is one shot, so the shots take the same ticks whatever the arrow; a stronger arrow gives more XP a shot
 // and costs coins, which the account farms at the knights. The mix takes shop units in order of
 // (ticks a shot + price / farm rate) / XP a shot until the row's XP is covered.
+// Measured basis: the extra:blue-dragon-msb-bronze bench (scripts/measure/blue-dragon-bow.ts, magic shortbow and
+// anti-dragon shield, Ranged 93, 6 kills a seed), hosted run 47406939605 seeds 7-9: 206,200 Ranged XP, 681 bronze
+// arrows, 2,947 ticks (3.12/3.34/3.43 arrows per 1,000 XP; 71.7/67.3/71.0 XP a tick). The engine formulas below
+// give only the XP a shot of each arrow against bronze. Check: they put rune at 470 XP a shot; the rune bench
+// (extra:blue-dragon-msb-rune, same run) measured 201,100 XP for 406 arrows = 495.
 // Engine: hit roll randominc(attack) > randominc(defence) (player_combat.rs2:65); attack (level + 8) * (bonus + 64),
 // max hit ((level + 8) * (arrow rangebonus + 64) + 320) / 640 (player_combat_stat.rs2, combat.rs2); npc defence
 // (defence + 9) * (rangedefence + 64) (npc_combat.rs2:330); damage randominc(max) capped at the npc's hitpoints
 // (player_ranged.rs2:51). Shop price: tools/market-snapshot.ts shopUnit, cost * (1000 + 10 i) / 1000, 6x cap.
-// Usage: bun tools/measure/ironman-arrow-mix.ts [rowXp=541890] [benchArrowsPer1k=1.49] [rowGearBonus=69] [shops=lowe,guild]
+// Usage: bun tools/measure/ironman-arrow-mix.ts [rowXp=541890] [shops=lowe,guild]
 import { xpForLevel } from '../../packages/planner/src/curve';
 
 const XP99 = xpForLevel(99);
 const FARM = 11.95; // coins a tick, thieve-knights (research/goldfarm.md)
-const RUNE_RATE = { floor: 165, realistic: 135 }; // the row's Master Guide rate, taken as the rune-arrow rate
-const [needArg, benchArg, gearArg, shopsArg] = process.argv.slice(2);
-const NEED = Number(needArg ?? 541890); // ranged-dragons work ticks 4,014 x 135 in the realistic CLI order
-// research/combat-measure.md section 6, "Bow (rapid) only" band 90: 1.43-1.49 arrows per 1,000 Ranged XP on the
-// Khazard troopers (defence 12, rangedefence 33, hitpoints 22), Ranged 90 rising to about 91, rune arrows.
-const BENCH_PER_1K = Number(benchArg ?? 1.49);
-const BENCH_GEAR = 69 + 30 + 17 + 11 + 2 + 6; // combat_rb_90: magic shortbow, black d'hide body, chaps, vambraces, coif, amulet of power
-const ROW_GEAR = Number(gearArg ?? 69); // the row names the magic shortbow only
+const BRONZE = { xp: 206_200, arrows: 681, ticks: 2_947, bestXpPerTick: 71.7 }; // hosted run 47406939605
+const [needArg, shopsArg] = process.argv.slice(2);
+const NEED = Number(needArg ?? 541890); // ranged-dragons Ranged XP in the realistic CLI order
 const SHOPS_ON = new Set((shopsArg ?? 'lowe,guild').split(','));
+const BOW = 69; // the bench and the row wear the magic shortbow's bonus only
 
 const hitChance = (a: number, d: number) => (a > d ? 1 - (d + 2) / (2 * (a + 1)) : a / (2 * (d + 1)));
 const maxHit = (lvl: number, str: number) => Math.floor(((lvl + 8) * (str + 64) + 320) / 640);
@@ -51,29 +52,29 @@ function capped(max: number, hp: number): number {
     return dmg / hits;
 }
 
-const benchLevel = 91;
-const k = 1000 / BENCH_PER_1K / (hitChance((benchLevel + 8) * (BENCH_GEAR + 64), (12 + 9) * (33 + 64)) * capped(maxHit(benchLevel, 49), 22));
-
 // [cost (arrows.obj), rangebonus (arrows.obj)]
 const ARROWS = { bronze: [1, 7], iron: [3, 10], steel: [12, 16], mithril: [32, 22], adamant: [80, 31], rune: [400, 49] } as const;
 type Arrow = keyof typeof ARROWS;
-// Blue dragon: defence 95, rangedefence 50, hitpoints 105. XP a shot, weighted over the row's levels.
+// Blue dragon: defence 95, rangedefence 50, hitpoints 105. Model damage a shot, weighted over the row's levels.
 const startXp = XP99 - NEED;
 let startLevel = 1;
 while (xpForLevel(startLevel + 1) <= startXp) startLevel++;
-const xpPerArrow = {} as Record<Arrow, number>;
+const model = {} as Record<Arrow, number>;
 for (const [name, [, str]] of Object.entries(ARROWS) as [Arrow, readonly [number, number]][]) {
     let xp = 0;
-    let arrows = 0;
+    let shots = 0;
     for (let L = startLevel; L < 99; L++) {
         const lo = Math.max(startXp, xpForLevel(L));
         const hi = xpForLevel(L + 1);
         if (hi <= lo) continue;
-        arrows += (hi - lo) / (k * hitChance((L + 8) * (ROW_GEAR + 64), (95 + 9) * (50 + 64)) * capped(maxHit(L, str), 105));
+        shots += (hi - lo) / (hitChance((L + 8) * (BOW + 64), (95 + 9) * (50 + 64)) * capped(maxHit(L, str), 105));
         xp += hi - lo;
     }
-    xpPerArrow[name] = xp / arrows;
+    model[name] = xp / shots;
 }
+const bronzeXp = BRONZE.xp / BRONZE.arrows;
+const xpPerArrow = Object.fromEntries((Object.keys(ARROWS) as Arrow[]).map(a => [a, (bronzeXp * model[a]) / model.bronze])) as Record<Arrow, number>;
+const SHOT_TICKS = { realistic: BRONZE.ticks / BRONZE.arrows, floor: bronzeXp / BRONZE.bestXpPerTick };
 
 const shopUnit = (cost: number, i: number) => Math.max(1, Math.floor(((1000 + Math.min(5000, i * 10)) * cost) / 1000));
 // Shops with stock at sell 1000, delta 10: Lowe's archeryshop (varrock.inv), ranging_guild_bowshop (ranging.inv, Ranged 40 gate).
@@ -82,10 +83,10 @@ const SHOPS: [string, Arrow, number][] = [
     ['guild', 'bronze', 1000], ['guild', 'iron', 500], ['guild', 'steel', 500], ['guild', 'mithril', 500], ['guild', 'adamant', 450], ['guild', 'rune', 400],
 ];
 
-console.log(`row XP ${NEED} from Ranged ${startLevel}; ${k.toFixed(1)} Ranged XP a damage point`);
+console.log(`row XP ${NEED} from Ranged ${startLevel}; ticks a shot ${SHOT_TICKS.realistic.toFixed(2)} (floor ${SHOT_TICKS.floor.toFixed(2)})`);
 for (const a of Object.keys(ARROWS) as Arrow[]) console.log(`${a}: ${xpPerArrow[a].toFixed(0)} XP a shot, ${(1000 / xpPerArrow[a]).toFixed(2)} arrows per 1,000 XP`);
 for (const mode of ['realistic', 'floor'] as const) {
-    const shotTicks = xpPerArrow.rune / RUNE_RATE[mode];
+    const shotTicks = SHOT_TICKS[mode];
     const units = SHOPS.filter(([shop]) => SHOPS_ON.has(shop)).flatMap(([shop, a, stock]) =>
         Array.from({ length: stock }, (_, i) => {
             const price = shopUnit(ARROWS[a][0], i);
