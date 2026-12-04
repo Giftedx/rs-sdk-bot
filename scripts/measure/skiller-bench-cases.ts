@@ -726,6 +726,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:ranged-camp', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-camp', '1400', 'STAGED=1'], pass: ok, presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99 }, equipment: [{ id: 837, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 877, count: 500, slot: 13 }] } },
     { key: 'fighter:ranged', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged', '11', '1500', 'MIN_ARROWS=30', 'BUY_ARROWS=0', 'AMMO=60', 'FOOD=3', 'FOOD_ID=333', 'KILLS_PER_TRIP=5', 'MAX_TRIPS=2'], pass: s => ok(s) && s.includes('mode=ranged-train'),
       presetConfig: { position: { x: 3253, z: 3421, level: 0 }, skills: { Ranged: 10, Hitpoints: 30 }, bank: [{ id: 841, count: 1 }, { id: 884, count: 90 }, { id: 333, count: 5 }] } },
+    // Strict Ironman row ranged-30-unlock: Ranged 1 -> 30 with the starter shortbow and 25 bronze arrows (rune-starter.ts
+    // kit), from the Ardougne trooper bank (the worker picks troopers at Hitpoints 40 with food).
+    { key: 'extra:ranged-30-strict', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged', '30', '3000', 'MIN_ARROWS=30', 'BUY_ARROWS=200', 'MAX_SPEND=3000', 'AMMO=200', 'FOOD=2', 'FOOD_ID=333', 'KILLS_PER_TRIP=8', 'MAX_TRIPS=30'],
+      pass: s => ok(s) && s.includes('mode=ranged-train') && /"targetMet":true/.test(s), output: /"xpGain":(\d+)/, timeoutMs: 900_000,
+      presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Ranged: 1, Hitpoints: 40, Attack: 60, Defence: 30 }, bank: [{ id: 841, count: 1 }, { id: 882, count: 100 }, { id: 333, count: 10 }, { id: 995, count: 5000 }] } },
     { key: 'fighter:trooper', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['trooper', 'TARGET_LEVEL=61'], pass: s => ok(s) && /stop=target-level/.test(s),
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60, Prayer: 43, Thieving: 5 }, bank: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }, { id: 333, count: 30 }] } },
     { key: 'extra:trooper-gear', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['trooper', 'TRAIN_SKILL=Attack', 'TARGET_LEVEL=43'],
