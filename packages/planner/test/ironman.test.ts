@@ -372,6 +372,14 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
     expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
     expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
     expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
+    // The fire quests fight in melee (packages/workers/src/quest/fire-spells.ts fireMelee): no Magic gate, no rune coins.
+    for (const id of ['tree-gnome-village', 'fight-arena', 'grand-tree']) {
+        const a = byId.get(id)!;
+        expect(a.minLevel?.magic).toBeUndefined();
+        expect(a.minLevel).toMatchObject({ attack: 83, strength: 83, prayer: 43 });
+        expect(a.source).toContain('melee');
+    }
+    expect(byId.get('fight-arena')!.coins!.cost).toBe(5);
 });
 
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
