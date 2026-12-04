@@ -2456,7 +2456,13 @@ function installFloorBridge(client: unknown, pos: { x: number; z: number }) {
     };
 }
 
-type EdgeStep = ({ kind: 'walk'; tol: number } & CombatTile) | { kind: 'enter' | 'exit' };
+// The Wilderness gate of the Edgeville dungeon: membergatel/membergater (1596, 1597) on the north edge of
+// 3131-3132,9917 (maps/m48_154.jm2). They are double doors that stay open 500 ticks (doors/scripts/doubledoors.rs2), and
+// Open on an open pair shuts it, so two players at the gate can shut each other out: the gate step walks through when
+// open and opens it when shut, again until through.
+type EdgeStep = ({ kind: 'walk'; tol: number } & CombatTile) | { kind: 'enter' | 'exit' } | { kind: 'gate'; north: boolean };
+const EDGE_GATE_Z = 9917;
+const pastEdgeGate = (p: { z: number }) => p.z > EDGE_GATE_Z;
 const inEdgeDungeon = (p: CombatTile) => p.z >= 9000;
 const inKnownEdgeDungeon = (p: CombatTile) => p.x >= 3070 && p.x <= 3145 && p.z >= 9830 && p.z <= 9950;
 
@@ -2471,15 +2477,17 @@ export function edgevilleRoute(from: CombatTile, to: CombatTile, target: 'druid'
         throw Error(`Wilderness destination forbidden in Edgeville dungeon route: ${to.x},${to.z}`);
     }
     const goal: EdgeStep = { kind: 'walk', ...to, tol };
+    const gate = (north: boolean): EdgeStep[] => [{ kind: 'walk', x: 3131, z: north ? 9916 : 9921, level: 0, tol: 1 }, { kind: 'gate', north }];
+    if (inEdgeDungeon(from) && inEdgeDungeon(to)) return pastEdgeGate(from) === pastEdgeGate(to) ? [goal] : [...gate(pastEdgeGate(to)), goal];
     if (inEdgeDungeon(from) === inEdgeDungeon(to)) return [goal];
     if ((inEdgeDungeon(from) && !inKnownEdgeDungeon(from)) || (inEdgeDungeon(to) && !inKnownEdgeDungeon(to))) {
         throw Error('combat travel unknown dungeon crossing');
     }
     const point = (x: number, z: number, t = 1): EdgeStep => ({ kind: 'walk', x, z, level: 0, tol: t });
     if (!inEdgeDungeon(from)) {
-        return [point(3097, 3468), { kind: 'enter' }, ...(target === 'druid' && allowWilderness ? [point(3131, 9916), point(3131, 9921)] : []), goal];
+        return [point(3097, 3468), { kind: 'enter' }, ...(target === 'druid' && allowWilderness && pastEdgeGate(to) ? gate(true) : []), goal];
     }
-    return [...(from.z >= 9918 ? [point(3131, 9921), point(3131, 9916)] : []), point(3096, 9867), { kind: 'exit' }, goal];
+    return [...(pastEdgeGate(from) ? gate(false) : []), point(3096, 9867), { kind: 'exit' }, goal];
 }
 
 export function createEdgevilleTravel(original: CombatSession, allowWilderness = false) {
@@ -2592,6 +2600,20 @@ export function createEdgevilleTravel(original: CombatSession, allowWilderness =
                 guard();
                 if (step.kind === 'walk') {
                     await move(step.x, step.z, step.tol);
+                    continue;
+                }
+                if (step.kind === 'gate') {
+                    const through = () => pastEdgeGate({ z: guard().worldZ }) === step.north;
+                    const beyond = { x: 3131, z: step.north ? EDGE_GATE_Z + 2 : EDGE_GATE_Z - 1 };
+                    for (let i = 0; i < 8 && !through(); i++) {
+                        if ((await ground(beyond.x, beyond.z, 0)) && through()) break;
+                        guard();
+                        const shut = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 1596 || l.id === 1597) && l.z === EDGE_GATE_Z && l.x >= 3130 && l.x <= 3133
+                            && l.optionsWithIndex.some(o => /^open$/i.test(o.text)));
+                        if (shut) await s.bot.interactLoc(shut, /^open$/i);
+                        await waitTicks(s, 2);
+                    }
+                    if (!through()) throw Error('combat travel Edgeville gate stayed shut');
                     continue;
                 }
                 if (step.kind === 'enter') {

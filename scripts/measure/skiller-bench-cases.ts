@@ -702,6 +702,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ] satisfies BenchCase[];
       }),
     // The one lockpick of the Yanille druids' door: from the Edgeville bank to the Wilderness rogues and back.
+    // Strict Herblore supplies bought once and banked (the bank is shared): vials of water from Aemad's East Ardougne
+    // store (adventurershop, 500 stock) and eyes of newt from Jatix in Taverley (herbloreshop, 800); the row needs 368
+    // vials and 115 eyes. Then one scale potion, the pestle grind included: kwuarm and blue dragon scales to weapon poison.
+    { key: 'extra:vials-aemad-140', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'ardy', '3000', 'ITEMS=vial of water', 'STOCK_TARGET=140', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=5000', 'COIN_RESERVE=0', 'MAX_SPEND=5000'],
+      presetConfig: { position: { x: 2654, z: 3283, level: 0 }, skills: { Agility: 99 }, bank: [{ id: 995, count: 5000 }] },
+      pass: s => ok(s) && /boughtTotal=140 bankedTotal=140 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    { key: 'extra:eyes-jatix-115', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'taverley', '2000', 'ITEMS=eye of newt', 'STOCK_TARGET=115', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Agility: 99 }, bank: [{ id: 995, count: 2000 }] },
+      pass: s => ok(s) && /boughtTotal=115 bankedTotal=115 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: 'extra:brew-weapon-poison-scales', output: /brewed=(\d+)/,
+      presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: 213, count: 27 }, { id: 227, count: 27 }, { id: 243, count: 27 }, { id: 233, count: 1 }] } }),
     { key: 'extra:lockpick-trip', script: 'scripts/measure/lockpick-trip.ts', preset: 'fresh_lumbridge', scriptArgs: [], pass: s => ok(s) && /lockpick=1 /.test(s),
       output: /ticks=(\d+)/, timeoutMs: 600_000,
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
