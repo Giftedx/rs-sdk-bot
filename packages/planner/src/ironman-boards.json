@@ -671,41 +671,68 @@
       "source": "kit bench quester:quest:legends 4528/4122/4085t (hosted runs 44865391541, 44865699954; haggis-boards.json; helper kits B and C, every skill 99): a lower bound for strict, which gathers its own kit (not measured)"
     },
     {
+      "id": "water-talisman",
+      "label": "Wizards' Tower Wizards until a Water Talisman Drops (Own Water Runes)",
+      "guideOrder": 47.0,
+      "kind": "prep",
+      "place": "draynor",
+      "qp": 0,
+      "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
+      "ticks": { "floor": 3098, "realistic": 3123 },
+      "evidence": "MEASURED",
+      "source": "fighter:wizard hosted run 47430501476 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, the talisman banked at Draynor): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 at seeds 7, 8, 9 (72.6-73.2 ticks a kill, the bank trip included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 3,098-3,123 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
+    },
+    {
+      "id": "body-talisman",
+      "label": "Hill Giants until a Body Talisman Drops (Own Body Runes)",
+      "guideOrder": 47.1,
+      "kind": "prep",
+      "place": "edgeville",
+      "qp": 0,
+      "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
+      "ticks": { "floor": 4668, "realistic": 4679 },
+      "evidence": "MEASURED",
+      "source": "fighter:giant-body-talisman hosted run 47430501476 (aio-fighter giant MAX_KILLS=400 UNTIL_ITEM=body talisman: the Edgeville dungeon giants, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, started at the Yanille giants): seed 9 had the talisman at kill 2 and banked it at 1,421 ticks, seed 8 at kill 98 at 6,448 ticks, seed 7 none in 126 kills by the 8,000-tick cap (7,936 ticks). Less the seed 9 start (1,421 - 2 x 52 = 1,317 ticks with the walk in from Yanille), a kill takes 52.36 (seed 8) to 52.53 (seed 7) ticks with the bank trips. giant.rs2 drops the body talisman on 1 of 64 kills (no rare-table roll, so underground too): 1,317 + 64 x 52.36-52.53. The guards in Ardougne (guard.rs2 3 and 1 of 128) need a combat target the fighter does not have."
+    },
+    {
       "id": "magic-66-curse",
-      "label": "Curse over the Ardougne Cow Field Fence -> Magic 66 (Magic Guild Door)",
+      "label": "Curse over the Ardougne Cow Field Fence on Own Body and Water Runes (Staff of Earth) -> Magic 66",
       "guideOrder": 47.2,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
+      "requires": ["rune-mysteries", "water-talisman", "body-talisman"],
       "minLevel": { "magic": 19 },
       "train": {
         "skill": "magic",
         "toLevel": 66,
-        "xpPerTick": { "floor": 68.2, "realistic": 48.1, "evidence": "MEASURED", "source": "extra:magic-curse-61-66 hosted runs 47417041161 and 47417355355 (aio-skiller magic splash from the Ardougne north bank, Magic 61, no armour): 24,825 XP in 364t, 24,425 in 369t and 25,950 in 538t at seeds 7, 8, 9 (68.2, 66.2 and 48.1 XP a tick), each to Magic 65 on its rune kit (stop=supplies, 37-38 casts); the ticks include the bank and the walk to the fence tile both ways. A cast that hits closes that cow to the spell for 100 ticks (research/combat-measure.md 'Magic by a curse over the fence'), so the ten cows bound the rate." }
+        "xpPerTick": { "floor": 25.08, "realistic": 21.11, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 31 to 66 with the runes crafted as the casts need them and Runecraft rising from 5 to 52-53. The casts: extra:magic-curse-staff-earth hosted run 47429402611 (aio-skiller magic splash from the Ardougne north bank, staff of earth worn, Magic 61, 70 body and 210 water runes banked): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37) at seeds 7, 8, 9: 53.4-71.7 XP a tick, the bank and the walks to the fence included; Curse takes 1 body and 2 water runes, Weaken on a cow that Curse closed 1 body and 3 water (magic_spells.dbrow), 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. The runes: essence from Aubury (extra:essence-28-trip, 5.46-5.59 ticks an essence), water at Draynor (extra:rc-water-draynor run 47429402611, 280/282/284 ticks for 54, 150 XP an essence) and body at Edgeville (extra:rc-body-edgeville run 47396546945, 269-273 ticks for 54, 187.5 XP an essence); runes an essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (runecraft altars.ts). 228-247 essence for 92,823 Magic XP." },
+        "side": { "runecraft": 0.44237 }
       },
-      "coins": { "cost": 4732, "source": "141 Curses for the 92,650 XP from Magic 31 (the row's start in the optimized realistic schedule, after Witch's Potion) to 100,775, at 660 XP a cast as measured; 1 body, 2 water and 3 earth runes each (runes.obj cost 3, 4, 4). Aubury's rune shop (varrock.npc runeshop sell 1000, delta 10, shopUnit curve): 141 body 652, 282 water 2,580 coins; a staff of earth from Zaff (zaff.rs2 openshop sell 1000; staves.obj 1,500) in place of 423 earth runes (5,060 coins)." },
+      "setupTicks": { "floor": 245, "realistic": 246, "evidence": "MEASURED", "source": "The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip)." },
+      "coins": { "cost": 1500, "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500." },
       "evidence": "MEASURED",
-      "source": "The Magic Guild door (magic_guild.rs2:11, Magic 66) stands between the strict account and its nature runes: no shop below Magic 66 sells them (knowledge/shops.json: Magic Guild and the Mage Arena only), and Shilo Nature crafting needs Shilo Village. A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Watch Tower (382,500 Magic XP) also opens the door when the schedule puts it first."
+      "source": "Magic 66 opens the Wizards' Guild door (magic_guild.rs2:11) for Distentor's essence (rc-fire-yanille, magic-curse-99). A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Curse needs body runes, so the body and water talismans; Superheat, High Alchemy and Bones to Bananas need nature runes, whose strict talisman costs about 41,700 ticks (research/smith-magic-strict.md 'Without shop runes'); teleports need law runes (the law talisman of qp-troll-chain and an Entrana route the walker lacks). Watch Tower (382,500 Magic XP) cuts the XP this row trains when the schedule puts it first."
     },
     {
-      "id": "smith-magic-varrock",
-      "label": "Loop A: Ardougne Zoo Iron Kept + Superheat on the Walk to the South Bank + Iron Platebodies at the Anvil -> Smithing 99",
+      "id": "smith-iron-furnace",
+      "label": "Loop A: Ardougne Zoo Iron Banked + Al Kharid Furnace + Iron Platebodies at the Varrock West Anvil -> Smithing 99",
       "guideOrder": 47.3,
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
       "requires": ["pickaxe-upgrade"],
-      "minLevel": { "magic": 66, "mining": 49 },
+      "minLevel": { "mining": 49, "smithing": 33 },
       "train": {
         "skill": "smithing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 94.23, "realistic": 93.69, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9). The ore: extra:zoo-superheat-weave-long (scripts/measure/zoo-superheat-bank.ts, hosted run 47416774215): adamant pickaxe, Mining 49, knife reset, staff of fire worn, 10 trips of 23 ores mined at the six zoo rocks, Superheated on the walk to the Ardougne south bank and banked as bars, 1,902/1,889/1,897t for 230 ores (8.213-8.270 t/ore; each trip mine 74-85, cast and walk 71, bank 5, back 38, so run energy holds). The anvil: extra:smith-iron-platebody-banked (hosted run 47416023462): 125 banked iron bars into 25 iron platebodies at the Varrock west anvil, 217/217/217t (1.736 t/bar). Each ore gives 312.5 Smithing XP at the Superheat (smelting.struct iron 125 x 25) and 625 at the anvil (smithing.rs2, 25 a bar x 25): 937.5 / (8.213 + 1.736) = 94.23 floor, 937.5 / (8.270 + 1.736) = 93.69 realistic. The rune pickaxe at Mining 64 is 8.174 t/ore (extra:zoo-superheat-weave, run 47416023462), so the adamant rate stands after the rune pickaxe too." },
-        "side": { "magic": 1.41333, "mining": 0.93333 }
+        "xpPerTick": { "floor": 35.38, "realistic": 33.5, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47427058325): banked ore at the Al Kharid furnace, 40 bars from 82, 78 and 66 ores in 553, 507 and 397 ticks (6.015-6.744 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 6.015) + 1.736 = 26.50 ticks floor, 2 x (6.382 + 6.744) + 1.736 = 27.99 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
+        "side": { "mining": 1.86667 }
       },
-      "setupTicks": { "floor": 614, "realistic": 614, "evidence": "MEASURED", "source": "extra:magic-guild-trip (scripts/chain.ts, hosted run 47422952560), Magic 66, coins in the bank, from the Ardougne south bank: the staff of fire from the Magic Guild store (upstairs, aio-market shop-buy magic_guild) banked at Yanille 318 ticks and 1,500 coins; 595 nature runes in one shop trip (BANK_AT=0) 218 ticks and 46,150 coins; the walk from the Yanille bank to the zoo iron rocks 74 ticks; 610 ticks at each of seeds 7, 8 and 9. Then a Varrock Teleport to the anvil (Magic 25, 1 law and 3 air runes, 4 ticks a cast: tools/measure/floor-teleport.ts)." },
-      "coins": { "cost": 4752, "shelf": { "id": "magic-guild-nature", "cost": 20, "unitXp": 937.5 }, "source": "One nature rune a Superheat, one Superheat for each 937.5 Smithing XP still to gain, on the Magic Guild shelf (magic_guild.inv stock 1000, magic_guild.npc sell 1000, delta 10; runes.obj naturerune cost 20: the k-th rune 20 + 0.2k coins, 120 at most), shared with magic-cleanup. Fixed: a staff of fire (staves.obj 1,500, stock 2) 1,500; 1 law and 3 air runes for the Varrock Teleport 52; an adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) 3,200. extra:magic-guild-trip paid 1,500 and 46,150 for the staff and 595 runes, the shelf price to the coin." },
+      "setupTicks": { "floor": 514, "realistic": 590, "evidence": "MEASURED", "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs." },
+      "coins": { "cost": 3210, "source": "An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) and the Al Kharid toll gate (10 coins). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
       "evidence": "MEASURED",
-      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this loop 93.7-94.2 Smithing XP a tick with 1.413 Magic and 0.933 Mining XP for each Smithing XP and one nature rune (20-120 coins) an ore; Superheat at the rocks before the walk 9.652 t/ore (extra:zoo-superheat-site, 82.3 XP/t); gold with Goldsmith gauntlets 12.9-13.7 XP/t (PR #1731, 2 rocks at a 200-tick respawn); furnace iron with no ring of forging half the bars (about 54 XP/t and no Magic XP); a ring of forging needs an emerald (about 700 ticks of Shilo gems) a 140 bars; steel needs 2 coal a bar on top of the iron. Magic Guild door: magic-66-curse."
+      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 33.5-35.4 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
     },
     {
       "id": "rune-pickaxe",
@@ -834,12 +861,12 @@
       "kind": "prep",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "smith-magic-varrock"],
+      "requires": ["wc-3t-draynor", "smith-iron-furnace"],
       "minLevel": { "fletching": 15 },
       "xp": { "fletching": 161900 },
       "ticks": { "floor": 7515, "realistic": 7869 },
       "evidence": "MEASURED",
-      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,619 iron arrows the account makes (iron 335 XP a shot against the bench's bronze 325, from the engine hit roll and max hit). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,658 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,753 ticks). Tips from 108 of smith-magic-varrock's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (457 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
+      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,619 iron arrows the account makes (iron 335 XP a shot against the bench's bronze 325, from the engine hit roll and max hit). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,658 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,753 ticks). Tips from 108 of smith-iron-furnace's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (457 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
     },
     {
       "id": "ranged-dragons",
@@ -954,21 +981,22 @@
       "source": "cooking_generic.dbrow + PR #1769 cold bench"
     },
     {
-      "id": "magic-cleanup",
-      "label": "Loop A: High Alch the Iron Platebodies of smith-magic-varrock from the Varrock West Bank -> Magic 99",
+      "id": "magic-curse-99",
+      "label": "Curse over the Ardougne Cow Field Fence on Own Body and Water Runes (Distentor Essence) -> Magic 99",
       "guideOrder": 55,
       "kind": "skill",
-      "place": "varrock",
+      "place": "ardougne",
       "qp": 0,
-      "requires": ["smith-magic-varrock"],
+      "requires": ["magic-66-curse"],
+      "minLevel": { "magic": 66 },
       "train": {
         "skill": "magic",
         "toLevel": 99,
-        "xpPerTick": { "floor": 323.8, "realistic": 323.8, "evidence": "MEASURED", "source": "extra:magic-alch-platebody-banked hosted run 47416023462: 54 iron platebodies banked at the Varrock west bank, Magic 90, staff of fire worn, 54 nature runes: 271/271/271t at seeds 7, 8, 9 for 87,750 Magic XP (1,625 a cast, magic_spells.dbrow 650 x 25) and 18,144 coins (336 a cast: alchemy.rs2 0.6 x platebodies.obj iron_platebody cost 560), 5.02 ticks a cast with two bank stages (alchemy.rs2 p_delay(3))" }
+        "xpPerTick": { "floor": 34.52, "realistic": 28.16, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 66 to 99 after magic-66-curse, Runecraft rising from 52-53 to 80-81: the casts and the water and body crafts of magic-66-curse, essence from Distentor in the Wizards' Guild (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence). 1,376-1,502 essence for 897,683 Magic XP." },
+        "side": { "runecraft": 0.28035 }
       },
-      "coins": { "shelf": { "id": "magic-guild-nature", "cost": 20, "unitXp": 1625 }, "back": { "unitXp": 1625, "each": 336, "from": "smith-magic-varrock", "fromUnitXp": 4687.5 }, "source": "One nature rune a cast, one cast for each 1,625 Magic XP still to gain, on the Magic Guild shelf after smith-magic-varrock's runes. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560) for at most the iron platebodies smith-magic-varrock made (5 bars, 4,687.5 Smithing XP, each). A cast past the platebodies alchs an air rune from the same shelf (runes.obj cost 4, 2 coins back), not counted. Camelot Teleport (4 ticks, 1,387.5 XP, 1 law rune at 40-240 coins) beats an air rune cast by about 1 tick and 40 coins a cast (not benched at this volume)." },
       "evidence": "MEASURED",
-      "source": "Strict Magic methods priced end to end in research/smith-magic-strict.md: Superheat inside smith-magic-varrock gives 1,325 Magic XP a nature rune at no extra tick; High Alchemy of its platebodies 323.8 XP a tick and 216 coins net a cast at the dearest nature rune; Camelot Teleport 347 XP a tick (4 ticks a cast, tools/measure/floor-teleport.ts) but a law rune (40-240 coins) and no coins back; Curse over the fence 47 XP a tick (extra:magic-curse-61-66); enchanting needs cosmic runes (Mage Arena 20, or Zanaris crafting) and gold-bar jewellery bound by 2 gold rocks at a 200-tick respawn."
+      "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
     },
     {
       "id": "rc-fire-yanille",

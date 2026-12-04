@@ -309,16 +309,31 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
-    // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):
-    // 937.5 Smithing XP an ore, with 1,325 Magic and 875 Mining XP.
-    const smith = byId.get('smith-magic-varrock')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 94.23, realistic: 93.69, evidence: 'MEASURED' });
-    expect(smith?.side).toEqual({ magic: 1.41333, mining: 0.93333 });
-    // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
-    expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
-    expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
-    // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
-    expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
+    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (6.015-6.744 t/smelt, half the smelts refine) and
+    // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
+    const smith = byId.get('smith-iron-furnace')?.train;
+    expect(smith?.xpPerTick).toMatchObject({ floor: 35.38, realistic: 33.5, evidence: 'MEASURED' });
+    expect(smith?.side).toEqual({ mining: 1.86667 });
+    expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
+    // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
+    expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
+    // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
+    expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 34.52, realistic: 28.16, evidence: 'MEASURED' });
+});
+
+test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
+    const activities = loadIronmanActivities();
+    const byId = new Map(activities.map(a => [a.id, a]));
+    for (const id of ['magic-66-curse', 'magic-curse-99', 'smith-iron-furnace']) {
+        const a = byId.get(id)!;
+        expect(a.coins?.shelf).toBeUndefined();
+        expect(a.coins?.back).toBeUndefined();
+    }
+    // The runes are the account's own: both talismans come before the first cast.
+    expect(byId.get('magic-66-curse')?.requires).toEqual(expect.arrayContaining(['rune-mysteries', 'water-talisman', 'body-talisman']));
+    expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
+    expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
 });
 
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
