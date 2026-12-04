@@ -136,7 +136,46 @@ history. Each seed gives these numbers:
 
 **Gap.** The click re-send timing (`reclickAt`) and the half span after a stall lose no step in these walks. The
 move-click waypoints that the client sends are not logged, so the cause of the one extra step at `3179,3187` (the
-client route or the server's step rule) is not proved. Other bench cases are not measured with the route history.
+client route or the server's step rule) is not proved.
+
+### Walk-heavy bench cases
+
+**Claim.** `walkPath` loses almost no step to one-step ticks: 1 mid-walk one-step tick in 3,806 moving ticks. The
+steps over the shortest path come from the walker's detours round live hunter squares and from its hold at a square's
+edge, not from the click timing.
+
+**Conditions.** Lockstep practice on hosted runners, seeds 7, 8 and 9. A probe (branch `claude/walk-step-probe`,
+not merged) logs one line per tick of each `sessionWalker` walk with the route history, and the walker's own
+decisions. A one-step tick at the first or last moving tick of a walk is the odd end of the walk and is not counted.
+Walks with a teleport or a jump of more than 2 tiles are left out of the step sum.
+
+**Evidence.** Hosted runs 47442294768 and 47442949828:
+
+| Case | Seeds | Walks | Moving ticks | Mid-walk one-step ticks | Steps over the shortest path |
+|---|---|---|---|---|---|
+| `extra:walk-ardougne-draynor` | 9 | 2 | 167 | 0 | 13 |
+| `extra:walk-draynor-alkharid` | 7, 8, 9 | 6 | 417 | 0 | 95 (16, 2, 77) |
+| `extra:walk-alkharid-varrock-west` | 7, 8, 9 | 6 | 425 | 0 | 4 |
+| `logistics:walk-to` | 7, 8, 9 | 3 | 261 | 1 | 21 (7, 2, 12) |
+| `extra:rc-fire-walk` | 7, 8, 9 | 12 | 444 | 0 | 0 |
+| `extra:goutweed-trip` | 7, 8, 9 | 899 | 2,092 | 0 | 2 |
+
+- The extra steps change with the seed, because the hunters move. Each 10-tick window with extra steps in
+  `logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` follows a
+  `re-plan: hunter at x,z,r` line of the walker.
+- `extra:walk-draynor-alkharid` seed 9: a hunter square at `3249,3227,3` stops the bot at `3245,3226` for 30 ticks
+  (`HOLD` in `walk/path.ts`), then the bot takes the way round. The walk is 160 ticks and 259 steps; the shortest path
+  is 182 steps.
+- The one mid-walk one-step tick (`logistics:walk-to` seed 9, `3092,3245`) is at the Draynor bank, next to the hunter
+  square `3087,3238,5`. The bot then stands for 3 ticks.
+- `extra:walk-coal-log` and `extra:magic-guild-trip` have no `sessionWalker` walk.
+- `extra:walk-varrock-ardougne` fails on `master` too: `no route (search over 15000 ms) to 2619,3332,0`.
+  `extra:walk-ardougne-draynor` plans in 13,587 ms of its 15,000 ms budget on a `master` run
+  (`WALK_PLAN_SLOW`) and passes. On the probe runs, seeds 7 and 8 took more than the budget and failed at tick 0.
+
+**Gap.** The hunter detours and the 30-tick hold are a safety rule for weak accounts (the accounts of
+`logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` have 10 Hitpoints). The damage that the bot would take on the shorter path is not measured. The steps over the shortest
+path in `extra:walk-alkharid-varrock-west` and `extra:goutweed-trip` are not matched to walker lines.
 
 ## Script proofs (MEASURED practice, 1 run each)
 
