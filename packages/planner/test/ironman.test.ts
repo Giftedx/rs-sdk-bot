@@ -288,8 +288,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
-    // 28-essence Aubury trips (5.46-5.59 t/essence) plus fire craft by ring of dueling (1.75-1.79 t/essence), 175 XP per essence.
-    expect(byId.get('rc-fire-dueling')?.train?.xpPerTick).toMatchObject({ floor: 24.3, realistic: 23.7, evidence: 'MEASURED' });
+    // 28-essence Distentor trips (4.71-4.86 t/essence) plus fire craft by ring of dueling (1.75-1.79 t/essence), 175 XP per essence.
+    expect(byId.get('rc-fire-dueling')?.train?.xpPerTick).toMatchObject({ floor: 27.1, realistic: 26.3, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });

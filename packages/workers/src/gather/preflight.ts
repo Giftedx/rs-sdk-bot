@@ -418,7 +418,9 @@ export function gatherPreflight(
                         currentState: questStatusOf(acct, 'Rune Mysteries'),
                     });
                 }
-                const allowShop = resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0';
+                const site = resolveSetting(cfg, 'ESSENCE_SITE');
+                if (site === 'distentor') requireSkill('Magic', 66);
+                const allowShop = resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0' && site !== 'distentor';
                 if (!rec && (!allowShop || spendableCoins < 1)) {
                     requireItem(1265, 1, 'Bronze pickaxe');
                 }

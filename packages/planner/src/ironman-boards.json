@@ -938,19 +938,20 @@
     },
     {
       "id": "rc-fire-dueling",
-      "label": "Loop D: 28-Essence Aubury Mining + Fire Altar by Ring of Dueling -> Runecraft 99",
+      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar by Ring of Dueling -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
-      "place": "varrock",
+      "place": "yanille",
       "qp": 0,
       "requires": ["mine-craft-shilo", "warchest-rc", "dueling-rings"],
+      "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 24.3, "realistic": 23.7, "evidence": "MEASURED", "source": "Two banked legs, measured apart in hosted run 47395325805 (seeds 7, 8, 9): extra:essence-28-trip 306/310/313t for 56 essence (5.46-5.59 t/essence) and extra:rune-supply-fire-return 91/92/93t for 52 essence (1.75-1.79 t/essence), 175 XP per essence. Best 175/7.21 = 24.3 XP/t, worst 175/7.38 = 23.7 XP/t. The same run's whole 26-essence chain extra:ironman-self-mined-fire took 385-391t for 9,100 XP (23.3-23.6 XP/t). Body (18.0), cosmic (16.6) and nature (13.9 XP/t) lose; law has no route; research/runecraft-ladder.md 'Strict solo'." }
+        "xpPerTick": { "floor": 27.1, "realistic": 26.3, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor (ESSENCE_SITE=distentor, Yanille bank, Magic 66 guild door) 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rune-supply-fire-return 91/92/93t for 52 essence (1.75-1.79 t/essence, run 47395325805), 175 XP per essence. Best 175/6.46 = 27.1 XP/t, worst 175/6.65 = 26.3 XP/t. Aubury trips take 306-313t for 56 (23.7-24.3 XP/t). Body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route; research/runecraft-ladder.md 'Strict solo'." }
       },
       "evidence": "MEASURED",
-      "source": "hosted run 47395325805 (preset Mining 99, Runecraft 99, rune pickaxe); ring cost in dueling-rings"
+      "source": "hosted runs 47399519795 and 47395325805 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe); ring cost in dueling-rings"
     }
   ]
 }
