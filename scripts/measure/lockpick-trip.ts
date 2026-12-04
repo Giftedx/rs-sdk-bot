@@ -4,6 +4,7 @@
 // From the Edgeville bank: walk north, pickpocket rogues until the pack holds a lockpick, walk back to the bank.
 // Usage: bun scripts/measure/lockpick-trip.ts <bot> [CAP=<pickpocket ticks>]
 import { finish, openBot } from '../../packages/core/src/bot';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { pickpocketProfiles, runPickpockets } from '../../packages/workers/src/gather/thieving';
 
@@ -37,20 +38,43 @@ try {
     const t1 = s.tick();
     const rogue = pickpocketProfiles().find(p => p.name === 'rogue');
     if (!rogue) throw Error('no rogue pickpocket profile');
-    const r = await runPickpockets(s, rogue, {
-        successes: 200, attempts: 600, cap: CAP, maxNoProgress: 20, hpFloor: 20, eatAt: 40, food: 0, foodReserve: 0,
-        xpRate: 25, members: true, stop: has,
-    });
+    // A rogue fights back after a failed pickpocket, and runPickpockets stops in combat ('site/combat changed'):
+    // the bot kills that rogue (level 15) and picks the next one.
+    const r = { successes: 0, failures: 0, attempts: 0, kills: 0, last: '' };
+    for (let round = 0; round < 30 && !has() && s.tick() - t1 < CAP; round++) {
+        try {
+            const one = await runPickpockets(s, rogue, {
+                successes: 200, attempts: 600, cap: CAP - (s.tick() - t1), maxNoProgress: 20, hpFloor: 20, eatAt: 40, food: 0,
+                foodReserve: 0, xpRate: 25, members: true, stop: has,
+            });
+            r.successes += one.successes; r.failures += one.failures; r.attempts += one.attempts; r.last = one.failure ?? String(one.stop ?? '');
+        } catch (e) {
+            r.last = (e as Error).message;
+            if (!/combat changed/.test(r.last)) throw e;
+        }
+        if (has()) break;
+        const me = pos();
+        const foe = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => rogue.npcs.includes(n.id) && (n.inCombat || n.distance <= 1))
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (me?.combat?.inCombat && foe) {
+            await s.bot.attack(foe);
+            await waitUntil(s, () => !(s.sdk.getState()?.nearbyNpcs ?? []).some(n => n.index === foe.index && (n.hp ?? 1) > 0), { timeoutTicks: 30 });
+            r.kills++;
+        }
+        const at = pos();
+        if (at && Math.max(Math.abs(at.worldX - ROGUES.x), Math.abs(at.worldZ - ROGUES.z)) > 6) await walk('regroup', [ROGUES]);
+        await waitTicks(s, 1);
+    }
     const pickTicks = s.tick() - t1;
-    console.log(`PHASE pick ticks=${pickTicks} successes=${r.successes} failures=${r.failures} attempts=${r.attempts} lockpick=${has()} hp=${r.hp}`);
-    if (!has()) throw Error(`no lockpick after ${r.attempts} attempts: ${r.failure ?? r.stop ?? ''}`);
+    console.log(`PHASE pick ticks=${pickTicks} successes=${r.successes} failures=${r.failures} attempts=${r.attempts} kills=${r.kills} lockpick=${has()} last=${r.last}`);
+    if (!has()) throw Error(`no lockpick after ${r.attempts} attempts: ${r.last}`);
 
     const t2 = s.tick();
     await walk('back', [...NORTH].reverse().slice(1).concat([BANK]));
     const backTicks = s.tick() - t2;
     const total = s.tick() - start;
     console.log(`PHASE back ticks=${backTicks}`);
-    await finish([s], true, `lockpick=1 ticks=${total} outTicks=${outTicks} pickTicks=${pickTicks} backTicks=${backTicks} successes=${r.successes} failures=${r.failures} attempts=${r.attempts}`);
+    await finish([s], true, `lockpick=1 ticks=${total} outTicks=${outTicks} pickTicks=${pickTicks} backTicks=${backTicks} successes=${r.successes} failures=${r.failures} attempts=${r.attempts} kills=${r.kills}`);
 } catch (e) {
     await finish([s], false, `error ${(e as Error).message}`);
 }
