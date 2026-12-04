@@ -2498,6 +2498,9 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     const wornWeapon = eq().find(i => i.slot === 3)?.id;
     const isMsb = wornWeapon === MSB_ID;
     const shootable = campShootable(p, wornWeapon);
+    const tileOf = (n: NearbyNpc) => `${n.tileX ?? n.x},${n.tileZ ?? n.z}`;
+    const blocked = new Map<number, string>();
+    const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
     const quiverItem = eq().find(i => i.slot === 13);
     const activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
     const hasValidKit = isMsb
@@ -2526,6 +2529,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     let witness = false;
     let injured = false;
     let swappedShield = false;
+    let leftover = false;
     let failure = '';
     let targetIndex: number | undefined;
     let death: { x: number; z: number } | undefined;
@@ -2640,6 +2644,8 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         let lastXp = xp();
         let strayAt: number | undefined;
         let lastAttack = s.tick();
+        let strays = 0;
+        let wasOnSafe = player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
         while (!over() && !witness) {
             await waitTicks(s, 1);
             tryMsbSnapshotSpec();
@@ -2652,7 +2658,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             // the safespot ends the attack; the camp attacks again from the safespot once the target is back in reach.
             const cur = st()?.nearbyNpcs.find(n => n.index === targetIndex && n.id === p.npc);
             const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
-            if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !shootable(cur)) {
+            if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !reach(cur)) {
                 if (strayAt === undefined) {
                     strayAt = s.tick();
                     await s.sdk.sendWalk(p.safe.x, p.safe.z);
@@ -2660,7 +2666,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                     if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
                 } else {
                     // A fresh dragon in reach replaces a target that stays out of reach.
-                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, shootable);
+                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
                     if (alt && alt.index !== targetIndex) {
                         targetIndex = alt.index;
                         attackOp = alt.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
@@ -2680,7 +2686,18 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                 strayAt = undefined;
                 lastAttack = s.tick();
             }
-            if (!near()) throw Error('camp attack moved off safespot');
+            if (!onSafe()) {
+                // The engine walked the account although the target looked in reach (its range or sight test differs
+                // from campShootable on this tile), or the trip left it a tile short: walk back, and leave a target
+                // that pulled it off until that target stands on another tile.
+                if (wasOnSafe && cur) blocked.set(cur.index, tileOf(cur));
+                if (++strays > 12) throw Error('camp attack moved off safespot');
+                strayAt = s.tick();
+                wasOnSafe = false;
+                await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                continue;
+            }
+            wasOnSafe = true;
             // An attack the single-combat lock refused (player_combat.rs2:118, 8 ticks) or that ended goes again
             // after 6 ticks without damage, as the black dragon camp does (REATTACK).
             if (cur && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
@@ -2694,7 +2711,10 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             throw Error('camp guaranteed loot missing');
         }
         const fresh = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
-        if (fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0)) throw Error('camp drop attribution ambiguous');
+        // A pile left by an earlier kill on this tile (a loot walk cut short by a hit, or a full pack) goes up with this
+        // kill's drop: the kill is then not credited (loot counts above 1), but the next kill here starts clean.
+        // Another player near the camp ends it before this (otherPlayers), so the pile is the camp's own.
+        leftover = fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
         const ids = [...new Set(fresh.map(i => i.id))];
         // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
         if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
@@ -2757,6 +2777,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         loot,
         drops,
         credited,
+        leftover,
         rangedXp: gain,
         ammoUsed: ammo0 - countPackItems(eq(), activeAmmoId) - held(activeAmmoId),
         ticks: s.tick() - start,

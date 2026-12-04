@@ -566,6 +566,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('thieving', 'pickpocket-at-site', 'fresh_lumbridge', ['man', '1', '3', '300', 'MEMBERS=1'], { presetConfig: { position: { x: 3099, z: 3510, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } }),
     skiller('thieving', 'nature-chest', 'fresh_lumbridge', ['CHEST_X=2671', 'CHEST_Z=3301', 'CHEST_LEVEL=1', 'MAX_LOOTS=1', 'CAP=200'], { presetConfig: { position: { x: 2672, z: 3301, level: 1 }, skills: { Thieving: 50 } } }),
     skiller('foraging', 'feathers', 'fresh_lumbridge', ['TARGET=5', 'TICKS=600'], { presetConfig: { position: { x: 3228, z: 3297, level: 0 }, skills: { Attack: 30, Strength: 30, Hitpoints: 20 } } }),
+    // Feathers for the strict Ironman's own arrows (other farms empty the feather shops): the Lumbridge pen (9 chicken
+    // spawns, respawnrate 50, chicken.rs2 15 feathers at 1/4 and 5 at 1/4) with the account's melee levels at ranged-dragons.
+    { ...skiller('foraging', 'feathers', 'fresh_lumbridge', ['TARGET=300', 'TICKS=3000'], { output: /gained=(\d+)/,
+      presetConfig: { position: { x: 3228, z: 3297, level: 0 }, skills: { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 } } }), key: 'extra:feathers-strict-300', timeoutMs: 900_000 },
     skiller('foraging', 'spawn', 'fresh_lumbridge', ['1059', '1', 'TICKS=600'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 } } }),
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
@@ -735,8 +739,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:blue-dragon-msb-${name}`, script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['6'],
       pass: (s: string) => ok(s) && /kills=6 /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
-        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: arrow, count: 500, slot: 13 }] },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: arrow, count: 500, slot: 13 }], inventory: [{ id: 1540, count: 1 }] },
     })),
+    // The same camp with its bank trip: from the Falador west bank (TRIP_HOMES.falador) to the safespot and back on foot
+    // (no runes: the strict account crafts its own law runes only after the law talisman), camp kills until the pack is full.
+    { key: 'extra:blue-dragon-msb-bronze-trip', script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['TRIP=1', 'HOME_BANK=falador', 'RETURN_BY=walk'],
+      pass: (s: string) => ok(s) && /blue-dragon-bow-trip kills=([6-9]|1[0-3]) /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 882, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] } },
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
