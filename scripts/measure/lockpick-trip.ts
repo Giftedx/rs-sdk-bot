@@ -23,7 +23,7 @@ try {
     const walker = await sessionWalker(s as any);
     const walk = async (label: string, pts: { x: number; z: number }[]) => {
         for (const p of pts) {
-            const r = await walkPath(walker, [{ x: p.x, z: p.z, tol: 3 }], { maxTicks: 160 });
+            const r = await walkPath(walker, [{ x: p.x, z: p.z, tol: 3 }], { maxTicks: 300 });
             const at = pos();
             if (!r.ok && !(at && Math.max(Math.abs(at.worldX - p.x), Math.abs(at.worldZ - p.z)) <= 4)) {
                 throw Error(`${label}: walk to ${p.x},${p.z} failed at ${at?.worldX},${at?.worldZ}: ${r.detail ?? ''}`);
@@ -39,9 +39,10 @@ try {
     const rogue = pickpocketProfiles().find(p => p.name === 'rogue');
     if (!rogue) throw Error('no rogue pickpocket profile');
     // A rogue fights back after a failed pickpocket, and runPickpockets stops in combat ('site/combat changed'):
-    // the bot kills that rogue (level 15) and picks the next one.
+    // the bot fights the nearest NPC in combat (a level 15 rogue) until its own combat ends, then picks again.
     const r = { successes: 0, failures: 0, attempts: 0, kills: 0, last: '' };
-    for (let round = 0; round < 30 && !has() && s.tick() - t1 < CAP; round++) {
+    const inCombat = () => !!pos()?.combat?.inCombat;
+    while (!has() && s.tick() - t1 < CAP) {
         try {
             const one = await runPickpockets(s, rogue, {
                 successes: 200, attempts: 600, cap: CAP - (s.tick() - t1), maxNoProgress: 20, hpFloor: 20, eatAt: 40, food: 0,
@@ -53,14 +54,15 @@ try {
             if (!/combat changed/.test(r.last)) throw e;
         }
         if (has()) break;
-        const me = pos();
-        const foe = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => rogue.npcs.includes(n.id) && (n.inCombat || n.distance <= 1))
-            .sort((a, b) => a.distance - b.distance)[0];
-        if (me?.combat?.inCombat && foe) {
+        for (let f = 0; f < 5 && inCombat(); f++) {
+            const foe = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => n.inCombat && n.distance <= 3)
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (!foe) { await waitTicks(s, 2); continue; }
             await s.bot.attack(foe);
-            await waitUntil(s, () => !(s.sdk.getState()?.nearbyNpcs ?? []).some(n => n.index === foe.index && (n.hp ?? 1) > 0), { timeoutTicks: 30 });
+            await waitUntil(s, () => !inCombat() || !(s.sdk.getState()?.nearbyNpcs ?? []).some(n => n.index === foe.index), { timeoutTicks: 30 });
             r.kills++;
         }
+        if (inCombat()) await waitUntil(s, () => !inCombat(), { timeoutTicks: 20 });
         const at = pos();
         if (at && Math.max(Math.abs(at.worldX - ROGUES.x), Math.abs(at.worldZ - ROGUES.z)) > 6) await walk('regroup', [ROGUES]);
         await waitTicks(s, 1);
