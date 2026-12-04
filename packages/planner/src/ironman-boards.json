@@ -998,21 +998,23 @@
     },
     {
       "id": "magic-curse-99",
-      "label": "Curse over the Ardougne Cow Field Fence on Own Body and Water Runes (Distentor Essence) -> Magic 99",
+      "label": "Splash Curse in an Iron Set over the Ardougne Cow Field Fence on Own Body and Water Runes (Distentor Essence) -> Magic 99",
       "guideOrder": 55,
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["magic-66-curse"],
-      "minLevel": { "magic": 66 },
+      "requires": ["magic-66-curse", "smith-iron-furnace", "ranged-dragons"],
+      "minLevel": { "magic": 66, "ranged": 50, "crafting": 66 },
       "train": {
         "skill": "magic",
         "toLevel": 99,
-        "xpPerTick": { "floor": 33.29, "realistic": 27.28, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 66 to 99 with Runecraft rising from 5 to 78-80 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on; after it the rate is 28.16-34.52): the casts and the water and body crafts of magic-66-curse, essence from Distentor in the Wizards' Guild (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence). 1,474-1,605 essence for 897,683 Magic XP. With less Magic XP to train (the quests first), Runecraft ends lower and an essence makes fewer runes; not counted." },
-        "side": { "runecraft": 0.29898 }
+        "xpPerTick": { "floor": 41.96, "realistic": 37.85, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts 'splash 66-99', Magic 66 to 99 with Runecraft rising from 5 to 77 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on): every cast a splashed Curse, 1 body and 2 water runes each 725 XP. The casts: extra:magic-curse-splash-iron-staff-vambs hosted run 47437790617 (iron full helm, platebody, platelegs and kiteshield, staff of earth and blue d'hide vambraces worn: magic attack -65, so no cast hits and no cow closes; Magic 61 to 66 from the Ardougne north bank): 30,450 XP in 348/287/356 ticks at seeds 7, 8, 9 (87.5, 106.1 and 85.5 XP a tick), 0 casts refused. With the staff and no vambraces (-55) 20-26 casts were refused (run 47437113184). The water and body crafts and the Distentor essence (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence) are magic-66-curse's: 1,320 essence for 897,683 Magic XP." },
+        "side": { "runecraft": 0.24797 }
       },
+      "setupTicks": { "floor": 733, "realistic": 881, "evidence": "ESTIMATE", "source": "The vambraces: one blue dragonhide kept from ranged-dragons, tanned by Ellis in Al Kharid (tanner.if: 20 coins a dragonhide) and crafted there with a needle and thread (leather.dbrow craft_dragonhide_vamb_blue, Crafting 66): from the Ardougne fence to Al Kharid and back, the measured legs extra:walk-ardougne-draynor (232-234 ticks) and extra:walk-draynor-alkharid (132-204 ticks) each way, and 5 ticks for the tan and the craft (not measured). The iron set is 13 of smith-iron-furnace's bars (smithing.dbrow: full helm 2, platebody 5, platelegs 3, kiteshield 3); the anvil gives the same Smithing XP a bar for any iron item (smithing.rs2), so the set costs no tick." },
+      "coins": { "cost": 20, "source": "Tanning the blue dragonhide (tanner.if: 20 coins a dragonhide). No rune is bought." },
       "evidence": "MEASURED",
-      "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
+      "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'), with the iron set and the vambraces worn so every Curse splashes (research/smith-magic-strict.md, the splash claim). Ranged 50 wears the vambraces (levelrequire tier50.rs2). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
     },
     {
       "id": "fire-talisman",

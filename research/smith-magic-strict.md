@@ -129,8 +129,13 @@ hosted, seeds 7, 8 and 9 (XP a tick; casts refused):
 | `extra:magic-curse-splash-bronze-staff` | 47437367449 | bronze set, staff of earth | 61.2 / 83.3 / 68.9 | 24 / 20 / 26 |
 | `extra:magic-curse-splash-iron-staff-vambs` | 47437790617 | iron set, staff, blue d'hide vambraces | 87.5 / 106.1 / 85.5 | 0 / 0 / 0 |
 
-With no staff a Curse needs 3 earth runes. **Gap:** the planner rows use the rate with the staff and no armour; the
-strict route's Ranged 50 and its blue d'hide vambraces come late in the schedule.
+With no staff a Curse needs 3 earth runes. `magic-curse-99` splashes with the iron set, the staff and the vambraces:
+41.96 / 37.85 Magic XP a tick from Runecraft 5 with its own runes crafted (`tools/measure/ironman-own-runes.ts`
+'splash 66-99'), against 33.29 / 27.28 for Curse with the staff alone; it waits for `smith-iron-furnace` (the 13 bars)
+and `ranged-dragons` (Ranged 50, one blue dragonhide). With it the planner's 21-board sum is 1,924,458 realistic and
+1,702,160 floor (`bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json`). **Gap:** `magic-66-curse` runs
+early, before the iron set and Ranged 50, so it keeps the staff rate; the trip to Ellis for the tan and the craft is
+two measured walking legs each way and 5 ticks not measured.
 
 **Claim:** a combat bolt on the Ardougne cows takes Magic to the guild door about twice as fast as Curse, and adds
 0.17 Hitpoints XP for each Magic XP. **Conditions:** inside the field at 2663,3347, `aio-skiller combat magic-npc`,

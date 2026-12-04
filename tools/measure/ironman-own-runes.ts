@@ -10,6 +10,9 @@
 // - Curse: extra:magic-curse-staff-earth, run 47429402611: staff of earth worn, Magic 61 to 64-65, 25,025 XP in 469
 //   ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37). The worker casts Curse (1 body, 2 water) and Weaken
 //   (1 body, 3 water) on cows a Curse closed: 725 and 525 XP a cast (player_magic.rs2, 25x).
+// - splash Curse (magic-curse-99): extra:magic-curse-splash-iron-staff-vambs, run 47437790617: iron set, staff of earth
+//   and blue d'hide vambraces worn (magic attack -65, so no cast hits and no cow closes), Magic 61 to 66, 30,450 XP in
+//   348/287/356 ticks (42 casts, 0 refused). Curse only: 1 body and 2 water runes each 725 XP.
 // - essence: extra:essence-28-trip (Aubury) 313/306/310 ticks for 56 and extra:essence-28-distentor (Magic 66) 272/268/264
 //   for 56, runs 47395325805 and 47399519795.
 // - craft: extra:rc-water-draynor 280/282/284 ticks for 54 (run 47429402611) and extra:rc-body-edgeville 271/273/269 for 54
@@ -38,15 +41,19 @@ const CAST = {
     floor: { xpPerTick: 22375 / 312, body: 37 / 25025, water: 83 / 25025 },
     realistic: { xpPerTick: 25025 / 469, body: 35 / 22375, water: 85 / 22375 },
 };
-const ESSENCE = { aubury: { floor: 306 / 56, realistic: 313 / 56 }, distentor: { floor: 264 / 56, realistic: 272 / 56 } };
+const SPLASH: typeof CAST = {
+    floor: { xpPerTick: 30450 / 287, body: 1 / 725, water: 2 / 725 },
+    realistic: { xpPerTick: 30450 / 356, body: 1 / 725, water: 2 / 725 },
+};
+const ESSENCE = { aubury:{ floor: 306 / 56, realistic: 313 / 56 }, distentor: { floor: 264 / 56, realistic: 272 / 56 } };
 const CRAFT = {
     water: { floor: 280 / 54, realistic: 284 / 54, xp: 150, multiplier: 19 },
     body: { floor: 269 / 54, realistic: 273 / 54, xp: 187.5, multiplier: 46 },
 };
 
 /** Magic XP from `fromXp` to `toXp`, crafting runes as the casts need them, with Runecraft rising from `rcXp`. */
-function curseRow(fromXp: number, toXp: number, rcXp0: number, mode: 'floor' | 'realistic', site: 'aubury' | 'distentor') {
-    const c = CAST[mode];
+function curseRow(fromXp: number, toXp: number, rcXp0: number, mode: 'floor' | 'realistic', site: 'aubury' | 'distentor', cast: typeof CAST = CAST) {
+    const c = cast[mode];
     let rcXp = Math.max(rcXp0, xpForLevel(5)), ticks = 0, essence = 0;
     const held = { water: 0, body: 0 };
     const need = { water: 0, body: 0 };
@@ -82,4 +89,6 @@ for (const mode of ['floor', 'realistic'] as const) {
     console.log(`curse 31-66 ${mode}: ${JSON.stringify(low)}`);
     console.log(`curse 66-99 ${mode} from Runecraft 5: ${JSON.stringify(high)}`);
     console.log(`curse 66-99 ${mode} after magic-66-curse: ${JSON.stringify(after)}`);
+    const splash = curseRow(xpForLevel(66), xpForLevel(99), 0, mode, 'distentor', SPLASH);
+    console.log(`splash 66-99 ${mode} from Runecraft 5 (magic-curse-99): ${JSON.stringify(splash)}`);
 }
