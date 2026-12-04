@@ -215,7 +215,9 @@ Hosted bench, seeds 7, 8, 9, ticks (`master` run 47445372917, rule run 474453780
 
 The seed-9 fail of `extra:walk-ardougne-draynor` is `no route (search over 15000 ms) to 3092,3243,0` in the route
 search (`walk/goto.ts`), which runs before `walkPath` and does not read the live hunters. On `master` that search
-takes 11,826 to 13,762 ms (`WALK_PLAN_SLOW`).
+takes 11,826 to 13,762 ms (`WALK_PLAN_SLOW`). It goes over the budget on slow runners with or without the rule: the
+probe runs 47442294768 and 47442949828 (no rule) fail 4 of 6 at 16,015 to 16,190 ms, each with `BOOT` 4,357 ms or
+more. The rule runs 47445378047 and 47445815182 fail seed 9 at 16,069 and 15,932 ms, with `BOOT` 4,246 and 4,042 ms.
 
 **Gap.** The rule prices one hunter at a time. Several harmless hunters on one walk add up until the Hitpoints fall to
 the line where each one gets its square again.
