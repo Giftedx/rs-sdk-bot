@@ -597,6 +597,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
     { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
+    // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
+    // Falador west bank, Trollheim teleport and the stronghold back to the crate).
+    { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
+      output: /herbs=(\d+)/, timeoutMs: 600_000 },
+    // Strict Herblore mixing from unidentified herbs at full inventories: identify, unfinished potion, then the eye of
+    // newt (brew_potion.rs2 has no delay). The brew worker ends when the herbs run out.
+    ...([['attack', 199], ['super-attack', 209]] as const).map(([name, grimy]) =>
+      skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: `extra:brew-${name}-grimy`, output: /brewed=(\d+)/,
+        presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: grimy, count: 54 }, { id: 227, count: 54 }, { id: 221, count: 54 }] } })),
+    // Strict Herblore secondaries priced in ticks a unit, each from the Falador west bank and banked: snape grass (3
+    // spawns on the hobgoblin peninsula, respawnrate 30; at maxed combat the hobgoblins leave the bot alone) and blue
+    // dragon scales (Taverley dungeon, respawnrate 30).
+    skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '27', 'TICKS=2500'], { key: 'extra:snape-spawns-27', output: /banked=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 },
+        equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1201, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
+        inventory: [{ id: 385, count: 1 }] } }),
+    { key: 'extra:taverley-scales-20', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['druid', '3000', 'taverley_scales', 'MAX_KILLS=20'], pass: ok, output: /looted=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 },
+        equipment: [{ id: 1540, count: 1, slot: 5 }], inventory: [{ id: 1590, count: 1 }, { id: 385, count: 5 }], bank: [{ id: 385, count: 10 }] } },
     { key: 'fighter:unicorn', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['unicorn', '1200', 'unicorn', 'MAX_KILLS=4'], output: /kills=(\d+)/,
       pass: s => ok(s) && /kills=4 looted=4 /.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3087, z: 3452, level: 0 } } },
