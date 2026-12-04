@@ -187,6 +187,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
       pass: s => ok(s) && /"made":169,/.test(s),
     }),
+    // The strict Ironman's own magic shortbow for ranged-dragons (no shop sells one): one magic log at the Seers' grove
+    // with the steel axe of wc-3t-draynor, cut at Fletching 80 (cut_logs.dbrow), strung with a bow string (bows.dbrow).
+    // `-rune`: the same log with a rune axe (no route row gives the strict account one yet).
+    ...([['', 1353], ['-rune', 1359]] as const).map(([tag, axe]) =>
+      skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
+        key: `extra:wc-magic-log-1${tag}`, timeoutMs: 600_000, output: /logs?=(\d+)/,
+        presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: axe, count: 1 }] },
+      })),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['bow-string:magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-string', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, bank: [{ id: 72, count: 1 }, { id: 1777, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
     // 28 logs: the second one-tick refill withdraws the last log, which the server can cut before the client sees it.
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=28', 'CAP=400', 'MEMBERS=1'], {
       key: 'extra:fletch-longbow-banked-last1', timeoutMs: 300_000, output: /"made":(\d+)/,
@@ -664,6 +682,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['2000', 'MAX_MAKE=56', 'RAW_RESERVE=0', 'MAX_TRIPS=3'], {
       key: 'extra:spin-seers-56',
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 56 }] },
+      pass: s => ok(s),
+    }),
+    // One bow string for the strict Ironman's magic shortbow (ranged-dragons): flax picked at Seers and banked one at a
+    // time (each flax its own bank walk), then one flax spun from the bank at the Seers wheel.
+    { ...skiller('foraging', 'flax', 'gather_flax', ['300', '1'], { output: /banked=(\d+)/ }), key: 'extra:flax-1-trip', timeoutMs: 600_000 },
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['600', 'MAX_MAKE=1', 'RAW_RESERVE=0', 'MAX_TRIPS=2'], {
+      key: 'extra:spin-seers-1',
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 1 }] },
       pass: s => ok(s),
     }),
     // The bow strings string the Fletching row's willow longbows: no delay (bows.rs2), 1,037.5 XP each at 25x.
