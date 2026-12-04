@@ -562,7 +562,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
                 // ok:false, which failed the stage at Runecraft 99.
                 if (q.xp('Runecraft') >= XP_99) {
                     bodyGain = q.xp('Runecraft') - bodyStartXp;
-                    console.log(`LOOP_D_BODY ${JSON.stringify({ trips: 0, xpGain: bodyGain, endXp: q.xp('Runecraft'), level: helpers.skillLvl(q, 'Runecraft'), ticks: q.T() - bodyStartTick, worker: 'skipped at 99' })}`);
+                    console.log(`LOOP_D_BODY ${JSON.stringify({ trips: 0, xpGain: bodyGain, endXp: q.xp('Runecraft'), level: helpers.skillLvl(q, 'Runecraft'), ticks: q.T() - bodyStartTick, workerSkipped: true })}`);
                 } else {
                     const bodyRes = await runRuneBankCraft(q.s, 99, {
                         altar: 'body',
