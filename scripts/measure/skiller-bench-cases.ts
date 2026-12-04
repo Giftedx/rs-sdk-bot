@@ -1142,9 +1142,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
-    // The adamant axe detour for wc-3t-draynor: Draynor bank -> Lumbridge Swamp east mine (1 adamantite, 6 coal,
-    // Superheat) -> the anvil at 2999,3144 -> the Draynor willows. Mining 84 is the row's gate: smith-magic-varrock, which
-    // the row requires, gives at least that much Mining XP. Smithing 71 is the axe's level.
+    // The adamant axe detour: Draynor bank -> Lumbridge Swamp east mine (1 adamantite, 6 coal, Superheat) -> the anvil at
+    // 2999,3144 -> the Draynor willows, at Mining 84 and Smithing 71. wc-3t-draynor keeps the steel axe: the Superheat needs
+    // a nature rune, which no strict row buys (other bot farms empty the rune shops).
     { key: 'extra:adamant-axe-make', script: 'scripts/measure/adamant-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /adamant-axe \{"ticks":\d+,"axe":1,/.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 84, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
@@ -1159,6 +1159,46 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:smelt-iron-40', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '2500', 'iron', 'MAX_MAKE=40', 'ORE_RESERVE=0'],
       pass: s => ok(s) && /"made":40,"banked":40/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 87 }, bank: [{ id: 440, count: 140 }] } },
+    // The strict furnace loop's two walks: the zoo ore banked at Ardougne south is smelted from Al Kharid bank, and the bars
+    // are smithed at the Varrock west anvil. The toll gate takes 10 coins. One walk-to from Ardougne to Al Kharid finds no
+    // route inside its 15-second search, so the leg is two walks through Draynor bank.
+    { key: 'extra:walk-ardougne-draynor', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3092', '3243', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    { key: 'extra:walk-draynor-alkharid', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    { key: 'extra:walk-alkharid-varrock-west', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3185', '3436', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    // Strict Curse runes with no rune shop: a staff of earth (Zaff, staffshop) frees the earth runes, so a cast takes the
+    // account's own body and water runes. Water from Draynor bank (ruins 3185,3165).
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=water', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-water-draynor',
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [{ id: 1436, count: 54 }, { id: 1444, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'water' && r.consumed === 54 && r.xp === 54 * 150 && r.xpBalanced === true && r.bankEssence === 0;
+      },
+    }),
+    // The staff of earth from Zaff (varrock.inv staffshop stock 2, staves.obj 1,500), bought from the Varrock west bank.
+    {
+      key: 'extra:zaff-staff-earth', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy zaff 1500'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 3000 }] },
+    },
+    // Curse over the Ardougne fence with the staff of earth worn and only body and water runes banked.
+    { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 1385, count: 1 }, { id: 559, count: 70 }, { id: 555, count: 210 }] } }),
+      key: 'extra:magic-curse-staff-earth', timeoutMs: 900_000 },
+    // The body talisman for the account's own body runes: hill giants south of the Ardougne zoo (giant.rs2 1 in 64).
+    { key: 'extra:giant-body-talisman', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '8000', 'giant', 'MAX_KILLS=400', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
@@ -1201,7 +1241,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('magic', 'alch-train', 'fresh_lumbridge', ['56', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 54, Hitpoints: 40 }, bank: [{ id: 561, count: 60 }, { id: 314, count: 60 }, { id: 1387, count: 1 }] } }),
     skiller('magic', 'splash-coop', 'fresh_lumbridge', ['8', '600'], { presetConfig: { inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }] } }),
     skiller('magic', 'splash', 'fresh_lumbridge', ['21', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 19, Hitpoints: 40 }, bank: [{ id: 559, count: 40 }, { id: 557, count: 120 }, { id: 555, count: 120 }, { id: 558, count: 2 }, { id: 556, count: 2 }] } }),
-    // The strict Ironman Magic Guild door by Curse over the fence from Magic 61 (magic-66-bolt prices the faster bolts).
+    // Curse over the fence from Magic 61 on a full shop rune kit (no staff); extra:magic-curse-staff-earth is the strict own-rune case.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
     // The same Curse in a worn iron set (full helm, platebody, platelegs, kiteshield: magic attack -65), so every cast

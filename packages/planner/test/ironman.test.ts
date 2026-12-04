@@ -229,8 +229,8 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
-        expect(wc.workTicks).toBe(chopTicks + 594 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
+        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -239,17 +239,16 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     ])).toThrow(/setupTicks without train/);
 });
 
-test('fresh strict start: no early dragon bones, 3t Draynor uses a smithed adamant axe, Shilo is quest-gated', () => {
+test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, Shilo is quest-gated', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The adamant axe: Mining 84 (the level the detour is measured at; smith-magic-varrock gives at least that much),
-    // Smithing 71 for the axe, Superheat from smith-magic-varrock's kit; no coins (no shop axe) and no rune axe.
-    expect(byId.get('wc-3t-draynor')!.requires).toEqual(['smith-magic-varrock']);
-    expect(byId.get('wc-3t-draynor')!.minLevel).toEqual({ mining: 84, smithing: 71 });
-    expect(byId.get('wc-3t-draynor')!.coins).toBeUndefined();
+    // The steel axe from Bob's on Fight Arena's coins: the adamant axe needs a Superheat, so a nature rune no shop may
+    // supply (other bot farms empty the rune shops). No rune axe.
+    expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
+    expect(byId.get('wc-3t-draynor')!.coins!.cost).toBe(200);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
     // Mining 99 is the zoo iron with the rune pickaxe (32,000 coins at Nurmof), not the respawn-bound Shilo gem rocks.
@@ -260,7 +259,7 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses a smithed adama
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const ids = optimizedFrozen('realistic').order.map(s => s.id);
-    expect(ids.indexOf('smith-magic-varrock')).toBeLessThan(ids.indexOf('wc-3t-draynor'));
+    expect(ids.indexOf('fight-arena')).toBeLessThan(ids.indexOf('wc-3t-draynor'));
     expect(ids.indexOf('shilo-village')).toBeLessThan(ids.indexOf('fish-3t-shilo'));
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -336,26 +335,43 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 19.8, realistic: 19.4, evidence: 'MEASURED' });
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
-    // Adamant axe, from the Draynor bank to Woodcutting 99: 998,458 XP over 3,409 (best) and 3,567 (slowest) ticks,
-    // after the 441-594 tick detour that smiths the axe.
-    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 292.9, realistic: 279.9, evidence: 'MEASURED' });
-    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 441, realistic: 594, evidence: 'MEASURED' });
+    // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
+    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
-    // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):
-    // 937.5 Smithing XP an ore, with 1,325 Magic and 875 Mining XP.
-    const smith = byId.get('smith-magic-varrock')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 94.23, realistic: 93.69, evidence: 'MEASURED' });
-    expect(smith?.side).toEqual({ magic: 1.41333, mining: 0.93333 });
-    // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
-    expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
-    expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
+    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (6.015-6.744 t/smelt, half the smelts refine) and
+    // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
+    const smith = byId.get('smith-iron-furnace')?.train;
+    expect(smith?.xpPerTick).toMatchObject({ floor: 35.38, realistic: 33.5, evidence: 'MEASURED' });
+    expect(smith?.side).toEqual({ mining: 1.86667 });
+    expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
+    // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
+    expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
     // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon
     // scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 45.3-46.7 ticks. ESTIMATE: the vial filling and the
     // lockpick trip are code-read.
     expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
-    // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
-    expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
+    // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
+    expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 33.29, realistic: 27.28, evidence: 'MEASURED' });
+});
+
+test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
+    const activities = loadIronmanActivities();
+    const byId = new Map(activities.map(a => [a.id, a]));
+    for (const id of ['magic-66-curse', 'magic-curse-99', 'smith-iron-furnace']) {
+        const a = byId.get(id)!;
+        expect(a.coins?.shelf).toBeUndefined();
+        expect(a.coins?.back).toBeUndefined();
+    }
+    // The runes are the account's own: both talismans come before the first cast.
+    expect(byId.get('magic-66-curse')?.requires).toEqual(expect.arrayContaining(['curse-kit', 'water-talisman', 'body-talisman']));
+    // The staff and the Runecraft 5 trip are a row of their own: quest XP can leave magic-66-curse nothing to train,
+    // and a train step's setupTicks apply only while it trains.
+    expect(byId.get('curse-kit')).toMatchObject({ kind: 'prep', requires: ['rune-mysteries'], ticks: { floor: 245, realistic: 246 } });
+    expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
+    expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
+    expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
 });
 
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
@@ -460,24 +476,24 @@ test('travel between places comes from the world planner matrix, for every place
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
 
-test('after the Magic Guild trip buys law runes, a move teleports when that is faster and pays for its law runes', () => {
+test('a move teleports only after a step buys law runes; no strict row does, so every move walks', () => {
     // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
     const walk = regionTravel('falador', 'varrock', 'realistic');
     const tele = regionTravel('falador', 'varrock', 'realistic', true);
     expect(walk).toEqual({ ticks: 128, laws: 0 });
     expect(tele.laws).toBe(1);
     expect(tele.ticks).toBeLessThan(walk.ticks / 3);
+    // Other bot farms empty the rune shops: no strict row buys law runes (the account has no law talisman route).
     const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
-    expect(guild).toEqual(['smith-magic-varrock']);
+    expect(guild).toEqual([]);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
-        const guildEnd = opt.order.find(s => s.id === 'smith-magic-varrock')!.end;
         let place: string | undefined;
         const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            // Before the law runes, every move walks, at the walking level of the shortcut quests done so far.
-            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
+            // Every move walks, at the walking level of the shortcut quests done so far.
+            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
             done.add(s.id);
         }

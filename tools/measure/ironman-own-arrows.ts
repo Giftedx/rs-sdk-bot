@@ -1,6 +1,6 @@
 // The strict Ironman's own arrows for ranged-dragons (magic shortbow at blue dragons). Other bot farms empty the arrow,
 // feather and rune shops, so the account makes iron arrows from its own supply: arrow shafts cut from normal logs,
-// feathers from chickens, and arrowtips from its own iron bars (the bars of smith-magic-varrock). It walks
+// feathers from chickens, and arrowtips from its own iron bars (the bars smith-iron-furnace smelts). It walks
 // home from each trip (no teleport runes before the law talisman).
 // Measured basis, all hosted, seeds 7-9:
 // - ranged-dragons: extra:blue-dragon-msb-iron-trip (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador

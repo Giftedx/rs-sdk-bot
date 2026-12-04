@@ -2,8 +2,10 @@
 
 This topic prices the Smithing and Magic methods of a strict solo Ironman on the LostCity rev 289 server at 25x XP.
 A strict account trades with nobody and uses no helper account. It gets items only from shops, ground spawns and its
-own gathering. The planner rows are `magic-66-bolt`, `smith-magic-varrock` and `magic-cleanup` in
-`packages/planner/src/ironman-boards.json`.
+own gathering. Other bot farms empty the rune shops, so the strict route buys no rune. The planner rows are
+`smith-iron-furnace`, `water-talisman`, `body-talisman`, `magic-66-curse` and `magic-curse-99` in
+`packages/planner/src/ironman-boards.json`. `bun tools/measure/ironman-own-runes.ts` computes their rates from the
+benches below.
 
 All bench figures come from hosted lockstep runs at seeds 7, 8 and 9 (`bun tools/hosted-bench.ts`). A bench starts from
 a preset with the row's start levels. A preset is not a strict chain from a new account.
@@ -16,11 +18,10 @@ runes, and 2 staffs of fire; `magearena_runeshop` stocks 250 nature and 20 cosmi
 (`runeshop`) and Betty (`magicshop`) sell no nature rune. `areas/area_yanille/scripts` refuses the guild door below
 Magic 66 (`stat(magic) < 66`). **Evidence:** `vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv`,
 `magic_guild.npc` (sell 1000, delta 10). **Gap:** none for the price. The owner reports that other bot farms empty the
-rune shops constantly, so the strict route plans no shop rune ('Without shop runes', below).
+rune shops constantly, so no strict row buys a rune ('Own runes', below).
 
-**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The planner prices
-each row's runes on this curve at the row's place in the schedule (`coins.shelf`, shared by `smith-magic-varrock` and
-`magic-cleanup`), so a new order cannot leave a stale coin count. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
+**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The planner's
+`coins.shelf` prices shop units on this curve; no strict row uses it. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
 - base) x delta, -5000, 1000)) / 1000; `runes.obj` naturerune cost 20. A rune comes back each 300 ticks. **Evidence:**
 the formula; a practice trip bought 585 runes for 44,950 coins (`research/combat-measure.md`, 'From Magic 66 the
 Magic Guild's shelf'). **Gap:** none.
@@ -47,8 +48,8 @@ anvil (25 a bar x 25, the same for every iron item, `smithing.rs2`). Superheat o
 | Zoo iron kept, Superheat on the walk to the bank, platebodies at the anvil | 93.7-94.2 | 1,325 Magic, 875 Mining | 1 nature rune | hosted, below |
 | The same, Superheat at the rocks before the walk | 82.3 | 1,325 Magic, 875 Mining | 1 nature rune | hosted, below |
 | Gold with Goldsmith gauntlets, Al Kharid furnace | 12.9-13.7 | 875 Mining | none | PR #1731 |
-| Furnace iron, no ring of forging | about 54 | 875 Mining for each of 2 ores | none | estimate from the zoo ore rate |
-| Furnace iron with a ring of forging | above 54 | as above | 1 emerald each 140 bars, about 700 ticks | `research/runecraft-ladder.md` |
+| Zoo iron banked, Al Kharid furnace, platebodies at the anvil (`smith-iron-furnace`) | 33.5-35.4 | 1,750 Mining | 2 ores | hosted, 'Own runes' |
+| Furnace iron with a ring of forging | not priced | 875 Mining | 1 ore; Enchant Lvl-2 needs a cosmic rune | no strict cosmic talisman |
 | Steel by Superheat | below 60 | 1,325 Magic | 2 coal and 1 nature rune | estimate: 3 ores a bar |
 
 **Claim:** the banked zoo iron loop gives 937.5 Smithing XP each 9.949-10.006 ticks. **Conditions:** adamant pickaxe,
@@ -73,9 +74,8 @@ against 564 for `extra:zoo-superheat-weave` for 69 ores (run 47416023462); the c
 after `interactLoc` at 2655,3283; with `waitTicks(s, 3)` each bank leg is 5 ticks. **Gap:** the engine line that drops
 the click is not read.
 
-**Claim:** Superheat is the cheapest strict Smithing XP. One nature rune buys 1,325 Magic XP as well, which covers most
-of Magic 99. **Conditions:** in the optimized realistic schedule on master `055d524232`, 602 ores take Smithing from
-434,375 XP to 99 and give 797,650 Magic XP and 526,750 Mining XP. **Evidence:** the row arithmetic in `smith-magic-varrock`. **Gap:** the bench measures the anvil leg at Varrock west.
+**Claim:** with shop nature runes, Superheat would be the cheapest strict Smithing XP, and each rune would also buy 1,325
+Magic XP. **Conditions:** about 600 ores from Smithing 90 to 99. **Evidence:** the legs above. **Gap:** the bench measures the anvil leg at Varrock west.
 The Yanille anvils (2613,3078 and 2613,3081, beside the guild) are nearer. The anvil worker knows no Yanille bank
 entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at tick 3 with `entry ""` (hosted run
 47416774215).
@@ -90,6 +90,7 @@ entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at ti
 | Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire (shops empty live) | 0 | hosted, below |
 | Earth Bolt on the Ardougne cows (Magic 29) | 89.6-100.5 | 1 chaos, 2 air rune, staff of earth | 0 | hosted, below |
 | Curse over the Ardougne fence | 48.1-68.2 | 1 body, 2 water, 3 earth rune | 0 | hosted, below |
+| The same with a staff of earth on own runes, crafting included (`magic-66-curse`, `magic-curse-99`) | 21.1-33.3 | 1 body, 2-3 water rune, own | 0 | hosted, 'Own runes' |
 | Enchanting | not priced | cosmic rune and gold jewellery | 0 | cosmic: Mage Arena 20, or Zanaris crafting; gold bars bound by 2 rocks at a 200-tick respawn |
 
 **Claim:** High Alchemy of banked iron platebodies gives 1,625 Magic XP and 336 coins each 5.02 ticks. **Conditions:**
@@ -103,7 +104,7 @@ platebodies, Camelot Teleport is about 0.2 ticks a 1,000 XP faster. **Conditions
 Teleport takes 2.88 ticks (4 / 1.3875) and costs 29 to 173 coins (a 40-240 coin law rune, / 1.3875). An alch on an
 air rune from the shelf gives 2 coins back. **Evidence:** the alch bench above; `tools/measure/floor-teleport.ts` (4
 ticks a cast). At 11.95 coins a knight tick (`research/goldfarm.md`), the platebody alch is ahead by at least 13 ticks
-a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs every cast.
+a 1,000 XP. **Gap:** teleports at this volume are not benched.
 
 **Claim:** Curse over the Ardougne fence takes Magic from 61 toward the guild door at 48.1-68.2 XP a tick.
 **Conditions:** Magic 61, no armour, start at the Ardougne north bank (2615,3332). **Evidence:** `extra:magic-curse-61-66`
@@ -151,47 +152,90 @@ and air 0 (fire, earth, mind and death 0, water 1); Betty (`magicshop.json`) eve
 300 ticks (`varrock.inv`, `magic_guild.inv`), and the fleet's bots buy it again. With shop runes the bolt row lowered
 the 21-board sum from 1,590,662 to 1,571,669 realistic (snapshot 2026-12-04T19:42:52Z, master `a6ea5f0c61`). **Gap:**
 bolts on the account's own chaos and air runes are not priced; a chaos talisman comes only from the rare drop table.
-## Without shop runes
 
-Other bot farms empty the rune shops, so a strict route that depends on them stalls. The rows above buy nature runes
-(`smith-magic-varrock`, `magic-cleanup`) and chaos and air runes (`magic-66-bolt`).
+## Own runes
+
+Other bot farms empty the rune shops, so a strict route that depends on them stalls. No strict row buys a rune. The
+Smithing row smelts at a furnace with no Superheat. The Magic rows cast Curse with a staff of earth on body and water
+runes the account crafts.
 
 **Claim:** a strict account's own nature talisman costs about 41,700 ticks on average, more than the whole Superheat
 saving. **Conditions:** the talisman comes only from the shared rare table (`shared_droptables.rs2` `randomjewel`), and a
 monster killed underground (`coordz` above 6400) gives a chaos talisman instead, so the Waterfall fire giants and the
 Taverley blue dragons give none. The best surface source outside the Wilderness is the 4 moss giants north of Ardougne
 (2549-2556,3401-3409, 1 in 1,024 kills, `knowledge/drops.json`; respawnrate 60). The 5 moss giants south of Ardougne
-(2691-2699,3204-3216) have no walk out (`findLongPath` ends at 2691,3219) and Crandor is an island. **Evidence:** one
-local practice run at Attack, Strength, Defence and Hitpoints 99 with a rune scimitar, through the generic combat loop
-with a temporary `moss_giant` target: 40 kills in 1,626 ticks (40.7 ticks a kill, 2 bank trips for lobsters); 1,024 x
-40.7 = 41,700. **Gap:** one run on a worker patch that is not merged; the drop is a geometric wait, so a bad run takes
-2-3 times as long.
+(2691-2699,3204-3216) have no walk out (`findLongPath` ends at 2691,3219) and Crandor is an island. Blue dragons drop
+0.59 nature runes a kill (`blue_dragon` drop table), far below the 600 a Superheat route needs. **Evidence:** one local
+practice run at Attack, Strength, Defence and Hitpoints 99 with a rune scimitar, through the generic combat loop with a
+temporary `moss_giant` target: 40 kills in 1,626 ticks (40.7 ticks a kill, 2 bank trips for lobsters); 1,024 x 40.7 =
+41,700. **Gap:** one run on a worker patch that is not merged; the drop is a geometric wait, so a bad run takes 2-3
+times as long.
 
-**Claim:** Smithing from zoo iron without Superheat gives about 36.2 Smithing XP a tick, against 93.7-94.2 with it.
-**Conditions:** the ore mined at the zoo rocks and walked to the Ardougne south bank with no cast (adamant pickaxe,
-Mining 49, knife reset); banked ore smelted at the Al Kharid furnace (`smelting.rs2` refines iron half the time without
-a ring of forging); banked bars into iron platebodies at the Varrock west anvil. A bar is 1.883 ores x 6.375 ticks +
-12.14 ticks of smelting + 1.736 at the anvil = 25.9 ticks for 937.5 Smithing XP, with 1.757 Mining XP for each Smithing
-XP. **Evidence:** hosted run 47427058325, seeds 7, 8 and 9: `extra:zoo-iron-ore-long` (`scripts/measure/zoo-superheat-bank.ts`
-mode `ore`, 10 trips) 249 ores in 1,588, 1,589 and 1,585 ticks (217,875 Mining XP each); `extra:smelt-iron-40` 40 bars
-from 82, 78 and 66 ores in 553, 507 and 397 ticks; the anvil `extra:smith-iron-platebody-banked` (run 47416023462).
-**Gap:** the walks between the zoo, Al Kharid and Varrock are planner legs, not measured here.
+**Claim:** Smithing from zoo iron without Superheat gives 33.5-35.4 Smithing XP a tick (`smith-iron-furnace`), against
+93.7-94.2 with it, and 1.867 Mining XP for each Smithing XP. **Conditions:** the ore mined at the zoo rocks and walked to
+the Ardougne south bank with no cast (adamant pickaxe, Mining 49, knife reset); banked ore smelted from the Al Kharid
+bank (`smelting.rs2` refines iron half the time without a ring of forging, so a bar takes 2 ores); banked bars into iron
+platebodies at the Varrock west anvil. A bar is 2 x (6.365-6.382 + 6.015-6.744) + 1.736 = 26.50-27.99 ticks for 937.5
+Smithing XP. The walks between the legs take 514-590 ticks once. **Evidence:** hosted runs, seeds 7, 8 and 9:
+`extra:zoo-iron-ore-long` (`scripts/measure/zoo-superheat-bank.ts` mode `ore`, 10 trips, run 47427058325) 249 ores in
+1,588, 1,589 and 1,585 ticks; `extra:smelt-iron-40` (run 47427058325) 40 bars from 82, 78 and 66 ores in 553, 507 and
+397 ticks; `extra:smith-iron-platebody-banked` (run 47416023462) 217 ticks for 125 bars; `extra:walk-ardougne-draynor`
+232-234 ticks and `extra:walk-draynor-alkharid` 132-204 (run 47430501476), `extra:walk-alkharid-varrock-west` 150-152
+(run 47429402611). One `walk-to` from Ardougne to Al Kharid finds no route inside its 15-second search. **Gap:** the
+smelt bench's 66 to 82 ores for 40 bars is the 50% roll at 3 seeds; the rate uses the expected 2 ores a bar.
 
-**Claim:** every Magic method of this topic but quest XP needs runes the strict account cannot yet make at
-`smith-magic-varrock`. **Conditions:** Superheat and High Alchemy need nature runes (above); Curse needs body, water and
-earth runes, so their talismans; Camelot Teleport needs law runes, which need the Troll Stronghold law talisman
-(`qp-troll-chain`) and Runecraft 54 at Entrana. **Evidence:** `magic_spells.dbrow` `runesrequired`;
-`research/runecraft-ladder.md` 'Talisman sources'. **Gap:** the strict sources of the body, water and earth talismans
-and a law rune route are not priced.
+**Claim:** Curse with a staff of earth casts at 53.4-71.7 Magic XP a tick, the same as with a full rune kit. A cast
+takes 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. **Conditions:** Magic 61, start at the Ardougne
+north bank, staff of earth in the bank (the splash worker wears it), 70 body and 210 water runes banked. The worker casts
+Curse (1 body, 2 water) and Weaken (1 body, 3 water) on cows that Curse closed. **Evidence:** `extra:magic-curse-staff-earth`
+(hosted run 47429402611): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37). **Gap:** a
+cast that hits closes its cow for 100 ticks (`refused` 33-39 a run). The splash sets above (magic attack -65 or less)
+close no cow; the rows do not use them yet, since with the staff they need blue d'hide vambraces (Ranged 50).
+
+**Claim:** with the account's own runes, Curse trains Magic 31 to 66 at 21.1-25.1 XP a tick and 66 to 99 at 27.3-33.3
+from Runecraft 5, crafting included, with 0.44 and 0.30 Runecraft XP for each Magic XP. **Conditions:** essence from Aubury below Magic
+66 and from Distentor above it; water runes crafted from Draynor bank and body runes from Edgeville bank; runes an
+essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (`packages/workers/src/runecraft/altars.ts`);
+Runecraft rising from 5 by this crafting alone (to 52-53 over 31-66, to 78-80 over 66-99). The Magic quests can reach
+Magic 66 before any Curse, so the 66-99 rate does not count on the lower Curse's Runecraft (with it: 28.2-34.5). The
+staff and the air trip are the `curse-kit` row, paid whichever Curse row trains first. Water asks Runecraft 5 (one air trip first) and body
+Runecraft 20, which the first water runes give. **Evidence:** `bun tools/measure/ironman-own-runes.ts` on the Curse bench
+above, `extra:essence-28-trip` (5.46-5.59 ticks an essence), `extra:essence-28-distentor` (4.71-4.86),
+`extra:rc-water-draynor` (hosted run 47429402611, 280, 282 and 284 ticks for 54 essence, 150 XP each),
+`extra:rc-body-edgeville` (run 47396546945, 269-273 ticks for 54, 187.5 XP each), `extra:air-supply-higher-altar`
+(run 47429402611, 186 ticks a trip) and `extra:zaff-staff-earth` (run 47431418378, 43 ticks and 1,500 coins).
+**Gap:** the tool starts Runecraft at 5; a schedule that runs Runecraft first gets more runes an essence.
+
+**Claim:** the strict account's water talisman costs 3,098-3,123 ticks and its body talisman 4,668-4,679 ticks.
+**Conditions:** Attack, Strength, Defence and Hitpoints 60 with a rune scimitar, chainbody and legs (a kit preset). Water:
+the wizards at the Wizards' Tower, 3 of 128 kills (`wizard.rs2`), banked at Draynor. Body: the Edgeville dungeon giants,
+1 of 64 kills (`giant.rs2`, no rare-table roll, so underground too). Shops sell no talisman. **Evidence:**
+`fighter:wizard` (hosted run 47430501476): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 (72.6-73.2 ticks a kill);
+x 42.67 expected kills. `extra:giant-body-talisman` (same run): the talisman at kill 2 (1,421 ticks) and at kill 98
+(6,448 ticks), none in 126 kills by the 8,000-tick cap; 52.36-52.53 ticks a kill after a 1,317-tick start that walks in
+from the Yanille giants; 1,317 + 64 x 52.36-52.53. A dead NPC stays in `nearbyNpcs` at hp 0, so `genericCombatNpc`
+skips it. **Gap:** the Ardougne guards
+(`guard.rs2`, 3 and 1 of 128) and the Varrock palace guards would give the body talisman sooner, but the fighter has no
+guard target. The dark wizards (`dark_wizard.rs2`) drop both the water and the fire talisman.
+
+**Claim:** no rune-free Magic method beats Curse before the law talisman. **Conditions:** Superheat, High Alchemy and
+Bones to Bananas need nature runes; teleports need law runes, which need the Troll Stronghold law talisman
+(`qp-troll-chain`), Runecraft 54 and an Entrana boat leg the walker lacks (`research/runecraft-ladder.md`); Bolt spells
+need chaos runes, whose talisman is the same rare-table drop as nature; enchanting needs cosmic runes, and the only strict
+cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Evidence:** `magic_spells.dbrow`
+`runesrequired`. **Gap:** Camelot Teleport on own law runes (347 XP a tick for the casts) is not priced.
 
 ## Planner effect
 
-**Claim:** the realistic schedule puts Smithing 99 at tick 26,553 and Magic 99 at 36,491; the 21-board sum is 1,681,275
-realistic and 1,506,672 floor. **Conditions:** `bun packages/planner/src/ironman-cli.ts
-.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master `7800f8b77b`, the
-runes priced at each row's place (`coins.shelf`, `coins.back`). **Evidence:** `magic-66-curse` runs from Magic 31 to 66
-at tick 9,252 (1,927 ticks). `smith-magic-varrock` starts at 434,375 Smithing XP: 602 nature runes (46,990 coins) and
-4,752 fixed coins; the planner farms 2,227 knight ticks before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes
-(3,480 coins) and 29 platebodies back (9,744 coins). The Superheat ores give 526,476 Mining XP, so `mine-zoo-iron` has
-no work left. **Gap:** these rows buy shop runes, and the live shelves are empty (above); the Varrock Teleport to the
-anvil (4 ticks) comes from a practice figure.
+**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 71,250 and Magic 99 at 178,653; the
+21-board sum is 1,932,396 realistic and 1,705,556 floor, against 1,629,774 and 1,467,380 with the shop runes.
+**Conditions:** `bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`
+(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `bcabb8ca80`,
+whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move
+walks. **Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,250 to 71,250) and also ends Mining 99. Watch Tower runs
+first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks), `curse-kit` (246) and `body-talisman`
+(4,679) run before `magic-curse-99` (15,237 ticks, 163,416 to 178,653). `wc-3t-draynor` keeps the steel axe: the
+adamant axe needs one Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64
+kills, so the giants run until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for
+the steel axe on master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a
+new account.

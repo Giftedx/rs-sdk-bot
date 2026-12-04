@@ -46,7 +46,7 @@ try {
     };
     // Mines `want` ore with the shared at-site miner: rocks within 8 tiles from the map files, the 3-tick knife reset
     // (cut_logs.rs2 sets %action_delay 2 ticks on, so the adamant pickaxe rolls every 3 ticks, not 4) and the next rock
-    // armed before the ore lands. The knife and the normal log come from smith-magic-varrock's zoo kit.
+    // armed before the ore lands. The knife and the normal log come from the zoo kit (smith-iron-furnace).
     const mine = async (profile: string, ore: number, want: number) => {
         const r = await runMiningSession(s, normalizeGatherConfig({
             skill: 'mining', method: 'at-site', args: [profile, String(want), String(Math.max(1, left()))],
