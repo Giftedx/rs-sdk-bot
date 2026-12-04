@@ -167,14 +167,12 @@ and a law rune route are not priced.
 
 ## Planner effect
 
-**Claim:** with the runes priced at each row's place, the realistic schedule puts Smithing 99 at tick 33,960 and Magic
-99 at 34,429; the 21-board sum is 1,686,222 realistic and 1,499,414 floor. **Conditions:** `bun
-packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`, snapshot taken
-2026-12-04T19:42:52Z, master `055d524232` with `coins.shelf` and `coins.back`. **Evidence:** Curse from Magic 31 to
-66 runs at tick 7,166 (1,927 ticks, 4,732 coins of runes and a staff of earth). `smith-magic-varrock` starts at
-434,375 Smithing XP: 602 nature runes (46,990 coins) and 4,752 fixed coins; the planner farms 2,243 knight ticks
-before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes (603rd to 631st, 3,480 coins) and 29 platebodies back
-(9,744 coins). The same master with fixed coins counted for an older order gave 1,674,560 and 1,511,412: its alch row
-paid back 27,428 coins for 29 casts. A move of the three rows to every other slot finds no lower sum
-(`.practice/smith-magic/try-move.ts`). **Gap:** the Varrock Teleport to the anvil (4 ticks) comes from a practice
-figure.
+**Claim:** the realistic schedule puts Smithing 99 at tick 26,553 and Magic 99 at 36,491; the 21-board sum is 1,681,275
+realistic and 1,506,672 floor. **Conditions:** `bun packages/planner/src/ironman-cli.ts
+.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master `7800f8b77b`, the
+runes priced at each row's place (`coins.shelf`, `coins.back`). **Evidence:** `magic-66-curse` runs from Magic 31 to 66
+at tick 9,252 (1,927 ticks). `smith-magic-varrock` starts at 434,375 Smithing XP: 602 nature runes (46,990 coins) and
+4,752 fixed coins; the planner farms 2,227 knight ticks before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes
+(3,480 coins) and 29 platebodies back (9,744 coins). The Superheat ores give 526,476 Mining XP, so `mine-zoo-iron` has
+no work left. **Gap:** these rows buy shop runes, and the live shelves are empty (above); the Varrock Teleport to the
+anvil (4 ticks) comes from a practice figure.
