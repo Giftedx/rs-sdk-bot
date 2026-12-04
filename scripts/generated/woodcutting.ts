@@ -591,6 +591,7 @@ try {
                 const depsSettled = () => {
                     const curInv = (s.sdk.getInventory() ?? []) as any[];
                     if (curInv.some(i => DROP_LOGS.test(i.name))) return false;
+                    if (FLETCH_BANK && curInv.some(i => BOWS.test(i.name))) return false;
                     if (!buryOn() && curInv.some(i => BONE_IDS.includes(i.id))) return false;
                     if (extraNormal > 0 && countItems(s, NORMAL_LOGS) > KEEP_LOGS) return false;
                     return true;
