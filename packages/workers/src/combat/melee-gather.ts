@@ -191,13 +191,15 @@ export function combatPackFull(inventory: readonly { name: string; count: number
 // The pack items that a generic combat run keeps on a BANK_PACK=1 bank trip: what the loop, its guards and its
 // walker read. Food the loop and the eat guard eat (PLAIN_FOOD), coins for the walker's fares and tolls
 // (door-policy.ts accountFromState), the Dusty key of the Taverley gate, the Anti-dragon shield before the loop wears
-// it, the law and air runes of Telekinetic Grab, the nature and fire runes of high alchemy, and the air and fire
-// staves that pay those runes (ELEMENTAL_STAFF_RUNES).
+// it, the lockpick of the Yanille druids' door, the law and air runes of Telekinetic Grab, the nature and fire runes
+// of high alchemy, and the air and fire staves that pay those runes (ELEMENTAL_STAFF_RUNES).
+const LOCKPICK_ID = 1523;
 const COMBAT_KIT_IDS: ReadonlySet<number> = new Set([
     ...PLAIN_FOOD,
     995,
     1590, // TAVERLEY_ROUTE.DUSTY_KEY_ID
     1540, // TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID
+    LOCKPICK_ID,
     563,
     556,
     561,
@@ -2449,11 +2451,14 @@ export async function ensureSurfaceGroundEntry(
 
 async function prepareGenericCombatBankExtras(
     s: CombatSession,
-    targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean },
+    targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean; yanille?: boolean },
 ): Promise<{ equipShield: boolean }> {
     const worn = s.sdk.getState()?.equipment ?? [];
     const needShield = !!targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
     const batchReqs: { id: number; amount: number }[] = [];
+    if (targetConf.yanille && !s.sdk.getInventory().some(i => i.id === LOCKPICK_ID)) {
+        batchReqs.push({ id: LOCKPICK_ID, amount: 1 });
+    }
     if (needShield && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
         batchReqs.push({ id: TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, amount: 1 });
     }
@@ -2476,6 +2481,9 @@ async function prepareGenericCombatBankExtras(
     }
     if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
         throw Error('Dusty key (1590) required');
+    }
+    if (targetConf.yanille && !s.sdk.getInventory().some(i => i.id === LOCKPICK_ID)) {
+        throw Error('Lockpick (1523) required for the Yanille druid room door');
     }
     if (targetConf.requireTelegrab) {
         const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
@@ -2784,6 +2792,7 @@ export async function runGenericCombatSession(
             const worn = s.sdk.getState()?.equipment ?? [];
             if (targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) return true;
             if (targetConf.dustyKey && !inv.some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) return true;
+            if (targetConf.yanille && !inv.some(i => i.id === LOCKPICK_ID)) return true;
             if (targetConf.requireTelegrab) {
                 const hasLaw = inv.some(i => i.id === 563);
                 const hasAir = inv.some(i => i.id === 556) || worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
@@ -3267,6 +3276,7 @@ export async function runMeleeGatherCli(
             const worn = s.sdk.getState()?.equipment ?? [];
             if (targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) return true;
             if (targetConf.dustyKey && !inv.some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) return true;
+            if (targetConf.yanille && !inv.some(i => i.id === LOCKPICK_ID)) return true;
             if (targetConf.requireTelegrab) {
                 const hasLaw = inv.some(i => i.id === 563);
                 const hasAir = inv.some(i => i.id === 556) || worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
