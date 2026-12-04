@@ -230,7 +230,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
-        expect(wc.workTicks).toBe(chopTicks + 597 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        expect(wc.workTicks).toBe(chopTicks + 594 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -245,10 +245,10 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses a smithed adama
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The adamant axe: Mining 70 for the ore, Smithing 71 for the axe, Superheat from smith-magic-varrock's kit; no
-    // coins (no shop axe) and no rune axe.
+    // The adamant axe: Mining 84 (the level the detour is measured at; smith-magic-varrock gives at least that much),
+    // Smithing 71 for the axe, Superheat from smith-magic-varrock's kit; no coins (no shop axe) and no rune axe.
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['smith-magic-varrock']);
-    expect(byId.get('wc-3t-draynor')!.minLevel).toEqual({ mining: 70, smithing: 71 });
+    expect(byId.get('wc-3t-draynor')!.minLevel).toEqual({ mining: 84, smithing: 71 });
     expect(byId.get('wc-3t-draynor')!.coins).toBeUndefined();
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
@@ -337,9 +337,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Adamant axe, from the Draynor bank to Woodcutting 99: 998,458 XP over 3,409 (best) and 3,567 (slowest) ticks,
-    // after the 486-597 tick detour that smiths the axe.
+    // after the 441-594 tick detour that smiths the axe.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 292.9, realistic: 279.9, evidence: 'MEASURED' });
-    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 486, realistic: 597, evidence: 'MEASURED' });
+    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 441, realistic: 594, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
     // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):
