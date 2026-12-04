@@ -189,10 +189,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     }),
     // The strict Ironman's own magic shortbow for ranged-dragons (no shop sells one): one magic log at the Seers' grove
     // with the steel axe of wc-3t-draynor, cut at Fletching 80 (cut_logs.dbrow), strung with a bow string (bows.dbrow).
-    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
-      key: 'extra:wc-magic-log-1', timeoutMs: 600_000, output: /logs?=(\d+)/,
-      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1353, count: 1 }] },
-    }),
+    // `-rune`: the same log with a rune axe (no route row gives the strict account one yet).
+    ...([['', 1353], ['-rune', 1359]] as const).map(([tag, axe]) =>
+      skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
+        key: `extra:wc-magic-log-1${tag}`, timeoutMs: 600_000, output: /logs?=(\d+)/,
+        presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: axe, count: 1 }] },
+      })),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
