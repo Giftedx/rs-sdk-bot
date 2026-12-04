@@ -130,7 +130,8 @@ export function pocketEffect(
     const unchanged = [...ids].every(id => (b.items[id] ?? 0) === (a.items[id] ?? 0));
     if (event === 'failure') return unchanged && a.xp === b.xp && a.hp === b.hp - p.damage ? 'failure' : 'invalid';
     if (event === 'success') {
-        if (a.hp !== b.hp || Math.round((a.xp - b.xp) * 10) !== Math.round(p.xp * rate * 10)) return 'invalid';
+        // The client shows whole XP: a rogue's 36.5 at 25x (912.5) reads as a gain of 912 or 913.
+        if (a.hp !== b.hp || Math.abs(a.xp - b.xp - p.xp * rate) >= 1) return 'invalid';
         return [...ids].every(id => {
             const n = (a.items[id] ?? 0) - (b.items[id] ?? 0);
             const loot = p.loot.find(i => i.id === id);
