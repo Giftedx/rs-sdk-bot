@@ -157,6 +157,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: from, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, ...pack] },
         pass: s => ok(s) && new RegExp(`FLETCH_RESULT mode=${mode} fletching=${to} `).test(s) && / died=false /.test(s),
       })),
+    // The same longbow loop with the bows banked at the Draynor bank (WC_FLETCH_BANK=1), for the flax bow strings
+    // (ironman row fletch-willow).
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_TARGET=85', 'CAP=4000'], {
+      key: 'extra:fletch-longbow-draynor-banked', timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=longbow fletching=85 .* bowsDropped=0 bowsBanked=[1-9]/.test(s) && / died=false /.test(s),
+    }),
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.
@@ -587,6 +594,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
     { key: 'fighter:druid', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '1500', 'druid'], pass: ok, output: /kills=(\d+)/ },
+    // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
+    { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
+      presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
     { key: 'fighter:unicorn', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['unicorn', '1200', 'unicorn', 'MAX_KILLS=4'], output: /kills=(\d+)/,
       pass: s => ok(s) && /kills=4 looted=4 /.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3087, z: 3452, level: 0 } } },
@@ -606,6 +616,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:cow-bank-trout', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['cow', '600', 'cow', 'MAX_KILLS=1', 'TRAIN_SKILL=Attack', 'TARGET_LEVEL=20', 'COW_BANK_PROFILE=south', 'COW_FOOD_MODE=held'], pass: ok,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 9, Defence: 20, Strength: 20, Hitpoints: 20 },
         inventory: [{ id: 995, count: 140 }], equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }], bank: [{ id: 333, count: 5 }] } },
+    // Strict Crafting from cowhides: a maxed-combat account kills Ardougne cows and banks the hides; the Al Kharid tanner
+    // makes hard leather (3 coins a hide); hard leather bodies have no delay (leather.rs2), 875 XP each at 25x.
+    { key: 'extra:cow-hides-99', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['cow', '1500', 'cow', 'TRAIN_SKILL=Defence', 'TARGET_LEVEL=99', 'COW_BANK_PROFILE=south', 'COW_FOOD_MODE=held'], pass: ok,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 97, Hitpoints: 99, Agility: 99 },
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }], bank: [{ id: 333, count: 5 }] } },
+    skiller('crafting', 'tanning', 'fresh_lumbridge', ['hard', '27', '600'], {
+      key: 'extra:tan-hard-27',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Agility: 99 }, inventory: [{ id: 1739, count: 27 }, { id: 995, count: 81 }] },
+      pass: s => ok(s),
+    }),
+    skiller('crafting', 'inventory', 'fresh_lumbridge', ['leather:hardleather_body', 'MAX_MAKE=27', 'CAP=600'], {
+      key: 'extra:craft-hard-body-27',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Crafting: 99 }, bank: [{ id: 1743, count: 27 }, { id: 1733, count: 1 }, { id: 1734, count: 10 }] },
+      pass: s => ok(s),
+    }),
+    // Strict Crafting from flax: spin 56 banked flax at the Seers wheel (375 XP a flax at 25x); the picking leg is
+    // skiller:foraging:flax.
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['2000', 'MAX_MAKE=56', 'RAW_RESERVE=0', 'MAX_TRIPS=3'], {
+      key: 'extra:spin-seers-56',
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 56 }] },
+      pass: s => ok(s),
+    }),
+    // The bow strings string the Fletching row's willow longbows: no delay (bows.rs2), 1,037.5 XP each at 25x.
+    skiller('crafting', 'inventory', 'fresh_lumbridge', ['bow-string:willow_longbow', 'MAX_MAKE=56', 'CAP=600', 'MEMBERS=1'], {
+      key: 'extra:string-willow-longbow-56',
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 85 }, bank: [{ id: 58, count: 56 }, { id: 1777, count: 56 }] },
+      pass: s => ok(s) && /"made":56/.test(s),
+    }),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
@@ -834,6 +872,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ['walk-aubury-to-varrock-bank', { x: 3253, z: 3401 }, { x: 3254, z: 3420 }],
       ['walk-yanille-bank-to-distentor', { x: 2613, z: 3092 }, { x: 2594, z: 3089 }],
       ['walk-distentor-to-yanille-bank', { x: 2591, z: 3086 }, { x: 2613, z: 3092 }],
+      // The early steel pickaxe (ironman row pickaxe-upgrade): Falador east bank to Nurmof in the Dwarven Mine and back.
+      ['walk-falador-bank-to-nurmof', { x: 3013, z: 3355 }, { x: 2998, z: 9843 }],
+      ['walk-nurmof-to-falador-bank', { x: 2998, z: 9843 }, { x: 3013, z: 3355 }],
     ] as const).map(([name, from, to]) => ({
       key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
       presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
@@ -958,6 +999,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 27 }] } },
     { key: 'extra:smith-iron-platebody-25', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '900', 'PRODUCT_ID=1115', 'MAX_MAKE=5', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":5,"banked":5/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 25 }] } },
+    // Strict Ironman smith-magic legs (packages/planner/src/ironman-boards.json): the zoo iron kept, Superheated at the
+    // rocks (site) or on the walk to the Ardougne south bank (weave), banked as bars; the bars smithed into iron
+    // platebodies at the Varrock west anvil; the platebodies High Alched from the bank. Skills are the row's start.
+    // `-addy49`: the same loop before the rune pickaxe (adamant pickaxe, Mining 49); `-long`: 10 trips, so run energy
+    // reaches its steady state.
+    ...([['site', '', 1275, 64, 3], ['weave', '', 1275, 64, 3], ['weave', '-addy49', 1271, 49, 3], ['weave', '-long', 1271, 49, 10]] as const).map(([mode, tag, pick, mining, trips]): BenchCase => ({
+      key: `extra:zoo-superheat-${mode}${tag}`, script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: [String(trips), mode],
+      pass: (s: string) => ok(s) && new RegExp(`zoo-superheat \\{"mode":"${mode}","trips":${trips},"ores":${trips * 23},"bars":${trips * 23},`).test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
+    })),
+    { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
+    { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
+      pass: s => ok(s) && /"casts":54,/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),
@@ -995,6 +1052,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('magic', 'alch-train', 'fresh_lumbridge', ['56', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 54, Hitpoints: 40 }, bank: [{ id: 561, count: 60 }, { id: 314, count: 60 }, { id: 1387, count: 1 }] } }),
     skiller('magic', 'splash-coop', 'fresh_lumbridge', ['8', '600'], { presetConfig: { inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }] } }),
     skiller('magic', 'splash', 'fresh_lumbridge', ['21', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 19, Hitpoints: 40 }, bank: [{ id: 559, count: 40 }, { id: 557, count: 120 }, { id: 555, count: 120 }, { id: 558, count: 2 }, { id: 556, count: 2 }] } }),
+    // The strict Ironman Magic Guild door (magic-66-curse): Curse over the fence from Magic 61, the smith-magic row's start.
+    { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
+      key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
     { key: 'extra:thieve-50-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['thieving', 'bootstrap55', 'TARGET=50', 'CAP=2500', 'CLEAN_FOOD=1'], pass: s => ok(s) && / died=false/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { ...levelsBeforeRoute('pure-hally'), Thieving: 1 } } },
     { key: 'extra:agility-68-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '68', 'AGI_POTION=0', 'AGI_MAX_TICKS=6000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'], pass: ok, timeoutMs: 900_000,

@@ -260,9 +260,9 @@ hour, the high number the pilot cost at 33 kills an hour (estimates).
   `brew:3doseantipoison`) each make and bank 3 units in 18, 21 and 24 ticks, so a potion costs about 21 ticks at the
   bank. Two horns each 180 ticks are about 65 an hour. Gap: the rate is an estimate from the respawn rate and one wait in each run; no
   live run; another player at the two unicorns takes kills.
-- **Marrentill.** The Grand Exchange is the short source: a chaos druid gives a herb in 35 of 128 kills and the herb
-  is marrentill in 24 of 128 (`chaos_druid.rs2`, `shared_droptables.rs2` `randomherb`), one marrentill in about 20
-  kills. The pestle and mortar and the vials of water have shop lines (`taverley`, `jiminua`).
+- **Marrentill.** The Grand Exchange is the short source: a chaos druid gives one herb in 35 of 128 kills and two
+  herbs in 11 of 128, 0.445 herbs a kill, and a herb is marrentill in 24 of 128 (`chaos_druid.rs2`,
+  `shared_droptables.rs2` `randomherb`), one marrentill in about 12 kills. The pestle and mortar and the vials of water have shop lines (`taverley`, `jiminua`).
 - **Jiminua's shelf.** Other players empty it: the shelf held 0 antipoisons and, about 650 ticks later, 1, where
   the content gives one back each 150 ticks. The last unit costs 483 coins (cost 288, `shop_sell_multiplier` 1500, `shop_delta` 20, normal stock 10).
 

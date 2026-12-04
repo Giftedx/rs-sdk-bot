@@ -120,9 +120,9 @@
       "place": "falador",
       "qp": 0,
       "requires": ["dorics-quest"],
-      "ticks": { "floor": 40, "realistic": 65 },
-      "evidence": "CODE-READ",
-      "source": "mining.rs2:77 & Master Guide Sec 1 BiS pickaxe shop progression (3t/roll vs 8t/roll Bronze)",
+      "ticks": { "floor": 204, "realistic": 210 },
+      "evidence": "MEASURED",
+      "source": "extra:walk-falador-bank-to-nurmof 103/103/103t and extra:walk-nurmof-to-falador-bank 101/101/101t (hosted run 47421249814) = 204 ticks to Nurmof in the Dwarven Mine and back; the purchase adds a few ticks (realistic 210). A steel pickaxe rolls every 5 ticks against 7 for bronze (pickaxes.obj mining_rate).",
       "coins": { "cost": 500, "source": "the first rung, a steel pickaxe: pickaxes.obj cost 500 (Nurmof pickaxeshop, dwarven_mine.inv:44). Mithril 1,300, adamant 3,200 and rune 32,000 come later and are not modelled" }
     },
     {
@@ -684,21 +684,41 @@
       "source": "kit bench quester:quest:legends 4528/4122/4085t (hosted runs 44865391541, 44865699954; haggis-boards.json; helper kits B and C, every skill 99): a lower bound for strict, which gathers its own kit (not measured)"
     },
     {
-      "id": "smith-magic-varrock",
-      "label": "Loop A: Goldsmith Gold + Varrock West Superheat/Platebodies + Alch -> Smithing 99 & Magic 99",
-      "guideOrder": 43,
-      "kind": "skill",
-      "place": "varrock",
+      "id": "magic-66-curse",
+      "label": "Curse over the Ardougne Cow Field Fence -> Magic 66 (Magic Guild Door)",
+      "guideOrder": 47.2,
+      "kind": "prep",
+      "place": "ardougne",
       "qp": 0,
-      "requires": ["pickaxe-upgrade", "warchest-rc", "family-crest"],
+      "minLevel": { "magic": 19 },
+      "train": {
+        "skill": "magic",
+        "toLevel": 66,
+        "xpPerTick": { "floor": 68.2, "realistic": 48.1, "evidence": "MEASURED", "source": "extra:magic-curse-61-66 hosted runs 47417041161 and 47417355355 (aio-skiller magic splash from the Ardougne north bank, Magic 61, no armour): 24,825 XP in 364t, 24,425 in 369t and 25,950 in 538t at seeds 7, 8, 9 (68.2, 66.2 and 48.1 XP a tick), each to Magic 65 on its rune kit (stop=supplies, 37-38 casts); the ticks include the bank and the walk to the fence tile both ways. A cast that hits closes that cow to the spell for 100 ticks (research/combat-measure.md 'Magic by a curse over the fence'), so the ten cows bound the rate." }
+      },
+      "coins": { "cost": 4732, "source": "141 Curses for the 92,650 XP from Magic 31 (the row's start in the optimized realistic schedule, after Witch's Potion) to 100,775, at 660 XP a cast as measured; 1 body, 2 water and 3 earth runes each (runes.obj cost 3, 4, 4). Aubury's rune shop (varrock.npc runeshop sell 1000, delta 10, shopUnit curve): 141 body 652, 282 water 2,580 coins; a staff of earth from Zaff (zaff.rs2 openshop sell 1000; staves.obj 1,500) in place of 423 earth runes (5,060 coins)." },
+      "evidence": "MEASURED",
+      "source": "The Magic Guild door (magic_guild.rs2:11, Magic 66) stands between the strict account and its nature runes: no shop below Magic 66 sells them (knowledge/shops.json: Magic Guild and the Mage Arena only), and Shilo Nature crafting needs Shilo Village. A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Watch Tower (382,500 Magic XP) also opens the door when the schedule puts it first."
+    },
+    {
+      "id": "smith-magic-varrock",
+      "label": "Loop A: Ardougne Zoo Iron Kept + Superheat on the Walk to the South Bank + Iron Platebodies at the Anvil -> Smithing 99",
+      "guideOrder": 47.3,
+      "kind": "skill",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": ["pickaxe-upgrade"],
+      "minLevel": { "magic": 66, "mining": 49 },
       "train": {
         "skill": "smithing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 145, "realistic": 118, "evidence": "MEASURED", "source": "Master Guide L601-602 & PR #1731 gold smelt (363 Superheats + 72 platebodies + 20 gold)" },
-        "side": { "magic": 1.6 }
+        "xpPerTick": { "floor": 94.23, "realistic": 93.69, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9). The ore: extra:zoo-superheat-weave-long (scripts/measure/zoo-superheat-bank.ts, hosted run 47416774215): adamant pickaxe, Mining 49, knife reset, staff of fire worn, 10 trips of 23 ores mined at the six zoo rocks, Superheated on the walk to the Ardougne south bank and banked as bars, 1,902/1,889/1,897t for 230 ores (8.213-8.270 t/ore; each trip mine 74-85, cast and walk 71, bank 5, back 38, so run energy holds). The anvil: extra:smith-iron-platebody-banked (hosted run 47416023462): 125 banked iron bars into 25 iron platebodies at the Varrock west anvil, 217/217/217t (1.736 t/bar). Each ore gives 312.5 Smithing XP at the Superheat (smelting.struct iron 125 x 25) and 625 at the anvil (smithing.rs2, 25 a bar x 25): 937.5 / (8.213 + 1.736) = 94.23 floor, 937.5 / (8.270 + 1.736) = 93.69 realistic. The rune pickaxe at Mining 64 is 8.174 t/ore (extra:zoo-superheat-weave, run 47416023462), so the adamant rate stands after the rune pickaxe too." },
+        "side": { "magic": 1.41333, "mining": 0.93333 }
       },
+      "setupTicks": { "floor": 416, "realistic": 743, "evidence": "ESTIMATE", "source": "The Magic Guild shopping trip from Ardougne (research/combat-measure.md 'From Magic 66 the Magic Guild's shelf', practice, one run): the staff step 327 ticks and the 585-nature step 411 ticks, then a Varrock Teleport (Magic 25, 1 law and 3 air runes from the same shelf, about 5 ticks) to the anvil. Floor counts the nature step alone." },
+      "coins": { "cost": 51500, "source": "Magic Guild shelf (magic_guild.inv, magic_guild.npc sell 1000, delta 10, shopUnit curve), one trip: 595 nature runes (runes.obj cost 20, stock 1000; the k-th rune costs 20 + 0.2k, 120 at most), 24,603 coins for the 408 Superheats and 21,547 for the 187 High Alchemy casts of magic-cleanup; 106 air runes (cost 4) for the casts the platebodies do not cover 598; a staff of fire (staves.obj 1,500, stock 2) 1,500; 1 law and 3 air runes for the Varrock Teleport 52. An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) 3,200. The counts are for the optimized realistic schedule, where the row starts at 616,250 Smithing XP (382,208 to 99 / 937.5 = 408 ores) and Magic 66." },
       "evidence": "MEASURED",
-      "source": "Master Guide L601-602 + PR #1731"
+      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this loop 93.7-94.2 Smithing XP a tick with 1.413 Magic and 0.933 Mining XP for each Smithing XP and one nature rune (20-120 coins) an ore; Superheat at the rocks before the walk 9.652 t/ore (extra:zoo-superheat-site, 82.3 XP/t); gold with Goldsmith gauntlets 12.9-13.7 XP/t (PR #1731, 2 rocks at a 200-tick respawn); furnace iron with no ring of forging half the bars (about 54 XP/t and no Magic XP); a ring of forging needs an emerald (about 700 ticks of Shilo gems) a 140 bars; steel needs 2 coal a bar on top of the iron. Magic Guild door: magic-66-curse."
     },
     {
       "id": "rune-pickaxe",
@@ -759,7 +779,7 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 99,
-        "xpPerTick": { "floor": 477.4, "realistic": 475.5, "evidence": "MEASURED", "source": "extra:firemaking-willows-banked hosted run 47413903112: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 511/509/511t (477.4 floor, 475.5 realistic). 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43); each load's bank trip adds about 23 ticks (the line burns west from x 3105 to about 3072, 20 tiles from the bank)." }
+        "xpPerTick": { "floor": 492.9, "realistic": 492.9, "evidence": "MEASURED", "source": "extra:firemaking-willows-banked hosted run 47418543518: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 493/493/493t. 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43). A load ends 13-20 tiles from the booths: one booth click from there walks and opens the bank, and the walk to the next line (or the row start while every line still burns) starts in the withdraw's tick; the walk back runs 2 tiles a tick, 13-19 tiles; the first light of a load is 5 ticks from arrival, the floor (the drop sets %action_delay 3 ticks on)." }
       },
       "evidence": "MEASURED",
       "source": "extra:firemaking-willows-banked hosted run 47413903112; the logs are the ones wc-3t-draynor banks at Draynor (its keepTicks pay the deposits)"
@@ -785,37 +805,37 @@
     },
     {
       "id": "fletch-banked-willows",
-      "label": "Loop C1: Banked Spare Draynor Willow Logs Cut Into Unstrung Willow Longbows At The Draynor Bank",
+      "label": "Loop C1: Banked Spare Draynor Willow Logs Cut And Strung Into Willow Longbows At The Draynor Bank",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor"],
+      "requires": ["wc-3t-draynor", "flax-bowstrings"],
       "minLevel": { "fletching": 40 },
       "spare": {
         "from": "wc-3t-draynor",
         "unitXp": 1687.5,
         "reserve": { "id": "fm-willows", "unitXp": 2250 },
         "keepTicks": { "floor": 0.935, "realistic": 0.988, "evidence": "MEASURED", "source": "extra:woodcut-willow-bank hosted run 47396010303: 169 willow logs at Woodcutting 99 with the steel axe banked at the Draynor bank, 7 full trips of 24 logs, from the bank click to the next knife cycle, 0.935/0.988/0.976 ticks a log. A dropped log rides in the 3-tick cycle at no cost." },
-        "useTicks": { "floor": 3, "realistic": 3, "evidence": "MEASURED", "source": "extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm." },
-        "xp": { "fletching": 1037.5 }
+        "useTicks": { "floor": 3.57, "realistic": 3.57, "evidence": "MEASURED", "source": "Cut 3.0 + string 0.571 t a log. Stringing: extra:string-willow-longbow-56 (hosted run 47415430184): 56 willow longbows strung in 32/32/32t at the Draynor bank (0.571 t a bow, no delay in bows.rs2, 1,037.5 XP each, bows.dbrow 415 x 25), with the bow strings from flax-bowstrings. Cutting: extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm." },
+        "xp": { "fletching": 2075 }
       },
       "evidence": "MEASURED",
       "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. wc-3t-draynor pays 0.94-0.99 bank-trip ticks for every log it keeps, the 444 that fm-willows burns and the 118 spare ones (its rate comes from a drop-only bench). A spare log then costs 3 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
     },
     {
       "id": "fletch-willow",
-      "label": "Loop C1: 3-Tick Draynor Willows Cut Into Unstrung Willow Longbows (Dropped) -> Fletching 99",
+      "label": "Loop C1: 3-Tick Draynor Willows Cut Into Willow Longbows, Banked And Strung -> Fletching 99",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "fletch-banked-willows"],
+      "requires": ["wc-3t-draynor", "fletch-banked-willows", "flax-bowstrings"],
       "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",
         "toLevel": 99,
-        "xpPerTick": { "floor": 101.8, "realistic": 96.1, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor hosted runs 47403608146 (seeds 7, 9) and 47404656226 (seed 8): Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs cut into unstrung willow longbows (1,037.5 XP each, cut_logs.dbrow 415 x 25) = 199,200 XP in 1,956/2,061/2,072t (101.8 floor, 96.1 realistic), against 2,020/2,179/2,080t on master 9ce82af0bb with the menu waits (run 47403607965). Each Make X starts in one tick (use, click and count together), so a level-up does not break the 3-tick rhythm. A cut is 3 ticks a log and a chop click clears the cut, so chop and cut never share a tick." }
+        "xpPerTick": { "floor": 172.5, "realistic": 164.8, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor-banked hosted run 47421412262 (WC_FLETCH_BANK=1): Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 2,200/2,307/2,271t (11.46-12.02 t a log; the drop loop took 1,956/2,061/2,072t in the same run, 47420972466), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 12.03 = 172.5, / 12.59 = 164.8." }
       },
       "evidence": "MEASURED",
       "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
@@ -853,37 +873,49 @@
       "minLevel": { "prayer": 43 }
     },
     {
-      "id": "craft-finish",
-      "label": "Loop B: Unified Al Kharid Tan + Blue D'hide Bodies + Alch (Batched) -> Crafting 99",
+      "id": "flax-bowstrings",
+      "label": "348 Seers Flax Spun Into Bow Strings For The Fletching Rows",
+      "guideOrder": 47.5,
+      "kind": "prep",
+      "place": "catherby",
+      "qp": 0,
+      "minLevel": { "crafting": 10 },
+      "xp": { "crafting": 130500 },
+      "ticks": { "floor": 3115, "realistic": 3254 },
+      "evidence": "MEASURED",
+      "source": "One bow string for each of the 348 willow longbows the two Fletching rows cut (122,425 + 598,193 XP at 2,075 a strung bow). Legs (hosted, seeds 7, 8, 9): skiller:foraging:flax at Seers 364/1,523t, 336 banked/1,540t (seed 8 then failed at 'final bank unconfirmed') and 345/1,531t = 4.18-4.58 t/flax (run 47414895209); extra:spin-seers-56 267/267/267t for 56 = 4.77 t/flax; 375 Crafting XP a flax (spinning.rs2 15 x 25). 348 x 8.95-9.35 t."
+    },
+    {
+      "id": "craft-flax",
+      "label": "Loop B: Seers Flax Picked And Spun Into Bow Strings -> Crafting 99",
       "guideOrder": 50,
       "kind": "skill",
-      "place": "al-kharid",
+      "place": "catherby",
       "qp": 0,
-      "requires": ["ranged-dragons"],
+      "requires": ["flax-bowstrings"],
       "train": {
         "skill": "crafting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 520, "realistic": 420, "evidence": "MEASURED", "source": "PR #1738 runBlackDhideSetsCli / ironman-blue-leather-bodies (46t per 8 bodies) + tan/alch" }
+        "xpPerTick": { "floor": 41.9, "realistic": 40.1, "evidence": "MEASURED", "source": "skiller:foraging:flax (4.18-4.58 t/flax, run 47414895209) + extra:spin-seers-56 (4.77 t/flax): 375/8.95 = 41.9, 375/9.35 = 40.1 Crafting XP/t. Blue d'hide bodies lose: the Ranged row's 47 blue dragon kills give 47 hides, and each further hide is a 164-tick kill (extra:blue-dragon-msb-bronze), about 10 XP/t. Cowhide hard leather loses: extra:cow-hides-99 banked 5 hides in 290-309t (the cow worker loots hide, bones and beef and stops at MAX_KILLS 5), about 22-25 XP/t before the Al Kharid tanner; hard leather bodies themselves are 27 in 16 ticks (extra:craft-hard-body-27, run 47414363090). No shop sells sand, soda ash or molten glass (knowledge/shops.json)." }
       },
       "evidence": "MEASURED",
-      "source": "PR #1738 & Master Guide L611"
+      "source": "hosted runs 47414895209 (flax) and 47414363090 (leather)"
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Falador Newt/Snape + Ardougne Druid Tower 5/t Clean/Mix -> Herblore 99",
+      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Taverley Eye of Newt (Attack, Super Attack) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
-      "place": "ardougne",
+      "place": "falador",
       "qp": 0,
-      "requires": ["druidic-ritual", "thieve-knights"],
-      "minLevel": { "thieving": 46 },
+      "requires": ["druidic-ritual"],
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 110, "realistic": 85, "evidence": "ESTIMATE", "source": "Master Guide L612 Ardougne Chaos Druid Tower + Aemad vials" }
+        "xpPerTick": { "floor": 7.8, "realistic": 7.2, "evidence": "ESTIMATE", "source": "Herb supply measured, mixing not: extra:druid-herbs-99 (hosted run 47417719076, maxed combat) 77/73/71 kills in 2,003/2,001/2,000t with 2 bank trips = 26.0-28.2 t a kill; 0.445 herbs a kill (chaos_druid.rs2: one herb in 35 of 128, two in 11 of 128); 459 XP a herb with shop secondaries only (identify XP 5.86 base on average, herbs.obj; Attack potion from guam 25 and Super attack from irit 100, brew_potion.struct; eye of newt from the Taverley herblore shop): 459 x 0.445 / 26.0 = 7.8, / 28.2 = 7.2 Herblore XP/t. Mixing time is not included (3-unit batches cost about 21 ticks a potion, research/gang-hunt-ops.md). The Master Guide said 85-110; research/combat-measure.md 'Strict Herblore from chaos druids'." }
       },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L612"
+      "source": "hosted run 47417719076 and the server drop and XP tables"
     },
     {
       "id": "pray-finish",
@@ -936,7 +968,7 @@
     },
     {
       "id": "magic-cleanup",
-      "label": "Magic Top-Up (High Alch / Superheat Residual if Superheat Deferred) -> Magic 99",
+      "label": "Loop A: High Alch the Iron Platebodies of smith-magic-varrock from the Varrock West Bank -> Magic 99",
       "guideOrder": 55,
       "kind": "skill",
       "place": "varrock",
@@ -945,10 +977,11 @@
       "train": {
         "skill": "magic",
         "toLevel": 99,
-        "xpPerTick": { "floor": 350, "realistic": 325, "evidence": "CODE-READ", "source": "alchemy.rs2 High Alch / Superheat backup if Magic < 99 after smith-magic-varrock" }
+        "xpPerTick": { "floor": 323.8, "realistic": 323.8, "evidence": "MEASURED", "source": "extra:magic-alch-platebody-banked hosted run 47416023462: 54 iron platebodies banked at the Varrock west bank, Magic 90, staff of fire worn, 54 nature runes: 271/271/271t at seeds 7, 8, 9 for 87,750 Magic XP (1,625 a cast, magic_spells.dbrow 650 x 25) and 18,144 coins (336 a cast: alchemy.rs2 0.6 x platebodies.obj iron_platebody cost 560), 5.02 ticks a cast with two bank stages (alchemy.rs2 p_delay(3))" }
       },
-      "evidence": "CODE-READ",
-      "source": "alchemy.rs2"
+      "coins": { "gain": 27428, "source": "187 casts for the 303,747 Magic XP left when this row starts in the optimized realistic schedule (smith-magic-varrock starts at Magic 66 and gives 408 x 1,325 = 540,600; Grand Tree gives 53,750 between the rows); their nature runes (409th to 595th on the Magic Guild shelf, 21,547 coins) come in smith-magic-varrock's trip. 408 bars make 81 iron platebodies: 81 x 336 = 27,216 coins back, and 106 casts on air runes from the shelf (runes.obj cost 4) give 2 each. Camelot Teleport for those 106 casts' XP would take 125 casts, 500 ticks against 532 and 8,050 coins of law runes against 13,300 (not benched at this volume). A schedule that puts Watch Tower (382,500 Magic XP) first needs no cast, and this row then pays and gains nothing in the game, which the planner does not model." },
+      "evidence": "MEASURED",
+      "source": "Strict Magic methods priced end to end in research/smith-magic-strict.md: Superheat inside smith-magic-varrock gives 1,325 Magic XP a nature rune at no extra tick; High Alchemy of its platebodies 323.8 XP a tick and 216 coins net a cast at the dearest nature rune; Camelot Teleport 347 XP a tick (4 ticks a cast, tools/measure/floor-teleport.ts) but a law rune (40-240 coins) and no coins back; Curse over the fence 47 XP a tick (extra:magic-curse-61-66); enchanting needs cosmic runes (Mage Arena 20, or Zanaris crafting) and gold-bar jewellery bound by 2 gold rocks at a 200-tick respawn."
     },
     {
       "id": "rc-fire-yanille",
