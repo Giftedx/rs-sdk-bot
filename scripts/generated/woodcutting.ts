@@ -60,6 +60,7 @@ import {
     withdrawBatchFast,
 } from '../../packages/core/src/bank-trip';
 import { approach } from '../../packages/workers/src/logistics/walk';
+import { gearById } from '../../packages/workers/src/gather/tools';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
@@ -216,7 +217,7 @@ try {
     let walkTicks = 0, thiefTicks = 0, shopTicks = 0, chopTicks = 0, dropTicks = 0, approachTicks = 0, bankTicks = 0, noTreeTicks = 0;
     let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, headlessMade = 0, arrowsMade = 0;
     // WC_BANK_LOGS: logs banked, each trip's logs and ticks, and the tick the open trip started (-1: none).
-    let logsBanked = 0, tripStart = -1;
+    let logsBanked = 0, tripStart = -1, wielded = false;
     const tripLogs: number[] = [], tripTicks: number[] = [];
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
@@ -237,7 +238,7 @@ try {
         if (BANK_LOGS > 0) {
             // A trip with no knife cycle after it (the last one) has no walk back, so it is left out of the per-log cost.
             const full = tripTicks.length, fullLogs = tripLogs.slice(0, full).reduce((a, b) => a + b, 0), fullTicks = tripTicks.reduce((a, b) => a + b, 0);
-            console.log(`LOG_BANK_RESULT banked=${logsBanked} target=${BANK_LOGS} trips=${tripLogs.length} logs=${JSON.stringify(tripLogs)} tripTicks=${JSON.stringify(tripTicks)} ticksPerLog=${fullLogs ? (fullTicks / fullLogs).toFixed(3) : '-'} ticks=${ticks}`);
+            console.log(`LOG_BANK_RESULT banked=${logsBanked} target=${BANK_LOGS} trips=${tripLogs.length} logs=${JSON.stringify(tripLogs)} tripTicks=${JSON.stringify(tripTicks)} ticksPerLog=${fullLogs ? (fullTicks / fullLogs).toFixed(3) : '-'} wielded=${wielded} ticks=${ticks}`);
         }
         const p = pos();
         const detail = `woodcutting=${lvl()} target=${TARGET} xp=${gained} prayer=${plvl()} prayerXp=${pxp() - pxp0} buried=${buried} ticks=${ticks} site=${siteName} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${hp()} hpMin=${hpMin} died=${died} axe=${axe} `
@@ -414,6 +415,19 @@ try {
     } else if (tier(axeHeld()) < tier('iron')) console.log(`WARN only ${coins()} coins: keeping the ${axeHeld() ?? 'no'} axe`);
     axe = axeHeld();
     if (!axe) await end(false, 'no axe');
+    // A pack axe goes in the empty weapon slot when Attack allows (gear requires.skills.attack): woodcut.rs2 uses a worn
+    // axe the same as a held one, and the freed slot holds one more log a pack (a bank trip carries 25 logs, not 24).
+    // WC_WIELD=0 keeps the axe in the pack.
+    if (process.env.WC_WIELD !== '0') {
+        const item = ((s.sdk.getInventory() ?? []) as any[]).find(i => new RegExp(`^${axe} axe$`, 'i').test(i.name));
+        const weapon = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3);
+        const need = item ? gearById(item.id)?.requires.skills.attack ?? 1 : Infinity;
+        if (item && !weapon && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= need) {
+            await s.bot.equipItem(item);
+            wielded = await waitUntil(s, () => ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && e.id === item.id), { timeoutTicks: 3 });
+            if (!wielded) lastFail = `wield ${item.name} unobserved`;
+        }
+    }
 
     const combat = pos()?.combatLevel ?? 0;
     if (combat < site.minCombat) await end(false, `site ${siteName} needs combat ${site.minCombat}, the account has ${combat}`);
