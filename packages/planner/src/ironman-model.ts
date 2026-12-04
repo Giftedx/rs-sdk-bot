@@ -285,7 +285,8 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         }
         if (a.strict) {
             if (a.evidence !== 'MEASURED') throw new Error(`Activity ${a.id} has a strict proof but evidence ${a.evidence}`);
-            if (!/^[a-z0-9-]+ \d{2}-[a-z0-9-]+$/.test(a.strict.segment) || !/^\d+$/.test(a.strict.run)
+            // One segment ("ironman-strict 02-hetty") or a span of segments for a lump row ("route 03-rj..08-cog").
+            if (!/^[a-z0-9-]+ \d{2}-[a-z0-9-]+(\.\.\d{2}-[a-z0-9-]+)?$/.test(a.strict.segment) || !/^\d+$/.test(a.strict.run)
                 || a.strict.ticks.length !== 3 || a.strict.ticks.some(t => !Number.isInteger(t) || t <= 0)) {
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
             }

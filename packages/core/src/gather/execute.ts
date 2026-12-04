@@ -249,11 +249,14 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         await waitUntil(s, () => heldAll() > was, { timeoutTicks: 15 });
         return 'continue';
     }
-    const npc = (st()?.nearbyNpcs ?? []).filter((n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15).sort((a: any, b: any) => a.distance - b.distance)[0];
+    // An animal behind a fence has no route (`reachable` false): the attack is never sent and the fight waits it out
+    // (900 idle ticks beside the chickens at 3198,3355 on a strict Demon Slayer run).
+    const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false;
+    const npc = (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
     // animal at all is left after 30.
     if (!npc) {
-        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some((n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15), { timeoutTicks: tally.kills ? 100 : 30 });
+        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free), { timeoutTicks: tally.kills ? 100 : 30 });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
         return 'continue';

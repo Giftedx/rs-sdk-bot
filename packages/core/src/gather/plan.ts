@@ -6,6 +6,7 @@ import {
     BUCKET,
     BURN_SOURCES,
     COMBINE_SOURCES,
+    KILL_SOURCES,
     LOC_SOURCES,
     MILK,
     MINE_SOURCES,
@@ -42,8 +43,11 @@ export function gatherPlan(
     const gathers: Gather[] = [], still: Item[] = [], tools: Item[] = [];
     let coins = 0;
     const d = (t: Tile) => Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z));
+    // With no seller, the nearest animal that drops the item every kill bounds the spawns worth waiting on.
+    const killReach = (id: number, sold: number) => sold === Infinity && KILL_SOURCES[id]?.chance === 1 && canKill(id, attack, ranged, magic, strength)
+        ? Math.min(...outsideWilderness(kills(id)).filter(t => t.level === at.level).map(d)) : sold;
     const place = (m: Item, depth: number): void => {
-        const sold = seller(m.id), spots = outsideWilderness(spawns(m.id, at)), spot = spots[0];
+        const sold = seller(m.id), spots = outsideWilderness(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
         const pick = PICK_SOURCES[m.id] ? outsideWilderness(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
         const useTiles = USE_SOURCES[m.id] ? nearest(outsideWilderness(USE_SOURCES[m.id]!.tiles), at) : [];
         // Milk comes from the nearest cow when it is nearer than the spawn and the seller: the milk spawn and seller are both
@@ -56,8 +60,9 @@ export function gatherPlan(
         // A loc that hands the item out for a use beats a farther spawn: a bucket of water from the sink by the Ardougne bank,
         // not the spawn at Catherby.
         // Each spawn gives one item at a time, so a count beyond the spawns within the seller's distance (four buckets, one
-        // bucket spawn by the bank) goes to the shop; with no seller the spawns are waited on.
-        else if (spot && d(spot) < sold && (sold === Infinity || spots.filter(t => d(t) < sold).length >= m.count) && !useTiles.some(t => d(t) < d(spot))) {
+        // bucket spawn by the bank) goes to the shop; with no seller the spawns are waited on, unless an animal nearer than
+        // enough spawns drops the item every kill (25 bones from chickens, not 25 respawns of the bone spawn east of Varrock).
+        else if (spot && d(spot) < sold && (spots.filter(t => d(t) < reach).length >= m.count || reach === Infinity) && !useTiles.some(t => d(t) < d(spot))) {
             gathers.push({ ...m, how: 'spawn' });
         } else if (LOC_SOURCES[m.id] && d(LOC_SOURCES[m.id]!.tile) < sold) {
             gathers.push({ ...m, how: 'loc' });
@@ -75,13 +80,15 @@ export function gatherPlan(
         else if (USE_SOURCES[m.id] && depth < 4 && useTiles.some(t => d(t) < sold)) {
             for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count }, depth + 1);
             gathers.push({ ...m, how: 'use' });
-        } else if (sold < Infinity) {
-            still.push(m);
-        } else if (NPC_SOURCES[m.id] && depth < 4) {
+        }
+        // An NPC that hands the item over beats a farther shop: Ned's rope in Draynor, not the Ardougne rope shops.
+        else if (NPC_SOURCES[m.id] && depth < 4 && d(NPC_SOURCES[m.id]!.tile) < sold) {
             const r = NPC_SOURCES[m.id]!, units = Math.ceil(m.count / r.yields);
             for (const n of r.needs) place({ id: n.id, count: n.count * units }, depth + 1);
             coins += r.coins * units;
             gathers.push({ id: m.id, count: units * r.yields, how: 'npc' });
+        } else if (sold < Infinity) {
+            still.push(m);
         } else if (COMBINE_SOURCES[m.id] && depth < 4) {
             for (const id of COMBINE_SOURCES[m.id]!) place({ id, count: m.count }, depth + 1);
             gathers.push({ ...m, how: 'combine' });

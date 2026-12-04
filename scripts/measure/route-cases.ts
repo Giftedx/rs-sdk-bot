@@ -16,6 +16,8 @@ export type RouteSegment = {
   timeoutMs?: number;
   // The preset used when the segment is run alone (the chain ignores it).
   preset?: string;
+  // Co-op partners that log in beside the route account from their own presets (Shield of Arrav's other gang).
+  companions?: BenchCase['companions'];
   // What the segment is for: the useful outcome it must leave in the save.
   goal: string;
 };
@@ -177,7 +179,34 @@ const IRONMAN_BOARD_ORDER: Route = {
   ],
 };
 
+const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
+  id: quest, script: 'scripts/aio-quester.ts', args: ['sweep', quest], pass: s => /^RESULT ok/m.test(s), timeoutMs,
+  goal: `${quest} complete from the account's own pack and bank`,
+});
+
+const IRONMAN_QP_FREE_EARLY: Route = {
+  name: 'ironman-qp-free-early',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    IRONMAN_STRICT.segments[0]!,
+    FRESH_GHOST_SEGMENT,
+    { id: 'hetty', script: 'scripts/aio-quester.ts', args: ['cook-job', 'hetty', 'CAP=6000'], pass: cookJobOk, timeoutMs: 700_000, goal: "Witch's Potion complete, ingredients gathered solo" },
+    sweep('rj'),
+    { id: 'arrav', script: 'scripts/aio-quester.ts', args: ['arrav'], pass: s => /^RESULT ok/m.test(s), timeoutMs: 900_000, companions: [{ suffix: 'p', preset: 'quest_arrav_helper' }], goal: 'Shield of Arrav complete on the Black Arm side; the Phoenix side is a co-op partner' },
+    sweep('demon'),
+    sweep('haunted'),
+    {
+      id: 'prince', script: 'scripts/chain.ts', args: ['scripts/route/strict-wool.ts 3', 'scripts/aio-quester.ts sweep prince'],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s), timeoutMs: 1_200_000,
+      goal: "Prince Ali Rescue complete; the wig's 3 balls of wool shorn and spun solo, the rest gathered or bought from shops",
+    },
+    sweep('cog'),
+  ],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
+  [IRONMAN_QP_FREE_EARLY.name]: IRONMAN_QP_FREE_EARLY,
   [IRONMAN_BOARD_ORDER.name]: IRONMAN_BOARD_ORDER,
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
@@ -192,6 +221,6 @@ export const segmentKey = (route: Route, i: number) => `extra:route:${route.name
 export function routeCases(): BenchCase[] {
   return Object.values(ROUTES).flatMap(route => route.segments.map((seg, i) => ({
     key: segmentKey(route, i), script: seg.script, preset: seg.preset ?? 'fresh_lumbridge', scriptArgs: seg.args, pass: seg.pass,
-    timeoutMs: seg.timeoutMs, known: 'route segment: scripts/measure/route-chain.ts runs it from the previous segment\'s save',
+    timeoutMs: seg.timeoutMs, ...(seg.companions ? { companions: seg.companions } : {}), known: 'route segment: scripts/measure/route-chain.ts runs it from the previous segment\'s save',
   })));
 }

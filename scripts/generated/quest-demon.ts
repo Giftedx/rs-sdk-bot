@@ -5,6 +5,8 @@
 // weakened and the incantation Carlem Aber Camerinthum Purchai Gabindo (option 4, delrith.rs2:15-35) queues completion.
 // The keys and Silverlight are untradeable (quest_demon/configs/demon.obj).
 import { openQuest } from './quest-lib';
+import { magicKit } from '../../packages/core/src/gather';
+import { componentId } from '../../packages/core/src/logout';
 
 const ARIS = { x: 3203, z: 3424 };
 const PRYSIN = { x: 3204, z: 3473 };
@@ -111,8 +113,57 @@ try {
 
     // 8. Delrith in the stone circle south of Varrock: at 0 HP he weakens (delrith.rs2:4-15) and the incantation
     // choice opens; option 4 sends him back and queues the completion.
-    await q.walk('to delrith', [{ x: 3211, z: 3420, tol: 3 }, { x: DELRITH.x, z: DELRITH.z + 4, tol: 2 }]);
-    const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    // An account whose Magic tops its Attack casts its strongest strike from the pack's runes, with no staff, which would
+    // take Silverlight's slot: magic kills Delrith only while Silverlight is worn (delrith.rs2:1). Aubury's rune shop is
+    // on the way to the circle; the pack is full of bones until Traiborn, so the runes are bought here: Fire Strike for
+    // CASTS casts (Magic 13; max hit 8 against Delrith's 7 hitpoints, quest_demon/configs/demon.npc).
+    // It casts from 3239,3369, east of the circle: the dark wizards spawn at x 3223-3232 and wander 3 tiles, so they
+    // hunt (huntrange 5 and 3) little farther east than x 3238 (knowledge/npcs.json, all.npc).
+    const level = (skill: string) => q.s.sdk.getSkill(skill)?.baseLevel ?? 1;
+    // Melee max hit with no strength bonus (floor(0.5 + (Strength + 8) * 64 / 640)): 1 at Strength 1, where a strict
+    // account's bare-handed chickens leave it, against Fire Strike's 8. A 99 kit account stays on melee (11).
+    const meleeMax = Math.floor(0.5 + (level('Strength') + 8) * 64 / 640);
+    const strike = () => {
+        if (meleeMax >= 8) return null;
+        const runes = q.inv().filter((i: any) => i.id >= 554 && i.id <= 566).map((i: any) => ({ id: i.id, count: i.count }));
+        return magicKit(runes, level('Magic'), 1);
+    };
+    const CASTS = 8, FIRE_STRIKE = [{ id: 554, per: 3, name: /^fire rune$/i }, { id: 556, per: 2, name: /^air rune$/i }, { id: 558, per: 1, name: /^mind rune$/i }];
+    if (meleeMax < 8 && level('Magic') >= 13 && !strike() && q.cnt(ITEM.coin) > 0) {
+        await q.walk('to aubury', [{ x: 3211, z: 3420, tol: 3 }, { x: 3253, z: 3401, tol: 2 }]);
+        const shop = await q.s.bot.openShop(/^aubury$/i);
+        if (!shop.success) console.log(`WARN aubury shop ${shop.message}`);
+        for (const r of FIRE_STRIKE) {
+            const short = r.per * CASTS - q.cnt(r.id);
+            if (shop.success && short > 0) await q.s.bot.buyFromShop(r.name, short);
+        }
+        await q.s.bot.closeShop();
+        console.log(`DEMON_RUNES ${JSON.stringify(Object.fromEntries(FIRE_STRIKE.map(r => [r.id, q.cnt(r.id)])))} coins=${q.cnt(ITEM.coin)}`);
+    }
+    const caster = !!strike();
+    console.log(`DEMON_FIGHT ${JSON.stringify({ magic: level('Magic'), attack: level('Attack'), meleeMax, coins: q.cnt(ITEM.coin), caster, prayer: q.st()?.prayers?.prayerPoints })}`);
+    await q.walk('to delrith', caster ? [{ x: 3211, z: 3420, tol: 3 }, { x: 3244, z: 3392, tol: 3 }, { x: 3239, z: 3369, tol: 0 }] : [{ x: 3211, z: 3420, tol: 3 }, { x: DELRITH.x, z: DELRITH.z + 4, tol: 2 }]);
+    let castAt = -Infinity;
+    const attack = (n: any) => {
+        const kit = strike();
+        if (!kit) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+        if (q.T() - castAt < 5) return;
+        castAt = q.T();
+        return q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(kit.component), reason: 'SDK' });
+    };
+    // The dark wizards beside the circle (levels 7 and 20) attack an account below twice their level; in single-way
+    // combat Delrith then answers "I'm already under attack!" (a strict account at combat 3 spent the whole loop so).
+    // The account fights back whoever targets it (an NPC's player target is index + 32768) under Protect from Magic
+    // (prayer 12, Prayer 37: skill_prayer/configs/prayers.dbrow), then turns to Delrith.
+    const PROTECT_MAGIC = 12;
+    const protectMagic = async (on: boolean) => {
+        const p = q.st()?.prayers;
+        if (on && ((q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 37 || (p?.prayerPoints ?? 0) <= 0)) return;
+        if (!!p?.activePrayers?.[PROTECT_MAGIC] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MAGIC, reason: 'SDK' });
+    };
+    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && n.targetIndex >= 32768 && n.distance <= 8
+        && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+    let refused = q.msgCount(/already under attack/i);
     for (let t = 0; t < 400 && !questDone; t++) {
         await q.guard('delrith');
         const d: any = q.s.sdk.getDialog();
@@ -120,11 +171,23 @@ try {
             const opt = (d.options ?? []).find((o: any) => /carlem aber camerinthum purchai gabindo/i.test(o.text));
             void q.s.sdk.sendClickDialog(opt ? opt.index : 0);
         } else if (!d?.isOpen) {
-            const n = q.npc(/^delrith$/i);
-            if (n && t % 4 === 0) await attack(n);
+            const f = foe();
+            // A caster shoots Delrith first: once Delrith fights it, single-way combat keeps the wizards off. It turns on a
+            // wizard only after the server refuses Delrith ("I'm already under attack!"). A cast does not repeat on its
+            // own: the caster asks every tick and attack() keeps the five-tick cast rate.
+            if (!f) refused = q.msgCount(/already under attack/i);
+            if (f && (!caster || q.msgCount(/already under attack/i) > refused)) {
+                await protectMagic(true);
+                if (caster || q.st()?.player?.combat?.targetIndex !== f.index) await attack(f);
+            } else {
+                await protectMagic(!!f);
+                const n = q.npc(/^delrith$/i);
+                if (n && (caster || t % 4 === 0)) await attack(n);
+            }
         }
         await q.waitTicks(1);
     }
+    await protectMagic(false);
     q.milestone(100);
     off();
     await q.end(questDone, 'qp=3');
