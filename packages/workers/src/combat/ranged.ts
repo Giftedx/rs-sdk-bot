@@ -2582,6 +2582,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         }
         if (over()) throw Error('camp stopped before attack');
         let acknowledged = false;
+        let sawTarget = false;
         let attackOp = 2;
         const admissionDeadline = s.tick() + 24;
         for (let attempt = 0; attempt < 16 && s.tick() <= admissionDeadline && !over(); attempt++) {
@@ -2589,7 +2590,12 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
             const target = selectCampTarget(before.nearbyNpcs, p, own, shootable);
-            if (!target) throw Error('fresh or undamaged native camp target missing');
+            if (!target) {
+                // A dragon in reach can walk out of it between the caller's check and this tick: wait inside the window.
+                await waitTicks(s, 1);
+                continue;
+            }
+            sawTarget = true;
             targetIndex = target.index;
             const option = target.optionsWithIndex.find(v => /^attack$/i.test(v.text))!;
             attackOp = option.opIndex;
@@ -2609,7 +2615,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
             await waitTicks(s, 1);
         }
-        if (!acknowledged) throw Error('camp single-combat admission did not settle');
+        if (!acknowledged) throw Error(sawTarget ? 'camp single-combat admission did not settle' : 'fresh or undamaged native camp target missing');
         let lastProgress = s.tick();
         let lastXp = xp();
         let strayAt: number | undefined;

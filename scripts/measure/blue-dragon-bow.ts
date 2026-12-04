@@ -10,6 +10,7 @@ import { BLUE_DRAGON, campShootable, runRangedCamp, selectCampTarget } from '../
 const [bot, killsArg] = process.argv.slice(2);
 const KILLS = Number(killsArg ?? process.env.KILLS ?? 6);
 const CAP = Number(process.env.CAP ?? 3000);
+const MAX_MISSES = 4;
 if (!bot || !Number.isSafeInteger(KILLS) || KILLS < 1 || !Number.isSafeInteger(CAP) || CAP < 1) {
     console.log('RESULT fail usage: bun scripts/measure/blue-dragon-bow.ts <bot> [kills=6] [CAP=<total ticks>]');
     process.exit(2);
@@ -28,6 +29,7 @@ try {
     let rangedXp = 0;
     let ammoUsed = 0;
     let failure = '';
+    let misses = 0;
     if (process.env.BOW_TRACE === '1') {
         s.onTick(() => {
             const st = s.sdk.getState();
@@ -50,14 +52,26 @@ try {
         const r = await runRangedCamp(s, BLUE_DRAGON, { cap: Math.min(left, 10000), stop: () => !!stopped });
         rangedXp += r.rangedXp;
         ammoUsed += r.ammoUsed;
-        if (!r.ok) { failure = (r.failure || 'camp kill not credited') + ` foreign=${r.foreign} injured=${r.injured} witness=${r.witness}`; break; }
+        if (!r.ok) {
+            const why = (r.failure || 'camp kill not credited') + ` foreign=${r.foreign} injured=${r.injured} witness=${r.witness}`;
+            // The camp takes only a fresh dragon in reach that the single-combat lock lets it attack; when none is
+            // there, try the next kill. A hit taken, a death or a stop ends the run.
+            const p = s.sdk.getState()?.player;
+            if (r.injured || !p || p.isDead || stopped || ++misses > MAX_MISSES) { failure = why; break; }
+            console.log(`MISS ${misses} tick=${s.tick() - start} rangedXp=${r.rangedXp} ammoUsed=${r.ammoUsed} ${why}`);
+            if (p.worldX !== BLUE_DRAGON.safe.x || p.worldZ !== BLUE_DRAGON.safe.z) {
+                await s.sdk.sendWalk(BLUE_DRAGON.safe.x, BLUE_DRAGON.safe.z);
+                await waitUntil(s, () => s.sdk.getState()?.player?.worldX === BLUE_DRAGON.safe.x && s.sdk.getState()?.player?.worldZ === BLUE_DRAGON.safe.z, { timeoutTicks: 10 });
+            }
+            continue;
+        }
         kills++;
         console.log(`KILL ${kills} tick=${s.tick() - start} rangedXp=${r.rangedXp} ammoUsed=${r.ammoUsed} ticks=${r.ticks}`);
     }
     const ticks = s.tick() - start;
     const per1k = rangedXp > 0 ? ((ammoUsed * 1000) / rangedXp).toFixed(2) : 'NaN';
     const detail = `blue-dragon-bow kills=${kills} arrow=${arrow} ranged=${level0}->${level()} rangedXp=${rangedXp} ammoUsed=${ammoUsed} ` +
-        `arrowsPer1kRanged=${per1k} xpPerTick=${(rangedXp / Math.max(1, ticks)).toFixed(1)} ticks=${ticks}` +
+        `arrowsPer1kRanged=${per1k} xpPerTick=${(rangedXp / Math.max(1, ticks)).toFixed(1)} ticks=${ticks} misses=${misses}` +
         (failure || stopped ? ` failure=${JSON.stringify(failure || stopped)}` : '');
     await finish([s], kills === KILLS && !failure && !stopped, detail);
 } catch (e) {
