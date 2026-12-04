@@ -769,13 +769,33 @@
       "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" }
     },
     {
+      "id": "fletch-banked-willows",
+      "label": "Loop C1: Banked Spare Draynor Willow Logs Cut Into Unstrung Willow Longbows At The Draynor Bank",
+      "guideOrder": 48,
+      "kind": "skill",
+      "place": "draynor",
+      "qp": 0,
+      "requires": ["wc-3t-draynor"],
+      "minLevel": { "fletching": 40 },
+      "spare": {
+        "from": "wc-3t-draynor",
+        "unitXp": 1687.5,
+        "reserve": { "id": "fm-willows", "unitXp": 2250 },
+        "keepTicks": { "floor": 0.935, "realistic": 0.988, "evidence": "MEASURED", "source": "extra:woodcut-willow-bank hosted run 47396010303: 169 willow logs at Woodcutting 99 with the steel axe banked at the Draynor bank, 7 full trips of 24 logs, from the bank click to the next knife cycle, 0.935/0.988/0.976 ticks a log. A dropped log rides in the 3-tick cycle at no cost." },
+        "useTicks": { "floor": 3.367, "realistic": 3.367, "evidence": "MEASURED", "source": "extra:fletch-longbow-banked hosted runs 47396010303 and 47396881313: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 569/569/569t." },
+        "xp": { "fletching": 1037.5 }
+      },
+      "evidence": "MEASURED",
+      "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. A banked log costs 0.94-0.99 bank-trip ticks in wc-3t-draynor and 3.37 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
+    },
+    {
       "id": "fletch-willow",
       "label": "Loop C1: 3-Tick Draynor Willows Cut Into Unstrung Willow Longbows (Dropped) -> Fletching 99",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor"],
+      "requires": ["wc-3t-draynor", "fletch-banked-willows"],
       "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",

@@ -50,6 +50,30 @@ export interface IronmanActivity {
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
      *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp). */
     coins?: { cost?: number; gain?: number; perTick?: number; source: string; farm?: boolean };
+    /** Units of a producer step's output that a reserving step leaves over, used by this step. When `from` runs, it makes
+     *  (train XP gained / unitXp) units; `reserve` keeps (its XP still to its toLevel / its unitXp) of them, or none once
+     *  it is done. `from` pays `keepTicks` foreground ticks for each spare unit it keeps (bank trips), and this step pays
+     *  `useTicks` and gains `xp` for each unit. A step with `spare` has no `ticks`, `train` or `xp` of its own. */
+    spare?: {
+        from: string;
+        unitXp: number;
+        reserve: { id: string; unitXp: number };
+        keepTicks: Range;
+        useTicks: Range;
+        xp: Partial<Record<Skill, number>>;
+    };
+}
+
+/** Spare units by user step id, set when their producer runs. */
+interface SpareState {
+    users: readonly IronmanActivity[];
+    byId: ReadonlyMap<string, IronmanActivity>;
+    done: ReadonlySet<string>;
+    units: Map<string, number>;
+}
+
+function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: ReadonlySet<string>): SpareState {
+    return { users: [...byId.values()].filter(a => a.spare), byId, done, units: new Map() };
 }
 
 export interface StrictProof {
@@ -258,6 +282,23 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has invalid coins ${JSON.stringify(a.coins)}`);
             }
         }
+        if (a.spare) {
+            const sp = a.spare;
+            if (a.ticks || a.train || a.xp) throw new Error(`Activity ${a.id} has spare with its own ticks, train or xp`);
+            if (!(sp.unitXp > 0) || !(sp.reserve.unitXp > 0) || Object.values(sp.xp).some(v => !(Number(v) >= 0))) {
+                throw new Error(`Activity ${a.id} has invalid spare ${JSON.stringify(sp)}`);
+            }
+            validateRangeBounds(a.id, 'spare.keepTicks', sp.keepTicks, 0, true);
+            validateRangeBounds(a.id, 'spare.useTicks', sp.useTicks, 0, true);
+            if (!(a.requires ?? []).includes(sp.from)) throw new Error(`Activity ${a.id} spare.from ${sp.from} is not in requires`);
+        }
+    }
+    const byId = new Map(list.map(a => [a.id, a]));
+    for (const a of list) {
+        if (!a.spare) continue;
+        for (const id of [a.spare.from, a.spare.reserve.id]) {
+            if (!byId.get(id)?.train) throw new Error(`Activity ${a.id} spare names ${id}, which is not a train step`);
+        }
     }
     for (const a of list) {
         for (const req of a.requires ?? []) {
@@ -387,10 +428,12 @@ function stepDemandAndGain(
     a: IronmanActivity,
     xp: Readonly<Record<Skill, number>>,
     mode: Mode,
-): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>> } {
+    spare?: SpareState,
+): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>>; spareOut: [string, number][] } {
     let rawWork = a.ticks?.[mode] ?? 0;
     let setup = 0;
     const gained: Partial<Record<Skill, number>> = {};
+    const spareOut: [string, number][] = [];
 
     if (a.train) {
         const targetXp = XP_LEVELS[a.train.toLevel]!;
@@ -402,6 +445,23 @@ function stepDemandAndGain(
             for (const [sideSkill, mult] of Object.entries(a.train.side ?? {}) as [Skill, number][]) {
                 gained[sideSkill] = (gained[sideSkill] ?? 0) + Math.round(need * mult);
             }
+            for (const u of spare?.users ?? []) {
+                const sp = u.spare!;
+                if (sp.from !== a.id || spare!.done.has(u.id)) continue;
+                const r = spare!.byId.get(sp.reserve.id)?.train;
+                const kept = !r || spare!.done.has(sp.reserve.id) ? 0 : Math.max(0, XP_LEVELS[r.toLevel]! - xp[r.skill]) / sp.reserve.unitXp;
+                const units = Math.max(0, Math.floor(need / sp.unitXp - kept));
+                setup += Math.ceil(units * sp.keepTicks[mode]);
+                spareOut.push([u.id, units]);
+            }
+        }
+    }
+
+    if (a.spare) {
+        const units = spare?.units.get(a.id) ?? 0;
+        rawWork = Math.ceil(units * a.spare.useTicks[mode]);
+        for (const [sk, per] of Object.entries(a.spare.xp) as [Skill, number][]) {
+            if (units > 0) gained[sk] = (gained[sk] ?? 0) + units * per;
         }
     }
 
@@ -411,7 +471,7 @@ function stepDemandAndGain(
         }
     }
 
-    return { rawWork, setup, gained };
+    return { rawWork, setup, gained, spareOut };
 }
 
 /** Ids of pending activities with a gate (requires edge, level or QP) that this step closes. */
@@ -487,6 +547,7 @@ function trySimulate(
         return { ok: false, reason: `Expected ${byId.size} activities, got ${orderedIds.length}` };
     }
     const done = new Set<string>();
+    const spare = spareState(byId, done);
     const xp = createStartingXp();
     const skillFinish: Record<Skill, number | null> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
 
@@ -523,7 +584,8 @@ function trySimulate(
         }
         coins -= a.coins?.cost ?? 0;
 
-        const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
+        const { rawWork, setup, gained, spareOut } = stepDemandAndGain(a, xp, mode, spare);
+        for (const [uid, units] of spareOut) spare.units.set(uid, units);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the
         // guest has no supply trip: setup runs after the host, so its supplies do not exist inside the host window.
@@ -698,8 +760,9 @@ function smithScore(
     prevId: string | undefined,
     dependents: ReadonlyMap<string, number>,
     mode: Mode,
+    spare: SpareState,
 ): number {
-    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode);
+    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode, spare);
     let effectiveTicks = rawWork + setup;
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
 
@@ -720,6 +783,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     }
 
     const done = new Set<string>();
+    const spare = spareState(new Map(activities.map(a => [a.id, a])), done);
     const xp = createStartingXp();
     let qp = 0;
     let coins = 0;
@@ -733,11 +797,12 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
 
-        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode) }));
+        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare) }));
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
-        const { gained, rawWork, setup } = stepDemandAndGain(chosen, xp, mode);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
+        for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
         prevId = chosen.id;
