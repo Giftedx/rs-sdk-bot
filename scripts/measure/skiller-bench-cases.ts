@@ -188,11 +188,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The strict rune axe (no shop sells one; smithing.dbrow rune_axe Smithing 86, one rune bar): one runite ore in the
     // Heroes' Guild basement (varp 188 heroquest = 15, hero_complete), 8 coal at the Barbarian Village rocks, the bar
     // smelted at Al Kharid, the axe smithed at the Varrock west anvil.
-    skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '1', 'MAX_TRIPS=1', 'ORE_PROFILE=heroes-runite'], {
-      key: 'extra:mine-runite-heroes-1', timeoutMs: 900_000, output: / banked=(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
-      pass: s => ok(s) && / banked=1 /.test(s),
-    }),
+    // The walker weighs the basement's blue dragon (2908,9905) against Hitpoints and Defence (danger/exposure.ts), so the
+    // case runs at the melee levels the planner row asks: 99, and 70 for a lower gate.
+    ...([['', 99], ['-melee70', 70]] as const).map(([tag, lvl]) =>
+      skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '1', 'MAX_TRIPS=1', 'ORE_PROFILE=heroes-runite'], {
+        key: `extra:mine-runite-heroes-1${tag}`, timeoutMs: 900_000, output: / banked=(\d+)/,
+        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 99, Attack: lvl, Strength: lvl, Defence: lvl, Hitpoints: lvl }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
+        pass: s => ok(s) && / banked=1 /.test(s),
+      })),
     skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
       key: 'extra:mine-coal-8', timeoutMs: 600_000, output: / banked=(\d+)/,
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Mining: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }] },
