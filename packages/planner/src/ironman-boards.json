@@ -971,13 +971,25 @@
       "source": "Strict Magic methods priced end to end in research/smith-magic-strict.md: Superheat inside smith-magic-varrock gives 1,325 Magic XP a nature rune at no extra tick; High Alchemy of its platebodies 323.8 XP a tick and 216 coins net a cast at the dearest nature rune; Camelot Teleport 347 XP a tick (4 ticks a cast, tools/measure/floor-teleport.ts) but a law rune (40-240 coins) and no coins back; Curse over the fence 47 XP a tick (extra:magic-curse-61-66); enchanting needs cosmic runes (Mage Arena 20, or Zanaris crafting) and gold-bar jewellery bound by 2 gold rocks at a 200-tick respawn."
     },
     {
+      "id": "fire-talisman",
+      "label": "Fire talisman from the Dark Wizards' Tower west of Falador (2 of 128 kills)",
+      "guideOrder": 55.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "minLevel": { "attack": 99, "strength": 99, "defence": 99 },
+      "ticks": { "floor": 1146, "realistic": 1171 },
+      "evidence": "MEASURED",
+      "source": "Practice lockstep seeds 1, 2, 3, 800 ticks each at the tower (2908,3334) with a dragon mace at Attack, Strength and Defence 99: 18.2, 18.3 and 17.9 ticks a kill (44, 44 and 45 kills). dark_wizard.rs2 drops fire_talisman on 2 of 128 rolls for the bearded and young wizard, so 64 kills are expected: 64 x 17.9 = 1,146 and 64 x 18.3 = 1,171 ticks. A fresh ironman owns no fire talisman, and the fire row below needs one."
+    },
+    {
       "id": "rc-fire-yanille",
       "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["rune-mysteries", "rune-pickaxe"],
+      "requires": ["rune-mysteries", "rune-pickaxe", "fire-talisman"],
       "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
