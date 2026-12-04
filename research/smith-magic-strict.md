@@ -112,6 +112,15 @@ a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs
 for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 47 XP a tick
 (`research/combat-measure.md`). **Gap:** no hosted run reaches 66 in one batch.
 
+**Claim:** Curse in a worn iron set splashes every cast, so no cow closes to it, and runs 28-81% faster than Curse
+with no armour. **Conditions:** as above, with an iron full helm, platebody, platelegs and kiteshield worn (magic attack
+-65; `smithing.dbrow` 2 + 5 + 3 + 3 = 13 iron bars, Smithing 33 for the platebody). A splash still gives the 725 XP
+(`player_magic.rs2` `pvm_spell_cast` before the hit roll). **Evidence:** hosted run 47436658002, seeds 7, 8 and 9:
+`extra:magic-curse-splash-iron` 29,525 XP in 340 ticks, 30,450 in 319 and 30,450 in 350 (86.8, 95.5 and 87.0 XP a
+tick; 0 casts refused, 725 XP a cast; Magic 66 reached at seeds 8 and 9); `extra:magic-curse-61-66` in the same run
+68.2, 66.2 and 48.1 XP a tick with 32, 36 and 49 casts refused. **Gap:** the planner rows still use the rate with no
+armour; the runes cost the same per cast either way.
+
 **Claim:** a combat bolt on the Ardougne cows takes Magic to the guild door about twice as fast as Curse, and adds
 0.17 Hitpoints XP for each Magic XP. **Conditions:** inside the field at 2663,3347, `aio-skiller combat magic-npc`,
 `HP_FLOOR=50` (a cow hits back for 0-1) and `TARGET_WAIT=120` (the worker waits for a respawn when the field is
