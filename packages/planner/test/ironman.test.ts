@@ -125,6 +125,32 @@ test('adjacent inside absorption reduces guest ticks, stamps inside host window,
     expect(separated.idleTicks).toBe(100);
 });
 
+test('spare units: the producer\'s output less the reserve\'s remaining need, kept by the producer and used later', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'quest', label: 'Quest', guideOrder: 1, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, xp: { woodcutting: 159_685 }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'wc', label: 'Wc', guideOrder: 2, kind: 'skill', train: { skill: 'woodcutting', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'fm', label: 'Fm', guideOrder: 3, kind: 'skill', requires: ['wc'], train: { skill: 'firemaking', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+        {
+            id: 'use', label: 'Use', guideOrder: 4, kind: 'skill', requires: ['wc'], evidence: 'ESTIMATE', source: 'test',
+            spare: { from: 'wc', unitXp: 1687.5, reserve: { id: 'fm', unitXp: 2250 }, keepTicks: { floor: 1, realistic: 1 }, useTicks: { floor: 3, realistic: 3 }, xp: { fletching: 1037.5 } },
+        },
+    ];
+    for (const [order, wcStart] of [[['wc', 'fm', 'use', 'quest'], 0], [['quest', 'wc', 'fm', 'use'], 159_685]] as const) {
+        const r = simulateIronmanSchedule(order, mini, snapshot, 'realistic');
+        const units = Math.floor((XP99 - wcStart) / 1687.5 - XP99 / 2250);
+        const step = (id: string) => r.order.find(s => s.id === id)!;
+        expect(step('wc').workTicks).toBe(100 - Math.floor(wcStart / rate.realistic) + units);
+        expect(step('use').workTicks).toBe(units * 3);
+        expect(step('use').xpGained.fletching).toBe(units * 1037.5);
+    }
+    // A reserve that is done before the producer keeps no units; a spare user needs its producer in requires.
+    const early = simulateIronmanSchedule(['fm', 'wc', 'use', 'quest'], mini.map(a => (a.id === 'fm' ? { ...a, requires: [] } : a)), snapshot, 'realistic');
+    expect(early.order.find(s => s.id === 'use')!.workTicks).toBe(Math.floor(XP99 / 1687.5) * 3);
+    expect(() => validateIronmanActivities(mini.map(a => (a.id === 'use' ? { ...a, requires: [] } : a)))).toThrow(/not in requires/);
+});
+
 test('setupTicks add foreground ticks to a train step only while it has XP to gain, and block host absorption', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
@@ -152,14 +178,19 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     const fletch = guide.order.find(s => s.id === 'fletch-willow')!;
     expect(fletch.absorbedTicks).toBe(0);
     expect(guide.boards.find(b => b.id === 'fletching')!.finish!).toBe(fletch.end);
-    // The spare willow logs of wc-3t-draynor are banked (its setup ticks) and cut at the bank before fletch-willow.
+    // The spare willow logs of wc-3t-draynor (its logs less those fm-willows still needs) are banked and cut at the
+    // bank before fletch-willow. Each schedule has its own count: quests before wc-3t-draynor leave it fewer logs.
     const banked = activities.find(a => a.id === 'fletch-banked-willows')!;
     expect(willow.requires).toContain('fletch-banked-willows');
-    expect(banked.requires).toEqual(['wc-3t-draynor']);
-    expect(activities.find(a => a.id === 'wc-3t-draynor')!.setupTicks).toMatchObject({ floor: 111, realistic: 117, evidence: 'MEASURED' });
-    const bankedStep = guide.order.find(s => s.id === 'fletch-banked-willows')!;
-    expect(bankedStep.end).toBeLessThanOrEqual(fletch.start);
-    expect(bankedStep.xpGained.fletching).toBe(122425);
+    expect(banked.spare).toMatchObject({ from: 'wc-3t-draynor', reserve: { id: 'fm-willows' } });
+    for (const r of [guide, optimizedFrozen('realistic')]) {
+        const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
+        const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
+        const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
+        expect(bankedStep.xpGained.fletching).toBe(logs * 1037.5);
+        expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.367));
+        expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
+    }
 
     expect(() => validateIronmanActivities([
         { id: 'x', label: 'X', guideOrder: 1, kind: 'prep', qp: MAX_QP, setupTicks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE', source: 'test' },
