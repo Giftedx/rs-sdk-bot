@@ -479,6 +479,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       }),
       key,
     })),
+    // The strict rune pickaxe: from Varrock east bank with the bronze starter, Nurmof's pickaxeshop (rune_pickaxe stock 1,
+    // base 32,000), back to the bank, then one 28-essence trip (extra:essence-28-trip prices that trip).
+    {
+      key: 'extra:rune-pickaxe-nurmof',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28'],
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 91, Hitpoints: 99, Defence: 99, Agility: 99 },
+        inventory: [{ id: 1265, count: 1 }],
+        bank: [{ id: 995, count: 60000 }],
+      },
+      pass: (s: string) => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        if (!gather || !/^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) || !/^ {2}\| ESSENCE_PICK \{"id":1275/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        return mined.ok === true && mined.totalBanked === 28 && mined.trips === 1 && mined.died === false;
+      },
+    },
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
