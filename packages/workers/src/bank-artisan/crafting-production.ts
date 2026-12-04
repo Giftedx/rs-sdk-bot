@@ -517,9 +517,29 @@ export async function runInventoryBank(
                 await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
                 if (opt.makeX) sendCountNow(s.client, opt.count);
                 trace('fast-refill', `n=${n} deposited=${held} component=${opt.component}`);
-                const arrived = await waitUntil(s, () => over() || count(input) > 0, { timeoutTicks: 4 });
-                if (!arrived || count(input) < 1) { fastMenu = false; trace('fast-refill-fallback'); return false; }
+                // The pack held no input before the burst, so a held input or any new skill XP shows the burst ran: with
+                // one input left the server can cut it in the same tick, before the client ever sees it in the pack.
+                const xpNow = () => s.sdk.getSkillXp(r.skill) ?? 0;
+                const ran = () => count(input) > 0 || xpNow() > xp0;
+                const arrived = await waitUntil(s, () => over() || ran(), { timeoutTicks: 4 });
+                if (!arrived || !ran()) {
+                    // The deposit can land without the rest; a product count below the one held is that deposit.
+                    if (held > 0 && count(r.product) < held) banked += held;
+                    fastMenu = false;
+                    trace('fast-refill-fallback', `held=${held} now=${count(r.product)}`);
+                    return false;
+                }
                 banked += held;
+                if (count(input) === 0) {
+                    // Every input is already cut: the products held now were all made after the deposit.
+                    await waitUntil(s, () => over() || count(r.product) > 0, { timeoutTicks: 2 });
+                    const n = count(r.product);
+                    made += n;
+                    attempts += n;
+                    if (n > 0) { totalXpGained += xpNow() - xp0; totalXpMade += n; }
+                    trace('fast-refill-done', `made=${n}`);
+                    return true;
+                }
                 preStarted = { opt, xp: xp0 };
                 return true;
             };
