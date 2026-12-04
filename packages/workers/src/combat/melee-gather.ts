@@ -2098,7 +2098,9 @@ export function createYanilleTravel() {
     const UP = { id: 1734, x: 2603, z: 9478 };
     const DOOR = { id: 2559, x: 2601, z: 9482 };
     const inDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
-    const inRoom = (x: number, z: number) => inDungeon(x, z) && z >= DOOR.z;
+    // The stairs side is the cell south of the door, walled at 2604-2606,9480-9483 (oldwall_blackback, m40_148.jm2);
+    // the room runs east of it at z 9481 too.
+    const inRoom = (x: number, z: number) => inDungeon(x, z) && !(x <= 2606 && z < DOOR.z);
     const door = async (s: CombatSession, op: RegExp, stop: () => boolean, through: () => boolean) => {
         for (let i = 0; i < 25 && !stop() && !through(); i++) {
             const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === DOOR.id && l.x === DOOR.x && l.z === DOOR.z);
