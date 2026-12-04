@@ -201,11 +201,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { ...skills }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
         pass: s => ok(s) && / banked=1 /.test(s),
       })),
-    skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
-      key: 'extra:mine-coal-8', timeoutMs: 600_000, output: / banked=(\d+)/,
-      presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Mining: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }] },
-      pass: s => ok(s) && / banked=8 /.test(s),
-    }),
+    // `-85`: the coal at the Mining the rune-axe row gates on (runite's minimum).
+    ...([['', 99], ['-85', 85]] as const).map(([tag, mining]) =>
+      skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
+        key: `extra:mine-coal-8${tag}`, timeoutMs: 600_000, output: / banked=(\d+)/,
+        presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Mining: mining, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }] },
+        pass: s => ok(s) && / banked=8 /.test(s),
+      })),
     // `-86`: the axe's minimum Smithing (smithing.dbrow rune_axe), so the row can gate at 86.
     ...([['', 99], ['-86', 86]] as const).flatMap(([tag, smithing]) => [
       { key: `extra:smelt-runite-1${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '600', 'runite', 'MAX_MAKE=1', 'ORE_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
