@@ -7,7 +7,7 @@
 // Start staged in the storeroom (preset goutweed_store: %eadgar_quest 110, runes for one Falador and one Trollheim
 // teleport, sharks). Usage: bun scripts/measure/goutweed-trip.ts <bot> [goutweed=fill] [CAP=<ticks>] [FOOD=3]
 import { openQuest } from '../generated/quest-lib';
-import { sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { depositPack } from '../../packages/core/src/deposit';
 
 const GOUTWEED = 3261;
@@ -16,6 +16,7 @@ const UNID_HERBS = new Set([199, 201, 203, 205, 207, 209, 211, 213, 215, 2485, 2
 const CRATE = { id: 3822, x: 2856, z: 10074 };              // level 0; the guard stands on 2857,10075
 const CRATE_TILE = { x: CRATE.x, z: CRATE.z + 1 };
 const KNOCKOUT = { x: 2865, z: 10088 };                     // troll_guard_teleport 0_44_157_49_40
+const SGUARDS = new Set([1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149]); // troll_sguard1-8 (npc.pack)
 const STORE_DOOR = { id: 3810, x: 2869, z: 10085 };         // level 0, south wall
 const SANFEW = { x: 2897, z: 3426 };                         // level 1
 const SANFEW_STAIRS = { id: 1738, x: 2898, z: 3428 };        // level 0
@@ -43,28 +44,75 @@ try {
     const t0 = q.T();
 
     // 1. Crate: one take, a knock-out to 2865,10088, the walk back (about 13 tiles).
+    // A patrolling guard (troll_sguard1-8, ai_timer _troll_sguard every tick) knocks out a player on its tile or 1-2
+    // tiles ahead in its heading (coord_direction gives one of 4 directions). The walk back re-plans every tick with
+    // each guard's tile and the 3 tiles ahead of it closed, and stops when no path is open.
+    const heading = new Map<number, { x: number; z: number; dx: number; dz: number }>();
+    const offGuards = q.s.onTick(() => {
+        for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
+            if (!SGUARDS.has(n.id)) continue;
+            const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
+            const h = heading.get(n.index);
+            const mx = h ? nx - h.x : 0, mz = h ? nz - h.z : 0;
+            const ew = Math.abs(mx) >= Math.abs(mz);
+            heading.set(n.index, mx || mz ? { x: nx, z: nz, dx: ew ? Math.sign(mx) : 0, dz: ew ? 0 : Math.sign(mz) } : { x: nx, z: nz, dx: h?.dx ?? 0, dz: h?.dz ?? 0 });
+        }
+    });
+    const danger = () => {
+        const out: { x: number; z: number }[] = [];
+        for (const h of heading.values()) {
+            out.push({ x: h.x, z: h.z });
+            const dirs = h.dx || h.dz ? [[h.dx, h.dz]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
+            for (const [dx, dz] of dirs) for (let k = 1; k <= 3; k++) out.push({ x: h.x + dx! * k, z: h.z + dz! * k });
+        }
+        return out;
+    };
+    const walker = await sessionWalker(q.s as any);
+    let waits = 0;
+    const toCrate = async (maxTicks = 60) => {
+        const end = q.T() + maxTicks;
+        let clicked = '';
+        while (!at(CRATE_TILE) && q.T() < end) {
+            await q.guard('crate walk');
+            if (q.dialogOpen()) await closeDlg();
+            const p = { x: x(), z: z() };
+            const avoid = danger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === CRATE_TILE.x && t.z === CRATE_TILE.z));
+            let corners: { x: number; z: number }[] = [];
+            try { corners = walker.plan(0, p, CRATE_TILE, avoid); } catch { corners = []; }
+            if (!corners.length) {
+                if (clicked !== `${p.x},${p.z}`) { await walker.walk(p.x, p.z); clicked = `${p.x},${p.z}`; }
+                waits++;
+                await q.waitTicks(1);
+                continue;
+            }
+            const tiles = expandPath(p, corners);
+            const target = tiles[Math.min(tiles.length - 1, 3)]!;
+            if (clicked !== `${target.x},${target.z}`) { await walker.walk(target.x, target.z); clicked = `${target.x},${target.z}`; }
+            await q.waitTicks(1);
+        }
+        return at(CRATE_TILE);
+    };
     let knockouts = 0, misses = 0;
     while (q.cnt(GOUTWEED) < want && free() > 0 && misses < 12) {
         await q.guard('crate');
         await closeDlg();
         if (lv() !== 0 || z() < 10000) await q.fail(`left the storeroom at ${x()},${z()},${lv()}`);
-        if (!at(CRATE_TILE)) {
-            // From the knock-out tile the SDK walk goes round the patrol path; walkPath is the fallback.
-            await q.s.direct({ type: 'walkTo', x: CRATE_TILE.x, z: CRATE_TILE.z, running: true, reason: 'SDK' });
-            if (!(await q.waitUntil(() => at(CRATE_TILE), 20))) {
-                await walkPath(await sessionWalker(q.s as any), [{ x: CRATE_TILE.x, z: CRATE_TILE.z, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
-            }
+        if (!at(CRATE_TILE) && !(await toCrate())) {
+            misses++;
+            console.log(`WARN crate walk ${x()},${z()} t=${q.T() - t0}`);
+            continue;
         }
-        if (!at(CRATE_TILE)) { misses++; console.log(`WARN crate walk ${x()},${z()} t=${q.T() - t0}`); continue; }
         const before = q.cnt(GOUTWEED);
         await q.opLoc(loc(CRATE), 1);
         if (!(await q.waitUntil(() => q.cnt(GOUTWEED) > before, 6))) { misses++; continue; }
-        // The guard's club lands 2 ticks after the take and the teleport 1 tick later.
-        if (await q.waitUntil(() => at(KNOCKOUT), 6)) knockouts++;
+        // The take opens a dialog. take, knock-out and teleport are normal queues, which wait while it is open, so it is
+        // shut at once: the guard's club lands 2 ticks after the take and the teleport 1 tick later.
+        await closeDlg();
+        if (await q.waitUntil(() => at(KNOCKOUT), 8)) knockouts++;
     }
     const goutweed = q.cnt(GOUTWEED);
     const crateTicks = q.T() - t0;
-    console.log(`PHASE crate goutweed=${goutweed} knockouts=${knockouts} misses=${misses} ticks=${crateTicks} hp=${q.hp()}`);
+    console.log(`PHASE crate goutweed=${goutweed} knockouts=${knockouts} misses=${misses} waits=${waits} ticks=${crateTicks} hp=${q.hp()}`);
     if (goutweed < 1) await q.fail('no goutweed');
 
     // 2. Falador teleport, Sanfew upstairs: every goutweed becomes one unidentified herb.
@@ -125,12 +173,9 @@ try {
     await q.walk('to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
     await op('store door', STORE_DOOR, () => z() >= STORE_DOOR.z);
     for (let i = 0; i < 4 && !at(CRATE_TILE); i++) {
-        await closeDlg();
-        await q.s.direct({ type: 'walkTo', x: CRATE_TILE.x, z: CRATE_TILE.z, running: true, reason: 'SDK' });
-        if (!(await q.waitUntil(() => at(CRATE_TILE), 20))) {
-            await walkPath(await sessionWalker(q.s as any), [{ x: CRATE_TILE.x, z: CRATE_TILE.z, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
-        }
+        if (!(await toCrate())) await walkPath(walker, [{ x: CRATE_TILE.x, z: CRATE_TILE.z, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
     }
+    offGuards();
     if (!at(CRATE_TILE)) await q.fail(`return: not at the crate (${x()},${z()},${lv()})`);
     const returnTicks = q.T() - t3;
     const tripTicks = q.T() - t0;

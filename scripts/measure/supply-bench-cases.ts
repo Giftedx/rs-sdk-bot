@@ -128,7 +128,7 @@ export const SUPPLY_BENCH_CASES: readonly BenchCase[] = [
         key: 'extra:supply-taverley-scales',
         script: 'scripts/aio-fighter.ts',
         preset: 'fresh_lumbridge',
-        scriptArgs: ['taverley_scales', '2500', 'MAX_KILLS=2'],
+        scriptArgs: ['druid', '2500', 'taverley_scales', 'MAX_KILLS=2'],
         presetConfig: {
             position: { x: 2946, z: 3368, level: 0 },
             skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
