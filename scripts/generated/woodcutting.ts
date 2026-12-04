@@ -63,6 +63,8 @@ import { approach } from '../../packages/workers/src/logistics/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
+import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/workers/src/bank-artisan/crafting-production';
+import { reserveUserEvents } from '../../packages/workers/src/bank-artisan/burst';
 import {
     decomposeInstantBankAmounts,
     isBesideTreeLoc,
@@ -755,6 +757,8 @@ try {
         return made;
     };
     // A full pack: Make X on the kept logs (the server cuts one each 2 ticks), then drop the bows or tip the shafts.
+    // PRODUCTION_FAST_MENU=0 keeps the menu waits.
+    let fastMenu = process.env.PRODUCTION_FAST_MENU !== '0';
     const fletchPack = async () => {
         const f0 = now();
         fletchCalls++;
@@ -764,16 +768,30 @@ try {
         const slot = FLETCH === 'longbow' ? 'b' : 'a';
         const count = () => ((s.sdk.getInventory() ?? []) as any[]).filter(isTarget).length;
         for (let r = 0; r < 12 && count() > keep && left() > 0 && !died; r++) {
-            await closeModals();
+            const want = count() - keep;
+            const button = componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`);
+            const fast = fastMenu && (want === 1 || canSendCountNow(s.client));
+            if (!fast) await closeModals();
             const knife = slotOf(/^knife$/i);
             const log = ((s.sdk.getInventory() ?? []) as any[]).find(isTarget);
             if (knife === undefined || !log) await end(false, 'fletch needs a knife and a log');
-            const want = count() - keep;
+            if (fast) {
+                // One tick (crafting-production.ts runInventoryBank): use the knife (the menu opens), click the button
+                // (it resumes) and send the count (it resumes p_countdialog). A count that lands by %action_delay keeps
+                // the 3-tick rhythm (cut_logs.rs2 process_fletch_logs). The use closes a level-up dialog at once
+                // (OpHeldUHandler.ts clearPendingAction); no CloseModal goes with it, because the engine acts on
+                // CloseModal in the player's turn and would close the new menu too (CloseModalHandler.ts).
+                await reserveUserEvents(s, want > 1 ? 3 : 2);
+                await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
+                await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
+                if (want > 1) sendCountNow(s.client, want);
+            } else {
             await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
             const opened = await waitUntil(s, () => died || Boolean(st()?.dialog?.isOpen || st()?.interface?.isOpen), { timeoutTicks: 4 });
             if (!opened) continue;
-            await s.direct({ type: 'clickComponent', componentId: componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`), reason: 'SDK' });
-            if (want > 1) {
+            await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
+            }
+            if (want > 1 && !fast) {
                 const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
                 if (typeof c?.isChatBackInputOpen === 'function') await waitUntil(s, () => died || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
                 if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(want);
@@ -787,7 +805,12 @@ try {
                 if (n < prev) { logsCut += prev - n; prev = n; idle = 0; } else idle++;
                 if (st()?.dialog?.isOpen) break;
             }
-            if (process.env.FLETCH_TRACE === '1') console.log(`FLETCH_PASS r=${r} want=${want} left=${count() - keep} idle=${idle} at=${now() - f0}`);
+            if (fast) {
+                clearCountFlag(s.client);
+                // A one-tick start that cut nothing falls back to the menu waits for the rest of the run.
+                if (count() - keep >= want) fastMenu = false;
+            }
+            if (process.env.FLETCH_TRACE === '1') console.log(`FLETCH_PASS r=${r} want=${want} left=${count() - keep} idle=${idle} fast=${fast} at=${now() - f0}`);
         }
         if (FLETCH === 'longbow') {
             // One burst of 5 bows frees the pack; each 3-tick cycle then drops one more bow at no cost.
