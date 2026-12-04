@@ -313,6 +313,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     const smith = byId.get('smith-magic-varrock')?.train;
     expect(smith?.xpPerTick).toMatchObject({ floor: 94.23, realistic: 93.69, evidence: 'MEASURED' });
     expect(smith?.side).toEqual({ magic: 1.41333, mining: 0.93333 });
+    // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
+    expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
     expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
     // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
     expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
