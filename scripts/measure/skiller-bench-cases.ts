@@ -190,7 +190,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // smelted at Al Kharid, the axe smithed at the Varrock west anvil.
     skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '1', 'MAX_TRIPS=1', 'ORE_PROFILE=heroes-runite'], {
       key: 'extra:mine-runite-heroes-1', timeoutMs: 900_000, output: / banked=(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
       pass: s => ok(s) && / banked=1 /.test(s),
     }),
     skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
