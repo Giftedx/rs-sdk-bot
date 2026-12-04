@@ -353,7 +353,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
-    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 33.29, realistic: 27.28, evidence: 'MEASURED' });
+    // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 41.96, realistic: 37.85, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.requires).toEqual(expect.arrayContaining(['smith-iron-furnace', 'ranged-dragons']));
 });
 
 test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
