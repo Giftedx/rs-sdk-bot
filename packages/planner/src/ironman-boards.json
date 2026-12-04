@@ -107,9 +107,10 @@
       "qp": 1,
       "xp": { "mining": 32500 },
       "lump": true,
-      "ticks": { "floor": 363, "realistic": 541 },
-      "evidence": "ESTIMATE",
-      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)",
+      "ticks": { "floor": 464, "realistic": 544 },
+      "evidence": "MEASURED",
+      "source": "ironman-doric hosted lockstep run 47440232308 from a new account: the Rimmington ores (6 clay, 4 copper, 4 iron; 311/247/231t) and the walk to Doric with the hand-in (aio-quester sweep doric, 233/232/233t); seeds 7, 8, 9 sum 544/479/464t",
+      "strict": { "segment": "ironman-doric 03-rimmington..04-doric", "run": "47440232308", "ticks": [544, 479, 464] },
       "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
