@@ -845,7 +845,7 @@
     },
     {
       "id": "ranged-dragons",
-      "label": "Loop B: Safespotted Blue Dragons (MSB + DFS + Solid Protect Melee) -> Ranged 99",
+      "label": "Loop B: Taverley Blue Dragons from the Safespot (Own Magic Shortbow and Iron Arrows, Anti-dragon Shield Carried; Walk Home) -> Ranged 99",
       "guideOrder": 49,
       "kind": "skill",
       "place": "falador",
@@ -859,7 +859,8 @@
       },
       "evidence": "MEASURED",
       "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
-      "minLevel": { "prayer": 43 }
+      "setupTicks": { "floor": 636, "realistic": 710, "evidence": "MEASURED", "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the route's steel axe, Woodcutting 99 (extra:wc-magic-log-1, run 47435941221: 204/150/126 ticks with the bank walk; a rune axe gives 204/98/94, extra:wc-magic-log-1-rune, but no route row gives one), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks." },
+      "minLevel": { "ranged": 50, "fletching": 80, "woodcutting": 75, "crafting": 10 }
     },
     {
       "id": "flax-bowstrings",
