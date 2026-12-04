@@ -982,13 +982,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Ironman smith-magic legs (packages/planner/src/ironman-boards.json): the zoo iron kept, Superheated at the
     // rocks (site) or on the walk to the Ardougne south bank (weave), banked as bars; the bars smithed into iron
     // platebodies at the Varrock west anvil; the platebodies High Alched from the bank. Skills are the row's start.
-    // `-addy49`: the same loop before the rune pickaxe (adamant pickaxe, Mining 49).
-    ...([['site', '', 1275, 64], ['weave', '', 1275, 64], ['weave', '-addy49', 1271, 49]] as const).map(([mode, tag, pick, mining]): BenchCase => ({
-      key: `extra:zoo-superheat-${mode}${tag}`, script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: ['3', mode],
-      pass: (s: string) => ok(s) && new RegExp(`zoo-superheat \\{"mode":"${mode}","trips":3,"ores":69,"bars":69,`).test(s), timeoutMs: 900_000,
+    // `-addy49`: the same loop before the rune pickaxe (adamant pickaxe, Mining 49); `-long`: 10 trips, so run energy
+    // reaches its steady state.
+    ...([['site', '', 1275, 64, 3], ['weave', '', 1275, 64, 3], ['weave', '-addy49', 1271, 49, 3], ['weave', '-long', 1271, 49, 10]] as const).map(([mode, tag, pick, mining, trips]): BenchCase => ({
+      key: `extra:zoo-superheat-${mode}${tag}`, script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: [String(trips), mode],
+      pass: (s: string) => ok(s) && new RegExp(`zoo-superheat \\{"mode":"${mode}","trips":${trips},"ores":${trips * 23},"bars":${trips * 23},`).test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
-        equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: 100 }] },
+        equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
+    { key: 'extra:smith-iron-platebody-banked-yanille', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
+      presetConfig: { position: { x: 2613, z: 3092, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
