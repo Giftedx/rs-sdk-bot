@@ -1023,6 +1023,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
+    // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
+    // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.
+    { key: 'extra:zoo-iron-ore-long', script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: ['10', 'ore'],
+      pass: (s: string) => ok(s) && /zoo-superheat \{"mode":"ore","trips":10,"ores":\d+,"bars":0,/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
+        inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
+    // Banked iron ore smelted at the Al Kharid furnace: smelting.rs2 refines iron half the time without a ring of forging.
+    { key: 'extra:smelt-iron-40', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '2500', 'iron', 'MAX_MAKE=40', 'ORE_RESERVE=0'],
+      pass: s => ok(s) && /"made":40,"banked":40/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 87 }, bank: [{ id: 440, count: 140 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
