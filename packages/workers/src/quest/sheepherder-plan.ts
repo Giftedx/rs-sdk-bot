@@ -86,6 +86,16 @@ export interface HerdView {
     botMovedAt: number;
     sheep: Tile;
     pending: Pending | null;
+    /** The sheep walked on its own in this tick and the one before: its wander mode walks it back toward its spawn
+     * (Npc.ts wanderMode) until a prod sets its mode to none. */
+    wandering?: boolean;
+}
+
+/** Whether the sheep's move into `now` (from `before`, the tile of the tick before) was the step of the prod that fired
+ * in the tick before. A move that was not is the sheep's own wander. */
+export function ownMove(tick: number, before: Tile | null, now: Tile, pending: Pending | null): boolean {
+    if (!before || same(before, now)) return false;
+    return !(pending && pending.fireAt === tick - 1 && same(before, pending.from) && now.x === pending.from.x + pending.dir[0] && now.z === pending.from.z + pending.dir[1]);
 }
 
 export type HerdAction =
@@ -114,6 +124,9 @@ export function herdStep(v: HerdView, can: CanStep, plan: (t: Tile, lastDir: Dir
         // Any side jumps it: the server walks the bot to the nearest side.
         return { kind: 'prod', pending: null, why: 'gate zone' };
     }
+    // A walking sheep moves each tick, so its push tile does too: a prod from any side stops the walk (the server walks
+    // the bot to the sheep, 2 tiles a tick to its 1) and costs one push at most.
+    if (v.wandering) return { kind: 'prod', pending: null, why: 'stop wander' };
     const path = plan(s, v.pending?.dir ?? null);
     const d = path ? firstDir(path) : null;
     if (!d) return { kind: 'wait', why: 'no push path' };

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { openQuest } from './quest-lib';
 import { loadPathfinding } from '../../packages/core/src/pathcache';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { herdStep, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
+import { herdStep, ownMove, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
 
 const HALGRIVE = { x: 2617, z: 3299 };
 const ORBON = { x: 2614, z: 3306 };
@@ -126,6 +126,7 @@ try {
         const j0 = jumps(), t0 = q.T();
         let m: any = pick(n), pending: Pending | null = null, lastTick = -1, walkTo = '';
         let prods = 0, walks = 0, waits = 0, missed = 0, noSheep = 0, lastSeen: Tile | null = null, bestAt = Infinity, bestTick = q.T();
+        let ownBefore = false, noPush = 0, stops = 0;
         while (jumps() === j0) {
             await q.waitUntil(() => q.s.tick() > lastTick, 2);
             await q.guard(`sheep ${n}`);
@@ -136,8 +137,10 @@ try {
             const jumped = (t: Tile | null) => !!t && (inGateZone(t.x, t.z) || inPen(t.x, t.z));
             if (cur ? inPen(cur.x, cur.z) : jumped(lastSeen)) { await q.waitUntil(() => jumps() !== j0, 6); if (jumps() !== j0) break; }
             if (!cur) {
-                m = pick(n); pending = null; lastSeen = null;
+                m = pick(n); pending = null; lastSeen = null; ownBefore = false; noPush = 0;
                 if (!m) {
+                    // Every copy banned: a banned copy may have wandered out of its pocket since, so all are tried again.
+                    banned.clear();
                     if (++noSheep >= 5) await q.fail(`sheep ${n}: no copy in reach after ${noSheep} searches (${banned.size} banned)`);
                     await q.dash(`find sheep ${n}`, SPAWN[n]!.x, SPAWN[n]!.z, 3, 40);
                 }
@@ -146,6 +149,8 @@ try {
             noSheep = 0;
             const sheepAt: Tile = { x: cur.x, z: cur.z };
             if (pending && pending.fireAt === lastTick - 1 && (sheepAt.x !== pending.from.x + pending.dir[0] || sheepAt.z !== pending.from.z + pending.dir[1])) missed++;
+            const own = ownMove(lastTick, lastSeen, sheepAt, pending), wandering = own && ownBefore;
+            ownBefore = own;
             lastSeen = sheepAt;
             // A copy that gets no closer to the gate zone in 60 ticks is boxed in (a pocket, or other NPCs): the next copy.
             const left2 = planFrom(cur.index)(sheepAt, null)?.length ?? Infinity;
@@ -156,7 +161,16 @@ try {
                 continue;
             }
             if (q.T() - t0 > 900) await q.fail(`sheep ${n}: not in the pen after 900 ticks at ${sheepAt.x},${sheepAt.z}`);
-            const act = herdStep({ tick: lastTick, bot: { x: x(), z: z() }, botMovedAt, sheep: sheepAt, pending }, canPush, planFrom(cur.index));
+            const act = herdStep({ tick: lastTick, bot: { x: x(), z: z() }, botMovedAt, sheep: sheepAt, pending, wandering }, canPush, planFrom(cur.index));
+            // No push at all for 4 ticks: a dead end (the lane at 2610,3351-3352 takes a sheep that wanders home from
+            // the pen's east side, and no tile behind it is open). Its wander cannot walk it out, so the next copy.
+            noPush = act.kind === 'wait' && act.why === 'no push path' ? noPush + 1 : 0;
+            if (noPush >= 4) {
+                console.log(`NOTE sheep ${n} copy ${cur.index} has no push at ${sheepAt.x},${sheepAt.z}; next copy`);
+                banned.add(cur.index); m = null; bestAt = Infinity; bestTick = q.T(); noPush = 0;
+                continue;
+            }
+            if (act.why === 'stop wander') stops++;
             if (process.env.SH_TRACE) console.log(`TRACE ${n} t=${lastTick} bot=${x()},${z()} moved=${botMovedAt} sheep=${sheepAt.x},${sheepAt.z} ${act.kind} ${act.why}${act.kind === 'walk' ? ` ${act.to.x},${act.to.z}` : ''}`);
             if (act.kind === 'prod') { await prod(cur); walkTo = ''; if (act.pending) { pending = act.pending; prods++; } }
             else if (act.kind === 'walk') {
@@ -166,7 +180,7 @@ try {
                 walks++;
             } else waits++;
         }
-        console.log(`NOTE sheep ${n} in the pen after ${prods} prods (${walks} walk ticks, ${waits} waits, ${missed} missed) in ${q.T() - t0} ticks at ${q.T()}`);
+        console.log(`NOTE sheep ${n} in the pen after ${prods} prods (${walks} walk ticks, ${waits} waits, ${missed} missed, ${stops} wander stops) in ${q.T() - t0} ticks at ${q.T()}`);
         left.delete(n);
         q.milestone(`sheep${n}`);
         // The jumped sheep is a new NPC that lasts 150 ticks (npc_add(..., 150), diseased_sheep.rs2:95), so it is

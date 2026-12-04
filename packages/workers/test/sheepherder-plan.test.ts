@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { herdStep, inGateZone, inPen, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
+import { herdStep, inGateZone, inPen, ownMove, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
 
 // An open field: only the pen fence blocks (a step into or out of the pen).
 const field: CanStep = (x, z, dx, dz) => inPen(x, z) === inPen(x + dx, z + dz);
@@ -91,6 +91,20 @@ describe('sheep herder push planner', () => {
         const { jumped, prods } = simulate({ x: 2600, z: 3370 }, { x: 2602, z: 3370 });
         expect(prods).toBe(14);
         expect(jumped).toBe(3 + 13 * 2 + 1);
+    });
+
+    test('ownMove tells the step of a prod from the sheep\'s own wander', () => {
+        const pending: Pending = { fireAt: 10, dir: [-1, 0], from: { x: 2600, z: 3370 }, bot: { x: 2601, z: 3370 } };
+        expect(ownMove(11, { x: 2600, z: 3370 }, { x: 2599, z: 3370 }, pending)).toBe(false);
+        expect(ownMove(11, { x: 2600, z: 3370 }, { x: 2600, z: 3369 }, pending)).toBe(true);
+        expect(ownMove(12, { x: 2599, z: 3370 }, { x: 2598, z: 3370 }, pending)).toBe(true);
+        expect(ownMove(12, { x: 2599, z: 3370 }, { x: 2599, z: 3370 }, pending)).toBe(false);
+    });
+
+    test('a wandering sheep gets a prod from any side', () => {
+        const v = { tick: 20, bot: { x: 2605, z: 3375 }, botMovedAt: 18, sheep: { x: 2600, z: 3370 }, pending: null, wandering: true };
+        expect(herdStep(v, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('prod');
+        expect(herdStep({ ...v, wandering: false }, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('walk');
     });
 
     test('a bot far from the sheep walks to the push tile first', () => {
