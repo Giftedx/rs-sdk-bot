@@ -167,7 +167,7 @@ above, `extra:essence-28-trip` (5.46-5.59 ticks an essence), `extra:essence-28-d
 the wizards at the Wizards' Tower, 3 of 128 kills (`wizard.rs2`), banked at Draynor. Body: the Edgeville dungeon giants,
 1 of 64 kills (`giant.rs2`, no rare-table roll, so underground too). Shops sell no talisman. **Evidence:**
 `fighter:wizard` (hosted run 47430501476): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 (72.6-73.2 ticks a kill);
-x 42.67 expected kills. `fighter:giant-body-talisman` (same run): the talisman at kill 2 (1,421 ticks) and at kill 98
+x 42.67 expected kills. `extra:giant-body-talisman` (same run): the talisman at kill 2 (1,421 ticks) and at kill 98
 (6,448 ticks), none in 126 kills by the 8,000-tick cap; 52.36-52.53 ticks a kill after a 1,317-tick start that walks in
 from the Yanille giants; 1,317 + 64 x 52.36-52.53. A dead NPC stays in `nearbyNpcs` at hp 0, so `genericCombatNpc`
 skips it. **Gap:** the Ardougne guards
