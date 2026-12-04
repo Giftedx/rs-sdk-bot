@@ -87,8 +87,10 @@ try {
             // 3. The cattle prod lies inside the pen: in, pick it up, out, wield it.
             if (!held(ITEM.prod)) {
                 await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
+                q.milestone('gate');
                 await gateIn();
                 await pickup('cattle prod', ITEM.prod);
+                q.milestone('picked');
                 await gateOut();
             }
             if (!worn(ITEM.prod)) await wear(ITEM.prod);
@@ -186,7 +188,9 @@ try {
         if (!q.has(bones)) continue;
         if (!inPen(x(), z())) await gateIn();
         await q.step(`furnace ${n}`, () => q.useOnLoc(bones, FURNACE), () => !q.has(bones), 10, 4);
-        await q.waitTicks(3);   // p_delay(3) before the bits are set (sheepherder_furnace.rs2:16-23)
+        // p_delay(3) before the bits are set (sheepherder_furnace.rs2:16-23) holds the bot 4 ticks (PlayerOps.ts P_DELAY:
+        // delayedUntil = tick + 1 + 3); an op sent in a held tick is dropped and the step resends 2 ticks later.
+        await q.waitTicks(4);
         q.milestone(`burned${n}`);
     }
 
