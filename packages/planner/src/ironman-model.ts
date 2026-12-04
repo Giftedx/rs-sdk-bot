@@ -52,8 +52,9 @@ export interface IronmanActivity {
     coins?: { cost?: number; gain?: number; perTick?: number; source: string; farm?: boolean };
     /** Units of a producer step's output that a reserving step leaves over, used by this step. When `from` runs, it makes
      *  (train XP gained / unitXp) units; `reserve` keeps (its XP still to its toLevel / its unitXp) of them, or none once
-     *  it is done. `from` pays `keepTicks` foreground ticks for each spare unit it keeps (bank trips), and this step pays
-     *  `useTicks` and gains `xp` for each unit. A step with `spare` has no `ticks`, `train` or `xp` of its own. */
+     *  it is done. `from` pays `keepTicks` foreground ticks for each unit it keeps (bank trips): the reserve's units and
+     *  the spare ones. This step pays `useTicks` and gains `xp` for each spare unit. A step with `spare` has no `ticks`,
+     *  `train` or `xp` of its own. */
     spare?: {
         from: string;
         unitXp: number;
@@ -450,8 +451,9 @@ function stepDemandAndGain(
                 if (sp.from !== a.id || spare!.done.has(u.id)) continue;
                 const r = spare!.byId.get(sp.reserve.id)?.train;
                 const kept = !r || spare!.done.has(sp.reserve.id) ? 0 : Math.max(0, XP_LEVELS[r.toLevel]! - xp[r.skill]) / sp.reserve.unitXp;
-                const units = Math.max(0, Math.floor(need / sp.unitXp - kept));
-                setup += Math.ceil(units * sp.keepTicks[mode]);
+                const made = need / sp.unitXp;
+                const units = Math.max(0, Math.floor(made - kept));
+                setup += Math.ceil((units + Math.min(made, kept)) * sp.keepTicks[mode]);
                 spareOut.push([u.id, units]);
             }
         }
