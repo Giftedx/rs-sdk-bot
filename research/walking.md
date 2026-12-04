@@ -169,9 +169,13 @@ Walks with a teleport or a jump of more than 2 tiles are left out of the step su
 - The one mid-walk one-step tick (`logistics:walk-to` seed 9, `3092,3245`) is at the Draynor bank, next to the hunter
   square `3087,3238,5`. The bot then stands for 3 ticks.
 - `extra:walk-coal-log` and `extra:magic-guild-trip` have no `sessionWalker` walk.
-- `extra:walk-varrock-ardougne` fails on `master` too: `no route (search over 15000 ms) to 2619,3332,0`.
-  `extra:walk-ardougne-draynor` plans in 13,587 ms of its 15,000 ms budget on a `master` run
-  (`WALK_PLAN_SLOW`) and passes. On the probe runs, seeds 7 and 8 took more than the budget and failed at tick 0.
+- The direct search of `walkWithFerryFallback` (`packages/workers/src/logistics/walk.ts`) has a 15,000 ms budget,
+  because the ferries are the known way. A search over that budget takes the ferries, as a search with no route does.
+  Hosted run 47445066560, seeds 7, 8 and 9: `extra:walk-varrock-ardougne` searches 16,078, 16,202 and 15,953 ms
+  (`WALK_NO_ROUTE ... "why":"budget"`), plans Varrock West to Draynor in 3,033 to 3,389 ms, takes the boats and
+  arrives in 400, 400 and 410 ticks. `extra:walk-ardougne-draynor` searches 16,493 and 16,148 ms on seeds 7 and 8 and
+  takes the boats (227 and 225 ticks). On seed 9 it finds the direct route in 12,308 ms (233 ticks). A walk that
+  takes the boats first waits the whole direct-search budget.
 
 **Gap.** The hunter detours and the 30-tick hold are a safety rule for weak accounts (the accounts of
 `logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` have 10 Hitpoints). The damage that the bot would take on the shorter path is not measured. The steps over the shortest
