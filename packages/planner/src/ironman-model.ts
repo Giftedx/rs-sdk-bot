@@ -9,7 +9,18 @@ import {
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
 export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questpoints'];
 
-const REGION_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
+// Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
+// tools/ironman-travel.ts) times the measured ticks a tile, plus its fixed transport ticks. A place outside that file (a
+// test fixture) pays the flat fallback.
+const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
+const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
+let travelData: { ticksPerTile: Record<Mode, number>; tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> } | undefined;
+export function regionTravelTicks(from: string, to: string, mode: Mode): number {
+    if (from === to) return 0;
+    travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
+    const tiles = travelData!.tiles[from]?.[to];
+    return tiles === undefined ? FALLBACK_TRAVEL_TICKS[mode] : Math.ceil(tiles * travelData!.ticksPerTile[mode] + (travelData!.fixed[from]?.[to] ?? 0));
+}
 const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 const STUN_HOST_MAX_DEAD_SHARE = 0.4;
 const UNLOCK_WEIGHT_PER_DEP = 0.25;
@@ -647,7 +658,7 @@ function trySimulate(
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
-            coinFarmTicks = farmed + (farm.place && currentPlace !== farm.place ? REGION_TRAVEL_TICKS[mode] : 0);
+            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? regionTravelTicks(currentPlace, farm.place, mode) : 0);
             if (farm.place) currentPlace = farm.place;
             t += coinFarmTicks;
             coins += farmed * farm.rate;
@@ -674,7 +685,7 @@ function trySimulate(
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
-        const travelTicks = needsMove ? REGION_TRAVEL_TICKS[mode] : 0;
+        const travelTicks = needsMove ? regionTravelTicks(currentPlace!, a.place!, mode) : 0;
         if (travelTicks > 0) {
             t += travelTicks;
             totalTravel += travelTicks;
