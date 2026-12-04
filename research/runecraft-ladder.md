@@ -81,6 +81,9 @@ Helper rotation estimate (not measured):
 
 - With Distentor essence: fire with a ring gives 26.3-27.1 XP a tick, fire on foot 19.4-19.8, body 19.3, earth 19.0, cosmic 18.3 and nature 14.7.
 - One ring has 8 charges. At 2 charges a 26-essence trip it covers 104 essence and saves 104 x (4.15 - 1.75) = about 248 ticks against walking. A 26-essence trip on foot is about 108 ticks. At 1 charge a trip (87 ticks) a charge saves about 21 ticks, against about 31 at 2 charges a trip (46 ticks).
+- Both legs are near their floors. A 27-essence fire trip on foot takes 111 ticks: 39 to walk out (74 tiles, 37 when running), 9 into the ruins, 16 inside (altar, craft, portal), 36 back and 10 to open the bank, against a floor of about 107. A 28-essence Distentor trip takes 133-143 ticks: 18-19 to the mine, 88-92 mining (84 at 3 ticks an essence), 20-28 back and 3 at the bank, against a floor of about 127.
+- The Duel Arena bank (Fadli, `fadli.rs2` op3 Bank) is 68 tiles from the fire ruins against 88 for Al Kharid, but its path goes round the arena walls: 262, 263 and 265 ticks for 54 essence against 224 (hosted run 47412744821, branch `claude/fire-duel-arena-bank`).
+- No tiara exists in this content, so the talisman takes a slot and a trip holds 27 essence. The ruins answer only a talisman used on them (`[oplocu,_rc_ruins]` in `runecraft.rs2`).
 - The mine's exit portal returns a player to the wizard that sent them (`essence_mine.rs2`). Distentor's legs to Yanille bank take 11 and 12 ticks. Aubury's legs to Varrock east bank take 24 and 24 (`extra:walk-*` cases, hosted run 47398382915).
 - Law: `bank-craft` stops with `no route to 2860,3380,0`. The walker has no Port Sarim boat leg to Entrana.
 - Death: the row puts its altar, entry and exit on one Lumbridge tile. This content has no death temple (`UNSUPPORTED_CARRIER_ALTARS` in `packages/workers/src/runecraft/altars.ts`).
