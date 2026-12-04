@@ -2498,6 +2498,9 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     const wornWeapon = eq().find(i => i.slot === 3)?.id;
     const isMsb = wornWeapon === MSB_ID;
     const shootable = campShootable(p, wornWeapon);
+    const tileOf = (n: NearbyNpc) => `${n.tileX ?? n.x},${n.tileZ ?? n.z}`;
+    const blocked = new Map<number, string>();
+    const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
     const quiverItem = eq().find(i => i.slot === 13);
     const activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
     const hasValidKit = isMsb
@@ -2640,6 +2643,8 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         let lastXp = xp();
         let strayAt: number | undefined;
         let lastAttack = s.tick();
+        let strays = 0;
+        let wasOnSafe = player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
         while (!over() && !witness) {
             await waitTicks(s, 1);
             tryMsbSnapshotSpec();
@@ -2652,7 +2657,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             // the safespot ends the attack; the camp attacks again from the safespot once the target is back in reach.
             const cur = st()?.nearbyNpcs.find(n => n.index === targetIndex && n.id === p.npc);
             const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
-            if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !shootable(cur)) {
+            if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !reach(cur)) {
                 if (strayAt === undefined) {
                     strayAt = s.tick();
                     await s.sdk.sendWalk(p.safe.x, p.safe.z);
@@ -2660,7 +2665,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                     if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
                 } else {
                     // A fresh dragon in reach replaces a target that stays out of reach.
-                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, shootable);
+                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
                     if (alt && alt.index !== targetIndex) {
                         targetIndex = alt.index;
                         attackOp = alt.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
@@ -2680,7 +2685,18 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                 strayAt = undefined;
                 lastAttack = s.tick();
             }
-            if (!near()) throw Error('camp attack moved off safespot');
+            if (!onSafe()) {
+                // The engine walked the account although the target looked in reach (its range or sight test differs
+                // from campShootable on this tile), or the trip left it a tile short: walk back, and leave a target
+                // that pulled it off until that target stands on another tile.
+                if (wasOnSafe && cur) blocked.set(cur.index, tileOf(cur));
+                if (++strays > 12) throw Error('camp attack moved off safespot');
+                strayAt = s.tick();
+                wasOnSafe = false;
+                await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                continue;
+            }
+            wasOnSafe = true;
             // An attack the single-combat lock refused (player_combat.rs2:118, 8 ticks) or that ended goes again
             // after 6 ticks without damage, as the black dragon camp does (REATTACK).
             if (cur && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {

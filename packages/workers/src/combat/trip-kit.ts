@@ -76,6 +76,23 @@ export function blackKit(arrow: string = 'mithril_arrow', arrows = 700): CombatK
 
 export const BLACK_KIT: CombatKit[] = blackKit();
 
+/** The blue dragon camp with the magic shortbow (runRangedCamp takes any arrow in ARROWS with it). The bow is
+ *  two-handed (bows.obj wearpos2=lefthand), so the anti-dragon shield rides in the pack; the camp wears it for each
+ *  loot walk off the safespot. */
+export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks = 2): CombatKit[] {
+    if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000 || !Number.isSafeInteger(sharks) || sharks < 0) {
+        throw Error('blue dragon bow kit: an arrow of ' + BLACK_ARROWS.join(', ') + ', 100 to 5000 of it and 0 or more sharks');
+    }
+    return [
+        kitItem('magic_shortbow', 1, 3),
+        kitItem('antidragonbreathshield'),
+        kitItem(arrow, arrows, 13),
+        kitItem('dusty_key'),
+        ...escapeRunes(),
+        ...(sharks ? [kitItem('shark', sharks)] : []),
+    ];
+}
+
 export const KBD_KIT: CombatKit[] = [
     kitItem('rune_sword', 1, 3),
     kitItem('antidragonbreathshield', 1, 5),
