@@ -140,13 +140,18 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     expect(r.idleTicks).toBe(400);
     expect(r.order[2]!.workTicks).toBe(0);
 
-    // Shipped guide order: Fletching 99 lands after the arrow-supply trip, never inside the knight window before it.
+    // Shipped Fletching row: willow longbows from logs the row chops itself, with no stun guest, no coins and no
+    // arrows for Ranged (its ammunition comes from shops).
     const activities = loadIronmanActivities();
+    const willow = activities.find(a => a.id === 'fletch-willow')!;
+    expect(willow.inside).toBeUndefined();
+    expect(willow.coins).toBeUndefined();
+    expect(willow.requires).toContain('wc-3t-draynor');
+    expect(activities.some(a => a.requires?.includes('fletch-arrows'))).toBe(false);
     const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, 'realistic');
-    const fletch = guide.order.find(s => s.id === 'fletch-arrows')!;
-    const fletchSetup = activities.find(a => a.id === 'fletch-arrows')!.setupTicks!.realistic;
+    const fletch = guide.order.find(s => s.id === 'fletch-willow')!;
     expect(fletch.absorbedTicks).toBe(0);
-    expect(guide.boards.find(b => b.id === 'fletching')!.finish!).toBeGreaterThanOrEqual(fletch.start + fletchSetup);
+    expect(guide.boards.find(b => b.id === 'fletching')!.finish!).toBe(fletch.end);
 
     expect(() => validateIronmanActivities([
         { id: 'x', label: 'X', guideOrder: 1, kind: 'prep', qp: MAX_QP, setupTicks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE', source: 'test' },

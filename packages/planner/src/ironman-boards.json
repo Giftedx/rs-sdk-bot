@@ -763,29 +763,27 @@
         "toLevel": 99,
         "xpPerTick": { "floor": 722, "realistic": 550, "evidence": "MEASURED", "source": "PR #1757 cold bench: skiller:thieving:knights 722 XP/t Lv99 floor (knights-stable 777.5 XP/t); 550 XP/t Lv55->99 realistic over fail curve" }
       },
-      "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 5/t Fletching & 2t Prayer" },
+      "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)" },
       "evidence": "MEASURED",
       "source": "PR #1757 cold bench",
       "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" }
     },
     {
-      "id": "fletch-arrows",
-      "label": "Loop C1/C2: 5/t Headless + Arrow Assembly (Woven Inside Knight Stuns) -> Fletching 99",
+      "id": "fletch-willow",
+      "label": "Loop C1: 3-Tick Draynor Willows Cut Into Unstrung Willow Longbows (Dropped) -> Fletching 99",
       "guideOrder": 48,
       "kind": "skill",
-      "place": "catherby",
+      "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "thieve-knights"],
-      "inside": "thieve-knights",
+      "requires": ["wc-3t-draynor"],
+      "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",
         "toLevel": 99,
-        "xpPerTick": { "floor": 4687, "realistic": 3200, "evidence": "MEASURED", "source": "Master Guide L556/L616 & floor-fletching.ts (5/t arrows + shop pickup)" }
+        "xpPerTick": { "floor": 98.6, "realistic": 91.4, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor hosted run 47391667000: Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs cut into unstrung willow longbows (1,037.5 XP each, cut_logs.dbrow 415 x 25) = 199,200 XP in 2,020/2,179/2,080t (98.6 floor, 91.4 realistic). A cut is 3 ticks a log and a chop click clears the cut, so chop and cut never share a tick." }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L616",
-      "setupTicks": { "floor": 90, "realistic": 160, "evidence": "ESTIMATE", "source": "Master Guide L616 fletching sweep (Trees -> Hickton -> Ranging Guild -> Port Sarim Gerrant): 4 region legs at 18/32t plus 4 shop buys; not measured" },
-      "coins": { "cost": 45600, "source": "the 4,687.5 XP/t floor is 75 arrows a tick at 62.5 XP, the iron arrow (arrows.dbrow experience 25 x 25), plus 25 XP for each headless arrow: Fletching 99 is about 11,400 arrows, 2-coin feathers and 2-coin iron arrowheads (.obj costs) = 45,600 coins; shafts are cut from the account's own logs. A base-price floor, not measured: shop prices rise as stock falls (tools/market-snapshot.ts shopUnit, up to 6x), iron arrowtips stock 2,180 across four shops at +450 an hour each, and 3,585 feathers cost 30,935 coins (research/supply-costs.md:175-176), so a shop-bought Fletching 99 costs more and waits for restocks" }
+      "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
     },
     {
       "id": "ranged-dragons",
@@ -794,7 +792,7 @@
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor", "fletch-arrows"],
+      "requires": ["dragon-slayer", "wc-3t-draynor"],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
@@ -802,7 +800,7 @@
         "side": { "hitpoints": 0.33, "prayer": 0.16, "crafting": 0.17 }
       },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L611",
+      "source": "Master Guide L611; the arrows come from shops (Lowe's steel arrows 1,000, varrock.inv; Ranging Guild adamant 450 and rune 400, ranging.inv), not from Fletching, and their coins are not priced here",
       "minLevel": { "prayer": 43 }
     },
     {
