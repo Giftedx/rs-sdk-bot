@@ -178,7 +178,7 @@
       "lump": true,
       "ticks": { "floor": 1003, "realistic": 1080 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, .practice/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
       "id": "fight-arena",
