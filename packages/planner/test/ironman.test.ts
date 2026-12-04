@@ -224,13 +224,19 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     for (const r of [guide, optimizedFrozen('realistic')]) {
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
         const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
-        const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
+        // fm-willows keeps the logs for the Firemaking XP it still needs when wc-3t-draynor runs. Rows between the two
+        // that give Firemaking XP make fm-willows itself gain less than that, so its own gain is not the count.
+        const wcAt = r.order.indexOf(wc);
+        const fmBefore = r.order.slice(0, wcAt).reduce((sum, s) => sum + (s.xpGained.firemaking ?? 0), 0);
+        const kept = r.order.indexOf(fm) < wcAt ? 0 : Math.max(0, XP99 - fmBefore) / 2250;
+        const made = wc.xpGained.woodcutting! / 1687.5;
+        const logs = Math.max(0, Math.floor(made - kept));
         // Each spare log is cut and strung (cut 1,037.5 + string 1,037.5).
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
-        // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
+        // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
-        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
