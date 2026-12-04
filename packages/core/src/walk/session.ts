@@ -19,6 +19,7 @@ export function applyKnownDoorBlocks(sdk: any, level: number, from: PathTile, to
 }
 
 // The coins in the pack, or null when the state has no inventory.
+let walkStepSeq = 0;
 const packCoins = (sdk: any): number | null => {
     const inv = sdk.getState()?.inventory;
     return Array.isArray(inv) ? inv.filter((i: { id: number }) => i.id === 995).reduce((n: number, i: { count?: number }) => n + (i.count ?? 0), 0) : null;
@@ -76,7 +77,19 @@ export async function sessionWalker(s: {
         tick: () => s.sdk.getState()?.tick,
         pos,
         ...(reach ? { reach } : {}),
-        onTick: cb => s.onTick(cb),
+        onTick: process.env.WALK_STEPS !== '1' ? cb => s.onTick(cb) : cb => {
+            // Probe: one WSTEP line per tick of each walk, with the client's route history (newest first).
+            const id = ++walkStepSeq;
+            const line = (tag: string) => {
+                const c = s.client as { mapBuildBaseX?: number; mapBuildBaseZ?: number; localPlayer?: { routeX: ArrayLike<number>; routeZ: ArrayLike<number> } } | undefined;
+                const lp = c?.localPlayer, p = pos();
+                const r = lp ? [0, 1, 2].map(i => `${(c!.mapBuildBaseX ?? 0) + lp.routeX[i]!},${(c!.mapBuildBaseZ ?? 0) + lp.routeZ[i]!}`).join(' ') : '- - -';
+                console.log(`WSTEP ${id} ${tag} t=${s.sdk.getState()?.tick} @${p ? `${p.x},${p.z},${p.level}` : '-'} route=${r}`);
+            };
+            line('start');
+            const off = s.onTick(() => { line('tick'); cb(); });
+            return () => { line('end'); off(); };
+        },
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),
         interactLoc: (l, op) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }),
