@@ -172,7 +172,7 @@ export async function walkWithFerryFallback(
         // No route to Ardougne North (a weak account east of White Wolf Mountain is still inside the Kandarin box):
         // the direct search above already failed, so the walk ends with that result.
         if (home.ok) from = ARDOUGNE_NORTH;
-        else if (home.reason !== 'precondition' || !home.detail.startsWith('no route to ')) return { ...home, ticks };
+        else if (home.reason !== 'precondition' || !home.detail.startsWith('no route')) return { ...home, ticks };
         else if (direct) return { ...direct, ticks };
     }
     const west = inEast(from) && to.level === 0 && to.x >= 2600 && to.x <= 2690 && to.z >= 3260 && to.z <= 3360;
@@ -192,8 +192,10 @@ export async function walkWithFerryFallback(
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
     }
+    // A direct search over its ferry-leg budget ("no route (search over N ms) to") takes the ferries, as in
+    // logistics/walk.ts.
     const direct = await walk(to, need && first?.from && second?.from ? FERRY_LEG_PLAN_MS : undefined);
-    if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route to ') || !need || !first?.from || !second?.from) {
+    if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route') || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }
     ticks += direct.ticks;
