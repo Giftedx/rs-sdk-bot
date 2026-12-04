@@ -871,20 +871,19 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Falador Newt/Snape + Ardougne Druid Tower 5/t Clean/Mix -> Herblore 99",
+      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Taverley Eye of Newt (Attack, Super Attack) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
-      "place": "ardougne",
+      "place": "falador",
       "qp": 0,
-      "requires": ["druidic-ritual", "thieve-knights"],
-      "minLevel": { "thieving": 46 },
+      "requires": ["druidic-ritual"],
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 110, "realistic": 85, "evidence": "ESTIMATE", "source": "Master Guide L612 Ardougne Chaos Druid Tower + Aemad vials" }
+        "xpPerTick": { "floor": 7.8, "realistic": 7.2, "evidence": "ESTIMATE", "source": "Herb supply measured, mixing not: extra:druid-herbs-99 (hosted run 47417719076, maxed combat) 77/73/71 kills in 2,003/2,001/2,000t with 2 bank trips = 26.0-28.2 t a kill; 0.445 herbs a kill (chaos_druid.rs2: one herb in 35 of 128, two in 11 of 128); 459 XP a herb with shop secondaries only (identify XP 5.86 base on average, herbs.obj; Attack potion from guam 25 and Super attack from irit 100, brew_potion.struct; eye of newt from the Taverley herblore shop): 459 x 0.445 / 26.0 = 7.8, / 28.2 = 7.2 Herblore XP/t. Mixing time is not included (3-unit batches cost about 21 ticks a potion, research/gang-hunt-ops.md). The Master Guide said 85-110; research/combat-measure.md 'Strict Herblore from chaos druids'." }
       },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L612"
+      "source": "hosted run 47417719076 and the server drop and XP tables"
     },
     {
       "id": "pray-finish",
