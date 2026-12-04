@@ -437,6 +437,8 @@ export async function runNpcMagicCli(
             combo,
             teleport: env.COMBO_TELEPORT,
             members: env.MEMBERS === '1',
+            ...(env.HP_FLOOR ? { hpFloor: Number(env.HP_FLOOR) } : {}),
+            ...(env.TARGET_WAIT ? { targetWait: Number(env.TARGET_WAIT) } : {}),
             stop: () => magicStopRequested(account, stopped),
             runComboItem: hooks.runComboItem,
             runComboTeleport: hooks.runComboTeleport,
