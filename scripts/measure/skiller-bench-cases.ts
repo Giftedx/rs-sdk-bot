@@ -189,11 +189,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Heroes' Guild basement (varp 188 heroquest = 15, hero_complete), 8 coal at the Barbarian Village rocks, the bar
     // smelted at Al Kharid, the axe smithed at the Varrock west anvil.
     // The walker weighs the basement's blue dragon (2908,9905) against Hitpoints and Defence (danger/exposure.ts), so the
-    // case runs at the melee levels the planner row asks: 99, and 70 for a lower gate.
-    ...([['', 99], ['-melee70', 70]] as const).map(([tag, lvl]) =>
+    // case runs at the levels a planner row can ask: all 99, melee 70, and `-route`: Mining 85 (runite's minimum) with
+    // the melee levels the static route has after heroes-quest (Attack 99, Strength 99, Defence 98, Hitpoints 82).
+    ...([
+      ['', { Mining: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }],
+      ['-melee70', { Mining: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 }],
+      ['-route', { Mining: 85, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 }],
+    ] as const).map(([tag, skills]) =>
       skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '1', 'MAX_TRIPS=1', 'ORE_PROFILE=heroes-runite'], {
         key: `extra:mine-runite-heroes-1${tag}`, timeoutMs: 900_000, output: / banked=(\d+)/,
-        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 99, Attack: lvl, Strength: lvl, Defence: lvl, Hitpoints: lvl }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
+        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { ...skills }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
         pass: s => ok(s) && / banked=1 /.test(s),
       })),
     skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
@@ -201,10 +206,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Mining: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }] },
       pass: s => ok(s) && / banked=8 /.test(s),
     }),
-    { key: 'extra:smelt-runite-1', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '600', 'runite', 'MAX_MAKE=1', 'ORE_RESERVE=0'], pass: s => ok(s) && /"made":1,"banked":1/.test(s),
-      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 99 }, bank: [{ id: 451, count: 1 }, { id: 453, count: 8 }] } },
-    { key: 'extra:smith-rune-axe', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":1,"banked":1/.test(s),
-      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }] } },
+    // `-86`: the axe's minimum Smithing (smithing.dbrow rune_axe), so the row can gate at 86.
+    ...([['', 99], ['-86', 86]] as const).flatMap(([tag, smithing]) => [
+      { key: `extra:smelt-runite-1${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '600', 'runite', 'MAX_MAKE=1', 'ORE_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+        presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: smithing }, bank: [{ id: 451, count: 1 }, { id: 453, count: 8 }] } },
+      { key: `extra:smith-rune-axe${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+        presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: smithing }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }] } },
+    ]),
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.
