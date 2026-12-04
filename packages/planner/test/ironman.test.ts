@@ -5,13 +5,13 @@ import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, validateIronmanActivities,
+    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
-// block sizes, about 13 s a mode on an idle host; a busy host needs the headroom.
+// block sizes and the slid ungated seed, about 18 s a mode on an idle host; a busy host needs the headroom.
 const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
@@ -153,6 +153,38 @@ test('spare units: the producer\'s output less the reserve\'s remaining need, ke
     expect(() => validateIronmanActivities(mini.map(a => (a.id === 'use' ? { ...a, requires: [] } : a)))).toThrow(/not in requires/);
 });
 
+test('slideToFeasible keeps a seed order and moves each gated row to the first point its gates hold', () => {
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'chop', label: 'Chop', guideOrder: 1, kind: 'skill', minLevel: { mining: 70 }, train: { skill: 'woodcutting', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'quest', label: 'Quest', guideOrder: 2, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'mine', label: 'Mine', guideOrder: 3, kind: 'skill', train: { skill: 'mining', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const byId = new Map(mini.map(a => [a.id, a]));
+    // The gated chop waits for mining; the quest keeps its place before them.
+    expect(slideToFeasible(['chop', 'quest', 'mine'], byId, 'realistic')).toEqual(['quest', 'mine', 'chop']);
+    expect(slideToFeasible(['quest', 'mine', 'chop'], byId, 'realistic')).toEqual(['quest', 'mine', 'chop']);
+    // No row can run: null.
+    const stuck = new Map([['chop', mini[0]!]]);
+    expect(slideToFeasible(['chop'], stuck, 'realistic')).toBeNull();
+});
+
+test('slideToFeasible waits for the coins of a shelf purchase, as the simulator does', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'fund', label: 'Fund', guideOrder: 1, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'buy', label: 'Buy', guideOrder: 2, kind: 'skill', train: { skill: 'fletching', toLevel: 99, xpPerTick: rate },
+            coins: { shelf: { id: 'test-shelf', cost: 20, unitXp: XP99 }, source: 'test' }, evidence: 'ESTIMATE', source: 'test' } as IronmanActivity,
+        { id: 'more', label: 'More', guideOrder: 3, kind: 'prep', ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const byId = new Map(mini.map(a => [a.id, a]));
+    // One 20-coin shelf item needs both 10-coin rewards first.
+    const slid = slideToFeasible(['fund', 'buy', 'more'], byId, 'realistic');
+    expect(slid).toEqual(['fund', 'more', 'buy']);
+    expect(() => simulateIronmanSchedule(slid!, mini, snapshot, 'realistic')).not.toThrow();
+});
+
 test('setupTicks add foreground ticks to a train step only while it has XP to gain, and block host absorption', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
@@ -195,8 +227,8 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
-        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
+        expect(wc.workTicks).toBe(chopTicks + 678 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -205,14 +237,16 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     ])).toThrow(/setupTicks without train/);
 });
 
-test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe Fight Arena pays for, Shilo is quest-gated', () => {
+test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, Shilo is quest-gated', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The steel axe (200 coins at Bob's) needs coins, which first come from Fight Arena; no rune axe is smithed.
+    // The steel axe from Bob's on Fight Arena's coins: the adamant axe needs a Superheat, so a nature rune no shop may
+    // supply (other bot farms empty the rune shops). No rune axe.
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
+    expect(byId.get('wc-3t-draynor')!.coins!.cost).toBe(200);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
     // Mining 99 is the zoo iron with the rune pickaxe (32,000 coins at Nurmof), not the respawn-bound Shilo gem rocks.
@@ -317,6 +351,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
+    // Chaos druid herbs (58.4-63.4 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon scales
+    // (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 65.6-70.6 ticks. ESTIMATE: the vial filling is code-read.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.3, realistic: 14.2, evidence: 'ESTIMATE' });
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 34.52, realistic: 28.16, evidence: 'MEASURED' });
