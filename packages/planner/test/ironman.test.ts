@@ -184,12 +184,14 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     const banked = activities.find(a => a.id === 'fletch-banked-willows')!;
     expect(willow.requires).toContain('fletch-banked-willows');
     expect(banked.spare).toMatchObject({ from: 'wc-3t-draynor', reserve: { id: 'fm-willows' } });
+    // fm-willows burns those logs on the Draynor lines; its rate counts the bank trips (extra:firemaking-willows-banked).
+    expect(activities.find(a => a.id === 'fm-willows')).toMatchObject({ place: 'draynor', train: { xpPerTick: { floor: 477.4, realistic: 475.5, evidence: 'MEASURED' } } });
     for (const r of [guide, optimizedFrozen('realistic')]) {
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
         const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
         const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
         expect(bankedStep.xpGained.fletching).toBe(logs * 1037.5);
-        expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.089));
+        expect(bankedStep.workTicks).toBe(logs * 3);
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
         expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.988));
