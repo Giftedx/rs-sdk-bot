@@ -2,11 +2,13 @@
 // Each arrow is one shot, so the shots take the same ticks whatever the arrow; a stronger arrow gives more XP a shot
 // and costs coins, which the account farms at the knights. The mix takes shop units in order of
 // (ticks a shot + price / farm rate) / XP a shot until the row's XP is covered.
-// Measured basis: the extra:blue-dragon-msb-bronze bench (scripts/measure/blue-dragon-bow.ts, magic shortbow and
-// anti-dragon shield, Ranged 93, 6 kills a seed), hosted run 47406939605 seeds 7-9: 206,200 Ranged XP, 681 bronze
-// arrows, 2,947 ticks (3.12/3.34/3.43 arrows per 1,000 XP; 71.7/67.3/71.0 XP a tick). The engine formulas below
-// give only the XP a shot of each arrow against bronze. Check: they put rune at 470 XP a shot; the rune bench
-// (extra:blue-dragon-msb-rune, same run) measured 201,100 XP for 406 arrows = 495.
+// Measured basis: the extra:blue-dragon-msb-bronze-trip bench (scripts/measure/blue-dragon-bow.ts TRIP=1, magic
+// shortbow, anti-dragon shield carried, Ranged 93): one combatTrip a seed from the Varrock West bank, camp kills until
+// the pack is full, the Varrock teleport and the bank. Hosted run 47413812104 seeds 7-9: 24 kills, 288,800 Ranged XP,
+// 925 bronze arrows, 5,094 ticks bank to bank (3.42/3.25/2.92 arrows per 1,000 XP; 55.2/56.9/58.2 XP a tick). The
+// engine formulas below give only the XP a shot of each arrow against bronze. Check: they put rune at 484 XP a shot;
+// the staged rune bench (extra:blue-dragon-msb-rune, same run) measured 276,500 XP for 528 arrows = 524.
+// Each trip also reads one Varrock teleport: a law, 3 air and a fire rune (runes.obj cost 40, 4, 4).
 // Engine: hit roll randominc(attack) > randominc(defence) (player_combat.rs2:65); attack (level + 8) * (bonus + 64),
 // max hit ((level + 8) * (arrow rangebonus + 64) + 320) / 640 (player_combat_stat.rs2, combat.rs2); npc defence
 // (defence + 9) * (rangedefence + 64) (npc_combat.rs2:330); damage randominc(max) capped at the npc's hitpoints
@@ -16,7 +18,8 @@ import { xpForLevel } from '../../packages/planner/src/curve';
 
 const XP99 = xpForLevel(99);
 const FARM = 11.95; // coins a tick, thieve-knights (research/goldfarm.md)
-const BRONZE = { xp: 206_200, arrows: 681, ticks: 2_947, bestXpPerTick: 71.7 }; // hosted run 47406939605
+const BRONZE = { xp: 288_800, arrows: 925, ticks: 5_094, bestXpPerTick: 58.2, trips: 3 }; // hosted run 47413812104
+const TELEPORT_COINS = 40 + 3 * 4 + 4;
 const [needArg, shopsArg] = process.argv.slice(2);
 const NEED = Number(needArg ?? 541890); // ranged-dragons Ranged XP in the realistic CLI order
 const SHOPS_ON = new Set((shopsArg ?? 'lowe,guild').split(','));
@@ -105,6 +108,8 @@ for (const mode of ['realistic', 'floor'] as const) {
         mix[u.key] = (mix[u.key] ?? 0) + 1;
     }
     const work = n * shotTicks;
+    const trips = Math.ceil(work / (BRONZE.ticks / BRONZE.trips));
     console.log(`[${mode}] ${n} arrows ${JSON.stringify(mix)}, ${coins} coins (${(coins / FARM).toFixed(0)} farm ticks), ` +
-        `${work.toFixed(0)} work ticks, ${(NEED / work).toFixed(1)} Ranged XP a tick${xp < NEED ? ', STOCK SHORT' : ''}`);
+        `${work.toFixed(0)} work ticks, ${(NEED / work).toFixed(1)} Ranged XP a tick${xp < NEED ? ', STOCK SHORT' : ''}; ` +
+        `${trips} trips, ${trips * TELEPORT_COINS} coins of teleport runes, ${coins + trips * TELEPORT_COINS} coins in all`);
 }
