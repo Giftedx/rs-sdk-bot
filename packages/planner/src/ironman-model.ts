@@ -926,7 +926,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
         if (i < 0) return null;
         const chosen = pending.splice(i, 1)[0]!;
         const chosenCoin = stepCoins(chosen, xp, coinState);
-        recordCoins(chosen, xp, coinState, chosenCoin.units);
+        recordCoins(chosen, xp, coinState);
         const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
