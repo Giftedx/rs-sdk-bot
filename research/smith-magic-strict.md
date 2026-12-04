@@ -126,9 +126,9 @@ the staff is not counted.
 
 **Claim:** the live rune shops are empty, so no planner row uses the bolts: they need shop chaos and air runes.
 **Conditions:** the live shelf store (`packages/core/src/shop-shelf.ts`, `.practice/live/shop-shelves/`) records the
-count a bot saw on each shelf. **Evidence:** Aubury (`runeshop.json`) chaos 0 and air 0 on 2026-12-03 (fire, earth,
-mind and death 0, water 1); Betty (`magicshop.json`) every rune 0 on 2026-12-03; the Magic Guild (`magic_guild.json`)
-nature 0 on 2026-11-27, law 0 on 2026-11-30, fire, air, death and blood 0 on 2026-12-03. A rune comes back each 10 to
+count a bot saw on each shelf, with the time in each item's `at` field. **Evidence:** Aubury (`runeshop.json`) chaos 0
+and air 0 (fire, earth, mind and death 0, water 1); Betty (`magicshop.json`) every rune 0; the Magic Guild
+(`magic_guild.json`) nature, law, fire, air, death and blood 0. A rune comes back each 10 to
 300 ticks (`varrock.inv`, `magic_guild.inv`), and the fleet's bots buy it again. With shop runes the bolt row lowered
 the 21-board sum from 1,590,662 to 1,571,669 realistic (snapshot 2026-12-04T19:42:52Z, master `a6ea5f0c61`). **Gap:**
 bolts on the account's own chaos and air runes are not priced; a chaos talisman comes only from the rare drop table.
