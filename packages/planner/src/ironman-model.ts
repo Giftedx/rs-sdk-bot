@@ -9,17 +9,17 @@ import {
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
 export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questpoints'];
 
-// Travel between two places: the world planner's tiles between the place hubs (ironman-travel.json, written by
-// tools/ironman-travel.ts) times the measured ticks a tile. A place outside that file (a test fixture) pays the flat
-// fallback.
+// Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
+// tools/ironman-travel.ts) times the measured ticks a tile, plus its fixed transport ticks. A place outside that file (a
+// test fixture) pays the flat fallback.
 const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
 const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
-let travelData: { ticksPerTile: Record<Mode, number>; tiles: Record<string, Record<string, number>> } | undefined;
+let travelData: { ticksPerTile: Record<Mode, number>; tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> } | undefined;
 export function regionTravelTicks(from: string, to: string, mode: Mode): number {
     if (from === to) return 0;
     travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
     const tiles = travelData!.tiles[from]?.[to];
-    return tiles === undefined ? FALLBACK_TRAVEL_TICKS[mode] : Math.ceil(tiles * travelData!.ticksPerTile[mode]);
+    return tiles === undefined ? FALLBACK_TRAVEL_TICKS[mode] : Math.ceil(tiles * travelData!.ticksPerTile[mode] + (travelData!.fixed[from]?.[to] ?? 0));
 }
 const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 const STUN_HOST_MAX_DEAD_SHARE = 0.4;
