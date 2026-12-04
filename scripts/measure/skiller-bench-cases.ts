@@ -361,12 +361,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.altar === 'earth' && r.consumed === 54 && r.xp === 54 * 162.5 && r.xpBalanced === true && r.bankEssence === 0;
       },
     }),
-    // Fire without a ring of dueling: the craft trip walks from Al Kharid bank (a strict emerald costs about 300 ticks of
-    // Shilo gem mining, gem_rock_table.dbrow uncut_emerald 5/128).
+    // Fire without a ring of dueling: the craft trip walks from the Duel Arena bank, the nearest bank to the ruins (a strict
+    // emerald costs about 700 ticks of Shilo gem mining, research/runecraft-ladder.md).
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=fire', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-fire-walk',
       presetConfig: {
-        position: { x: 3269, z: 3167, level: 0 },
+        position: { x: 3381, z: 3268, level: 0 },
         varps: { 63: 6, 101: 1, 281: 1000 },
         skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
         bank: [{ id: 1436, count: 54 }, { id: 1442, count: 1 }],

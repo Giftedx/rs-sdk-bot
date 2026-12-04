@@ -99,7 +99,8 @@ const ALTAR_NEAREST_BANK: Readonly<Record<string, Tile>> = {
     mind: tile(3094, 3491),
     water: DRAYNOR_BANK,
     earth: tile(3254, 3420),
-    fire: tile(3269, 3167),
+    // The Duel Arena bank (knowledge/banks.json bank:duel-arena-bank:0) is 68 tiles from the fire ruins; Al Kharid is 88.
+    fire: tile(3381, 3268),
     body: tile(3094, 3491),
     cosmic: ZANARIS_BANK,
     nature: tile(2852, 2955),
