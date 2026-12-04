@@ -17,8 +17,8 @@ runes, and 2 staffs of fire; `magearena_runeshop` stocks 250 nature and 20 cosmi
 Magic 66 (`stat(magic) < 66`). **Evidence:** `vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv`,
 `magic_guild.npc` (sell 1000, delta 10). **Gap:** none for the price; whether other players empty the shelf is not known.
 
-**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The 651 runes of
-this route cost 52,870 coins. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
+**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The 595 runes of
+this route (the optimized realistic schedule on master `81db2320a1`) cost 46,150 coins. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
 - base) x delta, -5000, 1000)) / 1000; `runes.obj` naturerune cost 20. A rune comes back each 300 ticks. **Evidence:**
 the formula; a practice trip bought 585 runes for 44,950 coins (`research/combat-measure.md`, 'From Magic 66 the
 Magic Guild's shelf'). **Gap:** none.
@@ -65,8 +65,8 @@ after `interactLoc` at 2655,3283; with `waitTicks(s, 3)` each bank leg is 5 tick
 the click is not read.
 
 **Claim:** Superheat is the cheapest strict Smithing XP. One nature rune buys 1,325 Magic XP as well, which covers most
-of Magic 99. **Conditions:** in the optimized realistic schedule, 532 ores take Smithing from 500,000 XP to 99 and give
-704,900 Magic XP and 465,500 Mining XP. **Evidence:** the row arithmetic in `smith-magic-varrock`. **Gap:** the bench measures the anvil leg at Varrock west.
+of Magic 99. **Conditions:** in the optimized realistic schedule, 408 ores take Smithing from 616,250 XP to 99 and give
+540,600 Magic XP and 357,000 Mining XP. **Evidence:** the row arithmetic in `smith-magic-varrock`. **Gap:** the bench measures the anvil leg at Varrock west.
 The Yanille anvils (2613,3078 and 2613,3081, beside the guild) are nearer. The anvil worker knows no Yanille bank
 entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at tick 3 with `entry ""` (hosted run
 47416774215).
@@ -86,11 +86,12 @@ Magic 90, staff of fire worn, 54 platebodies in the Varrock west bank. **Evidenc
 (hosted run 47416023462): 271 ticks at each seed for 87,750 XP and 18,144 coins. **Gap:** noted platebodies would save the
 bank stage; the item worker does not cast on notes.
 
-**Claim:** alchemy beats Camelot Teleport for the Magic left after Superheat. **Conditions:** 193,197 Magic XP after
-532 Superheats from Magic 66. **Evidence:** 119 alchs take 597 ticks and give 35,642 coins (106 platebodies at 336 and
-13 air runes at 2) for 14,280 coins of nature runes; 140 teleports take 560 ticks and cost about 9,500 coins of law
-runes. The coin gap of about 30,000 coins is about 2,500 ticks of knight pickpocketing (11.95 coins a tick,
-`research/goldfarm.md`). **Gap:** teleports at this volume are not benched.
+**Claim:** alchemy beats Camelot Teleport for the Magic left after Superheat. **Conditions:** 303,747 Magic XP
+after 408 Superheats from Magic 66 and Grand Tree. **Evidence:** 187 alchs take 939 ticks and give 27,428 coins (81
+platebodies at 336 and 106 air runes at 2) for 22,145 coins of nature and air runes; 219 teleports take 876 ticks and
+cost about 18,300 coins of law runes. The coin gap of about 23,600 coins is about 2,000 ticks of knight pickpocketing
+(11.95 coins a tick, `research/goldfarm.md`); the teleports save 63 ticks. For the 106 casts past the platebodies
+alone, teleports save 32 ticks and about 5,250 coins. **Gap:** teleports at this volume are not benched.
 
 **Claim:** Curse over the Ardougne fence takes Magic from 61 toward the guild door at 48.1-68.2 XP a tick.
 **Conditions:** Magic 61, no armour, start at the Ardougne north bank (2615,3332). **Evidence:** `extra:magic-curse-61-66`
@@ -101,12 +102,12 @@ for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 
 
 ## Planner effect
 
-**Claim:** the strict rows raise the realistic 21-board sum from 1,417,742 to 1,477,535 (+59,793) and lower the floor
-sum from 1,260,429 to 1,253,388 (-7,041). **Conditions:** `bun packages/planner/src/ironman-cli.ts
-.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master at `2bb1032e5a`.
-**Evidence:** the realistic schedule puts Curse from Magic 31 to 66 at tick 7,250 (1,927 ticks, 4,732 coins of runes
-and a staff of earth), Smithing 99 at tick 53,201 and Magic 99 at 53,830, against 26,738 and 26,801 with the old rows.
-The smithing row needs 57,674 coins at its start, so the planner farms 2,772 ticks of knight coins before it. The Superheat ores give 465,226 Mining XP, so
-`mine-zoo-iron` has no work left. A move of the three rows to every other slot finds no lower sum
+**Claim:** the strict rows raise the realistic 21-board sum from 1,619,090 to 1,626,625 (+7,535) and the floor sum
+from 1,399,692 to 1,432,888 (+33,196). **Conditions:** `bun packages/planner/src/ironman-cli.ts
+.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master at `81db2320a1`.
+**Evidence:** the realistic schedule puts Curse from Magic 31 to 66 at tick 7,152 (1,927 ticks, 4,732 coins of runes
+and a staff of earth), Smithing 99 at tick 48,934 and Magic 99 at 51,555, against 26,738 and 26,801 with the old rows.
+The smithing row needs 51,500 coins at its start, so the planner farms 2,255 ticks of knight coins before it. The
+Superheat ores give 356,726 Mining XP, so `mine-zoo-iron` keeps 370 ticks of work. A move of the three rows to every other slot finds no lower sum
 (`.practice/smith-magic/try-move.ts`). The coin counts in the rows are for this schedule's start levels. **Gap:** the
 guild trip (`setupTicks` 416-743) is a practice figure, not a hosted bench.
