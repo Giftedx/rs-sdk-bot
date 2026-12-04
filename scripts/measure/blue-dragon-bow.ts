@@ -30,11 +30,17 @@ try {
     let ammoUsed = 0;
     let failure = '';
     let misses = 0;
+    const seen = new Set<string>();
     if (process.env.BOW_TRACE === '1') {
         s.onTick(() => {
             const st = s.sdk.getState();
             const d = (st?.nearbyNpcs ?? []).filter(n => n.id === BLUE_DRAGON.npc).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}${n.inCombat ? 'c' + n.targetIndex : ''}${n.hp ?? '?'}a${n.animId}`);
-            console.log(`TRACE t=${s.tick() - start} me=${st?.player?.worldX},${st?.player?.worldZ} ${d.join(' ')}`);
+            const foes = (st?.nearbyNpcs ?? []).filter(n => n.id !== BLUE_DRAGON.npc && (n.inCombat || n.targetIndex === 32768 + own!)).map(n => `${n.name}#${n.id}:${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}t${n.targetIndex}`);
+            console.log(`TRACE t=${s.tick() - start} me=${st?.player?.worldX},${st?.player?.worldZ} ${d.join(' ')}${foes.length ? ' FOES ' + foes.join(' ') : ''}`);
+            for (const m of st?.gameMessages ?? []) {
+                const key = `${m.observationId ?? m.tick}:${m.text}`;
+                if (!seen.has(key)) { seen.add(key); console.log(`MSG t=${s.tick() - start} ${m.text}`); }
+            }
         });
     }
     while (kills < KILLS && !stopped) {
