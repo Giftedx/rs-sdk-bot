@@ -207,9 +207,9 @@ cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Ev
 ## Planner effect
 
 **Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 71,393 and Magic 99 at 157,212; the
-21-board sum is 1,938,424 realistic and 1,698,433 floor, against 1,681,275 and 1,506,672 with the shop runes.
+21-board sum is 1,938,424 realistic and 1,698,433 floor, against 1,637,209 and 1,498,367 with the shop runes.
 **Conditions:** `bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`
-(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `7800f8b77b`.
+(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `70007db13a`, whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move walks.
 **Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,393 to 71,393) and also ends Mining 99. Watch Tower runs
 first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks) and `body-talisman` (4,679) run before
 `magic-curse-99` (14,761 ticks, 142,451 to 157,212). `wc-3t-draynor` keeps the steel axe: the adamant axe needs one

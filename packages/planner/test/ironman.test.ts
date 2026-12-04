@@ -6,7 +6,7 @@ import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
+    projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
@@ -470,3 +470,24 @@ test('travel between places comes from the world planner matrix, for every place
     // A place outside the matrix (a test fixture) pays the flat fallback.
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
+
+test('a move teleports only after a step buys law runes; no strict row does, so every move walks', () => {
+    // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
+    const walk = regionTravel('falador', 'varrock', 'realistic');
+    const tele = regionTravel('falador', 'varrock', 'realistic', true);
+    expect(walk).toEqual({ ticks: 128, laws: 0 });
+    expect(tele.laws).toBe(1);
+    expect(tele.ticks).toBeLessThan(walk.ticks / 3);
+    // Other bot farms empty the rune shops: no strict row buys law runes (the account has no law talisman route).
+    const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
+    expect(guild).toEqual([]);
+    for (const mode of ['floor', 'realistic'] as const) {
+        const opt = optimizedFrozen(mode);
+        let place: string | undefined;
+        for (const s of opt.order) {
+            const a = loadIronmanActivities().find(x => x.id === s.id)!;
+            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode));
+            if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+        }
+    }
+}, OPTIMIZER_TIMEOUT_MS);
