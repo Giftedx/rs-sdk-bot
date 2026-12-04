@@ -599,6 +599,15 @@ try {
                 for (const amt of boneAmounts) {
                     await s.direct({ type: 'bankWithdraw', slot: best!.slot, amount: amt, reason: 'SDK' });
                 }
+                // WC_BANK_LOGS: the next tree's click goes out in the deposit's tick. The server runs the deposits first,
+                // then the click closes the bank (OpLocHandler clearPendingAction) and walks there; the pack is the receipt.
+                if (BANK_LOGS > 0 && boneAmounts.length === 0 && depReqs.length + 2 <= 5) {
+                    const next = choose();
+                    if (next) {
+                        await s.direct({ type: 'interactLoc', x: next.x, z: next.z, locId: next.id, optionIndex: next.op, reason: 'SDK' });
+                        preApproach = next;
+                    }
+                }
                 const depsSettled = () => {
                     const curInv = (s.sdk.getInventory() ?? []) as any[];
                     if (curInv.some(i => DROP_LOGS.test(i.name))) return false;
@@ -840,6 +849,8 @@ try {
     };
 
     let cur: any = null, moved = false, lastLvl = lvl(), spot = 0;
+    // A tree clicked in a deposit's tick (restock): the approach waits for it without a second click.
+    let preApproach: any = null;
     const spots = [site.anchor, ...(site.more ?? [])];
     let lastXp = xp(), lastGain = now();
     for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft()) && !died && left() > 0; i++) {
@@ -883,12 +894,14 @@ try {
             cur = null;
         }
         if (!cur) {
-            const t = choose();
+            const early = preApproach && standing(preApproach) ? preApproach : null;
+            preApproach = null;
+            const t = early ?? choose();
             // Away from the main spot (either via spot switch or drifting toward secondary trees), a tree kind better
             // than the best in view sends the bot back to the main spot, which holds the site's best trees.
             const pAt = pos();
             const unlocked = Math.max(...TREES.filter(k => k.level <= lvl()).map(k => k.level));
-            if ((spot !== 0 || (pAt && cheb(site.anchor, pAt) > 14)) && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
+            if (!early && (spot !== 0 || (pAt && cheb(site.anchor, pAt) > 14)) && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
                 spot = 0;
                 await walk(site.anchor.x, site.anchor.z, 2);
                 continue;
@@ -904,7 +917,7 @@ try {
             // A tree 4 footprint-perimeter tiles or less away (while not inside an open bank modal): the next knife
             // cycle clicks it directly so the 2-tile/tick run arrives before the T+2 roll.
             const p = pos();
-            if (p && !st()?.bank?.isOpen && process.env.WC_QUICK !== '0' && edgeDist(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
+            if (!early && p && !st()?.bank?.isOpen && process.env.WC_QUICK !== '0' && edgeDist(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
                 cur = t;
                 moved = true;
                 quick++;
@@ -915,7 +928,7 @@ try {
             // Direct OPLOC1 clears any open chatbox dialog or bank modal synchronously (OpLocHandler.clearPendingAction);
             // break immediately when beside the true 2x2/3x3 footprint instead of waiting 1-2 stationary ticks.
             const a0 = now();
-            await s.direct({ type: 'interactLoc', x: t.x, z: t.z, locId: t.id, optionIndex: t.op, reason: 'SDK' });
+            if (!early) await s.direct({ type: 'interactLoc', x: t.x, z: t.z, locId: t.id, optionIndex: t.op, reason: 'SDK' });
             approaches++;
             let prev = pos();
             for (let k = 0; k < 25 && !died; k++) {
