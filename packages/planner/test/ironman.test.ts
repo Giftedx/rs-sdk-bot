@@ -229,9 +229,11 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.unmeasured).toContain('heroes-quest');
-        // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except Runecraft.
+        // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except the Runecraft
+        // tail (its rings and the loop).
         const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
-        const lastSkillWork = Math.max(...opt.order.filter(s => s.id !== 'rc-fire-dueling' && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
+        const runecraftTail = new Set(['dueling-rings', 'rc-fire-dueling']);
+        const lastSkillWork = Math.max(...opt.order.filter(s => !runecraftTail.has(s.id) && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
         for (const q of qpOnly) expect(q.start).toBeGreaterThanOrEqual(lastSkillWork);
     }
 }, OPTIMIZER_TIMEOUT_MS);
@@ -288,8 +290,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
-    // 28-essence Distentor trips (4.71-4.86 t/essence) plus fire craft by ring of dueling (1.75-1.79 t/essence), 175 XP per essence.
-    expect(byId.get('rc-fire-dueling')?.train?.xpPerTick).toMatchObject({ floor: 27.1, realistic: 26.3, evidence: 'MEASURED' });
+    // 28-essence Distentor trips (4.71-4.86 t/essence); fire craft by the 11 rings (1.75-1.79 t/essence), then on foot (4.15 t/essence).
+    expect(byId.get('rc-fire-dueling')?.train?.xpPerTick).toMatchObject({ floor: 20.9, realistic: 20.5, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
