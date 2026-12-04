@@ -78,6 +78,15 @@ try {
     };
     // The jail's front door (loc_1536 at 3128,3246, north wall): opened by tile before a talk inside.
     const jailDoor = () => q.openDoor('jail door', 3128, 3246);
+    // Inside the jail an account below combat 53 (twice the guards' 26) prays Protect from Melee (prayer 14, Prayer 43,
+    // skill_prayer/configs/prayers.dbrow): a strict account at combat 13 had the Keli talk cut by guard hits down to its
+    // hitpoint floor (hosted run 47439578264, seed 8).
+    const PROTECT_MELEE = 14;
+    const protectMelee = async (on: boolean): Promise<void> => {
+        const p = q.st()?.prayers;
+        if (on && ((q.st()?.player?.combatLevel ?? 99) > 52 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
+        if (!!p?.activePrayers?.[PROTECT_MELEE] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
+    };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
     await q.talk('hassan 1', /^hassan$/i, [/can i help you/i], () => q.sawText(/see the spymaster, osman/i), HASSAN);
@@ -91,8 +100,10 @@ try {
     // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
     await lumbridge('lumbridge teleport 1');
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
+    await protectMelee(true);
     await jailDoor();
     await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
+    await protectMelee(false);
     q.milestone('print');
     // 4. Ned makes the wig from 3 balls of wool (ned.rs2:104-121); the yellow dye on it (quest_prince.rs2:1-12).
     await q.walk('to ned', [{ x: NED.x + 1, z: NED.z - 1, tol: 1 }]);
@@ -121,6 +132,7 @@ try {
     // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,
     // quest_prince.rs2:14-32); the key on the cell door from the north (:34-44); the prince takes the disguise and key.
     await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
+    await protectMelee(true);
     await jailDoor();
     const beers0 = q.cnt(ITEM.beer);
     await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
@@ -143,6 +155,7 @@ try {
     // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
     await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
     await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);
+    await protectMelee(false);
     q.milestone(100);
 
     // Teleport directly from inside the cell when Lumbridge Teleport is castable (spells/teleport.rs2:54-120); accounts

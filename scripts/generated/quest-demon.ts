@@ -154,12 +154,17 @@ try {
     // The dark wizards beside the circle (levels 7 and 20) attack an account below twice their level; in single-way
     // combat Delrith then answers "I'm already under attack!" (a strict account at combat 3 spent the whole loop so).
     // The account fights back whoever targets it (an NPC's player target is index + 32768) under Protect from Magic
-    // (prayer 12, Prayer 37: skill_prayer/configs/prayers.dbrow), then turns to Delrith.
-    const PROTECT_MAGIC = 12;
-    const protectMagic = async (on: boolean) => {
-        const p = q.st()?.prayers;
-        if (on && ((q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 37 || (p?.prayerPoints ?? 0) <= 0)) return;
-        if (!!p?.activePrayers?.[PROTECT_MAGIC] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MAGIC, reason: 'SDK' });
+    // (prayer 12, Prayer 37), then turns to Delrith. While Delrith fights it, it prays Protect from Melee (prayer 14,
+    // Prayer 43; skill_prayer/configs/prayers.dbrow): a caster whose strikes missed fell to its hitpoint floor under
+    // Delrith's crush hits (hosted run 47439578264, seed 9). Turning one protection on turns the other off.
+    const PROTECT = { magic: 12, melee: 14 } as const, PRAYER_LEVEL = { magic: 37, melee: 43 } as const;
+    const protect = async (which: keyof typeof PROTECT | null) => {
+        const p = q.st()?.prayers, on = (k: keyof typeof PROTECT) => !!p?.activePrayers?.[PROTECT[k]];
+        if (which && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= PRAYER_LEVEL[which] && (p?.prayerPoints ?? 0) > 0) {
+            if (!on(which)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[which], reason: 'SDK' });
+            return;
+        }
+        for (const k of ['magic', 'melee'] as const) if (on(k)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[k], reason: 'SDK' });
     };
     const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && n.targetIndex >= 32768 && n.distance <= 8
         && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
@@ -177,17 +182,17 @@ try {
             // own: the caster asks every tick and attack() keeps the five-tick cast rate.
             if (!f) refused = q.msgCount(/already under attack/i);
             if (f && (!caster || q.msgCount(/already under attack/i) > refused)) {
-                await protectMagic(true);
+                await protect('magic');
                 if (caster || q.st()?.player?.combat?.targetIndex !== f.index) await attack(f);
             } else {
-                await protectMagic(!!f);
                 const n = q.npc(/^delrith$/i);
+                await protect(f ? 'magic' : n && n.targetIndex >= 32768 && n.distance <= 2 ? 'melee' : null);
                 if (n && (caster || t % 4 === 0)) await attack(n);
             }
         }
         await q.waitTicks(1);
     }
-    await protectMagic(false);
+    await protect(null);
     q.milestone(100);
     off();
     await q.end(questDone, 'qp=3');
