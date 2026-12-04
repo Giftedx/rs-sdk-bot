@@ -16,8 +16,8 @@ const UNLOCK_WEIGHT_PER_DEP = 0.25;
 const UNLOCK_WEIGHT_PER_QP = 0.05;
 const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
-const MAX_BLOCK = 3;
-const MAX_SEARCH_PASSES = 8;
+const BLOCK_SIZES = [3, 5] as const;
+const MAX_SEARCH_PASSES = 20;
 
 export type ActivityKind = 'quest' | 'prep' | 'skill';
 
@@ -48,8 +48,21 @@ export interface IronmanActivity {
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
-     *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp). */
-    coins?: { cost?: number; gain?: number; perTick?: number; source: string; farm?: boolean };
+     *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp).
+     *  `shelf`: units bought at the start, one for each `unitXp` of the train XP still to gain, so the cost follows the
+     *  step's place in the schedule. Steps that name one shelf `id` share its sales: the k-th unit sold from it costs
+     *  floor((1000 + min(10k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000, delta 10; no restock).
+     *  `back`: coins at the end, `each` for each `unitXp` of the train XP gained, for at most the units the `from` step
+     *  made (its train XP gained / `fromUnitXp`). */
+    coins?: {
+        cost?: number;
+        gain?: number;
+        perTick?: number;
+        source: string;
+        farm?: boolean;
+        shelf?: { id: string; cost: number; unitXp: number };
+        back?: { unitXp: number; each: number; from: string; fromUnitXp: number };
+    };
     /** Units of a producer step's output that a reserving step leaves over, used by this step. When `from` runs, it makes
      *  (train XP gained / unitXp) units; `reserve` keeps (its XP still to its toLevel / its unitXp) of them, or none once
      *  it is done. `from` pays `keepTicks` foreground ticks for each unit it keeps (bank trips): the reserve's units and
@@ -282,6 +295,14 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             if (![cost, gain, perTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
                 throw new Error(`Activity ${a.id} has invalid coins ${JSON.stringify(a.coins)}`);
             }
+            const { shelf, back } = a.coins;
+            if (shelf && (!a.train || !shelf.id || !(shelf.cost > 0) || !(shelf.unitXp > 0))) {
+                throw new Error(`Activity ${a.id} has an invalid coins.shelf ${JSON.stringify(shelf)}`);
+            }
+            if (back && (!a.train || !(back.unitXp > 0) || !(back.each > 0) || !(back.fromUnitXp > 0)
+                || !(a.requires ?? []).includes(back.from))) {
+                throw new Error(`Activity ${a.id} has an invalid coins.back ${JSON.stringify(back)}`);
+            }
         }
         if (a.spare) {
             const sp = a.spare;
@@ -399,6 +420,49 @@ export function guideStaticOrder(activities: readonly IronmanActivity[]): string
     return out;
 }
 
+/** Shop shelf sales and each train step's XP gained, for `coins.shelf` and `coins.back`. */
+export interface CoinState {
+    sold: Map<string, number>;
+    trained: Map<string, number>;
+}
+
+export const newCoinState = (): CoinState => ({ sold: new Map(), trained: new Map() });
+
+/** The k-th unit sold from a shelf at sell 1000, delta 10 (shop.rs2 calc_shop_value). */
+export function shelfUnitPrice(cost: number, k: number): number {
+    return Math.floor(((1000 + Math.min(10 * k, 5000)) * cost) / 1000);
+}
+
+/** A step's coins at its place in the schedule: `cost` at the start (fixed plus shelf units for the train XP still to
+ *  gain) and `gain` at the end (fixed plus `back`). */
+export function stepCoins(
+    a: IronmanActivity,
+    xp: Readonly<Record<Skill, number>>,
+    st: CoinState,
+): { cost: number; gain: number; units: number } {
+    const c = a.coins;
+    let cost = c?.cost ?? 0;
+    let gain = c?.gain ?? 0;
+    let units = 0;
+    const need = a.train ? Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]) : 0;
+    if (c?.shelf && need > 0) {
+        units = Math.ceil(need / c.shelf.unitXp);
+        const k0 = st.sold.get(c.shelf.id) ?? 0;
+        for (let k = k0; k < k0 + units; k++) cost += shelfUnitPrice(c.shelf.cost, k);
+    }
+    if (c?.back && need > 0) {
+        const made = Math.floor((st.trained.get(c.back.from) ?? 0) / c.back.fromUnitXp);
+        gain += Math.min(Math.ceil(need / c.back.unitXp), made) * c.back.each;
+    }
+    return { cost, gain, units };
+}
+
+/** Record a step's shelf sales and train XP once it runs. */
+function recordCoins(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState, units: number) {
+    if (a.coins?.shelf && units > 0) st.sold.set(a.coins.shelf.id, (st.sold.get(a.coins.shelf.id) ?? 0) + units);
+    if (a.train) st.trained.set(a.id, Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]));
+}
+
 function canExecuteStep(
     a: IronmanActivity,
     done: ReadonlySet<string>,
@@ -406,12 +470,13 @@ function canExecuteStep(
     qp: number,
     coins: number,
     farmRate = 0,
+    cost = a.coins?.cost ?? 0,
 ): { ok: true } | { ok: false; reason: string } {
     for (const req of a.requires ?? []) {
         if (!done.has(req)) return { ok: false, reason: `${a.id} requires ${req} first` };
     }
-    if ((a.coins?.cost ?? 0) > coins && farmRate <= 0) {
-        return { ok: false, reason: `${a.id} requires ${a.coins!.cost} coins (have ${Math.floor(coins)})` };
+    if (cost > coins && farmRate <= 0) {
+        return { ok: false, reason: `${a.id} requires ${cost} coins (have ${Math.floor(coins)})` };
     }
     if ((a.minQp ?? 0) > qp) {
         return { ok: false, reason: `${a.id} requires ${a.minQp} QP (have ${qp})` };
@@ -555,6 +620,7 @@ function trySimulate(
 
     let qp = 0;
     let coins = 0;
+    const coinState = newCoinState();
     const farm: { rate: number; place?: string } = { rate: 0 };
     let qpFinish: number | null = null;
     let t = 0;
@@ -572,10 +638,12 @@ function trySimulate(
         if (!a) return { ok: false, reason: `Unknown activity id ${id}` };
         if (done.has(id)) return { ok: false, reason: `Duplicate activity id ${id}` };
 
-        const gate = canExecuteStep(a, done, xp, qp, coins, farm.rate);
+        const stepCoin = stepCoins(a, xp, coinState);
+        const gate = canExecuteStep(a, done, xp, qp, coins, farm.rate, stepCoin.cost);
         if (!gate.ok) return gate;
+        recordCoins(a, xp, coinState, stepCoin.units);
         let coinFarmTicks = 0;
-        const shortfall = (a.coins?.cost ?? 0) - coins;
+        const shortfall = stepCoin.cost - coins;
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
@@ -584,7 +652,7 @@ function trySimulate(
             t += coinFarmTicks;
             coins += farmed * farm.rate;
         }
-        coins -= a.coins?.cost ?? 0;
+        coins -= stepCoin.cost;
 
         const { rawWork, setup, gained, spareOut } = stepDemandAndGain(a, xp, mode, spare);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
@@ -658,7 +726,7 @@ function trySimulate(
             ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
             : [];
 
-        coins += (a.coins?.gain ?? 0) + (a.coins?.perTick ?? 0) * workTicks;
+        coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
@@ -790,11 +858,13 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     let qp = 0;
     let coins = 0;
     let farmRate = 0;
+    const coinState = newCoinState();
     let prevId: string | undefined;
     const out: string[] = [];
 
     while (done.size < activities.length) {
-        const eligible = activities.filter(a => !done.has(a.id) && canExecuteStep(a, done, xp, qp, coins, farmRate).ok);
+        const eligible = activities.filter(a => !done.has(a.id)
+            && canExecuteStep(a, done, xp, qp, coins, farmRate, stepCoins(a, xp, coinState).cost).ok);
         if (eligible.length === 0) {
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
@@ -803,13 +873,15 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
+        const chosenCoin = stepCoins(chosen, xp, coinState);
+        recordCoins(chosen, xp, coinState, chosenCoin.units);
         const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
         prevId = chosen.id;
         qp += chosen.qp ?? 0;
-        coins = Math.max(coins, chosen.coins?.cost ?? 0) - (chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        coins = Math.max(coins, chosenCoin.cost) - chosenCoin.cost + chosenCoin.gain + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
         if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
@@ -817,7 +889,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
 }
 
 /**
- * Local search from one seed order: move each block of 1..MAX_BLOCK adjacent activities to its best feasible
+ * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
  * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
  */
 function blockRelocationSearch(
@@ -825,6 +897,7 @@ function blockRelocationSearch(
     byId: ReadonlyMap<string, IronmanActivity>,
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    maxBlock: number,
 ): { order: string[]; result: IronmanScheduleResult } | null {
     const first = trySimulate(seed, byId, snapshot, mode);
     if (!first.ok) return null;
@@ -833,7 +906,7 @@ function blockRelocationSearch(
     const n = order.length;
     for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
         let improved = false;
-        for (let len = 1; len <= MAX_BLOCK; len++) {
+        for (let len = 1; len <= maxBlock; len++) {
             for (let i = 0; i + len <= n; i++) {
                 const block = order.slice(i, i + len);
                 const rest = [...order.slice(0, i), ...order.slice(i + len)];
@@ -873,18 +946,22 @@ export function optimizeIronmanSchedule(
     // guide order is the fallback when greedy construction stalls on a gate.
     let candidates: string[][];
     try {
-        candidates = [buildGreedySmithOrder(activities, mode)];
+        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)];
     } catch {
         candidates = [guideStaticOrder(activities)];
     }
 
     let bestOrder: string[] | null = null;
     let bestResult: IronmanScheduleResult | null = null;
+    // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
+    // larger search is never worse than the Smith seed with 3-step blocks alone.
     for (const cand of candidates) {
-        const searched = blockRelocationSearch(cand, byId, snapshot, mode);
-        if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
-            bestOrder = searched.order;
-            bestResult = searched.result;
+        for (const maxBlock of BLOCK_SIZES) {
+            const searched = blockRelocationSearch(cand, byId, snapshot, mode, maxBlock);
+            if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
+                bestOrder = searched.order;
+                bestResult = searched.result;
+            }
         }
     }
     if (!bestOrder) throw new Error('No feasible Ironman schedule among the seed orders');

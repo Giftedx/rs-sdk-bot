@@ -5,13 +5,14 @@ import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, simulateIronmanSchedule, validateIronmanActivities,
+    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
-// One optimizer run per mode (about 2 s each) shared by every test that reads the optimized schedule.
-const OPTIMIZER_TIMEOUT_MS = 30_000;
+// One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
+// block sizes, about 13 s a mode on an idle host; a busy host needs the headroom.
+const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
     let r = optimizedByMode.get(mode);
@@ -379,4 +380,30 @@ test('coin farm: after a farm step, a shortfall is farmed at its rate before the
     expect(step.coinsAfter).toBe(0);
     // With no farm step the purchase waits for coins that never come.
     expect(() => simulateIronmanSchedule(['buy', 'farm'], [farmStep, buy], snapshot, 'realistic')).toThrow(/requires 1500 coins/);
+});
+
+test('coins.shelf: units follow the XP still to gain on a shared shelf; coins.back stops at the units the producer made', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const base = { guideOrder: 1, evidence: 'ESTIMATE' as const, source: 'test' };
+    const rate = { floor: 1000, realistic: 1000 };
+    const bank = { ...base, id: 'bank', label: 'Bank', kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, coins: { gain: 1_000_000, source: 's' } };
+    const make = { ...base, id: 'make', label: 'Make', kind: 'skill' as const, requires: ['bank'],
+        train: { skill: 'smithing' as const, toLevel: 99, xpPerTick: rate }, coins: { cost: 500, shelf: { id: 'runes', cost: 20, unitXp: 2000 }, source: 's' } };
+    const use = { ...base, id: 'use', label: 'Use', kind: 'skill' as const, requires: ['make'],
+        train: { skill: 'magic' as const, toLevel: 99, xpPerTick: rate },
+        coins: { shelf: { id: 'runes', cost: 20, unitXp: 5000 }, back: { unitXp: 5000, each: 336, from: 'make', fromUnitXp: 40_000 }, source: 's' } };
+    const r = simulateIronmanSchedule(['bank', 'make', 'use'], [bank, make, use], snapshot, 'realistic');
+    const at = (id: string) => r.order.find(s => s.id === id)!;
+    const price = (from: number, n: number) => Array.from({ length: n }, (_, i) => shelfUnitPrice(20, from + i)).reduce((a, b) => a + b, 0);
+    const made = Math.ceil(at('make').xpGained.smithing! / 2000);
+    const casts = Math.ceil(at('use').xpGained.magic! / 5000);
+    // The second step's runes continue up the shelf's curve; its coins back stop at the producer's 1 unit a 40,000 XP.
+    expect(at('make').coinsAfter).toBe(at('bank').coinsAfter - 500 - price(0, made));
+    const back = Math.min(casts, Math.floor(at('make').xpGained.smithing! / 40_000)) * 336;
+    expect(back).toBeLessThan(casts * 336);
+    expect(at('use').coinsAfter).toBe(at('make').coinsAfter - price(made, casts) + back);
+    expect(shelfUnitPrice(20, 0)).toBe(20);
+    expect(shelfUnitPrice(20, 500)).toBe(120);
+    expect(shelfUnitPrice(20, 900)).toBe(120);
+    expect(() => validateIronmanActivities([{ ...use, requires: [] }])).toThrow(/invalid coins.back/);
 });
