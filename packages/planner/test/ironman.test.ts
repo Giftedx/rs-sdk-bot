@@ -10,8 +10,9 @@ import {
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
-// One optimizer run per mode (about 2 s each) shared by every test that reads the optimized schedule.
-const OPTIMIZER_TIMEOUT_MS = 30_000;
+// One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
+// block sizes, about 13 s a mode on an idle host; a busy host needs the headroom.
+const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
     let r = optimizedByMode.get(mode);
