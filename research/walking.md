@@ -169,13 +169,14 @@ Walks with a teleport or a jump of more than 2 tiles are left out of the step su
 - The one mid-walk one-step tick (`logistics:walk-to` seed 9, `3092,3245`) is at the Draynor bank, next to the hunter
   square `3087,3238,5`. The bot then stands for 3 ticks.
 - `extra:walk-coal-log` and `extra:magic-guild-trip` have no `sessionWalker` walk.
-- The direct search of `walkWithFerryFallback` (`packages/workers/src/logistics/walk.ts`) has a 15,000 ms budget,
-  because the ferries are the known way. A search over that budget takes the ferries, as a search with no route does.
-  Hosted run 47445066560, seeds 7, 8 and 9: `extra:walk-varrock-ardougne` searches 16,078, 16,202 and 15,953 ms
-  (`WALK_NO_ROUTE ... "why":"budget"`), plans Varrock West to Draynor in 3,033 to 3,389 ms, takes the boats and
-  arrives in 400, 400 and 410 ticks. `extra:walk-ardougne-draynor` searches 16,493 and 16,148 ms on seeds 7 and 8 and
-  takes the boats (227 and 225 ticks). On seed 9 it finds the direct route in 12,308 ms (233 ticks). A walk that
-  takes the boats first waits the whole direct-search budget.
+- The direct search of `walkWithFerryFallback` (`packages/workers/src/logistics/walk.ts`) is a probe for a teleport
+  route with a 6,000 ms budget (`FERRY_PROBE_MS`). A search over that budget takes the ferries, as a search with no
+  route does. A cold search (`.practice/walk-ferry-race/time-direct.ts`, empty leg store) finds the Camelot,
+  Lumbridge and ring of dueling teleport routes in 1.5 to 3.3 s and the planner's own two-boat route in 14 to 18 s.
+  No land route from Varrock West, Falador, Port Sarim or Taverley to Ardougne North comes inside 30 s, also for an
+  account with all levels 80. Hosted run 47448740425, seeds 7, 8 and 9: the probe ends at 6,875 to 7,126 ms, and the
+  walks arrive by boat in 400, 400 and 410 ticks (`extra:walk-varrock-ardougne`) and 226, 225 and 231 ticks
+  (`extra:walk-ardougne-draynor`).
 
 **Gap.** The hunter detours and the 30-tick hold are a safety rule for weak accounts (the accounts of
 `logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` have 10 Hitpoints). The damage that the bot would take on the shorter path is not measured. The steps over the shortest
