@@ -1122,6 +1122,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The strict Ironman Magic Guild door by Curse over the fence from Magic 61 (magic-66-bolt prices the faster bolts).
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
+    // The same Curse in a worn iron set (full helm, platebody, platelegs, kiteshield: magic attack -65), so every cast
+    // splashes: a splash gives the XP and never closes the cow to the spell for 100 ticks. The smithing loop makes the
+    // iron platebodies.
+    { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99, Defence: 10 },
+        equipment: [{ id: 1153, count: 1, slot: 0 }, { id: 1115, count: 1, slot: 4 }, { id: 1191, count: 1, slot: 5 }, { id: 1067, count: 1, slot: 7 }],
+        bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
+      key: 'extra:magic-curse-splash-iron', timeoutMs: 900_000 },
     // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
     // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
     // tile the walker marks the cows unreachable and the worker finds no target.
