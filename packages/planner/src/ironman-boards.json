@@ -821,23 +821,35 @@
       "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
     },
     {
+      "id": "arrows-own",
+      "label": "Loop B prep: 1,619 Own Iron Arrows (Normal-Log Shafts at Draynor, Lumbridge Chicken Feathers, Own Iron Bars as Tips) for ranged-dragons",
+      "guideOrder": 49,
+      "kind": "prep",
+      "place": "draynor",
+      "qp": 0,
+      "requires": ["wc-3t-draynor", "smith-magic-varrock"],
+      "minLevel": { "fletching": 15 },
+      "xp": { "fletching": 161900 },
+      "ticks": { "floor": 7515, "realistic": 7869 },
+      "evidence": "MEASURED",
+      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,619 iron arrows the account makes (iron 335 XP a shot against the bench's bronze 325, from the engine hit roll and max hit). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,658 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,753 ticks). Tips from 108 of smith-magic-varrock's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (457 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
+    },
+    {
       "id": "ranged-dragons",
       "label": "Loop B: Safespotted Blue Dragons (MSB + DFS + Solid Protect Melee) -> Ranged 99",
       "guideOrder": 49,
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor"],
+      "requires": ["dragon-slayer", "wc-3t-draynor", "arrows-own"],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
-        "xpPerTick": { "floor": 65, "realistic": 59, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-bronze-trip hosted run 47415722826 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador: magic shortbow, anti-dragon shield carried, Ranged 93; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the Falador teleport and the bank): 24 kills, 291,400 XP in 4,976 ticks bank to bank over seeds 7-9 (65.1/54.7/56.0 XP a tick; floor from the best seed), scaled to the shop mix below by XP a shot: bun tools/measure/ironman-arrow-mix.ts. The same trip banking at Varrock West gave 56.7 a tick (run 47413812104). Staged on the safespot with no trip the camp gives 77.1 a tick (extra:blue-dragon-msb-bronze, 262,200 XP in 3,402 ticks, run 47413812104); rune arrows staged give 106.5 (extra:blue-dragon-msb-rune, 276,500 XP in 2,597 ticks), under the Master Guide's 135." },
+        "xpPerTick": { "floor": 63, "realistic": 57, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-bronze-trip hosted run 47422271007 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk: magic shortbow, anti-dragon shield carried, Ranged 93; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 27 kills, 355,700 XP in 6,354 ticks bank to bank over seeds 7-9 (56.4/50.9/61.6 XP a tick; floor from the best seed), scaled to iron arrows (arrows-own) by XP a shot: bun tools/measure/ironman-own-arrows.ts. Staged on the safespot with no trip the camp gives 77.1 a tick (extra:blue-dragon-msb-bronze, run 47413812104); rune arrows staged give 106.5 (extra:blue-dragon-msb-rune), under the Master Guide's 135." },
         "side": { "hitpoints": 0.33, "prayer": 0.16, "crafting": 0.17 }
       },
-      "setupTicks": { "floor": 72, "realistic": 128, "evidence": "ESTIMATE", "source": "the shop trip Falador -> Lowe's (Varrock) -> Ranging Guild -> Magic Guild (Yanille) -> Falador: four region legs at the planner's 18/32 ticks" },
-      "coins": { "cost": 7756, "source": "bun tools/measure/ironman-arrow-mix.ts: 7,416 coins for 1,712 shop arrows for the row's 541,890 Ranged XP (762 bronze, 200 iron and 25 steel from Lowe's, varrock.inv; 500 bronze, 200 iron and 25 steel from the Ranging Guild bowshop, ranging.inv, Ranged 40; shopUnit curve, sell 1000, delta 10), and 340 coins for the Falador teleport runes of 6 trips (6 law, 18 air and 6 water runes, runes.obj cost 40, 4, 4) from the Magic Guild shop in Yanille (magic_guild.inv magicguildshop, 1,000 law runes, sell 1000, delta 10; the door asks Magic 66, magic_guild.rs2:11, and the route has Magic 99 at magic-cleanup). The other law rune shops come later or cost more: Tutab on Ape Atoll (quest_mm.inv, 250; asks a worn monkey greegree and amulet of monkey speak, mm_shopkeepers.rs2:74) and Lundail in the Mage Arena bank (mage_arena.inv, 250; deep Wilderness). warchest-rc gives 18,000 Runecraft XP, under the Runecraft 54 of the law altar. Arrows per 1,000 XP are measured for bronze over the bank trip (3.19: 930 arrows for 291,400 XP, extra:blue-dragon-msb-bronze-trip hosted run 47415722826) and set for the other arrows by the engine hit roll and max hit against bronze; rune measured 1.91 staged (528 for 276,500 XP, extra:blue-dragon-msb-rune, run 47413812104) against 2.06 from the formulas. Units are taken by (ticks a shot + price / 11.95) / XP a shot, so the mix is the fewest total ticks: rune and adamant cost 400 and 80 coins and up. Lowe's alone is 9,234 coins and 140 more ticks in total. Arrows picked up again after a kill are not counted (the camp leaves them)." },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L611; the arrows come from shops, not from Fletching (coins below)",
+      "source": "Master Guide L611; the arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops",
       "minLevel": { "prayer": 43 }
     },
     {
