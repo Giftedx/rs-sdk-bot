@@ -225,6 +225,12 @@ export async function run(ctx: RunnerContext): Promise<void> {
         }
         if (inRuneAltar()) throw new Error(`loop-d start: inside a rune altar and the exit portal did not work at ${q.pos()?.worldX},${q.pos()?.worldZ}`);
         console.log(`LOOP_D_START_POS ${JSON.stringify({ x: q.pos()?.worldX, z: q.pos()?.worldZ })}`);
+        // At Runecraft 99 the stage has no work: end here, so a run that only records the receipt does not walk to the
+        // Falador bank and the Heroes' Guild first.
+        if (q.xp('Runecraft') >= XP_99) {
+            await q.end(true, `Loop D complete: Runecraft already 99 at start (RC=${q.xp('Runecraft')})`);
+            return;
+        }
 
         const rcLootGuard = createOwnKillLootGuard();
 

@@ -53,5 +53,25 @@ export function ironmanStageCases(): BenchCase[] {
             pass: s => stageReceiptPassed(s, 'loop-d'),
             timeoutMs: 1_800_000,
         },
+        {
+            // Loop D from Runecraft 99 at the Edgeville bank, where a finished live run ends: the stage ends at its
+            // start and only records the receipt.
+            key: 'extra:ironman-stage-loop-d-at-99',
+            script: 'scripts/ironman-live-run/run-module.ts',
+            scriptArgs: ['--script', 'scripts/ironman-live-run/loop-d-live.ts', '--is-loop'],
+            preset: 'fresh_lumbridge',
+            presetConfig: {
+                position: { x: 3094, z: 3489, level: 0 },
+                varps: QUESTS_145_VARPS,
+                skills: {
+                    Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Cooking: 99,
+                    Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99,
+                    Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99,
+                },
+                bank: [{ id: 1446, count: 1 }, { id: 1436, count: 53 }, { id: 563, count: 40 }, { id: 556, count: 300 }],
+            },
+            pass: s => stageReceiptPassed(s, 'loop-d'),
+            timeoutMs: 600_000,
+        },
     ];
 }
