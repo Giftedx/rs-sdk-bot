@@ -169,6 +169,22 @@ test('slideToFeasible keeps a seed order and moves each gated row to the first p
     expect(slideToFeasible(['chop'], stuck, 'realistic')).toBeNull();
 });
 
+test('slideToFeasible waits for the coins of a shelf purchase, as the simulator does', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'fund', label: 'Fund', guideOrder: 1, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'buy', label: 'Buy', guideOrder: 2, kind: 'skill', train: { skill: 'fletching', toLevel: 99, xpPerTick: rate },
+            coins: { shelf: { id: 'test-shelf', cost: 20, unitXp: XP99 }, source: 'test' }, evidence: 'ESTIMATE', source: 'test' } as IronmanActivity,
+        { id: 'more', label: 'More', guideOrder: 3, kind: 'prep', ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const byId = new Map(mini.map(a => [a.id, a]));
+    // One 20-coin shelf item needs both 10-coin rewards first.
+    const slid = slideToFeasible(['fund', 'buy', 'more'], byId, 'realistic');
+    expect(slid).toEqual(['fund', 'more', 'buy']);
+    expect(() => simulateIronmanSchedule(slid!, mini, snapshot, 'realistic')).not.toThrow();
+});
+
 test('setupTicks add foreground ticks to a train step only while it has XP to gain, and block host absorption', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
@@ -338,6 +354,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
     expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
     expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
+    // Chaos druid herbs (58.4-63.4 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon scales
+    // (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 65.6-70.6 ticks. ESTIMATE: the vial filling is code-read.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.3, realistic: 14.2, evidence: 'ESTIMATE' });
     // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
     expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
 });

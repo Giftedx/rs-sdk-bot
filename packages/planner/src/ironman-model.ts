@@ -899,18 +899,23 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
     const spare = spareState(byId, done);
     const xp = createStartingXp();
     let qp = 0, coins = 0, farmRate = 0;
+    // The same coin bookkeeping as buildGreedySmithOrder: shelf and back-priced rows cost what stepCoins says at
+    // their place, so a purchase waits until the coins are there instead of making the seed infeasible.
+    const coinState = newCoinState();
     const pending = seed.map(id => byId.get(id)!).filter(Boolean);
     const out: string[] = [];
     while (pending.length > 0) {
-        const i = pending.findIndex(a => canExecuteStep(a, done, xp, qp, coins, farmRate).ok);
+        const i = pending.findIndex(a => canExecuteStep(a, done, xp, qp, coins, farmRate, stepCoins(a, xp, coinState).cost).ok);
         if (i < 0) return null;
         const chosen = pending.splice(i, 1)[0]!;
+        const chosenCoin = stepCoins(chosen, xp, coinState);
+        recordCoins(chosen, xp, coinState, chosenCoin.units);
         const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
         qp += chosen.qp ?? 0;
-        coins = Math.max(coins, chosen.coins?.cost ?? 0) - (chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        coins = Math.max(coins, chosenCoin.cost) - chosenCoin.cost + chosenCoin.gain + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
         if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
