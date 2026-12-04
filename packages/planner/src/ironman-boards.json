@@ -702,7 +702,7 @@
         "xpPerTick": { "floor": 94.23, "realistic": 93.69, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9). The ore: extra:zoo-superheat-weave-long (scripts/measure/zoo-superheat-bank.ts, hosted run 47416774215): adamant pickaxe, Mining 49, knife reset, staff of fire worn, 10 trips of 23 ores mined at the six zoo rocks, Superheated on the walk to the Ardougne south bank and banked as bars, 1,902/1,889/1,897t for 230 ores (8.213-8.270 t/ore; each trip mine 74-85, cast and walk 71, bank 5, back 38, so run energy holds). The anvil: extra:smith-iron-platebody-banked (hosted run 47416023462): 125 banked iron bars into 25 iron platebodies at the Varrock west anvil, 217/217/217t (1.736 t/bar). Each ore gives 312.5 Smithing XP at the Superheat (smelting.struct iron 125 x 25) and 625 at the anvil (smithing.rs2, 25 a bar x 25): 937.5 / (8.213 + 1.736) = 94.23 floor, 937.5 / (8.270 + 1.736) = 93.69 realistic. The rune pickaxe at Mining 64 is 8.174 t/ore (extra:zoo-superheat-weave, run 47416023462), so the adamant rate stands after the rune pickaxe too." },
         "side": { "magic": 1.41333, "mining": 0.93333 }
       },
-      "setupTicks": { "floor": 416, "realistic": 743, "evidence": "ESTIMATE", "source": "The Magic Guild shopping trip from Ardougne (research/combat-measure.md 'From Magic 66 the Magic Guild's shelf', practice, one run): the staff step 327 ticks and the 585-nature step 411 ticks, then a Varrock Teleport (Magic 25, 1 law and 3 air runes from the same shelf, about 5 ticks) to the anvil. Floor counts the nature step alone." },
+      "setupTicks": { "floor": 614, "realistic": 614, "evidence": "MEASURED", "source": "extra:magic-guild-trip (scripts/chain.ts, hosted run 47422952560), Magic 66, coins in the bank, from the Ardougne south bank: the staff of fire from the Magic Guild store (upstairs, aio-market shop-buy magic_guild) banked at Yanille 318 ticks and 1,500 coins; 595 nature runes in one shop trip (BANK_AT=0) 218 ticks and 46,150 coins; the walk from the Yanille bank to the zoo iron rocks 74 ticks; 610 ticks at each of seeds 7, 8 and 9. Then a Varrock Teleport to the anvil (Magic 25, 1 law and 3 air runes, 4 ticks a cast: tools/measure/floor-teleport.ts)." },
       "coins": { "cost": 51500, "source": "Magic Guild shelf (magic_guild.inv, magic_guild.npc sell 1000, delta 10, shopUnit curve), one trip: 595 nature runes (runes.obj cost 20, stock 1000; the k-th rune costs 20 + 0.2k, 120 at most), 24,603 coins for the 408 Superheats and 21,547 for the 187 High Alchemy casts of magic-cleanup; 106 air runes (cost 4) for the casts the platebodies do not cover 598; a staff of fire (staves.obj 1,500, stock 2) 1,500; 1 law and 3 air runes for the Varrock Teleport 52. An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) 3,200. The counts are for the optimized realistic schedule, where the row starts at 616,250 Smithing XP (382,208 to 99 / 937.5 = 408 ores) and Magic 66." },
       "evidence": "MEASURED",
       "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this loop 93.7-94.2 Smithing XP a tick with 1.413 Magic and 0.933 Mining XP for each Smithing XP and one nature rune (20-120 coins) an ore; Superheat at the rocks before the walk 9.652 t/ore (extra:zoo-superheat-site, 82.3 XP/t); gold with Goldsmith gauntlets 12.9-13.7 XP/t (PR #1731, 2 rocks at a 200-tick respawn); furnace iron with no ring of forging half the bars (about 54 XP/t and no Magic XP); a ring of forging needs an emerald (about 700 ticks of Shilo gems) a 140 bars; steel needs 2 coal a bar on top of the iron. Magic Guild door: magic-66-curse."
@@ -828,23 +828,35 @@
       "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
     },
     {
+      "id": "arrows-own",
+      "label": "Loop B prep: 1,619 Own Iron Arrows (Normal-Log Shafts at Draynor, Lumbridge Chicken Feathers, Own Iron Bars as Tips) for ranged-dragons",
+      "guideOrder": 49,
+      "kind": "prep",
+      "place": "draynor",
+      "qp": 0,
+      "requires": ["wc-3t-draynor", "smith-magic-varrock"],
+      "minLevel": { "fletching": 15 },
+      "xp": { "fletching": 161900 },
+      "ticks": { "floor": 7515, "realistic": 7869 },
+      "evidence": "MEASURED",
+      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,619 iron arrows the account makes (iron 335 XP a shot against the bench's bronze 325, from the engine hit roll and max hit). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,658 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,753 ticks). Tips from 108 of smith-magic-varrock's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (457 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
+    },
+    {
       "id": "ranged-dragons",
       "label": "Loop B: Safespotted Blue Dragons (MSB + DFS + Solid Protect Melee) -> Ranged 99",
       "guideOrder": 49,
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor"],
+      "requires": ["dragon-slayer", "wc-3t-draynor", "arrows-own"],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
-        "xpPerTick": { "floor": 72, "realistic": 70, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-bronze hosted run 47406939605 (scripts/measure/blue-dragon-bow.ts: magic shortbow and anti-dragon shield staged on the Taverley safespot, Ranged 93, 6 camp kills a seed): 206,200 XP in 2,947 ticks over seeds 7-9 (71.7/67.3/71.0 XP a tick), scaled to the shop mix below by XP a shot: bun tools/measure/ironman-arrow-mix.ts. Rune arrows measured 201,100 XP in 1,882 ticks (106.9 a tick) in the same run (extra:blue-dragon-msb-rune), under the Master Guide's 135. The bench has no bank trip: hides and bones fill the pack after 13 kills." },
+        "xpPerTick": { "floor": 63, "realistic": 57, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-bronze-trip hosted run 47422271007 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk: magic shortbow, anti-dragon shield carried, Ranged 93; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 27 kills, 355,700 XP in 6,354 ticks bank to bank over seeds 7-9 (56.4/50.9/61.6 XP a tick; floor from the best seed), scaled to iron arrows (arrows-own) by XP a shot: bun tools/measure/ironman-own-arrows.ts. Staged on the safespot with no trip the camp gives 77.1 a tick (extra:blue-dragon-msb-bronze, run 47413812104); rune arrows staged give 106.5 (extra:blue-dragon-msb-rune), under the Master Guide's 135." },
         "side": { "hitpoints": 0.33, "prayer": 0.16, "crafting": 0.17 }
       },
-      "setupTicks": { "floor": 54, "realistic": 96, "evidence": "ESTIMATE", "source": "the shop trip Falador -> Lowe's (Varrock) -> Ranging Guild -> Falador: three region legs at the planner's 18/32 ticks" },
-      "coins": { "cost": 7440, "source": "bun tools/measure/ironman-arrow-mix.ts: 1,778 shop arrows for the row's 541,890 Ranged XP, 926 bronze, 167 iron and 9 steel from Lowe's (varrock.inv), 500 bronze, 167 iron and 9 steel from the Ranging Guild bowshop (ranging.inv, Ranged 40), priced on the shopUnit curve (sell 1000, delta 10). Arrows per 1,000 XP are measured for bronze (3.30: 681 arrows for 206,200 XP, extra:blue-dragon-msb-bronze hosted run 47406939605) and set for the other arrows by the engine hit roll and max hit against bronze; rune measured 2.02 (406 for 201,100 XP, extra:blue-dragon-msb-rune) against 2.13 from the formulas. Units are taken by (ticks a shot + price / 11.95) / XP a shot, so the mix is the fewest total ticks: rune and adamant cost 400 and 80 coins and up. Lowe's alone is 9,090 coins and 132 more ticks in total. Arrows picked up again after a kill are not counted (the camp leaves them)." },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L611; the arrows come from shops, not from Fletching (coins below)",
+      "source": "Master Guide L611; the arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops",
       "minLevel": { "prayer": 43 }
     },
     {
