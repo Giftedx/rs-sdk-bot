@@ -230,7 +230,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
-        expect(wc.workTicks).toBe(chopTicks + 597 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        expect(wc.workTicks).toBe(chopTicks + 594 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -245,10 +245,10 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses a smithed adama
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The adamant axe: Mining 70 for the ore, Smithing 71 for the axe, Superheat from smith-magic-varrock's kit; no
-    // coins (no shop axe) and no rune axe.
+    // The adamant axe: Mining 84 (the level the detour is measured at; smith-magic-varrock gives at least that much),
+    // Smithing 71 for the axe, Superheat from smith-magic-varrock's kit; no coins (no shop axe) and no rune axe.
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['smith-magic-varrock']);
-    expect(byId.get('wc-3t-draynor')!.minLevel).toEqual({ mining: 70, smithing: 71 });
+    expect(byId.get('wc-3t-draynor')!.minLevel).toEqual({ mining: 84, smithing: 71 });
     expect(byId.get('wc-3t-draynor')!.coins).toBeUndefined();
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
@@ -337,9 +337,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Adamant axe, from the Draynor bank to Woodcutting 99: 998,458 XP over 3,409 (best) and 3,567 (slowest) ticks,
-    // after the 486-597 tick detour that smiths the axe.
+    // after the 441-594 tick detour that smiths the axe.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 292.9, realistic: 279.9, evidence: 'MEASURED' });
-    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 486, realistic: 597, evidence: 'MEASURED' });
+    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 441, realistic: 594, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
     // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):
@@ -350,9 +350,10 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
     expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
     expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
-    // Chaos druid herbs (58.4-63.4 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon scales
-    // (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 65.6-70.6 ticks. ESTIMATE: the vial filling is code-read.
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.3, realistic: 14.2, evidence: 'ESTIMATE' });
+    // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon
+    // scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 45.3-46.7 ticks. ESTIMATE: the vial filling and the
+    // lockpick trip are code-read.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
     // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
     expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
 });
@@ -472,11 +473,22 @@ test('after the Magic Guild trip buys law runes, a move teleports when that is f
         const opt = optimizedFrozen(mode);
         const guildEnd = opt.order.find(s => s.id === 'smith-magic-varrock')!.end;
         let place: string | undefined;
+        const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            // Before the law runes, every move walks.
-            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode));
+            // Before the law runes, every move walks, at the walking level of the shortcut quests done so far.
+            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            done.add(s.id);
         }
     }
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('a walk counts on a quest shortcut only once its quest is done', () => {
+    // Al Kharid to Catherby: the all-quest route flies a gnome glider (The Grand Tree); with no quests it walks.
+    const none = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set());
+    const all = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['tree-gnome-village', 'grand-tree', 'shilo-village', 'qp-troll-chain']));
+    expect(none).toBeGreaterThan(all * 2);
+    // A later quest done out of order does not open the earlier levels' shortcuts.
+    expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
+});

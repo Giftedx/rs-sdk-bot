@@ -656,6 +656,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
     { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
+    // The three chaos druid sites, each from its own bank: Taverley dungeon (6 druids, Falador west bank), Yanille town
+    // dungeon (7, Yanille bank), Edgeville dungeon past the Wilderness gate (11, Edgeville bank). Each also runs with a
+    // second account at the same site (druid-contest.ts), the cost of a rival. Yanille's room door needs Thieving 82 and
+    // a lockpick (1523, pickpocketed from rogues, not used up).
+    ...([['taverley', 'druid', 2946, 3368, []], ['yanille', 'yanille_druid', 2613, 3092, []], ['edgeville', 'edgeville_druid', 3094, 3491, ['ALLOW_WILDERNESS=1']]] as const)
+      .flatMap(([site, target, x, z, extra]) => {
+        const base = PRESETS.gather_combat_druid!;
+        const presetConfig = { ...base, position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
+          inventory: [...(base.inventory ?? []), ...(site === 'yanille' ? [{ id: 1523, count: 1 }] : [])] };
+        return [
+          { key: `extra:druid-herbs-${site}`, script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', target, ...extra], pass: ok, output: /kills=(\d+)/, presetConfig },
+          { key: `extra:druid-contest-${site}`, script: 'scripts/measure/druid-contest.ts', preset: 'gather_combat_druid', scriptArgs: ['{bot:b}', target, '2000', ...extra], pass: ok,
+            output: /kills=(\d+)/, timeoutMs: 600_000, presetConfig, companions: [{ suffix: 'b', preset: 'gather_combat_druid', presetConfig: { ...presetConfig, position: { x: x + 1, z, level: 0 } } }] },
+        ] satisfies BenchCase[];
+      }),
     // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
     // Falador west bank, Trollheim teleport and the stronghold back to the crate).
     { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
@@ -1120,10 +1135,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
     // The adamant axe detour for wc-3t-draynor: Draynor bank -> Lumbridge Swamp east mine (1 adamantite, 6 coal,
-    // Superheat) -> the anvil at 2999,3144 -> the Draynor willows. Skills are the axe's gates (Mining 70, Smithing 71).
+    // Superheat) -> the anvil at 2999,3144 -> the Draynor willows. Mining 84 is the row's gate: smith-magic-varrock, which
+    // the row requires, gives at least that much Mining XP. Smithing 71 is the axe's level.
     { key: 'extra:adamant-axe-make', script: 'scripts/measure/adamant-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /adamant-axe \{"ticks":\d+,"axe":1,/.test(s),
-      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 70, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 84, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 1271, count: 1 }, { id: 2347, count: 1 }, { id: 561, count: 5 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
     // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
     // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.

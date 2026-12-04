@@ -1405,18 +1405,28 @@ spawn only in the Wilderness (3214,3809) and Tirannwn.
 
 ### Herb sources
 
-**Claim:** at maxed combat a Taverley dungeon chaos druid gives a herb every 58.4-63.4 ticks, bank trips included.
-No other monster gives more herbs a kill.
-**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:druid-herbs-99` (`aio-fighter.ts druid`, Attack, Strength,
-Defence and Hitpoints 99, rune scimitar), 2,000-tick runs with 2 bank trips each.
-**Evidence:** 77, 73 and 71 kills in 2,003, 2,001 and 2,000 ticks (hosted run 47417719076); 635 of the 2,000 ticks
-were the walk to the bank and back (`walkTicks=635`). Herbs a kill from the drop tables
+**Claim:** the Yanille dungeon chaos druids give a herb every 38.1-39.5 ticks at maxed combat, bank trips included,
+against 57.5-59.1 at Taverley and an unsteady 62-92 at Edgeville. Yanille also loses least to a rival: two accounts
+there make 192-201 kills in 2,000 ticks, two at Taverley 140-143. No other monster gives more herbs a kill.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, 2,000-tick runs, Attack, Strength, Defence, Hitpoints, Prayer,
+Agility and Thieving 99, rune scimitar, each from its own bank: `extra:druid-herbs-taverley` (`aio-fighter.ts druid
+2000 druid`, Falador west bank), `extra:druid-herbs-yanille` (`yanille_druid`, Yanille bank, a lockpick),
+`extra:druid-herbs-edgeville` (`edgeville_druid`, Edgeville bank, `ALLOW_WILDERNESS=1`). The `extra:druid-contest-*`
+cases run a second account at the same site at the same time (`scripts/measure/druid-contest.ts`).
+**Evidence:** kills alone: Taverley 77, 76, 79 (hosted run 47431898586); Yanille 115, 118, 114 (run 47433729220);
+Edgeville 72, 60, 49 (run 47431898586, seed 7 idle 51.7% of ticks, mostly in combat). Kills of two accounts together:
+Taverley 140, 142, 143 and Yanille 193, 201, 192 (run 47434170262). Herbs a kill from the drop tables
 (`drop tables/scripts/*.rs2`, the `$random` bands that call `~randomherb`): chaos druid 0.445, chaos druid warrior
 0.422, Salarin 0.305, brawling bandit 0.289, armed zombie 0.234, druid 0.203, man 0.180. Chaos druid spawns
-(`maps/*.jm2`): Edgeville dungeon past the Wilderness gate 11, Yanille agility dungeon 11 (and 9 chaos druid warriors),
-Taverley dungeon 6, the Ardougne tower 4. A chaos druid respawns 50 ticks after death (`all.npc` `respawnrate=50`).
-**Gap:** the Taverley kills take 19 ticks each on site with 6 spawns, so the site does not run out of druids; the
-Edgeville and Yanille sites are not measured. The Ardougne tower has fewer druids than Taverley.
+(`maps/*.jm2`): Edgeville dungeon past the Wilderness gate 11, Yanille 7 in the room behind `loc_2559` at 2601,9482
+(4 more and 9 chaos druid warriors stand past the agility obstacles), Taverley dungeon 6, the Ardougne tower 4. A
+chaos druid respawns 50 ticks after death (`all.npc` `respawnrate=50`). The Yanille room door needs Pick Lock with
+Thieving 82 and a lockpick from the stairs side and opens from the room side (`locked_door.dbrow`
+`locked_door_loc_2559`, `lock_inversed`); the stairs are `stairs_cellar` at 2603,3078, 15 tiles from the Yanille bank.
+**Gap:** a lockpick comes only from pickpocketing rogues in the deep Wilderness (5 of 128 loot rolls,
+`pickpocket.dbrow`; spawns at 3076,3909-3916 and the rogue castle); that trip is not measured. The Edgeville route fails
+its walk to the Wilderness gate on some seeds (`combat travel ground arrival missing`, runs 47431898586 and
+47433075682).
 
 **Claim:** goutweed from the Eadgar storeroom crate, swapped with Sanfew for one `randomherb` each, is slower than the
 druids with the current walker: 4 goutweed in 569 ticks. The rest of a trip is short: Falador teleport and Sanfew

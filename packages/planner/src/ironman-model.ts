@@ -15,15 +15,26 @@ export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questp
 const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
 const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
 type TravelMatrix = { tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> };
-let travelData: (TravelMatrix & { ticksPerTile: Record<Mode, number>; teleport: TravelMatrix & { laws: Record<string, Record<string, number>> } }) | undefined;
+let travelData: (TravelMatrix & {
+    ticksPerTile: Record<Mode, number>;
+    teleport: TravelMatrix & { laws: Record<string, Record<string, number>> };
+    levels?: (TravelMatrix & { after: string[] })[];
+}) | undefined;
 // Coins for each law rune a teleport casts: the Magic Guild's law rune (runes.obj cost 40, rising along its shelf) and
 // its elemental runes (cost 4 each, 1-5 a cast).
 export const LAW_TELEPORT_COINS = 60;
-/** Ticks and law runes from one place to another, walking or (teleport) with Magic Guild runes held. */
-export function regionTravel(from: string, to: string, mode: Mode, teleport = false): { ticks: number; laws: number } {
+/**
+ * Ticks and law runes from one place to another, walking or (teleport) with Magic Guild runes held. With `done`, a walk
+ * uses the highest `levels` matrix whose shortcut quests are all done; without it, the all-quest matrix.
+ */
+export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>): { ticks: number; laws: number } {
     if (from === to) return { ticks: 0, laws: 0 };
     travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
-    const m: TravelMatrix = teleport ? travelData!.teleport : travelData!;
+    let m: TravelMatrix = teleport ? travelData!.teleport : travelData!;
+    if (!teleport && done && travelData!.levels?.length) {
+        m = travelData!.levels[0]!;
+        for (const l of travelData!.levels) if (l.after.every(id => done.has(id))) m = l;
+    }
     const tiles = m.tiles[from]?.[to];
     if (tiles === undefined) return { ticks: FALLBACK_TRAVEL_TICKS[mode], laws: 0 };
     return {
@@ -31,8 +42,8 @@ export function regionTravel(from: string, to: string, mode: Mode, teleport = fa
         laws: teleport ? (travelData!.teleport.laws[from]?.[to] ?? 0) : 0,
     };
 }
-export function regionTravelTicks(from: string, to: string, mode: Mode): number {
-    return regionTravel(from, to, mode).ticks;
+export function regionTravelTicks(from: string, to: string, mode: Mode, done?: ReadonlySet<string>): number {
+    return regionTravel(from, to, mode, false, done).ticks;
 }
 const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 const STUN_HOST_MAX_DEAD_SHARE = 0.4;
@@ -674,7 +685,7 @@ function trySimulate(
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
-            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? regionTravelTicks(currentPlace, farm.place, mode) : 0);
+            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? regionTravelTicks(currentPlace, farm.place, mode, done) : 0);
             if (farm.place) currentPlace = farm.place;
             t += coinFarmTicks;
             coins += farmed * farm.rate;
@@ -703,7 +714,7 @@ function trySimulate(
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
         let travelTicks = 0;
         if (needsMove) {
-            const walk = regionTravel(currentPlace!, a.place!, mode);
+            const walk = regionTravel(currentPlace!, a.place!, mode, false, done);
             const tele = teleportReady ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
             const teleCoins = tele.laws * LAW_TELEPORT_COINS;
             if (tele.ticks < walk.ticks && coins >= teleCoins) {

@@ -747,15 +747,15 @@
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "minLevel": { "mining": 70, "smithing": 71 },
+      "minLevel": { "mining": 84, "smithing": 71 },
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
         "xpPerTick": { "floor": 292.9, "realistic": 279.9, "evidence": "MEASURED", "source": "extra:woodcut-adamant-draynor hosted run 47421047347: from the Draynor bank with the adamant axe and a knife, Draynor willows 1 -> 99 in 3,567/3,562/3,409t (998,458 XP / 3,409 = 292.9 floor, / 3,567 = 279.9 realistic). The same case with the steel axe takes 5,087/5,092/5,240t and the mithril axe 4,137/4,160/4,120t: woodcut.rs2 willow successchance steel 32-100, mithril 40-125, adamant 48-150, and the 3-tick knife cycle is the roll's floor (cut_logs.rs2 sets %action_delay 2 ticks on; the bullroarer, the one item that sets it to map_clock, refuses within 8 ticks of the last action)." }
       },
-      "setupTicks": { "floor": 486, "realistic": 597, "evidence": "MEASURED", "source": "extra:adamant-axe-make hosted run 47434966226: Draynor bank -> Lumbridge Swamp east mine (85t), 1 adamantite ore at 3242,3165/3243,3164 (13-145t) and 6 coal 2-9 tiles west (46-103t), both with the knife reset (the knife and normal log from smith-magic-varrock; 3 t a roll, 48 rolls in 142t), Superheat woven into the walk to Thurgo's anvil at 2999,3144 (176t), the adamant axe (6t), the Draynor willows (103t): 597/486/561t. One adamantite ore is a 18/256 roll a try at Mining 70 (mine.dbrow 2,25; PlayerOps.ts STAT_RANDOM), so the ore leg varies most. The map files hold no other adamantite and coal near Draynor and no nearer anvil; a Lumbridge Teleport start is slower (4t cast + 108t walk round the swamp, against 85t from the bank). Mining 70 for the ore, Smithing 71 for the axe; no shop sells an axe above steel (lumbridge.inv axeshop), and smithing.inv is the only other source." },
+      "setupTicks": { "floor": 441, "realistic": 594, "evidence": "MEASURED", "source": "extra:adamant-axe-make hosted run 47438576084, Mining 84: Draynor bank -> Lumbridge Swamp east mine (85t), 1 adamantite ore at 3242,3165/3243,3164 (13-145t) and 6 coal 2-9 tiles west (46-82t), both with the knife reset (the knife and normal log from smith-magic-varrock; one roll each 3 ticks, plus the 1-tick p_delay after each ore in mining.rs2), Superheat woven into the walk to Thurgo's anvil at 2999,3144 (176t), the adamant axe (6t), the Draynor willows (103t): 594/441/561t (Mining 70: 597/486/561t, run 47434966226). The ore chance a roll rises with the Mining level (mine.dbrow, PlayerOps.ts STAT_RANDOM): adamantite 22/256 and coal 87/256 at 84, 18/256 and 75/256 at 70; smith-magic-varrock, which the row requires, gives Mining 84 or more in the optimized orders, so the row gates on it. The map files hold no other adamantite and coal near Draynor and no nearer anvil; a Lumbridge Teleport start is slower (4t cast + 108t walk round the swamp, against 85t from the bank). Smithing 71 for the axe; no shop sells an axe above steel (lumbridge.inv axeshop), and smithing.inv is the only other source." },
       "evidence": "MEASURED",
-      "source": "extra:woodcut-adamant-draynor hosted run 47421047347 and extra:adamant-axe-make hosted run 47434966226. The knife comes with fletch-10-unlock. The Superheat kit (staff of fire, nature runes, Magic 66) comes with smith-magic-varrock. The steel axe row (extra:woodcut-steel-strict, 5,427-5,764t from Lumbridge with Bob's axe) needed only Fight Arena's coins, but the adamant axe's rate pays its detour in the optimized schedule.",
+      "source": "extra:woodcut-adamant-draynor hosted run 47421047347 and extra:adamant-axe-make hosted run 47438576084. The knife comes with fletch-10-unlock. The Superheat kit (staff of fire, nature runes, Magic 66) comes with smith-magic-varrock. The steel axe row (extra:woodcut-steel-strict, 5,427-5,764t from Lumbridge with Bob's axe) needed only Fight Arena's coins, but the adamant axe's rate pays its detour in the optimized schedule.",
       "requires": ["smith-magic-varrock"]
     },
     {
@@ -894,20 +894,22 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
+      "label": "Loop B: Yanille Dungeon Chaos Druids (Herbs, Lockpick Door) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
-      "place": "falador",
+      "place": "yanille",
       "qp": 0,
-      "requires": ["druidic-ritual", "ranged-dragons"],
+      "requires": ["druidic-ritual", "ranged-dragons", "thieve-knights"],
+      "minLevel": { "thieving": 82 },
+      "setupTicks": { "floor": 450, "realistic": 600, "evidence": "ESTIMATE", "source": "One lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up): rogues pickpocketed in the Wilderness at 3076,3909-3916 (maps, npc 187), lockpick 5 of 128 loot rolls at 240 of 256 success at Thieving 99 (pickpocket.dbrow pickpocket_rogue), about 27 picks, plus about 425 tiles each way from Edgeville. Not measured." },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 15.3, "realistic": 14.2, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-99 (run 47417719076) 26.0-28.2 t a kill with bank trips, 0.445 herbs a kill (chaos_druid.rs2) = 58.4-63.4 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 65.6-70.6 t a herb = 15.3 / 14.2 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
+        "xpPerTick": { "floor": 22.2, "realistic": 21.5, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley (extra:druid-contest-taverley, same run); Taverley alone is 76-79 kills (extra:druid-herbs-taverley, run 47431898586). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 45.3-46.7 t a herb = 22.2 / 21.5 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
       },
       "coins": { "cost": 1200, "source": "368 vials (vials.obj cost 2, Taverley herbloreshop 800 empty) and 115 eyes of newt (potions_additives.obj cost 3, herbloreshop 800), shop prices rising with depletion: an estimate" },
       "evidence": "ESTIMATE",
-      "source": "hosted runs 47417719076, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial) and the coin bill are code-read"
+      "source": "hosted runs 47433729220, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial), the lockpick trip and the coin bill are code-read"
     },
     {
       "id": "pray-finish",
