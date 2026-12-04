@@ -169,13 +169,62 @@ Walks with a teleport or a jump of more than 2 tiles are left out of the step su
 - The one mid-walk one-step tick (`logistics:walk-to` seed 9, `3092,3245`) is at the Draynor bank, next to the hunter
   square `3087,3238,5`. The bot then stands for 3 ticks.
 - `extra:walk-coal-log` and `extra:magic-guild-trip` have no `sessionWalker` walk.
-- `extra:walk-varrock-ardougne` fails on `master` too: `no route (search over 15000 ms) to 2619,3332,0`.
-  `extra:walk-ardougne-draynor` plans in 13,587 ms of its 15,000 ms budget on a `master` run
-  (`WALK_PLAN_SLOW`) and passes. On the probe runs, seeds 7 and 8 took more than the budget and failed at tick 0.
+- The direct search of `walkWithFerryFallback` (`packages/workers/src/logistics/walk.ts`) has a 15,000 ms budget,
+  because the ferries are the known way. A search over that budget takes the ferries, as a search with no route does.
+  Hosted run 47445066560, seeds 7, 8 and 9: `extra:walk-varrock-ardougne` searches 16,078, 16,202 and 15,953 ms
+  (`WALK_NO_ROUTE ... "why":"budget"`), plans Varrock West to Draynor in 3,033 to 3,389 ms, takes the boats and
+  arrives in 400, 400 and 410 ticks. `extra:walk-ardougne-draynor` searches 16,493 and 16,148 ms on seeds 7 and 8 and
+  takes the boats (227 and 225 ticks). On seed 9 it finds the direct route in 12,308 ms (233 ticks). A walk that
+  takes the boats first waits the whole direct-search budget.
 
-**Gap.** The hunter detours and the 30-tick hold are a safety rule for weak accounts (the accounts of
-`logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` have 10 Hitpoints). The damage that the bot would take on the shorter path is not measured. The steps over the shortest
-path in `extra:walk-alkharid-varrock-west` and `extra:goutweed-trip` are not matched to walker lines.
+**Gap.** The steps over the shortest path in `extra:walk-alkharid-varrock-west` and `extra:goutweed-trip` are not
+matched to walker lines.
+
+### Harmless live hunters
+
+**Claim.** `sessionWalker` gives no dodge square to a live hunter that a walk across all its ground cannot hurt
+(`danger/exposure.ts` `harmlessHunter`: a straight walk of 2r + 1 tiles at walk speed keeps a `clear` `walkVerdict`).
+The hold and the way round cost more ticks than the damage they save for a max-hit-1 hunter.
+
+**Conditions.** The bench accounts of `logistics:walk-to`, `extra:walk-draynor-alkharid` and
+`extra:walk-ardougne-draynor`: combat 3, 10 Hitpoints, Defence 1, no food. A walking player does not retaliate:
+`auto_retaliate.rs2` needs `busy2 = false`, and `busy2` is true while the player has waypoints (engine `PlayerOps.ts`
+`BUSY2`). So a hit costs Hitpoints, not ticks. Multi-combat tiles and hunters with no damage facts keep their square.
+The Hitpoints of each call count: at 3 Hitpoints every hunter below keeps its square.
+
+**Evidence.** The live squares of the probe runs, and the rule for a 10 HP account (damage a tick against Defence 1):
+
+| Square | NPC | Max hit | Damage a tick | Square for 10 HP |
+|---|---|---|---|---|
+| `3249,3227,3`, `3170,3252,3`, `3208,3238,3`, `3204,3239,3` | Giant spider (id 59) | 1 | 0.053 | none |
+| `2875,3166,3` | Snake (id 128) | 1 | 0.077 | none |
+| `2858,3186,5`, `2869,3168,5` | Scorpion (id 107) | 2 | 0.187 | kept |
+| `3087,3238,5` | Dark wizard (id 174) | 4 | 0.321 | kept |
+
+`extra:walk-draynor-alkharid` seed 9 (probe run 47442949828) from the hold tile `3245,3226`:
+
+| Choice | Ticks to the toll gate `3268,3227` | Expected damage |
+|---|---|---|
+| Walk through (87 tiles to the goal) | about 12 | 0.3 running, 0.6 walking; verdict `clear`, need 4 Hitpoints |
+| Hold, then the way round north by `3231,3256` | 89 (`hold` at t=82, `still 30` at t=112, gate at t=171) | 0 |
+
+Hosted bench, seeds 7, 8, 9, ticks (`master` run 47445372917, rule run 47445378047). Every passing case ends at
+`EAT_GUARD ... "hp":[10,10,10]` (first, lowest, last):
+
+| Case | `master` | Rule |
+|---|---|---|
+| `extra:walk-draynor-alkharid` | 139, 132, 204 | 132, 136, 136 |
+| `logistics:walk-to` | 87, 84, 93 | 84, 84, 84 |
+| `extra:walk-ardougne-draynor` | 232, 234, 233 | 232, 235, fail at tick 0 |
+
+The seed-9 fail of `extra:walk-ardougne-draynor` is `no route (search over 15000 ms) to 3092,3243,0` in the route
+search (`walk/goto.ts`), which runs before `walkPath` and does not read the live hunters. On `master` that search
+takes 11,826 to 13,762 ms (`WALK_PLAN_SLOW`). It goes over the budget on slow runners with or without the rule: the
+probe runs 47442294768 and 47442949828 (no rule) fail 4 of 6 at 16,015 to 16,190 ms, each with `BOOT` 4,357 ms or
+more. The rule runs 47445378047 and 47445815182 fail seed 9 at 16,069 and 15,932 ms, with `BOOT` 4,246 and 4,042 ms.
+
+**Gap.** The rule prices one hunter at a time. Several harmless hunters on one walk add up until the Hitpoints fall to
+the line where each one gets its square again.
 
 ## Script proofs (MEASURED practice, 1 run each)
 

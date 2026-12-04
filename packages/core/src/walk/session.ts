@@ -34,7 +34,7 @@ export async function sessionWalker(s: {
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
 }, walkOpts: { noFareFloat?: boolean } = {}): Promise<PathDeps> {
-    const [{ dangerSummary, guardWalk, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
+    const [{ dangerSummary, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
         import('../danger'),
         import('../reach'),
     ]);
@@ -140,8 +140,15 @@ export async function sessionWalker(s: {
             }
             return dangerLocal(level, tiles);
         },
-        // Protect from Melee and base combat stats are read from the live state at each call.
-        hunters: () => { const st = s.sdk.getState(); return st?.player ? liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st)) : []; },
+        // Protect from Melee, base combat stats and Hitpoints are read from the live state at each call. A hunter whose
+        // whole ground a walk can cross with a clear verdict gets no square (danger/exposure.ts harmlessHunter).
+        hunters: () => {
+            const st = s.sdk.getState();
+            if (!st?.player) return [];
+            const p = profile(), level = st.player.level ?? 0;
+            return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st))
+                .filter(h => !harmlessHunter(p, h.id, level, h.x, h.z));
+        },
         prayer: () => {
             const st = s.sdk.getState() as { prayers?: { prayerPoints?: number }; skills?: { name?: string; baseLevel?: number; level?: number }[] } | undefined;
             if (!st?.prayers || !Array.isArray(st.skills)) return null;
