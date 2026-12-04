@@ -41,7 +41,20 @@ try {
     let mark = s.tick();
     const leg = (name: string) => { legs[name] = s.tick() - mark; mark = s.tick(); console.log(`LEG ${name} ${legs[name]} at=${pos().worldX},${pos().worldZ}`); };
     const walkTo = async (to: { x: number; z: number }, tol: number, label: string) => {
-        const w = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.max(1, left()), stop: halt });
+        const t0 = s.tick();
+        let prev = pos(), prevTick = t0;
+        const slow: string[] = [];
+        const off = s.onTick(() => {
+            const p = pos(), t = s.tick();
+            if (t === prevTick) return;
+            const d = Math.max(Math.abs(p.worldX - prev.worldX), Math.abs(p.worldZ - prev.worldZ));
+            if (process.env.WALK_LOG === '1') console.log(`WTICK ${label} ${t - t0} srv=${t} @${p.worldX},${p.worldZ} d=${d}`);
+            if (d < 2) slow.push(`${t - t0}:${d}@${p.worldX},${p.worldZ}`);
+            prev = p; prevTick = t;
+        });
+        const log = process.env.WALK_LOG === '1' ? (m: string) => console.log(`WLOG ${label} ${s.tick() - t0} srv=${s.tick()} @${pos().worldX},${pos().worldZ} ${m}`) : undefined;
+        const w = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.max(1, left()), stop: halt, ...(log ? { log } : {}) }).finally(off);
+        console.log(`WALK ${label} ticks=${s.tick() - t0} clicks=${w.clicks} repaths=${w.repaths} doors=${w.doors} slow=${slow.join(' ')}`);
         if (!w.ok) throw Error(`${label}: ${w.detail}`);
     };
     // Mines `want` ore with the shared at-site miner: rocks within 8 tiles from the map files, the 3-tick knife reset
