@@ -211,7 +211,11 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe F
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
-    expect(byId.get('mine-craft-shilo')!.requires).toContain('shilo-village');
+    // Mining 99 is the zoo iron with the rune pickaxe (32,000 coins at Nurmof), not the respawn-bound Shilo gem rocks.
+    expect(byId.get('mine-zoo-iron')!.requires).toEqual(['rune-pickaxe']);
+    expect(byId.get('rune-pickaxe')!.coins!.cost).toBe(32000);
+    expect(byId.has('mine-craft-shilo')).toBe(false);
+    expect(byId.has('dueling-rings')).toBe(false);
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const ids = optimizedFrozen('realistic').order.map(s => s.id);
@@ -230,9 +234,9 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.unmeasured).toContain('heroes-quest');
         // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except the Runecraft
-        // tail (its rings and the loop).
+        // tail.
         const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
-        const runecraftTail = new Set(['dueling-rings', 'rc-fire-dueling']);
+        const runecraftTail = new Set(['rc-fire-yanille']);
         const lastSkillWork = Math.max(...opt.order.filter(s => !runecraftTail.has(s.id) && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
         for (const q of qpOnly) expect(q.start).toBeGreaterThanOrEqual(lastSkillWork);
     }
@@ -290,8 +294,10 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
-    // 28-essence Distentor trips (4.71-4.86 t/essence); fire craft by the 11 rings (1.75-1.79 t/essence), then on foot (4.15 t/essence).
-    expect(byId.get('rc-fire-dueling')?.train?.xpPerTick).toMatchObject({ floor: 20.9, realistic: 20.5, evidence: 'MEASURED' });
+    // 28-essence Distentor trips (4.71-4.86 t/essence) and the fire craft on foot from Al Kharid (4.15 t/essence).
+    expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 19.8, realistic: 19.4, evidence: 'MEASURED' });
+    // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
+    expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });

@@ -12,7 +12,8 @@
     "edgeville": "Edgeville Bank / Body Altar / Dungeon (3094,3491)",
     "karamja": "Karamja / Ape Atoll / Brimhaven",
     "morytania": "Morytania / Canifis / Haunted Mine",
-    "fremennik": "Rellekka / Troll Country / Miscellania"
+    "fremennik": "Rellekka / Troll Country / Miscellania",
+    "yanille": "Yanille Bank / Wizards' Guild / Distentor (2613,3092)"
   },
   "activities": [
     {
@@ -700,21 +701,35 @@
       "source": "Master Guide L601-602 + PR #1731"
     },
     {
-      "id": "mine-craft-shilo",
-      "label": "Loop A: Shilo 7-Rock Gem Mining + 5/t Walk-Cut Gems -> Mining 99",
+      "id": "rune-pickaxe",
+      "label": "Rune Pickaxe from Nurmof (Dwarven Mine pickaxeshop, stock 1)",
+      "guideOrder": 43.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "requires": ["pickaxe-upgrade"],
+      "minLevel": { "mining": 41 },
+      "ticks": { "floor": 480, "realistic": 488 },
+      "coins": { "cost": 32000, "source": "extra:rune-pickaxe-nurmof spent 32,000 coins on all 3 seeds (pickaxes.obj rune_pickaxe cost 32000; dwarven_mine pickaxeshop stock 1)" },
+      "evidence": "MEASURED",
+      "source": "extra:rune-pickaxe-nurmof (hosted run 47409762475): from Varrock east bank with the bronze starter, to Nurmof, buy, back, then one 28-essence trip: 637/641t at seeds 7/8, less one trip of extra:essence-28-trip (153-157t) = 480-488t. Seed 9 bought the pickaxe, then stopped at 'Aubury not found in shop'."
+    },
+    {
+      "id": "mine-zoo-iron",
+      "label": "Loop A: Ardougne Zoo 6-Rock Iron with the Knife Reset (Rune Pickaxe) -> Mining 99",
       "guideOrder": 44,
       "kind": "skill",
-      "place": "shilo",
+      "place": "ardougne",
       "qp": 0,
-      "requires": ["pickaxe-upgrade", "shilo-village"],
+      "requires": ["rune-pickaxe"],
+      "minLevel": { "mining": 64 },
       "train": {
         "skill": "mining",
         "toLevel": 99,
-        "xpPerTick": { "floor": 152, "realistic": 138, "evidence": "CODE-READ", "source": "Master Guide L603: 7 Shilo gem rocks ~11.64t/gem (1625 Mining + ~662 Crafting + walk-cut 5/t)" },
-        "side": { "crafting": 0.42 }
+        "xpPerTick": { "floor": 276, "realistic": 275.5, "evidence": "MEASURED", "source": "research/aio-bench.md 'The knife reset on the Ardougne zoo iron': extra:mining-zoo-knife-99 (Mining 64-99, 1,041 ores, 910,836 XP) 3,300/3,300/3,306t at seeds 7/8/9 = 276.0/276.0/275.5 XP/t, the six-rock respawn limit. Shilo gem rocks lose: extra:mining-shilo-gem-99 549-558t and extra:mining-shilo-gem-70 558-596t for 21 gems (27.1-29.5 t/gem, 55-62 XP/t; 7 rocks at rock_respawnrate 200; hosted run 47409105971)." }
       },
-      "evidence": "CODE-READ",
-      "source": "Master Guide L603"
+      "evidence": "MEASURED",
+      "source": "research/aio-bench.md (zoo iron) and hosted run 47409105971 (Shilo gems)"
     },
     {
       "id": "wc-3t-draynor",
@@ -832,7 +847,7 @@
       "kind": "skill",
       "place": "al-kharid",
       "qp": 0,
-      "requires": ["mine-craft-shilo", "ranged-dragons"],
+      "requires": ["ranged-dragons"],
       "train": {
         "skill": "crafting",
         "toLevel": 99,
@@ -924,36 +939,21 @@
       "source": "alchemy.rs2"
     },
     {
-      "id": "dueling-rings",
-      "label": "11 Rings of Dueling from the Shilo Gem Emeralds (Rimmington gold, smelt, craft, Enchant Lvl-2, cosmic runes)",
-      "guideOrder": 55.5,
-      "kind": "prep",
-      "place": "al-kharid",
-      "qp": 0,
-      "requires": ["mine-craft-shilo", "warchest-rc"],
-      "minLevel": { "magic": 27, "crafting": 27, "smithing": 40, "mining": 40 },
-      "xp": { "runecraft": 2200 },
-      "ticks": { "floor": 1567, "realistic": 1575 },
-      "coins": { "cost": 200, "source": "33 air runes (base price 4, runes.obj) and a ring mould (base price 5, moulds.obj) at shop markup" },
-      "evidence": "MEASURED",
-      "source": "One ring per emerald from Loop A: about 282 gems at uncut_emerald 5/128 (gem_rock_table.dbrow) is 11 emeralds. A mined emerald costs about 300 ticks and a ring saves 104 x (4.15 - 1.77) = 248, so only these 11 rings pay. Legs (hosted, seeds 7, 8, 9): extra:ring-gold-ore-rimmington 1,259/1,265t for 11 ore (2 rocks, rock_respawnrate 200; seed 8 failed at the start, 'Can't reach bank', run 47403546403); extra:ring-smelt-gold 278t for 53 bars; extra:ring-craft-emerald 162t for 26 rings; extra:same-enchant-emerald 48t for 13 (run 47402918380); 11 cosmic runes at 1 per essence (extra:essence-28-distentor 4.71-4.86 t + extra:rc-cosmic-zanaris 6.19-6.22 t per essence, 2,200 Runecraft XP). The air rune shop stop (20t) is estimated."
-    },
-    {
-      "id": "rc-fire-dueling",
-      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar (11 Rings of Dueling, Then on Foot) -> Runecraft 99",
+      "id": "rc-fire-yanille",
+      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["mine-craft-shilo", "warchest-rc", "dueling-rings"],
+      "requires": ["warchest-rc", "rune-pickaxe"],
       "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 20.9, "realistic": 20.5, "evidence": "MEASURED", "source": "About 5,590 essence from Runecraft 41 to 99 (warchest 18,000 XP, ring cosmics 2,200). The 11 rings of dueling (dueling-rings) cover 1,144 essence at 2 charges a 26-essence trip: extra:rune-supply-fire-return 91/92/93t for 52 (1.75-1.79 t/essence). The other 4,446 walk from Al Kharid bank: extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994). Essence: extra:essence-28-distentor 272/268/264t for 56 (4.71-4.86 t/essence, run 47399519795). 175 XP per essence: best 175/8.37 = 20.9 XP/t, worst 175/8.53 = 20.5 XP/t. Ring-free alternatives lose: earth from Varrock east bank 207t for 54 (19.0 XP/t), body 19.3 and fire on 1 charge a trip 87t for 26 (about 21 ticks saved a charge, against 31 at 2 charges a trip); research/runecraft-ladder.md 'Strict solo'." }
+        "xpPerTick": { "floor": 19.8, "realistic": 19.4, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994), 175 XP per essence: best 175/8.86 = 19.8 XP/t, worst 175/9.01 = 19.4 XP/t. A ring of dueling (1.75-1.79 t/essence) saves about 248 ticks a ring, but its emerald costs about 700 ticks of Shilo gem mining (27.1-29.5 t/gem, uncut_emerald 5/128), so no ring pays. Earth (19.0), body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route; research/runecraft-ladder.md 'Strict solo'." }
       },
       "evidence": "MEASURED",
-      "source": "hosted runs 47399519795 and 47395325805 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe); ring cost in dueling-rings"
+      "source": "hosted runs 47399519795 and 47402426994 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe)"
     }
   ]
 }
