@@ -612,6 +612,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 56 }] },
       pass: s => ok(s),
     }),
+    // The bow strings string the Fletching row's willow longbows: no delay (bows.rs2), 1,037.5 XP each at 25x.
+    skiller('crafting', 'inventory', 'fresh_lumbridge', ['bow-string:willow_longbow', 'MAX_MAKE=56', 'CAP=600', 'MEMBERS=1'], {
+      key: 'extra:string-willow-longbow-56',
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 85 }, bank: [{ id: 58, count: 56 }, { id: 1777, count: 56 }] },
+      pass: s => ok(s) && /"made":56/.test(s),
+    }),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
