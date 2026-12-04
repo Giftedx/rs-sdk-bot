@@ -40,13 +40,17 @@ try {
         const w = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.max(1, left()), stop: halt });
         if (!w.ok) throw Error(`${label}: ${w.detail}`);
     };
-    // Mines `want` of `ore` from the rocks at `tiles`: one click on a rock with a Mine option, then wait for the ore or
-    // for the rock to change (depleted); another rock or the same one after its respawn.
+    // Mines `want` of `ore` from the rocks at `tiles`: one click on a rock with ore, then wait for the ore or for the rock
+    // to change (depleted); another rock or the same one after its respawn. A depleted rock keeps its Mine option under a
+    // new loc id, so a rock counts as full only with a loc id seen on these tiles when the walk arrived.
+    const fullIds = new Map<string, Set<number>>();
     const mine = async (ore: number, want: number, tiles: { x: number; z: number }[], label: string) => {
+        const ids = fullIds.get(label) ?? new Set((s.sdk.getState()?.nearbyLocs ?? []).filter(l => tiles.some(t => t.x === l.x && t.z === l.z)).map(l => l.id));
+        fullIds.set(label, ids);
         let idle = 0;
         while (held(ore) < want && !halt()) {
             const rock = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => tiles.some(t => t.x === l.x && t.z === l.z) && l.optionsWithIndex?.some(o => /^mine$/i.test(o.text)))
+                .filter(l => tiles.some(t => t.x === l.x && t.z === l.z) && ids.has(l.id) && l.optionsWithIndex?.some(o => /^mine$/i.test(o.text)))
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!rock) { await waitTicks(s, 1); if (++idle > 600) throw Error(`${label}: no rock to mine`); continue; }
             idle = 0;
