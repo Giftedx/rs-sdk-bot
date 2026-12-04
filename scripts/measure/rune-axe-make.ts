@@ -1,16 +1,17 @@
 // Bench worker: the strict rune axe (rune-axe row) in one trip from the Falador west bank and back. The Heroes' Guild
 // basement holds both ores: 8 coal at the rocks round 2936,9894 (11 coal rocks lie 6-20 tiles from the runite, the
-// nearest 8 within 8 tiles of that stand) and one runite ore at 2937,9882 or 2941,9884. The ore smelts at the Falador
+// nearest 8 within 8 tiles of that stand) and one runite ore at 2937,9882 (stand 2937,9883; the rock at 2941,9884
+// answers "I can't reach that!" from the west side, so it is the second choice). The ore smelts at the Falador
 // furnace (2975,3368) with one use, no menu (smelting.rs2 use_furnace: an ore goes to smelt_ore_single), and the bar
 // becomes the axe at Doric's anvil (2950,3451; smithing.rs2 lets it smith after Doric's Quest). Start at the Falador
 // west bank with a rune pickaxe and a hammer, Heroes' Quest and Doric's Quest done, Mining 85, Smithing 86.
 // Usage: bun scripts/measure/rune-axe-make.ts <bot> (env CAP=<total ticks>)
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
-import { waitUntil } from '../../packages/core/src/ticks';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { HEROES_RUNITE_ROCKS, mineRock, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 
 const [bot] = process.argv.slice(2);
@@ -21,7 +22,7 @@ if (!bot || !Number.isSafeInteger(CAP) || CAP < 1) {
 }
 
 const RUNITE_ORE = 451, COAL = 453, RUNE_BAR = 2363, RUNE_AXE = 1359;
-const COAL_STAND = { x: 2936, z: 9894, level: 0 }, RUNITE_STAND = { x: 2939, z: 9883, level: 0 };
+const COAL_STAND = { x: 2936, z: 9894, level: 0 }, RUNITE_STAND = { x: 2937, z: 9883, level: 0 };
 const FURNACE = { x: 2975, z: 3368, id: 2781 }, FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
 const DORIC_ANVIL = { x: 2950, z: 3451, id: 2782 }, ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
 const BANK = { x: 2946, z: 3368, level: 0 };
@@ -68,7 +69,20 @@ try {
     await mine('coal_rock_table', COAL, 8);
     leg('mineCoal');
     await go(RUNITE_STAND, 'walk to the guild runite');
-    await mine('runite_rock_table', RUNITE_ORE, 1);
+    // The runite as the heroes-runite ore worker mines it: a reachable full rock (selectAvailableRuniteRock), one click,
+    // the server's own 3-tick loop with the rune pickaxe until the ore or the rock is gone.
+    // A rock the server cannot reach from here ("I can't reach that!") is skipped for the other one.
+    let unreachable: { x: number; z: number } | undefined;
+    console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
+    while (held(RUNITE_ORE) < 1 && !halt()) {
+        const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
+        if (!rock) { await waitTicks(s, 1); continue; }
+        const m = await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
+        console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
+        if (/reach/i.test(m.reason)) { if (unreachable) throw Error(`runite: ${m.reason}`); unreachable = { x: rock.x, z: rock.z }; continue; }
+        if (m.reason !== 'mined' && m.reason !== 'rock-gone' && m.reason !== 'timeout') throw Error(`runite: ${m.reason}`);
+    }
+    if (held(RUNITE_ORE) < 1) throw Error('runite: no ore');
     leg('mineRunite');
     await go(FURNACE_STAND, 'walk to the Falador furnace');
     leg('walkToFurnace');
