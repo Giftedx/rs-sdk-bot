@@ -1000,13 +1000,25 @@
       "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
     },
     {
+      "id": "fire-talisman",
+      "label": "Fire talisman from the Dark Wizards' Tower west of Falador (2 of 128 kills)",
+      "guideOrder": 55.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "minLevel": { "attack": 99, "strength": 99, "defence": 99 },
+      "ticks": { "floor": 1146, "realistic": 1171 },
+      "evidence": "MEASURED",
+      "source": "Practice lockstep seeds 1, 2, 3, 800 ticks each at the tower (2908,3334) with a dragon mace at Attack, Strength and Defence 99: 18.2, 18.3 and 17.9 ticks a kill (44, 44 and 45 kills). dark_wizard.rs2 drops fire_talisman on 2 of 128 rolls for the bearded and young wizard, so 64 kills are expected: 64 x 17.9 = 1,146 and 64 x 18.3 = 1,171 ticks. A fresh ironman owns no fire talisman, and the fire row below needs one."
+    },
+    {
       "id": "rc-fire-yanille",
       "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["rune-mysteries", "rune-pickaxe"],
+      "requires": ["rune-mysteries", "rune-pickaxe", "fire-talisman"],
       "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
