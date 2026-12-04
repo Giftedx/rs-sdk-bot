@@ -1,12 +1,21 @@
 import {beforeAll,expect,test} from 'bun:test';
 import {loadPathfinding} from '../../core/src/pathcache';
 import{BotSDK}from'../../../vendor/rs-sdk/sdk/index';import{BotActions}from'../../../vendor/rs-sdk/sdk/actions';
-import {smeltRecipe,planSmeltLoad,smeltEffect,runSmeltBatch,validateSmeltOrder,smeltOwnedSession,validateSmeltRoute,deriveNearestSmeltRoute,runCannonballs} from '../src/bank-artisan';
+import {smeltRecipe,planSmeltLoad,smeltLoadUnits,smeltEffect,runSmeltBatch,validateSmeltOrder,smeltOwnedSession,validateSmeltRoute,deriveNearestSmeltRoute,runCannonballs} from '../src/bank-artisan';
 import {readFileSync} from 'node:fs';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 // initPathfinding() alone takes about 14 s for each process (packages/core/src/pathcache.ts). The snapshot loader makes
 // the same grid first, so the call in the test returns at once.
 beforeAll(async()=>{await loadPathfinding();},120_000);
+
+test('a furnace iron load carries twice the bars left; with a sure smelt it carries the bars left',()=>{
+ const iron=smeltRecipe('iron');
+ // 7 bars left: 14 ores in one trip, not 7 ores and a second trip for the half that fail.
+ expect(planSmeltLoad(iron,[{id:440,count:140}],28,smeltLoadUnits(true,7),{}).planned).toBe(14);
+ expect(planSmeltLoad(iron,[{id:440,count:140}],28,smeltLoadUnits(true,40),{}).planned).toBe(28);
+ expect(planSmeltLoad(iron,[{id:440,count:140}],28,smeltLoadUnits(false,7),{}).planned).toBe(7);
+ expect(smeltLoadUnits(true,0)).toBe(0);
+});
 
 test('pinned recipes and short stock produce feasible reserved loads, including mithril',()=>{
  const steel=smeltRecipe('steel');expect(steel.ingredients).toEqual([{id:440,units:1},{id:453,units:2}]);

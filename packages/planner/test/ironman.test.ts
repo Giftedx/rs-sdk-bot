@@ -339,12 +339,12 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
-    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (6.015-6.744 t/smelt, half the smelts refine) and
+    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
     // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
     const smith = byId.get('smith-iron-furnace')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 35.38, realistic: 33.5, evidence: 'MEASURED' });
+    expect(smith?.xpPerTick).toMatchObject({ floor: 37.38, realistic: 36.96, evidence: 'MEASURED' });
     expect(smith?.side).toEqual({ mining: 1.86667 });
-    expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
+    expect(Math.round(937.5 / (2 * (1585 / 249 + 398 / 75) + 217 / 125) * 100) / 100).toBe(37.38);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
     // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon

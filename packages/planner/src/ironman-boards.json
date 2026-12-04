@@ -178,7 +178,7 @@
       "lump": true,
       "ticks": { "floor": 1003, "realistic": 1080 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, .practice/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
       "id": "fight-arena",
@@ -537,16 +537,16 @@
     },
     {
       "id": "rune-axe",
-      "label": "Loop B prep: Own Rune Axe (Heroes' Guild Runite, Mining Guild Coal, Al Kharid Smelt, Varrock Anvil)",
+      "label": "Loop B prep: Own Rune Axe in Falador (Heroes' Guild Runite and Coal, Falador Furnace, Doric's Anvil)",
       "guideOrder": 37.5,
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "requires": ["heroes-quest"],
+      "requires": ["heroes-quest", "dorics-quest"],
       "minLevel": { "mining": 85, "smithing": 86, "attack": 99, "strength": 99, "defence": 98, "hitpoints": 82 },
-      "ticks": { "floor": 724, "realistic": 838 },
+      "ticks": { "floor": 528, "realistic": 552 },
       "evidence": "MEASURED",
-      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. Hosted at seeds 7-9 (realistic the mean, floor the best seed), each leg from its bank and back, at the gate levels: the static order's melee after heroes-quest, Mining 85 (runite's minimum) and Smithing 86. One runite ore in the Heroes' Guild basement with the rune pickaxe, Falador west bank (extra:mine-runite-heroes-1-route, run 47441988889: 361/326/450 ticks; the walker refuses the basement past its blue dragon at melee 70, extra:mine-runite-heroes-1-melee70 run 47438986403); 8 coal in the Mining Guild, Falador east bank (extra:mine-coal-8-85, run 47442391954: 283/319/304, of which about 194 walk ticks from the bench's Edgeville start); the rune bar at Al Kharid (extra:smelt-runite-1-86, run 47441988889: 36) and the axe at the Varrock west anvil (extra:smith-rune-axe-86: 25); three region legs at the planner's 18/32 ticks."
+      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. extra:rune-axe-make (scripts/measure/rune-axe-make.ts), hosted run 47446704489, seeds 7-9 (realistic the mean, floor the best seed): 534/593/528 ticks in one trip from the Falador west bank and back, at the gate levels (the static order's melee after heroes-quest, Mining 85, runite's minimum, and Smithing 86). The Heroes' Guild basement holds both ores: 8 coal at the rocks round 2936,9894 (88-118 ticks) and one runite ore at 2937,9882 with the rune pickaxe (15-114 ticks; the rock at 2941,9884 answers \"I can't reach that!\" from the west side). The ore smelts at the Falador furnace with one use (smelting.rs2 use_furnace: an ore goes to smelt_ore_single; 5 ticks) and the bar becomes the axe at Doric's anvil (smithing.rs2 after Doric's Quest; 5 ticks). Walks: bank to the basement 133-148, basement to the furnace 128-153, furnace to the anvil 42, anvil to the bank 48. The walker refuses the basement past its blue dragon at melee 70 (extra:mine-runite-heroes-1-melee70, run 47438986403). Leg by leg (extra:mine-runite-heroes-1-route, extra:mine-coal-8-falador from the Mining Guild, extra:smelt-runite-1-falador, extra:smith-rune-axe-doric, runs 47441988889 and 47446113823) it takes 736/793; with the bar at Al Kharid and the axe at Varrock, 724/838 plus the walks between the towns."
     },
     {
       "id": "dig-site",
@@ -751,13 +751,13 @@
       "train": {
         "skill": "smithing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 35.38, "realistic": 33.5, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47427058325): banked ore at the Al Kharid furnace, 40 bars from 82, 78 and 66 ores in 553, 507 and 397 ticks (6.015-6.744 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 6.015) + 1.736 = 26.50 ticks floor, 2 x (6.382 + 6.744) + 1.736 = 27.99 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
+        "xpPerTick": { "floor": 37.38, "realistic": 36.96, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47447375187): banked ore at the Al Kharid furnace, each load twice the bars left (smeltLoadUnits), 40 bars from 75, 69 and 74 ores in 398, 375 and 396 ticks (5.307-5.435 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 5.307) + 1.736 = 25.08 ticks floor, 2 x (6.382 + 5.435) + 1.736 = 25.37 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
         "side": { "mining": 1.86667 }
       },
       "setupTicks": { "floor": 514, "realistic": 590, "evidence": "MEASURED", "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs." },
       "coins": { "cost": 3210, "source": "An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) and the Al Kharid toll gate (10 coins). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
       "evidence": "MEASURED",
-      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 33.5-35.4 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
+      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 36.96-37.38 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
     },
     {
       "id": "rune-pickaxe",

@@ -24,7 +24,7 @@ import {
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
 } from './burst';
-import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
+import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import type { Session } from './types';
@@ -202,6 +202,13 @@ export function validateSmeltRoute(route: SmeltLocalRoute) {
         }
     }
     return route;
+}
+
+/** Smelts a load plans for `barsLeft` bars. A furnace iron smelt with no ring of forging refines half the time
+ *  (smelting.rs2 randominc(1)), so its load carries twice the bars still to make; a load sized to the bars left sends
+ *  the account back to the bank for 3-10 ores at a time. */
+export function smeltLoadUnits(halfFails: boolean, barsLeft: number): number {
+    return (halfFails ? 2 : 1) * Math.max(0, barsLeft);
 }
 
 export function planSmeltLoad(r: SmeltRecipe, bank: Stock, freeSlots: number, maximum: number, reserved: Readonly<Record<number, number>>) {
@@ -964,6 +971,7 @@ export async function runSmeltBatch(
         if (!gearRestored) throw Error('smelt original equipment restoration unproved');
     };
     const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
+    const loadUnits = () => smeltLoadUnits(r.iron && bonus?.kind !== 'forging' && !superheatMode, o.maximum - made);
     let superheatCasts = 0;
     let superheatFire = 0;
     // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
@@ -1007,7 +1015,7 @@ export async function runSmeltBatch(
         if (refill && hasDirectChannel(s) && !shilo && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
             const freedSlots = inv().filter(i => toDeposit.has(i.id)).length;
             const freeAfterDeposit = Math.max(0, 28 - inv().length + freedSlots);
-            const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, o.maximum - made, reserved).planned;
+            const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, loadUnits(), reserved).planned;
             if (batchFast > 0) {
                 const closeAfter = !(superheatMode && canSuperheat());
                 let remFreeFast = freeAfterDeposit;
@@ -1126,7 +1134,7 @@ export async function runSmeltBatch(
             stop = 'bonus gear depleted';
             return 0;
         }
-        const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, o.maximum - made, reserved).planned;
+        const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, loadUnits(), reserved).planned;
         if (!batch) return 0;
         if (hasDirectChannel(s)) {
             let remFree = 28 - inv().length;
@@ -1979,6 +1987,39 @@ export function smithMultiEffect(r: SmithRecipe, before: Stock, after: Stock, xp
 export const VARROCK_WEST_NORTH_ANVIL = { x: 3188, z: 3426, level: 0 } as const;
 export const VARROCK_WEST_NORTH_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
 
+/** An anvil other than Varrock West's, with the bank the batch uses (for example Doric's anvil from Falador). */
+export interface SmithSite {
+    name: string;
+    bank: { x: number; z: number };
+    anvil: { id: number; x: number; z: number };
+    stand: { x: number; z: number };
+}
+
+export function validateSmithSite(site: SmithSite): SmithSite {
+    const point = (p: { x: number; z: number } | undefined) => !!p && [p.x, p.z].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 16383);
+    if (
+        !site ||
+        typeof site.name !== 'string' ||
+        !/^[a-z0-9-]{1,32}$/.test(site.name) ||
+        !point(site.bank) ||
+        !point(site.anvil) ||
+        !point(site.stand) ||
+        !Number.isSafeInteger(site.anvil.id) ||
+        Math.max(Math.abs(site.anvil.x - site.stand.x), Math.abs(site.anvil.z - site.stand.z)) > 1 ||
+        Math.max(Math.abs(site.bank.x - site.stand.x), Math.abs(site.bank.z - site.stand.z)) > 160
+    ) {
+        throw Error('invalid finite smith site: name, bank, anvil {id,x,z} and a stand beside the anvil within 160 tiles of the bank');
+    }
+    return { name: site.name, bank: { x: site.bank.x, z: site.bank.z }, anvil: { id: site.anvil.id, x: site.anvil.x, z: site.anvil.z }, stand: { x: site.stand.x, z: site.stand.z } };
+}
+
+export function smithSiteFromEnv(env: Record<string, string | undefined>): SmithSite | undefined {
+    const text = env.SMITH_SITE_JSON;
+    if (text === undefined || text === '') return undefined;
+    if (text.length > 1024) throw Error('smith site JSON too large');
+    return validateSmithSite(JSON.parse(text));
+}
+
 export interface NearbyAnvilCandidate {
     id?: number;
     name: string;
@@ -2044,12 +2085,15 @@ export function pickDirectSmithBankLoc<
 
 export async function runSmithBatch(
     s: Session,
-    o: { product: number; cap: number; maximum: number; reserve: number; stop?: () => boolean; allowNativeQuestProbe?: boolean },
+    o: { product: number; cap: number; maximum: number; reserve: number; stop?: () => boolean; allowNativeQuestProbe?: boolean; site?: SmithSite },
     io?: { walk: (x: number, z: number) => Promise<boolean>; recover?: (x: number, z: number) => Promise<boolean> },
 ) {
     if (![o.product, o.cap, o.maximum, o.reserve].every(Number.isSafeInteger) || o.cap < 1 || o.maximum < 1 || o.reserve < 0) {
         throw Error('invalid finite smith order');
     }
+    const site = o.site ? validateSmithSite(o.site) : undefined;
+    // The bank of the batch: the site's, or Varrock West (reached from Al Kharid or Varrock East by the staging corridor).
+    const SMITH_BANK = site?.bank ?? CATALOG_SMITH_BANK;
     const r = smithRecipe(o.product);
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
@@ -2280,9 +2324,14 @@ export async function runSmithBatch(
             else throw Error(`smith refused: ${r.quest} quest completion unobserved`);
         }
         let route: ReturnType<typeof smithStageRoute>;
+        const siteRoute = () => {
+            if (!near(SMITH_BANK.x, SMITH_BANK.z)) throw Error(`smith staging requires the ${site!.name} bank`);
+            return { name: site!.name, fare: 0, toll: [] as { x: number; z: number }[], points: [] as { x: number; z: number }[] };
+        };
+        const stageRoute = () => (site ? siteRoute() : smithStageRoute(state()!.player!));
         const staged = () => {
             try {
-                return smithStageRoute(state()!.player!);
+                return stageRoute();
             } catch {
                 return null;
             }
@@ -2298,7 +2347,7 @@ export async function runSmithBatch(
             setLedgerPhase(s, 'route-plan');
             try {
                 const there = await goTo(s, await getWorld(), { x: SMITH_BANK.x, z: SMITH_BANK.z, level: 0 }, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal });
-                if (!there.ok) throw Error(`smith refused: travel to Varrock West bank failed: ${there.detail}`);
+                if (!there.ok) throw Error(`smith refused: travel to ${site?.name ?? 'Varrock West'} bank failed: ${there.detail}`);
             } finally {
                 setLedgerPhase(s, prevPhase);
                 stopTravel();
@@ -2310,7 +2359,7 @@ export async function runSmithBatch(
             for (const i of inv()) if (!material.has(i.id)) kit.set(i.id, (kit.get(i.id) ?? 0) + i.count);
         }
         try {
-            route = smithStageRoute(state()!.player!);
+            route = stageRoute();
         } catch (error) {
             throw Error('smith refused: ' + (error as Error).message);
         }
@@ -2436,8 +2485,10 @@ export async function runSmithBatch(
                     await waitUntil(s, () => over() || !state()?.bank.isOpen, { timeoutTicks: 3 });
                 }
                 if (!over() && !ifaceOpen()) {
-                    const anvilLoc = pickNearestAnvilLoc(state()?.nearbyLocs, state()?.player) ?? s.sdk.findNearbyLoc(/^anvil$/i);
-                    const targetAnvil = anvilLoc ? { id: anvilLoc.id, x: anvilLoc.x, z: anvilLoc.z } : { id: 2783, x: VARROCK_WEST_NORTH_ANVIL.x, z: VARROCK_WEST_NORTH_ANVIL.z };
+                    const anvilLoc = site ? undefined : pickNearestAnvilLoc(state()?.nearbyLocs, state()?.player) ?? s.sdk.findNearbyLoc(/^anvil$/i);
+                    const targetAnvil = site
+                        ? site.anvil
+                        : anvilLoc ? { id: anvilLoc.id, x: anvilLoc.x, z: anvilLoc.z } : { id: 2783, x: VARROCK_WEST_NORTH_ANVIL.x, z: VARROCK_WEST_NORTH_ANVIL.z };
                     const bar = inv().find(i => i.id === r.bar);
                     if (bar) {
                         const hadDialogBeforeUse = Boolean(s.sdk.getDialog()?.isOpen);
@@ -2448,7 +2499,8 @@ export async function runSmithBatch(
                     }
                 }
             }
-            if (!ifaceOpen() && !await walk(io ? SMITH_ANVIL.x : VARROCK_WEST_NORTH_ANVIL_STAND.x, io ? SMITH_ANVIL.z : VARROCK_WEST_NORTH_ANVIL_STAND.z)) {
+            const stand = site?.stand ?? (io ? SMITH_ANVIL : VARROCK_WEST_NORTH_ANVIL_STAND);
+            if (!ifaceOpen() && !await walk(stand.x, stand.z)) {
                 throw Error('smith anvil route incomplete');
             }
             while (held(r.bar) >= r.bars && made < o.maximum && !over()) {
@@ -2671,7 +2723,7 @@ export async function runSmeltBarsCli(
     const owner = actionSessionOwner(s, () => stopped);
     try {
         if (smith) {
-            const result = await runSmithBatch(s, { ...smith, cap: CAP, stop: () => stopped });
+            const result = await runSmithBatch(s, { ...smith, cap: CAP, stop: () => stopped, site: smithSiteFromEnv(env) });
             console.log('SMITH_RESULT ' + JSON.stringify(result));
             await finishActionSession(owner, result.ok, `mode=smith ${JSON.stringify(result)}`);
             return;

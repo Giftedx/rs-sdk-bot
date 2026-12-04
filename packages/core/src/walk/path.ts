@@ -28,6 +28,7 @@ export interface PathDeps {
     // Async path planner (sessionWalker -> route-service.ts): used by walkPath when present so bots avoid local WASM.
     planAsync?(level: number, from: PathTile, to: PathTile, avoid?: readonly PathTile[]): Promise<PathTile[]>;
     // Visible monsters that hunt this account, each with the square the walk keeps out of (danger.ts liveHunters).
+    // sessionWalker leaves out a hunter that cannot hurt the account on a walk across its ground (harmlessHunter).
     hunters?(): readonly { x: number; z: number; r: number }[];
     // The harm verdict of a planned path (danger/exposure.ts walkVerdict) and whether its first tile is already in a
     // hunter's reach. walkPath does not start a `refuse` walk from outside a hunter's reach.
