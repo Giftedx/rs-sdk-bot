@@ -341,6 +341,9 @@ export function untilItemPattern(name: string): RegExp {
     return new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 }
 
+// The Edgeville dungeon giants of a finite giant job. giant.rs2's body talisman is no rare-table drop, so it drops here too.
+const DUNGEON_GIANT_DROPS = /(big bones|limpwurt root|iron arrow|nature rune|body talisman)/i;
+
 export function conf0Drops(target: string): RegExp {
     return CONFIGS[target]?.drops ?? /$^/;
 }
@@ -381,6 +384,8 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
             n =>
                 ids.has(n.id)
                 && n.reachable === true
+                // A dead NPC stays in the list at hp 0 until it despawns; combatTargetFinished counts it dead at once.
+                && n.hp !== 0
                 && !isNpcTargetingOtherPlayer(st, n, selfSlot)
                 && (owned(n) || woundedUnclaimed(n) || (n.inCombat === false && n.targetIndex === -1))
                 && Number.isFinite(n.distance)
@@ -2621,7 +2626,7 @@ export async function runGenericCombatSession(
     const targetConf = CONFIGS[TARGET_KEY] ?? CONFIGS.druid!;
     const effectiveTelegrab = telegrab ?? (targetConf.requireTelegrab ? { maximum: maximum ?? 50, cap: CAP } : undefined);
     const baseConf = dungeonGiant
-        ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: /(big bones|limpwurt root|iron arrow|nature rune)/i }
+        ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: DUNGEON_GIANT_DROPS }
         : targetConf;
     const conf = alch?.route ? { ...baseConf, spot: alch.route.site, bankSpot: alch.route.bank } : baseConf;
     if (untilItem && !conf.drops.test(opts.untilItemName!)) {
@@ -2972,7 +2977,7 @@ export async function runMeleeGatherCli(
     const targetConf = CONFIGS[TARGET_KEY] ?? CONFIGS.druid!;
     const effectiveTelegrab = telegrab ?? (TARGET_KEY !== 'cow' && targetConf.requireTelegrab ? { maximum: maximum ?? 50, cap: CAP } : undefined);
     const baseConf = dungeonGiant
-        ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: /(big bones|limpwurt root|iron arrow|nature rune)/i }
+        ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: DUNGEON_GIANT_DROPS }
         : targetConf;
     const conf = alch?.route ? { ...baseConf, spot: alch.route.site, bankSpot: alch.route.bank } : baseConf;
     if (untilItem && !conf.drops.test(env.UNTIL_ITEM!)) {

@@ -1034,9 +1034,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /"made":40,"banked":40/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 87 }, bank: [{ id: 440, count: 140 }] } },
     // The strict furnace loop's two walks: the zoo ore banked at Ardougne south is smelted from Al Kharid bank, and the bars
-    // are smithed at the Varrock west anvil. The toll gate takes 10 coins.
-    { key: 'extra:walk-ardougne-alkharid', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok, timeoutMs: 600_000,
+    // are smithed at the Varrock west anvil. The toll gate takes 10 coins. One walk-to from Ardougne to Al Kharid finds no
+    // route inside its 15-second search, so the leg is two walks through Draynor bank.
+    { key: 'extra:walk-ardougne-draynor', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3092', '3243', '0'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    { key: 'extra:walk-draynor-alkharid', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
     { key: 'extra:walk-alkharid-varrock-west', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3185', '3436', '0'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
     // Strict Curse runes with no rune shop: a staff of earth (Zaff, staffshop) frees the earth runes, so a cast takes the
