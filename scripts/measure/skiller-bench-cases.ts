@@ -965,7 +965,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:magic-guild-trip', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       scriptArgs: [
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy magic_guild 3000',
-        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=595 STOP_AT_TARGET=1 MAX_ITEMS=595 MAX_SPEND=48000 FLOAT=48100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy magic_guild 3000',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=595 STOP_AT_TARGET=1 MAX_ITEMS=595 MAX_SPEND=48000 FLOAT=48100 COIN_RESERVE=0 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=40 -- shop-buy magic_guild 3000',
       ],
       pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /boughtTotal=595 bankedTotal=595 /.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Magic: 66, Hitpoints: 99, Agility: 75 }, bank: [{ id: 995, count: 60000 }] },
