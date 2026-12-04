@@ -532,3 +532,20 @@ export function pickNearestDirectBankLoc<T extends DirectBankLocCandidate>(
  }));
  return candidates[0];
 }
+
+/** Pick the closest reachable NPC with an exact "Bank" option near targetBank, for a bank with no booth (Fadli at the Duel Arena). */
+export function pickBankerNpc(
+ nearbyNpcs: readonly { index: number; x: number; z: number; distance: number; reachable?: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[] }[] | undefined,
+ targetBank: Tile,
+ opts: { boundsRadius?: number; rangeRadius?: number } = {},
+): { index: number; opIndex: number } | undefined {
+ const boundsRadius = opts.boundsRadius ?? 4;
+ const rangeRadius = opts.rangeRadius ?? 14;
+ const found = (nearbyNpcs ?? [])
+  .filter(n => n.reachable !== false && n.distance <= rangeRadius
+   && Math.max(Math.abs(n.x - targetBank.x), Math.abs(n.z - targetBank.z)) <= boundsRadius)
+  .map(n => ({ n, op: n.optionsWithIndex?.find(o => /^bank$/i.test(o.text)) }))
+  .filter(c => c.op)
+  .sort((a, b) => a.n.distance - b.n.distance)[0];
+ return found ? { index: found.n.index, opIndex: found.op!.opIndex } : undefined;
+}

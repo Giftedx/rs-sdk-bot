@@ -7,6 +7,7 @@ import {
     directLocRouted,
     hasFastBankDirect,
     pickDirectBankOption,
+    pickBankerNpc,
     pickNearestDirectBankLoc,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
@@ -482,17 +483,23 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             throw Error(`bank observation unavailable at ${stage}`);
         }
     };
+    // A bank with no booth, such as the Duel Arena (Fadli, op3 Bank in fadli.rs2), opens through its banker's Bank option.
+    const pickBanker = (targetBank: Tile) => pickBankerNpc(state()?.nearbyNpcs, targetBank);
+    const bankTargetVisible = (targetBank: Tile) => !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()) || !!pickBanker(targetBank);
     const tryDirectOpenBank = async (targetBank: Tile): Promise<boolean> => {
         if (!hasFastBank || typeof s.sdk.sendInteractLoc !== 'function') return false;
         const picked = pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos());
-        if (!picked) return false;
+        const banker = picked || typeof s.sdk.sendInteractNpc !== 'function' ? undefined : pickBanker(targetBank);
+        if (!picked && !banker) return false;
         if (state()?.dialog?.isOpen || state()?.interface?.isOpen || state()?.modalOpen) {
             await s.bot.dismissBlockingUI();
             check();
         }
         const generation = s.bankObservation?.()?.generation ?? 0;
         const openedDirect = await action('open-bank', async () => {
-            const reply = await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex);
+            const reply = picked
+                ? await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex)
+                : await s.sdk.sendInteractNpc(banker!.index, banker!.opIndex);
             if (!reply.success || !directLocRouted(reply)) return false;
             await waitUntil(
                 s,
@@ -508,11 +515,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (await tryDirectOpenBank(targetBank)) return;
         if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
-            if (!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos())) {
-                const walked = await walkAbortUntil(
-                    targetBank,
-                    () => !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()),
-                );
+            if (!bankTargetVisible(targetBank)) {
+                const walked = await walkAbortUntil(targetBank, () => bankTargetVisible(targetBank));
                 check();
                 if (await tryDirectOpenBank(targetBank)) return;
                 if (!walked.ok) {
