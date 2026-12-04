@@ -347,10 +347,11 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
-    // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon
-    // scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 45.3-46.7 ticks. ESTIMATE: the vial filling and the
-    // lockpick trip are code-read.
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
+    // Yanille chaos druid herbs (38.1-39.5 t a herb) + mixing (1.22 eye, 1.26 snape, 1.59 scale potions) + snape grass
+    // (22.6 t) and blue dragon scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 44.3-45.7 ticks. Bought once:
+    // the lockpick (699-972 t), 187 vials (447-486 t) and 115 eyes of newt (1,345-1,414 t).
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.7, realistic: 22.0, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699 + 447 + 1345, realistic: 972 + 486 + 1414, evidence: 'MEASURED' });
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
