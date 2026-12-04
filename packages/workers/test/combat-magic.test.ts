@@ -152,6 +152,58 @@ test('NPC staged runner executes debit, XP and serial alch combo with finite com
     }
 });
 
+test('NPC magic waits targetWait ticks for a respawn; with no wait it stops at once', async () => {
+    const spell = nativeNpcSpell('wind_strike');
+    const run = async (targetWait?: number) => {
+        let tick = 0;
+        let xp = 0;
+        const stock: Record<number, number> = {};
+        for (const [id, n] of Object.entries(spell.runes)) stock[Number(id)] = n;
+        const inventory = () => Object.entries(stock).filter(([, n]) => n > 0).map(([id, count], slot) => ({ id: Number(id), count, slot }));
+        const p = { worldX: 3200, worldZ: 3200, lifeId: 1, level: 0, isDead: false };
+        const target: any = { id: 1, index: 2, hp: 3, inCombat: false, reachable: true, distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const listeners = new Set<() => void>();
+        const s: any = {
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            client: { selfSlot: 3, var: Array(109).fill(0) },
+            onTick: (f: () => void) => {
+                listeners.add(f);
+                return () => listeners.delete(f);
+            },
+            sdk: {
+                // The cow respawns at tick 5.
+                getState: () => ({ player: p, inventory: inventory(), equipment: [], nearbyNpcs: tick >= 5 ? [target] : [] }),
+                getInventory: inventory,
+                getEquipment: () => [],
+                getSkillXp: (name: string) => (name === 'Magic' ? xp : 0),
+                getSkill: () => ({ level: 99 }),
+            },
+            bot: { dismissBlockingUI: async () => {} },
+            direct: async () => {
+                for (const [id, n] of Object.entries(spell.runes)) stock[Number(id)]! -= n;
+                xp += 50;
+                return { success: true };
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const f of listeners) f();
+        }, 1);
+        try {
+            return await runNpcMagic(s, spell, { npc: 1, casts: 1, cap: 100, ...(targetWait ? { targetWait } : {}) });
+        } finally {
+            clearInterval(timer);
+        }
+    };
+    const waited = await run(20);
+    expect(waited.ok).toBe(true);
+    expect(waited.casts).toBe(1);
+    const none = await run();
+    expect(none.casts).toBe(0);
+    expect(none.stop).toBe('no eligible target');
+});
+
 test('finite NPC magic refuses native repeating autocast or unknown mode before any action', async () => {
     let actions = 0;
     const vars = Array(109).fill(0);
