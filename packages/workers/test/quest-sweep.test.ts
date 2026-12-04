@@ -1152,6 +1152,8 @@ test('missing items a shop sells are bought with coins taken for them; unsold it
     expect(p.buys.map((b: any) => [b.id, b.count])).toEqual([[1944, 1], [1927, 2]]);
     expect(p.unsold).toEqual([{ id: 753, count: 1 }]);
     expect(p.coins).toBe(3 * 4 + 3 * 6 * 2 + 100);
+    // The floor is the values alone: below it a full shop cannot sell the order.
+    expect(p.floor).toBe(4 + 6 * 2);
     expect(shopPlan([], { x: 0, z: 0, level: 0 }, item, seller).coins).toBe(0);
 });
 
@@ -1200,6 +1202,8 @@ test("Ned's rope in Draynor beats the Ardougne rope shops; a nearer shop still w
  const g=gatherPlan([{id:954,count:1}],draynor,()=>[],()=>480);
  expect(g.gathers).toEqual([{id:954,count:1,how:'npc'}]);
  expect(g.coins).toBe(15);
+ // The rope spawns on Karamja and past Catherby (2904,3152; 2786,3286) are farther than Ned.
+ expect(gatherPlan([{id:954,count:1}],draynor,undefined,()=>480).gathers).toEqual([{id:954,count:1,how:'npc'}]);
  expect(gatherPlan([{id:954,count:1}],{x:2615,z:3290,level:0},()=>[],()=>3).still).toEqual([{id:954,count:1}]);
 });
 

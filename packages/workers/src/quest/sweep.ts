@@ -1054,6 +1054,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return fail('missing ' + shop.unsold.map((i) => `${i.id}:${i.count}`).join(',') + (shop.buys.length ? ' (unsold; others in shops)' : ''));
             }
             const sweepAcct = accountOf(s);
+            const shopMargin = shop.coins - shop.floor;
             shop.coins +=
                 gather.coins +
                 (heckelDust ? HECKEL_DUST.coins : 0) +
@@ -1079,7 +1080,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             shop.coins += hubShop.extraCoins;
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;
-                const take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                let take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                // Short of the margin but not of the items' values, the sweep takes every coin it owns: a strict account
+                // with 748 coins held 98 short of the margin for Prince Ali's 45 fire runes (hosted run 47440606696, seed 9),
+                // and a full shop sells at the value or a little above it.
+                const floorTake = shopCoinTake(shop.coins - shopMargin, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
                     await s.bot.closeBank();

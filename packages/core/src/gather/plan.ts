@@ -62,7 +62,9 @@ export function gatherPlan(
         // Each spawn gives one item at a time, so a count beyond the spawns within the seller's distance (four buckets, one
         // bucket spawn by the bank) goes to the shop; with no seller the spawns are waited on, unless an animal nearer than
         // enough spawns drops the item every kill (25 bones from chickens, not 25 respawns of the bone spawn east of Varrock).
-        else if (spot && d(spot) < sold && (spots.filter(t => d(t) < reach).length >= m.count || reach === Infinity) && !useTiles.some(t => d(t) < d(spot))) {
+        // An NPC that hands the item over beats a farther spawn too: Ned's rope in Draynor, not the rope on Karamja.
+        else if (spot && d(spot) < sold && (spots.filter(t => d(t) < reach).length >= m.count || reach === Infinity) && !useTiles.some(t => d(t) < d(spot))
+            && !(NPC_SOURCES[m.id] && depth < 4 && d(NPC_SOURCES[m.id]!.tile) < d(spot))) {
             gathers.push({ ...m, how: 'spawn' });
         } else if (LOC_SOURCES[m.id] && d(LOC_SOURCES[m.id]!.tile) < sold) {
             gathers.push({ ...m, how: 'loc' });

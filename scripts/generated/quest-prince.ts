@@ -43,8 +43,9 @@ try {
     };
     // Jail guards (vislevel 26) are huntmode=aggressive_melee (area_draynor configs); a guard's hit closes the talk.
     // The bot kills any guard in combat within 3 tiles first; low-Attack bow accounts wield their bow and QUEST_ARROWS.
+    // A guard has 32 hitpoints (draynor.npc jailguard): about ten Fire Strikes, so the fight runs until it dies.
     const clearGuards = async (): Promise<void> => {
-        for (let t = 0; t < 40; t++) {
+        for (let t = 0; t < 150; t++) {
             const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3);
             if (!g) return;
             if (t % 3 === 0) await q.attackNpc(g);

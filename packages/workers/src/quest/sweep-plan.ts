@@ -487,7 +487,8 @@ export const QUEST_PICKUPS: Record<string, Item[]> = {
     ],
 };
 export const QUEST_ARROWS: Record<string, number> = { merlin: 40, prince: 30, hazeelcult: 20, scorpion: 40, biohazard: 20 };
-export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 15, scorpion: 30, biohazard: 12 };
+// prince: the Draynor jail guards (32 hitpoints, aggressive below combat 53) cut the Keli talk until they die.
+export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 20, scorpion: 30, biohazard: 12 };
 
 export function jailerBowKit(
     quest: string,
@@ -836,7 +837,9 @@ export function shopPlan(
 ) {
     const buys: Buy[] = [];
     const unsold: Item[] = [];
-    let coins = 0;
+    // `coins` takes three times each item's value and 100 more, for stock that has run down; `floor` is the values
+    // alone, below which a full shop cannot sell the order (shop.rs2 calc_shop_value sells at value or more).
+    let coins = 0, floor = 0;
     for (const m of missing) {
         const it = item(m.id);
         const s = it && m.id !== COINS ? seller(it.debugname, at) : null;
@@ -856,8 +859,9 @@ export function shopPlan(
                 .slice(0, 8),
         });
         coins += 3 * Math.max(1, it.cost) * m.count;
+        floor += Math.max(1, it.cost) * m.count;
     }
-    return { buys, unsold, coins: buys.length ? coins + 100 : 0 };
+    return { buys, unsold, coins: buys.length ? coins + 100 : 0, floor };
 }
 
 export function detour(stops: readonly Tile[], t: Tile): number {
