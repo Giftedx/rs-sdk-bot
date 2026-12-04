@@ -63,23 +63,25 @@ Helper rotation estimate (not measured):
 
 ## Strict solo: altar choice for the Runecraft 99 tail
 
-**Claim:** for one account that mines its own essence, the fire altar with a ring of dueling is the fastest strict loop. Its rate is 23.7-24.3 XP a tick. Body, cosmic and nature lose, because their craft legs cost more ticks than their extra XP pays for. Law has no route, and death has no temple.
-**Conditions:** hosted lockstep, seeds 7, 8, 9, Runecraft 99, 54 essence (2 trips) from each altar's bank. Essence comes from Aubury at Varrock with a rune pickaxe (`mining_rate` 2, one essence each 3 ticks, `skill_mining/scripts/mining.rs2`).
+**Claim:** for one account that mines its own essence, essence from Distentor in the Yanille Wizards' Guild and the fire altar with a ring of dueling make the fastest strict loop. Its rate is 26.3-27.1 XP a tick. Body, cosmic and nature lose, because their craft legs cost more ticks than their extra XP pays for. Law has no route, and death has no temple.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, Runecraft 99, 54 essence (2 trips) from each altar's bank. Essence comes from Aubury at Varrock or from Distentor at Yanille (`ESSENCE_SITE=distentor`, Magic 66 for the guild door) with a rune pickaxe (`mining_rate` 2, one essence each 3 ticks, `skill_mining/scripts/mining.rs2`).
 
 | Leg | Ticks (seeds 7, 8, 9) | Ticks per essence | XP per essence | Case |
 |---|---|---:|---:|---|
-| Essence, 28 a trip | 313, 306, 310 for 56 | 5.46-5.59 | - | `extra:essence-28-trip` |
+| Essence from Distentor, 28 a trip | 272, 268, 264 for 56 | 4.71-4.86 | - | `extra:essence-28-distentor` |
+| Essence from Aubury, 28 a trip | 313, 306, 310 for 56 | 5.46-5.59 | - | `extra:essence-28-trip` |
 | Essence, 26 a trip | 298, 297, 294 for 52 | 5.65-5.73 | - | `extra:ironman-self-mined-fire` |
 | Fire craft (ring of dueling) | 93, 92, 91 for 52 | 1.75-1.79 | 175 | `extra:rune-supply-fire-return` |
 | Body craft (Edgeville bank) | 271, 273, 269 for 54 | 4.98-5.06 | 187.5 | `extra:rc-body-edgeville` |
 | Cosmic craft (Zanaris bank) | 334, 336, 334 for 54 | 6.19-6.22 | 200 | `extra:rc-cosmic-zanaris` |
 | Nature craft (Shilo bank, gates) | 575, 572, 571 for 54 | 10.57-10.65 | 225 | `extra:rc-nature-shilo` |
 
-- Fire: 175 / (5.46 + 1.75) = 24.3 XP a tick at best, and 175 / (5.59 + 1.79) = 23.7 at worst. Body gives 18.0, cosmic 16.6 and nature 13.9.
+- Fire: 175 / (4.71 + 1.75) = 27.1 XP a tick at best, and 175 / (4.86 + 1.79) = 26.3 at worst. With Distentor essence, body gives 19.3, cosmic 18.3 and nature 14.7.
+- The mine's exit portal returns a player to the wizard that sent them (`essence_mine.rs2`). Distentor's legs to Yanille bank take 11 and 12 ticks. Aubury's legs to Varrock east bank take 24 and 24 (`extra:walk-*` cases, hosted run 47398382915).
 - Nature breaks even with fire only below 3.86 ticks per essence of craft leg. The Shilo bank is about 85 tiles and 3 gate crossings from the ruins.
 - Law: `bank-craft` stops with `no route to 2860,3380,0`. The walker has no Port Sarim boat leg to Entrana.
 - Death: the row puts its altar, entry and exit on one Lumbridge tile. This content has no death temple (`UNSUPPORTED_CARRIER_ALTARS` in `packages/workers/src/runecraft/altars.ts`).
 - Runecraft XP comes only from crafting. The genie lamp (`general/scripts/xplamp/xplamp.rs2`) needs random events, which are off. No quest script grants Runecraft XP.
 
-**Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature) and 47396546945 (body). The files are in `.practice/hosted-bench/<run>/`.
+**Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature), 47396546945 (body), 47398382915 (walk legs) and 47399519795 (both essence sites). The files are in `.practice/hosted-bench/<run>/`.
 **Gap:** the fire loop uses 2 ring charges a trip (`dueling-tele-1` and `dueling-tele-2`), so one ring covers 104 essence. Strict ring making is not measured. The plan prices it as an estimate (`dueling-rings` in `packages/planner/src/ironman-boards.json`).
