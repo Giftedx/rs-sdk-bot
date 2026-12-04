@@ -124,11 +124,13 @@ the start HP as the floor, the first cow hit ends the run (hosted run 4742748943
 ticks; a bolt kills the cow, which comes back in 90. **Gap:** the walk to Aubury and Zaff in Varrock for the runes and
 the staff is not counted.
 
-**Claim:** the planner's local search misses a better order with the bolt row. **Conditions:** master `7d46527189`,
-snapshot taken 2026-12-04T19:42:52Z, realistic. **Evidence:** master with Curse gives 1,678,116; the optimizer with the
-bolt row gives 1,683,065; master's own order with the bolt row in the Curse row's slot gives 1,658,406
-(`.practice/smith-magic/try-swap.ts`). The search starts from two seeds, the greedy order and the guide order
-(`optimizeIronmanSchedule`). **Gap:** a warm start from the best order found so far is not tried.
+**Claim:** the bolt row in place of Curse lowers the 21-board sum from 1,590,662 to 1,571,669 realistic (-18,993) and
+from 1,499,596 to 1,498,213 floor (-1,383). **Conditions:** `bun packages/planner/src/ironman-cli.ts
+.practice/live/specialist-launch/hiscores.json`, snapshot taken 2026-12-04T19:42:52Z, master `a6ea5f0c61`. **Evidence:**
+the two CLI runs. On the older search of master `7d46527189` the optimizer stopped at 1,683,065 with the bolt row
+against 1,678,116 with Curse, while master's own order with the bolt row in the Curse row's slot gave 1,658,406
+(`.practice/smith-magic/try-swap.ts`). **Gap:** the search still starts from the greedy and guide orders only, so a row
+change can again land in a worse local optimum.
 ## Without shop runes
 
 Other bot farms empty the rune shops, so a strict route that depends on them stalls. The rows above buy nature runes
