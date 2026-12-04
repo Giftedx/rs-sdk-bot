@@ -222,8 +222,10 @@ function stageReceipt(): void {
     if (session) {
         const skills: Record<string, number> = {};
         for (const name of SKILL_NAMES) skills[name] = session.sdk.getSkillXp(name) ?? 0;
-        const quests = q ? helpers.sumQp(q) : undefined;
-        state = { qp: quests?.qp ?? -1, completedQuests: quests?.completed.length ?? -1, skills, source: 'STAGE_STATE' };
+        // sumQp reads only the session's quest journal, so a stage that opened no quest (all its quests done) still
+        // reports its quest points.
+        const quests = helpers.sumQp(q ?? ({ s: session } as QuestCtx));
+        state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE' };
         console.log(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills })}`);
     }
     const receipt = buildReceipt({

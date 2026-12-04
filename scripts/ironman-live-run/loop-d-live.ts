@@ -558,20 +558,27 @@ export async function run(ctx: RunnerContext): Promise<void> {
                 // Shared bank loop (bank-craft.ts runRuneBankCraft, altar 'body'): Edgeville bank (altars.ts:103) burst,
                 // direct ruin entry, exact craft wait. No essenceTarget: it stops at Runecraft 99 or when the bank has no
                 // essence left (bank-craft.ts:196-197), and skips the exact multi-rune receipt of production mode.
-                const bodyRes = await runRuneBankCraft(q.s, 99, {
-                    altar: 'body',
-                    cap: Math.max(2000, Math.ceil((XP_99 - q.xp('Runecraft')) / 187.5 / 27) * 250 + 2000),
-                });
-                const bodyTrips = bodyRes.trips;
-                const bodyFailure = 'failure' in bodyRes ? String(bodyRes.failure) : '';
-                const bodyStopReason = 'stopReason' in bodyRes ? bodyRes.stopReason : undefined;
-                console.log(`LOOP_D_BODY_WORKER ${JSON.stringify({ ok: bodyRes.ok, consumed: bodyRes.consumed, crafted: bodyRes.crafted, trips: bodyRes.trips, ticks: bodyRes.ticks, bankEssence: 'bankEssence' in bodyRes ? bodyRes.bankEssence : undefined, stopReason: bodyStopReason, failure: bodyFailure })}`);
-                // A missing supply ("next acquisition: ...") hands off to the Law tail; any other failure surfaces.
-                if (!bodyRes.ok && !/next acquisition/i.test(bodyFailure)) {
-                    throw new Error(`loop-d body worker failed: ${bodyFailure || bodyStopReason || 'unbalanced ledger'}`);
+                // At 99 after the Falador loop the worker is skipped: live, it walked to Edgeville, crafted 0 and returned
+                // ok:false, which failed the stage at Runecraft 99.
+                if (q.xp('Runecraft') >= XP_99) {
+                    bodyGain = q.xp('Runecraft') - bodyStartXp;
+                    console.log(`LOOP_D_BODY ${JSON.stringify({ trips: 0, xpGain: bodyGain, endXp: q.xp('Runecraft'), level: helpers.skillLvl(q, 'Runecraft'), ticks: q.T() - bodyStartTick, worker: 'skipped at 99' })}`);
+                } else {
+                    const bodyRes = await runRuneBankCraft(q.s, 99, {
+                        altar: 'body',
+                        cap: Math.max(2000, Math.ceil((XP_99 - q.xp('Runecraft')) / 187.5 / 27) * 250 + 2000),
+                    });
+                    const bodyTrips = bodyRes.trips;
+                    const bodyFailure = 'failure' in bodyRes ? String(bodyRes.failure) : '';
+                    const bodyStopReason = 'stopReason' in bodyRes ? bodyRes.stopReason : undefined;
+                    console.log(`LOOP_D_BODY_WORKER ${JSON.stringify({ ok: bodyRes.ok, consumed: bodyRes.consumed, crafted: bodyRes.crafted, trips: bodyRes.trips, ticks: bodyRes.ticks, bankEssence: 'bankEssence' in bodyRes ? bodyRes.bankEssence : undefined, stopReason: bodyStopReason, failure: bodyFailure })}`);
+                    // A missing supply ("next acquisition: ...") hands off to the Law tail; any other failure surfaces.
+                    if (!bodyRes.ok && !/next acquisition/i.test(bodyFailure)) {
+                        throw new Error(`loop-d body worker failed: ${bodyFailure || bodyStopReason || 'unbalanced ledger'}`);
+                    }
+                    bodyGain = q.xp('Runecraft') - bodyStartXp;
+                    console.log(`LOOP_D_BODY ${JSON.stringify({ trips: bodyTrips, xpGain: bodyGain, endXp: q.xp('Runecraft'), level: helpers.skillLvl(q, 'Runecraft'), ticks: q.T() - bodyStartTick })}`);
                 }
-                bodyGain = q.xp('Runecraft') - bodyStartXp;
-                console.log(`LOOP_D_BODY ${JSON.stringify({ trips: bodyTrips, xpGain: bodyGain, endXp: q.xp('Runecraft'), level: helpers.skillLvl(q, 'Runecraft'), ticks: q.T() - bodyStartTick })}`);
             } else {
                 console.log('LOOP_D_BODY_FALLBACK_LAW {"reason":"no body talisman after guard farm"}');
             }
