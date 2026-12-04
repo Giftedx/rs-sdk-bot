@@ -2,7 +2,7 @@
 
 This topic prices the Smithing and Magic methods of a strict solo Ironman on the LostCity rev 289 server at 25x XP.
 A strict account trades with nobody and uses no helper account. It gets items only from shops, ground spawns and its
-own gathering. The planner rows are `magic-66-curse`, `smith-magic-varrock` and `magic-cleanup` in
+own gathering. The planner rows are `magic-66-bolt`, `smith-magic-varrock` and `magic-cleanup` in
 `packages/planner/src/ironman-boards.json`.
 
 All bench figures come from hosted lockstep runs at seeds 7, 8 and 9 (`bun tools/hosted-bench.ts`). A bench starts from
@@ -87,6 +87,8 @@ entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at ti
 | Superheat inside the Smithing loop | no extra tick | 1 nature rune | 0 | hosted, above |
 | High Alchemy of the loop's iron platebodies | 323.8 | 1 nature rune | 336 | hosted, below |
 | Camelot Teleport | 347 | 1 law rune (40-240 coins) | 0 | `tools/measure/floor-teleport.ts` (4 ticks a cast) |
+| Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire (shops empty live) | 0 | hosted, below |
+| Earth Bolt on the Ardougne cows (Magic 29) | 89.6-100.5 | 1 chaos, 2 air rune, staff of earth | 0 | hosted, below |
 | Curse over the Ardougne fence | 48.1-68.2 | 1 body, 2 water, 3 earth rune | 0 | hosted, below |
 | Enchanting | not priced | cosmic rune and gold jewellery | 0 | cosmic: Mage Arena 20, or Zanaris crafting; gold bars bound by 2 rocks at a 200-tick respawn |
 
@@ -110,10 +112,30 @@ a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs
 for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 47 XP a tick
 (`research/combat-measure.md`). **Gap:** no hosted run reaches 66 in one batch.
 
+**Claim:** a combat bolt on the Ardougne cows takes Magic to the guild door about twice as fast as Curse, and adds
+0.17 Hitpoints XP for each Magic XP. **Conditions:** inside the field at 2663,3347, `aio-skiller combat magic-npc`,
+`HP_FLOOR=50` (a cow hits back for 0-1) and `TARGET_WAIT=120` (the worker waits for a respawn when the field is
+empty; a cow has 8 HP and `respawnrate` 90). A bolt gives its base XP (Fire 22.5, Earth 19.5, x 25) and 2 XP a damage
+point x 25 (`combat.rs2` `give_combat_experience`). **Evidence:** hosted run 47428632535, 60 casts a seed at seeds 7, 8
+and 9: `extra:magic-bolt-cows-fire` from Magic 35, 45,500 XP in 386 ticks, 45,250 in 395 and 47,450 in 422 (767.8 XP a
+cast); `extra:magic-bolt-cows-earth` from Magic 31, 39,400 in 399, 40,250 in 449 and 42,400 in 422. From the fence tile
+the walker marks the cows unreachable and the worker finds no target (hosted run 47427151286); inside the field, with
+the start HP as the floor, the first cow hit ends the run (hosted run 47427489432). Curse closes a cow it hits for 100
+ticks; a bolt kills the cow, which comes back in 90. **Gap:** the walk to Aubury and Zaff in Varrock for the runes and
+the staff is not counted.
+
+**Claim:** the live rune shops are empty, so no planner row uses the bolts: they need shop chaos and air runes.
+**Conditions:** the live shelf store (`packages/core/src/shop-shelf.ts`, `.practice/live/shop-shelves/`) records the
+count a bot saw on each shelf, with the time in each item's `at` field. **Evidence:** Aubury (`runeshop.json`) chaos 0
+and air 0 (fire, earth, mind and death 0, water 1); Betty (`magicshop.json`) every rune 0; the Magic Guild
+(`magic_guild.json`) nature, law, fire, air, death and blood 0. A rune comes back each 10 to
+300 ticks (`varrock.inv`, `magic_guild.inv`), and the fleet's bots buy it again. With shop runes the bolt row lowered
+the 21-board sum from 1,590,662 to 1,571,669 realistic (snapshot 2026-12-04T19:42:52Z, master `a6ea5f0c61`). **Gap:**
+bolts on the account's own chaos and air runes are not priced; a chaos talisman comes only from the rare drop table.
 ## Without shop runes
 
 Other bot farms empty the rune shops, so a strict route that depends on them stalls. The rows above buy nature runes
-(`smith-magic-varrock`, `magic-cleanup`) and body, water and earth runes (`magic-66-curse`).
+(`smith-magic-varrock`, `magic-cleanup`) and chaos and air runes (`magic-66-bolt`).
 
 **Claim:** a strict account's own nature talisman costs about 41,700 ticks on average, more than the whole Superheat
 saving. **Conditions:** the talisman comes only from the shared rare table (`shared_droptables.rs2` `randomjewel`), and a
@@ -145,14 +167,12 @@ and a law rune route are not priced.
 
 ## Planner effect
 
-**Claim:** with the runes priced at each row's place, the realistic schedule puts Smithing 99 at tick 33,960 and Magic
-99 at 34,429; the 21-board sum is 1,686,222 realistic and 1,499,414 floor. **Conditions:** `bun
-packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`, snapshot taken
-2026-12-04T19:42:52Z, master `055d524232` with `coins.shelf` and `coins.back`. **Evidence:** Curse from Magic 31 to
-66 runs at tick 7,166 (1,927 ticks, 4,732 coins of runes and a staff of earth). `smith-magic-varrock` starts at
-434,375 Smithing XP: 602 nature runes (46,990 coins) and 4,752 fixed coins; the planner farms 2,243 knight ticks
-before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes (603rd to 631st, 3,480 coins) and 29 platebodies back
-(9,744 coins). The same master with fixed coins counted for an older order gave 1,674,560 and 1,511,412: its alch row
-paid back 27,428 coins for 29 casts. A move of the three rows to every other slot finds no lower sum
-(`.practice/smith-magic/try-move.ts`). **Gap:** the Varrock Teleport to the anvil (4 ticks) comes from a practice
-figure.
+**Claim:** the realistic schedule puts Smithing 99 at tick 26,553 and Magic 99 at 36,491; the 21-board sum is 1,681,275
+realistic and 1,506,672 floor. **Conditions:** `bun packages/planner/src/ironman-cli.ts
+.practice/live/specialist-launch/hiscores.json --order`, snapshot taken 2026-12-04T19:42:52Z, master `7800f8b77b`, the
+runes priced at each row's place (`coins.shelf`, `coins.back`). **Evidence:** `magic-66-curse` runs from Magic 31 to 66
+at tick 9,252 (1,927 ticks). `smith-magic-varrock` starts at 434,375 Smithing XP: 602 nature runes (46,990 coins) and
+4,752 fixed coins; the planner farms 2,227 knight ticks before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes
+(3,480 coins) and 29 platebodies back (9,744 coins). The Superheat ores give 526,476 Mining XP, so `mine-zoo-iron` has
+no work left. **Gap:** these rows buy shop runes, and the live shelves are empty (above); the Varrock Teleport to the
+anvil (4 ticks) comes from a practice figure.

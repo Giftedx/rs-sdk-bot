@@ -35,54 +35,72 @@ export const PLACE_HUBS: Readonly<Record<string, Tile>> = {
 // Ticks from planner tiles: the measured walks give 0.50-0.53 ticks a tile.
 export const TICKS_PER_TILE = { floor: 0.5, realistic: 0.53 } as const;
 
+type Matrix = { tiles: Record<string, Record<string, number | null>>; fixed: Record<string, Record<string, number>>; laws: Record<string, Record<string, number>> };
+
 if (import.meta.main) {
     const quests = JSON.parse(readFileSync(join(ROOT, 'knowledge', 'quests.json'), 'utf8')) as { varp: string; complete: number }[];
     const varps = Object.fromEntries(quests.map(q => [q.varp, q.complete]));
     const skillNames = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
     // Travel requirements read lowercase skill keys (travel.ts travelAllowed); other checks read capitalised names.
     const skills = Object.fromEntries(skillNames.flatMap(n => [[n, 99], [n.toLowerCase(), 99]]));
-    const acct = { skills, baseSkills: skills, combatLevel: 126, varps, items: [], coins: 100000 };
+    const walker = { skills, baseSkills: skills, combatLevel: 126, varps, items: [] as string[], coins: 100000 };
+    // The teleport account holds the runes the Magic Guild shop sells (law and the four elementals), so the planner may
+    // cast the standard teleports.
+    const runes = ['lawrune', 'airrune', 'firerune', 'waterrune', 'earthrune'];
+    const caster = { ...walker, items: runes, counts: Object.fromEntries(runes.map(r => [r, 1000])) };
     const world = await getWorld();
     const places = Object.keys(PLACE_HUBS);
     // The planner cost adds walked tiles to fixed ticks: a travel leg's own cost and TRANSPORT_COST for each
     // transport (packages/core/src/world/search.ts). Only the walked tiles take the running factor.
-    const tiles: Record<string, Record<string, number | null>> = {};
-    const fixed: Record<string, Record<string, number>> = {};
-    for (const a of places) {
-        tiles[a] = {};
-        fixed[a] = {};
-        for (const b of places) {
-            if (a === b) continue;
-            const p = planTrip(world, PLACE_HUBS[a]!, PLACE_HUBS[b]!, acct, undefined, [], 3);
-            const fixedTicks = p ? p.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.cost : l.kind === 'transport' ? TRANSPORT_COST : 0), 0) : 0;
-            tiles[a]![b] = p ? p.cost - fixedTicks : null;
-            fixed[a]![b] = fixedTicks;
-            console.log(`${a.padEnd(10)} > ${b.padEnd(10)} ${p ? `${p.cost - fixedTicks} tiles + ${fixedTicks} ticks (${p.legs.map(l => l.kind).join(',')})` : 'no route'}`);
+    const matrix = (acct: typeof walker): Matrix => {
+        const m: Matrix = { tiles: {}, fixed: {}, laws: {} };
+        for (const a of places) {
+            m.tiles[a] = {}; m.fixed[a] = {}; m.laws[a] = {};
+            for (const b of places) {
+                if (a === b) continue;
+                const p = planTrip(world, PLACE_HUBS[a]!, PLACE_HUBS[b]!, acct, undefined, [], 3);
+                const fixedTicks = p ? p.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.cost : l.kind === 'transport' ? TRANSPORT_COST : 0), 0) : 0;
+                const laws = p ? p.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.runes.filter(r => r.item === 'lawrune').reduce((k, r) => k + r.count, 0) : 0), 0) : 0;
+                m.tiles[a]![b] = p ? p.cost - fixedTicks : null;
+                m.fixed[a]![b] = fixedTicks;
+                m.laws[a]![b] = laws;
+                console.log(`${a.padEnd(10)} > ${b.padEnd(10)} ${p ? `${p.cost - fixedTicks} tiles + ${fixedTicks} ticks, ${laws} law (${p.legs.map(l => l.kind).join(',')})` : 'no route'}`);
+            }
         }
-    }
-    // A pair with no planner route (the planner has no way into Morytania) gets the median ratio of planner tiles to the
-    // straight-line (Chebyshev) distance of the routed pairs, and is listed under "estimated".
+        return m;
+    };
+    const walk = matrix(walker);
+    const tele = matrix(caster);
+    // A pair with no planner route (the planner has no way into Morytania) gets the median ratio of walked tiles to the
+    // straight-line (Chebyshev) distance of the walk-only pairs, and is listed under "estimated"; the teleport matrix
+    // takes the walking value there.
     const ratios: number[] = [];
     const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-    for (const a of places) for (const b of places) if (a !== b && tiles[a]![b] !== null && fixed[a]![b] === 0) ratios.push(tiles[a]![b]! / cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
+    for (const a of places) for (const b of places) if (a !== b && walk.tiles[a]![b] !== null && walk.fixed[a]![b] === 0) ratios.push(walk.tiles[a]![b]! / cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
     ratios.sort((x, y) => x - y);
     const ratio = ratios[Math.floor(ratios.length / 2)]!;
     const estimated: string[] = [];
     for (const a of places) for (const b of places) {
-        if (a === b || tiles[a]![b] !== null) continue;
-        tiles[a]![b] = Math.ceil(ratio * cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
-        estimated.push(`${a}>${b}`);
+        if (a === b) continue;
+        if (walk.tiles[a]![b] === null) {
+            walk.tiles[a]![b] = Math.ceil(ratio * cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
+            estimated.push(`${a}>${b}`);
+        }
+        if (tele.tiles[a]![b] === null) {
+            tele.tiles[a]![b] = walk.tiles[a]![b]; tele.fixed[a]![b] = walk.fixed[a]![b]; tele.laws[a]![b] = 0;
+        }
     }
     console.log(`median planner tiles per straight-line tile ${ratio.toFixed(3)} over ${ratios.length} walk-only pairs; ${estimated.length} pairs estimated`);
     if (process.argv.includes('--write')) {
         const out = {
-            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): every quest complete, skills 99, coins, no runes or jewellery. Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
+            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): every quest complete, skills 99, coins. "tiles"/"fixed" walk with no runes or jewellery; "teleport" holds law and elemental runes, and "laws" counts the law runes a move casts. Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
             ticksPerTile: TICKS_PER_TILE,
             hubs: PLACE_HUBS,
             estimatedRatio: Number(ratio.toFixed(3)),
             estimated,
-            tiles,
-            fixed,
+            tiles: walk.tiles,
+            fixed: walk.fixed,
+            teleport: tele,
         };
         writeFileSync(TRAVEL_PATH, JSON.stringify(out, null, 2) + '\n');
         console.log(`wrote ${TRAVEL_PATH}`);

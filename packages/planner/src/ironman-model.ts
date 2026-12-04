@@ -14,12 +14,25 @@ export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questp
 // test fixture) pays the flat fallback.
 const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
 const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
-let travelData: { ticksPerTile: Record<Mode, number>; tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> } | undefined;
-export function regionTravelTicks(from: string, to: string, mode: Mode): number {
-    if (from === to) return 0;
+type TravelMatrix = { tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> };
+let travelData: (TravelMatrix & { ticksPerTile: Record<Mode, number>; teleport: TravelMatrix & { laws: Record<string, Record<string, number>> } }) | undefined;
+// Coins for each law rune a teleport casts: the Magic Guild's law rune (runes.obj cost 40, rising along its shelf) and
+// its elemental runes (cost 4 each, 1-5 a cast).
+export const LAW_TELEPORT_COINS = 60;
+/** Ticks and law runes from one place to another, walking or (teleport) with Magic Guild runes held. */
+export function regionTravel(from: string, to: string, mode: Mode, teleport = false): { ticks: number; laws: number } {
+    if (from === to) return { ticks: 0, laws: 0 };
     travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
-    const tiles = travelData!.tiles[from]?.[to];
-    return tiles === undefined ? FALLBACK_TRAVEL_TICKS[mode] : Math.ceil(tiles * travelData!.ticksPerTile[mode] + (travelData!.fixed[from]?.[to] ?? 0));
+    const m: TravelMatrix = teleport ? travelData!.teleport : travelData!;
+    const tiles = m.tiles[from]?.[to];
+    if (tiles === undefined) return { ticks: FALLBACK_TRAVEL_TICKS[mode], laws: 0 };
+    return {
+        ticks: Math.ceil(tiles * travelData!.ticksPerTile[mode] + (m.fixed[from]?.[to] ?? 0)),
+        laws: teleport ? (travelData!.teleport.laws[from]?.[to] ?? 0) : 0,
+    };
+}
+export function regionTravelTicks(from: string, to: string, mode: Mode): number {
+    return regionTravel(from, to, mode).ticks;
 }
 const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 const STUN_HOST_MAX_DEAD_SHARE = 0.4;
@@ -56,6 +69,8 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** This step's Magic Guild trip also buys law runes: later moves may teleport (ironman-travel.json `teleport`). */
+    buysLawRunes?: boolean;
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
@@ -630,6 +645,7 @@ function trySimulate(
     const skillFinish: Record<Skill, number | null> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
 
     let qp = 0;
+    let teleportReady = false;
     let coins = 0;
     const coinState = newCoinState();
     const farm: { rate: number; place?: string } = { rate: 0 };
@@ -685,7 +701,18 @@ function trySimulate(
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
-        const travelTicks = needsMove ? regionTravelTicks(currentPlace!, a.place!, mode) : 0;
+        let travelTicks = 0;
+        if (needsMove) {
+            const walk = regionTravel(currentPlace!, a.place!, mode);
+            const tele = teleportReady ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
+            const teleCoins = tele.laws * LAW_TELEPORT_COINS;
+            if (tele.ticks < walk.ticks && coins >= teleCoins) {
+                travelTicks = tele.ticks;
+                coins -= teleCoins;
+            } else {
+                travelTicks = walk.ticks;
+            }
+        }
         if (travelTicks > 0) {
             t += travelTicks;
             totalTravel += travelTicks;
@@ -739,6 +766,7 @@ function trySimulate(
 
         coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
+        if (a.buysLawRunes) teleportReady = true;
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,
