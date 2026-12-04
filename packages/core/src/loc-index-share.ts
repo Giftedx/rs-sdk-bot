@@ -187,9 +187,9 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
 /**
  * Runs the SDK build (LocIndex.load) with a private cache folder, then renames its file to `cachePath`. The SDK writes
  * its cache in place (LocIndex.writeCache: Bun.write truncates, then writes). A paged index reopens the file by path for
- * each page, so a second process that built the same index at the same time truncated the file under the first one,
- * which then failed with `locindex short read` (two seeds started together on one hosted runner). A rename swaps the
- * whole file at once, and the old and new files hold the same bytes for the same versionlist CRC.
+ * each page, so an in-place write by another process that builds the same index truncates the file under it and its
+ * next page read fails with `locindex short read`. A rename swaps the whole file at once, and the old and new files hold
+ * the same bytes for the same versionlist CRC.
  */
 export async function buildLocIndexAtomically(
     build: (opts: { cacheDir: string; versionlistCrc: number }) => unknown,
