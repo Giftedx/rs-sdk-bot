@@ -76,6 +76,27 @@ test('from the Kandarin box the walk east searches its own route first; Ardougne
     expect(calls).toEqual(['3185,3436', '2619,3332']);
 });
 
+test('a direct search over its ferry-leg budget takes the ferries', async () => {
+    // Hosted run 47442766899: extra:walk-varrock-ardougne failed at tick 0 with "no route (search over 15000 ms)"
+    // and never tried the boats it had the fare for.
+    const ARDOUGNE_BANK = { x: 2655, z: 3283, level: 0 }, DRAYNOR = { x: 3092, z: 3243, level: 0 };
+    for (const [name, fallback] of [['logistics', walkWithFerryFallback], ['market', marketWalk]] as const) {
+        for (const [from, to] of [[VARROCK, ARDOUGNE], [ARDOUGNE_BANK, DRAYNOR]] as const) {
+            const calls: string[] = [], sailed: string[] = [];
+            let first = true;
+            const walk = async (t: { x: number; z: number; level: number }, budgetMs?: number): Promise<Outcome> => {
+                calls.push(`${t.x},${t.z}`);
+                if (!first) return { ok: true, ticks: 3 };
+                first = false;
+                return { ok: false, reason: 'precondition', detail: `no route (search over ${budgetMs} ms) to ${t.x},${t.z},${t.level}`, ticks: 0 };
+            };
+            const sail = async (boat: { id: string }): Promise<Outcome> => { sailed.push(boat.id); return { ok: true, ticks: 10 }; };
+            const r = await fallback(from, to, walk, sail as never, () => 100);
+            expect({ name, ok: r.ok, sailed: sailed.length, last: calls.at(-1) }).toEqual({ name, ok: true, sailed: 2, last: `${to.x},${to.z}` });
+        }
+    }
+});
+
 test('with no route to any tile the walk reports the last no route', async () => {
     const r = await walkFirstReachable([ARDOUGNE, VARROCK], async t => noRoute(t), () => {});
     expect(r).toEqual(noRoute(VARROCK));
