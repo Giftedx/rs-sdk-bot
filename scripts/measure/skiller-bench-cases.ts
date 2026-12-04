@@ -1162,6 +1162,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Curse over the fence from Magic 61 on a full shop rune kit (no staff); extra:magic-curse-staff-earth is the strict own-rune case.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
+    // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
+    // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
+    // tile the walker marks the cows unreachable and the worker finds no target.
+    ...([['earth', 'earth_bolt', 31, 1385, 140], ['fire', 'fire_bolt', 35, 1387, 210]] as const).map(([tag, spell, magic, staff, air]) => ({
+      ...skiller('magic', 'npc', 'fresh_lumbridge', [spell, '81', '60', '1500', 'HP_FLOOR=50', 'TARGET_WAIT=120'], { presetConfig: { position: { x: 2663, z: 3347, level: 0 }, skills: { Magic: magic, Hitpoints: 99 },
+        equipment: [{ id: staff, count: 1, slot: 3 }], inventory: [{ id: 562, count: 70 }, { id: 556, count: air }] } }),
+      key: `extra:magic-bolt-cows-${tag}`, timeoutMs: 900_000 })),
     { key: 'extra:thieve-50-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['thieving', 'bootstrap55', 'TARGET=50', 'CAP=2500', 'CLEAN_FOOD=1'], pass: s => ok(s) && / died=false/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { ...levelsBeforeRoute('pure-hally'), Thieving: 1 } } },
     { key: 'extra:agility-68-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '68', 'AGI_POTION=0', 'AGI_MAX_TICKS=6000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'], pass: ok, timeoutMs: 900_000,
