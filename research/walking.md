@@ -106,6 +106,38 @@ Quoted lines (examples):
 The new walk is faster on every leg and every run, and sends about 40% of the clicks. It is 1 to 6 ticks above
 the floor; the 2-tick start (cause 5) and one door or gate make most of the rest.
 
+## Counting one-step ticks
+
+**Claim.** A tick in which the position moves 1 tile (Chebyshev distance) is not proof of a lost step. A running
+bot that turns 90 degrees takes 2 steps in that tick and gains 1 tile: `2999,3142 -> 2998,3142 -> 2998,3143`. Count
+steps from the client's route history: each server step pushes one tile into `localPlayer.routeX/routeZ`
+(`webclient/src/dash3d/ClientEntity.ts` `moveCode`), so a tick with 2 steps has the previous tick's tile at index 2.
+Compare the steps of a walk with the `findLongPath` length between the same 2 tiles.
+
+**Conditions.** Bench `extra:adamant-axe-make`, lockstep practice on hosted runners, seeds 7, 8 and 9. The walks are
+the same on each seed (the seed changes only the mining rolls). `walkPath` with the defaults (`look` 20,
+`reclickAt` 6).
+
+**Evidence.** Hosted runs 47439117277 (seed 7) and 47439585170 (seeds 8 and 9), with a per-tick log of the route
+history. Each seed gives these numbers:
+
+| Walk | Moving ticks | One-step ticks | Steps | Shortest path (steps) |
+|---|---|---|---|---|
+| Thurgo's anvil to the Draynor willows | 100 | 0 | 200 | 200 |
+| Draynor bank to the swamp mine | 84 | 0 | 168 | 160 |
+
+- The willows walk has 5 ticks of 1 tile (offsets 6, 44, 65, 70 and 85). Each is 2 steps with a turn:
+  `WTICK walk to the willows 65 srv=560 @3037,3252 d=1 route=3037,3252 3037,3251 3036,3251`. The walk is 103 ticks:
+  100 ticks at 2 steps and 3 still ticks at the start, when the smithing `p_delay(2)` holds the bot and the server
+  drops each walk click (`MoveClickHandler.ts`, `player.delayed`).
+- The swamp mine walk is 8 steps over the shortest path. The planned detour round the live hunter square
+  `3110,3240,7` (`re-plan: hunter at 3110,3240,7` at offset 3) makes most of them. One step is in the client's own
+  route to the click at `3187,3182`: a straight step south at offset 56 (`3179,3188 -> 3179,3187`).
+
+**Gap.** The click re-send timing (`reclickAt`) and the half span after a stall lose no step in these walks. The
+move-click waypoints that the client sends are not logged, so the cause of the one extra step at `3179,3187` (the
+client route or the server's step rule) is not proved. Other bench cases are not measured with the route history.
+
 ## Script proofs (MEASURED practice, 1 run each)
 
 | Script | Preset | Before (earlier proof) | After |
