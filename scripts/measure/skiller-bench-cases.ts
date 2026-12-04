@@ -187,6 +187,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
       pass: s => ok(s) && /"made":169,/.test(s),
     }),
+    // The strict Ironman's own magic shortbow for ranged-dragons (no shop sells one): one magic log at the Seers' grove
+    // with the steel axe of wc-3t-draynor, cut at Fletching 80 (cut_logs.dbrow), strung with a bow string (bows.dbrow).
+    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
+      key: 'extra:wc-magic-log-1', timeoutMs: 600_000, output: /logs?=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1353, count: 1 }] },
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['bow-string:magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-string', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, bank: [{ id: 72, count: 1 }, { id: 1777, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
     // 28 logs: the second one-tick refill withdraws the last log, which the server can cut before the client sees it.
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=28', 'CAP=400', 'MEMBERS=1'], {
       key: 'extra:fletch-longbow-banked-last1', timeoutMs: 300_000, output: /"made":(\d+)/,
