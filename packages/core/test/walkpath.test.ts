@@ -719,3 +719,45 @@ test('repeated client walk rejection shrinks click span below half lookahead to 
     // First click 20 -> rejected, second click 11 -> rejected, third click 6 -> accepted.
     expect(targets.slice(0, 3)).toEqual([20, 11, 6]);
 });
+
+import { harmlessHunter } from '../src/danger';
+import { sessionWalker } from '../src/walk';
+// The bench account of extra:walk-draynor-alkharid: combat 3, 10 Hitpoints, Defence 1, no food.
+const benchAccount = (hp: number) => ({ combat: 3, hp, maxHp: 10, defence: 1, foodHeal: 0, runTiles: 0 });
+
+test('a live hunter that cannot hurt the account gets no square; a dark wizard and a hurt account keep it', async () => {
+    expect(harmlessHunter(benchAccount(10), 59, 0, 3249, 3227)).toBe(true);    // Giant spider, max hit 1
+    expect(harmlessHunter(benchAccount(10), 174, 0, 3087, 3238)).toBe(false);  // Dark wizard, max hit 4
+    expect(harmlessHunter(benchAccount(10), 107, 0, 2858, 3186)).toBe(false);  // Scorpion, max hit 2, huntrange 2
+    expect(harmlessHunter(benchAccount(3), 59, 0, 3249, 3227)).toBe(false);    // the same spider, 3 Hitpoints left
+    expect(harmlessHunter(benchAccount(10), 999_999, 0, 3249, 3227)).toBe(false); // no damage facts: keep the square
+
+    let hp = 10;
+    const state = () => ({
+        tick: 1,
+        player: { worldX: 3240, worldZ: 3226, level: 0, combatLevel: 3, runEnergy: 100 },
+        skills: [{ name: 'Hitpoints', level: hp, baseLevel: 10 }],
+        inventory: [], equipment: [], nearbyLocs: [],
+        nearbyNpcs: [
+            { id: 59, name: 'Giant spider', x: 3249, z: 3227, tileX: 3249, tileZ: 3227 },
+            { id: 174, name: 'Dark wizard', x: 3236, z: 3236, tileX: 3236, tileZ: 3236 },
+        ],
+    });
+    const deps = await sessionWalker({ sdk: { getState: state }, onTick: () => () => {}, direct: async () => ({}) }, { noFareFloat: true });
+    expect(deps.hunters!().map(h => h.x)).toEqual([3236]);
+    hp = 3;
+    expect(deps.hunters!().map(h => h.x)).toEqual([3249, 3236]);
+});
+
+test('walkPath walks straight past a harmless live hunter and dodges it once the account is hurt', async () => {
+    const spider = { x: 3030, z: 3200, r: 3 };
+    for (const hp of [10, 3]) {
+        const f = field({ hunter: spider });
+        f.deps.hunters = () => (harmlessHunter(benchAccount(hp), 59, 0, 3249, 3227) ? [] : [spider]);
+        const r = await walkField(f, { x: 3055, z: 3200 });
+        expect(r.ok).toBe(true);
+        expect(f.pos).toEqual({ x: 3055, z: 3200 });
+        if (hp === 10) { expect(f.nearest()).toBe(0); expect(r.repaths).toBe(0); }
+        else expect(f.nearest()).toBeGreaterThan(spider.r);
+    }
+});

@@ -49,7 +49,7 @@ export function isDeadlyWithCombat(
 // Protect from Melee (prayer index 14) is active in this state and the player has prayer points to drain.
 export const protectedFromMelee = (state: { prayers?: { activePrayers?: readonly boolean[]; prayerPoints?: number } } | null | undefined): boolean =>
     state?.prayers?.activePrayers?.[14] === true && (state.prayers.prayerPoints ?? 0) > 0;
-export type LiveHunter = { x: number; z: number; r: number; name: string };
+export type LiveHunter = { x: number; z: number; r: number; name: string; id: number };
 type SeenNpc = { id: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; size?: number; hp?: number | null };
 let huntersById: Map<number, Hunter> | undefined;
 export function liveHunters(npcs: readonly SeenNpc[], acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel'>, margin = 2, list?: Hunter[], styles?: ReadonlyMap<number, readonly string[]>, meleeProtected = false): LiveHunter[] {
@@ -59,7 +59,7 @@ export function liveHunters(npcs: readonly SeenNpc[], acct: Pick<Account, 'skill
         const h = byId.get(n.id);
         const tx = n.tileX ?? n.x, tz = n.tileZ ?? n.z;
         if (!h || n.hp === 0 || !hunts(h, combat, inWilderness(tx, tz)) || (meleeProtected && meleeOnly(h, styles))) continue;
-        out.push({ x: tx, z: tz, r: (h.hunt ?? 0) + margin + Math.max(0, (n.size ?? 1) - 1), name: n.name });
+        out.push({ x: tx, z: tz, r: (h.hunt ?? 0) + margin + Math.max(0, (n.size ?? 1) - 1), name: n.name, id: n.id });
     }
     return out;
 }

@@ -186,8 +186,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=65 /.test(s) && / died=false /.test(s),
     }),
     // The strict rune axe (no shop sells one; smithing.dbrow rune_axe Smithing 86, one rune bar): one runite ore in the
-    // Heroes' Guild basement (varp 188 heroquest = 15, hero_complete), 8 coal at the Barbarian Village rocks, the bar
-    // smelted at Al Kharid, the axe smithed at the Varrock west anvil.
+    // Heroes' Guild basement (varp 188 heroquest = 15, hero_complete), 8 coal (the coal profile mines the Mining Guild at
+    // Mining 60 and up), the bar smelted at Al Kharid, the axe smithed at the Varrock west anvil.
     // The walker weighs the basement's blue dragon (2908,9905) against Hitpoints and Defence (danger/exposure.ts), so the
     // case runs at the levels a planner row can ask: all 99, melee 70, and `-route`: Mining 85 (runite's minimum) with
     // the melee levels the static route has after heroes-quest (Attack 99, Strength 99, Defence 98, Hitpoints 82).
@@ -221,6 +221,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 85, Smithing: 86, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 },
         inventory: [{ id: 1275, count: 1 }, { id: 2347, count: 1 }], varps: { 31: 100, 188: 15 } } },
+    // The same axe without leaving Falador: the coal leg starts at the Falador west bank where the runite leg ends and
+    // banks at the Falador east bank (coal-guild); the bar is smelted at the Falador furnace (furnace1 2781 at 2975,3368)
+    // and the axe smithed at Doric's anvil (doric_anvil 2782 at 2950,3452, forceapproach=north; varp 31 doricquest = 100,
+    // doric_complete), both from the Falador east bank.
+    skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
+      key: 'extra:mine-coal-8-falador', timeoutMs: 600_000, output: / banked=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 85, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 }, inventory: [{ id: 1275, count: 1 }] },
+      pass: s => ok(s) && / banked=8 /.test(s),
+    }),
+    { key: 'extra:smelt-runite-1-falador', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+      scriptArgs: ['smithing', 'smelt', '600', 'runite', 'MAX_MAKE=1', 'ORE_RESERVE=0',
+        'SMELT_ROUTE_JSON={"bank":{"x":3013,"z":3355,"level":0},"stand":{"x":2974,"z":3368,"level":0},"furnace":{"id":2781,"x":2975,"z":3368,"level":0}}'],
+      presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Smithing: 86 }, bank: [{ id: 451, count: 1 }, { id: 453, count: 8 }] } },
+    { key: 'extra:smith-rune-axe-doric', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+      scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0',
+        'SMITH_SITE_JSON={"name":"doric","bank":{"x":3013,"z":3355},"anvil":{"id":2782,"x":2950,"z":3452},"stand":{"x":2950,"z":3453}}'],
+      presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Smithing: 86 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }], varps: { 31: 100 } } },
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.
