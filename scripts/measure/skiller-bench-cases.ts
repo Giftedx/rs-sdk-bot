@@ -148,6 +148,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /woodcutting=99 /.test(s) && /axe=steel /.test(s),
     }),
+    // Strict Fletching 99 candidates (ironman row fletch-willow): the same Draynor site and steel axe at Woodcutting 99.
+    // longbow: willow logs cut into unstrung willow longbows (1,037.5 XP, Fletching 40) and dropped, Fletching 75 -> 85.
+    // shafts: normal logs cut into 15 shafts, then shop feathers and iron arrowheads attached, Fletching 15 -> 65.
+    ...([['longbow', 'willow', 75, 85, [{ id: 946, count: 1 }, { id: 1511, count: 1 }]], ['shafts', 'tree', 15, 65, [{ id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 314, count: 1500 }, { id: 40, count: 1500 }]]] as const)
+      .map(([mode, tree, from, to, pack]) => skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', `WC_TREE=${tree}`, `WC_FLETCH=${mode}`, `FLETCH_TARGET=${to}`, 'CAP=4000'], {
+        key: `extra:fletch-${mode}-draynor`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: from, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, ...pack] },
+        pass: s => ok(s) && new RegExp(`FLETCH_RESULT mode=${mode} fletching=${to} `).test(s) && / died=false /.test(s),
+      })),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },
@@ -747,6 +756,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 2 }] } },
     { key: 'extra:smith-iron-arrowtips', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=40', 'MAX_MAKE=2', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":2,"banked":30/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 20 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 2 }] } },
+    // Fletching candidate b: the account's own iron bars as arrowheads (1 bar an action, 15 heads) against Loop A's
+    // platebodies (5 bars an action); smithing.rs2 gives the same XP a bar, so the cost is the extra anvil actions.
+    { key: 'extra:smith-iron-arrowtips-27', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '900', 'PRODUCT_ID=40', 'MAX_MAKE=27', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":27,"banked":405/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 27 }] } },
+    { key: 'extra:smith-iron-platebody-25', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '900', 'PRODUCT_ID=1115', 'MAX_MAKE=5', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":5,"banked":5/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 25 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),
