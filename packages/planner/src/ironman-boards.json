@@ -107,9 +107,10 @@
       "qp": 1,
       "xp": { "mining": 32500 },
       "lump": true,
-      "ticks": { "floor": 363, "realistic": 541 },
-      "evidence": "ESTIMATE",
-      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)",
+      "ticks": { "floor": 464, "realistic": 544 },
+      "evidence": "MEASURED",
+      "strict": { "segment": "ironman-strict 04-doric", "run": "47430541620", "ticks": [233, 232, 233] },
+      "source": "strict route chain ironman-strict, hosted run 47430541620: 03-rimmington mines 6 clay, 4 copper and 4 iron in 311/247/231t, then 04-doric walks north to Doric and hands them in in 233/232/233t; the row is the sum per seed, 544/479/464t (floor the best seed, realistic the worst)",
       "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
@@ -452,10 +453,10 @@
       "train": {
         "skill": "ranged",
         "toLevel": 30,
-        "xpPerTick": { "floor": 110, "realistic": 75, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 shortbow/darts -> 30 Ranged (7,345 XP)" }
+        "xpPerTick": { "floor": 9.7, "realistic": 9.3, "evidence": "MEASURED", "source": "extra:ranged-30-strict hosted run 47431230044: Ranged 1 -> 30 with the starter shortbow (rune-starter.ts kit) on the Lumbridge coop chickens from the Varrock East bank, RANGED_LOOT=0 (no bone or chicken pickup, one trip): 7,600/7,600/7,400 XP in 818/784/763t (9.3/9.7/9.7 XP a tick); 6-16 bronze arrows lost, so the 25 starter arrows cover it" }
       },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L585"
+      "evidence": "MEASURED",
+      "source": "extra:ranged-30-strict (hosted run 47431230044). The worker's own pick at Hitpoints 40 with food, the Ardougne troopers, retreats to the bank after each kill and ended its band below 30 in hosted run 47430338366; with loot pickup the chickens took 1,745t locally"
     },
     {
       "id": "herb-34-unlock",
@@ -671,22 +672,21 @@
       "source": "kit bench quester:quest:legends 4528/4122/4085t (hosted runs 44865391541, 44865699954; haggis-boards.json; helper kits B and C, every skill 99): a lower bound for strict, which gathers its own kit (not measured)"
     },
     {
-      "id": "magic-66-bolt",
-      "label": "Earth and Fire Bolt on the Ardougne Cows -> Magic 66 (Magic Guild Door)",
+      "id": "magic-66-curse",
+      "label": "Curse over the Ardougne Cow Field Fence -> Magic 66 (Magic Guild Door)",
       "guideOrder": 47.2,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
-      "minLevel": { "magic": 29 },
+      "minLevel": { "magic": 19 },
       "train": {
         "skill": "magic",
         "toLevel": 66,
-        "xpPerTick": { "floor": 117.3, "realistic": 111.6, "evidence": "MEASURED", "source": "Hosted run 47428632535 (aio-skiller combat magic-npc on cow 81 inside the Ardougne field at 2663,3347, HP_FLOOR=50, TARGET_WAIT=120 so a cow's hit and a respawn wait do not end the run), 60 casts a seed at seeds 7, 8, 9: extra:magic-bolt-cows-fire from Magic 35 with a staff of fire 45,500 XP in 386t, 45,250 in 395t, 47,450 in 422t (117.9, 114.6, 112.4 XP a tick); extra:magic-bolt-cows-earth from Magic 31 with a staff of earth 39,400 in 399t, 40,250 in 449t, 42,400 in 422t (98.7, 89.6, 100.5). A bolt gives its base XP (fire 22.5, earth 19.5 x 25, magic_combat_spells.dbrow) and 2 XP a damage point x 25 (combat.rs2 give_combat_experience). From Magic 31 (after Witch's Potion): Earth Bolt to 35 (3,722 XP), then Fire Bolt to 66 (89,928 XP): 790 ticks at the best seeds, 830 at the worst = 117.3 / 111.6 XP a tick." },
-        "side": { "hitpoints": 0.167 }
+        "xpPerTick": { "floor": 68.2, "realistic": 48.1, "evidence": "MEASURED", "source": "extra:magic-curse-61-66 hosted runs 47417041161 and 47417355355 (aio-skiller magic splash from the Ardougne north bank, Magic 61, no armour): 24,825 XP in 364t, 24,425 in 369t and 25,950 in 538t at seeds 7, 8, 9 (68.2, 66.2 and 48.1 XP a tick), each to Magic 65 on its rune kit (stop=supplies, 37-38 casts); the ticks include the bank and the walk to the fence tile both ways. A cast that hits closes that cow to the spell for 100 ticks (research/combat-measure.md 'Magic by a curse over the fence'), so the ten cows bound the rate." }
       },
-      "coins": { "cost": 1560, "shelf": [{ "id": "aubury-chaos", "cost": 15, "unitXp": 767.8 }, { "id": "aubury-air", "cost": 4, "unitXp": 255.9 }], "source": "One chaos and three air runes a Fire Bolt (magic_combat_spells.dbrow), 767.8 Magic XP a cast as measured, on Aubury's shelves (varrock.inv runeshop chaos 1,000 cost 15, air 2,000 cost 4; varrock.npc sell 1000, delta 10). Fixed: a staff of fire from Zaff (zaff.rs2 openshop sell 1000; staves.obj 1,500), which smith-magic-varrock then wears; 15 earth runes for the Earth Bolts to Magic 35 (60). The walk to Varrock for the runes is not counted." },
+      "coins": { "cost": 4732, "source": "141 Curses for the 92,650 XP from Magic 31 (the row's start in the optimized realistic schedule, after Witch's Potion) to 100,775, at 660 XP a cast as measured; 1 body, 2 water and 3 earth runes each (runes.obj cost 3, 4, 4). Aubury's rune shop (varrock.npc runeshop sell 1000, delta 10, shopUnit curve): 141 body 652, 282 water 2,580 coins; a staff of earth from Zaff (zaff.rs2 openshop sell 1000; staves.obj 1,500) in place of 423 earth runes (5,060 coins)." },
       "evidence": "MEASURED",
-      "source": "The Magic Guild door (magic_guild.rs2:11, Magic 66) stands between the strict account and its nature runes: no shop below Magic 66 sells them (knowledge/shops.json: Magic Guild and the Mage Arena only), and Shilo Nature crafting needs Shilo Village. Curse over the cow field fence takes the same XP at 48.1-68.2 XP a tick (extra:magic-curse-61-66, hosted runs 47417041161 and 47417355355): a stat-lowering spell gives its XP hit or miss but a cow it hits is closed to it for 100 ticks. A bolt kills the cow (8 HP, respawnrate 90) and the field's ten cows keep the worker casting. Watch Tower (382,500 Magic XP) also opens the door when the schedule puts it first."
+      "source": "The Magic Guild door (magic_guild.rs2:11, Magic 66) stands between the strict account and its nature runes: no shop below Magic 66 sells them (knowledge/shops.json: Magic Guild and the Mage Arena only), and Shilo Nature crafting needs Shilo Village. A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Watch Tower (382,500 Magic XP) also opens the door when the schedule puts it first."
     },
     {
       "id": "smith-magic-varrock",
@@ -704,9 +704,9 @@
         "side": { "magic": 1.41333, "mining": 0.93333 }
       },
       "setupTicks": { "floor": 614, "realistic": 614, "evidence": "MEASURED", "source": "extra:magic-guild-trip (scripts/chain.ts, hosted run 47422952560), Magic 66, coins in the bank, from the Ardougne south bank: the staff of fire from the Magic Guild store (upstairs, aio-market shop-buy magic_guild) banked at Yanille 318 ticks and 1,500 coins; 595 nature runes in one shop trip (BANK_AT=0) 218 ticks and 46,150 coins; the walk from the Yanille bank to the zoo iron rocks 74 ticks; 610 ticks at each of seeds 7, 8 and 9. Then a Varrock Teleport to the anvil (Magic 25, 1 law and 3 air runes, 4 ticks a cast: tools/measure/floor-teleport.ts)." },
-      "coins": { "cost": 3252, "shelf": { "id": "magic-guild-nature", "cost": 20, "unitXp": 937.5 }, "source": "One nature rune a Superheat, one Superheat for each 937.5 Smithing XP still to gain, on the Magic Guild shelf (magic_guild.inv stock 1000, magic_guild.npc sell 1000, delta 10; runes.obj naturerune cost 20: the k-th rune 20 + 0.2k coins, 120 at most), shared with magic-cleanup. The staff of fire comes from magic-66-bolt. Fixed: 1 law and 3 air runes for the Varrock Teleport 52; an adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) 3,200. extra:magic-guild-trip paid 1,500 and 46,150 for the staff and 595 runes, the shelf price to the coin." },
+      "coins": { "cost": 4752, "shelf": { "id": "magic-guild-nature", "cost": 20, "unitXp": 937.5 }, "source": "One nature rune a Superheat, one Superheat for each 937.5 Smithing XP still to gain, on the Magic Guild shelf (magic_guild.inv stock 1000, magic_guild.npc sell 1000, delta 10; runes.obj naturerune cost 20: the k-th rune 20 + 0.2k coins, 120 at most), shared with magic-cleanup. Fixed: a staff of fire (staves.obj 1,500, stock 2) 1,500; 1 law and 3 air runes for the Varrock Teleport 52; an adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) 3,200. extra:magic-guild-trip paid 1,500 and 46,150 for the staff and 595 runes, the shelf price to the coin." },
       "evidence": "MEASURED",
-      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this loop 93.7-94.2 Smithing XP a tick with 1.413 Magic and 0.933 Mining XP for each Smithing XP and one nature rune (20-120 coins) an ore; Superheat at the rocks before the walk 9.652 t/ore (extra:zoo-superheat-site, 82.3 XP/t); gold with Goldsmith gauntlets 12.9-13.7 XP/t (PR #1731, 2 rocks at a 200-tick respawn); furnace iron with no ring of forging half the bars (about 54 XP/t and no Magic XP); a ring of forging needs an emerald (about 700 ticks of Shilo gems) a 140 bars; steel needs 2 coal a bar on top of the iron. Magic Guild door: magic-66-bolt."
+      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this loop 93.7-94.2 Smithing XP a tick with 1.413 Magic and 0.933 Mining XP for each Smithing XP and one nature rune (20-120 coins) an ore; Superheat at the rocks before the walk 9.652 t/ore (extra:zoo-superheat-site, 82.3 XP/t); gold with Goldsmith gauntlets 12.9-13.7 XP/t (PR #1731, 2 rocks at a 200-tick respawn); furnace iron with no ring of forging half the bars (about 54 XP/t and no Magic XP); a ring of forging needs an emerald (about 700 ticks of Shilo gems) a 140 bars; steel needs 2 coal a bar on top of the iron. Magic Guild door: magic-66-curse."
     },
     {
       "id": "rune-pickaxe",
@@ -831,17 +831,17 @@
     },
     {
       "id": "arrows-own",
-      "label": "Loop B prep: 1,619 Own Iron Arrows (Normal-Log Shafts at Draynor, Lumbridge Chicken Feathers, Own Iron Bars as Tips) for ranged-dragons",
+      "label": "Loop B prep: 1,578 Own Iron Arrows (Normal-Log Shafts at Draynor, Lumbridge Chicken Feathers, Own Iron Bars as Tips) for ranged-dragons",
       "guideOrder": 49,
       "kind": "prep",
       "place": "draynor",
       "qp": 0,
       "requires": ["wc-3t-draynor", "smith-magic-varrock"],
       "minLevel": { "fletching": 15 },
-      "xp": { "fletching": 161900 },
-      "ticks": { "floor": 7515, "realistic": 7869 },
+      "xp": { "fletching": 157800 },
+      "ticks": { "floor": 7324, "realistic": 7669 },
       "evidence": "MEASURED",
-      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,619 iron arrows the account makes (iron 335 XP a shot against the bench's bronze 325, from the engine hit roll and max hit). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,658 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,753 ticks). Tips from 108 of smith-magic-varrock's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (457 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
+      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,578 iron arrows the account makes (343 Ranged XP a shot, extra:blue-dragon-msb-iron-trip run 47429854098). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,540 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,683 ticks). Tips from 106 of smith-magic-varrock's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (446 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
     },
     {
       "id": "ranged-dragons",
@@ -854,11 +854,11 @@
       "train": {
         "skill": "ranged",
         "toLevel": 99,
-        "xpPerTick": { "floor": 63, "realistic": 57, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-bronze-trip hosted run 47422271007 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk: magic shortbow, anti-dragon shield carried, Ranged 93; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 27 kills, 355,700 XP in 6,354 ticks bank to bank over seeds 7-9 (56.4/50.9/61.6 XP a tick; floor from the best seed), scaled to iron arrows (arrows-own) by XP a shot: bun tools/measure/ironman-own-arrows.ts. Staged on the safespot with no trip the camp gives 77.1 a tick (extra:blue-dragon-msb-bronze, run 47413812104); rune arrows staged give 106.5 (extra:blue-dragon-msb-rune), under the Master Guide's 135." },
-        "side": { "hitpoints": 0.33, "prayer": 0.16, "crafting": 0.17 }
+        "xpPerTick": { "floor": 60.2, "realistic": 58.4, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow: magic shortbow, anti-dragon shield carried, Ranged 93, iron arrows from arrows-own; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 28 kills, 355,500 Ranged XP in 6,088 ticks bank to bank over seeds 7-9 (60.2/56.2/58.9 XP a tick; floor from the best seed), 1,035 iron arrows (2.91 per 1,000 XP). Bronze arrows on the same trip give 56.0 a tick (extra:blue-dragon-msb-bronze-trip, the same run); staged on the safespot with no trip bronze gives 77.1 and rune 106.5 (run 47413812104), under the Master Guide's 135." },
+        "side": { "hitpoints": 0.331 }
       },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L611; the arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops",
+      "evidence": "MEASURED",
+      "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
       "minLevel": { "prayer": 43 }
     },
     {

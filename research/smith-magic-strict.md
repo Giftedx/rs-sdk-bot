@@ -87,7 +87,7 @@ entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at ti
 | Superheat inside the Smithing loop | no extra tick | 1 nature rune | 0 | hosted, above |
 | High Alchemy of the loop's iron platebodies | 323.8 | 1 nature rune | 336 | hosted, below |
 | Camelot Teleport | 347 | 1 law rune (40-240 coins) | 0 | `tools/measure/floor-teleport.ts` (4 ticks a cast) |
-| Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire | 0 | hosted, below |
+| Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire (shops empty live) | 0 | hosted, below |
 | Earth Bolt on the Ardougne cows (Magic 29) | 89.6-100.5 | 1 chaos, 2 air rune, staff of earth | 0 | hosted, below |
 | Curse over the Ardougne fence | 48.1-68.2 | 1 body, 2 water, 3 earth rune | 0 | hosted, below |
 | Enchanting | not priced | cosmic rune and gold jewellery | 0 | cosmic: Mage Arena 20, or Zanaris crafting; gold bars bound by 2 rocks at a 200-tick respawn |
@@ -124,13 +124,14 @@ the start HP as the floor, the first cow hit ends the run (hosted run 4742748943
 ticks; a bolt kills the cow, which comes back in 90. **Gap:** the walk to Aubury and Zaff in Varrock for the runes and
 the staff is not counted.
 
-**Claim:** the bolt row in place of Curse lowers the 21-board sum from 1,590,662 to 1,571,669 realistic (-18,993) and
-from 1,499,596 to 1,498,213 floor (-1,383). **Conditions:** `bun packages/planner/src/ironman-cli.ts
-.practice/live/specialist-launch/hiscores.json`, snapshot taken 2026-12-04T19:42:52Z, master `a6ea5f0c61`. **Evidence:**
-the two CLI runs. On the older search of master `7d46527189` the optimizer stopped at 1,683,065 with the bolt row
-against 1,678,116 with Curse, while master's own order with the bolt row in the Curse row's slot gave 1,658,406
-(`.practice/smith-magic/try-swap.ts`). **Gap:** the search still starts from the greedy and guide orders only, so a row
-change can again land in a worse local optimum.
+**Claim:** the live rune shops are empty, so no planner row uses the bolts: they need shop chaos and air runes.
+**Conditions:** the live shelf store (`packages/core/src/shop-shelf.ts`, `.practice/live/shop-shelves/`) records the
+count a bot saw on each shelf. **Evidence:** Aubury (`runeshop.json`) chaos 0 and air 0 on 2026-12-03 (fire, earth,
+mind and death 0, water 1); Betty (`magicshop.json`) every rune 0 on 2026-12-03; the Magic Guild (`magic_guild.json`)
+nature 0 on 2026-11-27, law 0 on 2026-11-30, fire, air, death and blood 0 on 2026-12-03. A rune comes back each 10 to
+300 ticks (`varrock.inv`, `magic_guild.inv`), and the fleet's bots buy it again. With shop runes the bolt row lowered
+the 21-board sum from 1,590,662 to 1,571,669 realistic (snapshot 2026-12-04T19:42:52Z, master `a6ea5f0c61`). **Gap:**
+bolts on the account's own chaos and air runes are not priced; a chaos talisman comes only from the rare drop table.
 ## Without shop runes
 
 Other bot farms empty the rune shops, so a strict route that depends on them stalls. The rows above buy nature runes
