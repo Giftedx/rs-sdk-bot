@@ -227,13 +227,15 @@ cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Ev
 
 ## Planner effect
 
-**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 71,393 and Magic 99 at 157,212; the
-21-board sum is 1,938,424 realistic and 1,698,433 floor, against 1,637,209 and 1,498,367 with the shop runes.
+**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 71,250 and Magic 99 at 178,653; the
+21-board sum is 1,932,396 realistic and 1,705,556 floor, against 1,629,774 and 1,467,380 with the shop runes.
 **Conditions:** `bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`
-(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `70007db13a`, whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move walks.
-**Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,393 to 71,393) and also ends Mining 99. Watch Tower runs
-first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks) and `body-talisman` (4,679) run before
-`magic-curse-99` (14,761 ticks, 142,451 to 157,212). `wc-3t-draynor` keeps the steel axe: the adamant axe needs one
-Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64 kills, so the giants run
-until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for the steel axe before
-master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a new account.
+(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `bcabb8ca80`,
+whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move
+walks. **Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,250 to 71,250) and also ends Mining 99. Watch Tower runs
+first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks), `curse-kit` (246) and `body-talisman`
+(4,679) run before `magic-curse-99` (15,237 ticks, 163,416 to 178,653). `wc-3t-draynor` keeps the steel axe: the
+adamant axe needs one Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64
+kills, so the giants run until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for
+the steel axe on master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a
+new account.

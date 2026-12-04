@@ -1102,11 +1102,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
-    // The adamant axe detour for wc-3t-draynor: Draynor bank -> Lumbridge Swamp east mine (1 adamantite, 6 coal,
-    // Superheat) -> the anvil at 2999,3144 -> the Draynor willows. Skills are the axe's gates (Mining 70, Smithing 71).
+    // The adamant axe detour: Draynor bank -> Lumbridge Swamp east mine (1 adamantite, 6 coal, Superheat) -> the anvil at
+    // 2999,3144 -> the Draynor willows, at Mining 84 and Smithing 71. wc-3t-draynor keeps the steel axe: the Superheat needs
+    // a nature rune, which no strict row buys (other bot farms empty the rune shops).
     { key: 'extra:adamant-axe-make', script: 'scripts/measure/adamant-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /adamant-axe \{"ticks":\d+,"axe":1,/.test(s),
-      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 70, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 84, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 1271, count: 1 }, { id: 2347, count: 1 }, { id: 561, count: 5 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
     // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
     // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.
