@@ -148,6 +148,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, coins: 250, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /woodcutting=99 /.test(s) && /axe=steel /.test(s),
     }),
+    // The same row by axe tier, from the Draynor bank with the axe and a knife held (no Bob's trip): steel, and the
+    // smithed mithril (Smithing 51, a mithril bar) and adamant (Smithing 71) axes a strict account can make once it
+    // mines the ore (woodcut.rs2 willow successchance steel 32-100, mithril 40-125, adamant 48-150).
+    ...([['steel', 1353], ['mithril', 1355], ['adamant', 1357]] as const).map(([tier, id]) =>
+      skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'WC_SITE=draynor', 'CAP=12000'], {
+        key: `extra:woodcut-${tier}-draynor`, timeoutMs: 1_800_000,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id, count: 1 }, { id: 946, count: 1 }] },
+        pass: s => ok(s) && /woodcutting=99 /.test(s) && new RegExp(`axe=${tier} `).test(s),
+      })),
     // Strict Fletching 99 candidates (ironman row fletch-willow): the same Draynor site and steel axe at Woodcutting 99.
     // longbow: willow logs cut into unstrung willow longbows (1,037.5 XP, Fletching 40) and dropped, Fletching 75 -> 85.
     // shafts: normal logs cut into 15 shafts, then shop feathers and iron arrowheads attached, Fletching 15 -> 65.
