@@ -2376,6 +2376,18 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(plan.need.has(1387)).toBe(false);
 });
 
+test('a melee fire quest at Prayer 47 needs no prayer potion; a cast one keeps the spell budget', async () => {
+ const {prayerCovers}=await import('../src/quest/sweep');
+ const {questSweepNeeds}=await import('../src/quest/bank-needs');
+ expect(prayerCovers('tree',47,true)).toBe(true);
+ expect(prayerCovers('tree',47)).toBe(false);
+ expect(prayerCovers('arena',26,true)).toBe(false);
+ expect(prayerCovers('biohazard',99,true)).toBe(false);
+ const strict=(k:string)=>({Attack:88,Strength:83,Magic:44,Prayer:47,Hitpoints:30} as Record<string,number>)[k]??1;
+ const ids=[...questSweepNeeds('tree',strict).bank,...questSweepNeeds('tree',strict).shop].map(i=>i.id);
+ for (const id of [2434,562,560,565,1387]) expect(ids).not.toContain(id);
+});
+
 test('an account that cannot cast The Grand Tree\'s Varrock Teleport takes the Karamja boat fare for the walk', async () => {
  const {teleportWalkFare,BOAT_FARES}=await import('../src/quest/sweep');
  expect(teleportWalkFare('grandtree',44,0)).toBe(BOAT_FARES);

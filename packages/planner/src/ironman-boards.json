@@ -189,11 +189,11 @@
       "qp": 2,
       "xp": { "attack": 304375, "thieving": 54375 },
       "lump": true,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "ticks": { "floor": 488, "realistic": 523 },
+      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
+      "ticks": { "floor": 550, "realistic": 628 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json rival-fight-arena 488/492/523t",
-      "coins": { "cost": 2600, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: about 60 Fire Bolts for the ogre, scorpion and Bouncer (60 + 40 + 116 hitpoints, quest_arena.npc; max hit 12) at 1 chaos + 4 fire + 3 air = 43 coins a cast (runes.obj costs 15/4/4; magicshop and runeshop stock them): an estimate, not measured" }
+      "source": "extra:ironman-arena-melee hosted run 47445321395 (aio-quester sweep arena from the Ardougne south bank at Attack 95, Strength 83, Magic 44, Prayer 47, Hitpoints 30, the starter bronze sword, no runes): quest 628/621/550 ticks at seeds 7, 8, 9 (the sweep with the bank 691/684/613). The ogre, scorpion and Bouncer in melee under Protect from Melee: 184-263 fight ticks, 0 prayer potions, prayer 47 to 35-37, no damage taken. minLevel is Waterfall's Attack 83: the guide order reaches the row at Attack 92, so its fights can take more ticks than the bench at 95 (not measured)",
+      "coins": { "cost": 5, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes" }
     },
     {
       "id": "tree-gnome-village",
@@ -204,10 +204,10 @@
       "qp": 2,
       "xp": { "attack": 286250 },
       "lump": true,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "ticks": { "floor": 639, "realistic": 734 },
+      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
+      "ticks": { "floor": 628, "realistic": 705 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json tree 639/653/734t"
+      "source": "extra:ironman-tree-melee hosted run 47445321395 (aio-quester sweep tree from the Ardougne south bank at Attack 88, Strength 83, Magic 44, Prayer 47, Hitpoints 30, the starter bronze sword, no runes): quest 628/705/647 ticks at seeds 7, 8, 9 (the sweep with the bank 840/917/859). The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. minLevel is Waterfall's Attack 83: the guide order reaches the row at Attack 84, before Vampire Slayer, so its warlord fight can take more ticks than the bench at 88 (not measured)"
     },
     {
       "id": "qp-early-xp",

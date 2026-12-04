@@ -142,13 +142,16 @@ export function assessQuestReadiness(
     if (slug === 'hero') blockers.push('Heroes requires an explicit owned pair order');
     if (slug === 'arrav') blockers.push('Shield of Arrav requires a pair partner (scripts/generated/quest-arrav.ts <main> <helper>)');
     try {
-        const { QUEST_FINDS, PRAYER_POTIONS, needs, prayerCovers, presetFor, wornKitPlan } = getSweepPlan();
+        const { QUEST_FINDS, PRAYER_POTIONS, needs, prayerCovers, presetFor, wornKitPlan, fireQuestMelee, fireQuestPack, questWornKit } = getSweepPlan();
         const preset = presetFor(slug);
         const missingItems: Record<number, number> = {};
-        const required = wornKitPlan(slug, needs(preset, false, slug), [], [], []).need;
+        const lv = (name: string): number => skills?.[name] ?? skills?.[name.toLowerCase()] ?? 1;
+        // With known levels, a melee fire quest needs no cast runes and no staff (fireMelee).
+        const melee = !!skills && fireQuestMelee(slug, lv);
+        const base = needs(preset, false, slug);
+        const required = wornKitPlan(slug, melee ? fireQuestPack(slug, base, lv) : base, [], [], [], questWornKit(slug, melee)).need;
         for (const id of QUEST_FINDS[slug] ?? []) required.delete(id);
-        const prayerLevel = skills?.Prayer ?? skills?.prayer ?? 1;
-        if (prayerCovers(slug, prayerLevel)) for (const id of PRAYER_POTIONS) required.delete(id);
+        if (prayerCovers(slug, skills?.Prayer ?? skills?.prayer ?? 1, melee)) for (const id of PRAYER_POTIONS) required.delete(id);
         for (const [id, count] of required) {
             const have = ownedItems[id] ?? 0;
             if (have < count) missingItems[id] = count - have;

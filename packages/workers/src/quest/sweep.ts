@@ -601,7 +601,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         // A Prayer level that covers the fights needs no potion: prayBefore restores drained points at the altar.
-        if (prayerCovers(quest, baseLevel('Prayer'))) for (const id of PRAYER_POTIONS) base.delete(id);
+        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel))) for (const id of PRAYER_POTIONS) base.delete(id);
         for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) {
             if (base.has(id)) {
                 food.set(id, (food.get(id) ?? 0) + base.get(id)!);

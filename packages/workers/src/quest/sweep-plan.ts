@@ -325,8 +325,14 @@ export function scorpionAntipoisonNeeds(
 }
 
 export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952] };
-export const prayerCovers = (quest: string, prayer: number) =>
-    PRAYER_USED[quest] !== undefined && prayer >= PRAYER_USED[quest]! + PRAYER_MARGIN;
+// The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
+// 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
+// Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
+export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12 };
+export const prayerCovers = (quest: string, prayer: number, melee = false) => {
+    const used = (melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest];
+    return used !== undefined && prayer >= used + PRAYER_MARGIN;
+};
 // The prayer potions a quest's sweep stages for an account at this base Prayer level: the preset's count, or 0 when the
 // level covers the fights (prayerCovers). No shop sells them, so a planner gives the quest to an account that holds
 // this many in its bank, or supplies them first; the sweep otherwise fails at the bank with "missing 2434:<n>".

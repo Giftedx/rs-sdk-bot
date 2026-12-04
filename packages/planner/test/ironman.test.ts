@@ -405,13 +405,13 @@ test('rows are never faster than a kit bench of the same work, which only skips 
 test('coins: a step waits for its cost, quest rewards and knight income pay for it, and the balance never goes negative', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
-    // Fight Arena's Fire Bolts cost more than the strict start and the early free quests hold.
-    expect(byId.get('fight-arena')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
+    // The rune pickaxe costs more than the strict start and the early free quests hold.
+    expect(byId.get('rune-pickaxe')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         expect(opt.order.every(s => s.coinsAfter >= 0)).toBe(true);
-        const arena = opt.order.findIndex(s => s.id === 'fight-arena');
-        expect(opt.order[arena - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('fight-arena')!.coins!.cost!);
+        const pick = opt.order.findIndex(s => s.id === 'rune-pickaxe');
+        expect(opt.order[pick - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('rune-pickaxe')!.coins!.cost!);
     }
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, ticks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE' as const, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', qp: MAX_QP, coins: { cost: -1, source: 's' } }])).toThrow(/invalid coins/);
