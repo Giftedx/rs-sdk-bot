@@ -2089,11 +2089,28 @@ export function isNonWildernessGatherGoal(x: number, z: number): boolean {
 }
 
 // The Yanille town dungeon: stairs_cellar (1733) at 2603,3078 down to 2601,9478, loc 1734 at 2603,9478 back up
-// (ladders+stairs/scripts/stairs.rs2:133,146; maps/m40_48.jm2, m40_148.jm2).
+// (ladders+stairs/scripts/stairs.rs2:133,146; maps/m40_48.jm2, m40_148.jm2). The druids' room is behind the door
+// loc_2559 on the south edge of 2601,9482: from the stairs side (2601,9481) it needs Pick Lock with Thieving 82 and a
+// lockpick, which can fail (locked_door.dbrow door_successchance 40-82); from the room side it opens
+// (lock_inversed, locked_door.rs2 attempt_open_locked_door).
 export function createYanilleTravel() {
     const DOWN = { id: 1733, x: 2603, z: 3078 };
     const UP = { id: 1734, x: 2603, z: 9478 };
+    const DOOR = { id: 2559, x: 2601, z: 9482 };
     const inDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
+    const inRoom = (x: number, z: number) => inDungeon(x, z) && z >= DOOR.z;
+    const door = async (s: CombatSession, op: RegExp, stop: () => boolean, through: () => boolean) => {
+        for (let i = 0; i < 25 && !stop() && !through(); i++) {
+            const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === DOOR.id && l.x === DOOR.x && l.z === DOOR.z);
+            if (!loc) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            await s.bot.interactLoc(loc, op);
+            await waitUntil(s, () => stop() || through(), { timeoutTicks: 4 });
+        }
+        return through();
+    };
     const here = (s: CombatSession) => s.sdk.getState()?.player;
     const cross = async (s: CombatSession, stair: { id: number; x: number; z: number }, op: RegExp, stop: () => boolean, landed: () => boolean) => {
         for (let i = 0; i < 3 && !stop() && !landed(); i++) {
@@ -2119,10 +2136,20 @@ export function createYanilleTravel() {
             const cur = here(s);
             if (!cur) return false;
             const below = () => inDungeon(here(s)?.worldX ?? 0, here(s)?.worldZ ?? 0);
+            const room = () => inRoom(here(s)?.worldX ?? 0, here(s)?.worldZ ?? 0);
             if (inDungeon(goal.x, goal.z) && !inDungeon(cur.worldX, cur.worldZ)) {
                 if (!(await ground(DOWN.x, DOWN.z, 2))) return false;
                 if (!(await cross(s, DOWN, /climb-down|walk-down|^climb$/i, stop, below))) return false;
-            } else if (!inDungeon(goal.x, goal.z) && inDungeon(cur.worldX, cur.worldZ)) {
+            }
+            if (inRoom(goal.x, goal.z) && below() && !room()) {
+                if (!(await ground(DOOR.x, DOOR.z - 1, 0))) return false;
+                if (!(await door(s, /pick lock/i, stop, room))) return false;
+            }
+            if (!inRoom(goal.x, goal.z) && room()) {
+                if (!(await ground(DOOR.x, DOOR.z, 0))) return false;
+                if (!(await door(s, /^open$/i, stop, () => !room()))) return false;
+            }
+            if (!inDungeon(goal.x, goal.z) && below()) {
                 if (!(await ground(UP.x - 1, UP.z, 2))) return false;
                 if (!(await cross(s, UP, /climb-up|walk-up|^climb$/i, stop, () => !below()))) return false;
             }

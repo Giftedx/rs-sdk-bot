@@ -12,7 +12,11 @@ const run = async (bot: string) => {
     const child = Bun.spawn(['bun', 'scripts/aio-fighter.ts', bot, 'druid', cap, target, ...rest], { stdout: 'pipe', stderr: 'inherit', windowsHide: true });
     const text = await new Response(child.stdout).text();
     await child.exited;
-    for (const line of text.split('\n')) if (/^(RESULT|LEDGER|DRUID|COMBAT_)/.test(line)) console.log(`[${bot}] ${line}`);
+    for (const line of text.split('\n')) {
+        // The bench reads the first account's LEDGER line for the case's ticks.
+        if (bot === botA && /^LEDGER /.test(line)) console.log(line);
+        else if (/^(RESULT|LEDGER|DRUID|COMBAT_)/.test(line)) console.log(`[${bot}] ${line}`);
+    }
     return /^RESULT .*$/m.exec(text)?.[0] ?? 'RESULT fail no result';
 };
 const [a, b] = await Promise.all([run(botA), run(botB)]);
