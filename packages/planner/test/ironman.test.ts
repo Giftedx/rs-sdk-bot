@@ -228,7 +228,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
-        expect(wc.workTicks).toBe(chopTicks + 678 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        expect(wc.workTicks).toBe(chopTicks + 597 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -341,9 +341,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Adamant axe, from the Draynor bank to Woodcutting 99: 998,458 XP over 3,409 (best) and 3,567 (slowest) ticks,
-    // after the 571-678 tick detour that smiths the axe.
+    // after the 486-597 tick detour that smiths the axe.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 292.9, realistic: 279.9, evidence: 'MEASURED' });
-    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 571, realistic: 678, evidence: 'MEASURED' });
+    expect(byId.get('wc-3t-draynor')?.setupTicks).toMatchObject({ floor: 486, realistic: 597, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
     // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):

@@ -8,7 +8,7 @@
 // Mining 70, Smithing 71.
 // Usage: bun scripts/measure/adamant-axe-make.ts <bot> [KNIFE=0] (env CAP=<total ticks>)
 import { finish, openBot } from '../../packages/core/src/bot';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { runWalkWeaveSuperheat } from '../../packages/workers/src/bank-artisan/magic';
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
@@ -52,6 +52,7 @@ try {
             skill: 'mining', method: 'at-site', args: [profile, String(want), String(Math.max(1, left()))],
             env: { MINING_ROTATE: '1', MINING_DROP: '0', MINING_KNIFE: KNIFE_RESET ? '1' : '0', IDLE_TICKS: '600' },
         }), halt);
+        console.log(`MINE ${profile} ${r.detail}`);
         if (!r.ok || held(ore) < want) throw Error(`${profile}: ${held(ore)} of ${want}: ${r.detail}`);
     };
 
