@@ -5,7 +5,7 @@ import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
 import {
-    STAGES, buildReceipt, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STAGES, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -16,6 +16,11 @@ const RECEIPTS_DIR = join(LIVE_DIR, 'receipts');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
 const ABORT_FLAG_PATH = join(LIVE_DIR, 'graceful-abort.flag');
+const PLANNED_LOW_HP_PATH = join(LIVE_DIR, 'planned-low-hp.flag');
+
+class StageFailure extends Error {
+    constructor(message: string, readonly transient: boolean) { super(message); }
+}
 
 // The stage table, with each stage's required outputs, lives in stage-receipt.ts.
 
@@ -319,6 +324,7 @@ async function main(): Promise<void> {
             ];
 
         rmSync(ABORT_FLAG_PATH, { force: true });
+        rmSync(PLANNED_LOW_HP_PATH, { force: true });
         console.log(`\n[live-runner] >>> Starting ${stage.id}: ${cmd.join(' ')}`);
         const proc = Bun.spawn(cmd, {
             cwd: ROOT,
@@ -348,7 +354,7 @@ async function main(): Promise<void> {
                     const line = `[live-runner][${stage.id}] ${report.summaryLine}`;
                     console.log(line);
                     appendFileSync(logPath, line + '\n');
-                    if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies)) {
+                    if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) })) {
                         abortWritten = true;
                         const snap = report.snapshot;
                         const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
@@ -386,6 +392,7 @@ async function main(): Promise<void> {
         } finally {
             clearInterval(watchTimer);
             rmSync(ABORT_FLAG_PATH, { force: true });
+            rmSync(PLANNED_LOW_HP_PATH, { force: true });
         }
         const markers = parseStageMarkers(text);
         const telemetry = parseStageTelemetry(text);
@@ -429,7 +436,11 @@ async function main(): Promise<void> {
                 error: `${why}; see ${logPath}`,
             };
             saveState(state);
-            throw new Error(`Stage ${stage.id} failed (${why}); resume later with --resume after fixing.`);
+            const transient = isTransientStageFailure(code, text);
+            throw new StageFailure(
+                `Stage ${stage.id} failed (${why})${transient ? '; transient launch failure, safe to retry' : '; trace and repair on practice before a retry'}.`,
+                transient,
+            );
         }
 
         state.stages[stage.id] = {
@@ -449,4 +460,9 @@ async function main(): Promise<void> {
     console.log('\n[live-runner] ALL REQUESTED STAGES COMPLETED SUCCESSFULLY.');
 }
 
-await main();
+if (import.meta.main) {
+    await main().catch((err: unknown) => {
+        console.error('[live-runner]', err instanceof Error ? err.message : err);
+        process.exit(err instanceof StageFailure && err.transient ? EXIT_TRANSIENT : 1);
+    });
+}

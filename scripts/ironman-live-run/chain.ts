@@ -1,12 +1,14 @@
 // Runs the rest of the IrnBru ironman run (live-runner --resume) to the end.
 // The owner hold stop-IrnBru keeps IrnBru out of fleet work. It is lifted only
 // while this chain runs and is put back when the chain ends, whatever the result.
-// A failed stage is retried with --resume, at most MAX_TRIES times per stage.
+// A stage that failed before play started (live-runner exit EXIT_TRANSIENT: a claim or network error) is retried with
+// --resume, at most MAX_TRIES times per stage. Any other failure ends the chain: trace it and prove the repair on
+// practice before the next live start.
 // The next stage is the first one without a passing receipt for the account (stage-receipt.ts). Extra arguments, such
 // as --accept-legacy-state, go to live-runner.ts.
 import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { STAGES, loadKeyedState, resumeIndex } from './stage-receipt';
+import { EXIT_TRANSIENT, STAGES, loadKeyedState, resumeIndex } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const DIR = join(ROOT, '.practice', 'ironman-live-run');
@@ -53,7 +55,9 @@ try {
         });
         const code = await proc.exited;
         log(`runner exit ${code}; next=${nextStage() ?? 'none'}`);
-        if (code !== 0) await Bun.sleep(30_000);
+        if (code === 0) continue;
+        if (code !== EXIT_TRANSIENT) { log(`${stage} failed during play (exit ${code}); ending for a practice repair`); break; }
+        await Bun.sleep(30_000);
     }
 } finally {
     restore();

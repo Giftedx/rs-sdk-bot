@@ -43,7 +43,7 @@ const ID = {
 };
 
 const q = await openQuest({ cap: 6000, lumbridgeOk: true, keepAlive: true, burst: true });
-installSafeProcessHooks(() => [q.s]);
+installSafeProcessHooks(() => [q.s], { watchAbortFlag: true });
 const tracker = attachTracker(q);
 
 async function attachHeldFeathers(): Promise<void> {

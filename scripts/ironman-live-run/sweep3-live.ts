@@ -108,7 +108,7 @@ const BEADS = [ID.redBead, ID.yellowBead, ID.blackBead, ID.whiteBead];
 const ENCH = [522, 523, 524, 525];
 
 const q = await openQuest({ name: MAIN_NAME, cap: 26000, lumbridgeOk: true, eatAt: 8, food: [ID.banana, ID.bread], keepAlive: true, burst: true });
-installSafeProcessHooks(() => [q.s]);
+installSafeProcessHooks(() => [q.s], { watchAbortFlag: true });
 const tracker = attachTracker(q);
 const s3Guard = createOwnKillLootGuard();
 

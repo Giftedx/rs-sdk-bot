@@ -540,11 +540,18 @@ export async function safeFailQuest(
 let processHooksInstalled = false;
 let shutdownInFlight: Promise<void> | null = null;
 
+const LIVE_RUN_DIR = resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run');
+/** live-runner.ts writes this file when its watcher finds an anomaly. The stage must settle and stop. */
+export const GRACEFUL_ABORT_FLAG = join(LIVE_RUN_DIR, 'graceful-abort.flag');
+/** run-module.ts holds this file while the stage plans low HP (q.planLowHp), so the watcher skips HP_EMERGENCY. */
+export const PLANNED_LOW_HP_FLAG = join(LIVE_RUN_DIR, 'planned-low-hp.flag');
+
 /**
  * Installs signal and unhandled-error hooks once per process so abnormal script exits
- * still escape combat and confirm logout cleanly.
+ * still escape combat and confirm logout cleanly. With `watchAbortFlag`, a standalone stage also settles and exits
+ * when live-runner.ts writes GRACEFUL_ABORT_FLAG (run-module.ts reads the flag itself).
  */
-export function installSafeProcessHooks(getSessions: () => Session[]): void {
+export function installSafeProcessHooks(getSessions: () => Session[], opts: { watchAbortFlag?: boolean } = {}): void {
     if (processHooksInstalled) return;
     processHooksInstalled = true;
 
@@ -574,6 +581,16 @@ export function installSafeProcessHooks(getSessions: () => Session[]): void {
     process.on('SIGTERM', () => cleanupAndExit('SIGTERM'));
     process.on('uncaughtException', (err) => cleanupAndExit('uncaughtException', err));
     process.on('unhandledRejection', (err) => cleanupAndExit('unhandledRejection', err));
+    if (opts.watchAbortFlag) {
+        const timer = setInterval(() => {
+            if (!existsSync(GRACEFUL_ABORT_FLAG)) return;
+            clearInterval(timer);
+            let reason = 'graceful abort flag present';
+            try { reason = readFileSync(GRACEFUL_ABORT_FLAG, 'utf8').trim() || reason; } catch { /* the flag text is optional */ }
+            cleanupAndExit(`LIVE_ANOMALY_ABORT: ${reason}`);
+        }, 2_000);
+        timer.unref();
+    }
 }
 
 export interface ShopBuyTarget {

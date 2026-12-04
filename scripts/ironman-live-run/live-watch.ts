@@ -318,9 +318,13 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
 /**
  * Decides whether the runner should write `graceful-abort.flag` on an unhealthy
  * poll report: grants up to 15 consecutive polls when the sole anomaly is
- * `COMBAT_STAGNATION` while combat/skill XP is still actively advancing.
+ * `COMBAT_STAGNATION` while combat/skill XP is still actively advancing. While the stage plans low HP
+ * (run-module.ts holds planned-low-hp.flag for q.planLowHp, such as the Koschei fake death), HP_EMERGENCY is skipped.
  */
-export function shouldAbortForAnomalies(report: LiveWatchReport, consecutiveAnomalies: number): boolean {
+export function shouldAbortForAnomalies(
+    report: LiveWatchReport, consecutiveAnomalies: number, opts: { plannedLowHp?: boolean } = {},
+): boolean {
+    if (opts.plannedLowHp) report = { ...report, anomalies: report.anomalies.filter(a => a.code !== 'HP_EMERGENCY') };
     if (report.ok || report.anomalies.length === 0) return false;
     if (report.anomalies.some(a => a.immediate)) return true;
     const onlyCombatStagnation = report.anomalies.every(a => a.code === 'COMBAT_STAGNATION');

@@ -171,7 +171,7 @@ const q = await openQuest({
     keepAlive: true,
     burst: true,
 });
-installSafeProcessHooks(() => [q.s]);
+installSafeProcessHooks(() => [q.s], { watchAbortFlag: true });
 const tracker = attachTracker(q);
 const s5Guard = createOwnKillLootGuard();
 q.s.onTick(() => s5Guard.observe(q.st(), q.T()));

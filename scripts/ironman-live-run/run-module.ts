@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
@@ -67,6 +67,15 @@ const trackedSessions: Session[] = [];
 const trackedDisposers: Array<() => Promise<void>> = [];
 installSafeProcessHooks(() => trackedSessions);
 const ABORT_FLAG_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
+// Same path as live-safety.ts PLANNED_LOW_HP_FLAG: live-runner.ts skips HP_EMERGENCY while this file exists.
+const PLANNED_LOW_HP_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'planned-low-hp.flag');
+const setPlannedLowHp = (on: boolean): void => {
+    try {
+        if (on) writeFileSync(PLANNED_LOW_HP_PATH, `${account}\n`);
+        else rmSync(PLANNED_LOW_HP_PATH, { force: true });
+    } catch { /* the watcher then treats low HP as an emergency, which is the safe side */ }
+};
+process.on('exit', () => setPlannedLowHp(false));
 let anomalyAbortPromise: Promise<void> | null = null;
 let settlePromise: Promise<boolean> | null = null;
 let mainHandlingExit = false;
@@ -171,7 +180,13 @@ const trackedOpenQuest = async (opts: OpenQuestOpts = {}): Promise<QuestCtx> => 
     });
     const origDispose = q.dispose.bind(q);
     trackedDisposers.push(origDispose);
+    const origPlanLowHp = q.planLowHp.bind(q);
+    q.planLowHp = (on: boolean) => {
+        origPlanLowHp(on);
+        setPlannedLowHp(on);
+    };
     q.dispose = async () => {
+        setPlannedLowHp(false);
         const pending = activeAbort();
         if (pending) await pending.catch(() => {});
         return await origDispose();

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    STAGES, XP_99, buildReceipt, evaluateStage, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, STAGES, XP_99, buildReceipt, evaluateStage, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { XP_99 as LOOP_XP_99 } from './loop-a-live';
@@ -105,6 +105,18 @@ describe('stage receipts', () => {
 
         writeFileSync(stateFileFor(dir, 'IrnBru', 'Mightyrod'), JSON.stringify({ account: 'IrnBru', alt: 'Mightyrod', stages: {} }));
         expect(loadKeyedState(dir, 'IrnBru', 'Mightyrod', true).legacy).toEqual([]);
+    });
+
+    test('only a failure before play is transient', () => {
+        expect(EXIT_TRANSIENT).toBe(75);
+        expect(isTransientStageFailure(1, 'Error: fleet swarm claim authority unavailable')).toBe(true);
+        expect(isTransientStageFailure(1, 'connect ETIMEDOUT 1.2.3.4:443')).toBe(true);
+        expect(isTransientStageFailure(0, 'ETIMEDOUT')).toBe(false);
+        // The stage played: a checkpoint, a loop marker or an anomaly abort makes it a gameplay failure.
+        expect(isTransientStageFailure(1, 'CHECKPOINT_S6 {}\nETIMEDOUT')).toBe(false);
+        expect(isTransientStageFailure(1, 'LOOP_D_BODY_FALADOR_TRIP {}\nECONNRESET')).toBe(false);
+        expect(isTransientStageFailure(1, 'LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP')).toBe(false);
+        expect(isTransientStageFailure(1, 'Error: no path to the bank')).toBe(false);
     });
 
     test('the source revision is the full commit plus the changed tracked files', () => {

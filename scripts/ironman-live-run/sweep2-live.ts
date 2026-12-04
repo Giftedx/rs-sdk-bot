@@ -249,7 +249,7 @@ let qMain: Q | undefined;
 let qAlt: Q | undefined;
 let altOpen = false;
 qMain = await openQuest({ name: MAIN_NAME, cap: 16000, lumbridgeOk: true, keepAlive: true, burst: true, others: () => (altOpen && qAlt ? [qAlt.s] : []) });
-installSafeProcessHooks(() => [qMain?.s, altOpen && qAlt ? qAlt.s : null].filter(Boolean) as any);
+installSafeProcessHooks(() => [qMain?.s, altOpen && qAlt ? qAlt.s : null].filter(Boolean) as any, { watchAbortFlag: true });
 
 try {
     const q = qMain;

@@ -2653,6 +2653,13 @@ describe('live-safety', () => {
 
         const immediateHp = mkReport([{ code: 'HP_EMERGENCY', immediate: true, detail: 'hp=10/99' }]);
         expect(shouldAbortForAnomalies(immediateHp, 1)).toBe(true);
+        // A planned low-HP phase (q.planLowHp) skips HP_EMERGENCY only. Other anomalies still abort.
+        expect(shouldAbortForAnomalies(immediateHp, 1, { plannedLowHp: true })).toBe(false);
+        const hpAndLoop = mkReport([
+            { code: 'HP_EMERGENCY', immediate: true, detail: 'hp=0/99' },
+            { code: 'ZERO_PROGRESS_LOOP', detail: 'y' },
+        ]);
+        expect(shouldAbortForAnomalies(hpAndLoop, 2, { plannedLowHp: true })).toBe(true);
     });
 
     test('fastKillAndLoot uses observationId ?? tick cursor instead of relative q.T() when filtering gameMessages', async () => {

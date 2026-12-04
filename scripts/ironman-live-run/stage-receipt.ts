@@ -256,3 +256,16 @@ function legacyReceipt(stageId: string, account: string, alt: string): StageRece
         pass: true,
     };
 }
+
+/** Exit code of live-runner.ts for a stage that failed before play started (claim or network error). chain.ts retries only this code. */
+export const EXIT_TRANSIENT = 75;
+
+/**
+ * A failure is transient only when the stage never reached play: the child printed a claim or network error and no
+ * checkpoint, stage state or anomaly abort. Any other failure needs a trace and a practice repair before a retry.
+ */
+export function isTransientStageFailure(exitCode: number, text: string): boolean {
+    if (exitCode === 0) return false;
+    if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
+    return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager/i.test(text);
+}
