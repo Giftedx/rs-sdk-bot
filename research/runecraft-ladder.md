@@ -63,7 +63,7 @@ Helper rotation estimate (not measured):
 
 ## Strict solo: altar choice for the Runecraft 99 tail
 
-**Claim:** for one account that mines its own essence, the fastest strict loop takes essence from Distentor in the Yanille Wizards' Guild and crafts at the fire altar. It uses a ring of dueling while the 11 rings from the Shilo gem emeralds last, then walks from Al Kharid bank. Its rate is 20.5-20.9 XP a tick. With a ring for every trip it would be 26.3-27.1, but a mined emerald costs more ticks than its ring saves. Earth, body, cosmic and nature lose on their craft legs. Law has no route, and death has no temple.
+**Claim:** for one account that mines its own essence, the fastest strict loop takes essence from Distentor in the Yanille Wizards' Guild and walks each craft trip from Al Kharid bank to the fire altar. Its rate is 19.4-19.8 XP a tick. With a ring of dueling for every trip it would be 26.3-27.1, but a strict emerald costs more ticks than its ring saves. Earth, body, cosmic and nature lose on their craft legs. Law has no route, and death has no temple.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, Runecraft 99, 54 essence (2 trips) from each altar's bank. Essence comes from Aubury at Varrock or from Distentor at Yanille (`ESSENCE_SITE=distentor`, Magic 66 for the guild door) with a rune pickaxe (`mining_rate` 2, one essence each 3 ticks, `skill_mining/scripts/mining.rs2`).
 
 | Leg | Ticks (seeds 7, 8, 9) | Ticks per essence | XP per essence | Case |
@@ -88,7 +88,7 @@ Helper rotation estimate (not measured):
 
 ## Strict solo: the cost of a ring of dueling
 
-**Claim:** a strict ring of dueling costs about 143 ticks plus its emerald. Gold ore is most of that, because a gold rock respawns after 200 ticks. The roughly 11 emeralds from the Shilo gem rocks make rings that pay. A mined emerald costs about 300 ticks, more than the 248 a ring saves.
+**Claim:** a strict ring of dueling costs about 143 ticks plus its emerald. Gold ore is most of that, because a gold rock respawns after 200 ticks. An emerald costs about 700 ticks of Shilo gem mining (27.1-29.5 ticks a gem at 5 of 128), far more than the 248 a ring saves, so no ring pays. Mining 99 uses the zoo iron, so no emeralds come for free.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, every skill 99, rune pickaxe, Al Kharid furnace and bank.
 
 | Leg | Ticks (seeds 7, 8, 9) | Ticks per ring | Case |
@@ -101,8 +101,8 @@ Helper rotation estimate (not measured):
 | Cosmic rune (1 essence below Runecraft 59) | - | 10.9-11.1 | essence and cosmic rows above |
 
 - Shops cannot supply the inputs. Emeralds stock 0 or 1 with 1,000 to 40,000-tick restocks, gold bars and emerald rings stock 0, and only the Mage Arena shop sells cosmic runes (`knowledge/shops.json`). Air runes come from a rune shop.
-- Emeralds: `uncut_emerald` is 5 of 128 on `gem_rock_table.dbrow`. Loop A mines about 282 gems, which is about 11 emeralds. The Ardougne gem stall gives 17 of 128 emeralds with a 600-tick respawn (`stealing.dbrow`).
+- Emeralds: `uncut_emerald` is 5 of 128 on `gem_rock_table.dbrow`, and a gem takes 27.1-29.5 ticks at the Shilo rocks (`research/aio-bench.md`, 'The Shilo gem rocks wait on respawns'). The Ardougne gem stall gives 17 of 128 emeralds with a 600-tick respawn (`stealing.dbrow`).
 - Gold: `gold_rock_table` has `rock_respawnrate,200` (`mine.dbrow`). The ore gatherer stops after `NO_ORE_TICKS` (default 120) without ore, so the cases set 400. Rimmington seed 8 stopped at the start with `initial bank: Can't reach bank`.
 
 **Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature), 47396546945 (body), 47398382915 (walk legs), 47399519795 (both essence sites), 47402426994 (fire on foot), 47402918380 (ring craft, enchant, 1 charge), 47403546403 (gold, smelt) and 47403704145 (earth). The files are in `.practice/hosted-bench/<run>/`.
-**Gap:** the 11-emerald count is a CODE-READ estimate from the unmeasured Loop A rate. The air rune shop stop (about 20 ticks) is not measured. No strict chain has run the ring legs back to back. The Rimmington start failure on seed 8 is not traced.
+**Gap:** the air rune shop stop (about 20 ticks) is not measured. The Rimmington start failure on seed 8 is not traced.
