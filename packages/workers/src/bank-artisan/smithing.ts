@@ -204,6 +204,13 @@ export function validateSmeltRoute(route: SmeltLocalRoute) {
     return route;
 }
 
+/** Smelts a load plans for `barsLeft` bars. A furnace iron smelt with no ring of forging refines half the time
+ *  (smelting.rs2 randominc(1)), so its load carries twice the bars still to make; a load sized to the bars left sends
+ *  the account back to the bank for 3-10 ores at a time. */
+export function smeltLoadUnits(halfFails: boolean, barsLeft: number): number {
+    return (halfFails ? 2 : 1) * Math.max(0, barsLeft);
+}
+
 export function planSmeltLoad(r: SmeltRecipe, bank: Stock, freeSlots: number, maximum: number, reserved: Readonly<Record<number, number>>) {
     return productionBatch(
         r.ingredients.map(i => ({ ...i, available: count(bank, i.id), reserved: reserved[i.id] ?? 0, stackable: false })),
@@ -964,6 +971,7 @@ export async function runSmeltBatch(
         if (!gearRestored) throw Error('smelt original equipment restoration unproved');
     };
     const superheatMode = Boolean(o.superheat) && !cannon && !route && (s.sdk.getSkill('Magic')?.level ?? 0) >= 43 && typeof s.direct === 'function';
+    const loadUnits = () => smeltLoadUnits(r.iron && bonus?.kind !== 'forging' && !superheatMode, o.maximum - made);
     let superheatCasts = 0;
     let superheatFire = 0;
     // Superheat Item costs 1 nature rune and 4 fire runes per cast (magic_spells.dbrow); a worn fire staff covers the fire runes,
@@ -1007,7 +1015,7 @@ export async function runSmeltBatch(
         if (refill && hasDirectChannel(s) && !shilo && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
             const freedSlots = inv().filter(i => toDeposit.has(i.id)).length;
             const freeAfterDeposit = Math.max(0, 28 - inv().length + freedSlots);
-            const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, o.maximum - made, reserved).planned;
+            const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, loadUnits(), reserved).planned;
             if (batchFast > 0) {
                 const closeAfter = !(superheatMode && canSuperheat());
                 let remFreeFast = freeAfterDeposit;
@@ -1126,7 +1134,7 @@ export async function runSmeltBatch(
             stop = 'bonus gear depleted';
             return 0;
         }
-        const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, o.maximum - made, reserved).planned;
+        const batch = planSmeltLoad(r, bankRows(), 28 - inv().length, loadUnits(), reserved).planned;
         if (!batch) return 0;
         if (hasDirectChannel(s)) {
             let remFree = 28 - inv().length;
