@@ -655,6 +655,8 @@ export async function runCombatModuleSession(
                     combo,
                     teleport: env.COMBO_TELEPORT,
                     members: cfg.members ?? env.MEMBERS === '1',
+                    ...(env.HP_FLOOR ? { hpFloor: Number(env.HP_FLOOR) } : {}),
+                    ...(env.TARGET_WAIT ? { targetWait: Number(env.TARGET_WAIT) } : {}),
                     stop: isStopped,
                     runComboItem: hooks.runComboItem,
                     runComboTeleport: hooks.runComboTeleport,
