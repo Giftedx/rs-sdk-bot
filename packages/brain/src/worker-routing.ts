@@ -512,7 +512,7 @@ export function resolveActivityWorkerRoute(
                     ? aioRoute
                     : inferred.method ?? 'cow';
             // Generic melee-gather targets absent from aio-fighter FIGHTER_PROFILES dispatch via `druid <target> TARGET=<target>`.
-            const isExtendedMeleeTarget = target.startsWith('taverley_') || target === 'chaos_wine';
+            const isExtendedMeleeTarget = target.startsWith('taverley_') || target === 'chaos_wine' || target === 'yanille_druid' || target === 'edgeville_druid';
             const combatArgs = standaloneScript
                 ? explicitArgs
                 : isExtendedMeleeTarget

@@ -637,6 +637,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { key: `extra:druid-herbs-${site}`, script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', target, ...extra], pass: ok, output: /kills=(\d+)/, presetConfig },
           { key: `extra:druid-contest-${site}`, script: 'scripts/measure/druid-contest.ts', preset: 'gather_combat_druid', scriptArgs: ['{bot:b}', target, '2000', ...extra], pass: ok,
             output: /kills=(\d+)/, timeoutMs: 600_000, presetConfig, companions: [{ suffix: 'b', preset: 'gather_combat_druid', presetConfig: { ...presetConfig, position: { x: x + 1, z, level: 0 } } }] },
+          // The Fleet Brain's routed command (worker-routing.ts: druid <target> TARGET=<target>, BANK_PACK=1), capped short.
+          { key: `extra:druid-route-${site}`, script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', target, `TARGET=${target}`, 'BANK_PACK=1', 'CAP=800', ...extra],
+            pass: s => ok(s) && /kills=[1-9]/.test(s), output: /kills=(\d+)/, presetConfig },
         ] satisfies BenchCase[];
       }),
     // The one lockpick of the Yanille druids' door: from the Edgeville bank to the Wilderness rogues and back.
