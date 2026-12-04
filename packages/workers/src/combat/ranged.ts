@@ -2569,6 +2569,22 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             }
         }
     });
+    // Another npc that attacks the account (a baby blue dragon met on the loot walk follows it to the safespot) holds
+    // the single-combat lock: no dragon can be attacked while it hits (player_combat.rs2:118 %aggressive_npc).
+    // Auto-retaliate is off in the camp, so the camp shoots it down first.
+    const isAttack = (o: { text: string }) => /^attack$/i.test(o.text);
+    const aggressor = () =>
+        st()?.nearbyNpcs.find(n => n.id !== p.npc && n.targetIndex === 32768 + own! && n.hp !== 0 && n.optionsWithIndex.some(isAttack)
+            && Math.max(Math.abs((n.tileX ?? n.x) - p.safe.x), Math.abs((n.tileZ ?? n.z) - p.safe.z)) <= 3);
+    const clearAggressor = async () => {
+        const until = s.tick() + 150;
+        for (let foe = aggressor(); foe && s.tick() < until && !over(); foe = aggressor()) {
+            await s.sdk.sendInteractNpc(foe.index, foe.optionsWithIndex.find(isAttack)!.opIndex);
+            const index = foe.index;
+            await waitUntil(s, () => over() || !st()?.nearbyNpcs.some(n => n.index === index && n.hp !== 0 && n.targetIndex === 32768 + own!), { timeoutTicks: 6 });
+        }
+        if (aggressor()) throw Error('camp aggressor not cleared in 150 ticks');
+    };
     try {
         if (otherPlayers()) throw Error('isolated camp required for exclusive kill credit');
         if (initialRetaliate) {
@@ -2584,8 +2600,12 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         let acknowledged = false;
         let sawTarget = false;
         let attackOp = 2;
-        const admissionDeadline = s.tick() + 24;
+        let admissionDeadline = s.tick() + 24;
         for (let attempt = 0; attempt < 16 && s.tick() <= admissionDeadline && !over(); attempt++) {
+            if (aggressor()) {
+                await clearAggressor();
+                admissionDeadline = Math.max(admissionDeadline, s.tick() + 24);
+            }
             const before = st()!;
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
