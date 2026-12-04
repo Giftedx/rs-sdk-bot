@@ -786,7 +786,7 @@
         "xp": { "fletching": 1037.5 }
       },
       "evidence": "MEASURED",
-      "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. A banked log costs 0.94-0.99 bank-trip ticks in wc-3t-draynor and 3.37 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
+      "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. wc-3t-draynor pays 0.94-0.99 bank-trip ticks for every log it keeps, the 444 that fm-willows burns and the 118 spare ones (its rate comes from a drop-only bench). A spare log then costs 3.37 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
     },
     {
       "id": "fletch-willow",

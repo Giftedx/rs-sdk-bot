@@ -141,7 +141,8 @@ test('spare units: the producer\'s output less the reserve\'s remaining need, ke
         const r = simulateIronmanSchedule(order, mini, snapshot, 'realistic');
         const units = Math.floor((XP99 - wcStart) / 1687.5 - XP99 / 2250);
         const step = (id: string) => r.order.find(s => s.id === id)!;
-        expect(step('wc').workTicks).toBe(100 - Math.floor(wcStart / rate.realistic) + units);
+        // The producer banks every unit it keeps: the reserve's and the spare ones, 1 tick each here.
+        expect(step('wc').workTicks).toBe(100 - Math.floor(wcStart / rate.realistic) + Math.ceil(units + XP99 / 2250));
         expect(step('use').workTicks).toBe(units * 3);
         expect(step('use').xpGained.fletching).toBe(units * 1037.5);
     }
@@ -189,6 +190,9 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
         expect(bankedStep.xpGained.fletching).toBe(logs * 1037.5);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.367));
+        // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
+        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.988));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
