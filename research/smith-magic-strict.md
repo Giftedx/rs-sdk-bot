@@ -112,6 +112,25 @@ a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs
 for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 47 XP a tick
 (`research/combat-measure.md`). **Gap:** no hosted run reaches 66 in one batch.
 
+**Claim:** Curse splashes every cast, so no cow closes to it, when the worn magic attack bonus is -65 or less; the
+staff of earth (+10) needs blue d'hide vambraces (-10) beside a metal set to stay there. Then Curse runs 85.5-106.1 XP a
+tick against 48.1-68.2 with no armour. **Conditions:** as above; a full helm, platebody, platelegs and kiteshield of any
+metal give -65 (`knowledge/gear.json`; iron: `smithing.dbrow` 2 + 5 + 3 + 3 = 13 bars, Smithing 33 for the platebody;
+bronze: Smithing 18). The hit roll scales with (bonus + 64), so -65 gives no hit and -55 does. A splash still gives the
+725 XP (`player_magic.rs2` `pvm_spell_cast` before the hit roll). Blue d'hide vambraces need Ranged 50. **Evidence:**
+hosted, seeds 7, 8 and 9 (XP a tick; casts refused):
+
+| Case | Run | Worn | XP a tick | Refused |
+|---|---|---|---|---|
+| `extra:magic-curse-61-66` | 47436658002 | nothing | 68.2 / 66.2 / 48.1 | 32 / 36 / 49 |
+| `extra:magic-curse-splash-iron` | 47436658002 | iron set | 86.8 / 95.5 / 87.0 | 0 / 0 / 0 |
+| `extra:magic-curse-splash-iron-staff` | 47437113184 | iron set, staff of earth | 61.2 / 83.3 / 68.9 | 24 / 20 / 26 |
+| `extra:magic-curse-splash-bronze-staff` | 47437367449 | bronze set, staff of earth | 61.2 / 83.3 / 68.9 | 24 / 20 / 26 |
+| `extra:magic-curse-splash-iron-staff-vambs` | 47437790617 | iron set, staff, blue d'hide vambraces | 87.5 / 106.1 / 85.5 | 0 / 0 / 0 |
+
+With no staff a Curse needs 3 earth runes. **Gap:** the planner rows use the rate with the staff and no armour; the
+strict route's Ranged 50 and its blue d'hide vambraces come late in the schedule.
+
 **Claim:** a combat bolt on the Ardougne cows takes Magic to the guild door about twice as fast as Curse, and adds
 0.17 Hitpoints XP for each Magic XP. **Conditions:** inside the field at 2663,3347, `aio-skiller combat magic-npc`,
 `HP_FLOOR=50` (a cow hits back for 0-1) and `TARGET_WAIT=120` (the worker waits for a respawn when the field is

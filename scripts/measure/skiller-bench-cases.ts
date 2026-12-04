@@ -1148,6 +1148,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The strict Ironman Magic Guild door by Curse over the fence from Magic 61 (magic-66-bolt prices the faster bolts).
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
+    // The same Curse in a worn iron set (full helm, platebody, platelegs, kiteshield: magic attack -65), so every cast
+    // splashes: a splash gives the XP and never closes the cow to the spell for 100 ticks. The smithing loop makes the
+    // iron platebodies. `-staff` also wears the staff of earth the strict rows use for the earth runes. The bronze set
+    // (Smithing 18 for the platebody, not 33) wears the staff too. The staff's +10 lets some casts hit; `-staff-vambs` adds
+    // blue d'hide vambraces (-10, Ranged 50), so the total stays at -65.
+    ...([['iron', '', [1153, 1115, 1191, 1067], false, false], ['iron', '-staff', [1153, 1115, 1191, 1067], true, false], ['bronze', '-staff', [1155, 1117, 1189, 1075], true, false],
+      ['iron', '-staff-vambs', [1153, 1115, 1191, 1067], true, true]] as const).map(([metal, tag, [helm, body, shield, legs], staff, vambs]) => ({
+      ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99, Defence: 10, Ranged: 50 },
+        equipment: [...(staff ? [{ id: 1385, count: 1, slot: 3 }] : []), ...(vambs ? [{ id: 2487, count: 1, slot: 9 }] : []), { id: helm, count: 1, slot: 0 }, { id: body, count: 1, slot: 4 }, { id: shield, count: 1, slot: 5 }, { id: legs, count: 1, slot: 7 }],
+        bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
+      key: `extra:magic-curse-splash-${metal}${tag}`, timeoutMs: 900_000 })),
     // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
     // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
     // tile the walker marks the cows unreachable and the worker finds no target.
