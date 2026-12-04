@@ -61,6 +61,12 @@ const FARE_BANKS: readonly Tile[] = [
 const COINS = 995;
 const PACK_SLOTS = 28;
 const FERRY_LEG_PLAN_MS = 15_000;
+// The direct search before the ferries finds only a teleport route or the ferries themselves. A cold search
+// (.practice/walk-ferry-race/time-direct.ts, empty leg store) finds the teleport routes in 0.6 to 3.3 s (Camelot,
+// Lumbridge, ring of dueling) and the planner's own ferry route in 14 to 18 s. No land route from Varrock, Falador,
+// Port Sarim or Taverley to Ardougne North came inside 30 s, also for an account with all levels 80. A longer search
+// only holds the account before the boats (hosted run 47445066560: 15,953 to 16,493 ms).
+export const FERRY_PROBE_MS = 6_000;
 
 export function fareSpare(pack: readonly { id: number }[]): { id: number; all: boolean } | null {
     if (pack.length < PACK_SLOTS) return null;
@@ -372,9 +378,9 @@ export async function walkWithFerryFallback(
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
     }
-    // A direct search over its ferry-leg budget ("no route (search over N ms) to") takes the ferries as a search
-    // that found no route does: the budget is short because the ferries are the known way.
-    const direct = await walk(to, need && first?.from && second?.from ? FERRY_LEG_PLAN_MS : undefined);
+    // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries as a search that
+    // found no route does: the budget is short because the ferries are the known way (FERRY_PROBE_MS).
+    const direct = await walk(to, need && first?.from && second?.from ? FERRY_PROBE_MS : undefined);
     if (!noRoute(direct) || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }

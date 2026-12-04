@@ -59,6 +59,7 @@ import {
     walkTarget,
     walkTargetPersist,
     walkWithFerryFallback,
+    FERRY_PROBE_MS,
     wineStockChecks,
     type BankSortDriver,
     type OwnedKit,
@@ -1166,7 +1167,7 @@ test('persistent walks, Zanaris bounds/exit, fare packing, awayFrom, and fareFau
     const budgets: (number | undefined)[] = [];
     const bWalk = async (_to: { x: number; z: number }, budget?: number): Promise<Outcome> => { budgets.push(budget); return budgets.length === 1 ? { ok: false, reason: 'precondition', detail: 'no route to 2619,3332,0', ticks: 0 } : { ok: true, ticks: 1 }; };
     await walkWithFerryFallback({ x: 3185, z: 3436, level: 0 }, { x: 2619, z: 3332, level: 0 }, bWalk, async () => ({ ok: true, ticks: 1 }), () => 60);
-    expect(budgets[0]).toBe(15_000);
+    expect(budgets[0]).toBe(FERRY_PROBE_MS);
     budgets.length = 0;
     await walkWithFerryFallback({ x: 3185, z: 3436, level: 0 }, { x: 3222, z: 3218, level: 0 }, bWalk, async () => ({ ok: true, ticks: 1 }), () => 60);
     expect(budgets).toEqual([undefined]);

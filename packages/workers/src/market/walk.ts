@@ -8,6 +8,7 @@ import type { Tile, Account } from '../../../core/src/world';
 import type { Outcome } from '../../../core/src/act';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isStopFilePresent } from '../stop';
+import { FERRY_PROBE_MS } from '../logistics/walk';
 
 export const DRAYNOR_BANK = { x: 3092, z: 3243 };
 export const LUMBRIDGE_TO_DRAYNOR: [number, number, number][] = [
@@ -192,9 +193,9 @@ export async function walkWithFerryFallback(
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
     }
-    // A direct search over its ferry-leg budget ("no route (search over N ms) to") takes the ferries, as in
-    // logistics/walk.ts.
-    const direct = await walk(to, need && first?.from && second?.from ? FERRY_LEG_PLAN_MS : undefined);
+    // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries, as in
+    // logistics/walk.ts (FERRY_PROBE_MS).
+    const direct = await walk(to, need && first?.from && second?.from ? FERRY_PROBE_MS : undefined);
     if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route') || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }
