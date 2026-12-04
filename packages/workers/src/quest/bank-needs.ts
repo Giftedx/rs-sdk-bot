@@ -2,12 +2,11 @@
 // items that it buys in a shop. The brain preflight (packages/brain/src/preflight.ts) asks for the bank items before it
 // plans the quest, so the planner chains their acquisition; the sweep otherwise ends with "missing <id>:<count>".
 // The steps follow the sweep's need list: needs(), the resumed-stage spent items, STURDY_OPTIONAL, prayerCovers,
-// ANTIPOISONS and QUEST_FINDS, fireRunesFor, buildPack and the required worn kit; then the gather plan from the start
+// ANTIPOISONS and QUEST_FINDS, fireQuestPack, buildPack and the required worn kit; then the gather plan from the start
 // tile and the shop sellers.
 import { NPC_SOURCES } from '../../../core/src/gather';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import type { Tile } from '../../../core/src/world';
-import { fireRunesFor } from './fire-spells';
 import { QUEST_RESUME } from './resume';
 import {
     ANTIPOISONS,
@@ -17,7 +16,8 @@ import {
     COINS,
     eastOfPass,
     fares,
-    FIRE_QUESTS,
+    fireQuestMelee,
+    fireQuestPack,
     HECKEL_DUST,
     heckelDustNeed,
     manorFoodNeed,
@@ -29,13 +29,13 @@ import {
     QUEST_EXIT_RUNES,
     QUEST_FINDS,
     questGatherPlan,
+    questWornKit,
     sellersByTravel,
     shopPlan,
     STURDY,
     STURDY_OPTIONAL,
     travelDistance,
     withExitRunes,
-    WORN_KIT,
 } from './sweep-plan';
 
 type Item = { id: number; count: number };
@@ -119,10 +119,11 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
     if (lv('Hitpoints') >= STURDY && lv('Defence') >= STURDY) for (const id of STURDY_OPTIONAL[quest] ?? []) base.delete(id);
     if (prayerCovers(quest, lv('Prayer'))) for (const id of PRAYER_POTIONS) base.delete(id);
     for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) base.delete(id);
-    if (FIRE_QUESTS.has(quest)) base = fireRunesFor(base, lv('Magic'));
+    base = fireQuestPack(quest, base, lv);
     for (const i of buildPack(quest, lv)) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
     if (QUEST_EXIT_RUNES[quest]) base = withExitRunes(base, food, quest, lv('Magic')).base;
-    for (const i of WORN_KIT[quest] ?? []) if (i.required) base.set(i.id, Math.max(1, base.get(i.id) ?? 0));
+    // A melee fire quest asks for no staff; the sweep picks the weapon from what the account owns.
+    for (const i of questWornKit(quest, fireQuestMelee(quest, lv))) if (i.required) base.set(i.id, Math.max(1, base.get(i.id) ?? 0));
 
     const at = preset.position;
     const sellerAt = (id: number) => {

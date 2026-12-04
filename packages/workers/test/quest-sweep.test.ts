@@ -2344,9 +2344,36 @@ test('any meals in the pack meet the preset food rows; teleport runes need their
 test('rune swaps only for the fire-spell quests', async () => {
  const {FIRE_QUESTS}=await import('../src/quest/sweep');
  const {readdirSync,readFileSync}=await import('node:fs');
- const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8').includes('fireSpell(')).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
+ const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8').includes('q.fireBlow(')).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
  expect([...FIRE_QUESTS].sort()).toEqual(users);
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
+});
+
+test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
+ const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
+ // The strict Ironman state at Tree Gnome Village: Attack 88, Strength 83 (Waterfall), Magic 44 (Imp Catcher).
+ const strict=(k:string)=>({Attack:88,Strength:83,Magic:44} as Record<string,number>)[k]??1;
+ const haggis=(k:string)=>({Attack:94,Magic:99} as Record<string,number>)[k]??1;
+ const base=new Map([[562,80],[2434,2],[1511,6]]);
+ expect(fireQuestMelee('tree',strict)).toBe(true);
+ expect(fireQuestMelee('tree',haggis)).toBe(false);
+ expect(fireQuestMelee('biohazard',strict)).toBe(false);
+ expect([...fireQuestPack('tree',base,strict)]).toEqual([[2434,2],[1511,6]]);
+ expect([...fireQuestPack('tree',new Map([[562,80]]),haggis)]).toEqual([[562,80]]);
+ // The starter bronze sword beats the bronze dagger, a mithril scimitar beats both; a staff or a bow is no melee weapon.
+ expect(fireMeleeWeapon([{id:1205,count:1},{id:1277,count:1},{id:1387,count:1},{id:841,count:1}],strict)).toBe(1277);
+ expect(fireMeleeWeapon([{id:1277,count:1},{id:1329,count:1}],strict)).toBe(1329);
+ // A rune scimitar needs Attack 40.
+ expect(fireMeleeWeapon([{id:1277,count:1},{id:1333,count:1}],(k:string)=>k==='Attack'?30:1)).toBe(1277);
+ expect(fireMeleeWeapon([{id:1387,count:1}],strict)).toBeUndefined();
+ expect(questWornKit('tree',false)).toEqual([{id:1387,required:true}]);
+ expect(questWornKit('tree',true,1277)).toEqual([{id:1277,required:true}]);
+ expect(questWornKit('arena',true)).toEqual([]);
+ expect(questWornKit('ikov',true,1277)).toEqual([{id:861,required:true}]);
+ // The banked sword is withdrawn to be worn; no staff of fire is asked for.
+ const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
+ expect(plan.need.get(1277)).toBe(1);
+ expect(plan.need.has(1387)).toBe(false);
 });
 // Bigchopper.log:8873-8878: bound for the Magic Store owner (2595,3087,1), the far walk stopped at 2590,3094 outside the
 // shut guild doors; the client rejected 2590,3089 and the world router found no route.

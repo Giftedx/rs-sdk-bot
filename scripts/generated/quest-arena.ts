@@ -11,8 +11,9 @@
 // frees the Servils and attacks. Lady Servil at 12 queues the completion (lady_servil.rs2:14-19). Khazard himself
 // (13) is not needed.
 // Combat: the ogre, scorpion, Bouncer and Khazard are melee (configs/quest_arena.npc), so Protect from Melee (prayer
-// index 14) sets their damage to 0 (npc_combat_melee.rs2:44-45). The strongest fire spell the pack allows (quest-lib fireSpell:
-// Fire Wave at Magic 75 with blood runes, else Fire Blast or Bolt), staff of fire, every 5 ticks.
+// index 14) sets their damage to 0 (npc_combat_melee.rs2:44-45). The strongest fire spell the pack allows (quest-lib fireBlow:
+// Fire Wave at Magic 75 with blood runes, else Fire Blast or Bolt), staff of fire, every 5 ticks; a pack with no cast runes
+// (a melee account, fireMelee) hits in melee with the worn weapon.
 // The doors: fightarena_door1 (2617,3171 and 2585,3141) opens from the inside tile; from outside the guard lets a
 // player in Khazard armour through (quest_arena.rs2:33-52).
 // ARENA_FROM=<stage> starts later (debug presets with varp 17 set). On a started journal the quest sweep reads the
@@ -20,8 +21,7 @@
 // it from the start tile beside Lady Servil: 1-5, or 12 for 12-13. A resumed account without the Khazard armour
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
-import { openQuest, fireSpell, type PlanToken } from './quest-lib';
-import { componentId } from '../../packages/core/src/logout';
+import { openQuest, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const SERVIL = { x: 2566, z: 3199 };
@@ -51,7 +51,7 @@ try {
     const prayers = (): any => q.st()?.prayers;
     const pfmOn = (): boolean => !!prayers()?.activePrayers?.[PFM];
     const points = (): number => prayers()?.prayerPoints ?? 0;
-    let potions = 0, casts = 0;
+    let potions = 0, casts = 0, blows = 0;
     const setPfm = async (on: boolean): Promise<void> => {
         if (on && points() <= 0) await keepPrayer();
         if (pfmOn() === on || (on && points() <= 0)) return;
@@ -101,7 +101,8 @@ try {
         }
         if (!through()) await q.fail(label);
     };
-    // Fire Wave every 5 ticks on the NPC until it is gone (dead) or done() holds; Protect from Melee kept on. The
+    // Fire Wave every 5 ticks (or melee, fireBlow) on the NPC until it is gone (dead) or done() holds; Protect from
+    // Melee kept on. A melee fight at Attack 95, Strength 83 takes longer than a cast, so each fight allows 600 ticks. The
     // ogre, scorpion and Bouncer come out of cages on the arena's east side (gates at x 2606, arena_inactivegate,
     // spawns 2607,3159 / 3162 / 3165, quest_arena.rs2 arena_release_*): a cast while one is still inside sent the bot
     // walking into the gate for line of sight, the gate shut behind it after 6 ticks, and every later cast was
@@ -115,11 +116,13 @@ try {
         const foe = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.targetIndex >= 32768 && n.distance <= 10 && !/servil/i.test(n.name)).sort((a: any, b: any) => a.distance - b.distance)[0];
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 300, retrigger = false): Promise<void> => {
+    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger = false): Promise<void> => {
         const t0 = q.T();
         const runes0 = lastMsg(/do not have enough/i);
-        const mxp0 = q.xp('Magic');
-        let lastCast = -99, gone = 0, seen = false, firstCast = -1;
+        // Magic XP for a cast, Attack, Strength or Defence XP for a melee hit; Hitpoints XP comes with either.
+        const combatXp = (): number => q.xp('Hitpoints');
+        const xp0 = combatXp();
+        let gone = 0, seen = false, firstCast = -1;
         let blocked = lastMsg(/already under attack/i);
         let forced = -1, lastTarget = -1;
         let waiting = 0;
@@ -154,16 +157,18 @@ try {
             }
             gone = 0;
             if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-            if (!q.dialogOpen() && q.T() - lastCast >= 5) {
-                seen = true; casts++; lastCast = q.T(); if (firstCast < 0) firstCast = q.T();
-                lastTarget = n.index;
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(fireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id))), reason: 'SDK' });
+            if (!q.dialogOpen()) {
+                const b = await q.fireBlow(n);
+                if (b) {
+                    seen = true; lastTarget = n.index; if (firstCast < 0) firstCast = q.T();
+                    if (b === 'cast') casts++; else blows++;
+                }
             }
-            if (firstCast >= 0 && q.T() - firstCast > 60 && q.xp('Magic') === mxp0) await q.fail(`${label}: no cast landed`);
+            if (firstCast >= 0 && q.T() - firstCast > 60 && combatXp() === xp0) await q.fail(`${label}: no blow landed`);
             if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
         }
-        console.log(`NOTE ${label} ${q.T() - t0} ticks casts=${casts} prayer=${points()} potions=${potions} hp=${q.hp()}`);
+        console.log(`NOTE ${label} ${q.T() - t0} ticks casts=${casts} melee=${blows} prayer=${points()} potions=${potions} hp=${q.hp()}`);
         if (!done() && (target(re) || !seen)) await q.fail(`${label}: not dead`);
     };
     const inArena = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2581 && p.worldX <= 2606 && p.worldZ >= 3151 && p.worldZ <= 3171; };
@@ -282,12 +287,12 @@ try {
         await setPfm(true);
         const t0 = q.T();
         await q.waitUntil(() => !!target(/^khazard scorpion$/i), 20);
-        await fight('scorpion', /^khazard scorpion$/i, () => false, 300, true);
+        await fight('scorpion', /^khazard scorpion$/i, () => false, 600, true);
         q.milestone(10);
         await q.waitUntil(() => q.dialogOpen() || !!target(/^bouncer$/i), 15);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
         await q.waitUntil(() => !!target(/^bouncer$/i), 20);
-        await fight('bouncer', /^bouncer$/i, () => false, 300, true);
+        await fight('bouncer', /^bouncer$/i, () => false, 600, true);
         q.milestone(11);
         // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
         await q.waitUntil(() => q.dialogOpen() || q.sawText(/at least have the pleasure of killing you/i), 15);
@@ -320,7 +325,7 @@ try {
     await q.talk('servil 2', /^lady servil$/i, [], () => questDone, SERVIL, 60);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');
-    const detail = `qp=2 questMsg=${questDone} casts=${casts} potions=${potions} prayerLeft=${points()}`;
+    const detail = `qp=2 questMsg=${questDone} casts=${casts} melee=${blows} potions=${potions} prayerLeft=${points()}`;
     if (opts.session) { await q.dispose(); if (!questDone) throw Error(detail); return { ok: true, detail }; }
     await q.end(questDone, detail);
     return { ok: questDone, detail };

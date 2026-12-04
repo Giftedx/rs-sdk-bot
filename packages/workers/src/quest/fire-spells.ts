@@ -10,6 +10,26 @@ export const FIRE_SPELLS = [
 export const fireSpell = (magic: number, has: (id: number) => boolean): string =>
     FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp ?? 'magic:fire_bolt';
 
+const AIR_RUNE = 556;
+// The fire spell that the pack casts now, or undefined: the strongest one the Magic level allows whose cast rune and
+// air runes the pack holds. The fight scripts hit in melee when there is none.
+export const fireCast = (magic: number, has: (id: number) => boolean): string | undefined =>
+    has(AIR_RUNE) ? FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp : undefined;
+
+// A fire quest's fights in melee: an account that cannot cast Fire Bolt, or whose Strength is at least its Magic level.
+// The pack then holds no cast runes, and the account wears its best melee weapon. Other bot farms empty the rune shops
+// (.practice/live/shop-shelves/), so a strict account has no chaos, death or blood runes. At the strict Ironman state
+// (Waterfall's Attack and Strength 83, Imp Catcher's Magic 44) the three fights are melee.
+export const fireMelee = (strength: number, magic: number): boolean =>
+    magic < FIRE_SPELLS[FIRE_SPELLS.length - 1]!.level || strength >= magic;
+
+// A pack without the cast runes of every fire spell, for a melee fight.
+export function withoutFireRunes(pack: ReadonlyMap<number, number>): Map<number, number> {
+    const out = new Map(pack);
+    for (const s of FIRE_SPELLS) out.delete(s.rune);
+    return out;
+}
+
 // The rune of the strongest fire spell a Magic level allows.
 export const fireRune = (magic: number): number => FIRE_SPELLS.find(s => magic >= s.level)?.rune ?? 562;
 

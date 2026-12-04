@@ -10,8 +10,10 @@ import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { knownBankRecords } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
+import type { Gear } from '../../../knowledge/src/gear';
+import { canWear, loadGear } from '../../../knowledge/src/gear-query';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
-import { fireRunesFor } from './fire-spells';
+import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 
@@ -121,14 +123,44 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     chompybird: [{ id: 2866, required: false }],
 };
 
+export type WornKit = readonly { id: number; required: boolean }[];
+
+// The worn kit of a quest. A fire quest fought in melee (fireMelee) wears the account's best melee weapon in place of the
+// staff of fire; with no melee weapon owned it wears nothing more.
+// The best melee weapon that the account owns (pack, bank, worn) and can wield, for a melee fire quest: the most
+// (strength bonus + 64) x (best melee attack bonus + 64) per attack tick (the max hit and the hit chance grow with
+// each, knowledge/gear.json). Undefined when it owns none.
+let gearById: Map<number, Gear> | undefined;
+const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff)\b/i;
+export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) => number): number | undefined {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
+    let best: { id: number; score: number } | undefined;
+    for (const { id, count } of owned) {
+        const g = gearById.get(id);
+        if (!g || count <= 0 || g.slot !== 'righthand' || g.staffOnly || MELEE_SKIP.test(g.name) || g.bonuses.rangeAttack > 0) continue;
+        if (!canWear(g, levels, null)) continue;
+        const attack = Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack);
+        const score = ((g.bonuses.strength + 64) * (attack + 64)) / (g.attackRate ?? 4);
+        if (!best || score > best.score) best = { id, score };
+    }
+    return best?.id;
+}
+
+export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
+    if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
+    return weapon ? [{ id: weapon, required: true }] : [];
+}
+
 export function wornKitPlan(
     quest: string,
     base: ReadOnlyMap<number, number>,
     pack: readonly Item[],
     bank: readonly Item[],
     equipment: readonly Item[],
+    kit: WornKit = WORN_KIT[quest] ?? [],
 ) {
-    const wear = (WORN_KIT[quest] ?? []).filter(
+    const wear = kit.filter(
         (i) => i.required || countItems(bank, i.id) > 0 || countItems(pack, i.id) > 0 || countItems(equipment, i.id) > 0,
     );
     const need = new Map(base);
@@ -361,6 +393,15 @@ export function fightMealsShort(meals: number, pack: readonly Item[], withdraw: 
     return Math.max(0, meals - held);
 }
 export const FIRE_QUESTS = new Set(['tree', 'grandtree', 'arena']);
+// A fire quest's fights in melee at these base levels (fireMelee).
+export const fireQuestMelee = (quest: string, level: (skill: string) => number): boolean =>
+    FIRE_QUESTS.has(quest) && fireMelee(level('Strength'), level('Magic'));
+// A fire quest's pack: no cast runes for a melee fight, else the cast runes moved to the strongest spell the Magic level
+// casts (fireRunesFor). Other quests' packs are unchanged.
+export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    if (!FIRE_QUESTS.has(quest)) return new Map(base);
+    return fireQuestMelee(quest, level) ? withoutFireRunes(base) : fireRunesFor(base, level('Magic'));
+}
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },

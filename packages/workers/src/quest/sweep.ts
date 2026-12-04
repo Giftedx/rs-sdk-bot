@@ -17,7 +17,6 @@ import { loadTravel } from '../../../core/src/travel';
 import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
-import { fireRunesFor } from './fire-spells';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { questEntry, resumeStart } from './resume';
 import {
@@ -35,7 +34,10 @@ import {
     BOAT_FARES,
     BUILD_MEALS,
     COINS,
-    FIRE_QUESTS,
+    fireMeleeWeapon,
+    fireQuestMelee,
+    fireQuestPack,
+    questWornKit,
     HECKEL_DUST,
     MANOR_FOOD,
     MANOR_POISON,
@@ -605,7 +607,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base.delete(id);
             }
         }
-        if (FIRE_QUESTS.has(quest)) base = fireRunesFor(base, baseLevel('Magic'));
+        base = fireQuestPack(quest, base, baseLevel);
+        // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
+        const melee = fireQuestMelee(quest, baseLevel);
+        const fireKit = (bank: readonly { id: number; count: number }[]) =>
+            questWornKit(quest, melee, melee ? fireMeleeWeapon([...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()], baseLevel) : undefined);
+        if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
         const build = buildPack(quest, baseLevel);
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
         if (build.length) {
@@ -631,7 +638,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const [id, n] of exit.food) food.set(id, n);
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], []);
-        let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment());
+        let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
         const sustain = startQuestSustain(
@@ -811,7 +818,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (
             bare ||
             seekGhostSkull ||
-            WORN_KIT[quest]?.some((i) => !i.required && !s.sdk.getEquipment().some((e) => e.id === i.id)) ||
+            fireKit([]).some((i) => !i.required && !s.sdk.getEquipment().some((e) => e.id === i.id)) ||
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
             foodShort(food, pack(), need) ||
@@ -965,7 +972,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
-            wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment());
+            wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
