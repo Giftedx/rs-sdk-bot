@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { openPagedLocIndex, shareLocIndex } from '../src/loc-index-share';
+import { buildLocIndexAtomically, openPagedLocIndex, shareLocIndex } from '../src/loc-index-share';
 
 const packKey = (level: number, x: number, z: number) => ((level & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
 
@@ -115,5 +115,42 @@ test('openPagedLocIndex matches multi-page binary files bit-for-bit under LRU ev
             expect(loaded.lookup(2, 0, 3000, 3100)).toBe(s2.values[0]!);
             expect(loaded.size).toBe(paged.size);
         } finally { L.load = realLoad; L.__hostShared = realFlag; }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a second build of the same index replaces the cache file whole, so a paged reader never reads a truncated file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'locindex-race-'));
+    try {
+        const empty = { keys: [] as number[], values: [] as number[] };
+        const ground = { keys: [] as number[], values: [] as number[] };
+        for (let i = 0; i < 3000; i++) { ground.keys.push(packKey(0, 3000 + Math.floor(i / 50), 3100 + (i % 50))); ground.values.push(i + 1); }
+        const sections = [empty, empty, ground, empty, empty];
+        const file = join(dir, 'locindex-42.bin');
+        writeLocIndexBin(file, sections);
+        const at = (i: number) => [2, 0, 3000 + Math.floor(i / 50), 3100 + (i % 50)] as const;
+
+        // The fault: one page cached, then the file is truncated in place (as LocIndex.writeCache does).
+        const victim = openPagedLocIndex(file, undefined, 1)!;
+        expect(victim.lookup(...at(0))).toBe(1);
+        writeFileSync(file, new Uint8Array(0));
+        expect(() => victim.lookup(...at(2500))).toThrow(/locindex short read/);
+        writeLocIndexBin(file, sections);
+
+        // The fix: the second build writes in its own folder and renames the file into place.
+        const reader = openPagedLocIndex(file, undefined, 1)!;
+        expect(reader.lookup(...at(0))).toBe(1);
+        let buildDir = '';
+        const built = await buildLocIndexAtomically(async opts => {
+            buildDir = opts.cacheDir;
+            mkdirSync(opts.cacheDir, { recursive: true });
+            writeFileSync(join(opts.cacheDir, 'locindex-42.bin'), new Uint8Array(0)); // a partly written file
+            expect(reader.lookup(...at(2500))).toBe(2501); // the shared file is untouched during the build
+            writeLocIndexBin(join(opts.cacheDir, 'locindex-42.bin'), sections);
+            return { built: true };
+        }, { cacheDir: dir, versionlistCrc: 42 }, file);
+        expect(built).toEqual({ built: true });
+        expect(buildDir).not.toBe(dir);
+        expect(existsSync(buildDir)).toBe(false);
+        for (const i of [1024, 2048, 2999]) expect(reader.lookup(...at(i))).toBe(i + 1);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

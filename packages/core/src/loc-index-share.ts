@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
@@ -184,6 +184,32 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
     }
 }
 
+/**
+ * Runs the SDK build (LocIndex.load) with a private cache folder, then renames its file to `cachePath`. The SDK writes
+ * its cache in place (LocIndex.writeCache: Bun.write truncates, then writes). A paged index reopens the file by path for
+ * each page, so an in-place write by another process that builds the same index truncates the file under it and its
+ * next page read fails with `locindex short read`. A rename swaps the whole file at once, and the old and new files hold
+ * the same bytes for the same versionlist CRC.
+ */
+export async function buildLocIndexAtomically(
+    build: (opts: { cacheDir: string; versionlistCrc: number }) => unknown,
+    opts: { cacheDir: string; versionlistCrc: number },
+    cachePath: string,
+): Promise<unknown> {
+    const tmpDir = join(opts.cacheDir, `.locindex-build-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    try {
+        const built = await build({ ...opts, cacheDir: tmpDir });
+        const tmpFile = join(tmpDir, `locindex-${opts.versionlistCrc >>> 0}.bin`);
+        if (existsSync(tmpFile)) {
+            // A failed rename (a Windows reader holds the old file) leaves the old file, which has the same bytes.
+            try { renameSync(tmpFile, cachePath); } catch { /* the caller falls back to the built index */ }
+        }
+        return built;
+    } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+    }
+}
+
 // The web client builds a world loc index (14 to 31 MB, read only; LocIndex.ts says it is meant to be shared) for
 // each session start and each reconnect (lite/session.ts calls LocIndex.load at both). This keeps one paged index
 // per cache path and versionlist CRC in the process: sessions share it, a reconnect does not build a second copy,
@@ -204,7 +230,7 @@ export async function shareLocIndex(): Promise<void> {
         const paged = openPagedLocIndex(cachePath, L.prototype);
         const p: Promise<unknown> = paged
             ? Promise.resolve(paged)
-            : Promise.resolve(orig(opts)).then((built: unknown) => openPagedLocIndex(cachePath, L.prototype) ?? built);
+            : buildLocIndexAtomically(orig, opts, cachePath).then((built: unknown) => openPagedLocIndex(cachePath, L.prototype) ?? built);
         for (const other of [...memo.keys()]) memo.delete(other);
         memo.set(k, p);
         p.catch(() => { if (memo.get(k) === p) memo.delete(k); });
