@@ -107,9 +107,10 @@
       "qp": 1,
       "xp": { "mining": 32500 },
       "lump": true,
-      "ticks": { "floor": 363, "realistic": 541 },
-      "evidence": "ESTIMATE",
-      "source": "strict Rimmington gather (ironman-strict 03-rimmington, hosted run 47058249614: 311/247/239t for 6 clay, 4 copper, 4 iron) + quest-doric.ts 18t hand-in + the 212-tile walk to Doric (2977,3239 -> 2952,3451; 106t running, 212t walking: not measured)",
+      "ticks": { "floor": 464, "realistic": 544 },
+      "evidence": "MEASURED",
+      "strict": { "segment": "ironman-strict 04-doric", "run": "47430541620", "ticks": [233, 232, 233] },
+      "source": "strict route chain ironman-strict, hosted run 47430541620: 03-rimmington mines 6 clay, 4 copper and 4 iron in 311/247/231t, then 04-doric walks north to Doric and hands them in in 233/232/233t; the row is the sum per seed, 544/479/464t (floor the best seed, realistic the worst)",
       "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
@@ -452,10 +453,10 @@
       "train": {
         "skill": "ranged",
         "toLevel": 30,
-        "xpPerTick": { "floor": 110, "realistic": 75, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 shortbow/darts -> 30 Ranged (7,345 XP)" }
+        "xpPerTick": { "floor": 9.7, "realistic": 9.3, "evidence": "MEASURED", "source": "extra:ranged-30-strict hosted run 47431230044: Ranged 1 -> 30 with the starter shortbow (rune-starter.ts kit) on the Lumbridge coop chickens from the Varrock East bank, RANGED_LOOT=0 (no bone or chicken pickup, one trip): 7,600/7,600/7,400 XP in 818/784/763t (9.3/9.7/9.7 XP a tick); 6-16 bronze arrows lost, so the 25 starter arrows cover it" }
       },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L585"
+      "evidence": "MEASURED",
+      "source": "extra:ranged-30-strict (hosted run 47431230044). The worker's own pick at Hitpoints 40 with food, the Ardougne troopers, retreats to the bank after each kill and ended its band below 30 in hosted run 47430338366; with loot pickup the chickens took 1,745t locally"
     },
     {
       "id": "herb-34-unlock",
