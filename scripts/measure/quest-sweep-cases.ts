@@ -270,7 +270,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
     // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and
     // Strength 83, Restless Ghost's Prayer 47, Hitpoints 10 and Magic 1 (no Imp Catcher). The Grand Tree requires Tree
-    // Gnome Village (Attack 92 with Waterfall's XP) and Tourist Trap (Agility 68). The starter bronze sword and 60 coins
+    // Gnome Village (Attack 92 with Waterfall's XP) and Tourist Trap (Agility 68); its row asks Hitpoints 37, because with
+    // no law rune it walks from the Karamja shipyard, and at Hitpoints 30 with no food the walker refused the Shaikahan
+    // route ("needs 7 heal of food", hosted run 47447924508, seeds 7, 8, 9). The starter bronze sword and 60 coins
     // (Sheep Shearer's) in the Ardougne south bank (2655,3283): no runes, no prayer potions (no Herblore yet), no food.
     ...([
       { quest: 'tree', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
@@ -278,7 +280,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       { quest: 'arena', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
         bank: [], fight: /^NOTE bouncer \d+ ticks casts=0 melee=[1-9]/m },
       // The sword is banked here, so the sweep withdraws and wears it.
-      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68, Hitpoints: 30 }, worn: false,
+      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68, Hitpoints: 37 }, worn: false,
         bank: [{ id: 1277, count: 1 }], fight: /^NOTE demon down at \d+ casts=0 melee=[1-9]/m },
     ] as const).map(c => ({
       key: `extra:ironman-${c.quest}-melee`, script: 'scripts/aio-quester.ts', preset: `quest_${c.quest}`, scriptArgs: ['sweep', c.quest], timeoutMs: 900_000,
