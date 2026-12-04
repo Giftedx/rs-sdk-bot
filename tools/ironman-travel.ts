@@ -71,6 +71,20 @@ if (import.meta.main) {
     };
     const walk = matrix(walker);
     const tele = matrix(caster);
+    // Walking levels: the four quests whose shortcuts the all-quest routes use (spirit trees, gnome gliders, the Shilo
+    // cart, the troll climbing rocks), added in plan order. The planner takes the highest level whose plan steps are
+    // all done, so a move never counts on a shortcut whose quest is still open.
+    const LEVEL_QUESTS: readonly { after: string; varp: string }[] = [
+        { after: 'tree-gnome-village', varp: 'treequest' },
+        { after: 'grand-tree', varp: 'grandtree' },
+        { after: 'shilo-village', varp: 'zombiequeen' },
+        { after: 'qp-troll-chain', varp: 'troll_quest' },
+    ];
+    const levels = [{ after: [] as string[], m: matrix({ ...walker, varps: {} }) }];
+    for (let i = 0; i < LEVEL_QUESTS.length; i++) {
+        const done = LEVEL_QUESTS.slice(0, i + 1);
+        levels.push({ after: done.map(q => q.after), m: matrix({ ...walker, varps: Object.fromEntries(done.map(q => [q.varp, varps[q.varp]!])) }) });
+    }
     // A pair with no planner route (the planner has no way into Morytania) gets the median ratio of walked tiles to the
     // straight-line (Chebyshev) distance of the walk-only pairs, and is listed under "estimated"; the teleport matrix
     // takes the walking value there.
@@ -89,11 +103,16 @@ if (import.meta.main) {
         if (tele.tiles[a]![b] === null) {
             tele.tiles[a]![b] = walk.tiles[a]![b]; tele.fixed[a]![b] = walk.fixed[a]![b]; tele.laws[a]![b] = 0;
         }
+        for (const l of levels) {
+            if (l.m.tiles[a]![b] !== null) continue;
+            l.m.tiles[a]![b] = Math.ceil(ratio * cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
+            l.m.fixed[a]![b] = 0;
+        }
     }
     console.log(`median planner tiles per straight-line tile ${ratio.toFixed(3)} over ${ratios.length} walk-only pairs; ${estimated.length} pairs estimated`);
     if (process.argv.includes('--write')) {
         const out = {
-            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): every quest complete, skills 99, coins. "tiles"/"fixed" walk with no runes or jewellery; "teleport" holds law and elemental runes, and "laws" counts the law runes a move casts. Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
+            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): skills 99, coins. "tiles"/"fixed" walk with every quest complete and no runes or jewellery; "levels" walk with none, then each of the four shortcut quests added in plan order; "teleport" holds law and elemental runes, and "laws" counts the law runes a move casts. Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
             ticksPerTile: TICKS_PER_TILE,
             hubs: PLACE_HUBS,
             estimatedRatio: Number(ratio.toFixed(3)),
@@ -101,6 +120,7 @@ if (import.meta.main) {
             tiles: walk.tiles,
             fixed: walk.fixed,
             teleport: tele,
+            levels: levels.map(l => ({ after: l.after, tiles: l.m.tiles, fixed: l.m.fixed })),
         };
         writeFileSync(TRAVEL_PATH, JSON.stringify(out, null, 2) + '\n');
         console.log(`wrote ${TRAVEL_PATH}`);

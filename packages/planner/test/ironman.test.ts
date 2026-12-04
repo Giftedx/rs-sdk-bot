@@ -472,11 +472,22 @@ test('after the Magic Guild trip buys law runes, a move teleports when that is f
         const opt = optimizedFrozen(mode);
         const guildEnd = opt.order.find(s => s.id === 'smith-magic-varrock')!.end;
         let place: string | undefined;
+        const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            // Before the law runes, every move walks.
-            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode));
+            // Before the law runes, every move walks, at the walking level of the shortcut quests done so far.
+            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            done.add(s.id);
         }
     }
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('a walk counts on a quest shortcut only once its quest is done', () => {
+    // Al Kharid to Catherby: the all-quest route flies a gnome glider (The Grand Tree); with no quests it walks.
+    const none = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set());
+    const all = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['tree-gnome-village', 'grand-tree', 'shilo-village', 'qp-troll-chain']));
+    expect(none).toBeGreaterThan(all * 2);
+    // A later quest done out of order does not open the earlier levels' shortcuts.
+    expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
+});
