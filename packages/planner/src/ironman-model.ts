@@ -16,8 +16,8 @@ const UNLOCK_WEIGHT_PER_DEP = 0.25;
 const UNLOCK_WEIGHT_PER_QP = 0.05;
 const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
-const MAX_BLOCK = 3;
-const MAX_SEARCH_PASSES = 8;
+const BLOCK_SIZES = [3, 5] as const;
+const MAX_SEARCH_PASSES = 20;
 
 export type ActivityKind = 'quest' | 'prep' | 'skill';
 
@@ -817,7 +817,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
 }
 
 /**
- * Local search from one seed order: move each block of 1..MAX_BLOCK adjacent activities to its best feasible
+ * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
  * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
  */
 function blockRelocationSearch(
@@ -825,6 +825,7 @@ function blockRelocationSearch(
     byId: ReadonlyMap<string, IronmanActivity>,
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    maxBlock: number,
 ): { order: string[]; result: IronmanScheduleResult } | null {
     const first = trySimulate(seed, byId, snapshot, mode);
     if (!first.ok) return null;
@@ -833,7 +834,7 @@ function blockRelocationSearch(
     const n = order.length;
     for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
         let improved = false;
-        for (let len = 1; len <= MAX_BLOCK; len++) {
+        for (let len = 1; len <= maxBlock; len++) {
             for (let i = 0; i + len <= n; i++) {
                 const block = order.slice(i, i + len);
                 const rest = [...order.slice(0, i), ...order.slice(i + len)];
@@ -873,18 +874,22 @@ export function optimizeIronmanSchedule(
     // guide order is the fallback when greedy construction stalls on a gate.
     let candidates: string[][];
     try {
-        candidates = [buildGreedySmithOrder(activities, mode)];
+        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)];
     } catch {
         candidates = [guideStaticOrder(activities)];
     }
 
     let bestOrder: string[] | null = null;
     let bestResult: IronmanScheduleResult | null = null;
+    // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
+    // larger search is never worse than the Smith seed with 3-step blocks alone.
     for (const cand of candidates) {
-        const searched = blockRelocationSearch(cand, byId, snapshot, mode);
-        if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
-            bestOrder = searched.order;
-            bestResult = searched.result;
+        for (const maxBlock of BLOCK_SIZES) {
+            const searched = blockRelocationSearch(cand, byId, snapshot, mode, maxBlock);
+            if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
+                bestOrder = searched.order;
+                bestResult = searched.result;
+            }
         }
     }
     if (!bestOrder) throw new Error('No feasible Ironman schedule among the seed orders');

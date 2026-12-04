@@ -126,19 +126,6 @@
       "coins": { "cost": 500, "source": "the first rung, a steel pickaxe: pickaxes.obj cost 500 (Nurmof pickaxeshop, dwarven_mine.inv:44). Mithril 1,300, adamant 3,200 and rune 32,000 come later and are not modelled" }
     },
     {
-      "id": "warchest-rc",
-      "label": "Runecraft-First Rune Warchest (Air/Fire/Body/Cosmic/Nature/Law)",
-      "guideOrder": 9,
-      "kind": "prep",
-      "place": "varrock",
-      "qp": 0,
-      "requires": ["rune-mysteries", "pickaxe-upgrade"],
-      "xp": { "runecraft": 18000 },
-      "ticks": { "floor": 450, "realistic": 620 },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide Loop Warchest & PR #1709 self-mined essence->altar (424t base + Nature/Law/Cosmic batch)"
-    },
-    {
       "id": "druidic-ritual",
       "label": "Druidic Ritual",
       "guideOrder": 10,
@@ -978,7 +965,7 @@
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["warchest-rc", "rune-pickaxe"],
+      "requires": ["rune-mysteries", "rune-pickaxe"],
       "minLevel": { "magic": 66 },
       "train": {
         "skill": "runecraft",
