@@ -215,6 +215,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       { key: `extra:smith-rune-axe${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
         presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: smithing }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }] } },
     ]),
+    // The rune axe in one trip from the Falador west bank: 8 coal and 1 runite in the Heroes' Guild basement, the bar
+    // at the Falador furnace, the axe at Doric's anvil, back to the bank. The rune-axe row's gate levels.
+    { key: 'extra:rune-axe-make', script: 'scripts/measure/rune-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
+      output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 85, Smithing: 86, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 },
+        inventory: [{ id: 1275, count: 1 }, { id: 2347, count: 1 }], varps: { 31: 100, 188: 15 } } },
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.
