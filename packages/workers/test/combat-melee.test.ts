@@ -1898,3 +1898,9 @@ test('OPT-019/020: genericCombatNpc prioritizes owned then wounded unclaimed, co
     expect(selectCombatLootCandidate([rdtLoot], /$^/, new Map(), 10, false, { inventory: [] })).toBeUndefined();
 });
 });
+test('generic combat skips a dead NPC at hp 0, which stays in the list until it despawns', () => {
+    const live = { id: 117, distance: 4, reachable: true, inCombat: false, targetIndex: -1, hp: 35, maxHp: 35 };
+    const dead = { ...live, distance: 1, hp: 0 };
+    expect(genericCombatNpc('giant', [dead])).toBeUndefined();
+    expect(genericCombatNpc('giant', [dead, live])).toBe(live);
+});

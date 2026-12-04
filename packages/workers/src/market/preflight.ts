@@ -422,6 +422,9 @@ export const PROFILES: Record<string, ShopProfile> = {
         items: [
             { re: /^staff of fire$/i, buyPerTick: 1 },
             { re: /^staff of air$/i, buyPerTick: 1 },
+            // varrock.inv staffshop stocks 2 of each elemental staff.
+            { re: /^staff of earth$/i, buyPerTick: 1 },
+            { re: /^staff of water$/i, buyPerTick: 1 },
         ],
     },
     jukat: {
