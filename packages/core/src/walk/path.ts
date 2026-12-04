@@ -317,7 +317,7 @@ export function walkPath(deps: PathDeps, points: PathPoint[], opts: PathOptions 
 function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): Promise<PathResult> {
     const look = opts.look ?? 20;
     const reclickAt = opts.reclickAt ?? 6;
-    const log = opts.log ?? (() => {});
+    const log = opts.log ?? (process.env.WALK_STEPS === '1' ? (msg: string) => console.log(`WSTEPLOG t=${deps.tick?.()} @${deps.pos()?.x},${deps.pos()?.z} ${msg}`) : () => {});
     const res: PathResult = { ok: false, ticks: 0, still: 0, clicks: 0, repaths: 0, doors: 0, next: 0 };
     const signals = [...new Set([opts.signal, executionContext.getStore()?.signal].filter((signal): signal is AbortSignal => !!signal))];
     if (signals.some(signal => signal.aborted)) return Promise.resolve({ ...res, detail: 'stopped' });
