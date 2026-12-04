@@ -2482,7 +2482,7 @@ export function edgevilleRoute(from: CombatTile, to: CombatTile, target: 'druid'
     return [...(from.z >= 9918 ? [point(3131, 9921), point(3131, 9916)] : []), point(3096, 9867), { kind: 'exit' }, goal];
 }
 
-export function createEdgevilleTravel(original: CombatSession) {
+export function createEdgevilleTravel(original: CombatSession, allowWilderness = false) {
     const client = original.client as any;
     const first = original.sdk.getState()?.player;
     const bridgeAt = { x: 3097, z: 3467 };
@@ -2587,7 +2587,7 @@ export function createEdgevilleTravel(original: CombatSession) {
                 }
             };
             const p = guard();
-            const steps = edgevilleRoute({ x: p.worldX, z: p.worldZ, level: p.level }, to, target, tol);
+            const steps = edgevilleRoute({ x: p.worldX, z: p.worldZ, level: p.level }, to, /druid/.test(target) ? 'druid' : 'giant', tol, allowWilderness);
             for (const step of steps) {
                 guard();
                 if (step.kind === 'walk') {

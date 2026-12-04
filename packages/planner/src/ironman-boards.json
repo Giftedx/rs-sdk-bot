@@ -882,7 +882,7 @@
     },
     {
       "id": "ranged-dragons",
-      "label": "Loop B: Safespotted Blue Dragons (MSB + DFS + Solid Protect Melee) -> Ranged 99",
+      "label": "Loop B: Taverley Blue Dragons from the Safespot (Own Magic Shortbow and Iron Arrows, Anti-dragon Shield Carried; Walk Home) -> Ranged 99",
       "guideOrder": 49,
       "kind": "skill",
       "place": "falador",
@@ -896,7 +896,8 @@
       },
       "evidence": "MEASURED",
       "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
-      "minLevel": { "prayer": 43 }
+      "setupTicks": { "floor": 636, "realistic": 710, "evidence": "MEASURED", "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the route's steel axe, Woodcutting 99 (extra:wc-magic-log-1, run 47435941221: 204/150/126 ticks with the bank walk; a rune axe gives 204/98/94, extra:wc-magic-log-1-rune, but no route row gives one), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks." },
+      "minLevel": { "ranged": 50, "fletching": 80, "woodcutting": 75, "crafting": 10 }
     },
     {
       "id": "flax-bowstrings",
@@ -929,20 +930,22 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
+      "label": "Loop B: Yanille Dungeon Chaos Druids (Herbs, Lockpick Door) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
-      "place": "falador",
+      "place": "yanille",
       "qp": 0,
-      "requires": ["druidic-ritual", "ranged-dragons"],
+      "requires": ["druidic-ritual", "ranged-dragons", "thieve-knights"],
+      "minLevel": { "thieving": 82 },
+      "setupTicks": { "floor": 450, "realistic": 600, "evidence": "ESTIMATE", "source": "One lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up): rogues pickpocketed in the Wilderness at 3076,3909-3916 (maps, npc 187), lockpick 5 of 128 loot rolls at 240 of 256 success at Thieving 99 (pickpocket.dbrow pickpocket_rogue), about 27 picks, plus about 425 tiles each way from Edgeville. Not measured." },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 15.3, "realistic": 14.2, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-99 (run 47417719076) 26.0-28.2 t a kill with bank trips, 0.445 herbs a kill (chaos_druid.rs2) = 58.4-63.4 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 65.6-70.6 t a herb = 15.3 / 14.2 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
+        "xpPerTick": { "floor": 22.2, "realistic": 21.5, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley (extra:druid-contest-taverley, same run); Taverley alone is 76-79 kills (extra:druid-herbs-taverley, run 47431898586). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 45.3-46.7 t a herb = 22.2 / 21.5 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
       },
       "coins": { "cost": 1200, "source": "368 vials (vials.obj cost 2, Taverley herbloreshop 800 empty) and 115 eyes of newt (potions_additives.obj cost 3, herbloreshop 800), shop prices rising with depletion: an estimate" },
       "evidence": "ESTIMATE",
-      "source": "hosted runs 47417719076, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial) and the coin bill are code-read"
+      "source": "hosted runs 47433729220, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial), the lockpick trip and the coin bill are code-read"
     },
     {
       "id": "pray-finish",

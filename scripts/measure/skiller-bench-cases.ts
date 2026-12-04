@@ -187,6 +187,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
       pass: s => ok(s) && /"made":169,/.test(s),
     }),
+    // The strict Ironman's own magic shortbow for ranged-dragons (no shop sells one): one magic log at the Seers' grove
+    // with the steel axe of wc-3t-draynor, cut at Fletching 80 (cut_logs.dbrow), strung with a bow string (bows.dbrow).
+    // `-rune`: the same log with a rune axe (no route row gives the strict account one yet).
+    ...([['', 1353], ['-rune', 1359]] as const).map(([tag, axe]) =>
+      skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
+        key: `extra:wc-magic-log-1${tag}`, timeoutMs: 600_000, output: /logs?=(\d+)/,
+        presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: axe, count: 1 }] },
+      })),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['bow-string:magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
+      key: 'extra:fletch-magic-shortbow-string', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, bank: [{ id: 72, count: 1 }, { id: 1777, count: 1 }] },
+      pass: s => ok(s) && /"made":1,/.test(s),
+    }),
     // 28 logs: the second one-tick refill withdraws the last log, which the server can cut before the client sees it.
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=28', 'CAP=400', 'MEMBERS=1'], {
       key: 'extra:fletch-longbow-banked-last1', timeoutMs: 300_000, output: /"made":(\d+)/,
@@ -606,6 +624,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
     { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
+    // The three chaos druid sites, each from its own bank: Taverley dungeon (6 druids, Falador west bank), Yanille town
+    // dungeon (7, Yanille bank), Edgeville dungeon past the Wilderness gate (11, Edgeville bank). Each also runs with a
+    // second account at the same site (druid-contest.ts), the cost of a rival. Yanille's room door needs Thieving 82 and
+    // a lockpick (1523, pickpocketed from rogues, not used up).
+    ...([['taverley', 'druid', 2946, 3368, []], ['yanille', 'yanille_druid', 2613, 3092, []], ['edgeville', 'edgeville_druid', 3094, 3491, ['ALLOW_WILDERNESS=1']]] as const)
+      .flatMap(([site, target, x, z, extra]) => {
+        const base = PRESETS.gather_combat_druid!;
+        const presetConfig = { ...base, position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
+          inventory: [...(base.inventory ?? []), ...(site === 'yanille' ? [{ id: 1523, count: 1 }] : [])] };
+        return [
+          { key: `extra:druid-herbs-${site}`, script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', target, ...extra], pass: ok, output: /kills=(\d+)/, presetConfig },
+          { key: `extra:druid-contest-${site}`, script: 'scripts/measure/druid-contest.ts', preset: 'gather_combat_druid', scriptArgs: ['{bot:b}', target, '2000', ...extra], pass: ok,
+            output: /kills=(\d+)/, timeoutMs: 600_000, presetConfig, companions: [{ suffix: 'b', preset: 'gather_combat_druid', presetConfig: { ...presetConfig, position: { x: x + 1, z, level: 0 } } }] },
+        ] satisfies BenchCase[];
+      }),
     // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
     // Falador west bank, Trollheim teleport and the stronghold back to the crate).
     { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
@@ -664,6 +697,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['2000', 'MAX_MAKE=56', 'RAW_RESERVE=0', 'MAX_TRIPS=3'], {
       key: 'extra:spin-seers-56',
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 56 }] },
+      pass: s => ok(s),
+    }),
+    // One bow string for the strict Ironman's magic shortbow (ranged-dragons): flax picked at Seers and banked one at a
+    // time (each flax its own bank walk), then one flax spun from the bank at the Seers wheel.
+    { ...skiller('foraging', 'flax', 'gather_flax', ['300', '1'], { output: /banked=(\d+)/ }), key: 'extra:flax-1-trip', timeoutMs: 600_000 },
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['600', 'MAX_MAKE=1', 'RAW_RESERVE=0', 'MAX_TRIPS=2'], {
+      key: 'extra:spin-seers-1',
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 1 }] },
       pass: s => ok(s),
     }),
     // The bow strings string the Fletching row's willow longbows: no delay (bows.rs2), 1,037.5 XP each at 25x.
@@ -1162,6 +1203,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Curse over the fence from Magic 61 on a full shop rune kit (no staff); extra:magic-curse-staff-earth is the strict own-rune case.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
+    // The same Curse in a worn iron set (full helm, platebody, platelegs, kiteshield: magic attack -65), so every cast
+    // splashes: a splash gives the XP and never closes the cow to the spell for 100 ticks. The smithing loop makes the
+    // iron platebodies. `-staff` also wears the staff of earth the strict rows use for the earth runes. The bronze set
+    // (Smithing 18 for the platebody, not 33) wears the staff too. The staff's +10 lets some casts hit; `-staff-vambs` adds
+    // blue d'hide vambraces (-10, Ranged 50), so the total stays at -65.
+    ...([['iron', '', [1153, 1115, 1191, 1067], false, false], ['iron', '-staff', [1153, 1115, 1191, 1067], true, false], ['bronze', '-staff', [1155, 1117, 1189, 1075], true, false],
+      ['iron', '-staff-vambs', [1153, 1115, 1191, 1067], true, true]] as const).map(([metal, tag, [helm, body, shield, legs], staff, vambs]) => ({
+      ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99, Defence: 10, Ranged: 50 },
+        equipment: [...(staff ? [{ id: 1385, count: 1, slot: 3 }] : []), ...(vambs ? [{ id: 2487, count: 1, slot: 9 }] : []), { id: helm, count: 1, slot: 0 }, { id: body, count: 1, slot: 4 }, { id: shield, count: 1, slot: 5 }, { id: legs, count: 1, slot: 7 }],
+        bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
+      key: `extra:magic-curse-splash-${metal}${tag}`, timeoutMs: 900_000 })),
     // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
     // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
     // tile the walker marks the cows unreachable and the worker finds no target.
