@@ -253,6 +253,24 @@ export function planFastBankTurnaround(params: {
     return { canBurst, essenceAmount, essencePackets, packetCount };
 }
 
+/**
+ * The walk click that may ride in the bank-turnaround burst, or undefined. The engine handles a player's clicks in
+ * arrival order (5 user clicks a tick, ClientGameProtCategory.ts), and a walk click closes the bank after the deposit
+ * and withdraw clicks before it (MoveClickHandler clearPendingAction -> closeModal). So the walk starts one tick
+ * earlier than a walk sent after the bank receipt. The click goes only where the collision path from the booth
+ * reaches the approach tile, and never when the burst closes the bank for a ring teleport.
+ */
+export function turnaroundDepartureTile(params: {
+    hasFastBank: boolean;
+    closesForTeleport: boolean;
+    packetCount: number;
+    approach: Tile;
+    pathReaches: (to: Tile) => boolean;
+}): Tile | undefined {
+    if (!params.hasFastBank || params.closesForTeleport || params.packetCount + 1 > 5) return undefined;
+    return params.pathReaches(params.approach) ? params.approach : undefined;
+}
+
 /** Pick the nearest perimeter tile adjacent to a ruin footprint (keeping Air fixed north-east staging). */
 export function selectRuinApproachTile(
     a: RuneAltar,
@@ -1084,6 +1102,18 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                                 acts.push(s.direct({ type: 'bankWithdraw', slot: essRow.slot, amount: amt, reason: 'SDK' }));
                             }
                             if (needsCloseForTeleport) acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                            const departure = turnaroundDepartureTile({
+                                hasFastBank,
+                                closesForTeleport: needsCloseForTeleport,
+                                packetCount: acts.length,
+                                approach: selectRuinApproachTile(chosenAltar, pos()),
+                                pathReaches: to => {
+                                    if (typeof s.sdk.findPath !== 'function') return false;
+                                    const p = s.sdk.findPath(to.x, to.z);
+                                    return !!p?.success && p.reachedDestination === true;
+                                },
+                            });
+                            if (departure) acts.push(s.direct({ type: 'walkTo', x: departure.x, z: departure.z, running: true, reason: 'SDK bank-turnaround departure' }));
                             await Promise.all(acts);
                             const settled = await fastBankWait(
                                 () => depositIdsList.every(id => count(id) === 0)

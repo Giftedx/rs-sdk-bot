@@ -2,10 +2,18 @@
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
 import { resolve } from 'node:path';
 import { defaultHiscoresPath, type Mode } from './haggis';
+import type { BoardId } from './haggis/model';
 import {
-    guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
     rankOptimizationLevers, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
+
+const BOARD_SHORT: Partial<Record<BoardId, string>> = {
+    attack: 'att', defence: 'def', strength: 'str', hitpoints: 'hp', ranged: 'rng', prayer: 'pray', magic: 'mag',
+    cooking: 'cook', woodcutting: 'wc', fletching: 'fletch', fishing: 'fish', firemaking: 'fm', crafting: 'craft',
+    smithing: 'smith', mining: 'mine', herblore: 'herb', agility: 'agil', thieving: 'thiev', runecraft: 'rc',
+    questpoints: 'qp',
+};
 
 const fmt = (n: number | null) => (n === null ? '-' : n.toLocaleString('en-US'));
 const signed = (n: number | null) => (n === null ? '-' : `${n > 0 ? '+' : ''}${n.toLocaleString('en-US')}`);
@@ -68,6 +76,7 @@ if (import.meta.main) {
                 top21: b.projection.top21Ticks,
             })),
             order: optimized.order,
+            audit: { guide: auditBoardRules(guide), optimized: auditBoardRules(optimized) },
             levers,
         }, null, 2));
         process.exit(0);
@@ -85,6 +94,14 @@ if (import.meta.main) {
     console.log(`| Boards in Top 21 | ${guide.top21Count} / 21 | **${optimized.top21Count} / 21** | ${signed(optimized.top21Count - guide.top21Count)} |`);
     console.log(`| Rank Sum (lower = higher ranks) | ${guide.rankSum} | **${optimized.rankSum}** | ${signed(optimized.rankSum - guide.rankSum)} |`);
     console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
+    const ga = auditBoardRules(guide);
+    const oa = auditBoardRules(optimized);
+    console.log(`| Dead Walks (legs / ticks) | ${ga.travelLegs} / ${fmt(ga.travelTicks)} | ${oa.travelLegs} / ${fmt(oa.travelTicks)} | ${signed(oa.travelTicks - ga.travelTicks)} |`);
+    console.log(`| Waiting (unfilled stun ticks) | ${fmt(ga.idleTicks)} | ${fmt(oa.idleTicks)} | ${signed(oa.idleTicks - ga.idleTicks)} |`);
+    console.log(`| Steps Feeding No Board | ${ga.deadSteps.length} | ${oa.deadSteps.length} | ${signed(oa.deadSteps.length - ga.deadSteps.length)} |`);
+    console.log(`| Multi-Board Steps (2+ boards) | ${ga.multiFeedSteps} | ${oa.multiFeedSteps} | ${signed(oa.multiFeedSteps - ga.multiFeedSteps)} |`);
+    console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
+    console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
     console.log('');
     console.log('## All 21 Clocked Hiscore Boards');
     console.log('');
@@ -98,16 +115,21 @@ if (import.meta.main) {
 
     if (args.includes('--order')) {
         console.log('\n## Optimized Execution Order\n');
-        console.log('| # | Id | Place | Start | End | Ticks | Travel | Abs | Downstream Boards | Milestones |');
-        console.log('|---:|---|---|---:|---:|---:|---:|---:|---:|---|');
+        console.log('| # | Id | Place | Start | End | Ticks | Travel | Abs | Coins | Evidence | Feeds | Unlocks | Milestones |');
+        console.log('|---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|');
         optimized.order.forEach((step, idx) => {
             const tags = [
                 ...step.skillsCompletedHere.map(s => `${s}=99`),
                 ...(step.completedOverallHere ? ['OVERALL'] : []),
                 ...(step.completedQpHere ? ['145QP'] : []),
             ].join(', ') || '-';
-            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${step.downstreamBoards} | ${tags} |`);
+            const feeds = step.feeds.map(b => BOARD_SHORT[b] ?? b).join(' ') || '-';
+            const unlocks = step.unlocks.join(' ') || '-';
+            console.log(`| ${idx + 1} | ${step.id} | ${step.place ?? '-'} | ${fmt(step.start)} | ${fmt(step.end)} | ${fmt(step.workTicks)} | ${fmt(step.travelTicks)} | ${fmt(step.absorbedTicks)} | ${fmt(step.coinsAfter)}${step.coinFarmTicks ? ` (farm ${fmt(step.coinFarmTicks)}t)` : ''} | ${step.strict ? 'STRICT' : step.evidence} | ${feeds} | ${unlocks} | ${tags} |`);
         });
+        if (oa.deadSteps.length > 0) console.log(`\nSteps feeding no board and unlocking nothing: ${oa.deadSteps.join(', ')}`);
+        console.log(`\nUnmeasured steps to bench before a live run: ${oa.unmeasured.join(', ') || 'none'}`);
+        console.log(`Evidence: STRICT = a strict route chain from a new account ran the step at seeds 7, 8, 9; MEASURED can be a bench from a kit preset. Steps with no strict chain run: ${oa.notStrict.length} of ${optimized.order.filter(s => s.workTicks > 0).length}.`);
     }
 
     if (args.includes('--levers')) {

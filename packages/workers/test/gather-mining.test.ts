@@ -48,6 +48,8 @@ import {
     runAtSiteMining,
     runDropMining,
     runEssenceGatherer,
+    parseEssenceSite,
+    ESSENCE_SITES,
     runProgressiveMining,
     runVisibleGroundLoot,
     selectActiveOrePickaxe,
@@ -159,6 +161,27 @@ test('an operator stop is not reported as a completed essence run', async () => 
         },
     };
     expect((await runEssenceGatherer(s, { cap: 100, bankAt: 28, stop: () => true })).ok).toBe(false);
+});
+
+test('ESSENCE_SITE picks Aubury by default and Distentor behind the Magic 66 guild door', async () => {
+    expect(parseEssenceSite(undefined)).toBe('aubury');
+    expect(parseEssenceSite('distentor')).toBe('distentor');
+    expect(() => parseEssenceSite('sedridor')).toThrow(/invalid ESSENCE_SITE sedridor/);
+    expect(ESSENCE_SITES.distentor).toMatchObject({ bank: { x: 2613, z: 3092 }, wizardId: 462, wizardTile: { x: 2594, z: 3089 }, minMagic: 66 });
+    const s: any = {
+        tick: () => 0,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        sdk: {
+            getState: () => ({ player: { worldX: 2613, worldZ: 3092, level: 0 } }),
+            getInventory: () => [],
+            getEquipment: () => [{ id: 1275, count: 1, slot: 3 }],
+            getSkill: (name: string) => ({ level: 65, baseLevel: name === 'Magic' ? 65 : 99 }),
+            getSkillXp: () => 1000,
+        },
+    };
+    const r = await runEssenceGatherer(s, { cap: 100, bankAt: 28, site: 'distentor' });
+    expect(r).toMatchObject({ ok: false, totalMined: 0, trips: 0, failure: 'Magic 66 required: the guild door before distentor' });
 });
 
 function essenceBankModel(mode: 'rejected' | 'stale' | 'observed') {
@@ -1797,6 +1820,13 @@ test('the Ardougne zoo site has its six iron rocks from the map files, and every
     expect(sites.some(s => s.rocks.length === 6 && s.rocks.some(r => r.x === 2602 && r.z === 3233))).toBe(true);
     expect(sites.reduce((n, s) => n + s.rocks.length, 0)).toBe(siteRocks(iron(), { x: 0, z: 0, level: 0 }, 99999).length);
     expect(standTiles({ x: 2602, z: 3233, level: 0 }, siteRocks(iron(), zoo.center, zoo.radius)).map(t => `${t.x},${t.z}`)).toEqual(['2603,3233', '2601,3233', '2602,3232']);
+});
+
+test('the Shilo gem site holds all seven gem rocks from the map files', () => {
+    const gem = miningProfiles().find(p => p.name === 'gem_rock')!;
+    const site = MINING_SITES.find(s => s.key === 'shilo-gem')!;
+    expect(siteRocks(gem, site.center, site.radius).map(r => `${r.x},${r.z}`)).toEqual(['2820,2998', '2821,2998', '2821,3000', '2823,2999', '2823,3002', '2825,3001', '2825,3003']);
+    expect(siteRocks(gem, { x: 0, z: 0, level: 0 }, 99999)).toHaveLength(7);
 });
 
 test('the Wilderness hobgoblin mine: eight rocks, and the path to a stand tile goes round the block of rocks', () => {

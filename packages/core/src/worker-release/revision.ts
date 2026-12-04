@@ -6,13 +6,13 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { writeAtomicFile } from '../atomic-file';
 import { RELEASE_DIGEST_VERSION, releaseFileDigest } from '../release-digest';
 import { releaseFiles } from './closure';
-import { codeFile, kind, launchEntries, posix, root, ts, workerLaunchers, type ReleaseMemo } from './paths';
+import { codeFile, kind, launchEntries, posix, root, ts, tsVersion, workerLaunchers, type ReleaseMemo } from './paths';
 
 // The digest of each file is the digest of its program, not of its bytes (release-digest.ts): a comment, layout or
 // line-ending edit keeps a release, and a Windows and a Linux checkout of one commit give one release.
 // The digests are kept on disk under the hash of the file's bytes, so only a changed file is parsed again.
 const digestStore = (base: string) => join(base, '.practice', 'cache', 'release', 'digests.json');
-const digestStoreVersion = () => RELEASE_DIGEST_VERSION + ':typescript-' + ts.version;
+const digestStoreVersion = () => RELEASE_DIGEST_VERSION + ':typescript-' + tsVersion();
 function revisionOf(base: string, files: readonly string[], memo: ReleaseMemo): string {
     const hash = createHash('sha256');
     let kept = memo.get('digests') as Record<string, string> | undefined, added = false;

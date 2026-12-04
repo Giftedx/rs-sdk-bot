@@ -66,8 +66,10 @@ on:
         type: string
         required: false
         default: ''
+# A route chain run is measurement on a fixed ref: tools/route-impact.ts runs the same route on master for every branch
+# it checks, so each route chain run has its own group (its run id) and no other run cancels it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || inputs.route_chain || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || (inputs.route_chain && format('route-{0}-{1}', inputs.route_chain, github.run_id)) || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
   cancel-in-progress: true
 permissions:
   contents: read

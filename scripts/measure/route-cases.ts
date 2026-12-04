@@ -54,6 +54,8 @@ export const IRONMAN_STRICT: Route = {
       pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
       timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the carried bronze pickaxe',
     },
+    // The Ironman row dorics-quest: the walk north from Rimmington to Doric and the hand-in of the mined ores.
+    { id: 'doric', script: 'scripts/aio-quester.ts', args: ['sweep', 'doric'], pass: ok, timeoutMs: 300_000, goal: "Doric's Quest complete with the ores mined at Rimmington" },
   ],
 };
 
@@ -159,7 +161,26 @@ const IRONMAN_GUIDE: Route = {
   ],
 };
 
+// The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --order` (the 21-board plan), as far
+// as solo workers exist. Imp Catcher's beads come from imps killed with the starter bronze sword; the quest sweep then
+// hands them to Wizard Mizgog.
+const IRONMAN_BOARD_ORDER: Route = {
+  name: 'ironman-board-order',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    IRONMAN_STRICT.segments[0]!,
+    FRESH_GHOST_SEGMENT,
+    {
+      id: 'imp', script: 'scripts/chain.ts', args: ['scripts/route/strict-imp-beads.ts', 'scripts/aio-quester.ts sweep imp'],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+      timeoutMs: 1_500_000, goal: "Imp Catcher complete; the four beads from imps killed solo with the starter bronze sword",
+    },
+  ],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
+  [IRONMAN_BOARD_ORDER.name]: IRONMAN_BOARD_ORDER,
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
   [IRONMAN_GHOST_FRESH.name]: IRONMAN_GHOST_FRESH,

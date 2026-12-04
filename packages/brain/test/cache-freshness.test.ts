@@ -6,7 +6,7 @@ import { liveRoot, practiceRoot } from '../../core/src/practice-paths';
 import { beginSessionAttempt } from '../../core/src/session-lifecycle';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { bestHaggisLeg, createHaggisLegCache, haggisTravel } from '../../planner/src/haggis/travel';
-import { clearBrainJsonCache, readJsonStatCached } from '../src/json-cache';
+import { clearBrainJsonCache, MAX_CACHE_ENTRIES, readJsonStatCached } from '../src/json-cache';
 import { createActivityCatalog, defaultActivityCatalog } from '../src/catalog';
 import { isReservedSpecialistAccount } from '../src/campaigns/specialists';
 import { createRateStore } from '../src/rate-store';
@@ -52,6 +52,29 @@ describe('Brain & Planner cache freshness and parity', () => {
 
         rmSync(file);
         expect(readJsonStatCached(file)).toBeNull();
+    });
+
+    test('readJsonStatCached keeps the files of a whole cycle: 200 status files read twice hit on the second pass', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'brain-json-cache-many-'));
+        tempDirs.push(dir);
+        const files = Array.from({ length: 200 }, (_, i) => join(dir, `s${i}.json`));
+        files.forEach((f, i) => writeFileSync(f, JSON.stringify({ i }), 'utf8'));
+        const first = files.map(f => readJsonStatCached<unknown>(f));
+        // A hit returns the kept object itself; a miss parses a new one.
+        files.forEach((f, i) => expect(readJsonStatCached<unknown>(f)).toBe(first[i]!));
+    });
+
+    test('readJsonStatCached evicts the least recently read entry, not the first one read', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'brain-json-cache-lru-'));
+        tempDirs.push(dir);
+        const files = Array.from({ length: MAX_CACHE_ENTRIES + 1 }, (_, i) => join(dir, `s${i}.json`));
+        files.forEach((f, i) => writeFileSync(f, JSON.stringify({ i }), 'utf8'));
+        const kept = files.slice(0, MAX_CACHE_ENTRIES).map(f => readJsonStatCached<unknown>(f));
+        // A new read of the first entry makes the second one the least recently read.
+        expect(readJsonStatCached<unknown>(files[0]!)).toBe(kept[0]!);
+        readJsonStatCached(files[MAX_CACHE_ENTRIES]!);
+        expect(readJsonStatCached<unknown>(files[0]!)).toBe(kept[0]!);
+        expect(readJsonStatCached<unknown>(files[1]!)).not.toBe(kept[1]!);
     });
 
     test('RateStore estimate cache invalidates on recordSample and load', () => {

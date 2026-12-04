@@ -296,6 +296,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'thieving',method:'stun-base',script:'scripts/measure/stun-guest.ts',description:'Ardougne knights with no action inside a stun (MODE=base)'},
  {skill:'thieving',method:'stun-bury',script:'scripts/measure/stun-guest.ts',description:'Ardougne knights with a bone buried inside each stun (MODE=bury)'},
  {skill:'thieving',method:'stun-enchant',script:'scripts/measure/stun-guest.ts',description:'Ardougne knights with an enchant cast inside each stun (MODE=enchant)'},
+ {skill:'thieving',method:'stun-fletch',script:'scripts/measure/stun-guest.ts',description:'Ardougne knights with headless arrows made inside each stun (MODE=fletch)'},
  // Superheat Smithing 1-41 during Ardougne knight stuns: Magic 43+ casts superheat:bronze (1-15, 12 casts) and
  // superheat:iron (15-41, 45 casts) via packages/workers/src/bank-artisan (artisan magic:items) + fire staff during 8-tick stuns.
  {skill:'thieving',method:'bootstrap55',script:'scripts/generated/thieving60.ts',description:'Fresh-account Men -> Cake stall -> Guards -> Knights to 55/60 Thieving'},

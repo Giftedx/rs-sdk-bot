@@ -118,7 +118,7 @@ export interface OperatorCommandApplyResult {
 export interface BrainCycleOptions {
     // The release that a start of these worker entry files would pin (default: cachedReleaseFor in this root). A
     // repeat-fault hold whose release differs is lifted (OutcomeClassifier.liftChangedReleaseHolds).
-    readonly releaseOf?: (entries: readonly string[]) => string | undefined;
+    readonly releaseOf?: (entries: readonly string[], heldRelease?: string) => string | undefined;
     readonly root?: string;
     readonly now?: number;
     readonly side?: string;
@@ -146,6 +146,8 @@ export interface BrainCycleOptions {
     /** Removes an account's death end record from the caller's in-memory map. The swarm holds that map and
      * writes all of it back on each persist, so a file-only clear of swarm-deaths.json does not last. */
     readonly clearDeath?: (account: string, death?: boolean) => number;
+    /** When given, each phase of the cycle adds its wall time in ms here (phaseTimer). */
+    readonly phaseMs?: Record<string, number>;
 }
 
 export interface BrainCycleResult {
@@ -1019,7 +1021,15 @@ export function applyDispatchedPreflightBlocks(
     };
 }
 
+// Adds the wall time since the last mark to into[name]. With no record, a mark does nothing.
+export function phaseTimer(into?: Record<string, number>): (name: string) => void {
+    if (!into) return () => {};
+    let at = performance.now();
+    return (name) => { const t = performance.now(); into[name] = (into[name] ?? 0) + t - at; at = t; };
+}
+
 export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
+    const phase = phaseTimer(opts.phaseMs);
     const root = resolve(opts.root ?? repoRoot);
     const now = opts.now ?? Date.now();
     const side = opts.side ?? mySide();
@@ -1039,10 +1049,12 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const campaigns = loadCampaignManifests({ root, now });
     const missions = loadMissionManifests({ root, now });
     const demandEngine = createDemandEngine({ catalog, rateStore, campaigns, missions, root });
+    phase('manifests');
 
     const appliedCommands = consumeCommands
         ? drainOperatorCommands({ root, now, side, classifier, demandEngine, clearDeath: opts.clearDeath })
         : [];
+    phase('commands');
 
     const diagnostics = inspectWorldSnapshot({
         root,
@@ -1055,16 +1067,20 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         ...(opts.activeTransfers !== undefined ? { activeTransfers: opts.activeTransfers } : {}),
         marketCooldowns: classifier.activeMarketCooldowns(now),
     });
+    phase('world');
 
     const overrides = readAccountOverrides(root, now);
     const worldWithOutcomes = classifier.applyToSnapshot(diagnostics.snapshot, now);
     const world = applyAccountOverridesToWorld(worldWithOutcomes, overrides);
+    phase('outcomes');
 
     classifier.liftChangedReleaseHolds(opts.releaseOf ?? ((entries) => cachedReleaseFor(entries, root)), now, activityWorkerEntries(catalog, root));
     const defects = classifier.quarantinedDefects(now);
     const infraState = combineInfraState(classifier, infraBreaker, now);
     const marketQuotes = opts.marketQuotes ?? loadMarketQuotesFromRoot(root, now);
+    phase('holds');
     const demands = demandEngine.activeDemands(world, { marketQuotes });
+    phase('demands');
     const logoutProofs = loadConfirmedLogoutProofs(diagnostics);
     const maxBots = resolveSwarmMaxBots(root, opts.maxBots);
     const minTrust: TrustTier = opts.minTrust ?? 'practice_passed';
@@ -1079,6 +1095,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         }
     }
     const exhaustedRecoveryAccounts = opts.recoveryBudgetExhaustedAccounts ?? recoveryBudgetExhaustedAccounts(root, { now });
+    phase('inputs');
 
     const scheduledPlan = scheduleFleet({
         world,
@@ -1104,6 +1121,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
         runningTradeAccounts,
         recoveryBudgetExhaustedAccounts: exhaustedRecoveryAccounts,
     });
+    phase('schedule');
 
     const overriddenPlan = applyActivityOverridesToPlan(scheduledPlan, {
         world,
@@ -1122,6 +1140,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     });
 
     const { fleetPlan, dispatchedPlans } = applyDispatchedPreflightBlocks(overriddenPlan, catalog, world, overrides);
+    phase('overrides');
 
     const fleetState = buildFleetState(fleetPlan, {
         world,
@@ -1137,6 +1156,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     if (stateErrors.length > 0) {
         throw new Error(`Brain cycle produced invalid FleetState: ${stateErrors.join('; ')}`);
     }
+    phase('state');
 
     if (persist) {
         if (fleetPlan.transferOrders.length > 0) {
@@ -1153,6 +1173,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     if (opts.persist !== false) {
         Bun.gc(false);
     }
+    phase('persist');
     return {
         fleetState,
         fleetPlan,

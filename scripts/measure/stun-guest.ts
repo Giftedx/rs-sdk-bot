@@ -1,5 +1,9 @@
-// Stun guests: bury bones or cast enchants inside each 8-tick pickpocket stun at the Ardougne knights.
-// Usage: MODE=base|bury|enchant bun scripts/measure/stun-guest.ts <bot> [ticks=600]
+// Stun guests: bury bones, cast enchants or attach feathers to arrow shafts inside each 8-tick pickpocket stun at the
+// Ardougne knights.
+// Usage: MODE=base|bury|enchant|fletch bun scripts/measure/stun-guest.ts <bot> [ticks=600]
+// - Fletch: [opheldu,arrow_shaft] with a feather makes 15 headless arrows and has no delay (skill_fletching/scripts/
+//   arrows.rs2:25-45); the client sends up to 5 a tick (USER_EVENT_CAP). cut_logs.rs2 waits on %action_delay, so
+//   shafts are cut outside the stun.
 // Presets: stun_base, stun_bury (22 dragon bones, Prayer 99), stun_enchant (Magic 99, water + cosmic, 20 sapphire rings).
 //
 // Code facts (rev 289, CODE-READ):
@@ -16,7 +20,8 @@ import { tickWaits } from '../../packages/core/src/tick-stream';
 
 const [bot, tArg] = process.argv.slice(2);
 const CAP = Number(tArg ?? 600);
-const MODE = (process.env.MODE ?? 'base') as 'base' | 'bury' | 'enchant';
+const MODE = (process.env.MODE ?? 'base') as 'base' | 'bury' | 'enchant' | 'fletch';
+const FLETCH_PER_TICK = Number(process.env.FLETCH_PER_TICK ?? 5);
 const KNIGHT = /^knight of ardougne$/i;
 const ENCHANT_LVL1 = 1155; // vendor/rs-sdk/sdk/spells.ts
 // Ticks between bury clicks. 2 matches p_delay(0); 1 resends every tick (the server drops a click while delayed).
@@ -41,14 +46,14 @@ try {
             msgs.push({ text: m.text, at: s.tick() });
         }
     });
-    const skills = ['Thieving', 'Prayer', 'Magic'];
+    const skills = ['Thieving', 'Prayer', 'Magic', 'Fletching'];
     const x0 = Object.fromEntries(skills.map(k => [k, xp(k)]));
     const t0 = s.tick();
     let stuns = 0, stunEnd = -1, nextGuest = -1, guests = 0, eats = 0, clicks = 0, lastClick = -99, msgIdx = msgs.length;
     let guestXpInStun = 0, guestStunTicks = 0, itemsOut = 0;
     const perStun: number[] = [];
     let guestThisStun = 0;
-    let gx = xp('Prayer') + xp('Magic');
+    let gx = xp('Prayer') + xp('Magic') + xp('Fletching');
     // The loop below acts only inside tick callbacks. This tells the lockstep client that the script waits for the
     // next tick, so each tick is acknowledged at once and not after the busy limit.
     tickWaits.active++;
@@ -62,7 +67,7 @@ try {
                     stuns++; stunEnd = msgs[msgIdx]!.at + 8; nextGuest = msgs[msgIdx]!.at; guestThisStun = 0;
                 }
             }
-            const g = xp('Prayer') + xp('Magic');
+            const g = xp('Prayer') + xp('Magic') + xp('Fletching');
             const inStun = now < stunEnd;
             if (inStun) { guestXpInStun += g - gx; guestStunTicks++; }
             gx = g;
@@ -84,6 +89,13 @@ try {
                     if (!r) { itemsOut++; return; }
                     void s.direct({ type: 'spellOnItem', slot: r.slot, spellComponent: ENCHANT_LVL1, reason: 'SDK' });
                     guests++; guestThisStun++; nextGuest = now + 3; return;
+                }
+                if (MODE === 'fletch') {
+                    const fe = slotOf(/^feather$/i), sh = slotOf(/^arrow shaft$/i);
+                    if (!fe || !sh) { itemsOut++; return; }
+                    const n = Math.max(1, Math.min(FLETCH_PER_TICK, Math.floor(fe.count / 15), Math.floor(sh.count / 15)));
+                    for (let i = 0; i < n; i++) void s.direct({ type: 'useItemOnItem', sourceSlot: fe.slot, targetSlot: sh.slot, reason: 'SDK' });
+                    guests += n; guestThisStun += n; nextGuest = now + 1; return;
                 }
                 return;
             }
@@ -107,10 +119,10 @@ try {
     const gn = Object.fromEntries(skills.map(k => [k, xp(k) - x0[k]!]));
     for (const k of skills) if (gn[k]) console.log(`RATE ${k.toLowerCase()} ${gn[k]} ${ticks}`);
     const stunTicks = stuns * 8;
-    const guestXp = gn.Prayer! + gn.Magic!;
+    const guestXp = gn.Prayer! + gn.Magic! + gn.Fletching!;
     await finish([s], gn.Thieving! > 0 && hp() > 0,
         `mode=${MODE} buryGap=${BURY_GAP} ticks=${ticks} thievXp=${gn.Thieving} thievXpPerTick=${(gn.Thieving! / ticks).toFixed(1)} stuns=${stuns} stunTicks=${stunTicks} ` +
-        `guests=${guests} buried=${gn.Prayer! / 1800} cast=${gn.Magic! / 437.5} guestsPerStun=${(guests / Math.max(1, stuns)).toFixed(2)} prayerXp=${gn.Prayer} magicXp=${gn.Magic} guestXpPerStunTick=${(guestXp / Math.max(1, stunTicks)).toFixed(1)} ` +
+        `guests=${guests} buried=${gn.Prayer! / 1800} cast=${gn.Magic! / 437.5} guestsPerStun=${(guests / Math.max(1, stuns)).toFixed(2)} prayerXp=${gn.Prayer} magicXp=${gn.Magic} fletchXp=${gn.Fletching} headless=${countItems(s, /^headless arrow$/i)} guestXpPerStunTick=${(guestXp / Math.max(1, stunTicks)).toFixed(1)} ` +
         `guestXpInStunWindow=${guestXpInStun} perStun=${perStun.join(',')} itemsOut=${itemsOut} eats=${eats} clicks=${clicks} hp=${hp()} lobsters=${countItems(s, /^lobster$/i)} ` +
         `bones=${countItems(s, /bones$/i)} rings=${countItems(s, /^sapphire ring$/i)} recoil=${countItems(s, /ring of recoil/i)}`);
 } catch (e) { await finish([s], false, String(e)); }

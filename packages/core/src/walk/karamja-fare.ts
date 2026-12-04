@@ -66,6 +66,19 @@ export function pickDispensableKaramjaItems(
     return scored.map(s => s.item);
 }
 
+// At most this many single runes sold for one fare.
+export const KARAMJA_MAX_RUNE_SALES = 10;
+
+// The rune stack to sell for the fare: the one with the highest item cost (fewest units sold), any stack size.
+export function runesToSell(inventory: readonly InvItem[]): { id: number; name: string } | null {
+    const items = itemsById();
+    const runes = inventory
+        .filter(i => i.id !== 995 && /\brune$/i.test(i.name || items.get(i.id)?.name || '') && items.get(i.id)?.tradeable === true)
+        .map(i => ({ id: i.id, name: i.name || items.get(i.id)!.name, cost: Number(items.get(i.id)?.cost) || 0 }))
+        .sort((a, b) => b.cost - a.cost);
+    return runes[0] ? { id: runes[0].id, name: runes[0].name } : null;
+}
+
 // Covers Brimhaven (x <= 2825, z <= 3240) and Musa Point / Jiminua / Shilo (z <= 3190), excluding Rimmington and Crandor.
 export const inKaramjaIsland = (p: Pos): boolean =>
     p.level === 0 && p.x >= 2750 && p.x <= 2965 && p.z >= 2880 && (p.z <= 3190 || (p.x <= 2825 && p.z <= 3240));
@@ -181,6 +194,32 @@ export async function earnKaramjaFare(
             const p = pos();
             console.log(`WALK_KARAMJA_FARE from=${start.x},${start.z},${start.level} freed coins=${coins()} inv=${inv().length} at=${p?.x},${p?.z} sold=${sold}`);
         }
+    }
+
+    // 0b. Runes in the pack: sell just enough of them at Jiminua's General Store, one unit at a time, before the
+    // banana job. Runes are never dispensable (PROTECTED_ITEM_NAME_RE), but one rune is a small price for the ship.
+    // Luthas's dialog dropped TheFullMonty's connection on every try (session ended (error) at 2940,3154).
+    const runeSale = runesToSell(inv());
+    if (coins() < KARAMJA_SHIP_FARE && runeSale && typeof sess.bot.openShop === 'function' && typeof sess.bot.sellToShop === 'function'
+        && await moveTo(KARAMJA_JIMINUA_TILE, 4)) {
+        const opened = await sess.bot.openShop(/^jiminua$/i).catch(() => ({ success: false }));
+        let soldRunes = 0;
+        if (opened?.success) {
+            try {
+                for (let step = 0; step < KARAMJA_MAX_RUNE_SALES && !stop() && coins() < KARAMJA_SHIP_FARE; step++) {
+                    const item = inv().find(i => i.id === runeSale.id);
+                    if (!item) break;
+                    const beforeCoins = coins();
+                    await sess.bot.sellToShop(item, 1).catch(() => ({ success: false }));
+                    if (coins() === beforeCoins) await waitTicks(s, 1);
+                    if (coins() <= beforeCoins) break;
+                    soldRunes++;
+                }
+            } finally {
+                await sess.bot.closeShop?.().catch(() => {});
+            }
+        }
+        if (coins() >= KARAMJA_SHIP_FARE) return done('earned', `sold ${soldRunes}x ${runeSale.name} at jiminua`);
     }
 
     if (typeof sess.direct !== 'function' || typeof sess.sdk.getDialog !== 'function' || typeof sess.sdk.sendClickDialog !== 'function') {

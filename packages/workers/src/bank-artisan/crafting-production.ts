@@ -9,6 +9,7 @@ import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
+import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import type { NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
 import {
     burstUseInventoryItem,
@@ -217,6 +218,49 @@ export function menuBatchOption(
     return { component: menu, count: 1 };
 }
 
+type CountClient = { writeOpcode?: (op: number) => void; out?: { p4?: (v: number) => void }; flush?: () => void; dialogInputOpen?: boolean };
+
+/** True when the native client can write RESUME_P_COUNTDIALOG before it sees the count box (lite submitCountDialog waits for it). */
+export function canSendCountNow(client: unknown): boolean {
+    const c = client as CountClient | undefined;
+    return typeof c?.writeOpcode === 'function' && typeof c.out?.p4 === 'function';
+}
+
+/** Writes RESUME_P_COUNTDIALOG (ClientProt 180, p4 value) at once: the engine takes it in the same tick as the click
+ *  whose script opened p_countdialog (ResumePCountDialogHandler.ts). */
+export function sendCountNow(client: unknown, value: number): boolean {
+    const c = client as CountClient | undefined;
+    if (!canSendCountNow(c) || !Number.isSafeInteger(value) || value < 1) return false;
+    c!.writeOpcode!(ClientProt.RESUME_P_COUNTDIALOG);
+    c!.out!.p4!(value);
+    c!.flush?.();
+    return true;
+}
+
+type HeldUseClient = { writeOpcode?: (op: number) => void; out?: { p2?: (v: number) => void }; flush?: () => void };
+const INVENTORY_COM = 3214;
+
+export function canWriteHeldUse(client: unknown): boolean {
+    const c = client as HeldUseClient | undefined;
+    return typeof c?.writeOpcode === 'function' && typeof c.out?.p2 === 'function';
+}
+
+/** Writes OPHELDU (use `useObj` in `useSlot` on `obj` in `slot`, inventory component 3214) at once, before the client sees
+ *  the items: OpHeldUHandler.ts checks inv.hasAt on the server, which has already run the earlier messages of the tick. */
+export function writeHeldUse(client: unknown, u: { obj: number; slot: number; useObj: number; useSlot: number }): boolean {
+    const c = client as HeldUseClient | undefined;
+    if (!canWriteHeldUse(c) || ![u.obj, u.slot, u.useObj, u.useSlot].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 65535)) return false;
+    c!.writeOpcode!(ClientProt.OPHELDU);
+    for (const v of [u.obj, u.slot, INVENTORY_COM, u.useObj, u.useSlot, INVENTORY_COM]) c!.out!.p2!(v);
+    c!.flush?.();
+    return true;
+}
+
+export function clearCountFlag(client: unknown): void {
+    const c = client as CountClient | undefined;
+    if (c && c.dialogInputOpen === true) c.dialogInputOpen = false;
+}
+
 export async function runInventoryBank(
     s: Session,
     r: InventoryRecipe,
@@ -363,6 +407,10 @@ export async function runInventoryBank(
             throw Error('invalid production limits or output batch multiple');
         }
         const startTick = s.tick();
+        // PRODUCTION_TRACE=1 prints each refill and menu step with its tick from the start of the run.
+        const trace = process.env.PRODUCTION_TRACE === '1'
+            ? (step: string, extra = '') => console.log(`PRODUCTION_TRACE t=${s.tick() - startTick} ${step} made=${made} ${extra}`)
+            : () => {};
         const over = () => stopped() || s.tick() - startTick >= o.cap;
         const levelNow = () => s.sdk.getSkill(r.skill)?.level ?? 0;
         const reached = () => o.targetLevel !== undefined && levelNow() >= o.targetLevel;
@@ -376,6 +424,8 @@ export async function runInventoryBank(
         let attempts = 0;
         let failure = '';
         let spent = false;
+        // A skill_multi menu starts in one tick (use, click and count together); PRODUCTION_FAST_MENU=0 keeps the waits.
+        let fastMenu = /^skill_multi[2345]:/.test(r.menu ?? '') && process.env.PRODUCTION_FAST_MENU !== '0';
         const capForTargetLevel = (curXp: number): number => {
             if (xpTarget === undefined || !r.xp) return USER_EVENT_CAP;
             const xpRemaining = Math.max(0, xpTarget - curXp);
@@ -436,14 +486,75 @@ export async function runInventoryBank(
                 [r.product]: units,
                 ...(r.byproducts ? Object.fromEntries(r.byproducts.map(b => [b.id, b.units])) : {}),
             };
+            // A one-tick refill (open bank, then in one tick: deposit the products, withdraw-all the input, use the tool
+            // on the first log, click the button, send the count) starts the next chain before the client sees the logs.
+            // Withdraw-all fills the free slots in order (inv_add), so with only the tool left the first log lands in the
+            // lowest slot the tool does not hold. A count that lands by %action_delay keeps the 3-tick rhythm.
+            type PreStart = { opt: ReturnType<typeof menuBatchOption>; xp: number };
+            let preStarted: PreStart | null = null;
+            const fastRefill = async (remActions: number): Promise<boolean> => {
+                if (!fastMenu || !r.menu || !canSendCountNow(s.client) || !canWriteHeldUse(s.client)) return false;
+                if (r.tools.length !== 1 || r.inputs.length !== 1 || r.inputs[0]!.units !== 1 || units !== 1) return false;
+                if (r.extraSlot || r.optionalInputs?.length || r.lossProduct !== undefined || r.byproducts?.length) return false;
+                const tool = r.tools[0]!, input = r.inputs[0]!.id;
+                if (isItemStackable(input) || (reserves[input] ?? 0) > 0) return false;
+                const rows = inv();
+                if (rows.some(i => i.id !== tool && i.id !== r.product) || rows.filter(i => i.id === tool).length !== 1) return false;
+                await open();
+                if (stopped() || over()) return false;
+                const bankRows = (s.sdk.getState()?.bank?.items ?? []) as { slot: number; id: number; count: number }[];
+                const bankRow = bankRows.find(b => b.id === input && b.count > 0);
+                const toolRow = inv().find(i => i.id === tool), productRow = inv().find(i => i.id === r.product);
+                if (!bankRow || !toolRow) return false;
+                const n = Math.min(27, bankRow.count);
+                if (n < 1 || n > remActions) return false;
+                const opt = menuBatchOption(r.menu, n, n, true);
+                const xp0 = s.sdk.getSkillXp(r.skill) ?? 0, held = count(r.product);
+                await reserveUserEvents(s, (productRow ? 1 : 0) + 3 + (opt.makeX ? 1 : 0));
+                if (productRow) await s.direct({ type: 'bankDeposit', slot: productRow.slot, amount: -1, reason: 'SDK' });
+                await s.direct({ type: 'bankWithdraw', slot: bankRow.slot, amount: -1, reason: 'SDK' });
+                writeHeldUse(s.client, { obj: input, slot: toolRow.slot === 0 ? 1 : 0, useObj: tool, useSlot: toolRow.slot });
+                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                if (opt.makeX) sendCountNow(s.client, opt.count);
+                trace('fast-refill', `n=${n} deposited=${held} component=${opt.component}`);
+                // The pack held no input before the burst, so a held input or any new skill XP shows the burst ran: with
+                // one input left the server can cut it in the same tick, before the client ever sees it in the pack.
+                const xpNow = () => s.sdk.getSkillXp(r.skill) ?? 0;
+                const ran = () => count(input) > 0 || xpNow() > xp0;
+                const arrived = await waitUntil(s, () => over() || ran(), { timeoutTicks: 4 });
+                if (!arrived || !ran()) {
+                    // The deposit can land without the rest; a product count below the one held is that deposit.
+                    if (held > 0 && count(r.product) < held) banked += held;
+                    fastMenu = false;
+                    trace('fast-refill-fallback', `held=${held} now=${count(r.product)}`);
+                    return false;
+                }
+                banked += held;
+                if (count(input) === 0) {
+                    // Every input is already cut: the products held now were all made after the deposit.
+                    await waitUntil(s, () => over() || count(r.product) > 0, { timeoutTicks: 2 });
+                    const n = count(r.product);
+                    made += n;
+                    attempts += n;
+                    if (n > 0) { totalXpGained += xpNow() - xp0; totalXpMade += n; }
+                    trace('fast-refill-done', `made=${n}`);
+                    return true;
+                }
+                preStarted = { opt, xp: xp0 };
+                return true;
+            };
             while (made < maximum && attempts < maxAttempts && !over() && !reached()) {
                 const remActions = Math.min(Math.ceil((maximum - made) / units), maxAttempts - attempts);
                 const canCraftInInv = r.inputs.every(i => count(i.id) >= i.units)
                     && [...retainedIds].every(id => count(id) >= 1)
                     && (!r.extraSlot || inv().length < 28);
+                if (!canCraftInInv && await fastRefill(remActions)) continue;
                 if (!canCraftInInv) {
+                    trace('refill');
                     if (depositIds.some(id => count(id) > 0)) await depositOutputs();
+                    trace('deposited');
                     await open();
+                    trace('open');
                     if (stopped()) break;
                     let occupiedOther = inv().filter(i => !inputIdSet.has(i.id) && !retainedIds.has(i.id)).length;
                     if (occupiedOther > 0 && o.depositUnrelated !== false && typeof s.bot?.depositItem === 'function') {
@@ -532,6 +643,7 @@ export async function runInventoryBank(
                     ];
                     if (withdrawReqs.length) {
                         const wRes = await withdrawItemsBatchFast(s, withdrawReqs, { stop: over, timeoutTicks: 8 });
+                        trace('withdrawn', JSON.stringify(withdrawReqs));
                         if (!wRes.ok) {
                             throw Error(`production inputs unavailable: withdraw failed (${wRes.missing !== undefined ? `missing=${wRes.missing}` : 'unknown'})`);
                         }
@@ -550,10 +662,12 @@ export async function runInventoryBank(
                     const remActionsNow = Math.min(Math.ceil((maximum - made) / units), maxAttempts - attempts);
                     const curInv = inv();
                     if (r.menu) {
+                        const pre = preStarted as PreStart | null;
+                        preStarted = null;
                         const heldCraftable = Math.min(...r.inputs.map(inp => Math.floor(count(inp.id) / inp.units)));
                         const invCanMake = Math.min(remActionsNow, heldCraftable);
                         if (invCanMake < 1 || [...retainedIds].some(id => count(id) < 1)) break;
-                        if (!s.sdk.getState()?.bank?.isOpen) {
+                        if (!pre && !s.sdk.getState()?.bank?.isOpen) {
                             await dismissDialogs(s, over);
                         }
                         if (over() || reached()) break;
@@ -565,11 +679,28 @@ export async function runInventoryBank(
                               ? freshInv.find(i => i.id === r.inputs[1]!.id)
                               : freshInv.find(i => i.id === r.inputs[0]!.id && i.slot !== source?.slot);
                         if (!source || !target) break;
+                        const canCountDialog =
+                            typeof s.sdk.sendCountDialog === 'function' ||
+                            typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
+                        const opt = pre ? pre.opt : menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
+                        const fast = Boolean(pre) || (fastMenu && (!opt.makeX || canSendCountNow(s.client)));
+                        if (fast && !pre) {
+                            // One tick: the engine runs each message's script as it reads it (OpHeldUHandler.ts executeScript,
+                            // IfButtonHandler.ts resumeButtons, ResumePCountDialogHandler.ts), so the use opens the menu
+                            // (skill_multi if_addresumebutton, p_pausebutton), the click resumes it and the count resumes
+                            // p_countdialog. The use also closes an open bank or level-up dialog (clearPendingAction). A
+                            // count that lands by %action_delay keeps the 3-tick rhythm (cut_logs.rs2 process_fletch_logs).
+                            await reserveUserEvents(s, opt.makeX ? 3 : 2);
+                            await s.direct({ type: 'useItemOnItem', sourceSlot: source.slot, targetSlot: target.slot, reason: 'SDK' });
+                            await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                            if (opt.makeX) sendCountNow(s.client, opt.count);
+                            trace('fast', `n=${opt.count} component=${opt.component}`);
+                        }
                         // OpHeldUHandler.ts:75 closes the bank synchronously on the same tick it opens the menu.
                         const stPre = s.sdk.getState();
                         const hadIfaceBefore = Boolean(stPre?.interface?.isOpen);
                         const bankIfaceId = stPre?.bank?.isOpen ? stPre?.interface?.interfaceId : undefined;
-                        await s.direct({
+                        if (!fast) await s.direct({
                             type: 'useItemOnItem',
                             sourceSlot: source.slot,
                             targetSlot: target.slot,
@@ -583,14 +714,14 @@ export async function runInventoryBank(
                             if (!st.bank?.isOpen) return true;
                             return !hadIfaceBefore || (bankIfaceId !== undefined && st.interface.interfaceId !== bankIfaceId);
                         };
+                        if (!fast) {
+                        trace('use');
                         const openedMenu = await waitUntil(s, () => over() || menuReady(), { timeoutTicks: 6 });
+                        trace('menu', `opened=${openedMenu}`);
                         if (!openedMenu || over()) break;
-                        const canCountDialog =
-                            typeof s.sdk.sendCountDialog === 'function' ||
-                            typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
-                        const opt = menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
                         await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
-                        if (opt.makeX) {
+                        }
+                        if (opt.makeX && !fast) {
                             const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
                             if (typeof c?.isChatBackInputOpen === 'function') {
                                 await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
@@ -602,9 +733,12 @@ export async function runInventoryBank(
                                 await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
                             }
                         }
+                        trace('count', `n=${opt.count} component=${opt.component}`);
                         let batchActions = 0;
                         let menuIdle = 0;
+                        // After a one-tick refill, every product held was made after the deposit.
                         let snapPrev = read();
+                        if (pre) snapPrev = { items: { ...snapPrev.items, [r.product]: 0 }, xp: pre.xp };
                         const maxMenuTicks = opt.count * 3 + 6;
                         for (let mt = 0; mt < maxMenuTicks && batchActions < opt.count && made < maximum && attempts < maxAttempts && !over() && !reached(); mt++) {
                             await waitTicks(s, 1);
@@ -641,7 +775,12 @@ export async function runInventoryBank(
                             if (menuIdle >= 6) break;
                             if (r.extraSlot && inv().length >= 28) break;
                         }
+                        trace('chain-end', `batch=${batchActions} idle=${menuIdle} dialog=${Boolean(s.sdk.getState()?.dialog?.isOpen)} held=${count(r.inputs[0]!.id)}`);
+                        // The server took the count before the client saw the count box; clear the client's late flag.
+                        if (fast) clearCountFlag(s.client);
                         if (batchActions === 0) {
+                            // A one-tick start that made nothing falls back to the menu waits for the rest of the run.
+                            if (fast) fastMenu = false;
                             idleTicks++;
                             if (idleTicks >= 3) throw Error('production action receipt none');
                         }

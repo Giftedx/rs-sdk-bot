@@ -112,7 +112,7 @@ import {
     type RuneBankLedger,
 } from '../src/runecraft';
 import * as altarActions from '../src/runecraft/air';
-import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile } from '../src/runecraft/bank-craft';
+import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile, turnaroundDepartureTile } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -2784,13 +2784,13 @@ test('runRuneBankCraft omits closeModal on walk departure, reuses direct return 
     // Both initial bank open AND return bank open after long walk use direct booth op2 (0 bot.openBank fallbacks).
     expect(out.bankOps).toEqual([2, 2]);
     expect(out.botOpenCalls).toBe(0);
-    // Trip 1 walking departure omits closeModal: 3 packets in 1 tick.
-    expect(out.directLog.slice(0, 3).map((d: any) => d.type)).toEqual(['bankDeposit', 'bankWithdraw', 'bankWithdraw']);
+    // Trip 1 walking departure omits closeModal: 3 bank packets and the departure walk in 1 tick.
+    expect(out.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankDeposit', 'bankWithdraw', 'bankWithdraw', 'walkTo']);
     expect(out.directLog.slice(0, 3).map((d: any) => d.amount)).toEqual([-1, 1, -1]);
-    expect(new Set(out.directLog.slice(0, 3).map((d: any) => d.tick)).size).toBe(1);
+    expect(new Set(out.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
     // Final bank visit bursts bankDeposit + closeModal in 1 tick.
-    expect(out.directLog.slice(3, 5).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
-    expect(new Set(out.directLog.slice(3, 5).map((d: any) => d.tick)).size).toBe(1);
+    expect(out.directLog.slice(4, 6).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
+    expect(new Set(out.directLog.slice(4, 6).map((d: any) => d.tick)).size).toBe(1);
 });
 
 test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire directly from Duel Arena landing, and fast-enters Air/Mind', async () => {
@@ -2876,13 +2876,13 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
     expect(bodyRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 3, crafted: 9, xp: 562, xpBalanced: true, bankEssence: 1 });
     expect(bodyRes.bodyBank).toBe(9);
     expect(bodyRes.essBank).toBe(1);
-    // 1-tick turnaround: [tal:1, ess:1, ess:1, ess:1] (4 pkts, no closeModal).
-    expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw']);
+    // 1-tick turnaround: [tal:1, ess:1, ess:1, ess:1] and the departure walk (5 pkts, no closeModal).
+    expect(bodyRes.directLog.slice(0, 5).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'walkTo']);
     expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.amount)).toEqual([1, 1, 1, 1]);
-    expect(new Set(bodyRes.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
+    expect(new Set(bodyRes.directLog.slice(0, 5).map((d: any) => d.tick)).size).toBe(1);
     // 1-tick final deposit + closeModal.
-    expect(bodyRes.directLog.slice(4, 6).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
-    expect(new Set(bodyRes.directLog.slice(4, 6).map((d: any) => d.tick)).size).toBe(1);
+    expect(bodyRes.directLog.slice(5, 7).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
+    expect(new Set(bodyRes.directLog.slice(5, 7).map((d: any) => d.tick)).size).toBe(1);
 
     // 2. Fire with Ring of Dueling keeps closeModal in turnaround AND dispatches sendUseItemOnLoc directly from Duel Arena (19 tiles > 15-tile nearbyLocs cap) with 0 walkPath calls.
     const fireCode = `
@@ -3337,4 +3337,14 @@ test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt a
     expect(portalRes.walkToEdgeCalls).toBe(1);
     expect(portalRes.portalTicks).toHaveLength(2);
     expect(portalRes.portalTicks[1] - portalRes.portalTicks[0]).toBeLessThan(10);
+});
+
+test('turnaroundDepartureTile adds the altar walk to the bank burst only where it is safe', () => {
+    const approach = { x: 3053, z: 3442, level: 0 };
+    const base = { hasFastBank: true, closesForTeleport: false, packetCount: 2, approach, pathReaches: () => true };
+    expect(turnaroundDepartureTile(base)).toEqual(approach);
+    expect(turnaroundDepartureTile({ ...base, hasFastBank: false })).toBeUndefined();
+    expect(turnaroundDepartureTile({ ...base, closesForTeleport: true })).toBeUndefined();
+    expect(turnaroundDepartureTile({ ...base, packetCount: 5 })).toBeUndefined();
+    expect(turnaroundDepartureTile({ ...base, pathReaches: () => false })).toBeUndefined();
 });
