@@ -785,39 +785,39 @@
     },
     {
       "id": "fletch-banked-willows",
-      "label": "Loop C1: Banked Spare Draynor Willow Logs Cut Into Unstrung Willow Longbows At The Draynor Bank",
+      "label": "Loop C1: Banked Spare Draynor Willow Logs Cut And Strung Into Willow Longbows At The Draynor Bank",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor"],
+      "requires": ["wc-3t-draynor", "flax-bowstrings"],
       "minLevel": { "fletching": 40 },
       "spare": {
         "from": "wc-3t-draynor",
         "unitXp": 1687.5,
         "reserve": { "id": "fm-willows", "unitXp": 2250 },
         "keepTicks": { "floor": 0.935, "realistic": 0.988, "evidence": "MEASURED", "source": "extra:woodcut-willow-bank hosted run 47396010303: 169 willow logs at Woodcutting 99 with the steel axe banked at the Draynor bank, 7 full trips of 24 logs, from the bank click to the next knife cycle, 0.935/0.988/0.976 ticks a log. A dropped log rides in the 3-tick cycle at no cost." },
-        "useTicks": { "floor": 3, "realistic": 3, "evidence": "MEASURED", "source": "extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm." },
-        "xp": { "fletching": 1037.5 }
+        "useTicks": { "floor": 3.57, "realistic": 3.57, "evidence": "MEASURED", "source": "Cut 3.0 + string 0.571 t a log. Stringing: extra:string-willow-longbow-56 (hosted run 47415430184): 56 willow longbows strung in 32/32/32t at the Draynor bank (0.571 t a bow, no delay in bows.rs2, 1,037.5 XP each, bows.dbrow 415 x 25), with the bow strings from flax-bowstrings. Cutting: extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm." },
+        "xp": { "fletching": 2075 }
       },
       "evidence": "MEASURED",
       "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. wc-3t-draynor pays 0.94-0.99 bank-trip ticks for every log it keeps, the 444 that fm-willows burns and the 118 spare ones (its rate comes from a drop-only bench). A spare log then costs 3 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
     },
     {
       "id": "fletch-willow",
-      "label": "Loop C1: 3-Tick Draynor Willows Cut Into Unstrung Willow Longbows (Dropped) -> Fletching 99",
+      "label": "Loop C1: 3-Tick Draynor Willows Cut Into Willow Longbows, Banked And Strung -> Fletching 99",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "fletch-banked-willows"],
+      "requires": ["wc-3t-draynor", "fletch-banked-willows", "flax-bowstrings"],
       "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",
         "toLevel": 99,
-        "xpPerTick": { "floor": 101.8, "realistic": 96.1, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor hosted runs 47403608146 (seeds 7, 9) and 47404656226 (seed 8): Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs cut into unstrung willow longbows (1,037.5 XP each, cut_logs.dbrow 415 x 25) = 199,200 XP in 1,956/2,061/2,072t (101.8 floor, 96.1 realistic), against 2,020/2,179/2,080t on master 9ce82af0bb with the menu waits (run 47403607965). Each Make X starts in one tick (use, click and count together), so a level-up does not break the 3-tick rhythm. A cut is 3 ticks a log and a chop click clears the cut, so chop and cut never share a tick." }
+        "xpPerTick": { "floor": 177.4, "realistic": 167.9, "evidence": "ESTIMATE", "source": "Each log is cut and its bow kept and strung: 2,075 XP over the cut cycle (10.19-10.80 t a log, below) + the bank trip for each kept item (0.935-0.988 t, extra:woodcut-willow-bank run 47396010303) + the string (0.571 t, extra:string-willow-longbow-56 run 47415430184): 2,075/11.70 = 177.4, 2,075/12.36 = 167.9. The banked bows are an estimate from the banked-log bench; the whole loop is not one run. Cut cycle: extra:fletch-longbow-draynor hosted runs 47403608146 (seeds 7, 9) and 47404656226 (seed 8): Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs cut into unstrung willow longbows (1,037.5 XP each, cut_logs.dbrow 415 x 25) = 199,200 XP in 1,956/2,061/2,072t (101.8 floor, 96.1 realistic), against 2,020/2,179/2,080t on master 9ce82af0bb with the menu waits (run 47403607965). Each Make X starts in one tick (use, click and count together), so a level-up does not break the 3-tick rhythm. A cut is 3 ticks a log and a chop click clears the cut, so chop and cut never share a tick." }
       },
-      "evidence": "MEASURED",
+      "evidence": "ESTIMATE",
       "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
     },
     {
@@ -841,20 +841,33 @@
       "minLevel": { "prayer": 43 }
     },
     {
-      "id": "craft-finish",
-      "label": "Loop B: Unified Al Kharid Tan + Blue D'hide Bodies + Alch (Batched) -> Crafting 99",
+      "id": "flax-bowstrings",
+      "label": "348 Seers Flax Spun Into Bow Strings For The Fletching Rows",
+      "guideOrder": 47.5,
+      "kind": "prep",
+      "place": "catherby",
+      "qp": 0,
+      "minLevel": { "crafting": 10 },
+      "xp": { "crafting": 130500 },
+      "ticks": { "floor": 3115, "realistic": 3254 },
+      "evidence": "MEASURED",
+      "source": "One bow string for each of the 348 willow longbows the two Fletching rows cut (122,425 + 598,193 XP at 2,075 a strung bow). Legs (hosted, seeds 7, 8, 9): skiller:foraging:flax at Seers 364/1,523t, 336 banked/1,540t (seed 8 then failed at 'final bank unconfirmed') and 345/1,531t = 4.18-4.58 t/flax (run 47414895209); extra:spin-seers-56 267/267/267t for 56 = 4.77 t/flax; 375 Crafting XP a flax (spinning.rs2 15 x 25). 348 x 8.95-9.35 t."
+    },
+    {
+      "id": "craft-flax",
+      "label": "Loop B: Seers Flax Picked And Spun Into Bow Strings -> Crafting 99",
       "guideOrder": 50,
       "kind": "skill",
-      "place": "al-kharid",
+      "place": "catherby",
       "qp": 0,
-      "requires": ["ranged-dragons"],
+      "requires": ["flax-bowstrings"],
       "train": {
         "skill": "crafting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 520, "realistic": 420, "evidence": "MEASURED", "source": "PR #1738 runBlackDhideSetsCli / ironman-blue-leather-bodies (46t per 8 bodies) + tan/alch" }
+        "xpPerTick": { "floor": 41.9, "realistic": 40.1, "evidence": "MEASURED", "source": "skiller:foraging:flax (4.18-4.58 t/flax, run 47414895209) + extra:spin-seers-56 (4.77 t/flax): 375/8.95 = 41.9, 375/9.35 = 40.1 Crafting XP/t. Blue d'hide bodies lose: the Ranged row's 47 blue dragon kills give 47 hides, and each further hide is a 164-tick kill (extra:blue-dragon-msb-bronze), about 10 XP/t. Cowhide hard leather loses: extra:cow-hides-99 banked 5 hides in 290-309t (the cow worker loots hide, bones and beef and stops at MAX_KILLS 5), about 22-25 XP/t before the Al Kharid tanner; hard leather bodies themselves are 27 in 16 ticks (extra:craft-hard-body-27, run 47414363090). No shop sells sand, soda ash or molten glass (knowledge/shops.json)." }
       },
       "evidence": "MEASURED",
-      "source": "PR #1738 & Master Guide L611"
+      "source": "hosted runs 47414895209 (flax) and 47414363090 (leather)"
     },
     {
       "id": "herb-druids",

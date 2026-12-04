@@ -190,8 +190,9 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
         const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
         const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
-        expect(bankedStep.xpGained.fletching).toBe(logs * 1037.5);
-        expect(bankedStep.workTicks).toBe(logs * 3);
+        // Each spare log is cut and strung (cut 1,037.5 + string 1,037.5).
+        expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
+        expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
         expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.988));
@@ -235,12 +236,15 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.unmeasured).toContain('heroes-quest');
-        // Quests that feed only the QP board come after every step that feeds or unlocks a skill board, except the Runecraft
-        // tail.
+        // A quest that feeds only the QP board never delays a board that finishes before the QP board: every skill step after
+        // it feeds only boards that finish at or after QP (such as the Runecraft or Herblore tail).
         const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
-        const runecraftTail = new Set(['rc-fire-yanille']);
-        const lastSkillWork = Math.max(...opt.order.filter(s => !runecraftTail.has(s.id) && s.feeds.some(b => b !== 'questpoints')).map(s => s.end));
-        for (const q of qpOnly) expect(q.start).toBeGreaterThanOrEqual(lastSkillWork);
+        const finish = new Map(opt.boards.map(b => [b.id, b.finish ?? Infinity]));
+        for (const q of qpOnly) {
+            for (const s of opt.order.filter(s => s.start >= q.end)) {
+                for (const b of s.feeds.filter(b => b !== 'questpoints')) expect(finish.get(b)!).toBeGreaterThanOrEqual(opt.qpFinish!);
+            }
+        }
     }
 }, OPTIMIZER_TIMEOUT_MS);
 

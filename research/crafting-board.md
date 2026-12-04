@@ -34,3 +34,25 @@ Live #1: `nickgemcut`, 99 in 197 ticks of playtime (research/hiscores-2026-10-22
 - Next: find how to clear queued level-up dialogs in one go (or avoid triggering them), then re-measure. Target cycle:
   14 ticks + a 3-tick open = 17, which with the gem ladder is still about the trade loop. The board needs both a fast
   open and fewer cycles (e.g. noted gems withdrawn in bigger effective batches is not possible: 27 per pack).
+
+## Strict solo: Crafting 99 from flax
+
+**Claim:** for one account with no trades, Crafting 99 is fastest from Seers flax, picked and spun into bow strings: 40.1-41.9 Crafting XP a tick. Blue d'hide bodies (the kit bench's 420) need about 296 hides, and a strict account gets one hide a blue dragon kill. Cowhide hard leather is slower than flax. The bow strings also string the Fletching rows' willow longbows, which doubles the Fletching XP of each log.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, Crafting 99 or Fletching 85, Agility 99.
+
+| Leg | Ticks (seeds 7, 8, 9) | Ticks per item | Case |
+|---|---|---:|---|
+| Pick flax at Seers | 364 in 1,523; 336 banked in 1,540 (then failed); 345 in 1,531 | 4.18-4.58 | `skiller:foraging:flax` |
+| Spin flax at the Seers wheel | 56 in 267, 267, 267 | 4.77 | `extra:spin-seers-56` |
+| String willow longbows at Draynor | 56 in 32, 32, 32 | 0.57 | `extra:string-willow-longbow-56` |
+| Hard leather bodies (no delay, `leather.rs2`) | 27 in 16, 16, 16 | 0.59 | `extra:craft-hard-body-27` |
+| Cowhides at Ardougne | 5 in 293, 290, 309 | about 58 | `extra:cow-hides-99` |
+
+- Flax: 375 Crafting XP a flax (`spinning.rs2`, 15 x 25), so 375 / (4.18-4.58 + 4.77) = 40.1-41.9 XP a tick.
+- Stringing has no delay (`bows.rs2`) and a strung willow longbow gives 1,037.5 Fletching XP (`bows.dbrow`, 415 x 25), the same as the cut.
+- Blue d'hide: the Ranged row's blue dragons give one hide a kill at about 164 ticks a kill (`extra:blue-dragon-msb-bronze`), about 10 Crafting XP a tick for the hides beyond those kills.
+- Cowhides: the cow worker loots hide, bones and beef from each cow and stops at `MAX_KILLS` 5, so its 5-hide runs are mostly the walk. Even at 40 ticks a cow, hard leather is about 22-25 XP a tick before the Al Kharid tanner (3 coins a hide).
+- No shop sells sand, soda ash or molten glass (`knowledge/shops.json`), so glass needs its own gathering.
+
+**Evidence:** hosted runs 47414895209 (flax), 47414363090 (leather, cows) and 47415430184 (stringing). The files are in `.practice/hosted-bench/<run>/`.
+**Gap:** the cow worker has no hides-only mode, so a full cowhide rate is not measured. The Fletching row's banked bows reuse the banked-log bench (0.94-0.99 ticks a kept item); the cut, bank and string loop is not one run. Flax seed 8 stopped at `final bank unconfirmed` after its last pick.

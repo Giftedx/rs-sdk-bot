@@ -602,6 +602,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:cow-bank-trout', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['cow', '600', 'cow', 'MAX_KILLS=1', 'TRAIN_SKILL=Attack', 'TARGET_LEVEL=20', 'COW_BANK_PROFILE=south', 'COW_FOOD_MODE=held'], pass: ok,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 9, Defence: 20, Strength: 20, Hitpoints: 20 },
         inventory: [{ id: 995, count: 140 }], equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }], bank: [{ id: 333, count: 5 }] } },
+    // Strict Crafting from cowhides: a maxed-combat account kills Ardougne cows and banks the hides; the Al Kharid tanner
+    // makes hard leather (3 coins a hide); hard leather bodies have no delay (leather.rs2), 875 XP each at 25x.
+    { key: 'extra:cow-hides-99', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['cow', '1500', 'cow', 'TRAIN_SKILL=Defence', 'TARGET_LEVEL=99', 'COW_BANK_PROFILE=south', 'COW_FOOD_MODE=held'], pass: ok,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 97, Hitpoints: 99, Agility: 99 },
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }], bank: [{ id: 333, count: 5 }] } },
+    skiller('crafting', 'tanning', 'fresh_lumbridge', ['hard', '27', '600'], {
+      key: 'extra:tan-hard-27',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Agility: 99 }, inventory: [{ id: 1739, count: 27 }, { id: 995, count: 81 }] },
+      pass: s => ok(s),
+    }),
+    skiller('crafting', 'inventory', 'fresh_lumbridge', ['leather:hardleather_body', 'MAX_MAKE=27', 'CAP=600'], {
+      key: 'extra:craft-hard-body-27',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Crafting: 99 }, bank: [{ id: 1743, count: 27 }, { id: 1733, count: 1 }, { id: 1734, count: 10 }] },
+      pass: s => ok(s),
+    }),
+    // Strict Crafting from flax: spin 56 banked flax at the Seers wheel (375 XP a flax at 25x); the picking leg is
+    // skiller:foraging:flax.
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['2000', 'MAX_MAKE=56', 'RAW_RESERVE=0', 'MAX_TRIPS=3'], {
+      key: 'extra:spin-seers-56',
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 56 }] },
+      pass: s => ok(s),
+    }),
+    // The bow strings string the Fletching row's willow longbows: no delay (bows.rs2), 1,037.5 XP each at 25x.
+    skiller('crafting', 'inventory', 'fresh_lumbridge', ['bow-string:willow_longbow', 'MAX_MAKE=56', 'CAP=600', 'MEMBERS=1'], {
+      key: 'extra:string-willow-longbow-56',
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 85 }, bank: [{ id: 58, count: 56 }, { id: 1777, count: 56 }] },
+      pass: s => ok(s) && /"made":56/.test(s),
+    }),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
