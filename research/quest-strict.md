@@ -20,14 +20,17 @@ the sweep (`scripts/route/strict-wool.ts`).
 ## qp-free-early: the six early free quests
 
 **Claim:** the strict six quests (Romeo & Juliet, Shield of Arrav, Demon Slayer, Ernest the Chicken, Prince Ali Rescue,
-Clock Tower) after The Restless Ghost and Witch's Potion take about 7,400 ticks, not the 2,903-2,988 of the 99-skill kit
-benches. **Conditions:** route `ironman-qp-free-early`, lockstep, from a new account; Shield of Arrav's Phoenix half
+Clock Tower) after The Restless Ghost and Witch's Potion take 7,607-7,854 ticks, not the 2,903-2,988 of the 99-skill
+kit benches. **Conditions:** route `ironman-qp-free-early`, lockstep, from a new account; Shield of Arrav's Phoenix half
 comes from a co-op partner (a bench companion on preset `quest_arrav_helper`), and the route counts the main account
-only. **Evidence:** local seed 7: R&J 472, Arrav 231, Demon Slayer 2,187, Ernest 682, Prince Ali 2,867, Clock Tower
-964 ticks (`.practice/qpfree/chain11.log` in the worktree). Demon Slayer's 25 bones are 850 ticks of chicken kills;
-Prince Ali adds a shop and spawn round (Port Sarim, Al Kharid, Draynor) and 288 ticks of shearing and spinning; Clock
-Tower's sweep buys its bucket of water at Shantay and takes the boats by Karamja to Ardougne (`QUEST_SWEEP_BOAT`).
-**Gap:** the hosted three-seed figures are in the row's `strict` field.
+only. **Evidence:** hosted run 47447162929, seeds 7, 8, 9: R&J 472/470/469, Arrav 230/230/228, Demon Slayer
+2,187/2,106/2,473, Ernest 682/748/736, Prince Ali 3,069/3,207/2,990, Clock Tower 967/945/958; sums 7,607/7,706/7,854.
+Demon Slayer's 25 bones are 850 ticks of chicken kills; Prince Ali adds a shop and spawn round (Port Sarim, Al Kharid,
+Draynor), 288 ticks of shearing and spinning and a Prayer refill at Lumbridge; Clock Tower's sweep buys its bucket of
+water at Shantay and takes the boats by Karamja to Ardougne (`QUEST_SWEEP_BOAT`). With the row measured, the planner's
+realistic 21-board sum rises by 102,246 ticks (1,678,116 to 1,780,362), since the row delays almost every board.
+**Gap:** each quest runs as its own sweep with its own bank trip; one combined tour of Varrock, Draynor and Al Kharid
+is not measured.
 
 **Claim:** a new account has 25 coins in its bank and none in its pack; Shield of Arrav's 600 coins pay for the later
 quests' shops. **Conditions:** `scripts/route/strict-start.ts` (tutorial skip). **Evidence:** the start save's bank and
@@ -59,12 +62,15 @@ Chicken 682 ticks at seed 7 with the door sequence. **Gap:** the route tables st
 **Claim:** Prince Ali's rope comes from Ned in Draynor (15 coins, `ned.rs2:53-71`); the nearest rope and wool shops are
 in Ardougne, and the nearest rope spawns are on Karamja (2904,3152) and past Catherby (2786,3286). The wig's 3 balls of
 wool are shorn in Fred's pen and spun in Lumbridge Castle (288 ticks). The Draynor jail guards (32 hitpoints, huntmode
-`aggressive_melee`, `draynor.npc`) hunt an account below combat 53, and a hit, even a blocked one, closes the Keli talk;
-the account prays Protect from Melee inside and fights a guard until it dies. **Evidence:** hosted run 47439578264,
-seed 8: the guards cut the Keli talk 4 times and the account fell to its hitpoint floor; local seed 7: the sweep
-walked to the Karamja rope spawn (`QUEST_SWEEP_GATHER_WALK` 2904,3152) and `strict-wool` took 288 ticks. **Gap:** the
-guard fight spends 20 Fire Strikes of runes; luring the guards out and shutting the jail door (the live run's way,
-`.practice/ironman-live-run/sweep2-live.ts`) would spend none.
+`aggressive_melee`, `draynor.npc`) hunt an account below combat 53, and every NPC melee hit closes the player's dialog
+before Protect from Melee blocks it (`npc_combat_melee.rs2:36` `if_close`). The guards spawn outside the jail, so the
+account fills its Prayer at Lumbridge, waits for Keli (and Joe) inside, leads out a guard that wandered in, and shuts
+the door (the live strict run's way, `.practice/ironman-live-run/sweep2-live.ts`); a guard that stays inside is shut
+in and fought under Protect from Melee. **Evidence:** hosted runs 47439578264 to 47446200521 failed at the jail on one
+or more seeds (guard hits cut the Keli and Joe talks, Protect from Melee ran dry, Joe left before the door shut); run
+47447162929 passes all three seeds. Local seed 7 walked to the Karamja rope spawn (`QUEST_SWEEP_GATHER_WALK`
+2904,3152) before Ned became the rope source; `strict-wool` took 288 ticks. **Gap:** Keli and Joe wander, so the jail
+step's ticks vary by seed (2,990-3,207 for the whole quest).
 
 ## dorics-quest
 

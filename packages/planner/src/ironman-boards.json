@@ -79,9 +79,10 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 2903, "realistic": 2988 },
-      "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured.",
+      "ticks": { "floor": 7607, "realistic": 7854 },
+      "evidence": "MEASURED",
+      "source": "ironman-qp-free-early hosted lockstep run 47447162929 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 230/230/228t (the Phoenix half from a co-op partner), Demon Slayer 2187/2106/2473t (25 bones from chickens, Fire Strike on Delrith), Ernest 682/748/736t, Prince Ali 3069/3207/2990t (wool shorn and spun, the jail shut on its guards), Clock Tower 967/945/958t; seeds 7, 8, 9 sum 7607/7706/7854t",
+      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47447162929", "ticks": [7607, 7706, 7854] },
       "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
     },
     {
