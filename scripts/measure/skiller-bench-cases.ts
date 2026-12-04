@@ -777,10 +777,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // The same camp with its bank trip: from the Falador west bank (TRIP_HOMES.falador) to the safespot and back on foot
     // (no runes: the strict account crafts its own law runes only after the law talisman), camp kills until the pack is full.
-    { key: 'extra:blue-dragon-msb-bronze-trip', script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['TRIP=1', 'HOME_BANK=falador', 'RETURN_BY=walk'],
+    // Iron: the arrows ranged-dragons shoots (arrows-own makes them from the account's own iron bars).
+    ...([['bronze', 882], ['iron', 884]] as const).map(([name, arrow]): BenchCase => ({
+      key: `extra:blue-dragon-msb-${name}-trip`, script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['TRIP=1', 'HOME_BANK=falador', 'RETURN_BY=walk', `ARROW=${name}_arrow`],
       pass: (s: string) => ok(s) && /blue-dragon-bow-trip kills=([6-9]|1[0-3]) /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
-        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 882, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] } },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
+    })),
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
