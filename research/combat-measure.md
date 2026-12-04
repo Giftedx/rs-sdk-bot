@@ -1344,9 +1344,112 @@ Claim: defeating the grounded form does not finish the encounter. Conditions: th
 
 Consumer decision: reuse combat and session helpers, but adapt boss completion to require the terminal form's defeat. A corpse, an NPC type change or the grounded form's death cannot prove a complete encounter. Gap: owned terminal kill credit, native encounter proof and a bounded live consumer remain unverified. Quest completion and ordinary-monster receipts do not fill this gap.
 
-## Strict Herblore from chaos druids
+## Strict Herblore 99
 
-**Claim:** a strict account at maxed combat kills a Taverley dungeon chaos druid every 26.0-28.2 ticks, bank trips included, and gets 0.445 herbs a kill. With only shop secondaries (eye of newt from the Taverley herblore shop, 800 stock), a herb is worth 459 Herblore XP: identify XP for every herb plus Attack potions from guam and Super attack potions from irit. That is about 7.2-7.9 Herblore XP a tick before the potions are mixed, so Herblore 99 from druids takes tens of thousands of ticks.
-**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:druid-herbs-99` (`aio-fighter.ts druid`, Attack, Strength, Defence and Hitpoints 99, rune scimitar), 2,000-tick runs with 2 bank trips each.
-**Evidence:** 77, 73 and 71 kills in 2,003, 2,001 and 2,000 ticks (hosted run 47417719076, `RESULT` lines). The drop table gives one herb in 35 of 128 kills and two in 11 of 128 (`chaos_druid.rs2`); the herb mix is `randomherb` in `shared_droptables.rs2`; identify XP is `identified_herb_exp` in `skill_herblore/configs/herbs.obj` (5.86 a herb on average at the base rate); brew XP is `brew_potion_exp` in `brew_potion.struct` (Attack 25, Super attack 100). Limpwurt, unicorn horn, red spiders' eggs and snape grass have no shop line (`knowledge/shops.json`); a druid drops snape grass in 1 of 128 kills.
-**Gap:** mixing (unfinished potion, then the secondary) is not measured at full inventories; `research/gang-hunt-ops.md` measures 3-unit batches at about 21 ticks a potion at the bank. Other secondaries could raise the XP a herb to about 1,700 but cost their own gathering. The Ardougne Chaos Druid Tower (Thieving 46 door) is not measured.
+The row `herb-druids` in `packages/planner/src/ironman-boards.json` holds the result. It starts at about Herblore 91
+and supplies 369,661 XP (planner `--json`, `xpGained`). XP numbers below are the server param over 10, times 25.
+
+### Herb value: identify XP plus the best secondary that pays
+
+**Claim:** a `randomherb` herb is worth 146.4 Herblore XP identified, 459 XP with the two eye-of-newt potions (Attack,
+Super attack), and 1,005 XP with snape grass and blue dragon scales as well (Prayer and Fishing potions, Weapon poison
+and Antifire). Every secondary in that set pays at the rates below; unicorn horns and limpwurt roots do not.
+**Conditions:** the herb mix of `randomherb` (`drop tables/scripts/shared_droptables.rs2:2-34`: guam 32, marrentill 24,
+tarromin 18, harralander 14, ranarr 11, irit 8, avantoe 6, kwuarm 5, cadantine 4, lantadyme 3, dwarf weed 3 of 128).
+The row starts at about Herblore 91, above every potion level (`brew_potion.struct`: Ranging 72 is the highest used).
+**Evidence:** `identified_herb_exp` (`skill_herblore/configs/herbs.obj`), `brew_potion_exp` and the secondaries
+(`skill_herblore/configs/brewing/brew_potion.struct`): guam and eye of newt 250, ranarr and snape grass 875 (Defence
+with white berries is 750), irit and eye of newt 1,000, avantoe and snape grass 1,125, kwuarm and dragon scale dust
+1,375 (Super strength with limpwurt is 1,250), lantadyme and dragon scale dust 1,575. An unfinished potion gives 0 XP.
+Per secondary unit: snape grass on ranarr 2,188 and on avantoe 2,813 XP; a dragon scale on kwuarm 3,438 and on
+lantadyme 3,938 XP; a unicorn horn on marrentill 938 XP; a limpwurt root on tarromin 1,250 XP. Rate: XP a tick =
+sum over herbs of (share x (identify XP + potion XP if its secondary is taken)) / (ticks a herb + 1 tick a vial + 1.22
+ticks a potion + sum over taken secondaries of (share x ticks a unit)); a secondary is taken while it raises that
+rate.
+**Gap:** harralander with red spiders' eggs (625, 1,563 XP an egg) and dwarf weed with wine of zamorak (1,625, 4,063 XP
+a wine) would pay at under about 40 and 100 ticks a unit, but neither source is measured (below). With both, a herb
+is worth 1,271 XP.
+
+### Mixing at full inventories
+
+**Claim:** one account identifies, makes the unfinished potion and adds eye of newt at 1.22 ticks a potion, bank
+trips included, for Attack and Super attack alike.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:brew-attack-grimy` and `extra:brew-super-attack-grimy`
+(`aio-skiller.ts herblore potions auto`, Varrock east bank, 54 unidentified herbs, 54 vials of water and 54 eyes of
+newt banked, Herblore 91). Identify (`identify.rs2`) and brewing (`herblore.rs2` `brew_potion`) have no delay, and
+the worker sends up to 5 a tick.
+**Evidence:** 54 potions in 66 ticks on each seed (hosted run 47421882423, `RESULT ok Herblore 91|94 target 99
+brewed=54`).
+**Gap:** vials of water are a separate cost. Jatix's Taverley shop stocks 800 empty vials (`knowledge/shops.json`
+`herbloreshop`), and a fill is one vial a tick (`general_use/scripts/water_sources.rs2:75-84`, `p_delay(0)`); the row
+prices it at 1 tick a vial, not measured.
+
+### Secondaries priced in ticks a unit
+
+**Claim:** snape grass costs 22.6 ticks a unit and blue dragon scales 30.7-31.5 ticks a unit, each banked at the
+Falador west bank. Unicorn horns cost at least 90 ticks and limpwurt roots about 116 ticks a unit.
+**Conditions:** hosted lockstep, seeds 7, 8, 9. `extra:snape-spawns-27` (`aio-skiller.ts foraging spawn 231 27`,
+maxed melee in rune, from the Falador west bank; 3 spawns at 2906,3297, 2907,3295 and 2917,3274 with respawnrate 30,
+`potions_additives.obj`; the hobgoblins there leave a maxed account alone). `extra:taverley-scales-20`
+(`aio-fighter.ts druid 3000 taverley_scales MAX_KILLS=20`, 5 spawns at 2902-2910,9796-9809 with respawnrate 30,
+`grindables.obj`, anti-dragon shield, dusty key).
+**Evidence:** snape grass 27 banked in 609 ticks on each seed; scales 20 looted in 629, 629 and 613 ticks (hosted run
+47423361914). A unicorn always drops its horn and respawns 180 ticks after death, two unicorns stand south of
+Edgeville (`research/gang-hunt-ops.md`), so a horn is at least 90 ticks. A hill giant drops a limpwurt root in 11 of
+128 kills (`giant.rs2`); at about 10 ticks a kill that is 116 ticks a root.
+**Gap:** red spiders' eggs: 7 spawns in the Edgeville dungeon past the Wilderness gate (3117-3129,9948-9958) and 2 in
+the Varrock sewers, default respawn 100 (`maps/m48_155.jm2`, `m49_154.jm2`). `extra:spider-eggs-27` gathered none:
+`runSpawn` walks to the first spawn in the list (2346,3310, Tirannwn) and stops at `no route`. Wine of zamorak: 1
+spawn at 2930,3515, respawnrate 50, a pick costs HP/20+1 damage (`wine_of_zamorak.rs2`); not measured. White berries
+spawn only in the Wilderness (3214,3809) and Tirannwn.
+
+### Herb sources
+
+**Claim:** the Yanille dungeon chaos druids give a herb every 38.1-39.5 ticks at maxed combat, bank trips included,
+against 57.5-59.1 at Taverley and an unsteady 62-92 at Edgeville. Yanille also loses least to a rival: two accounts
+there make 192-201 kills in 2,000 ticks, two at Taverley 140-143. No other monster gives more herbs a kill.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, 2,000-tick runs, Attack, Strength, Defence, Hitpoints, Prayer,
+Agility and Thieving 99, rune scimitar, each from its own bank: `extra:druid-herbs-taverley` (`aio-fighter.ts druid
+2000 druid`, Falador west bank), `extra:druid-herbs-yanille` (`yanille_druid`, Yanille bank, a lockpick),
+`extra:druid-herbs-edgeville` (`edgeville_druid`, Edgeville bank, `ALLOW_WILDERNESS=1`). The `extra:druid-contest-*`
+cases run a second account at the same site at the same time (`scripts/measure/druid-contest.ts`).
+**Evidence:** kills alone: Taverley 77, 76, 79 (hosted run 47431898586); Yanille 115, 118, 114 (run 47433729220);
+Edgeville 72, 60, 49 (run 47431898586, seed 7 idle 51.7% of ticks, mostly in combat). Kills of two accounts together:
+Taverley 140, 142, 143 and Yanille 193, 201, 192 (run 47434170262). Herbs a kill from the drop tables
+(`drop tables/scripts/*.rs2`, the `$random` bands that call `~randomherb`): chaos druid 0.445, chaos druid warrior
+0.422, Salarin 0.305, brawling bandit 0.289, armed zombie 0.234, druid 0.203, man 0.180. Chaos druid spawns
+(`maps/*.jm2`): Edgeville dungeon past the Wilderness gate 11, Yanille 7 in the room behind `loc_2559` at 2601,9482
+(4 more and 9 chaos druid warriors stand past the agility obstacles), Taverley dungeon 6, the Ardougne tower 4. A
+chaos druid respawns 50 ticks after death (`all.npc` `respawnrate=50`). The Yanille room door needs Pick Lock with
+Thieving 82 and a lockpick from the stairs side and opens from the room side (`locked_door.dbrow`
+`locked_door_loc_2559`, `lock_inversed`); the stairs are `stairs_cellar` at 2603,3078, 15 tiles from the Yanille bank.
+**Gap:** the Edgeville route fails its walk to the Wilderness gate on some seeds (`combat travel ground arrival
+missing`, runs 47431898586 and 47433075682).
+
+**Claim:** the one lockpick for the Yanille door costs 699-972 ticks from the Edgeville bank and back.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:lockpick-trip` (`scripts/measure/lockpick-trip.ts`, maxed melee
+in rune, Thieving 99, 3 sharks). The trip walks north to the two Wilderness rogues at 3076,3916 and 3079,3909 (npc 187;
+the rogue castle has more but lies farther), pickpockets until the pack holds a lockpick, and walks back.
+**Evidence:** 972, 865 and 699 ticks (hosted run 47441160412): walk out 318-336, pickpocketing 47-322 for 8-45
+successes, walk back 328-391. A lockpick is 5 of 128 loot rolls (`pickpocket.dbrow` `pickpocket_rogue`), so the
+pickpocketing time is luck. A rogue fights back after a failed pick, and `runPickpockets` stops while the bot is in
+combat; the trip kills it (0-3 a seed). A rogue gives 36.5 Thieving XP (912.5 at 25x), and the pickpocket receipt
+accepts the 912 or 913 that the client shows (`thieving.ts` `pocketEffect`).
+**Gap:** a Varrock or Edgeville teleport once below Wilderness level 20 would cut part of the walk back; not measured.
+
+**Claim:** goutweed from the Eadgar storeroom crate, swapped with Sanfew for one `randomherb` each, is slower than the
+druids with the current walker: 4 goutweed in 569 ticks. The rest of a trip is short: Falador teleport and Sanfew
+72-73 ticks, the Falador west bank 94 ticks, Trollheim teleport and the walk back to the crate 187-206 ticks.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:goutweed-trip` (`scripts/measure/goutweed-trip.ts`, preset
+`goutweed_store`: every skill 99, `%eadgar_quest` 110, rune armour, 3 sharks, runes for the two teleports).
+**Evidence:** `RESULT ok goutweed=4 herbs=4 crateTicks=569` on each seed (hosted run 47421882423). Each take lets the
+sleeping guard knock the player out to 2865,10088 (`quest_eadgar.rs2` `eadgar_take_goutweed`, `troll_guard_knockout`,
+`troll_guard_teleport`); the take, the knock-out and the teleport are normal queues that wait while the take's dialog
+is open. The walk back is 29 tiles through `troll_stronghold_interior_door` (2861,10092) and the patrol of 8
+`troll_sguard` guards (`quest_eadgar.npc`), which knock out a player on their tile or 2 tiles ahead every tick
+(`ai_timer,_troll_sguard`, 0-6 damage). A walk that re-plans each tick round those tiles got 0 goutweed in 720-727
+ticks (runs 47423733171 and 47424074784) or stopped at its HP floor (21-24 of 99) after 788-969 ticks (run
+47424447197).
+**Gap:** a walker that times the 8 patrols. Each take still costs the knock-out and a 29-tile walk, so a goutweed
+cannot cost less than about 20 ticks; at that cost and the measured trip overhead (about 360 ticks for 25 goutweed)
+a herb would cost about 35 ticks against the druids' 58.4-63.4.

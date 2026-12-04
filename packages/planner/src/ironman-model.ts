@@ -9,7 +9,42 @@ import {
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
 export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questpoints'];
 
-const REGION_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
+// Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
+// tools/ironman-travel.ts) times the measured ticks a tile, plus its fixed transport ticks. A place outside that file (a
+// test fixture) pays the flat fallback.
+const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
+const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
+type TravelMatrix = { tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> };
+let travelData: (TravelMatrix & {
+    ticksPerTile: Record<Mode, number>;
+    teleport: TravelMatrix & { laws: Record<string, Record<string, number>> };
+    levels?: (TravelMatrix & { after: string[] })[];
+}) | undefined;
+// Coins for each law rune a teleport casts: the Magic Guild's law rune (runes.obj cost 40, rising along its shelf) and
+// its elemental runes (cost 4 each, 1-5 a cast).
+export const LAW_TELEPORT_COINS = 60;
+/**
+ * Ticks and law runes from one place to another, walking or (teleport) with Magic Guild runes held. With `done`, a walk
+ * uses the highest `levels` matrix whose shortcut quests are all done; without it, the all-quest matrix.
+ */
+export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>): { ticks: number; laws: number } {
+    if (from === to) return { ticks: 0, laws: 0 };
+    travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
+    let m: TravelMatrix = teleport ? travelData!.teleport : travelData!;
+    if (!teleport && done && travelData!.levels?.length) {
+        m = travelData!.levels[0]!;
+        for (const l of travelData!.levels) if (l.after.every(id => done.has(id))) m = l;
+    }
+    const tiles = m.tiles[from]?.[to];
+    if (tiles === undefined) return { ticks: FALLBACK_TRAVEL_TICKS[mode], laws: 0 };
+    return {
+        ticks: Math.ceil(tiles * travelData!.ticksPerTile[mode] + (m.fixed[from]?.[to] ?? 0)),
+        laws: teleport ? (travelData!.teleport.laws[from]?.[to] ?? 0) : 0,
+    };
+}
+export function regionTravelTicks(from: string, to: string, mode: Mode, done?: ReadonlySet<string>): number {
+    return regionTravel(from, to, mode, false, done).ticks;
+}
 const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 const STUN_HOST_MAX_DEAD_SHARE = 0.4;
 const UNLOCK_WEIGHT_PER_DEP = 0.25;
@@ -45,6 +80,8 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** This step's Magic Guild trip also buys law runes: later moves may teleport (ironman-travel.json `teleport`). */
+    buysLawRunes?: boolean;
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
@@ -620,6 +657,7 @@ function trySimulate(
     const skillFinish: Record<Skill, number | null> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
 
     let qp = 0;
+    let teleportReady = false;
     let coins = 0;
     const coinState = newCoinState();
     const farm: { rate: number; place?: string } = { rate: 0 };
@@ -648,7 +686,7 @@ function trySimulate(
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
-            coinFarmTicks = farmed + (farm.place && currentPlace !== farm.place ? REGION_TRAVEL_TICKS[mode] : 0);
+            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? regionTravelTicks(currentPlace, farm.place, mode, done) : 0);
             if (farm.place) currentPlace = farm.place;
             t += coinFarmTicks;
             coins += farmed * farm.rate;
@@ -675,7 +713,18 @@ function trySimulate(
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
-        const travelTicks = needsMove ? REGION_TRAVEL_TICKS[mode] : 0;
+        let travelTicks = 0;
+        if (needsMove) {
+            const walk = regionTravel(currentPlace!, a.place!, mode, false, done);
+            const tele = teleportReady ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
+            const teleCoins = tele.laws * LAW_TELEPORT_COINS;
+            if (tele.ticks < walk.ticks && coins >= teleCoins) {
+                travelTicks = tele.ticks;
+                coins -= teleCoins;
+            } else {
+                travelTicks = walk.ticks;
+            }
+        }
         if (travelTicks > 0) {
             t += travelTicks;
             totalTravel += travelTicks;
@@ -729,6 +778,7 @@ function trySimulate(
 
         coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
+        if (a.buysLawRunes) teleportReady = true;
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,
@@ -816,8 +866,11 @@ export function simulateIronmanSchedule(
 
 function compareSchedule(a: IronmanScheduleResult, b: IronmanScheduleResult): number {
     if (a.unfinishedBoards !== b.unfinishedBoards) return a.unfinishedBoards - b.unfinishedBoards;
-    if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
+    // The goal is the best rank on every one of the 21 boards at once (owner decision). The hiscores show 21 rows a
+    // board, so the rank sum adds each board's rank, and UNRANKED_PENALTY for a board the account is not on. Board ticks
+    // break ties: among schedules with the same ranks, the earliest finishes are closest to the next rank up.
     if (a.rankSum !== b.rankSum) return a.rankSum - b.rankSum;
+    if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
     const sumA = (a.overallFinish ?? Number.POSITIVE_INFINITY) + (a.qpFinish ?? Number.POSITIVE_INFINITY);
     const sumB = (b.overallFinish ?? Number.POSITIVE_INFINITY) + (b.qpFinish ?? Number.POSITIVE_INFINITY);
     if (sumA !== sumB) return sumA - sumB;
@@ -889,6 +942,36 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     return out;
 }
 
+/** The order of `seed` with each row taken at the first point its gates hold: at each step, the first remaining row
+ *  that can run. Null when no remaining row can run. */
+export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<string, IronmanActivity>, mode: Mode): string[] | null {
+    const done = new Set<string>();
+    const spare = spareState(byId, done);
+    const xp = createStartingXp();
+    let qp = 0, coins = 0, farmRate = 0;
+    // The same coin bookkeeping as buildGreedySmithOrder: shelf and back-priced rows cost what stepCoins says at
+    // their place, so a purchase waits until the coins are there instead of making the seed infeasible.
+    const coinState = newCoinState();
+    const pending = seed.map(id => byId.get(id)!).filter(Boolean);
+    const out: string[] = [];
+    while (pending.length > 0) {
+        const i = pending.findIndex(a => canExecuteStep(a, done, xp, qp, coins, farmRate, stepCoins(a, xp, coinState).cost).ok);
+        if (i < 0) return null;
+        const chosen = pending.splice(i, 1)[0]!;
+        const chosenCoin = stepCoins(chosen, xp, coinState);
+        recordCoins(chosen, xp, coinState, chosenCoin.units);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
+        for (const [uid, units] of spareOut) spare.units.set(uid, units);
+        done.add(chosen.id);
+        out.push(chosen.id);
+        qp += chosen.qp ?? 0;
+        coins = Math.max(coins, chosenCoin.cost) - chosenCoin.cost + chosenCoin.gain + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
+        for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
+    }
+    return out;
+}
+
 /**
  * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
  * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
@@ -945,11 +1028,22 @@ export function optimizeIronmanSchedule(
     const byId = new Map(activities.map(a => [a.id, a]));
     // The Smith seed beat the guide seed after search in both modes (floor 980,419 vs 1,001,027 board ticks); the
     // guide order is the fallback when greedy construction stalls on a gate.
-    let candidates: string[][];
+    // Each seed with the block sizes its search uses.
+    let candidates: { order: string[]; sizes: readonly number[] }[];
     try {
-        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)];
+        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)].map(order => ({ order, sizes: BLOCK_SIZES }));
+        // A third seed for rows with a level gate: the greedy order with no level gates after its own search, then each
+        // row slid to the first point its gates hold (slideToFeasible). Greedy construction around a late gate (a row
+        // waiting for Mining 70) reshuffles the whole order; this seed keeps the searched ungated order and moves only
+        // the gated rows. It is searched with the smallest block size.
+        if (activities.some(a => a.minLevel)) {
+            const relaxed = activities.map(a => (a.minLevel ? { ...a, minLevel: undefined } : a));
+            const relaxedSearched = blockRelocationSearch(buildGreedySmithOrder(relaxed, mode), new Map(relaxed.map(a => [a.id, a])), snapshot, mode, BLOCK_SIZES[0]);
+            const slid = relaxedSearched ? slideToFeasible(relaxedSearched.order, byId, mode) : null;
+            if (slid) candidates.push({ order: slid, sizes: [BLOCK_SIZES[0]] });
+        }
     } catch {
-        candidates = [guideStaticOrder(activities)];
+        candidates = [{ order: guideStaticOrder(activities), sizes: BLOCK_SIZES }];
     }
 
     let bestOrder: string[] | null = null;
@@ -957,8 +1051,8 @@ export function optimizeIronmanSchedule(
     // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
     // larger search is never worse than the Smith seed with 3-step blocks alone.
     for (const cand of candidates) {
-        for (const maxBlock of BLOCK_SIZES) {
-            const searched = blockRelocationSearch(cand, byId, snapshot, mode, maxBlock);
+        for (const maxBlock of cand.sizes) {
+            const searched = blockRelocationSearch(cand.order, byId, snapshot, mode, maxBlock);
             if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
                 bestOrder = searched.order;
                 bestResult = searched.result;

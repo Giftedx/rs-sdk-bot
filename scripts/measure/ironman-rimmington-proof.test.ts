@@ -90,7 +90,7 @@ test('ironman-guide uses 7-segment Duke fold + worn pickaxe + zero-bank Hetty wh
   expect(guide.segments[6]!.args).toEqual(['{save}', 'carried', '--guide']);
 
   const strict = ROUTES['ironman-strict']!;
-  expect(strict.segments.map(s => s.id)).toEqual(['start', 'cook', 'hetty', 'rimmington']);
+  expect(strict.segments.map(s => s.id)).toEqual(['start', 'cook', 'hetty', 'rimmington', 'doric']);
   expect(strict.segments[2]!.args).not.toContain('HETTY_ROUTE_SKIP_BANK=1');
   expect(strict.segments[3]!.args).toEqual(['{save}', 'carried']);
 

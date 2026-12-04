@@ -215,6 +215,8 @@ export interface NpcMagicOptions {
     teleport?: string;
     members?: boolean;
     hpFloor?: number;
+    /** Ticks to wait for a respawn when no target stands (default 0: stop at once). */
+    targetWait?: number;
     stop?: () => boolean;
     environmentDelta?: () => Readonly<Record<number, number>>;
     ownedPassiveTarget?: (target: NearbyNpc) => boolean;
@@ -301,7 +303,14 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
             checkWorn();
             await s.bot.dismissBlockingUI();
             if (over()) break;
-            const target = selectMagicTarget(st()?.nearbyNpcs ?? [], o.npc, avoid, own!, o.ownedPassiveTarget);
+            let target = selectMagicTarget(st()?.nearbyNpcs ?? [], o.npc, avoid, own!, o.ownedPassiveTarget);
+            if (!target && (o.targetWait ?? 0) > 0) {
+                await waitUntil(s, () => over() || !!selectMagicTarget(st()?.nearbyNpcs ?? [], o.npc, avoid, own!, o.ownedPassiveTarget), {
+                    timeoutTicks: o.targetWait!,
+                });
+                if (over()) break;
+                target = selectMagicTarget(st()?.nearbyNpcs ?? [], o.npc, avoid, own!, o.ownedPassiveTarget);
+            }
             if (!target) {
                 stop = 'no eligible target';
                 break;
@@ -428,6 +437,8 @@ export async function runNpcMagicCli(
             combo,
             teleport: env.COMBO_TELEPORT,
             members: env.MEMBERS === '1',
+            ...(env.HP_FLOOR ? { hpFloor: Number(env.HP_FLOOR) } : {}),
+            ...(env.TARGET_WAIT ? { targetWait: Number(env.TARGET_WAIT) } : {}),
             stop: () => magicStopRequested(account, stopped),
             runComboItem: hooks.runComboItem,
             runComboTeleport: hooks.runComboTeleport,

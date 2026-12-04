@@ -1,17 +1,19 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, validateIronmanActivities,
+    projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
+    validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
-// block sizes, about 13 s a mode on an idle host; a busy host needs the headroom.
+// block sizes and the slid ungated seed, about 18 s a mode on an idle host; a busy host needs the headroom.
 const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
@@ -153,6 +155,38 @@ test('spare units: the producer\'s output less the reserve\'s remaining need, ke
     expect(() => validateIronmanActivities(mini.map(a => (a.id === 'use' ? { ...a, requires: [] } : a)))).toThrow(/not in requires/);
 });
 
+test('slideToFeasible keeps a seed order and moves each gated row to the first point its gates hold', () => {
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'chop', label: 'Chop', guideOrder: 1, kind: 'skill', minLevel: { mining: 70 }, train: { skill: 'woodcutting', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'quest', label: 'Quest', guideOrder: 2, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'mine', label: 'Mine', guideOrder: 3, kind: 'skill', train: { skill: 'mining', toLevel: 99, xpPerTick: rate }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const byId = new Map(mini.map(a => [a.id, a]));
+    // The gated chop waits for mining; the quest keeps its place before them.
+    expect(slideToFeasible(['chop', 'quest', 'mine'], byId, 'realistic')).toEqual(['quest', 'mine', 'chop']);
+    expect(slideToFeasible(['quest', 'mine', 'chop'], byId, 'realistic')).toEqual(['quest', 'mine', 'chop']);
+    // No row can run: null.
+    const stuck = new Map([['chop', mini[0]!]]);
+    expect(slideToFeasible(['chop'], stuck, 'realistic')).toBeNull();
+});
+
+test('slideToFeasible waits for the coins of a shelf purchase, as the simulator does', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const rate = { floor: XP99 / 100, realistic: XP99 / 100 };
+    const mini: IronmanActivity[] = [
+        { id: 'fund', label: 'Fund', guideOrder: 1, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+        { id: 'buy', label: 'Buy', guideOrder: 2, kind: 'skill', train: { skill: 'fletching', toLevel: 99, xpPerTick: rate },
+            coins: { shelf: { id: 'test-shelf', cost: 20, unitXp: XP99 }, source: 'test' }, evidence: 'ESTIMATE', source: 'test' } as IronmanActivity,
+        { id: 'more', label: 'More', guideOrder: 3, kind: 'prep', ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
+    ];
+    const byId = new Map(mini.map(a => [a.id, a]));
+    // One 20-coin shelf item needs both 10-coin rewards first.
+    const slid = slideToFeasible(['fund', 'buy', 'more'], byId, 'realistic');
+    expect(slid).toEqual(['fund', 'more', 'buy']);
+    expect(() => simulateIronmanSchedule(slid!, mini, snapshot, 'realistic')).not.toThrow();
+});
+
 test('setupTicks add foreground ticks to a train step only while it has XP to gain, and block host absorption', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const train = { skill: 'fletching' as const, toLevel: 99, xpPerTick: { floor: XP99 / 100, realistic: XP99 / 100 } };
@@ -205,14 +239,16 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     ])).toThrow(/setupTicks without train/);
 });
 
-test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe Fight Arena pays for, Shilo is quest-gated', () => {
+test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, Shilo is quest-gated', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The steel axe (200 coins at Bob's) needs coins, which first come from Fight Arena; no rune axe is smithed.
+    // The steel axe from Bob's on Fight Arena's coins: the adamant axe needs a Superheat, so a nature rune no shop may
+    // supply (other bot farms empty the rune shops). No rune axe.
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
+    expect(byId.get('wc-3t-draynor')!.coins!.cost).toBe(200);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
     // Mining 99 is the zoo iron with the rune pickaxe (32,000 coins at Nurmof), not the respawn-bound Shilo gem rocks.
@@ -237,15 +273,9 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.unmeasured).toContain('heroes-quest');
-        // A quest that feeds only the QP board never delays a board that finishes before the QP board: every skill step after
-        // it feeds only boards that finish at or after QP (such as the Runecraft or Herblore tail).
-        const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
-        const finish = new Map(opt.boards.map(b => [b.id, b.finish ?? Infinity]));
-        for (const q of qpOnly) {
-            for (const s of opt.order.filter(s => s.start >= q.end)) {
-                for (const b of s.feeds.filter(b => b !== 'questpoints')) expect(finish.get(b)!).toBeGreaterThanOrEqual(opt.qpFinish!);
-            }
-        }
+        // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
+        // small quest done while the account is already at its place can beat a later trip back, even when it delays a
+        // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
     }
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -309,16 +339,41 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
-    // Banked zoo iron Superheated on the walk (8.213-8.270 t/ore) plus iron platebodies at the anvil (1.736 t/bar):
-    // 937.5 Smithing XP an ore, with 1,325 Magic and 875 Mining XP.
-    const smith = byId.get('smith-magic-varrock')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 94.23, realistic: 93.69, evidence: 'MEASURED' });
-    expect(smith?.side).toEqual({ magic: 1.41333, mining: 0.93333 });
-    // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
-    expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
-    expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
-    // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
-    expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
+    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (6.015-6.744 t/smelt, half the smelts refine) and
+    // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
+    const smith = byId.get('smith-iron-furnace')?.train;
+    expect(smith?.xpPerTick).toMatchObject({ floor: 35.38, realistic: 33.5, evidence: 'MEASURED' });
+    expect(smith?.side).toEqual({ mining: 1.86667 });
+    expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
+    // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
+    expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
+    // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon
+    // scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 45.3-46.7 ticks. ESTIMATE: the vial filling and the
+    // lockpick trip are code-read.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
+    // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
+    expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
+    // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 41.96, realistic: 37.85, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.requires).toEqual(expect.arrayContaining(['smith-iron-furnace', 'ranged-dragons']));
+});
+
+test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
+    const activities = loadIronmanActivities();
+    const byId = new Map(activities.map(a => [a.id, a]));
+    for (const id of ['magic-66-curse', 'magic-curse-99', 'smith-iron-furnace']) {
+        const a = byId.get(id)!;
+        expect(a.coins?.shelf).toBeUndefined();
+        expect(a.coins?.back).toBeUndefined();
+    }
+    // The runes are the account's own: both talismans come before the first cast.
+    expect(byId.get('magic-66-curse')?.requires).toEqual(expect.arrayContaining(['curse-kit', 'water-talisman', 'body-talisman']));
+    // The staff and the Runecraft 5 trip are a row of their own: quest XP can leave magic-66-curse nothing to train,
+    // and a train step's setupTicks apply only while it trains.
+    expect(byId.get('curse-kit')).toMatchObject({ kind: 'prep', requires: ['rune-mysteries'], ticks: { floor: 245, realistic: 246 } });
+    expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
+    expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
+    expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
 });
 
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
@@ -410,4 +465,52 @@ test('coins.shelf: units follow the XP still to gain on a shared shelf; coins.ba
     expect(shelfUnitPrice(20, 500)).toBe(120);
     expect(shelfUnitPrice(20, 900)).toBe(120);
     expect(() => validateIronmanActivities([{ ...use, requires: [] }])).toThrow(/invalid coins.back/);
+});
+
+const IRONMAN_BOARDS_FILE_FOR_TEST = join(import.meta.dir, '..', 'src', 'ironman-boards.json');
+
+test('travel between places comes from the world planner matrix, for every place pair the plan uses', () => {
+    const boards = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE_FOR_TEST, 'utf8')) as { places: Record<string, string> };
+    const travel = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'ironman-travel.json'), 'utf8')) as { tiles: Record<string, Record<string, number>> };
+    const places = Object.keys(boards.places);
+    for (const a of places) for (const b of places) if (a !== b) expect(travel.tiles[a]?.[b]).toBeGreaterThan(0);
+    // Falador to Varrock is 241 planner tiles each way; a running account covers about 2 tiles a tick.
+    expect(regionTravelTicks('falador', 'varrock', 'floor')).toBe(121);
+    expect(regionTravelTicks('falador', 'varrock', 'realistic')).toBe(128);
+    expect(regionTravelTicks('falador', 'falador', 'realistic')).toBe(0);
+    // A place outside the matrix (a test fixture) pays the flat fallback.
+    expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
+});
+
+test('a move teleports only after a step buys law runes; no strict row does, so every move walks', () => {
+    // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
+    const walk = regionTravel('falador', 'varrock', 'realistic');
+    const tele = regionTravel('falador', 'varrock', 'realistic', true);
+    expect(walk).toEqual({ ticks: 128, laws: 0 });
+    expect(tele.laws).toBe(1);
+    expect(tele.ticks).toBeLessThan(walk.ticks / 3);
+    // Other bot farms empty the rune shops: no strict row buys law runes (the account has no law talisman route).
+    const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
+    expect(guild).toEqual([]);
+    for (const mode of ['floor', 'realistic'] as const) {
+        const opt = optimizedFrozen(mode);
+        let place: string | undefined;
+        const done = new Set<string>();
+        for (const s of opt.order) {
+            const a = loadIronmanActivities().find(x => x.id === s.id)!;
+            // Every move walks, at the walking level of the shortcut quests done so far.
+            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
+            if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            done.add(s.id);
+        }
+    }
+}, OPTIMIZER_TIMEOUT_MS);
+
+test('a walk counts on a quest shortcut only once its quest is done', () => {
+    // Al Kharid to Catherby: the all-quest route flies a gnome glider (The Grand Tree); with no quests it walks.
+    const none = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set());
+    const all = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['tree-gnome-village', 'grand-tree', 'shilo-village', 'qp-troll-chain']));
+    expect(none).toBeGreaterThan(all * 2);
+    // A later quest done out of order does not open the earlier levels' shortcuts.
+    expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
 });

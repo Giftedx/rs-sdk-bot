@@ -28,7 +28,8 @@ only. **Evidence:** hosted run 47447162929, seeds 7, 8, 9: R&J 472/470/469, Arra
 Demon Slayer's 25 bones are 850 ticks of chicken kills; Prince Ali adds a shop and spawn round (Port Sarim, Al Kharid,
 Draynor), 288 ticks of shearing and spinning and a Prayer refill at Lumbridge; Clock Tower's sweep buys its bucket of
 water at Shantay and takes the boats by Karamja to Ardougne (`QUEST_SWEEP_BOAT`). With the row measured, the planner's
-realistic 21-board sum rises by 102,246 ticks (1,678,116 to 1,780,362), since the row delays almost every board.
+realistic 21-board sum rises by 89,115 ticks (1,925,909 to 2,015,024, `bun packages/planner/src/ironman-cli.ts
+--order`), since the row delays almost every board.
 **Gap:** each quest runs as its own sweep with its own bank trip; one combined tour of Varrock, Draynor and Al Kharid
 is not measured.
 
@@ -75,7 +76,8 @@ step's ticks vary by seed (2,990-3,207 for the whole quest).
 ## dorics-quest
 
 **Claim:** Doric's Quest from a new account (the Rimmington ores, then the walk to Doric and the hand-in) takes
-464-544 ticks. **Conditions:** route `ironman-doric`; the ores are 6 clay, 4 copper and 4 iron mined with the carried
-bronze pickaxe. **Evidence:** hosted run 47440232308: ores 311/247/231, walk and hand-in 233/232/233 ticks at seeds
-7, 8, 9. **Gap:** the route starts after Witch's Potion; the 21-board order puts Doric's Quest after the Ardougne
+464-544 ticks. **Conditions:** route `ironman-strict`, segments 03-rimmington and 04-doric; the ores are 6 clay, 4
+copper and 4 iron mined with the carried bronze pickaxe. **Evidence:** hosted runs 47430541620 and 47440232308 (the
+second with the same segments as a separate route) both give ores 311/247/231 and walk and hand-in 233/232/233 ticks
+at seeds 7, 8, 9. **Gap:** the route starts after Witch's Potion; the 21-board order puts Doric's Quest after the Ardougne
 thieving rows, so the walk to Rimmington differs.

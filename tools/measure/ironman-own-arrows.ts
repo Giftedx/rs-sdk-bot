@@ -1,13 +1,13 @@
 // The strict Ironman's own arrows for ranged-dragons (magic shortbow at blue dragons). Other bot farms empty the arrow,
 // feather and rune shops, so the account makes iron arrows from its own supply: arrow shafts cut from normal logs,
-// feathers from chickens, and arrowtips from its own iron bars (smith-magic-varrock makes them by Superheat). It walks
+// feathers from chickens, and arrowtips from its own iron bars (the bars smith-iron-furnace smelts). It walks
 // home from each trip (no teleport runes before the law talisman).
 // Measured basis, all hosted, seeds 7-9:
-// - ranged-dragons: extra:blue-dragon-msb-bronze-trip (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador
-//   RETURN_BY=walk; magic shortbow, anti-dragon shield carried, Ranged 93), run 47422271007: 27 kills, 355,700 Ranged XP,
-//   1,095 bronze arrows, 6,354 ticks bank to bank (56.4/50.9/61.6 XP a tick). The engine formulas below give only the XP
-//   a shot of iron arrows against bronze. Check: they put rune at 1.99 arrows per 1,000 XP; the staged rune bench
-//   (extra:blue-dragon-msb-rune, run 47413812104) measured 1.91.
+// - ranged-dragons: extra:blue-dragon-msb-iron-trip (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador
+//   RETURN_BY=walk ARROW=iron_arrow; magic shortbow, anti-dragon shield carried, Ranged 93), run 47429854098: 28 kills,
+//   355,500 Ranged XP, 1,035 iron arrows, 6,088 ticks bank to bank (60.2/56.2/58.9 XP a tick), 117,582 Hitpoints XP. The
+//   engine formulas below give only the XP a shot of the other arrows against iron. Check: from the bronze trip (run
+//   47422271007, 355,700 XP for 1,095 arrows) they put iron at 2.99 arrows per 1,000 XP against the 2.91 measured.
 // - shafts, headless arrows and tips attached: extra:fletch-shafts-draynor, run 47391667000: 94,500 Fletching XP a seed
 //   (945 iron arrows at 100 XP: shafts 0.5, headless 1, iron 2.5 base XP, cut_logs.rs2 and arrows.dbrow, 25x) in
 //   2,717/2,717/2,723 ticks.
@@ -23,7 +23,7 @@
 import { xpForLevel } from '../../packages/planner/src/curve';
 
 const XP99 = xpForLevel(99);
-const TRIP = { xp: 355_700, arrows: 1_095, ticks: 6_354, bestXpPerTick: 61.6 }; // bronze, run 47422271007
+const TRIP = { xp: 355_500, arrows: 1_035, ticks: 6_088, bestXpPerTick: 60.2 }; // iron, run 47429854098
 const SHAFTS = { arrows: 3 * 945, ticks: 2_717 + 2_717 + 2_723, best: 2_717 / 945, xpPerArrow: 100 }; // run 47391667000
 const FEATHERS = { feathers: 300 + 310 + 305, ticks: 529 + 460 + 567, best: 460 / 310 }; // run 47422963182
 const TIPS = { tipBar: (163 + 163 + 163) / (3 * 27), plateBar: (45 + 45 + 45) / (3 * 25) }; // ticks a bar, run 47422963182
@@ -83,10 +83,10 @@ for (const [name, str] of Object.entries(ARROWS) as [Arrow, number][]) {
     }
     model[name] = xp / shots;
 }
-const bronzeXp = TRIP.xp / TRIP.arrows;
-const xpPerArrow = (a: Arrow) => (bronzeXp * model[a]) / model.bronze;
+const ironXp = TRIP.xp / TRIP.arrows;
+const xpPerArrow = (a: Arrow) => (ironXp * model[a]) / model.iron;
 // A trip shoots for the same ticks whatever the arrow; a stronger arrow gives more XP a shot.
-const shotTicks = { realistic: TRIP.ticks / TRIP.arrows, floor: bronzeXp / TRIP.bestXpPerTick };
+const shotTicks = { realistic: TRIP.ticks / TRIP.arrows, floor: ironXp / TRIP.bestXpPerTick };
 
 console.log(`row XP ${NEED} from Ranged ${startLevel}`);
 for (const a of Object.keys(ARROWS) as Arrow[]) console.log(`${a}: ${xpPerArrow(a).toFixed(0)} XP a shot, ${(1000 / xpPerArrow(a)).toFixed(2)} arrows per 1,000 XP`);

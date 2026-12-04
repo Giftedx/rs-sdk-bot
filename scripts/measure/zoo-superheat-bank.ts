@@ -2,8 +2,9 @@
 // Ardougne zoo rocks with the knife reset (runMiningSession at-site, MINING_DROP=0), Superheats the ore into iron bars
 // (runWalkWeaveSuperheat: `site` casts at the rocks before the walk, `weave` casts on the walk), deposits the bars at the
 // Ardougne south bank and walks back. It reports the ticks, ores, bars and XP so a planner row can price an iron bar.
+// `ore` casts nothing: it walks the ore to the bank, for a furnace loop that needs no nature runes.
 // Start at the zoo rocks with a pickaxe (worn or in the pack), a knife, one log, nature runes and a staff of fire worn.
-// Usage: bun scripts/measure/zoo-superheat-bank.ts <bot> [trips=2] [site|weave] [CAP=<total ticks>]
+// Usage: bun scripts/measure/zoo-superheat-bank.ts <bot> [trips=2] [site|weave|ore] [CAP=<total ticks>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
@@ -17,8 +18,8 @@ const [bot, tripsArg, modeArg] = process.argv.slice(2);
 const TRIPS = Number(tripsArg ?? 2);
 const MODE = modeArg ?? 'weave';
 const CAP = Number(process.env.CAP ?? 3000);
-if (!bot || !Number.isSafeInteger(TRIPS) || TRIPS < 1 || (MODE !== 'site' && MODE !== 'weave') || !Number.isSafeInteger(CAP) || CAP < 1) {
-    console.log('RESULT fail usage: bun scripts/measure/zoo-superheat-bank.ts <bot> [trips=2] [site|weave] [CAP=<total ticks>]');
+if (!bot || !Number.isSafeInteger(TRIPS) || TRIPS < 1 || (MODE !== 'site' && MODE !== 'weave' && MODE !== 'ore') || !Number.isSafeInteger(CAP) || CAP < 1) {
+    console.log('RESULT fail usage: bun scripts/measure/zoo-superheat-bank.ts <bot> [trips=2] [site|weave|ore] [CAP=<total ticks>]');
     process.exit(2);
 }
 
@@ -51,13 +52,20 @@ try {
         const got = held(IRON_ORE);
         if (!mined.ok || got < room) { failure = `mining trip ${trip}: ${mined.detail}`; break; }
         const t1 = s.tick();
-        const cast = await runWalkWeaveSuperheat(s, {
-            mode: MODE === 'site' ? 'stationary' : 'weave', destination: SITE.bank, tolerance: 2, count: got, cap: Math.max(1, left()), stop: halt,
-        });
+        let overlap = 0;
+        if (MODE === 'ore') {
+            const walk = await walkPath(await sessionWalker(s), [{ ...SITE.bank, tol: 2 }], { maxTicks: Math.max(1, left()), stop: halt });
+            if (!walk.ok) { failure = `walk to bank trip ${trip}: ${walk.detail}`; break; }
+        } else {
+            const cast = await runWalkWeaveSuperheat(s, {
+                mode: MODE === 'site' ? 'stationary' : 'weave', destination: SITE.bank, tolerance: 2, count: got, cap: Math.max(1, left()), stop: halt,
+            });
+            if (!cast.ok) { failure = `superheat trip ${trip}: ${cast.stop} casts=${cast.casts}`; break; }
+            overlap = cast.weaveTicksOverlapped;
+            // superheat.rs2 ends in p_delay(1): a booth click inside the delay is lost and openBank then waits 10 s.
+            await waitTicks(s, 3);
+        }
         const t2 = s.tick();
-        if (!cast.ok) { failure = `superheat trip ${trip}: ${cast.stop} casts=${cast.casts}`; break; }
-        // superheat.rs2 ends in p_delay(1): a booth click inside the delay is lost and openBank then waits 10 s.
-        await waitTicks(s, 3);
         const ui = s.sdk.getState();
         if (ui?.dialog?.isOpen || ui?.interface?.isOpen) {
             console.log(`BANK_UI dialog=${!!ui?.dialog?.isOpen} interface=${!!ui?.interface?.isOpen}`);
@@ -74,14 +82,14 @@ try {
         const out = [...new Set((s.sdk.getInventory() ?? []).filter(i => !KEEP.has(i.id)).map(i => i.id))];
         const barsHeld = held(IRON_BAR);
         const dep = await depositItemsBatchFast(s, out.map(id => ({ id })), { stop: halt });
-        if (!dep.ok || held(IRON_BAR) > 0) { failure = `deposit trip ${trip}`; break; }
+        if (!dep.ok || held(IRON_BAR) > 0 || held(IRON_ORE) > 0) { failure = `deposit trip ${trip}`; break; }
         bars += barsHeld;
         ores += got;
         const t3 = s.tick();
         const back = await walkPath(await sessionWalker(s), [{ ...ROCKS, tol: 1 }], { maxTicks: Math.max(1, left()), stop: halt });
         if (!back.ok) { failure = `walk back trip ${trip}: ${back.detail}`; break; }
         const t4 = s.tick();
-        trips.push({ mine: t1 - t0, cast: t2 - t1, bank: t3 - t2, back: t4 - t3, ores: got, overlap: cast.weaveTicksOverlapped });
+        trips.push({ mine: t1 - t0, cast: t2 - t1, bank: t3 - t2, back: t4 - t3, ores: got, overlap });
         console.log(`TRIP ${trip} ${JSON.stringify(trips.at(-1))}`);
     }
     const ticks = s.tick() - start;
@@ -90,6 +98,6 @@ try {
         miningXp: xp('Mining') - xp0.mining, smithingXp: xp('Smithing') - xp0.smithing, magicXp: xp('Magic') - xp0.magic,
         natureUsed: nature0 - held(NATURE), legs: trips,
     };
-    const ok = !failure && trips.length === TRIPS && bars === ores;
+    const ok = !failure && trips.length === TRIPS && (MODE === 'ore' ? bars === 0 && ores > 0 : bars === ores);
     await finish([s], ok, `${ok ? '' : failure + ' '}zoo-superheat ${JSON.stringify(receipt)}`);
 } catch (e) { await finish([s], false, String(e)); }

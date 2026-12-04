@@ -2582,10 +2582,10 @@
     "questpoints"
    ],
    "ticks": {
-    "floor": 2911,
-    "realistic": 3215,
+    "floor": 2221,
+    "realistic": 2373,
     "evidence": "MEASURED",
-    "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 1374/1626/1606; floor = sum of best runs (2,467), realistic = sum of worst runs (2,730); plus Witch's House 444/485 (row witch, MEASURED), which this row holds when lever combat-hp-bound is off"
+    "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 684/718/784 (hosted run 47443071405); floor = sum of best runs (1,777), realistic = sum of worst runs (1,888); plus Witch's House 444/485 (row witch, MEASURED), which this row holds when lever combat-hp-bound is off"
    },
    "lump": true,
    "xp": {
@@ -2607,10 +2607,10 @@
       "xp": {},
       "qp": 14,
       "ticks": {
-       "floor": 2467,
-       "realistic": 2730,
+       "floor": 1777,
+       "realistic": 1888,
        "evidence": "MEASURED",
-       "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 1374/1626/1606; floor = sum of best runs (2,467), realistic = sum of worst runs (2,730)"
+       "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 684/718/784 (hosted run 47443071405); floor = sum of best runs (1,777), realistic = sum of worst runs (1,888)"
       }
      }
     },
@@ -2618,10 +2618,10 @@
      "lever": "rival-dialogue-burst",
      "set": {
       "ticks": {
-       "floor": 2467,
-       "realistic": 2730,
+       "floor": 1777,
+       "realistic": 1888,
        "evidence": "MEASURED",
-       "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 1374/1626/1606; floor = sum of best runs (2,467), realistic = sum of worst runs (2,730)"
+       "source": "research/quest-points-board.md \"The qp-filler row\": scripts/generated/quest-blackknight.ts (burst: true), quest-haunted.ts (burst: true), quest-prince.ts (burst: true), quest-sheepherder.ts (burst: true), 3/3 PASS each on lockstep bench seeds 7, 8 and 9 (Haggis at the row: every skill 99, combat rune set; start beside the first NPC; the walks between the 4 quests not counted): Black Knights' Fortress 273/274/270, Ernest the Chicken 341/341/341, Prince Ali Rescue 485/482/489, Sheep Herder 684/718/784 (hosted run 47443071405); floor = sum of best runs (1,777), realistic = sum of worst runs (1,888)"
       }
      }
     }

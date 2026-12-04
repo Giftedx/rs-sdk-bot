@@ -106,6 +106,126 @@ Quoted lines (examples):
 The new walk is faster on every leg and every run, and sends about 40% of the clicks. It is 1 to 6 ticks above
 the floor; the 2-tick start (cause 5) and one door or gate make most of the rest.
 
+## Counting one-step ticks
+
+**Claim.** A tick in which the position moves 1 tile (Chebyshev distance) is not proof of a lost step. A running
+bot that turns 90 degrees takes 2 steps in that tick and gains 1 tile: `2999,3142 -> 2998,3142 -> 2998,3143`. Count
+steps from the client's route history: each server step pushes one tile into `localPlayer.routeX/routeZ`
+(`webclient/src/dash3d/ClientEntity.ts` `moveCode`), so a tick with 2 steps has the previous tick's tile at index 2.
+Compare the steps of a walk with the `findLongPath` length between the same 2 tiles.
+
+**Conditions.** Bench `extra:adamant-axe-make`, lockstep practice on hosted runners, seeds 7, 8 and 9. The walks are
+the same on each seed (the seed changes only the mining rolls). `walkPath` with the defaults (`look` 20,
+`reclickAt` 6).
+
+**Evidence.** Hosted runs 47439117277 (seed 7) and 47439585170 (seeds 8 and 9), with a per-tick log of the route
+history. Each seed gives these numbers:
+
+| Walk | Moving ticks | One-step ticks | Steps | Shortest path (steps) |
+|---|---|---|---|---|
+| Thurgo's anvil to the Draynor willows | 100 | 0 | 200 | 200 |
+| Draynor bank to the swamp mine | 84 | 0 | 168 | 160 |
+
+- The willows walk has 5 ticks of 1 tile (offsets 6, 44, 65, 70 and 85). Each is 2 steps with a turn:
+  `WTICK walk to the willows 65 srv=560 @3037,3252 d=1 route=3037,3252 3037,3251 3036,3251`. The walk is 103 ticks:
+  100 ticks at 2 steps and 3 still ticks at the start, when the smithing `p_delay(2)` holds the bot and the server
+  drops each walk click (`MoveClickHandler.ts`, `player.delayed`).
+- The swamp mine walk is 8 steps over the shortest path. The planned detour round the live hunter square
+  `3110,3240,7` (`re-plan: hunter at 3110,3240,7` at offset 3) makes most of them. One step is in the client's own
+  route to the click at `3187,3182`: a straight step south at offset 56 (`3179,3188 -> 3179,3187`).
+
+**Gap.** The click re-send timing (`reclickAt`) and the half span after a stall lose no step in these walks. The
+move-click waypoints that the client sends are not logged, so the cause of the one extra step at `3179,3187` (the
+client route or the server's step rule) is not proved.
+
+### Walk-heavy bench cases
+
+**Claim.** `walkPath` loses almost no step to one-step ticks: 1 mid-walk one-step tick in 3,806 moving ticks. The
+steps over the shortest path come from the walker's detours round live hunter squares and from its hold at a square's
+edge, not from the click timing.
+
+**Conditions.** Lockstep practice on hosted runners, seeds 7, 8 and 9. A probe (branch `claude/walk-step-probe`,
+not merged) logs one line per tick of each `sessionWalker` walk with the route history, and the walker's own
+decisions. A one-step tick at the first or last moving tick of a walk is the odd end of the walk and is not counted.
+Walks with a teleport or a jump of more than 2 tiles are left out of the step sum.
+
+**Evidence.** Hosted runs 47442294768 and 47442949828:
+
+| Case | Seeds | Walks | Moving ticks | Mid-walk one-step ticks | Steps over the shortest path |
+|---|---|---|---|---|---|
+| `extra:walk-ardougne-draynor` | 9 | 2 | 167 | 0 | 13 |
+| `extra:walk-draynor-alkharid` | 7, 8, 9 | 6 | 417 | 0 | 95 (16, 2, 77) |
+| `extra:walk-alkharid-varrock-west` | 7, 8, 9 | 6 | 425 | 0 | 4 |
+| `logistics:walk-to` | 7, 8, 9 | 3 | 261 | 1 | 21 (7, 2, 12) |
+| `extra:rc-fire-walk` | 7, 8, 9 | 12 | 444 | 0 | 0 |
+| `extra:goutweed-trip` | 7, 8, 9 | 899 | 2,092 | 0 | 2 |
+
+- The extra steps change with the seed, because the hunters move. Each 10-tick window with extra steps in
+  `logistics:walk-to`, `extra:walk-draynor-alkharid` and `extra:walk-ardougne-draynor` follows a
+  `re-plan: hunter at x,z,r` line of the walker.
+- `extra:walk-draynor-alkharid` seed 9: a hunter square at `3249,3227,3` stops the bot at `3245,3226` for 30 ticks
+  (`HOLD` in `walk/path.ts`), then the bot takes the way round. The walk is 160 ticks and 259 steps; the shortest path
+  is 182 steps.
+- The one mid-walk one-step tick (`logistics:walk-to` seed 9, `3092,3245`) is at the Draynor bank, next to the hunter
+  square `3087,3238,5`. The bot then stands for 3 ticks.
+- `extra:walk-coal-log` and `extra:magic-guild-trip` have no `sessionWalker` walk.
+- The direct search of `walkWithFerryFallback` (`packages/workers/src/logistics/walk.ts`) has a 15,000 ms budget,
+  because the ferries are the known way. A search over that budget takes the ferries, as a search with no route does.
+  Hosted run 47445066560, seeds 7, 8 and 9: `extra:walk-varrock-ardougne` searches 16,078, 16,202 and 15,953 ms
+  (`WALK_NO_ROUTE ... "why":"budget"`), plans Varrock West to Draynor in 3,033 to 3,389 ms, takes the boats and
+  arrives in 400, 400 and 410 ticks. `extra:walk-ardougne-draynor` searches 16,493 and 16,148 ms on seeds 7 and 8 and
+  takes the boats (227 and 225 ticks). On seed 9 it finds the direct route in 12,308 ms (233 ticks). A walk that
+  takes the boats first waits the whole direct-search budget.
+
+**Gap.** The steps over the shortest path in `extra:walk-alkharid-varrock-west` and `extra:goutweed-trip` are not
+matched to walker lines.
+
+### Harmless live hunters
+
+**Claim.** `sessionWalker` gives no dodge square to a live hunter that a walk across all its ground cannot hurt
+(`danger/exposure.ts` `harmlessHunter`: a straight walk of 2r + 1 tiles at walk speed keeps a `clear` `walkVerdict`).
+The hold and the way round cost more ticks than the damage they save for a max-hit-1 hunter.
+
+**Conditions.** The bench accounts of `logistics:walk-to`, `extra:walk-draynor-alkharid` and
+`extra:walk-ardougne-draynor`: combat 3, 10 Hitpoints, Defence 1, no food. A walking player does not retaliate:
+`auto_retaliate.rs2` needs `busy2 = false`, and `busy2` is true while the player has waypoints (engine `PlayerOps.ts`
+`BUSY2`). So a hit costs Hitpoints, not ticks. Multi-combat tiles and hunters with no damage facts keep their square.
+The Hitpoints of each call count: at 3 Hitpoints every hunter below keeps its square.
+
+**Evidence.** The live squares of the probe runs, and the rule for a 10 HP account (damage a tick against Defence 1):
+
+| Square | NPC | Max hit | Damage a tick | Square for 10 HP |
+|---|---|---|---|---|
+| `3249,3227,3`, `3170,3252,3`, `3208,3238,3`, `3204,3239,3` | Giant spider (id 59) | 1 | 0.053 | none |
+| `2875,3166,3` | Snake (id 128) | 1 | 0.077 | none |
+| `2858,3186,5`, `2869,3168,5` | Scorpion (id 107) | 2 | 0.187 | kept |
+| `3087,3238,5` | Dark wizard (id 174) | 4 | 0.321 | kept |
+
+`extra:walk-draynor-alkharid` seed 9 (probe run 47442949828) from the hold tile `3245,3226`:
+
+| Choice | Ticks to the toll gate `3268,3227` | Expected damage |
+|---|---|---|
+| Walk through (87 tiles to the goal) | about 12 | 0.3 running, 0.6 walking; verdict `clear`, need 4 Hitpoints |
+| Hold, then the way round north by `3231,3256` | 89 (`hold` at t=82, `still 30` at t=112, gate at t=171) | 0 |
+
+Hosted bench, seeds 7, 8, 9, ticks (`master` run 47445372917, rule run 47445378047). Every passing case ends at
+`EAT_GUARD ... "hp":[10,10,10]` (first, lowest, last):
+
+| Case | `master` | Rule |
+|---|---|---|
+| `extra:walk-draynor-alkharid` | 139, 132, 204 | 132, 136, 136 |
+| `logistics:walk-to` | 87, 84, 93 | 84, 84, 84 |
+| `extra:walk-ardougne-draynor` | 232, 234, 233 | 232, 235, fail at tick 0 |
+
+The seed-9 fail of `extra:walk-ardougne-draynor` is `no route (search over 15000 ms) to 3092,3243,0` in the route
+search (`walk/goto.ts`), which runs before `walkPath` and does not read the live hunters. On `master` that search
+takes 11,826 to 13,762 ms (`WALK_PLAN_SLOW`). It goes over the budget on slow runners with or without the rule: the
+probe runs 47442294768 and 47442949828 (no rule) fail 4 of 6 at 16,015 to 16,190 ms, each with `BOOT` 4,357 ms or
+more. The rule runs 47445378047 and 47445815182 fail seed 9 at 16,069 and 15,932 ms, with `BOOT` 4,246 and 4,042 ms.
+
+**Gap.** The rule prices one hunter at a time. Several harmless hunters on one walk add up until the Hitpoints fall to
+the line where each one gets its square again.
+
 ## Script proofs (MEASURED practice, 1 run each)
 
 | Script | Preset | Before (earlier proof) | After |

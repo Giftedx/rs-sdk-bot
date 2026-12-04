@@ -56,6 +56,8 @@ export const IRONMAN_STRICT: Route = {
       pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
       timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the carried bronze pickaxe',
     },
+    // The Ironman row dorics-quest: the walk north from Rimmington to Doric and the hand-in of the mined ores.
+    { id: 'doric', script: 'scripts/aio-quester.ts', args: ['sweep', 'doric'], pass: ok, timeoutMs: 300_000, goal: "Doric's Quest complete with the ores mined at Rimmington" },
   ],
 };
 
@@ -210,17 +212,8 @@ const IRONMAN_QP_FREE_EARLY: Route = {
   ],
 };
 
-// The planner row dorics-quest: the Rimmington ores of ironman-strict, then the walk to Doric and the hand-in.
-const IRONMAN_DORIC: Route = {
-  name: 'ironman-doric',
-  start: IRONMAN_STRICT.start,
-  rules: IRONMAN_STRICT.rules,
-  segments: [...IRONMAN_STRICT.segments, sweep('doric')],
-};
-
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_QP_FREE_EARLY.name]: IRONMAN_QP_FREE_EARLY,
-  [IRONMAN_DORIC.name]: IRONMAN_DORIC,
   [IRONMAN_BOARD_ORDER.name]: IRONMAN_BOARD_ORDER,
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,

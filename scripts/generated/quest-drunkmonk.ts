@@ -25,15 +25,13 @@ try {
     await q.talk('omad 1', omad, [/why can't you sleep/i, /can i help at all/i], () => q.sawText(/ring of stones/i), OMAD);
     q.milestone(10);
 
-    // 2. The ring of stones west of the monastery: the ladder appears (quest_drunkmonk.rs2:1-6); the den; the blanket
-    // room behind the door loc_1530 at 2565,9612.
+    // 2. The ring of stones west of the monastery: ladder -> den door -> blanket -> ladder up.
     await q.openDoor('monastery west door', 2602, 3209);
     await q.walk('to ring', [{ x: RING.x + 1, z: RING.z, tol: 1 }]);
     const ringLadder = () => q.findLoc(l => l.x === RING.x && l.z === RING.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text)));
     await q.waitUntil(() => !!ringLadder(), 6);
     await q.climb('ladder down', () => ringLadder(), /climb-down/i, inDen, 6);
     q.milestone('den');
-    await q.dash('den door', 2565, 9613, 0);
     await q.openDoor('den door', 2565, 9612);
     await q.walk('to blanket', [{ x: BLANKET.x, z: BLANKET.z, tol: 1 }]);
     const ground = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.blanket);
@@ -51,20 +49,19 @@ try {
     await q.talk('omad 3', omad, [/who's brother cedric/i, /where should i look/i], () => q.sawText(/i'll go and find him/i), OMAD);
     q.milestone(30);
 
-    // 4. Cedric in the forest: 40; the water (50) runs on into the cart: "Yes, I'd be happy to!" (60); the logs (70).
+    // 4. Cedric in the forest: 40; water (50) + "Yes, I'd be happy to!" sets 60 before trailing wood text (:54-57); logs (70).
     await q.openDoor('monastery north door', 2606, 3219);
     await q.walk('to cedric', [{ x: CEDRIC.x, z: CEDRIC.z, tol: 3 }]);
     await q.talk('cedric 1', cedric, [], () => q.sawText(/find me a jug of water/i), CEDRIC);
     q.milestone(40);
-    await q.talk('cedric 2', cedric, [/yes, i'd be happy to/i], () => !q.has(ITEM.water) && q.sawText(/i just need some wood/i), CEDRIC, 60);
+    await q.talk('cedric 2', cedric, [/yes, i'd be happy to/i], () => !q.has(ITEM.water) && q.sawText(/i just need some wood/i), CEDRIC, 60, true);
     q.milestone(60);
     await q.talk('cedric 3', cedric, [], () => !q.has(ITEM.logs), CEDRIC);
     q.milestone(70);
 
-    // 5. Omad: the party (about 15 ticks of p_delay) queues the completion (quest_drunkmonk.rs2:14-42).
+    // 5. Omad: the party (~15 ticks of p_delay) queues completion (quest_drunkmonk.rs2:14-42).
     await q.walk('to omad', [{ x: 2606, z: 3220, tol: 1 }]);
     await q.openDoor('monastery north door 2', 2606, 3219);
-    // The party closes the dialog and runs about 15 ticks of p_delay; a talk click inside it is rejected, so the bot waits.
     await q.talk('omad 4', omad, [], () => questDone || q.sawText(/let's party/i), OMAD, 80, true);
     await q.converse([], () => questDone, 40);
     q.milestone(100);
