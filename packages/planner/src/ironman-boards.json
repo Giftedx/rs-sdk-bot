@@ -890,19 +890,20 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Taverley Eye of Newt (Attack, Super Attack) -> Herblore 99",
+      "label": "Loop B: Taverley Dungeon Chaos Druids (Herbs) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["druidic-ritual"],
+      "requires": ["druidic-ritual", "ranged-dragons"],
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 7.8, "realistic": 7.2, "evidence": "ESTIMATE", "source": "Herb supply measured, mixing not: extra:druid-herbs-99 (hosted run 47417719076, maxed combat) 77/73/71 kills in 2,003/2,001/2,000t with 2 bank trips = 26.0-28.2 t a kill; 0.445 herbs a kill (chaos_druid.rs2: one herb in 35 of 128, two in 11 of 128); 459 XP a herb with shop secondaries only (identify XP 5.86 base on average, herbs.obj; Attack potion from guam 25 and Super attack from irit 100, brew_potion.struct; eye of newt from the Taverley herblore shop): 459 x 0.445 / 26.0 = 7.8, / 28.2 = 7.2 Herblore XP/t. Mixing time is not included (3-unit batches cost about 21 ticks a potion, research/gang-hunt-ops.md). The Master Guide said 85-110; research/combat-measure.md 'Strict Herblore from chaos druids'." }
+        "xpPerTick": { "floor": 15.3, "realistic": 14.2, "evidence": "MEASURED", "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-99 (run 47417719076) 26.0-28.2 t a kill with bank trips, 0.445 herbs a kill (chaos_druid.rs2) = 58.4-63.4 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 65.6-70.6 t a herb = 15.3 / 14.2 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
       },
-      "evidence": "ESTIMATE",
-      "source": "hosted run 47417719076 and the server drop and XP tables"
+      "coins": { "cost": 1200, "source": "368 vials (vials.obj cost 2, Taverley herbloreshop 800 empty) and 115 eyes of newt (potions_additives.obj cost 3, herbloreshop 800), shop prices rising with depletion: an estimate" },
+      "evidence": "MEASURED",
+      "source": "hosted runs 47417719076, 47421882423 and 47423361914 and the server drop and XP tables"
     },
     {
       "id": "pray-finish",
