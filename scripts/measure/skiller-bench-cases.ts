@@ -227,6 +227,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         .concat([{ id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }, { id: 995, count: 25 }]),
       bank: [{ id: 1511, count: 2 }, { id: 1521, count: 3 }] },
     }),
+    // The ironman row fm-willows as a full loop: the willow logs wc-3t-draynor banks at Draynor, 4 loads of 27, withdrawn,
+    // walked to a line and burned, with every bank trip in the ticks.
+    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=99', 'LOG=willow', 'BURN_ONLY=1', 'MAX_LOGS=108', 'TOOL_BUDGET=0', 'CAP=1500'], {
+      key: 'extra:firemaking-willows-banked', timeoutMs: 600_000, output: /"logsBurnt":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Firemaking: 43 }, inventory: [{ id: 590, count: 1 }], bank: [{ id: 1519, count: 108 }] },
+    }),
     skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=76', 'PROGRESSIVE=stock', 'CLEAR_PACK=1', 'TOOL_BUDGET=0', 'CAP=1500'], {
       key: 'extra:firemaking-stock-high',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Firemaking: 74 }, inventory: [{ id: 590, count: 1 }], bank: [{ id: 1521, count: 10 }, { id: 1513, count: 3 }] },
