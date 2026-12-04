@@ -179,11 +179,16 @@ const IRONMAN_BOARD_ORDER: Route = {
   ],
 };
 
+// A quest sweep (aio-quester sweep) stages a quest's kit from the account's own bank and gathers the rest from spawns,
+// kills, NPCs and shops, so from a strict save it is strict.
 const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
   id: quest, script: 'scripts/aio-quester.ts', args: ['sweep', quest], pass: s => /^RESULT ok/m.test(s), timeoutMs,
   goal: `${quest} complete from the account's own pack and bank`,
 });
 
+// The planner row qp-free-early (the six early free quests) after the strict opening of the 21-board order: The
+// Restless Ghost, then Witch's Potion. Shield of Arrav takes its Phoenix half from a co-op partner (a bench companion);
+// the route measures the main account.
 const IRONMAN_QP_FREE_EARLY: Route = {
   name: 'ironman-qp-free-early',
   start: IRONMAN_STRICT.start,
@@ -205,8 +210,17 @@ const IRONMAN_QP_FREE_EARLY: Route = {
   ],
 };
 
+// The planner row dorics-quest: the Rimmington ores of ironman-strict, then the walk to Doric and the hand-in.
+const IRONMAN_DORIC: Route = {
+  name: 'ironman-doric',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [...IRONMAN_STRICT.segments, sweep('doric')],
+};
+
 export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_QP_FREE_EARLY.name]: IRONMAN_QP_FREE_EARLY,
+  [IRONMAN_DORIC.name]: IRONMAN_DORIC,
   [IRONMAN_BOARD_ORDER.name]: IRONMAN_BOARD_ORDER,
   [IRONMAN_STRICT.name]: IRONMAN_STRICT,
   [IRONMAN_SWEEP1_PREFIX.name]: IRONMAN_SWEEP1_PREFIX,
