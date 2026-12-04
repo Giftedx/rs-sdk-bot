@@ -324,6 +324,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
+    // Strict ring of dueling legs: gold ore, gold bars, emerald rings at the Al Kharid furnace. Enchanting is
+    // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
+    ...([
+      ['extra:ring-gold-ore-alkharid', 'gold-alkharid', { x: 3269, z: 3167 }],
+      ['extra:ring-gold-ore-rimmington', 'gold', { x: 2946, z: 3368 }],
+    ] as const).map(([key, site, bank]) => skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '27', 'MAX_TRIPS=1', 'ORE_PROFILE=gold', `ORE_SITE=${site}`], {
+      key,
+      presetConfig: { position: { ...bank, level: 0 }, skills: { Mining: 99, Attack: 99, Hitpoints: 99, Defence: 99, Agility: 99 }, equipment: [{ id: 1275, count: 1, slot: 3 }] },
+      pass: (s: string) => ok(s) && / banked=27 /.test(s),
+    })),
+    skiller('smithing', 'smelt', 'fresh_lumbridge', ['2000', 'gold', 'MAX_MAKE=54', 'ORDER_MODE=exact'], {
+      key: 'extra:ring-smelt-gold',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 99, Agility: 99 }, bank: [{ id: 444, count: 54 }] },
+    }),
+    skiller('crafting', 'jewellery-trip', 'fresh_lumbridge', ['.practice/sim/aio-bench/jobs/{bot}-ring-emerald.json'], {
+      key: 'extra:ring-craft-emerald',
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1592, count: 1 }, { id: 2357, count: 26 }, { id: 1605, count: 26 }] },
+      jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-ring-emerald.json': { recipe: 'emerald_ring', target: 26, batch: 13, cap: 1500, returnTicks: 200, reserve: 0, members: false, stringAmulet: false, bank: { x: 3269, z: 3167, level: 0 }, furnace: { x: 3275, z: 3186, level: 0 } } },
+      pass: s => ok(s) && /"made":26,"banked":26/.test(s),
+    }),
     // Fire without a ring of dueling: the craft trip walks from Al Kharid bank (a strict emerald costs about 300 ticks of
     // Shilo gem mining, gem_rock_table.dbrow uncut_emerald 5/128).
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=fire', 'ESSENCE_TARGET=54', 'CAP=3000'], {
