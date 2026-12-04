@@ -597,6 +597,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
     { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
+    // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
+    // Falador west bank, Trollheim teleport and the stronghold back to the crate).
+    { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
+      output: /herbs=(\d+)/, timeoutMs: 600_000 },
+    // Strict Herblore mixing from unidentified herbs at full inventories: identify, unfinished potion, then the eye of
+    // newt (brew_potion.rs2 has no delay). The brew worker ends when the herbs run out.
+    ...([['attack', 199], ['super-attack', 209]] as const).map(([name, grimy]) =>
+      skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: `extra:brew-${name}-grimy`, output: /brewed=(\d+)/,
+        presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: grimy, count: 54 }, { id: 227, count: 54 }, { id: 221, count: 54 }] } })),
+    // Strict Herblore secondaries priced in ticks a unit, each from the Falador west bank and banked: snape grass (3
+    // spawns on the hobgoblin peninsula, respawnrate 30; at maxed combat the hobgoblins leave the bot alone) and blue
+    // dragon scales (Taverley dungeon, respawnrate 30).
+    skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '27', 'TICKS=2500'], { key: 'extra:snape-spawns-27', output: /banked=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 },
+        equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1201, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
+        inventory: [{ id: 385, count: 1 }] } }),
+    { key: 'extra:taverley-scales-20', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['druid', '3000', 'taverley_scales', 'MAX_KILLS=20'], pass: ok, output: /looted=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 },
+        equipment: [{ id: 1540, count: 1, slot: 5 }], inventory: [{ id: 1590, count: 1 }, { id: 385, count: 5 }], bank: [{ id: 385, count: 10 }] } },
     { key: 'fighter:unicorn', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['unicorn', '1200', 'unicorn', 'MAX_KILLS=4'], output: /kills=(\d+)/,
       pass: s => ok(s) && /kills=4 looted=4 /.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3087, z: 3452, level: 0 } } },
@@ -1023,6 +1042,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: mining, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: pick, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 561, count: trips * 23 + 10 }] },
     })),
+    // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
+    // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.
+    { key: 'extra:zoo-iron-ore-long', script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: ['10', 'ore'],
+      pass: (s: string) => ok(s) && /zoo-superheat \{"mode":"ore","trips":10,"ores":\d+,"bars":0,/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Magic: 66, Smithing: 87, Attack: 99, Agility: 75, Hitpoints: 50 },
+        inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
+    // Banked iron ore smelted at the Al Kharid furnace: smelting.rs2 refines iron half the time without a ring of forging.
+    { key: 'extra:smelt-iron-40', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '2500', 'iron', 'MAX_MAKE=40', 'ORE_RESERVE=0'],
+      pass: s => ok(s) && /"made":40,"banked":40/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 87 }, bank: [{ id: 440, count: 140 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],

@@ -15,7 +15,8 @@ asks Magic 66. **Conditions:** `knowledge/shops.json`: `magicguildshop` stocks 1
 runes, and 2 staffs of fire; `magearena_runeshop` stocks 250 nature and 20 cosmic runes behind Kolodion; Aubury
 (`runeshop`) and Betty (`magicshop`) sell no nature rune. `areas/area_yanille/scripts` refuses the guild door below
 Magic 66 (`stat(magic) < 66`). **Evidence:** `vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv`,
-`magic_guild.npc` (sell 1000, delta 10). **Gap:** none for the price; whether other players empty the shelf is not known.
+`magic_guild.npc` (sell 1000, delta 10). **Gap:** none for the price. The owner reports that other bot farms empty the
+rune shops constantly, so the strict route plans no shop rune ('Without shop runes', below).
 
 **Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The planner prices
 each row's runes on this curve at the row's place in the schedule (`coins.shelf`, shared by `smith-magic-varrock` and
@@ -108,6 +109,39 @@ a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs
 9. Each run stops at Magic 65 when its rune kit runs out (`stop=supplies`, 37-38 casts); the worker takes a fixed kit
 for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 47 XP a tick
 (`research/combat-measure.md`). **Gap:** no hosted run reaches 66 in one batch.
+
+## Without shop runes
+
+Other bot farms empty the rune shops, so a strict route that depends on them stalls. The rows above buy nature runes
+(`smith-magic-varrock`, `magic-cleanup`) and body, water and earth runes (`magic-66-curse`).
+
+**Claim:** a strict account's own nature talisman costs about 41,700 ticks on average, more than the whole Superheat
+saving. **Conditions:** the talisman comes only from the shared rare table (`shared_droptables.rs2` `randomjewel`), and a
+monster killed underground (`coordz` above 6400) gives a chaos talisman instead, so the Waterfall fire giants and the
+Taverley blue dragons give none. The best surface source outside the Wilderness is the 4 moss giants north of Ardougne
+(2549-2556,3401-3409, 1 in 1,024 kills, `knowledge/drops.json`; respawnrate 60). The 5 moss giants south of Ardougne
+(2691-2699,3204-3216) have no walk out (`findLongPath` ends at 2691,3219) and Crandor is an island. **Evidence:** one
+local practice run at Attack, Strength, Defence and Hitpoints 99 with a rune scimitar, through the generic combat loop
+with a temporary `moss_giant` target: 40 kills in 1,626 ticks (40.7 ticks a kill, 2 bank trips for lobsters); 1,024 x
+40.7 = 41,700. **Gap:** one run on a worker patch that is not merged; the drop is a geometric wait, so a bad run takes
+2-3 times as long.
+
+**Claim:** Smithing from zoo iron without Superheat gives about 36.2 Smithing XP a tick, against 93.7-94.2 with it.
+**Conditions:** the ore mined at the zoo rocks and walked to the Ardougne south bank with no cast (adamant pickaxe,
+Mining 49, knife reset); banked ore smelted at the Al Kharid furnace (`smelting.rs2` refines iron half the time without
+a ring of forging); banked bars into iron platebodies at the Varrock west anvil. A bar is 1.883 ores x 6.375 ticks +
+12.14 ticks of smelting + 1.736 at the anvil = 25.9 ticks for 937.5 Smithing XP, with 1.757 Mining XP for each Smithing
+XP. **Evidence:** hosted run 47427058325, seeds 7, 8 and 9: `extra:zoo-iron-ore-long` (`scripts/measure/zoo-superheat-bank.ts`
+mode `ore`, 10 trips) 249 ores in 1,588, 1,589 and 1,585 ticks (217,875 Mining XP each); `extra:smelt-iron-40` 40 bars
+from 82, 78 and 66 ores in 553, 507 and 397 ticks; the anvil `extra:smith-iron-platebody-banked` (run 47416023462).
+**Gap:** the walks between the zoo, Al Kharid and Varrock are planner legs, not measured here.
+
+**Claim:** every Magic method of this topic but quest XP needs runes the strict account cannot yet make at
+`smith-magic-varrock`. **Conditions:** Superheat and High Alchemy need nature runes (above); Curse needs body, water and
+earth runes, so their talismans; Camelot Teleport needs law runes, which need the Troll Stronghold law talisman
+(`qp-troll-chain`) and Runecraft 54 at Entrana. **Evidence:** `magic_spells.dbrow` `runesrequired`;
+`research/runecraft-ladder.md` 'Talisman sources'. **Gap:** the strict sources of the body, water and earth talismans
+and a law rune route are not priced.
 
 ## Planner effect
 

@@ -318,6 +318,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // The Magic Guild trip: staff 318 + runes 218 + walk to the rocks 74 (extra:magic-guild-trip) + Varrock Teleport 4.
     expect(byId.get('smith-magic-varrock')?.setupTicks).toMatchObject({ floor: 614, realistic: 614, evidence: 'MEASURED' });
     expect(Math.round(937.5 / (8.213 + 1.736) * 100) / 100).toBe(94.23);
+    // Chaos druid herbs (58.4-63.4 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon scales
+    // (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 65.6-70.6 ticks. ESTIMATE: the vial filling is code-read.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.3, realistic: 14.2, evidence: 'ESTIMATE' });
     // High Alchemy of banked iron platebodies: 1,625 XP in 5.02 ticks.
     expect(byId.get('magic-cleanup')?.train?.xpPerTick).toMatchObject({ floor: 323.8, realistic: 323.8, evidence: 'MEASURED' });
 });
