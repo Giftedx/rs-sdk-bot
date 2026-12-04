@@ -2247,7 +2247,8 @@ export const CONFIGS: Record<
         npc: /^(?:hill )?giant$/i,
         spot: { x: 2545, z: 3144 },
         bankSpot: { x: 2655, z: 3283 },
-        drops: /(big bones|limpwurt root|iron arrow|nature rune|cosmic rune|law rune|death rune|chaos rune|uncut |herb|half of a key)/i,
+        // body talisman: a strict account's own body runes (giant.rs2 1 in 64).
+        drops: /(big bones|limpwurt root|iron arrow|nature rune|cosmic rune|law rune|death rune|chaos rune|body talisman|uncut |herb|half of a key)/i,
         // The brain's giant row asks for 8 food (packages/brain/src/catalog.ts combatSurvivability).
         food: 8,
     },

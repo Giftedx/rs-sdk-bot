@@ -1033,6 +1033,36 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:smelt-iron-40', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '2500', 'iron', 'MAX_MAKE=40', 'ORE_RESERVE=0'],
       pass: s => ok(s) && /"made":40,"banked":40/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 87 }, bank: [{ id: 440, count: 140 }] } },
+    // The strict furnace loop's two walks: the zoo ore banked at Ardougne south is smelted from Al Kharid bank, and the bars
+    // are smithed at the Varrock west anvil. The toll gate takes 10 coins.
+    { key: 'extra:walk-ardougne-alkharid', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    { key: 'extra:walk-alkharid-varrock-west', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3185', '3436', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    // Strict Curse runes with no rune shop: a staff of earth (Zaff, staffshop) frees the earth runes, so a cast takes the
+    // account's own body and water runes. Water from Draynor bank (ruins 3185,3165).
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=water', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-water-draynor',
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [{ id: 1436, count: 54 }, { id: 1444, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'water' && r.consumed === 54 && r.xp === 54 * 150 && r.xpBalanced === true && r.bankEssence === 0;
+      },
+    }),
+    // Curse over the Ardougne fence with the staff of earth worn and only body and water runes banked.
+    { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 1385, count: 1 }, { id: 559, count: 70 }, { id: 555, count: 210 }] } }),
+      key: 'extra:magic-curse-staff-earth', timeoutMs: 900_000 },
+    // The body talisman for the account's own body runes: hill giants south of the Ardougne zoo (giant.rs2 1 in 64).
+    { key: 'fighter:giant-body-talisman', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '8000', 'giant', 'MAX_KILLS=400', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
