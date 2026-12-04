@@ -1423,10 +1423,19 @@ Taverley 140, 142, 143 and Yanille 193, 201, 192 (run 47434170262). Herbs a kill
 chaos druid respawns 50 ticks after death (`all.npc` `respawnrate=50`). The Yanille room door needs Pick Lock with
 Thieving 82 and a lockpick from the stairs side and opens from the room side (`locked_door.dbrow`
 `locked_door_loc_2559`, `lock_inversed`); the stairs are `stairs_cellar` at 2603,3078, 15 tiles from the Yanille bank.
-**Gap:** a lockpick comes only from pickpocketing rogues in the deep Wilderness (5 of 128 loot rolls,
-`pickpocket.dbrow`; spawns at 3076,3909-3916 and the rogue castle); that trip is not measured. The Edgeville route fails
-its walk to the Wilderness gate on some seeds (`combat travel ground arrival missing`, runs 47431898586 and
-47433075682).
+**Gap:** the Edgeville route fails its walk to the Wilderness gate on some seeds (`combat travel ground arrival
+missing`, runs 47431898586 and 47433075682).
+
+**Claim:** the one lockpick for the Yanille door costs 699-972 ticks from the Edgeville bank and back.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:lockpick-trip` (`scripts/measure/lockpick-trip.ts`, maxed melee
+in rune, Thieving 99, 3 sharks). The trip walks north to the two Wilderness rogues at 3076,3916 and 3079,3909 (npc 187;
+the rogue castle has more but lies farther), pickpockets until the pack holds a lockpick, and walks back.
+**Evidence:** 972, 865 and 699 ticks (hosted run 47441160412): walk out 318-336, pickpocketing 47-322 for 8-45
+successes, walk back 328-391. A lockpick is 5 of 128 loot rolls (`pickpocket.dbrow` `pickpocket_rogue`), so the
+pickpocketing time is luck. A rogue fights back after a failed pick, and `runPickpockets` stops while the bot is in
+combat; the trip kills it (0-3 a seed). A rogue gives 36.5 Thieving XP (912.5 at 25x), and the pickpocket receipt
+accepts the 912 or 913 that the client shows (`thieving.ts` `pocketEffect`).
+**Gap:** a Varrock or Edgeville teleport once below Wilderness level 20 would cut part of the walk back; not measured.
 
 **Claim:** goutweed from the Eadgar storeroom crate, swapped with Sanfew for one `randomherb` each, is slower than the
 druids with the current walker: 4 goutweed in 569 ticks. The rest of a trip is short: Falador teleport and Sanfew
