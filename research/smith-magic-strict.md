@@ -2,7 +2,7 @@
 
 This topic prices the Smithing and Magic methods of a strict solo Ironman on the LostCity rev 289 server at 25x XP.
 A strict account trades with nobody and uses no helper account. It gets items only from shops, ground spawns and its
-own gathering. The planner rows are `magic-66-curse`, `smith-magic-varrock` and `magic-cleanup` in
+own gathering. The planner rows are `magic-66-bolt`, `smith-magic-varrock` and `magic-cleanup` in
 `packages/planner/src/ironman-boards.json`.
 
 All bench figures come from hosted lockstep runs at seeds 7, 8 and 9 (`bun tools/hosted-bench.ts`). A bench starts from
@@ -86,6 +86,8 @@ entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at ti
 | Superheat inside the Smithing loop | no extra tick | 1 nature rune | 0 | hosted, above |
 | High Alchemy of the loop's iron platebodies | 323.8 | 1 nature rune | 336 | hosted, below |
 | Camelot Teleport | 347 | 1 law rune (40-240 coins) | 0 | `tools/measure/floor-teleport.ts` (4 ticks a cast) |
+| Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire | 0 | hosted, below |
+| Earth Bolt on the Ardougne cows (Magic 29) | 89.6-100.5 | 1 chaos, 2 air rune, staff of earth | 0 | hosted, below |
 | Curse over the Ardougne fence | 48.1-68.2 | 1 body, 2 water, 3 earth rune | 0 | hosted, below |
 | Enchanting | not priced | cosmic rune and gold jewellery | 0 | cosmic: Mage Arena 20, or Zanaris crafting; gold bars bound by 2 rocks at a 200-tick respawn |
 
@@ -108,6 +110,24 @@ a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs
 9. Each run stops at Magic 65 when its rune kit runs out (`stop=supplies`, 37-38 casts); the worker takes a fixed kit
 for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 47 XP a tick
 (`research/combat-measure.md`). **Gap:** no hosted run reaches 66 in one batch.
+
+**Claim:** a combat bolt on the Ardougne cows takes Magic to the guild door about twice as fast as Curse, and adds
+0.17 Hitpoints XP for each Magic XP. **Conditions:** inside the field at 2663,3347, `aio-skiller combat magic-npc`,
+`HP_FLOOR=50` (a cow hits back for 0-1) and `TARGET_WAIT=120` (the worker waits for a respawn when the field is
+empty; a cow has 8 HP and `respawnrate` 90). A bolt gives its base XP (Fire 22.5, Earth 19.5, x 25) and 2 XP a damage
+point x 25 (`combat.rs2` `give_combat_experience`). **Evidence:** hosted run 47428632535, 60 casts a seed at seeds 7, 8
+and 9: `extra:magic-bolt-cows-fire` from Magic 35, 45,500 XP in 386 ticks, 45,250 in 395 and 47,450 in 422 (767.8 XP a
+cast); `extra:magic-bolt-cows-earth` from Magic 31, 39,400 in 399, 40,250 in 449 and 42,400 in 422. From the fence tile
+the walker marks the cows unreachable and the worker finds no target (hosted run 47427151286); inside the field, with
+the start HP as the floor, the first cow hit ends the run (hosted run 47427489432). Curse closes a cow it hits for 100
+ticks; a bolt kills the cow, which comes back in 90. **Gap:** the walk to Aubury and Zaff in Varrock for the runes and
+the staff is not counted.
+
+**Claim:** the planner's local search misses a better order with the bolt row. **Conditions:** master `7d46527189`,
+snapshot taken 2026-12-04T19:42:52Z, realistic. **Evidence:** master with Curse gives 1,678,116; the optimizer with the
+bolt row gives 1,683,065; master's own order with the bolt row in the Curse row's slot gives 1,658,406
+(`.practice/smith-magic/try-swap.ts`). The search starts from two seeds, the greedy order and the guide order
+(`optimizeIronmanSchedule`). **Gap:** a warm start from the best order found so far is not tried.
 
 ## Planner effect
 
