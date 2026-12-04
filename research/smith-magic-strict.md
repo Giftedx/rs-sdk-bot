@@ -189,8 +189,8 @@ takes 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. **Conditions
 north bank, staff of earth in the bank (the splash worker wears it), 70 body and 210 water runes banked. The worker casts
 Curse (1 body, 2 water) and Weaken (1 body, 3 water) on cows that Curse closed. **Evidence:** `extra:magic-curse-staff-earth`
 (hosted run 47429402611): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37). **Gap:** a
-cast that hits closes its cow for 100 ticks (`refused` 33-39 a run). Armour with a negative magic bonus would make every
-cast a splash and no cow would close; that is not benched.
+cast that hits closes its cow for 100 ticks (`refused` 33-39 a run). The splash sets above (magic attack -65 or less)
+close no cow; the rows do not use them yet, since with the staff they need blue d'hide vambraces (Ranged 50).
 
 **Claim:** with the account's own runes, Curse trains Magic 31 to 66 at 21.1-25.1 XP a tick and 66 to 99 at 27.3-33.3
 from Runecraft 5, crafting included, with 0.44 and 0.30 Runecraft XP for each Magic XP. **Conditions:** essence from Aubury below Magic
