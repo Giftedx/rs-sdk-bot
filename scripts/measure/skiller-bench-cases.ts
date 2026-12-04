@@ -173,6 +173,48 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
       pass: s => ok(s) && /FLETCH_RESULT mode=longbow fletching=85 .* bowsDropped=0 bowsBanked=[1-9]/.test(s) && / died=false /.test(s),
     }),
+    // The same two strict Fletching loops with a rune axe (ironman row rune-axe): the banked willow longbows of
+    // fletch-willow and the normal-log shafts of arrows-own.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_TARGET=85', 'CAP=4000'], {
+      key: 'extra:fletch-longbow-draynor-banked-rune', timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=longbow fletching=85 .* bowsDropped=0 bowsBanked=[1-9]/.test(s) && / died=false /.test(s),
+    }),
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=tree', 'WC_FLETCH=shafts', 'FLETCH_TARGET=65', 'CAP=4000'], {
+      key: 'extra:fletch-shafts-draynor-rune', timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 15, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 314, count: 1500 }, { id: 40, count: 1500 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=65 /.test(s) && / died=false /.test(s),
+    }),
+    // The strict rune axe (no shop sells one; smithing.dbrow rune_axe Smithing 86, one rune bar): one runite ore in the
+    // Heroes' Guild basement (varp 188 heroquest = 15, hero_complete), 8 coal at the Barbarian Village rocks, the bar
+    // smelted at Al Kharid, the axe smithed at the Varrock west anvil.
+    // The walker weighs the basement's blue dragon (2908,9905) against Hitpoints and Defence (danger/exposure.ts), so the
+    // case runs at the levels a planner row can ask: all 99, melee 70, and `-route`: Mining 85 (runite's minimum) with
+    // the melee levels the static route has after heroes-quest (Attack 99, Strength 99, Defence 98, Hitpoints 82).
+    ...([
+      ['', { Mining: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }],
+      ['-melee70', { Mining: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 }],
+      ['-route', { Mining: 85, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 }],
+    ] as const).map(([tag, skills]) =>
+      skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '1', 'MAX_TRIPS=1', 'ORE_PROFILE=heroes-runite'], {
+        key: `extra:mine-runite-heroes-1${tag}`, timeoutMs: 900_000, output: / banked=(\d+)/,
+        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { ...skills }, inventory: [{ id: 1275, count: 1 }], varps: { 188: 15 } },
+        pass: s => ok(s) && / banked=1 /.test(s),
+      })),
+    // `-85`: the coal at the Mining the rune-axe row gates on (runite's minimum).
+    ...([['', 99], ['-85', 85]] as const).map(([tag, mining]) =>
+      skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '8', 'MAX_TRIPS=1', 'ORE_PROFILE=coal'], {
+        key: `extra:mine-coal-8${tag}`, timeoutMs: 600_000, output: / banked=(\d+)/,
+        presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Mining: mining, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1275, count: 1 }] },
+        pass: s => ok(s) && / banked=8 /.test(s),
+      })),
+    // `-86`: the axe's minimum Smithing (smithing.dbrow rune_axe), so the row can gate at 86.
+    ...([['', 99], ['-86', 86]] as const).flatMap(([tag, smithing]) => [
+      { key: `extra:smelt-runite-1${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'smelt', '600', 'runite', 'MAX_MAKE=1', 'ORE_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+        presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: smithing }, bank: [{ id: 451, count: 1 }, { id: 453, count: 8 }] } },
+      { key: `extra:smith-rune-axe${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
+        presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: smithing }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }] } },
+    ]),
     // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
     // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
     // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.

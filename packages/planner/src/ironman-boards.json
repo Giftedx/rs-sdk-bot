@@ -536,6 +536,19 @@
       "source": "Master Guide L356 & quest-rewards.json Hero's Quest"
     },
     {
+      "id": "rune-axe",
+      "label": "Loop B prep: Own Rune Axe (Heroes' Guild Runite, Mining Guild Coal, Al Kharid Smelt, Varrock Anvil)",
+      "guideOrder": 37.5,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "requires": ["heroes-quest"],
+      "minLevel": { "mining": 85, "smithing": 86, "attack": 99, "strength": 99, "defence": 98, "hitpoints": 82 },
+      "ticks": { "floor": 724, "realistic": 838 },
+      "evidence": "MEASURED",
+      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. Hosted at seeds 7-9 (realistic the mean, floor the best seed), each leg from its bank and back, at the gate levels: the static order's melee after heroes-quest, Mining 85 (runite's minimum) and Smithing 86. One runite ore in the Heroes' Guild basement with the rune pickaxe, Falador west bank (extra:mine-runite-heroes-1-route, run 47441988889: 361/326/450 ticks; the walker refuses the basement past its blue dragon at melee 70, extra:mine-runite-heroes-1-melee70 run 47438986403); 8 coal in the Mining Guild, Falador east bank (extra:mine-coal-8-85, run 47442391954: 283/319/304, of which about 194 walk ticks from the bench's Edgeville start); the rune bar at Al Kharid (extra:smelt-runite-1-86, run 47441988889: 36) and the axe at the Varrock west anvil (extra:smith-rune-axe-86: 25); three region legs at the planner's 18/32 ticks."
+    },
+    {
       "id": "dig-site",
       "label": "Digsite Quest",
       "guideOrder": 34,
@@ -856,12 +869,12 @@
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "fletch-banked-willows", "flax-bowstrings"],
+      "requires": ["wc-3t-draynor", "fletch-banked-willows", "flax-bowstrings", "rune-axe"],
       "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",
         "toLevel": 99,
-        "xpPerTick": { "floor": 172.5, "realistic": 164.8, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor-banked hosted run 47421412262 (WC_FLETCH_BANK=1): Woodcutting 99 with the steel axe, Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 2,200/2,307/2,271t (11.46-12.02 t a log; the drop loop took 1,956/2,061/2,072t in the same run, 47420972466), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 12.03 = 172.5, / 12.59 = 164.8." }
+        "xpPerTick": { "floor": 228.0, "realistic": 225.6, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor-banked-rune hosted run 47437867349 (WC_FLETCH_BANK=1): Woodcutting 99 with the account's own rune axe (rune-axe), Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 1,654/1,638/1,677t (8.53-8.73 t a log; the steel axe in the same run took 2,479/2,313/2,359t), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 9.102 = 228.0, / 9.198 (the mean) = 225.6." }
       },
       "evidence": "MEASURED",
       "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
@@ -874,7 +887,7 @@
       "place": "draynor",
       "qp": 0,
       "requires": ["wc-3t-draynor", "smith-iron-furnace"],
-      "minLevel": { "fletching": 15 },
+      "minLevel": { "fletching": 15, "woodcutting": 99, "attack": 70, "strength": 70, "defence": 70, "hitpoints": 70 },
       "xp": { "fletching": 157800 },
       "ticks": { "floor": 7324, "realistic": 7669 },
       "evidence": "MEASURED",
@@ -887,7 +900,7 @@
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor", "arrows-own"],
+      "requires": ["dragon-slayer", "wc-3t-draynor", "arrows-own", "rune-axe"],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
@@ -896,8 +909,8 @@
       },
       "evidence": "MEASURED",
       "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
-      "setupTicks": { "floor": 636, "realistic": 710, "evidence": "MEASURED", "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the route's steel axe, Woodcutting 99 (extra:wc-magic-log-1, run 47435941221: 204/150/126 ticks with the bank walk; a rune axe gives 204/98/94, extra:wc-magic-log-1-rune, but no route row gives one), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks." },
-      "minLevel": { "ranged": 50, "fletching": 80, "woodcutting": 75, "crafting": 10 }
+      "setupTicks": { "floor": 604, "realistic": 682, "evidence": "MEASURED", "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the account's own rune axe (rune-axe), Woodcutting 99 (extra:wc-magic-log-1-rune, run 47435941221: 204/98/94 ticks with the bank walk; the steel axe gives 204/150/126, extra:wc-magic-log-1), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks." },
+      "minLevel": { "ranged": 50, "fletching": 80, "woodcutting": 75, "crafting": 10, "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99 }
     },
     {
       "id": "flax-bowstrings",
