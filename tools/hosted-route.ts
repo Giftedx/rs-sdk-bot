@@ -30,8 +30,14 @@ function routeJobSeed(name: string, route: string): number | undefined {
   return /^\d+$/.test(seed) ? Number(seed) : undefined;
 }
 
-export function isRouteRun(jobNames: string[], route: string): boolean {
-  return jobNames.some(name => routeJobSeed(name, route) !== undefined);
+// With seeds, the run's route-chain jobs are exactly those seeds: route chain runs do not cancel each other (ci.yml
+// concurrency), so another session's run of the same route on the same ref can start in the same seconds.
+export function isRouteRun(jobNames: string[], route: string, seeds?: readonly number[]): boolean {
+  const found = jobNames.map(name => routeJobSeed(name, route)).filter((s): s is number => s !== undefined);
+  if (!found.length) return false;
+  if (!seeds) return true;
+  const want = [...new Set(seeds)].sort((x, y) => x - y), have = [...new Set(found)].sort((x, y) => x - y);
+  return want.length === have.length && want.every((s, i) => s === have[i]);
 }
 
 // The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
@@ -87,7 +93,7 @@ if (import.meta.main) {
       const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string }[] };
       for (const r of runs.workflow_runs.filter(x => Date.parse(x.created_at) >= since)) {
         const names = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
-        if (isRouteRun(names, route)) { run = String(r.id); break; }
+        if (isRouteRun(names, route, seeds.split(',').map(Number))) { run = String(r.id); break; }
       }
     }
     if (!run) throw new Error('the dispatched run did not appear');
