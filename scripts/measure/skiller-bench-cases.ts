@@ -959,6 +959,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2581, z: 3298, level: 0 }, varps: { 147: 6 }, bank: [{ id: 772, count: 1 }, { id: 995, count: 400000 }, { id: 1601, count: 1 }] },
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3252, z: 9573, level: 0 }, varps: { 147: 6 }, inventory: [{ id: 995, count: 3000000 }] } }],
     })),
+    // The strict Ironman smith-magic shopping trip: from the Ardougne south bank to the Magic Guild store (Magic 66 door),
+    // a staff of fire, then the row's 595 nature runes, each banked (one login a step, scripts/chain.ts).
+    {
+      key: 'extra:magic-guild-trip', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [
+        'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy magic_guild 3000',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=595 STOP_AT_TARGET=1 MAX_ITEMS=595 MAX_SPEND=48000 FLOAT=48100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy magic_guild 3000',
+      ],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /boughtTotal=595 bankedTotal=595 /.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Magic: 66, Hitpoints: 99, Agility: 75 }, bank: [{ id: 995, count: 60000 }] },
+    },
     { key: 'extra:smith-rune-chainbody', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1113', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":1,"banked":1/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 99 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 3 }] } },
     { key: 'extra:smith-rune-platelegs', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1079', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":1,"banked":1/.test(s),
