@@ -96,18 +96,21 @@ try {
     // with 20 Fire Strikes and Protect from Melee ended at the hitpoint floor (hosted run 47442041466, seed 9).
     const inJail = (px: number, pz: number) => px >= 3122 && px <= 3130 && pz >= 3240 && pz <= 3246;
     const guardInside = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
-    const keliInside = () => { const k: any = q.npc(/^lady keli$/i); return !k || inJail(k.x, k.z); };
+    // Keli and Joe wander too, out of an open door (Joe stood outside a shut jail at hosted run 47445328295, seed 8): the
+    // door shuts only with every NPC the visit needs inside, and opens again for one left outside.
+    const allInside = (need: readonly RegExp[]) => need.every(re => { const n: any = q.npc(re); return !n || inJail(n.x, n.z); });
     const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
     const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
     // A guard that does not follow the account out (two leads) is shut in with it and fought under Protect from Melee:
     // blocked hits do no damage, and the sweep brings 15 Fire Strikes (QUEST_CASTS). A guard stayed inside through ten
     // leads and Protect from Melee ran dry at hosted run 47444408352, seed 7.
-    const shutJail = async (): Promise<void> => {
+    const shutJail = async (need: readonly RegExp[]): Promise<void> => {
         if (!hunted()) return;
         let leads = 0;
         for (let i = 0; i < 12; i++) {
             const inside = inJail(x(), z());
-            if (inside && !jailDoorOpen() && !guardInside()) return;
+            if (inside && !jailDoorOpen() && !guardInside() && allInside(need)) return;
+            if (inside && !jailDoorOpen() && !allInside(need)) { await jailDoor(); await q.waitUntil(() => allInside(need), 15); continue; }
             if (inside && !jailDoorOpen()) {
                 await protectMelee(true);
                 for (let t = 0; t < 150 && guardInside(); t++) {
@@ -126,7 +129,7 @@ try {
                 await q.waitUntil(() => !guardInside(), 10);
                 continue;
             }
-            if (!guardInside() && !keliInside()) { await q.waitUntil(keliInside, 10); if (!keliInside()) continue; }
+            if (!guardInside() && !allInside(need)) { await q.waitUntil(() => allInside(need), 10); if (!allInside(need)) continue; }
             if (!inside) {
                 await jailDoor();
                 await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
@@ -135,7 +138,7 @@ try {
             const d = jailDoorOpen();
             if (d) { await q.opLoc(d, q.opIndex(d, /^close$/i)); await q.waitTicks(2); }
         }
-        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} keliInside=${keliInside()}`);
+        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} needInside=${allInside(need)}`);
     };
     // Protect from Melee drains a point each 5 ticks; a hunted account fills its Prayer at the Lumbridge church altar
     // (3243,3206) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
@@ -164,7 +167,7 @@ try {
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
     await jailDoor();
-    await shutJail();
+    await shutJail([/^lady keli$/i]);
     await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
     if (hunted()) await jailDoor();
     await protectMelee(false);
@@ -199,7 +202,7 @@ try {
     await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
     await jailDoor();
-    await shutJail();
+    await shutJail([/^lady keli$/i, /^joe$/i]);
     const beers0 = q.cnt(ITEM.beer);
     await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
     q.milestone(40);
