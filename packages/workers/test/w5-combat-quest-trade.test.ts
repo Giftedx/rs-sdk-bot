@@ -22,15 +22,14 @@ test('non-PvP druid config routes to Taverley Dungeon and Edgeville/quest/logist
     expect(giantIn.some(s => s.kind === 'enter')).toBe(true);
     const escapeOut = edgevilleRoute({ x: 3115, z: 9928, level: 0 }, { x: 3092, z: 3496, level: 0 }, 'druid');
     expect(escapeOut.some(s => s.kind === 'exit')).toBe(true);
-    expect(escapeOut.some(s => s.kind === 'walk' && s.x === 3131 && s.z === 9921)).toBe(true);
     expect(escapeOut.some(s => s.kind === 'gate' && !s.north)).toBe(true);
     // Into the Wilderness druids: the gate step opens the double doors when shut (a rival can shut them).
     const druidIn = edgevilleRoute({ x: 3094, z: 3491, level: 0 }, { x: 3110, z: 9936, level: 0 }, 'druid', 2, true);
-    expect(druidIn.map(s => s.kind)).toEqual(['walk', 'enter', 'walk', 'gate', 'walk']);
+    expect(druidIn.map(s => s.kind)).toEqual(['walk', 'enter', 'gate', 'walk']);
     expect(druidIn.find(s => s.kind === 'gate')).toEqual({ kind: 'gate', north: true });
     // Inside the dungeon across the gate, both ways.
-    expect(edgevilleRoute({ x: 3100, z: 9880, level: 0 }, { x: 3110, z: 9936, level: 0 }, 'druid', 2, true).map(s => s.kind)).toEqual(['walk', 'gate', 'walk']);
-    expect(edgevilleRoute({ x: 3110, z: 9936, level: 0 }, { x: 3117, z: 9850, level: 0 }, 'giant').map(s => s.kind)).toEqual(['walk', 'gate', 'walk']);
+    expect(edgevilleRoute({ x: 3100, z: 9880, level: 0 }, { x: 3110, z: 9936, level: 0 }, 'druid', 2, true).map(s => s.kind)).toEqual(['gate', 'walk']);
+    expect(edgevilleRoute({ x: 3110, z: 9936, level: 0 }, { x: 3117, z: 9850, level: 0 }, 'giant').map(s => s.kind)).toEqual(['gate', 'walk']);
 
     // Underground Edgeville Dungeon Wilderness detected by logistics/preflight and quest/sweep-travel.
     expect(inWilderness({ x: 3133, z: 9947 })).toBe(true);

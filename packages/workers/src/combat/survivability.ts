@@ -2477,7 +2477,7 @@ export function edgevilleRoute(from: CombatTile, to: CombatTile, target: 'druid'
         throw Error(`Wilderness destination forbidden in Edgeville dungeon route: ${to.x},${to.z}`);
     }
     const goal: EdgeStep = { kind: 'walk', ...to, tol };
-    const gate = (north: boolean): EdgeStep[] => [{ kind: 'walk', x: 3131, z: north ? 9916 : 9921, level: 0, tol: 1 }, { kind: 'gate', north }];
+    const gate = (north: boolean): EdgeStep[] => [{ kind: 'gate', north }];
     if (inEdgeDungeon(from) && inEdgeDungeon(to)) return pastEdgeGate(from) === pastEdgeGate(to) ? [goal] : [...gate(pastEdgeGate(to)), goal];
     if (inEdgeDungeon(from) === inEdgeDungeon(to)) return [goal];
     if ((inEdgeDungeon(from) && !inKnownEdgeDungeon(from)) || (inEdgeDungeon(to) && !inKnownEdgeDungeon(to))) {
@@ -2546,7 +2546,12 @@ export function createEdgevilleTravel(original: CombatSession, allowWilderness =
             };
             const move = async (x: number, z: number, t: number) => {
                 guard();
-                if (!(await ground(x, z, t)) || !near({ x, z, level: 0 }, t)) throw Error('combat travel ground arrival missing');
+                // One retry: an NPC or a player on the path can stop the first walk short.
+                for (let i = 0; i < 2; i++) {
+                    if ((await ground(x, z, t)) && near({ x, z, level: 0 }, t)) return;
+                    guard();
+                }
+                throw Error(`combat travel ground arrival missing ${x},${z}`);
                 guard();
             };
             const cross = async (id: number, at: CombatTile, landed: () => boolean) => {
@@ -2605,6 +2610,8 @@ export function createEdgevilleTravel(original: CombatSession, allowWilderness =
                 if (step.kind === 'gate') {
                     const through = () => pastEdgeGate({ z: guard().worldZ }) === step.north;
                     const beyond = { x: 3131, z: step.north ? EDGE_GATE_Z + 2 : EDGE_GATE_Z - 1 };
+                    // The approach is part of the step: a short stop near the gate is retried below, not fatal.
+                    if (!through()) await ground(3131, step.north ? EDGE_GATE_Z - 1 : EDGE_GATE_Z + 4, 2);
                     for (let i = 0; i < 8 && !through(); i++) {
                         if ((await ground(beyond.x, beyond.z, 0)) && through()) break;
                         guard();
