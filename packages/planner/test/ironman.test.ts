@@ -6,7 +6,7 @@ import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
+    projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
@@ -458,3 +458,25 @@ test('travel between places comes from the world planner matrix, for every place
     // A place outside the matrix (a test fixture) pays the flat fallback.
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
+
+test('after the Magic Guild trip buys law runes, a move teleports when that is faster and pays for its law runes', () => {
+    // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
+    const walk = regionTravel('falador', 'varrock', 'realistic');
+    const tele = regionTravel('falador', 'varrock', 'realistic', true);
+    expect(walk).toEqual({ ticks: 128, laws: 0 });
+    expect(tele.laws).toBe(1);
+    expect(tele.ticks).toBeLessThan(walk.ticks / 3);
+    const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
+    expect(guild).toEqual(['smith-magic-varrock']);
+    for (const mode of ['floor', 'realistic'] as const) {
+        const opt = optimizedFrozen(mode);
+        const guildEnd = opt.order.find(s => s.id === 'smith-magic-varrock')!.end;
+        let place: string | undefined;
+        for (const s of opt.order) {
+            const a = loadIronmanActivities().find(x => x.id === s.id)!;
+            // Before the law runes, every move walks.
+            if (s.travelTicks > 0 && s.start <= guildEnd && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode));
+            if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+        }
+    }
+}, OPTIMIZER_TIMEOUT_MS);
