@@ -46,7 +46,8 @@ try {
     // 1. Crate: one take, a knock-out to 2865,10088, the walk back (about 13 tiles).
     // A patrolling guard (troll_sguard1-8, ai_timer _troll_sguard every tick) knocks out a player on its tile or 1-2
     // tiles ahead in its heading (coord_direction gives one of 4 directions). The walk back re-plans every tick with
-    // each guard's tile and the 3 tiles ahead of it closed, and stops when no path is open.
+    // each guard's tile and the 2 tiles ahead of it closed. With no open path it stands; after 4 such ticks it walks
+    // the plain path once.
     const heading = new Map<number, { x: number; z: number; dx: number; dz: number }>();
     const offGuards = q.s.onTick(() => {
         for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
@@ -62,29 +63,35 @@ try {
         const out: { x: number; z: number }[] = [];
         for (const h of heading.values()) {
             out.push({ x: h.x, z: h.z });
-            const dirs = h.dx || h.dz ? [[h.dx, h.dz]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
-            for (const [dx, dz] of dirs) for (let k = 1; k <= 3; k++) out.push({ x: h.x + dx! * k, z: h.z + dz! * k });
+            for (let k = 1; k <= 2; k++) out.push({ x: h.x + h.dx * k, z: h.z + h.dz * k });
         }
         return out;
     };
     const walker = await sessionWalker(q.s as any);
+    try {
+        const plain = expandPath(KNOCKOUT, walker.plan(0, KNOCKOUT, CRATE_TILE, []));
+        console.log(`CRATE_PATH tiles=${plain.length} ${plain.map(t => `${t.x},${t.z}`).join(' ')}`);
+    } catch (e) { console.log(`CRATE_PATH none ${String(e)}`); }
     let waits = 0;
     const toCrate = async (maxTicks = 60) => {
         const end = q.T() + maxTicks;
         let clicked = '';
+        let blocked = 0;
         while (!at(CRATE_TILE) && q.T() < end) {
             await q.guard('crate walk');
             if (q.dialogOpen()) await closeDlg();
             const p = { x: x(), z: z() };
-            const avoid = danger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === CRATE_TILE.x && t.z === CRATE_TILE.z));
+            const avoid = blocked >= 4 ? [] : danger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === CRATE_TILE.x && t.z === CRATE_TILE.z));
             let corners: { x: number; z: number }[] = [];
             try { corners = walker.plan(0, p, CRATE_TILE, avoid); } catch { corners = []; }
             if (!corners.length) {
                 if (clicked !== `${p.x},${p.z}`) { await walker.walk(p.x, p.z); clicked = `${p.x},${p.z}`; }
                 waits++;
+                blocked++;
                 await q.waitTicks(1);
                 continue;
             }
+            blocked = 0;
             const tiles = expandPath(p, corners);
             const target = tiles[Math.min(tiles.length - 1, 3)]!;
             if (clicked !== `${target.x},${target.z}`) { await walker.walk(target.x, target.z); clicked = `${target.x},${target.z}`; }
