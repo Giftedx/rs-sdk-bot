@@ -88,6 +88,35 @@ try {
         if (on && ((q.st()?.player?.combatLevel ?? 99) > 52 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
         if (!!p?.activePrayers?.[PROTECT_MELEE] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
     };
+    // The guards spawn outside the jail (3121,3249 and 3127,3248, knowledge/npcs.json) and Keli and Joe stand inside, so
+    // an account the guards hunt shuts the jail door behind it; a guard that followed it in is led out first and the
+    // door shut on it (the live strict run's way, .practice/ironman-live-run/sweep2-live.ts). Fighting them at combat 13
+    // with 20 Fire Strikes and Protect from Melee ended at the hitpoint floor (hosted run 47442041466, seed 9).
+    const inJail = (px: number, pz: number) => px >= 3122 && px <= 3130 && pz >= 3240 && pz <= 3245;
+    const guardInside = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
+    const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
+    const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
+    const shutJail = async (): Promise<void> => {
+        if (!hunted()) return;
+        for (let i = 0; i < 8; i++) {
+            if (inJail(x(), z()) && !jailDoorOpen() && !guardInside()) return;
+            if (guardInside()) {
+                if (inJail(x(), z())) {
+                    if (!jailDoorOpen()) await jailDoor();
+                    await q.walk('lure guard out', [{ x: 3128, z: 3252, tol: 1 }]);
+                }
+                await q.waitUntil(() => !guardInside(), 10);
+                continue;
+            }
+            if (!inJail(x(), z())) {
+                if (!jailDoorOpen()) await jailDoor();
+                await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
+            }
+            const d = jailDoorOpen();
+            if (d) { await q.opLoc(d, q.opIndex(d, /^close$/i)); await q.waitTicks(2); }
+        }
+        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()}`);
+    };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
     await q.talk('hassan 1', /^hassan$/i, [/can i help you/i], () => q.sawText(/see the spymaster, osman/i), HASSAN);
@@ -103,7 +132,9 @@ try {
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
     await jailDoor();
+    await shutJail();
     await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
+    if (hunted()) await jailDoor();
     await protectMelee(false);
     q.milestone('print');
     // 4. Ned makes the wig from 3 balls of wool (ned.rs2:104-121); the yellow dye on it (quest_prince.rs2:1-12).
@@ -135,6 +166,7 @@ try {
     await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
     await jailDoor();
+    await shutJail();
     const beers0 = q.cnt(ITEM.beer);
     await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
     q.milestone(40);

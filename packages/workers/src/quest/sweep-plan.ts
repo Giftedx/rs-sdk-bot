@@ -487,8 +487,7 @@ export const QUEST_PICKUPS: Record<string, Item[]> = {
     ],
 };
 export const QUEST_ARROWS: Record<string, number> = { merlin: 40, prince: 30, hazeelcult: 20, scorpion: 40, biohazard: 20 };
-// prince: the Draynor jail guards (32 hitpoints, aggressive below combat 53) cut the Keli talk until they die.
-export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 20, scorpion: 30, biohazard: 12 };
+export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 15, scorpion: 30, biohazard: 12 };
 
 export function jailerBowKit(
     quest: string,

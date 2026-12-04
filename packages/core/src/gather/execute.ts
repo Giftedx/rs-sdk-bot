@@ -214,6 +214,16 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     if (have(995) < r.coins) return { error: `${r.name} needs ${r.coins} coins for ${g.id}` };
     const npc = (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === r.npc).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!npc) return { error: `${r.name} not in sight at ${r.tile.x},${r.tile.z}` };
+    // An NPC indoors behind a shut door (Ned's house in Draynor) has no route: the shut door nearest it opens first.
+    if (npc.reachable === false) {
+        const near = (l: any) => Math.max(Math.abs(l.x - npc.x), Math.abs(l.z - npc.z));
+        const door = (st()?.nearbyLocs ?? []).filter((l: any) => /door/i.test(l.name ?? '') && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
+            .sort((a: any, b: any) => near(a) - near(b))[0];
+        if (door && near(door) <= 6) {
+            await s.bot.interactLoc(door, /^open$/i);
+            await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === r.npc && n.reachable !== false), { timeoutTicks: 15 });
+        }
+    }
     const talked: any = await s.bot.talkTo(npc);
     if (!talked?.success) return { error: `${r.name} did not talk: ${talked?.message ?? ''}` };
     // One dialogue page per tick: the next choice when its option shows, else continue, until the item arrives. The page
