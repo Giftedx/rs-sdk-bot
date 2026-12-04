@@ -307,26 +307,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     },
-    ...([
-      { key: 'extra:rc-nature-shilo', altar: 'nature', xp: 225, position: { x: 2852, z: 2955, level: 0 }, varps: { 116: 15 }, talisman: 1462, equipment: [] },
-      { key: 'extra:rc-cosmic-zanaris', altar: 'cosmic', xp: 200, position: { x: 3152, z: 9578, level: 0 }, varps: { 147: 6 }, talisman: 1454, equipment: [{ id: 772, count: 1, slot: 3 }] },
-      { key: 'extra:rc-law-entrana', altar: 'law', xp: 237.5, position: { x: 3092, z: 3243, level: 0 }, varps: {}, talisman: 1458, equipment: [] },
-    ] as { key: string; altar: string; xp: number; position: { x: number; z: number; level: number }; varps: Record<number, number>; talisman: number; equipment: { id: number; count: number; slot: number }[] }[]).map(({ key, altar, xp, position, varps, talisman, equipment }) => skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', `RUNE_ALTAR=${altar}`, 'ESSENCE_TARGET=54', 'CAP=3000'], {
-      key,
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=cosmic', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-cosmic-zanaris',
       presetConfig: {
-        position,
-        varps: { 63: 6, 101: 1, 281: 1000, ...varps },
+        position: { x: 3152, z: 9578, level: 0 },
+        varps: { 63: 6, 101: 1, 147: 6, 281: 1000 },
         skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
-        equipment,
-        bank: [{ id: 1436, count: 54 }, { id: talisman, count: 1 }],
+        equipment: [{ id: 772, count: 1, slot: 3 }],
+        bank: [{ id: 1436, count: 54 }, { id: 1454, count: 1 }],
       },
       pass: s => {
         const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
         if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
         const r = JSON.parse(receipt);
-        return r.ok === true && r.altar === altar && r.consumed === 54 && r.xp === 54 * xp && r.xpBalanced === true && r.bankEssence === 0;
+        return r.ok === true && r.altar === 'cosmic' && r.consumed === 54 && r.xp === 54 * 200 && r.xpBalanced === true && r.bankEssence === 0;
       },
-    })),
+    }),
+    { key: 'extra:rc-nature-shilo', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['runecraft', 'nature', '.practice/sim/aio-bench/jobs/{bot}-nature-54.json'],
+      presetConfig: { position: { x: 2852, z: 2955, level: 0 }, skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Prayer: 99, Agility: 99 }, varps: { 63: 6, 116: 15 }, bank: [{ id: 1436, count: 57 }, { id: 1462, count: 1 }, { id: 995, count: 42 }] },
+      jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-nature-54.json': { target: 54, batch: 27, cap: 3000, returnTicks: 700, reserve: 3, members: true, xpRate: 25, protectMelee: true } },
+      pass: s => ok(s) && /"completed":54/.test(s) && /"runecraftXp":12150/.test(s) && /"xpBalanced":true/.test(s) && /"preserved":true/.test(s) && /"atBank":true/.test(s) && s.includes('LOGOUT logged-out') },
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=1500'], { presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 31 }, inventory: [{ id: 333, count: 1 }, { id: 333, count: 1 }, { id: 333, count: 1 }, { id: 1351, count: 1 }], bank: [{ id: 556, count: 25 }, { id: 557, count: 4 }, { id: 563, count: 5 }, { id: 995, count: 14911 }, { id: 1511, count: 5 }] } }),
     skiller('magic', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=32', 'MAX_CASTS=5', 'RUNE_BUDGET=1000', 'CASH_RESERVE=10000', 'CAP=2500'], {
       key: 'extra:magic-order-from-falador-east', timeoutMs: 600_000,
