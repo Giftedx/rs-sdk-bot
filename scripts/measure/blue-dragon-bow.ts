@@ -38,6 +38,10 @@ try {
     const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
     const level0 = level();
     const xp0 = xp();
+    // The other skills the trip feeds, for the planner row's side XP (Hitpoints from the shots; Prayer and Crafting only
+    // if the trip buried bones or worked hides).
+    const SIDE = ['Hitpoints', 'Prayer', 'Crafting'] as const;
+    const side0 = SIDE.map(k => s.sdk.getSkillXp(k) ?? 0);
     const start = s.tick();
     const seen = new Set<string>();
     if (process.env.BOW_TRACE === '1') {
@@ -136,7 +140,8 @@ try {
     const ammoUsed = camp?.ammoUsed ?? 0;
     const per1k = rangedXp > 0 ? ((ammoUsed * 1000) / rangedXp).toFixed(2) : 'NaN';
     const detail = `blue-dragon-bow${TRIP ? '-trip' : ''} kills=${camp?.kills ?? 0} arrow=${camp?.arrow ?? -1} ranged=${level0}->${level()} rangedXp=${rangedXp} ammoUsed=${ammoUsed} ` +
-        `arrowsPer1kRanged=${per1k} xpPerTick=${(rangedXp / Math.max(1, ticks)).toFixed(1)} ticks=${ticks} misses=${camp?.misses ?? 0}` +
+        `arrowsPer1kRanged=${per1k} xpPerTick=${(rangedXp / Math.max(1, ticks)).toFixed(1)} ticks=${ticks} misses=${camp?.misses ?? 0} ` +
+        SIDE.map((k, i) => `${k.toLowerCase()}Xp=${(s.sdk.getSkillXp(k) ?? 0) - side0[i]!}`).join(' ') +
         (failure || stopped ? ` failure=${JSON.stringify(failure || stopped)}` : '');
     await finish([s], ok && !stopped, detail);
 } catch (e) {

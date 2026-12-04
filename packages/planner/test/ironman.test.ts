@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible, validateIronmanActivities,
+    projectedBoardRank, rankOptimizationLevers, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
+    validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
@@ -271,15 +273,9 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.unmeasured).toContain('heroes-quest');
-        // A quest that feeds only the QP board never delays a board that finishes before the QP board: every skill step after
-        // it feeds only boards that finish at or after QP (such as the Runecraft or Herblore tail).
-        const qpOnly = opt.order.filter(s => s.kind === 'quest' && s.unlocks.length === 0 && s.feeds.every(b => b === 'questpoints'));
-        const finish = new Map(opt.boards.map(b => [b.id, b.finish ?? Infinity]));
-        for (const q of qpOnly) {
-            for (const s of opt.order.filter(s => s.start >= q.end)) {
-                for (const b of s.feeds.filter(b => b !== 'questpoints')) expect(finish.get(b)!).toBeGreaterThanOrEqual(opt.qpFinish!);
-            }
-        }
+        // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
+        // small quest done while the account is already at its place can beat a later trip back, even when it delays a
+        // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
     }
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -376,7 +372,7 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row is never faster than the slowest strict seed.
         expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
@@ -458,4 +454,19 @@ test('coins.shelf: units follow the XP still to gain on a shared shelf; coins.ba
     expect(shelfUnitPrice(20, 500)).toBe(120);
     expect(shelfUnitPrice(20, 900)).toBe(120);
     expect(() => validateIronmanActivities([{ ...use, requires: [] }])).toThrow(/invalid coins.back/);
+});
+
+const IRONMAN_BOARDS_FILE_FOR_TEST = join(import.meta.dir, '..', 'src', 'ironman-boards.json');
+
+test('travel between places comes from the world planner matrix, for every place pair the plan uses', () => {
+    const boards = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE_FOR_TEST, 'utf8')) as { places: Record<string, string> };
+    const travel = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'ironman-travel.json'), 'utf8')) as { tiles: Record<string, Record<string, number>> };
+    const places = Object.keys(boards.places);
+    for (const a of places) for (const b of places) if (a !== b) expect(travel.tiles[a]?.[b]).toBeGreaterThan(0);
+    // Falador to Varrock is 241 planner tiles each way; a running account covers about 2 tiles a tick.
+    expect(regionTravelTicks('falador', 'varrock', 'floor')).toBe(121);
+    expect(regionTravelTicks('falador', 'varrock', 'realistic')).toBe(128);
+    expect(regionTravelTicks('falador', 'falador', 'realistic')).toBe(0);
+    // A place outside the matrix (a test fixture) pays the flat fallback.
+    expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });

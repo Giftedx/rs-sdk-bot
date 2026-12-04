@@ -54,6 +54,8 @@ export const IRONMAN_STRICT: Route = {
       pass: s => /^RESULT ok ironman-rimmington /m.test(s) && (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 1,
       timeoutMs: 300_000, goal: '6 clay, 4 copper and 4 iron mined at Rimmington with the carried bronze pickaxe',
     },
+    // The Ironman row dorics-quest: the walk north from Rimmington to Doric and the hand-in of the mined ores.
+    { id: 'doric', script: 'scripts/aio-quester.ts', args: ['sweep', 'doric'], pass: ok, timeoutMs: 300_000, goal: "Doric's Quest complete with the ores mined at Rimmington" },
   ],
 };
 
