@@ -685,7 +685,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // One bow string for the strict Ironman's magic shortbow (ranged-dragons): flax picked at Seers and banked one at a
     // time (each flax its own bank walk), then one flax spun from the bank at the Seers wheel.
     { ...skiller('foraging', 'flax', 'gather_flax', ['300', '1'], { output: /banked=(\d+)/ }), key: 'extra:flax-1-trip', timeoutMs: 600_000 },
-    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['600', 'MAX_MAKE=1', 'RAW_RESERVE=0', 'MAX_TRIPS=1'], {
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['600', 'MAX_MAKE=1', 'RAW_RESERVE=0', 'MAX_TRIPS=2'], {
       key: 'extra:spin-seers-1',
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 99, Agility: 99 }, bank: [{ id: 1779, count: 1 }] },
       pass: s => ok(s),
