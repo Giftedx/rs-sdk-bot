@@ -826,7 +826,8 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             if (batchReqs.length > 0) {
                 const earlyOk = !needBankTinderbox && !o.progressive && take > 0 && hasDirectChannel(s);
                 if (earlyOk) best = planLine(held(L.id) + take, banked(L.id) - take);
-                const first = earlyOk && best >= 0 ? nextFreeTile(tiles, best, blocked) : -1;
+                // With every line still burning, the load starts at the row start, as below: walk there now too.
+                const first = earlyOk ? nextFreeTile(tiles, best >= 0 ? best : rowStart(row, site.rows), blocked) : -1;
                 trace('withdraw');
                 await withdrawBatch(batchReqs, first < 0 ? undefined : () => {
                     const t = tiles[first]!;
