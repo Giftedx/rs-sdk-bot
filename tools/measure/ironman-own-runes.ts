@@ -73,9 +73,13 @@ function curseRow(fromXp: number, toXp: number, rcXp0: number, mode: 'floor' | '
     return { magicXp, ticks: Math.round(ticks), xpPerTick: r2(magicXp / ticks), essence, essencePerKXp: r2((essence / magicXp) * 1000), sideRunecraft: r5(rc / magicXp), rcEnd: levelForXp(rcXp), rcXpEnd: rcXp };
 }
 
+// magic-curse-99 starts from Runecraft 5: Watch Tower and the other Magic quests can reach Magic 66 before any Curse,
+// so the lower rows' Runecraft is not counted on. The second line shows the rate after magic-66-curse's Runecraft.
 for (const mode of ['floor', 'realistic'] as const) {
     const low = curseRow(xpForLevel(31), xpForLevel(66), 0, mode, 'aubury');
-    const high = curseRow(xpForLevel(66), xpForLevel(99), low.rcXpEnd, mode, 'distentor');
+    const high = curseRow(xpForLevel(66), xpForLevel(99), 0, mode, 'distentor');
+    const after = curseRow(xpForLevel(66), xpForLevel(99), low.rcXpEnd, mode, 'distentor');
     console.log(`curse 31-66 ${mode}: ${JSON.stringify(low)}`);
-    console.log(`curse 66-99 ${mode}: ${JSON.stringify(high)}`);
+    console.log(`curse 66-99 ${mode} from Runecraft 5: ${JSON.stringify(high)}`);
+    console.log(`curse 66-99 ${mode} after magic-66-curse: ${JSON.stringify(after)}`);
 }

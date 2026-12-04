@@ -352,7 +352,7 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.3, realistic: 14.2, evidence: 'ESTIMATE' });
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
-    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 34.52, realistic: 28.16, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 33.29, realistic: 27.28, evidence: 'MEASURED' });
 });
 
 test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
@@ -364,7 +364,11 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
         expect(a.coins?.back).toBeUndefined();
     }
     // The runes are the account's own: both talismans come before the first cast.
-    expect(byId.get('magic-66-curse')?.requires).toEqual(expect.arrayContaining(['rune-mysteries', 'water-talisman', 'body-talisman']));
+    expect(byId.get('magic-66-curse')?.requires).toEqual(expect.arrayContaining(['curse-kit', 'water-talisman', 'body-talisman']));
+    // The staff and the Runecraft 5 trip are a row of their own: quest XP can leave magic-66-curse nothing to train,
+    // and a train step's setupTicks apply only while it trains.
+    expect(byId.get('curse-kit')).toMatchObject({ kind: 'prep', requires: ['rune-mysteries'], ticks: { floor: 245, realistic: 246 } });
+    expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
     expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
     expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
 });

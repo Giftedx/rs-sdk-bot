@@ -90,7 +90,7 @@ entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at ti
 | Fire Bolt on the Ardougne cows (Magic 35) | 112.4-117.9 | 1 chaos, 3 air rune, staff of fire (shops empty live) | 0 | hosted, below |
 | Earth Bolt on the Ardougne cows (Magic 29) | 89.6-100.5 | 1 chaos, 2 air rune, staff of earth | 0 | hosted, below |
 | Curse over the Ardougne fence | 48.1-68.2 | 1 body, 2 water, 3 earth rune | 0 | hosted, below |
-| The same with a staff of earth on own runes, crafting included (`magic-66-curse`, `magic-curse-99`) | 21.1-34.5 | 1 body, 2-3 water rune, own | 0 | hosted, 'Own runes' |
+| The same with a staff of earth on own runes, crafting included (`magic-66-curse`, `magic-curse-99`) | 21.1-33.3 | 1 body, 2-3 water rune, own | 0 | hosted, 'Own runes' |
 | Enchanting | not priced | cosmic rune and gold jewellery | 0 | cosmic: Mage Arena 20, or Zanaris crafting; gold bars bound by 2 rocks at a 200-tick respawn |
 
 **Claim:** High Alchemy of banked iron platebodies gives 1,625 Magic XP and 336 coins each 5.02 ticks. **Conditions:**
@@ -173,11 +173,13 @@ Curse (1 body, 2 water) and Weaken (1 body, 3 water) on cows that Curse closed. 
 cast that hits closes its cow for 100 ticks (`refused` 33-39 a run). Armour with a negative magic bonus would make every
 cast a splash and no cow would close; that is not benched.
 
-**Claim:** with the account's own runes, Curse trains Magic 31 to 66 at 21.1-25.1 XP a tick and 66 to 99 at 28.2-34.5,
-crafting included, with 0.44 and 0.28 Runecraft XP for each Magic XP. **Conditions:** essence from Aubury below Magic
+**Claim:** with the account's own runes, Curse trains Magic 31 to 66 at 21.1-25.1 XP a tick and 66 to 99 at 27.3-33.3
+from Runecraft 5, crafting included, with 0.44 and 0.30 Runecraft XP for each Magic XP. **Conditions:** essence from Aubury below Magic
 66 and from Distentor above it; water runes crafted from Draynor bank and body runes from Edgeville bank; runes an
 essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (`packages/workers/src/runecraft/altars.ts`);
-Runecraft rising from 5 to 80-81 by this crafting alone. Water asks Runecraft 5 (one air trip first) and body
+Runecraft rising from 5 by this crafting alone (to 52-53 over 31-66, to 78-80 over 66-99). The Magic quests can reach
+Magic 66 before any Curse, so the 66-99 rate does not count on the lower Curse's Runecraft (with it: 28.2-34.5). The
+staff and the air trip are the `curse-kit` row, paid whichever Curse row trains first. Water asks Runecraft 5 (one air trip first) and body
 Runecraft 20, which the first water runes give. **Evidence:** `bun tools/measure/ironman-own-runes.ts` on the Curse bench
 above, `extra:essence-28-trip` (5.46-5.59 ticks an essence), `extra:essence-28-distentor` (4.71-4.86),
 `extra:rc-water-draynor` (hosted run 47429402611, 280, 282 and 284 ticks for 54 essence, 150 XP each),

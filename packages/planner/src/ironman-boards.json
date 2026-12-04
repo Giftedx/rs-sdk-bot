@@ -696,13 +696,26 @@
       "source": "extra:giant-body-talisman hosted run 47430501476 (aio-fighter giant MAX_KILLS=400 UNTIL_ITEM=body talisman: the Edgeville dungeon giants, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, started at the Yanille giants): seed 9 had the talisman at kill 2 and banked it at 1,421 ticks, seed 8 at kill 98 at 6,448 ticks, seed 7 none in 126 kills by the 8,000-tick cap (7,936 ticks). Less the seed 9 start (1,421 - 2 x 52 = 1,317 ticks with the walk in from Yanille), a kill takes 52.36 (seed 8) to 52.53 (seed 7) ticks with the bank trips. giant.rs2 drops the body talisman on 1 of 64 kills (no rare-table roll, so underground too): 1,317 + 64 x 52.36-52.53. The guards in Ardougne (guard.rs2 3 and 1 of 128) need a combat target the fighter does not have."
     },
     {
+      "id": "curse-kit",
+      "label": "Staff of Earth from Zaff + One Air Craft Trip to Runecraft 5 (Kit of the Own-Rune Curse Rows)",
+      "guideOrder": 47.15,
+      "kind": "prep",
+      "place": "varrock",
+      "qp": 0,
+      "requires": ["rune-mysteries"],
+      "ticks": { "floor": 245, "realistic": 246 },
+      "coins": { "cost": 1500, "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500." },
+      "evidence": "MEASURED",
+      "source": "The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip). A row of its own, so a Curse row pays it even when the Magic quests leave magic-66-curse no XP to train."
+    },
+    {
       "id": "magic-66-curse",
       "label": "Curse over the Ardougne Cow Field Fence on Own Body and Water Runes (Staff of Earth) -> Magic 66",
       "guideOrder": 47.2,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["rune-mysteries", "water-talisman", "body-talisman"],
+      "requires": ["curse-kit", "water-talisman", "body-talisman"],
       "minLevel": { "magic": 19 },
       "train": {
         "skill": "magic",
@@ -710,8 +723,6 @@
         "xpPerTick": { "floor": 25.08, "realistic": 21.11, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 31 to 66 with the runes crafted as the casts need them and Runecraft rising from 5 to 52-53. The casts: extra:magic-curse-staff-earth hosted run 47429402611 (aio-skiller magic splash from the Ardougne north bank, staff of earth worn, Magic 61, 70 body and 210 water runes banked): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37) at seeds 7, 8, 9: 53.4-71.7 XP a tick, the bank and the walks to the fence included; Curse takes 1 body and 2 water runes, Weaken on a cow that Curse closed 1 body and 3 water (magic_spells.dbrow), 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. The runes: essence from Aubury (extra:essence-28-trip, 5.46-5.59 ticks an essence), water at Draynor (extra:rc-water-draynor run 47429402611, 280/282/284 ticks for 54, 150 XP an essence) and body at Edgeville (extra:rc-body-edgeville run 47396546945, 269-273 ticks for 54, 187.5 XP an essence); runes an essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (runecraft altars.ts). 228-247 essence for 92,823 Magic XP." },
         "side": { "runecraft": 0.44237 }
       },
-      "setupTicks": { "floor": 245, "realistic": 246, "evidence": "MEASURED", "source": "The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip)." },
-      "coins": { "cost": 1500, "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500." },
       "evidence": "MEASURED",
       "source": "Magic 66 opens the Wizards' Guild door (magic_guild.rs2:11) for Distentor's essence (rc-fire-yanille, magic-curse-99). A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Curse needs body runes, so the body and water talismans; Superheat, High Alchemy and Bones to Bananas need nature runes, whose strict talisman costs about 41,700 ticks (research/smith-magic-strict.md 'Without shop runes'); teleports need law runes (the law talisman of qp-troll-chain and an Entrana route the walker lacks). Watch Tower (382,500 Magic XP) cuts the XP this row trains when the schedule puts it first."
     },
@@ -994,8 +1005,8 @@
       "train": {
         "skill": "magic",
         "toLevel": 99,
-        "xpPerTick": { "floor": 34.52, "realistic": 28.16, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 66 to 99 after magic-66-curse, Runecraft rising from 52-53 to 80-81: the casts and the water and body crafts of magic-66-curse, essence from Distentor in the Wizards' Guild (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence). 1,376-1,502 essence for 897,683 Magic XP." },
-        "side": { "runecraft": 0.28035 }
+        "xpPerTick": { "floor": 33.29, "realistic": 27.28, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 66 to 99 with Runecraft rising from 5 to 78-80 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on; after it the rate is 28.16-34.52): the casts and the water and body crafts of magic-66-curse, essence from Distentor in the Wizards' Guild (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence). 1,474-1,605 essence for 897,683 Magic XP. With less Magic XP to train (the quests first), Runecraft ends lower and an essence makes fewer runes; not counted." },
+        "side": { "runecraft": 0.29898 }
       },
       "evidence": "MEASURED",
       "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
