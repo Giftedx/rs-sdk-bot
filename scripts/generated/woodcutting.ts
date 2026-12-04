@@ -60,6 +60,7 @@ import {
     withdrawBatchFast,
 } from '../../packages/core/src/bank-trip';
 import { approach } from '../../packages/workers/src/logistics/walk';
+import { gearById } from '../../packages/workers/src/gather/tools';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
@@ -219,7 +220,7 @@ try {
     let walkTicks = 0, thiefTicks = 0, shopTicks = 0, chopTicks = 0, dropTicks = 0, approachTicks = 0, bankTicks = 0, noTreeTicks = 0;
     let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, bowsBanked = 0, headlessMade = 0, arrowsMade = 0;
     // WC_BANK_LOGS: logs banked, each trip's logs and ticks, and the tick the open trip started (-1: none).
-    let logsBanked = 0, tripStart = -1;
+    let logsBanked = 0, tripStart = -1, wielded = false;
     const tripLogs: number[] = [], tripTicks: number[] = [];
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
@@ -240,7 +241,7 @@ try {
         if (BANK_LOGS > 0) {
             // A trip with no knife cycle after it (the last one) has no walk back, so it is left out of the per-log cost.
             const full = tripTicks.length, fullLogs = tripLogs.slice(0, full).reduce((a, b) => a + b, 0), fullTicks = tripTicks.reduce((a, b) => a + b, 0);
-            console.log(`LOG_BANK_RESULT banked=${logsBanked} target=${BANK_LOGS} trips=${tripLogs.length} logs=${JSON.stringify(tripLogs)} tripTicks=${JSON.stringify(tripTicks)} ticksPerLog=${fullLogs ? (fullTicks / fullLogs).toFixed(3) : '-'} ticks=${ticks}`);
+            console.log(`LOG_BANK_RESULT banked=${logsBanked} target=${BANK_LOGS} trips=${tripLogs.length} logs=${JSON.stringify(tripLogs)} tripTicks=${JSON.stringify(tripTicks)} ticksPerLog=${fullLogs ? (fullTicks / fullLogs).toFixed(3) : '-'} wielded=${wielded} ticks=${ticks}`);
         }
         const p = pos();
         const detail = `woodcutting=${lvl()} target=${TARGET} xp=${gained} prayer=${plvl()} prayerXp=${pxp() - pxp0} buried=${buried} ticks=${ticks} site=${siteName} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${hp()} hpMin=${hpMin} died=${died} axe=${axe} `
@@ -417,6 +418,19 @@ try {
     } else if (tier(axeHeld()) < tier('iron')) console.log(`WARN only ${coins()} coins: keeping the ${axeHeld() ?? 'no'} axe`);
     axe = axeHeld();
     if (!axe) await end(false, 'no axe');
+    // A pack axe goes in the empty weapon slot when Attack allows (gear requires.skills.attack): woodcut.rs2 uses a worn
+    // axe the same as a held one, and the freed slot holds one more log a pack (a bank trip carries 25 logs, not 24).
+    // WC_WIELD=0 keeps the axe in the pack.
+    if (process.env.WC_WIELD !== '0') {
+        const item = ((s.sdk.getInventory() ?? []) as any[]).find(i => new RegExp(`^${axe} axe$`, 'i').test(i.name));
+        const weapon = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3);
+        const need = item ? gearById(item.id)?.requires.skills.attack ?? 1 : Infinity;
+        if (item && !weapon && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= need) {
+            await s.bot.equipItem(item);
+            wielded = await waitUntil(s, () => ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && e.id === item.id), { timeoutTicks: 3 });
+            if (!wielded) lastFail = `wield ${item.name} unobserved`;
+        }
+    }
 
     const combat = pos()?.combatLevel ?? 0;
     if (combat < site.minCombat) await end(false, `site ${siteName} needs combat ${site.minCombat}, the account has ${combat}`);
@@ -587,6 +601,15 @@ try {
                 }
                 for (const amt of boneAmounts) {
                     await s.direct({ type: 'bankWithdraw', slot: best!.slot, amount: amt, reason: 'SDK' });
+                }
+                // WC_BANK_LOGS: the next tree's click goes out in the deposit's tick. The server runs the deposits first,
+                // then the click closes the bank (OpLocHandler clearPendingAction) and walks there; the pack is the receipt.
+                if (BANK_LOGS > 0 && boneAmounts.length === 0 && depReqs.length + 2 <= 5) {
+                    const next = choose();
+                    if (next) {
+                        await s.direct({ type: 'interactLoc', x: next.x, z: next.z, locId: next.id, optionIndex: next.op, reason: 'SDK' });
+                        preApproach = next;
+                    }
                 }
                 const depsSettled = () => {
                     const curInv = (s.sdk.getInventory() ?? []) as any[];
@@ -834,6 +857,8 @@ try {
     };
 
     let cur: any = null, moved = false, lastLvl = lvl(), spot = 0;
+    // A tree clicked in a deposit's tick (restock): the approach waits for it without a second click.
+    let preApproach: any = null;
     const spots = [site.anchor, ...(site.more ?? [])];
     let lastXp = xp(), lastGain = now();
     for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft()) && !died && left() > 0; i++) {
@@ -877,12 +902,14 @@ try {
             cur = null;
         }
         if (!cur) {
-            const t = choose();
+            const early = preApproach && standing(preApproach) ? preApproach : null;
+            preApproach = null;
+            const t = early ?? choose();
             // Away from the main spot (either via spot switch or drifting toward secondary trees), a tree kind better
             // than the best in view sends the bot back to the main spot, which holds the site's best trees.
             const pAt = pos();
             const unlocked = Math.max(...TREES.filter(k => k.level <= lvl()).map(k => k.level));
-            if ((spot !== 0 || (pAt && cheb(site.anchor, pAt) > 14)) && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
+            if (!early && (spot !== 0 || (pAt && cheb(site.anchor, pAt) > 14)) && t && (TREES.find(k => k.kind === t.kind)?.level ?? 0) < unlocked) {
                 spot = 0;
                 await walk(site.anchor.x, site.anchor.z, 2);
                 continue;
@@ -898,7 +925,7 @@ try {
             // A tree 4 footprint-perimeter tiles or less away (while not inside an open bank modal): the next knife
             // cycle clicks it directly so the 2-tile/tick run arrives before the T+2 roll.
             const p = pos();
-            if (p && !st()?.bank?.isOpen && process.env.WC_QUICK !== '0' && edgeDist(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
+            if (!early && p && !st()?.bank?.isOpen && process.env.WC_QUICK !== '0' && edgeDist(t, p) <= 4 && process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined) {
                 cur = t;
                 moved = true;
                 quick++;
@@ -909,7 +936,7 @@ try {
             // Direct OPLOC1 clears any open chatbox dialog or bank modal synchronously (OpLocHandler.clearPendingAction);
             // break immediately when beside the true 2x2/3x3 footprint instead of waiting 1-2 stationary ticks.
             const a0 = now();
-            await s.direct({ type: 'interactLoc', x: t.x, z: t.z, locId: t.id, optionIndex: t.op, reason: 'SDK' });
+            if (!early) await s.direct({ type: 'interactLoc', x: t.x, z: t.z, locId: t.id, optionIndex: t.op, reason: 'SDK' });
             approaches++;
             let prev = pos();
             for (let k = 0; k < 25 && !died; k++) {
