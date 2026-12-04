@@ -347,7 +347,7 @@ export function conf0Drops(target: string): RegExp {
 
 // The NPC ids of a generic combat target.
 export function genericCombatNpcIds(target: string): ReadonlySet<number> {
-    const baseId=target==='giant'?GIANT.npc:target==='druid'?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):undefined;
+    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
         : new Set(
@@ -2088,6 +2088,49 @@ export function isNonWildernessGatherGoal(x: number, z: number): boolean {
     return true;
 }
 
+// The Yanille town dungeon: stairs_cellar (1733) at 2603,3078 down to 2601,9478, loc 1734 at 2603,9478 back up
+// (ladders+stairs/scripts/stairs.rs2:133,146; maps/m40_48.jm2, m40_148.jm2).
+export function createYanilleTravel() {
+    const DOWN = { id: 1733, x: 2603, z: 3078 };
+    const UP = { id: 1734, x: 2603, z: 9478 };
+    const inDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
+    const here = (s: CombatSession) => s.sdk.getState()?.player;
+    const cross = async (s: CombatSession, stair: { id: number; x: number; z: number }, op: RegExp, stop: () => boolean, landed: () => boolean) => {
+        for (let i = 0; i < 3 && !stop() && !landed(); i++) {
+            const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === stair.id && Math.abs(l.x - stair.x) <= 1 && Math.abs(l.z - stair.z) <= 1);
+            if (!loc) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            await s.bot.interactLoc(loc, op);
+            await waitUntil(s, () => stop() || landed(), { timeoutTicks: 15 });
+        }
+        return landed();
+    };
+    return {
+        async walk(
+            s: CombatSession,
+            _targetKey: string,
+            goal: { x: number; z: number; level?: number },
+            ground: (x: number, z: number, tol?: number) => Promise<boolean>,
+            stop: () => boolean,
+            tol = 2,
+        ): Promise<boolean> {
+            const cur = here(s);
+            if (!cur) return false;
+            const below = () => inDungeon(here(s)?.worldX ?? 0, here(s)?.worldZ ?? 0);
+            if (inDungeon(goal.x, goal.z) && !inDungeon(cur.worldX, cur.worldZ)) {
+                if (!(await ground(DOWN.x, DOWN.z, 2))) return false;
+                if (!(await cross(s, DOWN, /climb-down|walk-down|^climb$/i, stop, below))) return false;
+            } else if (!inDungeon(goal.x, goal.z) && inDungeon(cur.worldX, cur.worldZ)) {
+                if (!(await ground(UP.x - 1, UP.z, 2))) return false;
+                if (!(await cross(s, UP, /climb-up|walk-up|^climb$/i, stop, () => !below()))) return false;
+            }
+            return ground(goal.x, goal.z, tol);
+        },
+    };
+}
+
 export function createTaverleyTravel() {
     const inDungeon = (x: number, z: number) => x >= 2816 && x <= 2960 && z >= 9664 && z <= 9860;
     const behindDustyGate = (x: number, z: number) =>
@@ -2211,6 +2254,9 @@ export const CONFIGS: Record<
         gatherOnly?: boolean;
         requireTelegrab?: boolean;
         taverley?: boolean;
+        // The Edgeville dungeon route (survivability.ts edgevilleRoute) or the Yanille town dungeon stairs.
+        edgeville?: boolean;
+        yanille?: boolean;
         dustyKey?: boolean;
         dragonShield?: boolean;
         // PLAIN_FOOD pieces that the run carries from the bank (combatFoodWanted).
@@ -2224,6 +2270,24 @@ export const CONFIGS: Record<
         bankSpot: { x: 2946, z: 3368 },
         drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
         taverley: true,
+    },
+    // 11 chaos druids at 3104-3115,9925-9943, past the Edgeville dungeon's Wilderness gate (maps/m48_155.jm2); needs
+    // ALLOW_WILDERNESS=1.
+    edgeville_druid: {
+        npc: /^chaos druid$/i,
+        spot: { x: 3110, z: 9936 },
+        bankSpot: { x: 3094, z: 3491 },
+        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        edgeville: true,
+    },
+    // 7 chaos druids at 2611-2616,9482-9488 under the Yanille town stairs (maps/m40_148.jm2), with no agility
+    // obstacle between; the other 4 druids and the 9 chaos druid warriors stand behind the agility dungeon.
+    yanille_druid: {
+        npc: /^chaos druid$/i,
+        spot: { x: 2613, z: 9485 },
+        bankSpot: { x: 2613, z: 3092 },
+        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        yanille: true,
     },
     trooper: {
         npc: /^khazard trooper$/i,
@@ -2635,9 +2699,13 @@ export async function runGenericCombatSession(
     const dungeonTravel =
         dungeonGiant && !alch?.route
             ? createEdgevilleTravel(ownedSession)
-            : targetConf.taverley && !alch?.route
-                ? createTaverleyTravel()
-                : undefined;
+            : targetConf.edgeville && !alch?.route
+                ? createEdgevilleTravel(ownedSession, allowWild)
+                : targetConf.yanille && !alch?.route
+                    ? createYanilleTravel()
+                    : targetConf.taverley && !alch?.route
+                        ? createTaverleyTravel()
+                        : undefined;
     const cleanupScope = potionPolicy || maximum !== undefined ? combatPotionSession(ownedSession, stopCheck, CAP) : undefined;
     const s = cleanupScope ?? ownedSession;
     const stopEnd = () => combatStopEnd(opts.stopReason?.());
@@ -3066,7 +3134,13 @@ export async function runMeleeGatherCli(
             return;
         }
     }
-    const dungeonTravel = dungeonGiant && !alch?.route ? createEdgevilleTravel(ownedSession) : targetConf.taverley && !alch?.route ? createTaverleyTravel() : undefined;
+    const dungeonTravel = dungeonGiant && !alch?.route
+        ? createEdgevilleTravel(ownedSession)
+        : targetConf.edgeville && !alch?.route
+            ? createEdgevilleTravel(ownedSession, allowWild)
+            : targetConf.yanille && !alch?.route
+                ? createYanilleTravel()
+                : targetConf.taverley && !alch?.route ? createTaverleyTravel() : undefined;
     const cleanupScope = (potionPolicy || maximum !== undefined) && TARGET_KEY !== 'cow' ? combatPotionSession(ownedSession, cowStop.stop, CAP) : undefined;
     const s = cleanupScope ?? ownedSession;
     if (TARGET_KEY === 'cow') {
