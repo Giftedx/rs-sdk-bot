@@ -722,8 +722,7 @@ test('repeated client walk rejection shrinks click span below half lookahead to 
 
 import { harmlessHunter } from '../src/danger';
 import { sessionWalker } from '../src/walk';
-// The bench account of extra:walk-draynor-alkharid: combat 3, 10 Hitpoints, Defence 1, no food. Seed 9 held 30 ticks
-// beside a giant spider (max hit 1) at 3249,3227 and took a way round: about 66 ticks for no damage.
+// The bench account of extra:walk-draynor-alkharid: combat 3, 10 Hitpoints, Defence 1, no food.
 const benchAccount = (hp: number) => ({ combat: 3, hp, maxHp: 10, defence: 1, foodHeal: 0, runTiles: 0 });
 
 test('a live hunter that cannot hurt the account gets no square; a dark wizard and a hurt account keep it', async () => {

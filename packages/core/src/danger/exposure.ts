@@ -526,8 +526,8 @@ export function walkVerdict(p: WalkProfile, e: WalkExposure): WalkVerdict {
 // the NPC attacks from the tile it stands on (2r + 1 tiles, r of walkThreats), at walk speed, keeps a clear verdict for
 // this account. A walking player does not retaliate (auto_retaliate.rs2 needs busy2 = false, and busy2 is true while
 // the player has waypoints), so a hit costs Hitpoints and no ticks. The Hitpoints of each call count: a hurt account
-// dodges again. A giant spider (max hit 1) is harmless to a 10 HP account, and its hold and way round cost
-// extra:walk-draynor-alkharid seed 9 about 66 ticks for no damage. A dark wizard (max hit 4) is not harmless to it.
+// dodges again. A giant spider (max hit 1) is harmless to a 10 HP account; a dark wizard (max hit 4) is not
+// (research/walking.md "Harmless live hunters").
 // A hunter on a multi-combat tile, or with no damage facts, keeps its square.
 let threatById: Map<number, WalkThreat> | undefined;
 export function harmlessHunter(p: WalkProfile, id: number, level: number, x: number, z: number, list: readonly WalkThreat[] = walkThreats()): boolean {
