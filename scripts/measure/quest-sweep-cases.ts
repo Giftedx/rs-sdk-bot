@@ -278,7 +278,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       { quest: 'arena', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
         bank: [], fight: /^NOTE bouncer \d+ ticks casts=0 melee=[1-9]/m },
       // The sword is banked here, so the sweep withdraws and wears it.
-      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68 }, worn: false,
+      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68, Hitpoints: 30 }, worn: false,
         bank: [{ id: 1277, count: 1 }], fight: /^NOTE demon down at \d+ casts=0 melee=[1-9]/m },
     ] as const).map(c => ({
       key: `extra:ironman-${c.quest}-melee`, script: 'scripts/aio-quester.ts', preset: `quest_${c.quest}`, scriptArgs: ['sweep', c.quest], timeoutMs: 900_000,

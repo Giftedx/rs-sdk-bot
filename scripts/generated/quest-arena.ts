@@ -266,7 +266,20 @@ try {
         await fight('ogre', /^khazard ogre$/i, () => inCells());
         q.milestone(8);
         await q.waitUntil(() => q.dialogOpen() || inCells(), 15);
-        if (!inCells()) await q.converse([], () => inCells(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
+        if (!inCells()) await q.converse([], () => inCells() || !q.dialogOpen(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
+        // The kill runs the cutscene only when Justin Servil is within 15 tiles of the tile 8 east of the player
+        // (khazard_ogre.rs2 defeat_arena_ogre); a melee account that chased the ogre west got no cutscene (hosted run
+        // 47447378990 seed 9, at 2602,3167). Khazard's talk at that stage ends in the cells (general_khazard.rs2:17-19, 42-52).
+        for (let i = 0; i < 3 && !inCells(); i++) {
+            await q.waitUntil(() => q.dialogOpen() || inCells(), 5);
+            if (q.dialogOpen()) { await q.converse([], () => inCells() || !q.dialogOpen(), 60, true); continue; }
+            const k = q.npc(/^general khazard$/i);
+            console.log(`WARN ogre: no cutscene at ${q.T()}, talking to Khazard (${k ? `${k.x},${k.z}` : 'not seen'})`);
+            if (!k) break;
+            await q.talkTo(k);
+            await q.waitUntil(() => q.dialogOpen() || inCells(), 20);
+            await q.converse([], () => inCells(), 60, true);
+        }
         if (!inCells()) await q.fail('not in the cells');
         // Wait for the cell guard's final page (general_khazard.rs2:79) and close it so prayer toggle clears protect.
         await q.waitUntil(() => q.dialogOpen(), 15);
