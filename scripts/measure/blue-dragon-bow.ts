@@ -3,15 +3,15 @@
 // and the ticks, so a planner row can price its arrows per Ranged XP. The camp does not pick its arrows up again.
 // Staged (default): start on the safespot (BLUE_DRAGON.safe) with the bow, the anti-dragon shield and 100 or more
 // arrows worn; `kills` camp kills.
-// TRIP=1: start beside a surface bank that holds the kit (trip-kit.ts blueBowKit: bow, shield, arrows, dusty key,
-// Varrock teleport runes, sharks). One combatTrip: the kit from the bank, the walk in through the dusty key gate,
-// camp kills until the pack has no room for a hide and bones, the Varrock teleport and the Varrock West bank. The
-// ticks run from bank to bank, so the rate holds the bank trip.
-// Usage: bun scripts/measure/blue-dragon-bow.ts <bot> [kills=6] [CAP=<total ticks>] [TRIP=1 ARROW=bronze_arrow ARROWS=500]
+// TRIP=1: start beside the home bank (HOME_BANK, trip-kit.ts TRIP_HOMES: falador, the default, or varrock) that holds
+// the kit (blueBowKit: bow, shield, arrows, dusty key, the home teleport's runes, sharks). One combatTrip: the kit from
+// the bank, the walk in through the dusty key gate, camp kills until the pack has no room for a hide and bones, the
+// home teleport and the home bank. The ticks run from bank to bank, so the rate holds the bank trip.
+// Usage: bun scripts/measure/blue-dragon-bow.ts <bot> [kills=6] [CAP=<total ticks>] [TRIP=1 HOME_BANK=falador|varrock ARROW=bronze_arrow ARROWS=500]
 import { finish, openBot } from '../../packages/core/src/bot';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { BLUE_DRAGON, campShootable, runRangedCamp, selectCampTarget } from '../../packages/workers/src/combat/ranged';
-import { blueBowKit, combatTrip } from '../../packages/workers/src/combat/trip-kit';
+import { TRIP_HOMES, blueBowKit, combatTrip, type TripHome } from '../../packages/workers/src/combat/trip-kit';
 
 const [bot, ...args] = process.argv.slice(2);
 for (const a of args) {
@@ -108,7 +108,9 @@ try {
     let ok: boolean;
     let failure: string;
     if (TRIP) {
-        const kit = blueBowKit(process.env.ARROW ?? 'bronze_arrow', Number(process.env.ARROWS ?? 500), Number(process.env.SHARKS ?? 2));
+        const home = (process.env.HOME_BANK ?? 'falador') as TripHome;
+        if (!(home in TRIP_HOMES)) throw Error('HOME_BANK must be one of ' + Object.keys(TRIP_HOMES).join(', '));
+        const kit = blueBowKit(process.env.ARROW ?? 'bronze_arrow', Number(process.env.ARROWS ?? 500), Number(process.env.SHARKS ?? 2), home);
         const trip = await combatTrip(
             s,
             'blue',
@@ -116,7 +118,7 @@ try {
                 camp = await campKills({ kills: KILLS, cap: CAP, stop: () => tripStop() || !!stopped, untilFull: true });
                 return { ok: camp.kills > 0 && !camp.failure, failure: camp.failure, ammo: camp.arrow, ammoUsed: camp.ammoUsed, drops: camp.drops, foods: 0 };
             },
-            { cap: CAP, stop: () => !!stopped, kit },
+            { cap: CAP, stop: () => !!stopped, kit, home },
         );
         ok = trip.ok;
         failure = trip.failure;

@@ -53,7 +53,15 @@ const kitItem = (native: string, count = 1, slot?: number): CombatKit => {
     return { id, count, native, ...(slot === undefined ? {} : { slot }) };
 };
 
-const escapeRunes = () => [kitItem('lawrune'), kitItem('airrune', 3), kitItem('firerune')];
+// Where a combatTrip goes home: the teleport (magic_spells.dbrow levelrequired, runesrequired, tele_coord) and the bank
+// it walks to after it. Varrock is the default for every trip.
+export const TRIP_HOMES = {
+    varrock: { spell: 'magic:varrock_teleport', magic: 25, runes: { lawrune: 1, airrune: 3, firerune: 1 }, square: { x: 3213, z: 3424 }, bank: { x: 3185, z: 3436 } },
+    falador: { spell: 'magic:falador_teleport', magic: 37, runes: { lawrune: 1, airrune: 3, waterrune: 1 }, square: { x: 2965, z: 3378 }, bank: { x: 2946, z: 3368 } },
+} as const;
+export type TripHome = keyof typeof TRIP_HOMES;
+
+const escapeRunes = (home: TripHome = 'varrock') => Object.entries(TRIP_HOMES[home].runes).map(([rune, n]) => kitItem(rune, n));
 
 export const BLUE_KIT: CombatKit[] = [
     kitItem('crossbow', 1, 3),
@@ -79,7 +87,7 @@ export const BLACK_KIT: CombatKit[] = blackKit();
 /** The blue dragon camp with the magic shortbow (runRangedCamp takes any arrow in ARROWS with it). The bow is
  *  two-handed (bows.obj wearpos2=lefthand), so the anti-dragon shield rides in the pack; the camp wears it for each
  *  loot walk off the safespot. */
-export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks = 2): CombatKit[] {
+export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks = 2, home: TripHome = 'varrock'): CombatKit[] {
     if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000 || !Number.isSafeInteger(sharks) || sharks < 0) {
         throw Error('blue dragon bow kit: an arrow of ' + BLACK_ARROWS.join(', ') + ', 100 to 5000 of it and 0 or more sharks');
     }
@@ -88,7 +96,7 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
         kitItem('antidragonbreathshield'),
         kitItem(arrow, arrows, 13),
         kitItem('dusty_key'),
-        ...escapeRunes(),
+        ...escapeRunes(home),
         ...(sharks ? [kitItem('shark', sharks)] : []),
     ];
 }
@@ -241,22 +249,28 @@ export const TELEPORT_WAIT = 8;
 export const inVarrockSquare = (p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
     !!p && p.level === 0 && Math.max(Math.abs(p.worldX - 3213), Math.abs(p.worldZ - 3424)) <= 5;
 
-export async function varrockTeleport(s: CombatSession, stop: () => boolean = () => false) {
-    const home = () => inVarrockSquare(s.sdk.getState()?.player);
-    for (let i = 0; i < TELEPORT_TRIES && !home() && !stop(); i++) {
+export const inHomeSquare = (home: TripHome, p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
+    !!p && p.level === 0 && Math.max(Math.abs(p.worldX - TRIP_HOMES[home].square.x), Math.abs(p.worldZ - TRIP_HOMES[home].square.z)) <= 5;
+
+export async function homeTeleport(s: CombatSession, home: TripHome, stop: () => boolean = () => false) {
+    const there = () => inHomeSquare(home, s.sdk.getState()?.player);
+    for (let i = 0; i < TELEPORT_TRIES && !there() && !stop(); i++) {
         await s.sdk.sendCloseModal();
-        await s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'finite combat emergency return' });
-        await waitUntil(s, () => home() || stop(), { timeoutTicks: TELEPORT_WAIT });
+        await s.direct({ type: 'clickComponent', componentId: componentId(TRIP_HOMES[home].spell), reason: 'finite combat emergency return' });
+        await waitUntil(s, () => there() || stop(), { timeoutTicks: TELEPORT_WAIT });
     }
-    return home();
+    return there();
 }
+
+export const varrockTeleport = (s: CombatSession, stop: () => boolean = () => false) => homeTeleport(s, 'varrock', stop);
 
 export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
-    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[] },
+    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome },
 ) {
+    const home = TRIP_HOMES[o.home ?? 'varrock'];
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid combat trip cap');
     const sess = s as Session;
     const start = s.tick();
@@ -390,7 +404,7 @@ export async function combatTrip(
             if ((initial[Number(id)] ?? 0) < n) throw Error('combat OWN stock missing ' + id + ':' + n);
         }
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 70) throw Error('combat needs HP70 staging');
-        if ((s.sdk.getSkill('Magic')?.level ?? 0) < 25) throw Error('combat needs Magic25 escape');
+        if ((s.sdk.getSkill('Magic')?.level ?? 0) < home.magic) throw Error('combat needs Magic' + home.magic + ' escape');
         if (kind === 'kbd' && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) < 30)) {
             throw Error('combat needs Prayer43 and 30 points');
         }
@@ -546,9 +560,9 @@ export async function combatTrip(
                         wait: (test, ticks) => waitUntil(s, () => test() || !alive(), { timeoutTicks: ticks }),
                     });
                 }
-                if (!near(3213, 3424, 5) && state()!.player!.worldZ > 4000) {
+                if (!near(home.square.x, home.square.z, 5) && state()!.player!.worldZ > 4000) {
                     if (!combatTeleportAllowed(state()!.player!)) throw Error('combat return blocked in high Wilderness; use observed exit');
-                    if (!(await varrockTeleport(s, () => !alive()))) throw Error('combat emergency return missing');
+                    if (!(await homeTeleport(s, o.home ?? 'varrock', () => !alive()))) throw Error('combat emergency return missing');
                     escaped = true;
                 }
                 if (state()!.player!.worldZ < 4000) {
@@ -565,9 +579,9 @@ export async function combatTrip(
                         ]) {
                             if (z! < state()!.player!.worldZ) await walk(x!, z!, true);
                         }
-                        await walk(3185, 3436, true);
+                        await walk(home.bank.x, home.bank.z, true);
                     } else if (!near(p0.worldX, p0.worldZ, 4)) {
-                        await walk(3185, 3436, true);
+                        await walk(home.bank.x, home.bank.z, true);
                     }
                     await deposit();
                     final = totals();
@@ -583,10 +597,9 @@ export async function combatTrip(
     }
     const delta: Record<number, number> = {};
     const detail = result as { ammo?: number; ammoUsed?: number; foods?: number; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
+    // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
-        delta[563] = -1;
-        delta[556] = -3;
-        delta[554] = -1;
+        for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
     }
     if (detail?.ammoUsed) delta[detail.ammo ?? 877] = -detail.ammoUsed;
     if (routeFoods || detail?.foods) delta[385] = -routeFoods - (detail?.foods ?? 0);
