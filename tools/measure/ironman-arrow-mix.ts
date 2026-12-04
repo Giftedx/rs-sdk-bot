@@ -8,7 +8,8 @@
 // 930 bronze arrows, 4,976 ticks bank to bank (3.15/3.45/2.99 arrows per 1,000 XP; 65.1/54.7/56.0 XP a tick). The
 // engine formulas below give only the XP a shot of each arrow against bronze. Check: they put rune at 485 XP a shot;
 // the staged rune bench (extra:blue-dragon-msb-rune, hosted run 47413812104) measured 276,500 XP for 528 arrows = 524.
-// Each trip also reads one Falador teleport: a law, 3 air and a water rune (runes.obj cost 40, 4, 4).
+// Each trip also reads one Falador teleport: a law, 3 air and a water rune (runes.obj cost 40, 4, 4), bought in the Magic
+// Guild shop (magic_guild.inv magicguildshop, sell 1000, delta 10; the door asks Magic 66, magic_guild.rs2:11).
 // Engine: hit roll randominc(attack) > randominc(defence) (player_combat.rs2:65); attack (level + 8) * (bonus + 64),
 // max hit ((level + 8) * (arrow rangebonus + 64) + 320) / 640 (player_combat_stat.rs2, combat.rs2); npc defence
 // (defence + 9) * (rangedefence + 64) (npc_combat.rs2:330); damage randominc(max) capped at the npc's hitpoints
@@ -19,7 +20,8 @@ import { xpForLevel } from '../../packages/planner/src/curve';
 const XP99 = xpForLevel(99);
 const FARM = 11.95; // coins a tick, thieve-knights (research/goldfarm.md)
 const BRONZE = { xp: 291_400, arrows: 930, ticks: 4_976, bestXpPerTick: 65.1, trips: 3 }; // hosted run 47415722826
-const TELEPORT_COINS = 40 + 3 * 4 + 4;
+// [rune cost, runes a trip] for the Falador teleport (magic_spells.dbrow runesrequired).
+const TELEPORT_RUNES: readonly [number, number][] = [[40, 1], [4, 3], [4, 1]];
 const [needArg, shopsArg] = process.argv.slice(2);
 const NEED = Number(needArg ?? 541890); // ranged-dragons Ranged XP in the realistic CLI order
 const SHOPS_ON = new Set((shopsArg ?? 'lowe,guild').split(','));
@@ -80,6 +82,7 @@ const xpPerArrow = Object.fromEntries((Object.keys(ARROWS) as Arrow[]).map(a => 
 const SHOT_TICKS = { realistic: BRONZE.ticks / BRONZE.arrows, floor: bronzeXp / BRONZE.bestXpPerTick };
 
 const shopUnit = (cost: number, i: number) => Math.max(1, Math.floor(((1000 + Math.min(5000, i * 10)) * cost) / 1000));
+const runeCoins = (trips: number) => TELEPORT_RUNES.reduce((sum, [cost, n]) => sum + Array.from({ length: n * trips }, (_, i) => shopUnit(cost, i)).reduce((a, b) => a + b, 0), 0);
 // Shops with stock at sell 1000, delta 10: Lowe's archeryshop (varrock.inv), ranging_guild_bowshop (ranging.inv, Ranged 40 gate).
 const SHOPS: [string, Arrow, number][] = [
     ['lowe', 'bronze', 2000], ['lowe', 'iron', 1500], ['lowe', 'steel', 1000],
@@ -111,5 +114,5 @@ for (const mode of ['realistic', 'floor'] as const) {
     const trips = Math.ceil(work / (BRONZE.ticks / BRONZE.trips));
     console.log(`[${mode}] ${n} arrows ${JSON.stringify(mix)}, ${coins} coins (${(coins / FARM).toFixed(0)} farm ticks), ` +
         `${work.toFixed(0)} work ticks, ${(NEED / work).toFixed(1)} Ranged XP a tick${xp < NEED ? ', STOCK SHORT' : ''}; ` +
-        `${trips} trips, ${trips * TELEPORT_COINS} coins of teleport runes, ${coins + trips * TELEPORT_COINS} coins in all`);
+        `${trips} trips, ${runeCoins(trips)} coins of teleport runes, ${coins + runeCoins(trips)} coins in all`);
 }
