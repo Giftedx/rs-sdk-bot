@@ -45,8 +45,8 @@ try {
     const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
     const pickup = (label: string, id: number) => q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 15, 4);
     // The gate teleports the bot across (sheepherder_gate.rs2:1-21); in from the west needs the suit worn.
-    const gateIn = () => q.step('gate in', () => q.opLoc(GATE, 1), () => x() >= 2595, 12, 4);
-    const gateOut = () => q.step('gate out', () => q.opLoc(GATE, 1), () => x() <= 2594, 12, 4);
+    const gateIn = () => q.step('gate in', () => q.opLoc(GATE, 1), () => inPen(x(), z()), 12, 4);
+    const gateOut = () => q.step('gate out', () => q.opLoc(GATE, 1), () => !inPen(x(), z()), 12, 4);
     const banned = new Set<number>();
     const copies = (n: number): any[] => (q.st()?.nearbyNpcs ?? []).filter((m: any) => m.name === `Diseased sheep ${n}` && !banned.has(m.index) && !inPen(m.x, m.z));
     const prod = (m: any) => q.s.direct({ type: 'interactNpc', npcIndex: m.index, optionIndex: m.optionsWithIndex?.find((o: any) => /prod/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
@@ -113,6 +113,8 @@ try {
     const left = new Set(questDone ? [] : [1, 2, 3, 4]);
     while (left.size) {
         const n = [...left].sort((a, b) => q.cheb(SPAWN[a]!.x, SPAWN[a]!.z) - q.cheb(SPAWN[b]!.x, SPAWN[b]!.z))[0]!;
+        // Its bones in the pack (a resume): the server refuses the prod, and the furnace pass below burns them.
+        if (q.has(BONES[n]!)) { left.delete(n); continue; }
         // Sheep 1 grazes south of the pen; the walk round the pen's east side is given as waypoints.
         // The walks are client-routed dashes: walkPath "opens" the pen gate as a door, and the gate teleports the
         // suited bot into the pen (one trial stood 224 ticks inside it).
@@ -127,9 +129,11 @@ try {
             await q.guard(`sheep ${n}`);
             lastTick = q.s.tick();
             const cur = m && (q.st()?.nearbyNpcs ?? []).find((o: any) => o.index === m.index);
+            // The prod in the gate zone teleports the sheep into the pen, then deletes it and sends the jump message two
+            // ticks later (p_delay(2), diseased_sheep.rs2:90-100).
+            const jumped = (t: Tile | null) => !!t && (inGateZone(t.x, t.z) || inPen(t.x, t.z));
+            if (cur ? inPen(cur.x, cur.z) : jumped(lastSeen)) { await q.waitUntil(() => jumps() !== j0, 6); if (jumps() !== j0) break; }
             if (!cur) {
-                // The prod in the gate zone deletes the sheep before the jump message (p_delay(2), diseased_sheep.rs2:90-100).
-                if (lastSeen && inGateZone(lastSeen.x, lastSeen.z)) { await q.waitUntil(() => jumps() !== j0, 6); if (jumps() !== j0) break; }
                 m = pick(n); pending = null; lastSeen = null;
                 if (!m) {
                     if (++noSheep >= 5) await q.fail(`sheep ${n}: no copy in reach after ${noSheep} searches (${banned.size} banned)`);
@@ -164,22 +168,31 @@ try {
         left.delete(n);
         q.milestone(`sheep${n}`);
         // The jumped sheep is a new NPC that lasts 150 ticks (npc_add(..., 150), diseased_sheep.rs2:95), so it is
-        // fed at once: in, the feed (it drops its bones, :139-164), the bones into the furnace, out.
+        // fed at once: in, the feed (it drops its bones, :139-164), the bones picked up, out.
         await gateIn();
         const bones = BONES[n]!;
         await q.step(`feed ${n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Diseased sheep ${n}` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
         await q.converse([], () => !q.dialogOpen(), 6);
         await q.waitUntil(() => !!ground(bones), 6);
         await pickup(`bones ${n}`, bones);
+        q.milestone(`fed${n}`);
+        if (left.size) await gateOut();
+    }
+
+    // 6. The bones of all four into the furnace in one trip: Halgrive checks only that all four are burned
+    // (councillor_halgrive.rs2:61), and one sheep's bones stop only the prod of that same sheep (diseased_sheep.rs2:69).
+    for (const n of [1, 2, 3, 4]) {
+        const bones = BONES[n]!;
+        if (!q.has(bones)) continue;
+        if (!inPen(x(), z())) await gateIn();
         await q.step(`furnace ${n}`, () => q.useOnLoc(bones, FURNACE), () => !q.has(bones), 10, 4);
         await q.waitTicks(3);   // p_delay(3) before the bits are set (sheepherder_furnace.rs2:16-23)
-        await gateOut();
         q.milestone(`burned${n}`);
     }
 
-    // 6. Out, back to Halgrive, who queues the completion.
+    // 7. Out, back to Halgrive, who queues the completion.
     if (!questDone) {
-        await gateOut();
+        if (inPen(x(), z())) await gateOut();
         await q.walk('to halgrive', [{ x: HALGRIVE.x, z: HALGRIVE.z + 1, tol: 2 }]);
         await q.talk('halgrive 2', /^councillor halgrive$/i, [], () => questDone, HALGRIVE, 60, true);
         await q.converse([], () => !q.dialogOpen(), 10);
