@@ -904,20 +904,33 @@
       "source": "alchemy.rs2"
     },
     {
-      "id": "rc-fire-body",
-      "label": "Loop D: Single-Click 28-Essence Auto-Mine + Fire/Body Altar -> Runecraft 99",
-      "guideOrder": 56,
-      "kind": "skill",
-      "place": "edgeville",
+      "id": "dueling-rings",
+      "label": "Rings of Dueling for the Fire Altar Loop (about 54 rings: gold bar + emerald + Enchant Lvl-2)",
+      "guideOrder": 55.5,
+      "kind": "prep",
+      "place": "al-kharid",
       "qp": 0,
       "requires": ["mine-craft-shilo", "warchest-rc"],
+      "minLevel": { "magic": 27, "crafting": 27 },
+      "ticks": { "floor": 1300, "realistic": 1800 },
+      "evidence": "ESTIMATE",
+      "source": "Runecraft 41 to 99 at fire is about 5,600 essence. 2 ring charges per 26-essence trip (dueling-tele-1 and dueling-tele-2 in extra:rune-supply-fire-return) is 104 essence per 8-charge ring, so about 54 rings. Per ring, not measured: mine and smelt 1 gold ore, craft the emerald ring at a furnace, cast Enchant Lvl-2 (1 cosmic + 3 water). Emeralds come from the Shilo gem stock and cosmic runes from the warchest. About 25 ticks per ring with bank trips. research/runecraft-ladder.md 'Strict solo'."
+    },
+    {
+      "id": "rc-fire-dueling",
+      "label": "Loop D: 28-Essence Aubury Mining + Fire Altar by Ring of Dueling -> Runecraft 99",
+      "guideOrder": 56,
+      "kind": "skill",
+      "place": "varrock",
+      "qp": 0,
+      "requires": ["mine-craft-shilo", "warchest-rc", "dueling-rings"],
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 23.3, "realistic": 21.3, "evidence": "MEASURED", "source": "extra:ironman-self-mined-fire, the whole self-mined loop (52 essence mined, 104 fire runes crafted, 9,100 Runecraft XP): 391t after PR #1771 (essence 298t + fire 93t, seed 7) = 23.3 XP/t floor; 424/421/427t in PR #1709 (3 seeds) = 21.3 XP/t realistic. The craft legs alone (extra:rune-supply-fire-return 92.7t per 2 trips, PR #1749/#1765) left the essence time unmeasured." }
+        "xpPerTick": { "floor": 24.3, "realistic": 23.7, "evidence": "MEASURED", "source": "Two banked legs, measured apart in hosted run 47395325805 (seeds 7, 8, 9): extra:essence-28-trip 306/310/313t for 56 essence (5.46-5.59 t/essence) and extra:rune-supply-fire-return 91/92/93t for 52 essence (1.75-1.79 t/essence), 175 XP per essence. Best 175/7.21 = 24.3 XP/t, worst 175/7.38 = 23.7 XP/t. The same run's whole 26-essence chain extra:ironman-self-mined-fire took 385-391t for 9,100 XP (23.3-23.6 XP/t). Body (18.0), cosmic (16.6) and nature (13.9 XP/t) lose; law has no route; research/runecraft-ladder.md 'Strict solo'." }
       },
       "evidence": "MEASURED",
-      "source": "extra:ironman-self-mined-fire (PR #1709 and #1771; preset Mining 61, Runecraft 50, rune pickaxe)"
+      "source": "hosted run 47395325805 (preset Mining 99, Runecraft 99, rune pickaxe); ring cost in dueling-rings"
     }
   ]
 }
