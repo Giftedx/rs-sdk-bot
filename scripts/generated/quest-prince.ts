@@ -88,34 +88,41 @@ try {
         if (on && ((q.st()?.player?.combatLevel ?? 99) > 52 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
         if (!!p?.activePrayers?.[PROTECT_MELEE] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
     };
-    // The guards spawn outside the jail (3121,3249 and 3127,3248, knowledge/npcs.json) and Keli and Joe stand inside, so
-    // an account the guards hunt shuts the jail door behind it; a guard that followed it in is led out first and the
-    // door shut on it (the live strict run's way, .practice/ironman-live-run/sweep2-live.ts). Fighting them at combat 13
+    // Every NPC melee hit closes the player's dialog before Protect from Melee blocks its damage (npc_combat_melee.rs2:36
+    // if_close), so a hunted account talks only with no guard beside it. The guards spawn outside the jail (3121,3249 and
+    // 3127,3248, knowledge/npcs.json) and Keli and Joe inside, so the account waits for Keli inside, leads a guard that
+    // wandered in out, steps in and shuts the door (the live strict run's way, .practice/ironman-live-run/sweep2-live.ts).
+    // The door loc_1536 is on the north edge of 3128,3246, so the jail runs to z 3246. Fighting the guards at combat 13
     // with 20 Fire Strikes and Protect from Melee ended at the hitpoint floor (hosted run 47442041466, seed 9).
-    const inJail = (px: number, pz: number) => px >= 3122 && px <= 3130 && pz >= 3240 && pz <= 3245;
+    const inJail = (px: number, pz: number) => px >= 3122 && px <= 3130 && pz >= 3240 && pz <= 3246;
     const guardInside = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
+    const keliInside = () => { const k: any = q.npc(/^lady keli$/i); return !k || inJail(k.x, k.z); };
     const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
     const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
     const shutJail = async (): Promise<void> => {
         if (!hunted()) return;
-        for (let i = 0; i < 8; i++) {
-            if (inJail(x(), z()) && !jailDoorOpen() && !guardInside()) return;
+        for (let i = 0; i < 10; i++) {
+            const inside = inJail(x(), z());
+            if (inside && !jailDoorOpen() && !guardInside()) return;
             if (guardInside()) {
-                if (inJail(x(), z())) {
-                    if (!jailDoorOpen()) await jailDoor();
+                if (inside) {
+                    await q.walk('jail door step', [{ x: 3128, z: 3246, tol: 0 }]);
+                    await jailDoor();
                     await q.walk('lure guard out', [{ x: 3128, z: 3252, tol: 1 }]);
                 }
                 await q.waitUntil(() => !guardInside(), 10);
                 continue;
             }
-            if (!inJail(x(), z())) {
-                if (!jailDoorOpen()) await jailDoor();
+            if (!keliInside()) { await q.waitUntil(keliInside, 10); if (!keliInside()) continue; }
+            if (!inside) {
+                await jailDoor();
                 await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
+                continue;
             }
             const d = jailDoorOpen();
             if (d) { await q.opLoc(d, q.opIndex(d, /^close$/i)); await q.waitTicks(2); }
         }
-        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()}`);
+        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} keliInside=${keliInside()}`);
     };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
