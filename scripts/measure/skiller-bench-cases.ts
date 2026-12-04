@@ -171,6 +171,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
       pass: s => ok(s) && /"made":169,/.test(s),
     }),
+    // 28 logs: the second one-tick refill withdraws the last log, which the server can cut before the client sees it.
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=28', 'CAP=400', 'MEMBERS=1'], {
+      key: 'extra:fletch-longbow-banked-last1', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 28 }] },
+      pass: s => ok(s) && /"made":28,"banked":28,/.test(s),
+    }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },
@@ -220,6 +226,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, inventory: [590, 1351, 303, 1265, 1205, 1277, 1171, 841, 315, 2309].map(id => ({ id, count: 1 }))
         .concat([{ id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }, { id: 995, count: 25 }]),
       bank: [{ id: 1511, count: 2 }, { id: 1521, count: 3 }] },
+    }),
+    // The ironman row fm-willows as a full loop: the willow logs wc-3t-draynor banks at Draynor, 4 loads of 27, withdrawn,
+    // walked to a line and burned, with every bank trip in the ticks.
+    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=99', 'LOG=willow', 'BURN_ONLY=1', 'MAX_LOGS=108', 'TOOL_BUDGET=0', 'CAP=1500'], {
+      key: 'extra:firemaking-willows-banked', timeoutMs: 600_000, output: /"logsBurnt":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Firemaking: 43 }, inventory: [{ id: 590, count: 1 }], bank: [{ id: 1519, count: 108 }] },
     }),
     skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=76', 'PROGRESSIVE=stock', 'CLEAR_PACK=1', 'TOOL_BUDGET=0', 'CAP=1500'], {
       key: 'extra:firemaking-stock-high',

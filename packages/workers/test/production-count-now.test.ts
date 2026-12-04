@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { canSendCountNow, clearCountFlag, sendCountNow } from '../src/bank-artisan/crafting-production';
+import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import { canSendCountNow, canWriteHeldUse, clearCountFlag, sendCountNow, writeHeldUse } from '../src/bank-artisan/crafting-production';
 
 test('sendCountNow writes RESUME_P_COUNTDIALOG (180) with a 4-byte count, without waiting for the count box', () => {
     const wrote: [string, number][] = [];
@@ -20,4 +21,15 @@ test('sendCountNow writes RESUME_P_COUNTDIALOG (180) with a 4-byte count, withou
     client.dialogInputOpen = true;
     clearCountFlag(client);
     expect(client.dialogInputOpen).toBe(false);
+});
+
+test('writeHeldUse writes OPHELDU with the target item and slot first, then the used item and slot, both on component 3214', () => {
+    const wrote: [string, number][] = [];
+    const client = { writeOpcode: (op: number) => wrote.push(['op', op]), out: { p2: (v: number) => wrote.push(['p2', v]) }, flush: () => {} };
+    expect(canWriteHeldUse(client)).toBe(true);
+    // Knife (946) in slot 0 used on the willow log (1519) that withdraw-all puts in slot 1.
+    expect(writeHeldUse(client, { obj: 1519, slot: 1, useObj: 946, useSlot: 0 })).toBe(true);
+    expect(wrote).toEqual([['op', ClientProt.OPHELDU], ['p2', 1519], ['p2', 1], ['p2', 3214], ['p2', 946], ['p2', 0], ['p2', 3214]]);
+    expect(writeHeldUse(client, { obj: 1519, slot: -1, useObj: 946, useSlot: 0 })).toBe(false);
+    expect(canWriteHeldUse({})).toBe(false);
 });
