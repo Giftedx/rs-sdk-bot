@@ -48,7 +48,7 @@ anvil (25 a bar x 25, the same for every iron item, `smithing.rs2`). Superheat o
 | Zoo iron kept, Superheat on the walk to the bank, platebodies at the anvil | 93.7-94.2 | 1,325 Magic, 875 Mining | 1 nature rune | hosted, below |
 | The same, Superheat at the rocks before the walk | 82.3 | 1,325 Magic, 875 Mining | 1 nature rune | hosted, below |
 | Gold with Goldsmith gauntlets, Al Kharid furnace | 12.9-13.7 | 875 Mining | none | PR #1731 |
-| Zoo iron banked, Al Kharid furnace, platebodies at the anvil (`smith-iron-furnace`) | 33.5-35.4 | 1,750 Mining | 2 ores | hosted, 'Own runes' |
+| Zoo iron banked, Al Kharid furnace, platebodies at the anvil (`smith-iron-furnace`) | 36.96-37.38 | 1,750 Mining | 2 ores | hosted, 'Own runes' |
 | Furnace iron with a ring of forging | not priced | 875 Mining | 1 ore; Enchant Lvl-2 needs a cosmic rune | no strict cosmic talisman |
 | Steel by Superheat | below 60 | 1,325 Magic | 2 coal and 1 nature rune | estimate: 3 ores a bar |
 
@@ -176,18 +176,25 @@ temporary `moss_giant` target: 40 kills in 1,626 ticks (40.7 ticks a kill, 2 ban
 41,700. **Gap:** one run on a worker patch that is not merged; the drop is a geometric wait, so a bad run takes 2-3
 times as long.
 
-**Claim:** Smithing from zoo iron without Superheat gives 33.5-35.4 Smithing XP a tick (`smith-iron-furnace`), against
+**Claim:** a furnace load sized to the bars still to make wastes a third of the smelt leg; a load of twice the bars
+left cuts it to 5.307-5.435 ticks a smelt. **Conditions:** iron with no ring of forging refines half the time
+(`smelting.rs2` `randominc(1)`), Al Kharid furnace and bank, one ore a smelt every 4 ticks (the script's `weakqueue`
+delays). **Evidence:** `extra:smelt-iron-40` with the old load (hosted run 47445539037, seed 7): 553 ticks, 196 of them
+moving; the engine trace (`BENCH_TRACE`) shows two loads of 28 ores, then loads of 10, 7, 6 and 3. With twice the bars
+left (run 47447375187): 398, 375 and 396 ticks, 84 moving. **Gap:** none.
+
+**Claim:** Smithing from zoo iron without Superheat gives 36.96-37.38 Smithing XP a tick (`smith-iron-furnace`), against
 93.7-94.2 with it, and 1.867 Mining XP for each Smithing XP. **Conditions:** the ore mined at the zoo rocks and walked to
 the Ardougne south bank with no cast (adamant pickaxe, Mining 49, knife reset); banked ore smelted from the Al Kharid
 bank (`smelting.rs2` refines iron half the time without a ring of forging, so a bar takes 2 ores); banked bars into iron
-platebodies at the Varrock west anvil. A bar is 2 x (6.365-6.382 + 6.015-6.744) + 1.736 = 26.50-27.99 ticks for 937.5
+platebodies at the Varrock west anvil. A load carries twice the bars still to make (`smeltLoadUnits`). A bar is 2 x (6.365-6.382 + 5.307-5.435) + 1.736 = 25.08-25.37 ticks for 937.5
 Smithing XP. The walks between the legs take 514-590 ticks once. **Evidence:** hosted runs, seeds 7, 8 and 9:
 `extra:zoo-iron-ore-long` (`scripts/measure/zoo-superheat-bank.ts` mode `ore`, 10 trips, run 47427058325) 249 ores in
-1,588, 1,589 and 1,585 ticks; `extra:smelt-iron-40` (run 47427058325) 40 bars from 82, 78 and 66 ores in 553, 507 and
-397 ticks; `extra:smith-iron-platebody-banked` (run 47416023462) 217 ticks for 125 bars; `extra:walk-ardougne-draynor`
+1,588, 1,589 and 1,585 ticks; `extra:smelt-iron-40` (run 47447375187) 40 bars from 75, 69 and 74 ores in 398, 375 and
+396 ticks; `extra:smith-iron-platebody-banked` (run 47416023462) 217 ticks for 125 bars; `extra:walk-ardougne-draynor`
 232-234 ticks and `extra:walk-draynor-alkharid` 132-204 (run 47430501476), `extra:walk-alkharid-varrock-west` 150-152
 (run 47429402611). One `walk-to` from Ardougne to Al Kharid finds no route inside its 15-second search. **Gap:** the
-smelt bench's 66 to 82 ores for 40 bars is the 50% roll at 3 seeds; the rate uses the expected 2 ores a bar.
+smelt bench's 69 to 75 ores for 40 bars is the 50% roll at 3 seeds; the rate uses the expected 2 ores a bar.
 
 **Claim:** Curse with a staff of earth casts at 53.4-71.7 Magic XP a tick, the same as with a full rune kit. A cast
 takes 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. **Conditions:** Magic 61, start at the Ardougne
