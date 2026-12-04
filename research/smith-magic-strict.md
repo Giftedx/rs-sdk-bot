@@ -183,11 +183,13 @@ cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Ev
 
 ## Planner effect
 
-**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 66,753 and Magic 99 at 150,541; the
-21-board sum is 1,911,385 realistic and 1,674,634 floor, against 1,678,116 and 1,434,770 with the shop runes.
+**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 66,785 and Magic 99 at 150,573; the
+21-board sum is 1,853,229 realistic and 1,619,221 floor, against 1,590,662 and 1,499,596 with the shop runes.
 **Conditions:** `bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`
-(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `7d46527189`.
-**Evidence:** `smith-iron-furnace` runs 12,000 ticks (54,753 to 66,753) and also ends Mining 99. Watch Tower runs
+(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `a6ea5f0c61`.
+**Evidence:** `smith-iron-furnace` runs 12,000 ticks (54,785 to 66,785) and also ends Mining 99. Watch Tower runs
 first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks) and `body-talisman` (4,679) run before
-`magic-curse-99` (14,761 ticks, 135,780 to 150,541). Its Runecraft XP moves Runecraft 99 to 196,554 from 231,234.
-**Gap:** the talisman and Curse benches use kit presets, not a strict chain from a new account.
+`magic-curse-99` (14,761 ticks, 135,812 to 150,573). `wc-3t-draynor` keeps the steel axe: the adamant axe needs one
+Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64 kills, so the giants run
+until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for the steel axe before
+master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a new account.

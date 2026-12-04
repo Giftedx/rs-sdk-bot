@@ -227,8 +227,8 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 279.9);
-        expect(wc.workTicks).toBe(chopTicks + 678 + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
+        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
