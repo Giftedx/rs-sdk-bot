@@ -289,24 +289,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The Runecraft 99 tail: the essence leg with full 28-essence trips, and the craft leg at each members altar from its
     // own bank (2 trips each), to compare ticks per essence against extra:ironman-self-mined-fire.
-    {
-      key: 'extra:essence-28-trip',
+    ...([
+      ['extra:essence-28-trip', 'aubury', { x: 3253, z: 3420 }],
+      ['extra:essence-28-distentor', 'distentor', { x: 2613, z: 3092 }],
+    ] as const).map(([key, site, bank]) => ({
+      key,
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
-      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 1200 28'],
+      scriptArgs: [`scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 ESSENCE_SITE=${site} -- mining essence 1200 28`],
       presetConfig: {
-        position: { x: 3253, z: 3420, level: 0 },
+        position: { ...bank, level: 0 },
         varps: { 63: 6, 101: 1, 281: 1000 },
-        skills: { Attack: 40, Mining: 99, Runecraft: 99, Hitpoints: 99, Defence: 99 },
+        skills: { Attack: 40, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
         equipment: [{ id: 1275, count: 1, slot: 3 }],
       },
-      pass: s => {
+      pass: (s: string) => {
         const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
         if (!gather || !/^RESULT ok chain rounds=1 ok=1 failed=0\r?$/m.test(s)) return false;
         const mined = JSON.parse(gather);
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
-    },
+    })),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {

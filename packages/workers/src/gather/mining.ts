@@ -1562,11 +1562,23 @@ async function runOreGathererSession(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Varrock Aubury Rune Essence Gatherer (`mining:essence`)
+// 4. Rune Essence Gatherer (`mining:essence`): Aubury at Varrock, or Distentor in the Yanille Wizards' Guild
 // ---------------------------------------------------------------------------
 const ESSENCE_BANK_SPOT = { x: 3253, z: 3420 };
 const AUBURY_DOOR_ENTRY = { x: 3253, z: 3400 };
 const AUBURY_INSIDE = { x: 3253, z: 3402 };
+// The mine's exit portal returns a player to the wizard that sent them (%exit_essence_mine_coord, essence_mine.rs2).
+// Distentor (guild_wizard, opnpc3 teleports) is behind the guild door, which needs Magic 66 (magic_guild.rs2).
+export type EssenceSite = 'aubury' | 'distentor';
+export const ESSENCE_SITES: Readonly<Record<EssenceSite, { bank: { x: number; z: number }; wizard: RegExp; wizardId: number; wizardTile: { x: number; z: number }; minMagic: number }>> = {
+    aubury: { bank: ESSENCE_BANK_SPOT, wizard: /aubury/i, wizardId: 553, wizardTile: AUBURY_INSIDE, minMagic: 1 },
+    distentor: { bank: { x: 2613, z: 3092 }, wizard: /distentor/i, wizardId: 462, wizardTile: { x: 2594, z: 3089 }, minMagic: 66 },
+};
+export function parseEssenceSite(v: string | undefined): EssenceSite {
+    if (v === undefined || v === '' || v === 'aubury') return 'aubury';
+    if (v === 'distentor') return 'distentor';
+    throw Error(`invalid ESSENCE_SITE ${v}: expected aubury or distentor`);
+}
 const SHOP_DOOR = { x: 3253, z: 3399 };
 const ESSENCE_ROCKS = [
     { x: 2891, z: 4847 },
@@ -1791,7 +1803,7 @@ export function dist(a: { x: number; z: number }, b: { worldX: number; worldZ: n
 
 export async function runEssenceGatherer(
     s: Session,
-    o: { cap: number; bankAt: number; maxTrips?: number; allowShopUpgrade?: boolean; stop?: () => boolean; deps?: GatherExternalDeps },
+    o: { cap: number; bankAt: number; maxTrips?: number; allowShopUpgrade?: boolean; site?: EssenceSite; stop?: () => boolean; deps?: GatherExternalDeps },
 ) {
     if (
         !Number.isSafeInteger(o.cap) ||
@@ -1804,6 +1816,10 @@ export async function runEssenceGatherer(
         throw Error('invalid essence limits');
     }
     const start = s.tick();
+    const site = ESSENCE_SITES[o.site ?? 'aubury'];
+    const yanille = o.site === 'distentor';
+    // The pickaxe shop upgrade returns to the Varrock bank, so it runs only from Aubury.
+    const allowShop = !!o.allowShopUpgrade && !yanille;
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
     const inv = () => s.sdk.getInventory();
@@ -1823,6 +1839,10 @@ export async function runEssenceGatherer(
     const runeMysteries = rawQuests.find(q => /rune\s*mysteries/i.test(q.name ?? ''));
     if (runeMysteries && runeMysteries.state !== 'complete' && runeMysteries.state !== 'unknown') {
         const msg = 'Rune Mysteries quest required: incomplete before essence mine';
+        return { ok: false, totalMined: 0, totalBanked: 0, held: essenceCount(), trips: 0, died: false, failure: msg };
+    }
+    if ((s.sdk.getSkill('Magic')?.baseLevel ?? 1) < site.minMagic) {
+        const msg = `Magic ${site.minMagic} required: the guild door before ${o.site}`;
         return { ok: false, totalMined: 0, totalBanked: 0, held: essenceCount(), trips: 0, died: false, failure: msg };
     }
 
@@ -1883,11 +1903,11 @@ export async function runEssenceGatherer(
     let cachedWalker: Promise<PathDeps> | undefined;
     const getWalker = () => (cachedWalker ??= sessionWalker(s));
     const failedRouteKeys = new Set<string>();
-    const walk = async (x: number, z: number, tol = 1, earlyStop?: () => boolean): Promise<boolean> => {
+    const walk = async (x: number, z: number, tol = 1, earlyStop?: () => boolean, forceRoute = false): Promise<boolean> => {
         if (earlyStop?.()) return true;
         const p = pos();
         if (p && dist({ x, z }, p) <= tol) return true;
-        if (p && !isInMine() && (p.level !== 0 || dist({ x, z }, p) > 60)) {
+        if (p && !isInMine() && (forceRoute || p.level !== 0 || dist({ x, z }, p) > 60)) {
             const routeKey = `${p.worldX},${p.worldZ},${p.level}->${x},${z}`;
             if (failedRouteKeys.has(routeKey)) return false;
             const prevPhase = ledgerPhaseOf(s);
@@ -1975,7 +1995,28 @@ export async function runEssenceGatherer(
             active();
             return;
         }
-        if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
+        if (yanille) {
+            const booth = () => pickNearestDirectBankLoc(st()?.nearbyLocs, { x: site.bank.x, z: site.bank.z, level: 0 }, pos(), { boundsRadius: 6 });
+            if (!booth()) await walk(site.bank.x, site.bank.z, 2, () => !!booth(), true);
+            active();
+            const b = booth();
+            if (hasFastBank && b && typeof s.sdk.sendInteractLoc === 'function') {
+                await dismissModalIfOpen();
+                const gen0 = s.bankObservation?.()?.generation ?? 0;
+                const opened = await action('open-bank', async () => {
+                    const reply = await s.sdk.sendInteractLoc(b.loc.x, b.loc.z, b.loc.id, b.op.opIndex);
+                    if (!reply.success || !directLocRouted(reply)) return false;
+                    await waitUntil(
+                        s,
+                        () => over() || !!st()?.dialog?.isOpen || (!!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen0),
+                        { timeoutTicks: 20 },
+                    );
+                    return !!st()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen0;
+                });
+                active();
+                if (opened) return;
+            }
+        } else if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
             if (readyForDirectVarrockBank() && (await tryDirectVarrockBankOpen())) return;
             if (dist(ESSENCE_BANK_SPOT, pos() ?? ESSENCE_BANK_SPOT) > 2) {
                 await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
@@ -2046,7 +2087,7 @@ export async function runEssenceGatherer(
         const willWalkToAuburyNext =
             canNonBlockingBankClose() &&
             !needsPickCheck() &&
-            (!o.allowShopUpgrade || !shouldAttemptShopUpgrade(shopGate, tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]), s.tick()));
+            (!allowShop || !shouldAttemptShopUpgrade(shopGate, tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]), s.tick()));
         if (willWalkToAuburyNext) {
             closingBankTick = s.tick();
             await action('close-bank', () => s.direct!({ type: 'closeModal', reason: 'SDK' }));
@@ -2059,7 +2100,7 @@ export async function runEssenceGatherer(
         active();
     };
     const maybeBuyShopPickaxe = async (keepOpenForPickCheck = false) => {
-        if (!o.allowShopUpgrade || over()) return;
+        if (!allowShop || over()) return;
         const tierNow = tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]);
         if (!shouldAttemptShopUpgrade(shopGate, tierNow, s.tick())) return;
         if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
@@ -2137,7 +2178,7 @@ export async function runEssenceGatherer(
         }
     };
     const teleportToMine = async () => {
-        const findAubury = () => (st()?.nearbyNpcs ?? []).find(n => /aubury/i.test(n.name) || n.id === 553);
+        const findAubury = () => (st()?.nearbyNpcs ?? []).find(n => site.wizard.test(n.name) || n.id === site.wizardId);
         const reachableAubury = () => {
             const p = pos();
             const n = findAubury();
@@ -2169,6 +2210,15 @@ export async function runEssenceGatherer(
             if (/Rune Mysteries quest required/i.test(problem ?? '')) throw new Error(problem!);
             return 'timeout';
         };
+        if (yanille) {
+            if (!reachableAubury()) await walk(site.wizardTile.x, site.wizardTile.z, 2, () => !!reachableAubury(), true);
+            if (over()) return;
+            const wizard = reachableAubury() ?? findAubury();
+            if (!wizard) throw new Error('Distentor not found in the guild');
+            const outcome = await waitForTeleport(wizard);
+            if (outcome === 'teleported' || over()) return;
+            throw new Error('Teleport to essence mine timed out');
+        }
         if (hasFastBank) {
             if (!reachableAubury()) {
                 await walk(AUBURY_DOOR_ENTRY.x, AUBURY_DOOR_ENTRY.z, 2, () => !!reachableAubury());
@@ -2340,10 +2390,13 @@ export async function runEssenceGatherer(
             const needsDeposit = inv().some(i => !PICKAXES.includes(i.id));
             const needsBank = needsDeposit || (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck());
             const p = pos();
-            if (hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
+            if (!yanille && hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
                 await openDoorIfNeeded();
             }
-            if (hasFastBank) {
+            // From Distentor, openBank routes through the guild door to the Yanille booth itself.
+            if (yanille) {
+                if (over()) throw Error('no essence progress: final bank route incomplete');
+            } else if (hasFastBank) {
                 if (needsBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
                     await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
                 }
@@ -3303,6 +3356,7 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                 bankAt,
                 maxTrips: cfg.target?.trips ?? (maxTrips === undefined ? undefined : Number(maxTrips)),
                 allowShopUpgrade: resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0',
+                site: parseEssenceSite(resolveSetting(cfg, 'ESSENCE_SITE')),
                 stop,
                 deps: cfg.deps,
             });
