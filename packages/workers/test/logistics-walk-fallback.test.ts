@@ -77,8 +77,8 @@ test('from the Kandarin box the walk east searches its own route first; Ardougne
 });
 
 test('a direct search over its ferry-leg budget takes the ferries', async () => {
-    // Hosted run 47442766899: extra:walk-varrock-ardougne failed at tick 0 with "no route (search over 15000 ms)"
-    // and never tried the boats it had the fare for.
+    // A direct search that ends on its budget ("no route (search over N ms) to") takes the boats when the pack
+    // holds the fare, as a search that found no route does.
     const ARDOUGNE_BANK = { x: 2655, z: 3283, level: 0 }, DRAYNOR = { x: 3092, z: 3243, level: 0 };
     for (const [name, fallback] of [['logistics', walkWithFerryFallback], ['market', marketWalk]] as const) {
         for (const [from, to] of [[VARROCK, ARDOUGNE], [ARDOUGNE_BANK, DRAYNOR]] as const) {
