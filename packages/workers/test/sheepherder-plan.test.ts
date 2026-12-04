@@ -1,0 +1,117 @@
+import { describe, expect, test } from 'bun:test';
+import { herdStep, inGateZone, inPen, ownMove, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
+
+// An open field: only the pen fence blocks (a step into or out of the pen).
+const field: CanStep = (x, z, dx, dz) => inPen(x, z) === inPen(x + dx, z + dz);
+const open = () => true;
+
+// A small copy of the server rules the planner relies on (see sheepherder-plan.ts): input, then the NPC phase, then the
+// player phase; p_arrivedelay; ops dropped while delayed; a prod pushes the sheep one tile away, a tick later.
+function simulate(sheep0: Tile, bot0: Tile, maxTicks = 200) {
+    let sheep = { ...sheep0 }, bot = { ...bot0 }, way = null as Tile | null;
+    let fireAt = -1, target = false, walkTo: Tile | null = null, lastMove = -10, movedAt = -10, jumped = -1;
+    let pending: Pending | null = null, prods = 0;
+    const fire = (t: number) => {
+        prods++;
+        if (inGateZone(sheep.x, sheep.z)) { jumped = t; return; }
+        const dx = sheep.x - bot.x, dz = sheep.z - bot.z;
+        const d = Math.abs(dz) > Math.abs(dx) ? [0, Math.sign(dz)] : [dx > 0 ? 1 : -1, 0];
+        way = { x: sheep.x + d[0]!, z: sheep.z + d[1]! };
+    };
+    const adjacent = () => Math.abs(bot.x - sheep.x) + Math.abs(bot.z - sheep.z) === 1;
+    const step = (to: Tile, t: number, n: number) => {
+        for (let i = 0; i < n && (bot.x !== to.x || bot.z !== to.z); i++) {
+            bot = { x: bot.x + Math.sign(to.x - bot.x), z: bot.z + Math.sign(to.z - bot.z) };
+            lastMove = t;
+        }
+    };
+    let action: HerdAction | null = null;
+    for (let t = 1; t <= maxTicks && jumped < 0; t++) {
+        // Input.
+        if (action && fireAt !== t) {
+            if (action.kind === 'prod') { target = true; walkTo = null; }
+            if (action.kind === 'walk') { target = false; walkTo = action.to; }
+        }
+        // NPC phase.
+        if (way && field(sheep.x, sheep.z, way.x - sheep.x, way.z - sheep.z)) sheep = way;
+        way = null;
+        // Player phase.
+        if (fireAt === t) { fire(t); fireAt = -1; }
+        else if (target) {
+            if (!adjacent()) {
+                // The nearest side of the sheep.
+                const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: sheep.x + dx!, z: sheep.z + dz! }))
+                    .sort((a, b) => Math.max(Math.abs(a.x - bot.x), Math.abs(a.z - bot.z)) - Math.max(Math.abs(b.x - bot.x), Math.abs(b.z - bot.z)));
+                step(sides[0]!, t, 2);
+            }
+            if (adjacent()) { target = false; if (lastMove >= t - 1) fireAt = t + 1; else fire(t); }
+        } else if (walkTo) step(walkTo, t, 2);
+        if (lastMove === t) movedAt = t;
+        // The bot reads the state of tick t and acts in tick t + 1.
+        action = herdStep({ tick: t, bot, botMovedAt: movedAt, sheep, pending }, field, (s, d) => pushPath(s.x, s.z, field, open, new Set(), d));
+        if (action.kind === 'prod' && action.pending) pending = action.pending;
+    }
+    return { jumped, prods };
+}
+
+describe('sheep herder push planner', () => {
+    test('pushPath goes straight along the open side of the pen and ends in the gate zone', () => {
+        const path = pushPath(2600, 3370, field, open)!;
+        expect(path[0]).toEqual({ x: 2600, z: 3370 });
+        expect(inGateZone(path.at(-1)!.x, path.at(-1)!.z)).toBe(true);
+        // 6 tiles west and 7 south: 13 pushes, one turn.
+        expect(path.length - 1).toBe(13);
+        const turns = path.slice(2).filter((p, i) => p.x - path[i + 1]!.x !== path[i + 1]!.x - path[i]!.x || p.z - path[i + 1]!.z !== path[i + 1]!.z - path[i]!.z).length;
+        expect(turns).toBe(1);
+        expect(path.every(p => !inPen(p.x, p.z))).toBe(true);
+    });
+
+    test('pushCollision bans door tiles for the sheep and the bot', () => {
+        const can = pushCollision(field, new Set([tileKey(2598, 3370)]));
+        const path = pushPath(2600, 3370, can, open)!;
+        expect(path.some(p => p.x === 2598 && p.z === 3370)).toBe(false);
+        expect(path.some(p => p.x === 2599 && p.z === 3370 && path.some(q => q.x === 2598 && q.z === 3370))).toBe(false);
+    });
+
+    test('other NPC tiles block the sheep step and the bot tile', () => {
+        const path = pushPath(2600, 3370, field, open, new Set([tileKey(2599, 3370)]))!;
+        expect(path[1]).not.toEqual({ x: 2599, z: 3370 });
+    });
+
+    test('a straight run costs 2 ticks a push', () => {
+        // 2 tiles north of a sheep 7 tiles north of the gate zone: 7 pushes, then the jump prod.
+        const { jumped, prods } = simulate({ x: 2594, z: 3370 }, { x: 2594, z: 3372 });
+        expect(prods).toBe(8);
+        // The first op goes out in tick 2 and moves the bot, so it fires in tick 3; then one prod each 2 ticks.
+        expect(jumped).toBe(3 + 7 * 2);
+    });
+
+    test('a turn costs one extra tick', () => {
+        // 6 pushes west, a turn, 7 pushes south, the jump.
+        const { jumped, prods } = simulate({ x: 2600, z: 3370 }, { x: 2602, z: 3370 });
+        expect(prods).toBe(14);
+        expect(jumped).toBe(3 + 13 * 2 + 1);
+    });
+
+    test('ownMove tells the step of a prod from the sheep\'s own wander', () => {
+        const pending: Pending = { fireAt: 10, dir: [-1, 0], from: { x: 2600, z: 3370 }, bot: { x: 2601, z: 3370 } };
+        expect(ownMove(11, { x: 2600, z: 3370 }, { x: 2599, z: 3370 }, pending)).toBe(false);
+        expect(ownMove(11, { x: 2600, z: 3370 }, { x: 2600, z: 3369 }, pending)).toBe(true);
+        expect(ownMove(12, { x: 2599, z: 3370 }, { x: 2598, z: 3370 }, pending)).toBe(true);
+        expect(ownMove(12, { x: 2599, z: 3370 }, { x: 2599, z: 3370 }, pending)).toBe(false);
+    });
+
+    test('a wandering sheep gets a prod from any side', () => {
+        const v = { tick: 20, bot: { x: 2605, z: 3375 }, botMovedAt: 18, sheep: { x: 2600, z: 3370 }, pending: null, wandering: true };
+        expect(herdStep(v, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('prod');
+        expect(herdStep({ ...v, wandering: false }, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('walk');
+    });
+
+    test('a bot far from the sheep walks to the push tile first', () => {
+        const { jumped, prods } = simulate({ x: 2594, z: 3370 }, { x: 2604, z: 3380 });
+        expect(prods).toBe(8);
+        // 10 tiles at 2 a tick, then the straight run.
+        expect(jumped).toBeGreaterThan(3 + 7 * 2);
+        expect(jumped).toBeLessThanOrEqual(3 + 7 * 2 + 6);
+    });
+});

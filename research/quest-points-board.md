@@ -1302,7 +1302,7 @@ The walks between the 4 quests are not in the counts.
 | Black Knights' Fortress | `scripts/generated/quest-blackknight.ts` | 327, 327, 323 | MEASURED 3/3 |
 | Ernest the Chicken | `scripts/generated/quest-haunted.ts` | 410, 414, 412 | MEASURED 3/3 |
 | Prince Ali Rescue | `scripts/generated/quest-prince.ts` | 638, 621, 607 | MEASURED 3/3 |
-| Sheep Herder | `scripts/generated/quest-sheepherder.ts` | 1668, 1580, 1697 | MEASURED 3/3 |
+| Sheep Herder | `scripts/generated/quest-sheepherder.ts` | 684, 718, 784 | MEASURED 3/3 |
 
 ### Black Knights' Fortress
 
@@ -1391,43 +1391,52 @@ was faster than ours); QP at end 145; Quest Points WIN at 102,075 / 130,441 -> 1
 
 ### Sheep Herder
 
-`RESULT ok qp=4 ... ticks=1668 hpMin=99 eats=0 walkTicks=183 retries=0 died=false` (runs: 1668, 1580, 1697 ticks),
-each with `Congratulations! Quest complete!`. Route: Halgrive "What's wrong?", "I can do that for you." gives the feed
-(`quests/quest_sheepherder/scripts/npcs/councillor_halgrive.rs2:18-58`) 0-42; Orbon's suit for 100 coins
-(`doctor_orbon.rs2:135-162`), both pieces worn 42-68; the walk to the pen, the cattle prod from the pen floor (2604,3357)
-and out, the prod wielded 68-149; the 4 sheep 149-1580/1697; Halgrive queues the completion (`:68-75`).
-Each sheep: prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the gate
-(`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the bones
-into the furnace (165 at 2605,3360, `sheepherder_furnace.rs2`), out. Prods per sheep in the 3 runs: 74-95 (sheep 1),
-50-78 (2), 59-145 (4), 87-173 (3), against a shortest push path of 46, 31, 44, 58.
+`RESULT ok qp=4 ... ticks=684 hpMin=99 eats=0 walkTicks=183 died=false` (hosted run 47443071405, seeds 7, 8, 9: 684,
+718, 784 ticks; seeds 10, 11, 12: 729, 746, 718), each with `Congratulations! Quest complete!`. Route: Halgrive
+"What's wrong?", "I can do that for you." gives the feed (`quests/quest_sheepherder/scripts/npcs/councillor_halgrive.rs2:18-58`)
+0-5; Orbon's suit for 100 coins (`doctor_orbon.rs2:135-162`), both pieces worn 5-14; the walk to the pen gate (103
+tiles round Orbon's house) 14-71; the cattle prod from the pen floor (2604,3357), out, the prod wielded 71-94; the 4
+sheep 94-603; the 4 bones into the furnace 603-627; Halgrive queues the completion (`:68-75`) 627-684.
+Each sheep: a dash to its spawn, prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the
+gate (`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the
+bones picked up, out. Herd ticks per sheep at seeds 7-12: 95-131 (sheep 1), 61-95 (2), 91-111 (4), 118-153 (3), for
+push paths of 44-46, 31, 44-46 and 56-58 pushes.
 Findings:
-- A prod moves the sheep one tile away from the bot (`:81-89`); the script plans the push path to the gate zone by BFS
-  over the SDK collision (`canTravel`), with the bot's tile behind each step open and free of NPCs. A 2x2 tree
-  (2607,3343) covers 2608,3344, which `canTravel` alone passed as a bot tile.
-- The sheep wander back toward their spawn (wanderrange 3; the ai_timer resets the mode every 10-30 ticks, `:103-113`).
-  This is most of the spread and why the prods are 1.5-3 times the push path. Before each prod the script checks the
-  sheep is still on the tile it planned from.
-- The jumped sheep is a new NPC that lasts 150 ticks (`npc_add(..., 150)`, `:95`). The first trial herded all 4 and
-  then found none to feed; the script feeds and burns each sheep as soon as it is in.
-- `walkPath` treats the pen gate as a door and "opens" it: the gate teleports a suited bot into the pen, and one trial
-  stood 224 ticks inside it. The walks to the sheep are client-routed dashes.
-- A sheep can wander into a pocket with no push (2594,3357 by the fence; 2571,3385). The script waits, and after 10
-  tries takes another copy of the same sheep (each has 3 spawns).
+- A prod (`p_arrivedelay`, `:24`) fires in the tick of the op when the bot did not move in that tick or the tick before,
+  else one tick later (`PlayerOps.ts` P_ARRIVEDELAY). It pushes the sheep one tile away on the x or z axis
+  (`coord_direction`, `npc_walk`), and the sheep steps in the NPC phase of the next tick. An op sent while the bot is
+  held is dropped (`OpNpcHandler.ts`). So a straight run costs 2 ticks a push: the next op goes out in the tick after a
+  prod fires. A turn costs 1 more tick. `packages/workers/src/quest/sheepherder-plan.ts` (`herdStep`) predicts the
+  fire tick and the sheep's next tile and decides once a tick. Waiting to see the sheep move costs 3 or more ticks a push.
+- The push planner (`pushPath`) costs 2 ticks a push and 1 a turn. It needs the bot's tile behind each step open,
+  outside the pen and free of NPCs. It bans door tiles: the route map opens every door, and the Fishing Guild door
+  (2611,3394) on sheep 4's field stalled the herd at seed 7 for about 500 ticks.
+- The sheep wander back toward their spawn (wanderrange 3, `Npc.ts` wanderMode). The ai_timer sets the mode back to
+  wander every 10-30 ticks (`:103-113`), and each prod sets it to none. A sheep that walks 2 ticks on its own gets a prod
+  from any side, which stops the walk.
+- A sheep can walk into a dead end with no push: the lane at 2610,3351-3352 east of the pen, and 2594,3357 by the fence.
+  After 4 ticks with no push the script takes another copy of the same sheep (each has 3 spawns).
+- The jumped sheep is a new NPC that lasts 150 ticks (`npc_add(..., 150)`, `:95`), so each sheep is fed as soon as it
+  is in. One sheep's bones stop only the prod of that same sheep (`:69`), and Halgrive checks only that all 4 are
+  burned (`councillor_halgrive.rs2:61`). So all 4 bones go into the furnace in one trip at the end. The furnace's
+  `p_delay(3)` holds the bot 4 ticks (`delayedUntil = tick + 1 + 3`), so each burn takes 5 ticks.
+- `walkPath` treats the pen gate as a door and "opens" it: the gate teleports a suited bot into the pen. The walks to
+  the sheep are client-routed dashes.
 - No helper items: feed, suit, prod and bones are untradeable (`quest_sheepherder.obj`). Coins: 100.
 
 ### Planner change for `qp-filler`
 
-The row keeps its QP (18, or 14 with lever `combat-hp-bound`). Ticks: floor = the sum of the 4 best runs (323 + 410 +
-607 + 1,580 = 2,920), realistic = the sum of the 4 worst (327 + 414 + 638 + 1,697 = 3,076), MEASURED, under
-`combat-hp-bound` and `rival-dialogue-burst`. Without the lever the
-row also holds Witch's House: 3,364 / 3,561 (+444 / 485, row `witch`). The walks between the 4
-quests (Draynor, Al Kharid, Ardougne, Falador) are not in the counts.
-`haggis-cli research/hiscores-live.json`, scenario a: Overall finish 41,374 floor / 44,270 realistic before and after
-(the row is after the last 99). Quest Points finish 102,220 / 130,401 -> 103,752 / 129,314 (WIN either way). QP at end
-145. `bun test packages/planner`: 42 pass, 0 fail.
-Next: Sheep Herder is 54% of the row. The herd is the lever: prod from the tile 2 behind on straight runs more often,
-and herd the far sheep (3, 4) with fewer re-plans. An amulet of glory would cut Prince Ali's 4 teleport walks, if a
-helper can supply one charged.
+The row keeps its QP (18, or 14 with lever `combat-hp-bound`). Ticks in `packages/planner/src/haggis-boards.json`
+(row `qp-filler`, lockstep bench seeds 7, 8, 9): floor = the sum of the 4 best runs (270 + 341 + 482 + 684 = 1,777),
+realistic = the sum of the 4 worst (274 + 341 + 489 + 784 = 1,888), MEASURED, under `combat-hp-bound` and
+`rival-dialogue-burst`. Without the lever the row also holds Witch's House: 2,221 / 2,373 (+444 / 485, row `witch`).
+The walks between the 4 quests (Draynor, Al Kharid, Ardougne, Falador) are not in the counts.
+`haggis-cli research/hiscores-live.json`, scenario a: Overall finish 25,135 floor / 25,706 realistic (the row is after
+the last 99). Quest Points finish 83,148 / 87,799. Dedicated Quest Points specialist 61,015 / 65,225 (WIN). QP at end
+145. `bun test packages/planner`: 243 pass, 0 fail.
+Next: Sheep Herder is still the largest quest of the row. Its herd runs near 2 ticks a push. What is left is the 57-tick
+walk from Orbon to the pen and the 57-tick walk back to Halgrive. An amulet of glory would cut Prince Ali's 4 teleport
+walks, if a helper can supply one charged.
 
 ### Alfred Grimhand's Barcrawl (the `barcrawl` row, a requirement of `scorpion`)
 
