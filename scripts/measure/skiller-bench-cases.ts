@@ -307,6 +307,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     },
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-body-edgeville',
+      presetConfig: {
+        position: { x: 3094, z: 3491, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [{ id: 1436, count: 54 }, { id: 1446, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'body' && r.consumed === 54 && r.xp === 54 * 187.5 && r.xpBalanced === true && r.bankEssence === 0;
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=cosmic', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-cosmic-zanaris',
       presetConfig: {
