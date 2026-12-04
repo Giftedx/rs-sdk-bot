@@ -4,6 +4,12 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from '../ironman-live-test/runner';
+import { buildReceipt, sourceRevision, stageForScript, type StageState } from './stage-receipt';
+
+const SKILL_NAMES = [
+    'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
+    'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft',
+] as const;
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 
@@ -17,7 +23,9 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
 
 const args = process.argv.slice(2);
 const scriptArg = flagValue(args, '--script');
-const account = flagValue(args, '--account') ?? 'IrnBru';
+// The practice bench runs `bun <script> <bot> ...args`, so a first argument that is not a flag names the account.
+const positionalAccount = args[0] && !args[0].startsWith('--') ? args[0] : undefined;
+const account = flagValue(args, '--account') ?? positionalAccount ?? 'IrnBru';
 const alt = flagValue(args, '--alt');
 const isLoop = args.includes('--is-loop');
 
@@ -27,8 +35,11 @@ if (!existsSync(scriptPath)) throw new Error(`Script not found: ${scriptPath}`);
 
 // Ensure loop modules never touch local practice .sav files or presetUtil.
 if (!process.argv.includes('--resume-save')) process.argv.push('--resume-save');
-delete process.env.SIM_LOCKSTEP;
-delete process.env.SIM_DET;
+// A live run never steps in lockstep. The practice bench (positional account) does, so it keeps both variables.
+if (!positionalAccount) {
+    delete process.env.SIM_LOCKSTEP;
+    delete process.env.SIM_DET;
+}
 
 const [
     { openBot: rawOpenBot },
@@ -146,6 +157,7 @@ const trackedOpenBot = async (name: string = account, opts?: OpenBotOptions): Pr
     return s;
 };
 
+let mainQuest: QuestCtx | undefined;
 const trackedOpenQuest = async (opts: OpenQuestOpts = {}): Promise<QuestCtx> => {
     const session = opts.session ?? await trackedOpenBot(opts.name ?? account);
     const baseCap = opts.cap ?? 10_000;
@@ -172,8 +184,36 @@ const trackedOpenQuest = async (opts: OpenQuestOpts = {}): Promise<QuestCtx> => 
         const afterReason = readAbortReason();
         if (afterReason) await triggerAnomalyAbort(afterReason);
     };
+    if ((opts.name ?? account) === account) mainQuest = q;
     return q;
 };
+
+/**
+ * The account's state at the end of the stage and its receipt (stage-receipt.ts). A stage whose outputs are not met
+ * fails here, so a zero exit code always means the receipt passed.
+ */
+function stageReceipt(): void {
+    const stage = stageForScript(ROOT, scriptArg!, process.env);
+    if (!stage) {
+        console.log(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in stage-receipt.ts STAGES' })}`);
+        return;
+    }
+    const q = mainQuest;
+    const session = q?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0];
+    let state: StageState | undefined;
+    if (session) {
+        const skills: Record<string, number> = {};
+        for (const name of SKILL_NAMES) skills[name] = session.sdk.getSkillXp(name) ?? 0;
+        const quests = q ? helpers.sumQp(q) : undefined;
+        state = { qp: quests?.qp ?? -1, completedQuests: quests?.completed.length ?? -1, skills, source: 'STAGE_STATE' };
+        console.log(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills })}`);
+    }
+    const receipt = buildReceipt({
+        stage, account, alt: alt ?? null, source: sourceRevision(ROOT), release: process.env.WORKER_RELEASE, exitCode: 0, state,
+    });
+    console.log(`STAGE_RECEIPT ${JSON.stringify(receipt)}`);
+    if (!receipt.evaluation.pass) throw new Error(`stage ${stage.id} outputs not met: ${receipt.evaluation.missing.join('; ')}`);
+}
 
 const forbiddenPresetUtil = new Proxy({} as RunnerContext['presetUtil'], {
     get(_, prop) {
@@ -221,6 +261,7 @@ try {
         await abortAfterRun;
         throw new Error(`LIVE_ANOMALY_ABORT: ${readAbortReason() ?? 'aborted during run'}`);
     }
+    stageReceipt();
     if (trackedSessions.length > 0) {
         const settledOk = await settleAll(true, `live ${scriptArg} complete`);
         if (!settledOk) throw new Error(`Session settlement failed for ${scriptArg}`);

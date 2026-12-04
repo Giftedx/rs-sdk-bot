@@ -4,48 +4,21 @@ import { join, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
+import {
+    STAGES, buildReceipt, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    type StageDef, type StageReceipt,
+} from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const LIVE_DIR = join(ROOT, '.practice', 'ironman-live-run');
 const LOGS_DIR = join(LIVE_DIR, 'logs');
-const STATE_PATH = join(LIVE_DIR, 'state.json');
+const RECEIPTS_DIR = join(LIVE_DIR, 'receipts');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
 const ABORT_FLAG_PATH = join(LIVE_DIR, 'graceful-abort.flag');
 
-interface StageDef {
-    id: string;
-    kind: 'standalone' | 'module';
-    script: string;
-    needsAlt?: boolean;
-    isLoop?: boolean;
-    extraEnv?: Record<string, string>;
-}
+// The stage table, with each stage's required outputs, lives in stage-receipt.ts.
 
-export const STAGES: readonly StageDef[] = [
-    { id: 'sweep1', kind: 'standalone', script: 'scripts/ironman-live-run/sweep1-live.ts' },
-    { id: 'sweep2', kind: 'standalone', script: 'scripts/ironman-live-run/sweep2-live.ts', needsAlt: true },
-    { id: 'sweep3', kind: 'standalone', script: 'scripts/ironman-live-run/sweep3-live.ts' },
-    { id: 'sweep4', kind: 'standalone', script: 'scripts/ironman-live-run/sweep4-live.ts' },
-    { id: 'sweep5', kind: 'standalone', script: 'scripts/ironman-live-run/sweep5-live.ts' },
-    { id: 'sweep6', kind: 'module', script: 'scripts/ironman-live-run/sweep6-live.ts' },
-    { id: 'sweep7', kind: 'module', script: 'scripts/ironman-live-run/sweep7-live.ts' },
-    { id: 'sweep8', kind: 'module', script: 'scripts/ironman-live-run/sweep8-live.ts', needsAlt: true },
-    { id: 'sweep9', kind: 'module', script: 'scripts/ironman-live-run/sweep9-live.ts' },
-    { id: 'sweep10', kind: 'module', script: 'scripts/ironman-live-run/sweep10-live.ts' },
-    { id: 'sweep11', kind: 'module', script: 'scripts/ironman-live-run/sweep11-live.ts' },
-    { id: 'sweep12', kind: 'module', script: 'scripts/ironman-live-run/sweep12-live.ts' },
-    { id: 'sweep13', kind: 'module', script: 'scripts/ironman-live-run/sweep13-live.ts' },
-    { id: 'sweep14', kind: 'module', script: 'scripts/ironman-live-run/sweep14-live.ts' },
-    { id: 'sweep15', kind: 'module', script: 'scripts/ironman-live-run/sweep15-live.ts' },
-    { id: 'loop-a', kind: 'module', script: 'scripts/ironman-live-run/loop-a-live.ts', isLoop: true },
-    { id: 'loop-c1', kind: 'module', script: 'scripts/ironman-live-run/loop-c-live.ts', isLoop: true, extraEnv: { LOOP_C_PART: '1' } },
-    // Shortest-finish first: each board's clock stops at its 99, so the quick boards go first.
-    // loop-c2 finishes Prayer (~145t), Crafting tail, Cooking (~700t), Fletching (~10k t); loop-b Herblore (~17k t); loop-d Runecraft (~52k t).
-    { id: 'loop-c2', kind: 'module', script: 'scripts/ironman-live-run/loop-c-live.ts', isLoop: true, extraEnv: { LOOP_C_PART: '2' } },
-    { id: 'loop-b', kind: 'module', script: 'scripts/ironman-live-run/loop-b-live.ts', isLoop: true },
-    { id: 'loop-d', kind: 'module', script: 'scripts/ironman-live-run/loop-d-live.ts', isLoop: true },
-];
 
 interface StageTelemetry {
     ledgers: Array<Record<string, string | number>>;
@@ -66,13 +39,14 @@ interface StageRecord {
     checkpoint?: unknown;
     loopMarkers?: Record<string, unknown>;
     telemetry?: StageTelemetry;
+    receipt?: StageReceipt;
     error?: string;
 }
 
 interface RunnerState {
     account: string;
     alt: string;
-    updatedAt: string;
+    updatedAt?: string;
     stages: Record<string, StageRecord>;
 }
 
@@ -84,20 +58,26 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
     return val;
 }
 
-function loadState(account: string, alt: string): RunnerState {
-    if (existsSync(STATE_PATH)) {
-        try {
-            return JSON.parse(readFileSync(STATE_PATH, 'utf8')) as RunnerState;
-        } catch {
-            // Recreate corrupt state cleanly
-        }
-    }
-    return { account, alt, updatedAt: new Date().toISOString(), stages: {} };
+// One state file per account and partner (stage-receipt.ts stateFileFor). The shared state.json of earlier runs is
+// read only with --accept-legacy-state, for the same account and partner.
+function loadState(account: string, alt: string, acceptLegacy: boolean): RunnerState {
+    const { state, legacy } = loadKeyedState(LIVE_DIR, account, alt, acceptLegacy);
+    if (legacy.length > 0) console.log(`[live-runner] Accepted legacy state.json passes without receipts: ${legacy.join(', ')}`);
+    return state as RunnerState;
 }
 
 function saveState(state: RunnerState): void {
     state.updatedAt = new Date().toISOString();
-    writeFileSync(STATE_PATH, JSON.stringify(state, null, 2) + '\n');
+    writeFileSync(stateFileFor(LIVE_DIR, state.account, state.alt), JSON.stringify(state, null, 2) + '\n');
+}
+
+function writeReceipt(receipt: StageReceipt): string {
+    const dir = join(RECEIPTS_DIR, receipt.account);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
+    writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
+    appendFileSync(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
+    return file;
 }
 
 function checkStopFiles(account: string, alt?: string): string | null {
@@ -226,9 +206,9 @@ function selectStages(args: readonly string[], state: RunnerState): StageDef[] {
 
     let startIdx = 0;
     if (resume) {
-        const idx = STAGES.findIndex(s => state.stages[s.id]?.status !== 'passed');
+        const idx = resumeIndex(STAGES, state, state.account, state.alt);
         if (idx < 0) {
-            console.log('[live-runner] All stages already marked passed in state.json.');
+            console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];
         }
         startIdx = idx;
@@ -249,7 +229,7 @@ function selectStages(args: readonly string[], state: RunnerState): StageDef[] {
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--stage <id> | --from <id> --to <id> | --resume]');
+        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
         console.log('Stages:', STAGES.map(s => s.id).join(', '));
         return;
     }
@@ -257,7 +237,7 @@ async function main(): Promise<void> {
     mkdirSync(LOGS_DIR, { recursive: true });
     const account = flagValue(args, '--account') ?? 'IrnBru';
     const alt = flagValue(args, '--alt') ?? 'Mightyrod';
-    const state = loadState(account, alt);
+    const state = loadState(account, alt, args.includes('--accept-legacy-state'));
     state.account = account;
     state.alt = alt;
     const plan = selectStages(args, state);
@@ -411,7 +391,14 @@ async function main(): Promise<void> {
         const telemetry = parseStageTelemetry(text);
         const finishedAt = new Date().toISOString();
         const wallSec = Number(((Date.now() - startMs) / 1000).toFixed(1));
-        const status: StageRecord['status'] = code === 0 ? 'passed' : 'failed';
+        // The receipt decides the pass: a zero exit code also needs the stage's saved outputs (stage-receipt.ts).
+        const receipt = buildReceipt({
+            stage, account, alt, source: sourceRevision(ROOT), release, exitCode: code,
+            startedAt: new Date(startMs).toISOString(), finishedAt, state: parseStageState(text),
+        });
+        const receiptPath = writeReceipt(receipt);
+        console.log(`[live-runner] Receipt ${stage.id}: pass=${receipt.pass}${receipt.evaluation.missing.length ? ` missing=${receipt.evaluation.missing.join('; ')}` : ''} -> ${receiptPath}`);
+        const status: StageRecord['status'] = receipt.pass ? 'passed' : 'failed';
 
         appendFileSync(
             TELEMETRY_PATH,
@@ -428,7 +415,8 @@ async function main(): Promise<void> {
             }) + '\n',
         );
 
-        if (code !== 0) {
+        if (!receipt.pass) {
+            const why = code !== 0 ? `exited with code ${code}` : `outputs not met: ${receipt.evaluation.missing.join('; ')}`;
             state.stages[stage.id] = {
                 ...state.stages[stage.id],
                 status: 'failed',
@@ -437,10 +425,11 @@ async function main(): Promise<void> {
                 wallSec,
                 ...markers,
                 telemetry,
-                error: `Exited with code ${code}; see ${logPath}`,
+                receipt,
+                error: `${why}; see ${logPath}`,
             };
             saveState(state);
-            throw new Error(`Stage ${stage.id} failed (exit=${code}); resume later with --resume after fixing.`);
+            throw new Error(`Stage ${stage.id} failed (${why}); resume later with --resume after fixing.`);
         }
 
         state.stages[stage.id] = {
@@ -451,6 +440,7 @@ async function main(): Promise<void> {
             wallSec,
             ...markers,
             telemetry,
+            receipt,
         };
         saveState(state);
         console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);

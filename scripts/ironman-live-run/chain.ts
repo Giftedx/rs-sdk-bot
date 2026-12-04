@@ -2,23 +2,30 @@
 // The owner hold stop-IrnBru keeps IrnBru out of fleet work. It is lifted only
 // while this chain runs and is put back when the chain ends, whatever the result.
 // A failed stage is retried with --resume, at most MAX_TRIES times per stage.
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// The next stage is the first one without a passing receipt for the account (stage-receipt.ts). Extra arguments, such
+// as --accept-legacy-state, go to live-runner.ts.
+import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { STAGES, loadKeyedState, resumeIndex } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const DIR = join(ROOT, '.practice', 'ironman-live-run');
-const STOP = join(ROOT, '.practice', 'stop-IrnBru');
-const HELD = join(DIR, 'stop-IrnBru.held');
+const ACCOUNT = 'IrnBru';
+const ALT = 'Mightyrod';
+const STOP = join(ROOT, '.practice', `stop-${ACCOUNT}`);
+const HELD = join(DIR, `stop-${ACCOUNT}.held`);
 const LOG = join(DIR, 'logs', 'chain.log');
-const STATE = join(DIR, 'state.json');
 const MAX_TRIES = 6;
 const OTHER_STOPS = ['stop-all', 'stop-swarm', 'stop-ironman-chain'];
+const EXTRA_ARGS = process.argv.slice(2);
+const ACCEPT_LEGACY = EXTRA_ARGS.includes('--accept-legacy-state');
 
+mkdirSync(join(DIR, 'logs'), { recursive: true });
 const log = (m: string) => { const l = `[chain ${new Date().toISOString()}] ${m}`; console.log(l); appendFileSync(LOG, l + '\n'); };
 const nextStage = (): string | null => {
-    const s = JSON.parse(readFileSync(STATE, 'utf8')).stages as Record<string, { status: string }>;
-    const order = ['loop-c2', 'loop-b', 'loop-d'];
-    return order.find(id => s[id]?.status !== 'passed') ?? null;
+    const { state } = loadKeyedState(DIR, ACCOUNT, ALT, ACCEPT_LEGACY);
+    const idx = resumeIndex(STAGES, state, ACCOUNT, ALT);
+    return idx < 0 ? null : STAGES[idx]!.id;
 };
 
 if (existsSync(STOP)) { renameSync(STOP, HELD); log(`lifted ${STOP} -> ${HELD}`); }
@@ -41,7 +48,7 @@ try {
         if (n > MAX_TRIES) { log(`${stage} failed ${MAX_TRIES} times; ending`); break; }
         tries.set(stage, n);
         log(`start ${stage} try ${n}`);
-        const proc = Bun.spawn(['bun', join(import.meta.dir, 'live-runner.ts'), '--resume'], {
+        const proc = Bun.spawn(['bun', join(import.meta.dir, 'live-runner.ts'), '--resume', '--account', ACCOUNT, '--alt', ALT, ...EXTRA_ARGS], {
             cwd: ROOT, stdout: 'inherit', stderr: 'inherit', windowsHide: true,
         });
         const code = await proc.exited;
