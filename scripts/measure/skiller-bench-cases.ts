@@ -157,6 +157,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: from, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, ...pack] },
         pass: s => ok(s) && new RegExp(`FLETCH_RESULT mode=${mode} fletching=${to} `).test(s) && / died=false /.test(s),
       })),
+    // The spare willow logs of wc-3t-draynor, banked and cut later (ironman rows wc-3t-draynor and fletch-willow).
+    // bank: 169 willow logs chopped at Woodcutting 99 with the steel axe and banked at the Draynor bank, not dropped;
+    // LOG_BANK_RESULT gives each trip's ticks from the bank click to the next knife cycle.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_BANK_LOGS=169', 'CAP=4000'], {
+      key: 'extra:woodcut-willow-bank', timeoutMs: 900_000, output: /ticksPerLog=([\d.]+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+      pass: s => ok(s) && /LOG_BANK_RESULT banked=(?:169|1[7-9]\d) /.test(s) && / died=false /.test(s),
+    }),
+    // cut: the same 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75.
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=169', 'CAP=1500', 'MEMBERS=1'], {
+      key: 'extra:fletch-longbow-banked', timeoutMs: 600_000, output: /made=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
+      pass: s => ok(s) && /made=169\b/.test(s),
+    }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },
