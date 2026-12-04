@@ -206,6 +206,9 @@ try {
     const beers0 = q.cnt(ITEM.beer);
     await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
     q.milestone(40);
+    // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
+    // 8: six ropes refused at the open door under guard hits).
+    await shutJail([/^lady keli$/i]);
     for (let i = 0; i < 6 && q.has(ITEM.rope); i++) {
         await clearGuards();
         const k = q.npc(/^lady keli$/i);
