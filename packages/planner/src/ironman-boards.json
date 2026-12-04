@@ -740,20 +740,21 @@
     },
     {
       "id": "wc-3t-draynor",
-      "label": "Loop C1: Knife Spawn + Steel Axe from Bob's -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
+      "label": "Loop C1: Smith an Adamant Axe (Lumbridge Swamp Ore + Superheat) -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
       "guideOrder": 45,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
+      "minLevel": { "mining": 70, "smithing": 71 },
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 184, "realistic": 173, "evidence": "MEASURED", "source": "extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
+        "xpPerTick": { "floor": 292.9, "realistic": 279.9, "evidence": "MEASURED", "source": "extra:woodcut-adamant-draynor hosted run 47421047347: from the Draynor bank with the adamant axe and a knife, Draynor willows 1 -> 99 in 3,567/3,562/3,409t (998,458 XP / 3,409 = 292.9 floor, / 3,567 = 279.9 realistic). The same case with the steel axe takes 5,087/5,092/5,240t and the mithril axe 4,137/4,160/4,120t: woodcut.rs2 willow successchance steel 32-100, mithril 40-125, adamant 48-150, and the 3-tick knife cycle is the roll's floor (cut_logs.rs2 sets %action_delay 2 ticks on; the bullroarer, the one item that sets it to map_clock, refuses within 8 ticks of the last action)." }
       },
+      "setupTicks": { "floor": 571, "realistic": 678, "evidence": "MEASURED", "source": "extra:adamant-axe-make hosted run 47423701151: Draynor bank -> Lumbridge Swamp east mine (85t), 1 adamantite ore at 3242,3165/3243,3164 (35-179t) and 6 coal 2-9 tiles west (121-157t), Superheat (2t), the anvil at 2999,3144 (178-183t), the adamant axe (6t), the Draynor willows (103t): 630/571/678t. Mining 70 for the ore, Smithing 71 for the axe; no shop sells an axe above steel (lumbridge.inv axeshop), and smithing.inv is the only other source." },
       "evidence": "MEASURED",
-      "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2)",
-      "requires": ["fight-arena"],
-      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" }
+      "source": "extra:woodcut-adamant-draynor hosted run 47421047347 and extra:adamant-axe-make hosted run 47423701151. The knife comes with fletch-10-unlock. The Superheat kit (staff of fire, nature runes, Magic 66) comes with smith-magic-varrock. The steel axe row (extra:woodcut-steel-strict, 5,427-5,764t from Lumbridge with Bob's axe) needed only Fight Arena's coins, but the adamant axe's rate pays its detour in the optimized schedule.",
+      "requires": ["smith-magic-varrock"]
     },
     {
       "id": "fm-willows",
