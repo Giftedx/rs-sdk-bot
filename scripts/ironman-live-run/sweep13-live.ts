@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 13 (stage module for run-module.ts): its receipt passes at 138 quest points or
+// more (stage-receipt.ts).
+
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { runAgility } from '../../packages/workers/src/agility/runner';

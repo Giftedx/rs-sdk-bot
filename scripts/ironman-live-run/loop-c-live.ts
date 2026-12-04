@@ -1,3 +1,7 @@
+// Strict Ironman live run, skill loop C (stage module for run-module.ts): trains Woodcutting and Firemaking
+// (LOOP_C_PART=1), then Prayer, Crafting, Cooking, Fletching, Fishing and Thieving (LOOP_C_PART=2) to 99 after the
+// quest sweeps.
+
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { hasKnifeAndLogs, runWcKnifeCycle, type KnifeAction } from '../../packages/workers/src/gather/knife-reset';

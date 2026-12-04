@@ -1,3 +1,6 @@
+// Runs one strict Ironman stage module against a live or bench session, honors graceful-abort.flag, and prints
+// STAGE_STATE and STAGE_RECEIPT when the stage ends.
+
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

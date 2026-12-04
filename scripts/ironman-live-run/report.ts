@@ -1,13 +1,23 @@
+// Writes review-summary.md for one account of the strict Ironman live run from its keyed state, telemetry and stage
+// logs.
+
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { loadKeyedState } from './stage-receipt';
 
 // Runtime output of the live run (state, logs, telemetry) stays under the ignored .practice tree.
 const LIVE_DIR = resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run');
 const LOGS_DIR = join(LIVE_DIR, 'logs');
-const STATE_PATH = join(LIVE_DIR, 'state.json');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const SUMMARY_PATH = join(LIVE_DIR, 'review-summary.md');
+const argValue = (flag: string): string | undefined => {
+    const i = process.argv.indexOf(flag);
+    return i >= 0 ? process.argv[i + 1] : undefined;
+};
+// The state file is keyed by account and partner (stage-receipt.ts stateFileFor).
+const ACCOUNT = argValue('--account') ?? 'IrnBru';
+const ALT = argValue('--alt') ?? 'Mightyrod';
 
 interface LedgerEntry {
     ticks?: number;
@@ -169,7 +179,7 @@ function scanLogSessions(): TelemetryRow[] {
 }
 
 function buildReport(): string {
-    const state = existsSync(STATE_PATH) ? JSON.parse(readFileSync(STATE_PATH, 'utf8')) : { stages: {} };
+    const { state } = loadKeyedState(LIVE_DIR, ACCOUNT, ALT, process.argv.includes('--accept-legacy-state'));
     const stateStages: Record<string, any> = state.stages ?? {};
 
     const telemetryRows = readJsonLines<any>(TELEMETRY_PATH).map((r): TelemetryRow => ({

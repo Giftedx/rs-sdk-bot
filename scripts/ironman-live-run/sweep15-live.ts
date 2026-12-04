@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 15 (stage module for run-module.ts): its receipt passes at 145 quest points or
+// more (stage-receipt.ts).
+
 import { smithRecipe, SMITHING_INTERFACE } from '../../packages/workers/src/bank-artisan/smithing';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';

@@ -1,3 +1,5 @@
+// Reserves the local fleet owner claim for IrnBru on rs-sdk-demo.fly.dev before the strict Ironman live run.
+
 import { resolve } from 'node:path';
 import { reserveFleetOwner } from '../../packages/core/src/fleet-owner-claim';
 

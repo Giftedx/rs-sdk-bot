@@ -1,3 +1,6 @@
+// Runs the strict Ironman live stages in order for one account and partner, watches each stage for anomalies, and
+// records a stage receipt (stage-receipt.ts) for each stage.
+
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';

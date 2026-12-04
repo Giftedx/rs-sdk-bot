@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 9 (stage module for run-module.ts): its receipt passes at 114 quest points or
+// more (stage-receipt.ts).
+
 import type { RunnerContext, QuestCtx } from '../ironman-live-test/runner';
 import {
     DUELING_IDS,
@@ -153,7 +156,7 @@ const ID = {
     brew: 1501,
     ashes: 1502,
     robeBottom: 1033,
-    robeTop: 1035,
+    robeOfZamorak: 1035,
     ibanStaff: 1409,
     // Fishing tools
     smallNet: 303,
@@ -1966,7 +1969,7 @@ async function runUndergroundPass(q: QuestCtx, h: RunnerContext['helpers']): Pro
         // 15. Temple + Iban
         await bridge('bridge temple 1', 2162, 4663, 2162, 4666);
         await bridge('bridge temple 2', 2161, 4654, 2161, 4657);
-        await kill('disciple', /^iban disciple$/i, ID.robeTop, { x: 2155, z: 4648 });
+        await kill('disciple', /^iban disciple$/i, ID.robeOfZamorak, { x: 2155, z: 4648 });
         await pickup('robe bottom', ID.robeBottom);
         await drop('klanks gauntlets', [ID.klankGauntlets]);
         const preTempleEq = [...(q.st()?.equipment ?? [])];
@@ -1975,7 +1978,7 @@ async function runUndergroundPass(q: QuestCtx, h: RunnerContext['helpers']): Pro
                 q.s.direct({ type: 'useEquipmentItem', slot: w.slot, optionIndex: 1, reason: 'SDK 5/t temple unequip' }));
         }
         if ((q.st()?.equipment ?? []).length > 0) await q.fail('unequip before temple');
-        await wield('robe top', ID.robeTop);
+        await wield('robe top', ID.robeOfZamorak);
         await wield('robe bottom', ID.robeBottom);
         await topUp(75);
         await q.walk('to temple door', [{ x: 2145, z: 4647, tol: 1 }]);

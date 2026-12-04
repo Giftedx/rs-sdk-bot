@@ -1,3 +1,6 @@
+// Strict Ironman live run, skill loop A (stage module for run-module.ts): trains Mining, Smithing and Magic to 99
+// after the quest sweeps.
+
 import { readFileSync, writeFileSync } from 'node:fs';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';

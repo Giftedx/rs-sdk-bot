@@ -1,3 +1,5 @@
+// Bank, quest point and inventory helpers that the strict Ironman stage modules share through the runner context.
+
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../packages/core/src/bank-trip';

@@ -1,3 +1,6 @@
+// Strict Ironman live run, skill loop D (stage module for run-module.ts): trains Runecraft to 99 after the quest
+// sweeps.
+
 import { waitTicks } from '../../packages/core/src/ticks';
 import { componentId } from '../../packages/core/src/logout';
 import { tryDirectBankOpen } from '../../packages/workers/src/bank-artisan/burst';

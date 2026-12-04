@@ -1,3 +1,6 @@
+// Reads the live status file of an account and reports anomalies (no progress, combat stagnation, HP emergency) that
+// make live-runner.ts abort a stage.
+
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 

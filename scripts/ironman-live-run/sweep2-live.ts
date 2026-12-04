@@ -1,4 +1,7 @@
-import { settle } from '../../packages/core/src/bot/settle';
+// Strict Ironman live run, quest sweep 2 (standalone script): its receipt passes at 14 quest points or more
+// (stage-receipt.ts). It needs the co-op partner account (--alt).
+
+import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { openQuest, type Loc } from '../../scripts/generated/quest-lib';

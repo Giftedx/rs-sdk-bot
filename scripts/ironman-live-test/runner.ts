@@ -1,3 +1,6 @@
+// Practice runner for the strict Ironman stage modules: starts a practice stack, opens bots and quests, and gives each
+// module its runner context.
+
 import {
     closeSync,
     existsSync,
@@ -15,7 +18,7 @@ import type { OpenBotOptions } from '../../packages/core/src/bot';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { createBot } from '../../packages/practice/src/bots';
-import { pointBotAt } from '../../packages/practice/src/rehearse/env';
+import { pointBotAt } from '../../packages/practice/src/rehearse';
 import { startStack, stopStack, type Stack, type StackOptions } from '../../packages/practice/src/stack';
 import * as presetUtil from './preset-util';
 

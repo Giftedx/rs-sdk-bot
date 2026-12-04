@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 12 (stage module for run-module.ts): its receipt passes at 135 quest points or
+// more (stage-receipt.ts).
+
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';

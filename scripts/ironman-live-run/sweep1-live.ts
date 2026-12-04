@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 1 (standalone script): its receipt passes at 3 quest points or more
+// (stage-receipt.ts).
+
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { openQuest } from '../../scripts/generated/quest-lib';

@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 10 (stage module for run-module.ts): its receipt passes at 124 quest points or
+// more (stage-receipt.ts).
+
 import type { RunnerContext, QuestCtx } from '../ironman-live-test/runner';
 import {
     GLOBAL_IRONMAN_STACKABLE_LOOT,

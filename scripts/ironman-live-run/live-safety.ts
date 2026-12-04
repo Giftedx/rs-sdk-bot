@@ -1,3 +1,6 @@
+// Shared live-safety helpers for the strict Ironman stages: combat escape, confirmed logout, HP floor, process hooks
+// and the shared supply and travel steps.
+
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -5,7 +8,7 @@ import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end
 import { getWorld, settle } from '../../packages/core/src/bot';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import { componentId } from '../../packages/core/src/logout';
-import { protectByStyle } from '../../packages/core/src/prayer-guard/choice';
+import { protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
@@ -6083,12 +6086,12 @@ export async function acquireLawRunes(
         if (tier === 'chaos_druids') {
             await helpers.depositAllExceptIds(q, new Set([]));
             const gearPick = [
-                [10828, 3751, 1163, 1147, 1155].find(id => bankCount(id) > 0),
+                [3751, 1163, 1147, 1155].find(id => bankCount(id) > 0),
                 [1127, 1125].find(id => bankCount(id) > 0),
                 [1079, 1077].find(id => bankCount(id) > 0),
                 bankCount(1540) > 0 ? 1540 : undefined,
                 [1712, 1710, 1708, 1706, 1704, 1731, 1725, 1478].find(id => bankCount(id) > 0),
-                [4587, 1305, 1434, 1333, 4151].find(id => bankCount(id) > 0),
+                [4587, 1305, 1434, 1333].find(id => bankCount(id) > 0),
             ].filter((x): x is number => typeof x === 'number');
             const foodTake: Array<{ id: number; amount: number }> = [];
             let foodLeft = 2;

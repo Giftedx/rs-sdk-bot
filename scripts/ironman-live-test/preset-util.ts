@@ -1,6 +1,9 @@
+// Applies practice presets to account save files and copies saves between accounts for the strict Ironman practice
+// runs.
+
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { applyPreset, preparePresetDirectory } from '../../packages/practice/src/presets/apply';
+import { applyPreset, preparePresetDirectory } from '../../packages/practice/src/presets';
 import type { SaveConfig } from '../../packages/practice/src/preset-types';
 
 export { applyPreset, preparePresetDirectory, type SaveConfig };

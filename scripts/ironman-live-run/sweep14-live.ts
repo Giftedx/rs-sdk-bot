@@ -1,3 +1,6 @@
+// Strict Ironman live run, quest sweep 14 (stage module for run-module.ts): its receipt passes at 141 quest points or
+// more (stage-receipt.ts).
+
 import { selectQuestFood } from '../../scripts/quest-sustain';
 import { runQuestMM } from '../../scripts/generated/quest-mm';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';

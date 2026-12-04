@@ -1,3 +1,6 @@
+// Strict Ironman live run, skill loop B (stage module for run-module.ts): trains Ranged, Herblore and Crafting to 99
+// after the quest sweeps.
+
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
