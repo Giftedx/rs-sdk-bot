@@ -731,6 +731,7 @@
       "evidence": "MEASURED",
       "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2)",
       "requires": ["fight-arena"],
+      "setupTicks": { "floor": 111, "realistic": 117, "evidence": "MEASURED", "source": "Bank trips for the 118 spare willow logs that fletch-banked-willows cuts (the row's 562 logs less the 444 that fm-willows burns): extra:woodcut-willow-bank hosted run 47396010303, 7 full trips of 24 logs at Woodcutting 99 with the steel axe, from the bank click to the next knife cycle, 0.935/0.988/0.976 ticks a log (118 x 0.935 floor, x 0.988 realistic). A dropped log rides in the 3-tick cycle at no cost." },
       "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" }
     },
     {
@@ -769,13 +770,27 @@
       "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" }
     },
     {
+      "id": "fletch-banked-willows",
+      "label": "Loop C1: 118 Banked Spare Draynor Willow Logs Cut Into Unstrung Willow Longbows At The Draynor Bank",
+      "guideOrder": 48,
+      "kind": "skill",
+      "place": "draynor",
+      "qp": 0,
+      "requires": ["wc-3t-draynor"],
+      "minLevel": { "fletching": 40 },
+      "ticks": { "floor": 398, "realistic": 398 },
+      "xp": { "fletching": 122425 },
+      "evidence": "MEASURED",
+      "source": "extra:fletch-longbow-banked hosted run 47396010303: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 569/569/569t (3.367 ticks a log); 118 logs x 3.367 = 398t, 118 x 1,037.5 XP (cut_logs.dbrow 415 x 25) = 122,425 XP. fletch-willow pays 10.5-11.4 ticks a log (chop and cut), so the bank trips (wc-3t-draynor setupTicks) and the cut save about 6 ticks a log."
+    },
+    {
       "id": "fletch-willow",
       "label": "Loop C1: 3-Tick Draynor Willows Cut Into Unstrung Willow Longbows (Dropped) -> Fletching 99",
       "guideOrder": 48,
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor"],
+      "requires": ["wc-3t-draynor", "fletch-banked-willows"],
       "minLevel": { "fletching": 40 },
       "train": {
         "skill": "fletching",

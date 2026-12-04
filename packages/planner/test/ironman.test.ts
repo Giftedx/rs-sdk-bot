@@ -152,6 +152,14 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     const fletch = guide.order.find(s => s.id === 'fletch-willow')!;
     expect(fletch.absorbedTicks).toBe(0);
     expect(guide.boards.find(b => b.id === 'fletching')!.finish!).toBe(fletch.end);
+    // The spare willow logs of wc-3t-draynor are banked (its setup ticks) and cut at the bank before fletch-willow.
+    const banked = activities.find(a => a.id === 'fletch-banked-willows')!;
+    expect(willow.requires).toContain('fletch-banked-willows');
+    expect(banked.requires).toEqual(['wc-3t-draynor']);
+    expect(activities.find(a => a.id === 'wc-3t-draynor')!.setupTicks).toMatchObject({ floor: 111, realistic: 117, evidence: 'MEASURED' });
+    const bankedStep = guide.order.find(s => s.id === 'fletch-banked-willows')!;
+    expect(bankedStep.end).toBeLessThanOrEqual(fletch.start);
+    expect(bankedStep.xpGained.fletching).toBe(122425);
 
     expect(() => validateIronmanActivities([
         { id: 'x', label: 'X', guideOrder: 1, kind: 'prep', qp: MAX_QP, setupTicks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE', source: 'test' },
