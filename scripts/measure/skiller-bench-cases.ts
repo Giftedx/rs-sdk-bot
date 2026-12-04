@@ -171,6 +171,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
       pass: s => ok(s) && /"made":169,/.test(s),
     }),
+    // 28 logs: the second one-tick refill withdraws the last log, which the server can cut before the client sees it.
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=28', 'CAP=400', 'MEMBERS=1'], {
+      key: 'extra:fletch-longbow-banked-last1', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 75, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 28 }] },
+      pass: s => ok(s) && /"made":28,"banked":28,/.test(s),
+    }),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=30', 'WC_SITE=draynor', 'CAP=3000'], {
       key: 'extra:woodcut-tools-banked',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [], bank: [{ id: 1359, count: 1 }, { id: 946, count: 1 }] },
