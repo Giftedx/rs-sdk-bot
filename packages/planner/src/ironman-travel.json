@@ -1,0 +1,285 @@
+{
+  "about": "Planner tiles between the Ironman place hubs (tools/ironman-travel.ts): every quest complete, skills 99, coins, no runes or jewellery. Ticks = tiles x ticksPerTile. Pairs in \"estimated\" have no planner route and use the median ratio of planner tiles to the straight-line distance.",
+  "ticksPerTile": {
+    "floor": 0.5,
+    "realistic": 0.53
+  },
+  "hubs": {
+    "lumbridge": {
+      "x": 3222,
+      "z": 3218,
+      "level": 0
+    },
+    "varrock": {
+      "x": 3185,
+      "z": 3436,
+      "level": 0
+    },
+    "falador": {
+      "x": 2964,
+      "z": 3380,
+      "level": 0
+    },
+    "ardougne": {
+      "x": 2662,
+      "z": 3305,
+      "level": 0
+    },
+    "al-kharid": {
+      "x": 3293,
+      "z": 3182,
+      "level": 0
+    },
+    "shilo": {
+      "x": 2852,
+      "z": 2955,
+      "level": 0
+    },
+    "draynor": {
+      "x": 3092,
+      "z": 3243,
+      "level": 0
+    },
+    "catherby": {
+      "x": 2809,
+      "z": 3441,
+      "level": 0
+    },
+    "edgeville": {
+      "x": 3094,
+      "z": 3491,
+      "level": 0
+    },
+    "karamja": {
+      "x": 2760,
+      "z": 3178,
+      "level": 0
+    },
+    "morytania": {
+      "x": 3512,
+      "z": 3480,
+      "level": 0
+    },
+    "fremennik": {
+      "x": 2660,
+      "z": 3657,
+      "level": 0
+    },
+    "yanille": {
+      "x": 2613,
+      "z": 3092,
+      "level": 0
+    }
+  },
+  "estimatedRatio": 1.09,
+  "estimated": [
+    "lumbridge>morytania",
+    "varrock>morytania",
+    "falador>morytania",
+    "ardougne>morytania",
+    "al-kharid>morytania",
+    "shilo>morytania",
+    "draynor>morytania",
+    "catherby>morytania",
+    "edgeville>morytania",
+    "karamja>morytania",
+    "morytania>lumbridge",
+    "morytania>varrock",
+    "morytania>falador",
+    "morytania>ardougne",
+    "morytania>al-kharid",
+    "morytania>shilo",
+    "morytania>draynor",
+    "morytania>catherby",
+    "morytania>edgeville",
+    "morytania>karamja",
+    "morytania>fremennik",
+    "morytania>yanille",
+    "fremennik>morytania",
+    "yanille>morytania"
+  ],
+  "tiles": {
+    "lumbridge": {
+      "varrock": 246,
+      "falador": 343,
+      "ardougne": 303,
+      "al-kharid": 109,
+      "shilo": 419,
+      "draynor": 167,
+      "catherby": 224,
+      "edgeville": 276,
+      "karamja": 382,
+      "morytania": 317,
+      "fremennik": 534,
+      "yanille": 369
+    },
+    "varrock": {
+      "lumbridge": 246,
+      "falador": 241,
+      "ardougne": 337,
+      "al-kharid": 282,
+      "shilo": 453,
+      "draynor": 272,
+      "catherby": 397,
+      "edgeville": 169,
+      "karamja": 452,
+      "morytania": 357,
+      "fremennik": 707,
+      "yanille": 403
+    },
+    "falador": {
+      "lumbridge": 345,
+      "varrock": 241,
+      "ardougne": 442,
+      "al-kharid": 309,
+      "shilo": 447,
+      "draynor": 192,
+      "catherby": 360,
+      "edgeville": 208,
+      "karamja": 418,
+      "morytania": 598,
+      "fremennik": 670,
+      "yanille": 508
+    },
+    "ardougne": {
+      "lumbridge": 325,
+      "varrock": 332,
+      "falador": 448,
+      "al-kharid": 276,
+      "shilo": 133,
+      "draynor": 435,
+      "catherby": 207,
+      "edgeville": 256,
+      "karamja": 132,
+      "morytania": 927,
+      "fremennik": 428,
+      "yanille": 228
+    },
+    "al-kharid": {
+      "lumbridge": 108,
+      "varrock": 257,
+      "falador": 313,
+      "ardougne": 256,
+      "shilo": 372,
+      "draynor": 244,
+      "catherby": 177,
+      "edgeville": 229,
+      "karamja": 335,
+      "morytania": 325,
+      "fremennik": 487,
+      "yanille": 322
+    },
+    "shilo": {
+      "lumbridge": 441,
+      "varrock": 448,
+      "falador": 452,
+      "ardougne": 133,
+      "al-kharid": 392,
+      "draynor": 381,
+      "catherby": 301,
+      "edgeville": 372,
+      "karamja": 81,
+      "morytania": 720,
+      "fremennik": 550,
+      "yanille": 317
+    },
+    "draynor": {
+      "lumbridge": 167,
+      "varrock": 272,
+      "falador": 190,
+      "ardougne": 436,
+      "al-kharid": 245,
+      "shilo": 376,
+      "catherby": 360,
+      "edgeville": 260,
+      "karamja": 347,
+      "morytania": 459,
+      "fremennik": 670,
+      "yanille": 505
+    },
+    "catherby": {
+      "lumbridge": 227,
+      "varrock": 339,
+      "falador": 360,
+      "ardougne": 207,
+      "al-kharid": 178,
+      "shilo": 310,
+      "draynor": 363,
+      "edgeville": 311,
+      "karamja": 309,
+      "morytania": 767,
+      "fremennik": 320,
+      "yanille": 404
+    },
+    "edgeville": {
+      "lumbridge": 292,
+      "varrock": 169,
+      "falador": 208,
+      "ardougne": 250,
+      "al-kharid": 243,
+      "shilo": 366,
+      "draynor": 260,
+      "catherby": 324,
+      "karamja": 365,
+      "morytania": 456,
+      "fremennik": 633,
+      "yanille": 316
+    },
+    "karamja": {
+      "lumbridge": 382,
+      "varrock": 450,
+      "falador": 420,
+      "ardougne": 135,
+      "al-kharid": 333,
+      "shilo": 84,
+      "draynor": 349,
+      "catherby": 303,
+      "edgeville": 374,
+      "morytania": 821,
+      "fremennik": 552,
+      "yanille": 319
+    },
+    "morytania": {
+      "lumbridge": 317,
+      "varrock": 357,
+      "falador": 598,
+      "ardougne": 927,
+      "al-kharid": 325,
+      "shilo": 720,
+      "draynor": 459,
+      "catherby": 767,
+      "edgeville": 456,
+      "karamja": 821,
+      "fremennik": 930,
+      "yanille": 981
+    },
+    "fremennik": {
+      "lumbridge": 537,
+      "varrock": 649,
+      "falador": 670,
+      "ardougne": 428,
+      "al-kharid": 488,
+      "shilo": 559,
+      "draynor": 673,
+      "catherby": 320,
+      "edgeville": 621,
+      "karamja": 558,
+      "morytania": 930,
+      "yanille": 647
+    },
+    "yanille": {
+      "lumbridge": 391,
+      "varrock": 398,
+      "falador": 514,
+      "ardougne": 228,
+      "al-kharid": 342,
+      "shilo": 317,
+      "draynor": 527,
+      "catherby": 423,
+      "edgeville": 322,
+      "karamja": 316,
+      "morytania": 981,
+      "fremennik": 647
+    }
+  }
+}

@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    projectedBoardRank, rankOptimizationLevers, shelfUnitPrice, simulateIronmanSchedule, validateIronmanActivities,
+    projectedBoardRank, rankOptimizationLevers, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
@@ -406,4 +407,19 @@ test('coins.shelf: units follow the XP still to gain on a shared shelf; coins.ba
     expect(shelfUnitPrice(20, 500)).toBe(120);
     expect(shelfUnitPrice(20, 900)).toBe(120);
     expect(() => validateIronmanActivities([{ ...use, requires: [] }])).toThrow(/invalid coins.back/);
+});
+
+const IRONMAN_BOARDS_FILE_FOR_TEST = join(import.meta.dir, '..', 'src', 'ironman-boards.json');
+
+test('travel between places comes from the world planner matrix, for every place pair the plan uses', () => {
+    const boards = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE_FOR_TEST, 'utf8')) as { places: Record<string, string> };
+    const travel = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'ironman-travel.json'), 'utf8')) as { tiles: Record<string, Record<string, number>> };
+    const places = Object.keys(boards.places);
+    for (const a of places) for (const b of places) if (a !== b) expect(travel.tiles[a]?.[b]).toBeGreaterThan(0);
+    // Falador to Varrock is 241 planner tiles each way; a running account covers about 2 tiles a tick.
+    expect(regionTravelTicks('falador', 'varrock', 'floor')).toBe(121);
+    expect(regionTravelTicks('falador', 'varrock', 'realistic')).toBe(128);
+    expect(regionTravelTicks('falador', 'falador', 'realistic')).toBe(0);
+    // A place outside the matrix (a test fixture) pays the flat fallback.
+    expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
