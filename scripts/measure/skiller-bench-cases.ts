@@ -324,17 +324,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
-    // Strict ring of dueling legs: gold ore, gold bars, emerald rings at the Al Kharid furnace. Enchanting is
+    // Strict ring of dueling legs: gold ore (2 rocks a site, rock_respawnrate 200, so the trip waits for respawns), gold
+    // bars (the worker keeps 1 ore back), emerald rings at the Al Kharid furnace. Enchanting is
     // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
     ...([
       ['extra:ring-gold-ore-alkharid', 'gold-alkharid', { x: 3269, z: 3167 }],
       ['extra:ring-gold-ore-rimmington', 'gold', { x: 2946, z: 3368 }],
-    ] as const).map(([key, site, bank]) => skiller('mining', 'ore', 'fresh_lumbridge', ['1500', '27', 'MAX_TRIPS=1', 'ORE_PROFILE=gold', `ORE_SITE=${site}`], {
+    ] as const).map(([key, site, bank]) => skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '11', 'MAX_TRIPS=1', 'NO_ORE_TICKS=400', 'ORE_PROFILE=gold', `ORE_SITE=${site}`], {
       key,
       presetConfig: { position: { ...bank, level: 0 }, skills: { Mining: 99, Attack: 99, Hitpoints: 99, Defence: 99, Agility: 99 }, equipment: [{ id: 1275, count: 1, slot: 3 }] },
-      pass: (s: string) => ok(s) && / banked=27 /.test(s),
+      pass: (s: string) => ok(s) && / banked=11 /.test(s),
     })),
-    skiller('smithing', 'smelt', 'fresh_lumbridge', ['2000', 'gold', 'MAX_MAKE=54', 'ORDER_MODE=exact'], {
+    skiller('smithing', 'smelt', 'fresh_lumbridge', ['2000', 'gold', 'MAX_MAKE=53', 'ORDER_MODE=exact'], {
       key: 'extra:ring-smelt-gold',
       presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Smithing: 99, Agility: 99 }, bank: [{ id: 444, count: 54 }] },
     }),
