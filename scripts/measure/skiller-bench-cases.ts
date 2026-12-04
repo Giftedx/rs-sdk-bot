@@ -624,6 +624,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Strict Herblore supply: chaos druids at maxed combat (a herb in 35 of 128 kills, chaos_druid.rs2 randomherb).
     { key: 'extra:druid-herbs-99', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', 'druid'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { ...PRESETS.gather_combat_druid!, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99 } } },
+    // The three chaos druid sites, each from its own bank: Taverley dungeon (6 druids, Falador west bank), Yanille town
+    // dungeon (7, Yanille bank), Edgeville dungeon past the Wilderness gate (11, Edgeville bank). Each also runs with a
+    // second account at the same site (druid-contest.ts), the cost of a rival. Yanille's room door needs Thieving 82 and
+    // a lockpick (1523, pickpocketed from rogues, not used up).
+    ...([['taverley', 'druid', 2946, 3368, []], ['yanille', 'yanille_druid', 2613, 3092, []], ['edgeville', 'edgeville_druid', 3094, 3491, ['ALLOW_WILDERNESS=1']]] as const)
+      .flatMap(([site, target, x, z, extra]) => {
+        const base = PRESETS.gather_combat_druid!;
+        const presetConfig = { ...base, position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
+          inventory: [...(base.inventory ?? []), ...(site === 'yanille' ? [{ id: 1523, count: 1 }] : [])] };
+        return [
+          { key: `extra:druid-herbs-${site}`, script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', '2000', target, ...extra], pass: ok, output: /kills=(\d+)/, presetConfig },
+          { key: `extra:druid-contest-${site}`, script: 'scripts/measure/druid-contest.ts', preset: 'gather_combat_druid', scriptArgs: ['{bot:b}', target, '2000', ...extra], pass: ok,
+            output: /kills=(\d+)/, timeoutMs: 600_000, presetConfig, companions: [{ suffix: 'b', preset: 'gather_combat_druid', presetConfig: { ...presetConfig, position: { x: x + 1, z, level: 0 } } }] },
+        ] satisfies BenchCase[];
+      }),
     // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
     // Falador west bank, Trollheim teleport and the stronghold back to the crate).
     { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),

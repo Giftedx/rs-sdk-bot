@@ -191,13 +191,15 @@ export function combatPackFull(inventory: readonly { name: string; count: number
 // The pack items that a generic combat run keeps on a BANK_PACK=1 bank trip: what the loop, its guards and its
 // walker read. Food the loop and the eat guard eat (PLAIN_FOOD), coins for the walker's fares and tolls
 // (door-policy.ts accountFromState), the Dusty key of the Taverley gate, the Anti-dragon shield before the loop wears
-// it, the law and air runes of Telekinetic Grab, the nature and fire runes of high alchemy, and the air and fire
-// staves that pay those runes (ELEMENTAL_STAFF_RUNES).
+// it, the lockpick of the Yanille druids' door, the law and air runes of Telekinetic Grab, the nature and fire runes
+// of high alchemy, and the air and fire staves that pay those runes (ELEMENTAL_STAFF_RUNES).
+const LOCKPICK_ID = 1523;
 const COMBAT_KIT_IDS: ReadonlySet<number> = new Set([
     ...PLAIN_FOOD,
     995,
     1590, // TAVERLEY_ROUTE.DUSTY_KEY_ID
     1540, // TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID
+    LOCKPICK_ID,
     563,
     556,
     561,
@@ -347,7 +349,7 @@ export function conf0Drops(target: string): RegExp {
 
 // The NPC ids of a generic combat target.
 export function genericCombatNpcIds(target: string): ReadonlySet<number> {
-    const baseId=target==='giant'?GIANT.npc:target==='druid'?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):undefined;
+    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
         : new Set(
@@ -2088,6 +2090,78 @@ export function isNonWildernessGatherGoal(x: number, z: number): boolean {
     return true;
 }
 
+// The Yanille town dungeon: stairs_cellar (1733) at 2603,3078 down to 2601,9478, loc 1734 at 2603,9478 back up
+// (ladders+stairs/scripts/stairs.rs2:133,146; maps/m40_48.jm2, m40_148.jm2). The druids' room is behind the door
+// loc_2559 on the south edge of 2601,9482: from the stairs side (2601,9481) it needs Pick Lock with Thieving 82 and a
+// lockpick, which can fail (locked_door.dbrow door_successchance 40-82); from the room side it opens
+// (lock_inversed, locked_door.rs2 attempt_open_locked_door).
+export function createYanilleTravel() {
+    const DOWN = { id: 1733, x: 2603, z: 3078 };
+    const UP = { id: 1734, x: 2603, z: 9478 };
+    const DOOR = { id: 2559, x: 2601, z: 9482 };
+    const inDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
+    // The stairs side is the cell south of the door, walled at 2604-2606,9480-9483 (oldwall_blackback, m40_148.jm2);
+    // the room runs east of it at z 9481 too.
+    const inRoom = (x: number, z: number) => inDungeon(x, z) && !(x <= 2606 && z < DOOR.z);
+    const door = async (s: CombatSession, op: RegExp, stop: () => boolean, through: () => boolean) => {
+        for (let i = 0; i < 25 && !stop() && !through(); i++) {
+            const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === DOOR.id && l.x === DOOR.x && l.z === DOOR.z);
+            if (!loc) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            await s.bot.interactLoc(loc, op);
+            await waitUntil(s, () => stop() || through(), { timeoutTicks: 4 });
+        }
+        return through();
+    };
+    const here = (s: CombatSession) => s.sdk.getState()?.player;
+    const cross = async (s: CombatSession, stair: { id: number; x: number; z: number }, op: RegExp, stop: () => boolean, landed: () => boolean) => {
+        for (let i = 0; i < 3 && !stop() && !landed(); i++) {
+            const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === stair.id && Math.abs(l.x - stair.x) <= 1 && Math.abs(l.z - stair.z) <= 1);
+            if (!loc) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            await s.bot.interactLoc(loc, op);
+            await waitUntil(s, () => stop() || landed(), { timeoutTicks: 15 });
+        }
+        return landed();
+    };
+    return {
+        async walk(
+            s: CombatSession,
+            _targetKey: string,
+            goal: { x: number; z: number; level?: number },
+            ground: (x: number, z: number, tol?: number) => Promise<boolean>,
+            stop: () => boolean,
+            tol = 2,
+        ): Promise<boolean> {
+            const cur = here(s);
+            if (!cur) return false;
+            const below = () => inDungeon(here(s)?.worldX ?? 0, here(s)?.worldZ ?? 0);
+            const room = () => inRoom(here(s)?.worldX ?? 0, here(s)?.worldZ ?? 0);
+            if (inDungeon(goal.x, goal.z) && !inDungeon(cur.worldX, cur.worldZ)) {
+                if (!(await ground(DOWN.x, DOWN.z, 2))) return false;
+                if (!(await cross(s, DOWN, /climb-down|walk-down|^climb$/i, stop, below))) return false;
+            }
+            if (inRoom(goal.x, goal.z) && below() && !room()) {
+                if (!(await ground(DOOR.x, DOOR.z - 1, 0))) return false;
+                if (!(await door(s, /pick lock/i, stop, room))) return false;
+            }
+            if (!inRoom(goal.x, goal.z) && room()) {
+                if (!(await ground(DOOR.x, DOOR.z, 0))) return false;
+                if (!(await door(s, /^open$/i, stop, () => !room()))) return false;
+            }
+            if (!inDungeon(goal.x, goal.z) && below()) {
+                if (!(await ground(UP.x - 1, UP.z, 2))) return false;
+                if (!(await cross(s, UP, /climb-up|walk-up|^climb$/i, stop, () => !below()))) return false;
+            }
+            return ground(goal.x, goal.z, tol);
+        },
+    };
+}
+
 export function createTaverleyTravel() {
     const inDungeon = (x: number, z: number) => x >= 2816 && x <= 2960 && z >= 9664 && z <= 9860;
     const behindDustyGate = (x: number, z: number) =>
@@ -2211,6 +2285,9 @@ export const CONFIGS: Record<
         gatherOnly?: boolean;
         requireTelegrab?: boolean;
         taverley?: boolean;
+        // The Edgeville dungeon route (survivability.ts edgevilleRoute) or the Yanille town dungeon stairs.
+        edgeville?: boolean;
+        yanille?: boolean;
         dustyKey?: boolean;
         dragonShield?: boolean;
         // PLAIN_FOOD pieces that the run carries from the bank (combatFoodWanted).
@@ -2224,6 +2301,24 @@ export const CONFIGS: Record<
         bankSpot: { x: 2946, z: 3368 },
         drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
         taverley: true,
+    },
+    // 11 chaos druids at 3104-3115,9925-9943, past the Edgeville dungeon's Wilderness gate (maps/m48_155.jm2); needs
+    // ALLOW_WILDERNESS=1.
+    edgeville_druid: {
+        npc: /^chaos druid$/i,
+        spot: { x: 3110, z: 9936 },
+        bankSpot: { x: 3094, z: 3491 },
+        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        edgeville: true,
+    },
+    // 7 chaos druids at 2611-2616,9482-9488 under the Yanille town stairs (maps/m40_148.jm2), with no agility
+    // obstacle between; the other 4 druids and the 9 chaos druid warriors stand behind the agility dungeon.
+    yanille_druid: {
+        npc: /^chaos druid$/i,
+        spot: { x: 2613, z: 9485 },
+        bankSpot: { x: 2613, z: 3092 },
+        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        yanille: true,
     },
     trooper: {
         npc: /^khazard trooper$/i,
@@ -2356,11 +2451,14 @@ export async function ensureSurfaceGroundEntry(
 
 async function prepareGenericCombatBankExtras(
     s: CombatSession,
-    targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean },
+    targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean; yanille?: boolean },
 ): Promise<{ equipShield: boolean }> {
     const worn = s.sdk.getState()?.equipment ?? [];
     const needShield = !!targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
     const batchReqs: { id: number; amount: number }[] = [];
+    if (targetConf.yanille && !s.sdk.getInventory().some(i => i.id === LOCKPICK_ID)) {
+        batchReqs.push({ id: LOCKPICK_ID, amount: 1 });
+    }
     if (needShield && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) {
         batchReqs.push({ id: TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID, amount: 1 });
     }
@@ -2383,6 +2481,9 @@ async function prepareGenericCombatBankExtras(
     }
     if (targetConf.dustyKey && !s.sdk.getInventory().some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) {
         throw Error('Dusty key (1590) required');
+    }
+    if (targetConf.yanille && !s.sdk.getInventory().some(i => i.id === LOCKPICK_ID)) {
+        throw Error('Lockpick (1523) required for the Yanille druid room door');
     }
     if (targetConf.requireTelegrab) {
         const hasLaw = s.sdk.getInventory().some(i => i.id === 563);
@@ -2635,9 +2736,13 @@ export async function runGenericCombatSession(
     const dungeonTravel =
         dungeonGiant && !alch?.route
             ? createEdgevilleTravel(ownedSession)
-            : targetConf.taverley && !alch?.route
-                ? createTaverleyTravel()
-                : undefined;
+            : targetConf.edgeville && !alch?.route
+                ? createEdgevilleTravel(ownedSession, allowWild)
+                : targetConf.yanille && !alch?.route
+                    ? createYanilleTravel()
+                    : targetConf.taverley && !alch?.route
+                        ? createTaverleyTravel()
+                        : undefined;
     const cleanupScope = potionPolicy || maximum !== undefined ? combatPotionSession(ownedSession, stopCheck, CAP) : undefined;
     const s = cleanupScope ?? ownedSession;
     const stopEnd = () => combatStopEnd(opts.stopReason?.());
@@ -2687,6 +2792,7 @@ export async function runGenericCombatSession(
             const worn = s.sdk.getState()?.equipment ?? [];
             if (targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) return true;
             if (targetConf.dustyKey && !inv.some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) return true;
+            if (targetConf.yanille && !inv.some(i => i.id === LOCKPICK_ID)) return true;
             if (targetConf.requireTelegrab) {
                 const hasLaw = inv.some(i => i.id === 563);
                 const hasAir = inv.some(i => i.id === 556) || worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
@@ -3066,7 +3172,13 @@ export async function runMeleeGatherCli(
             return;
         }
     }
-    const dungeonTravel = dungeonGiant && !alch?.route ? createEdgevilleTravel(ownedSession) : targetConf.taverley && !alch?.route ? createTaverleyTravel() : undefined;
+    const dungeonTravel = dungeonGiant && !alch?.route
+        ? createEdgevilleTravel(ownedSession)
+        : targetConf.edgeville && !alch?.route
+            ? createEdgevilleTravel(ownedSession, allowWild)
+            : targetConf.yanille && !alch?.route
+                ? createYanilleTravel()
+                : targetConf.taverley && !alch?.route ? createTaverleyTravel() : undefined;
     const cleanupScope = (potionPolicy || maximum !== undefined) && TARGET_KEY !== 'cow' ? combatPotionSession(ownedSession, cowStop.stop, CAP) : undefined;
     const s = cleanupScope ?? ownedSession;
     if (TARGET_KEY === 'cow') {
@@ -3164,6 +3276,7 @@ export async function runMeleeGatherCli(
             const worn = s.sdk.getState()?.equipment ?? [];
             if (targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID)) return true;
             if (targetConf.dustyKey && !inv.some(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID)) return true;
+            if (targetConf.yanille && !inv.some(i => i.id === LOCKPICK_ID)) return true;
             if (targetConf.requireTelegrab) {
                 const hasLaw = inv.some(i => i.id === 563);
                 const hasAir = inv.some(i => i.id === 556) || worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
