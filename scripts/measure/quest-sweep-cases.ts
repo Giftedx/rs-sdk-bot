@@ -267,23 +267,24 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...PRESETS.quest_arena!.skills, Attack: 94, Magic: 73, Hitpoints: 36, Prayer: 99, Agility: 25 },
         inventory: [{ id: 560, count: 60 }, { id: 556, count: 300 }, { id: 562, count: 160 }, { id: 995, count: 20 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
     // Strict Ironman fire quests in melee: other bot farms empty the rune shops, so the strict account has no chaos,
-    // death or blood runes. Its levels at each row of `ironman-cli --order`: Waterfall's Attack and Strength 83, Imp
-    // Catcher's Magic 44 and Hitpoints 30, Vampire Slayer's Attack, Restless Ghost's Prayer 47; Tree Gnome Village then
-    // Fight Arena raise Attack to 95 and 99, Witch's House Hitpoints to 73, Tourist Trap Agility to 68. The starter bronze
-    // sword and 2,100 coins in the Ardougne south bank (2655,3283): no runes, no prayer potions (no Herblore yet), no food.
+    // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
+    // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and
+    // Strength 83, Restless Ghost's Prayer 47, Hitpoints 10 and Magic 1 (no Imp Catcher). The Grand Tree requires Tree
+    // Gnome Village (Attack 92 with Waterfall's XP) and Tourist Trap (Agility 68). The starter bronze sword and 60 coins
+    // (Sheep Shearer's) in the Ardougne south bank (2655,3283): no runes, no prayer potions (no Herblore yet), no food.
     ...([
-      { quest: 'tree', varps: {}, skills: { Attack: 88, Strength: 83, Magic: 44, Prayer: 47, Hitpoints: 30 }, worn: true,
+      { quest: 'tree', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
         bank: [...Array.from({ length: 6 }, () => ({ id: 1511, count: 1 }))], fight: /^NOTE warlord down at \d+ casts=0 melee=[1-9]/m },
-      { quest: 'arena', varps: { 111: 9 }, skills: { Attack: 95, Strength: 83, Magic: 44, Prayer: 47, Hitpoints: 30 }, worn: true,
+      { quest: 'arena', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
         bank: [], fight: /^NOTE bouncer \d+ ticks casts=0 melee=[1-9]/m },
       // The sword is banked here, so the sweep withdraws and wears it.
-      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 99, Strength: 83, Magic: 44, Prayer: 47, Hitpoints: 73, Agility: 68 }, worn: false,
+      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68 }, worn: false,
         bank: [{ id: 1277, count: 1 }], fight: /^NOTE demon down at \d+ casts=0 melee=[1-9]/m },
     ] as const).map(c => ({
       key: `extra:ironman-${c.quest}-melee`, script: 'scripts/aio-quester.ts', preset: `quest_${c.quest}`, scriptArgs: ['sweep', c.quest], timeoutMs: 900_000,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: c.skills, varps: c.varps, inventory: [],
         equipment: c.worn ? [{ id: 1277, count: 1, slot: 3 }] : [],
-        bank: [...c.bank, { id: 995, count: 2100 }] },
+        bank: [...c.bank, { id: 995, count: 60 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
     }) as BenchCase),
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
