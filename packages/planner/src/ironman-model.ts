@@ -888,6 +888,31 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     return out;
 }
 
+/** The order of `seed` with each row taken at the first point its gates hold: at each step, the first remaining row
+ *  that can run. Null when no remaining row can run. */
+export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<string, IronmanActivity>, mode: Mode): string[] | null {
+    const done = new Set<string>();
+    const spare = spareState(byId, done);
+    const xp = createStartingXp();
+    let qp = 0, coins = 0, farmRate = 0;
+    const pending = seed.map(id => byId.get(id)!).filter(Boolean);
+    const out: string[] = [];
+    while (pending.length > 0) {
+        const i = pending.findIndex(a => canExecuteStep(a, done, xp, qp, coins, farmRate).ok);
+        if (i < 0) return null;
+        const chosen = pending.splice(i, 1)[0]!;
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
+        for (const [uid, units] of spareOut) spare.units.set(uid, units);
+        done.add(chosen.id);
+        out.push(chosen.id);
+        qp += chosen.qp ?? 0;
+        coins = Math.max(coins, chosen.coins?.cost ?? 0) - (chosen.coins?.cost ?? 0) + (chosen.coins?.gain ?? 0) + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
+        if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
+        for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
+    }
+    return out;
+}
+
 /**
  * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
  * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
@@ -944,11 +969,22 @@ export function optimizeIronmanSchedule(
     const byId = new Map(activities.map(a => [a.id, a]));
     // The Smith seed beat the guide seed after search in both modes (floor 980,419 vs 1,001,027 board ticks); the
     // guide order is the fallback when greedy construction stalls on a gate.
-    let candidates: string[][];
+    // Each seed with the block sizes its search uses.
+    let candidates: { order: string[]; sizes: readonly number[] }[];
     try {
-        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)];
+        candidates = [buildGreedySmithOrder(activities, mode), guideStaticOrder(activities)].map(order => ({ order, sizes: BLOCK_SIZES }));
+        // A third seed for rows with a level gate: the greedy order with no level gates after its own search, then each
+        // row slid to the first point its gates hold (slideToFeasible). Greedy construction around a late gate (a row
+        // waiting for Mining 70) reshuffles the whole order; this seed keeps the searched ungated order and moves only
+        // the gated rows. It is searched with the smallest block size.
+        if (activities.some(a => a.minLevel)) {
+            const relaxed = activities.map(a => (a.minLevel ? { ...a, minLevel: undefined } : a));
+            const relaxedSearched = blockRelocationSearch(buildGreedySmithOrder(relaxed, mode), new Map(relaxed.map(a => [a.id, a])), snapshot, mode, BLOCK_SIZES[0]);
+            const slid = relaxedSearched ? slideToFeasible(relaxedSearched.order, byId, mode) : null;
+            if (slid) candidates.push({ order: slid, sizes: [BLOCK_SIZES[0]] });
+        }
     } catch {
-        candidates = [guideStaticOrder(activities)];
+        candidates = [{ order: guideStaticOrder(activities), sizes: BLOCK_SIZES }];
     }
 
     let bestOrder: string[] | null = null;
@@ -956,8 +992,8 @@ export function optimizeIronmanSchedule(
     // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
     // larger search is never worse than the Smith seed with 3-step blocks alone.
     for (const cand of candidates) {
-        for (const maxBlock of BLOCK_SIZES) {
-            const searched = blockRelocationSearch(cand, byId, snapshot, mode, maxBlock);
+        for (const maxBlock of cand.sizes) {
+            const searched = blockRelocationSearch(cand.order, byId, snapshot, mode, maxBlock);
             if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
                 bestOrder = searched.order;
                 bestResult = searched.result;
