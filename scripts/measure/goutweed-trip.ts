@@ -35,6 +35,8 @@ try {
     const free = () => 28 - (q.inv()?.length ?? 0);
     const herbs = () => (q.inv() ?? []).filter((i: any) => UNID_HERBS.has(i.id)).length;
     const at = (p: { x: number; z: number }) => x() === p.x && z() === p.z;
+    // Within 3 tiles of the crates, north of their wall (the sleeping guard on 2857,10075 blocks his tile).
+    const nearCrate = () => lv() === 0 && z() >= CRATE_TILE.z && Math.max(Math.abs(x() - CRATE_TILE.x), z() - CRATE_TILE.z) <= 3;
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? l;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
     const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5) => {
@@ -77,7 +79,7 @@ try {
         const end = q.T() + maxTicks;
         let clicked = '';
         let blocked = 0;
-        while (!at(CRATE_TILE) && q.T() < end) {
+        while (!nearCrate() && q.T() < end) {
             await q.guard('crate walk');
             if (q.dialogOpen()) await closeDlg();
             const p = { x: x(), z: z() };
@@ -98,21 +100,23 @@ try {
             clicked = '';
             await walkPath(walker, [{ x: target.x, z: target.z, tol: 0 }], { maxTicks: 5 }).catch(() => undefined);
         }
-        return at(CRATE_TILE);
+        return nearCrate();
     };
+    // The nearer of the two crates (2856,10074 and 2857,10074); the engine walks the last tiles of the op itself.
+    const crateLoc = () => q.findLoc((l: any) => l.id === CRATE.id && l.z === CRATE.z && Math.abs(l.x - CRATE.x) <= 1) ?? CRATE;
     let knockouts = 0, misses = 0;
     while (q.cnt(GOUTWEED) < want && free() > 0 && misses < 12) {
         await q.guard('crate');
         await closeDlg();
         if (lv() !== 0 || z() < 10000) await q.fail(`left the storeroom at ${x()},${z()},${lv()}`);
-        if (!at(CRATE_TILE) && !(await toCrate())) {
+        if (!nearCrate() && !(await toCrate())) {
             misses++;
             console.log(`WARN crate walk ${x()},${z()} t=${q.T() - t0}`);
             continue;
         }
         const before = q.cnt(GOUTWEED);
-        await q.opLoc(loc(CRATE), 1);
-        if (!(await q.waitUntil(() => q.cnt(GOUTWEED) > before, 6))) { misses++; continue; }
+        await q.opLoc(crateLoc(), 1);
+        if (!(await q.waitUntil(() => q.cnt(GOUTWEED) > before, 8))) { misses++; console.log(`WARN crate op ${x()},${z()} t=${q.T() - t0}`); continue; }
         // The take opens a dialog. take, knock-out and teleport are normal queues, which wait while it is open, so it is
         // shut at once: the guard's club lands 2 ticks after the take and the teleport 1 tick later.
         await closeDlg();
@@ -180,11 +184,11 @@ try {
     await op('kitchen stairs', L1_KITCHEN_DOWN, () => lv() === 0);
     await q.walk('to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
     await op('store door', STORE_DOOR, () => z() >= STORE_DOOR.z);
-    for (let i = 0; i < 4 && !at(CRATE_TILE); i++) {
+    for (let i = 0; i < 4 && !nearCrate(); i++) {
         if (!(await toCrate())) await walkPath(walker, [{ x: CRATE_TILE.x, z: CRATE_TILE.z, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
     }
     offGuards();
-    if (!at(CRATE_TILE)) await q.fail(`return: not at the crate (${x()},${z()},${lv()})`);
+    if (!nearCrate()) await q.fail(`return: not at the crate (${x()},${z()},${lv()})`);
     const returnTicks = q.T() - t3;
     const tripTicks = q.T() - t0;
     console.log(`PHASE return ticks=${returnTicks}`);
